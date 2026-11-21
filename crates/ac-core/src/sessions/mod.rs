@@ -602,6 +602,7 @@ impl SessionService {
         }
         hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
         if let Err(error) = self.runtime.start(&session) {
+            hooks::lifecycle::clear_team_live(&self.db.conn(), &session.id)?;
             // ChatRuntime reports its own translated spawn error. Terminal and
             // other runtimes may only report Exited or return an error.
             let already_reported = queries::transcript(&self.db.conn(), &session.id)?
@@ -1309,8 +1310,16 @@ impl SessionService {
         let (session, changed) = {
             let conn = self.db.conn();
             let mut session = queries::get(&conn, id)?;
-            if matches!(input, StateInput::Woke) {
+            if matches!(input, StateInput::Woke | StateInput::Spawned) {
                 hooks::lifecycle::record_team_boot(&conn, id)?;
+            }
+            if matches!(
+                input,
+                StateInput::Slept
+                    | StateInput::ProcessExited { .. }
+                    | StateInput::Agent(AgentEvent::Exited { .. })
+            ) {
+                hooks::lifecycle::clear_team_live(&conn, id)?;
             }
             let state = next_state(session.state, &input);
             let changed = state != session.state;

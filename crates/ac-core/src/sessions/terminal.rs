@@ -323,6 +323,7 @@ struct WorkerStartup {
     ready: bool,
     warned: bool,
     task: Option<String>,
+    queue_id: Option<String>,
     pasted: Option<Instant>,
     /// When the task's CR went out and nothing has said yet that the agent took it up.
     submitted: Option<Instant>,
@@ -348,6 +349,7 @@ impl WorkerStartup {
             ready: false,
             warned: false,
             task: None,
+            queue_id: None,
             pasted: None,
             submitted: None,
             retried: false,
@@ -779,7 +781,12 @@ impl TerminalRuntime {
         self.team.get().and_then(Weak::upgrade)
     }
 
-    pub(crate) fn queue_team_task(&self, id: &str, task: &str) -> Result<()> {
+    pub(crate) fn queue_team_task(
+        &self,
+        id: &str,
+        task: &str,
+        queue_id: Option<&str>,
+    ) -> Result<()> {
         validate_team_task(task)?;
         let mut trackers = self.trackers.lock().unwrap();
         let startup = trackers
@@ -787,6 +794,7 @@ impl TerminalRuntime {
             .and_then(|t| t.worker.as_mut())
             .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
         startup.task = Some(task.into());
+        startup.queue_id = queue_id.map(str::to_owned);
         startup.submitted = None;
         startup.taken = false;
         startup.ended = None;
@@ -814,19 +822,31 @@ impl TerminalRuntime {
     }
 
     fn advance_worker(&self, id: &str, tracker: &mut ActivityTracker) {
+        let ready = self
+            .team()
+            .is_some_and(|team| crate::team::hooks::is_ready(&team, id));
+        self.advance_worker_with(id, tracker, ready, |text| self.pty.write(id, text));
+    }
+
+    fn advance_worker_with(
+        &self,
+        id: &str,
+        tracker: &mut ActivityTracker,
+        ready: bool,
+        write: impl FnMut(&str) -> Result<()>,
+    ) {
         let Some(startup) = tracker.worker.as_mut() else {
             return;
         };
         let Some(team) = self.team() else {
             return;
         };
-        let ready = crate::team::hooks::is_ready(&team, id);
         if ready && !startup.ready && startup.warned {
             if let Some(reporter) = self.reporter() {
                 reporter.report(id, StateInput::UserStopped);
             }
         }
-        match startup.advance(Instant::now(), ready, |text| self.pty.write(id, text)) {
+        match startup.advance(Instant::now(), ready, write) {
             // Claude's dialog is the folder's trust; whatever Codex shows (its trust prompt, an update, a panel) is the user's
             Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
             Ok(true) => team.terminal_trust_wait(id),
@@ -844,6 +864,13 @@ impl TerminalRuntime {
                 }
                 let _ = self.pty.kill(id);
                 team.terminal_delivered(id);
+            }
+        }
+        // Queueing in memory is not delivery. Only a successful PTY paste retires
+        // the durable task; an early exit or failed write leaves it for recovery.
+        if startup.pasted.is_some() || startup.submitted.is_some() {
+            if let Some(queue_id) = startup.queue_id.take() {
+                team.acknowledge_worker(&queue_id);
             }
         }
         // The task counts as taken up when Claude's UserPromptSubmit hook arrives or, for Codex, at its first `working`
@@ -998,6 +1025,20 @@ impl TerminalRuntime {
     pub(crate) fn test_tick(&self, id: &str) {
         let mut trackers = self.trackers.lock().unwrap();
         self.advance_worker(id, trackers.get_mut(id).unwrap());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_write_worker(&self, id: &str, succeeds: bool) -> Vec<String> {
+        let mut trackers = self.trackers.lock().unwrap();
+        let mut writes = Vec::new();
+        self.advance_worker_with(id, trackers.get_mut(id).unwrap(), true, |text| {
+            if !succeeds {
+                return Err(CoreError::Process("pretend PTY closed".into()));
+            }
+            writes.push(text.to_owned());
+            Ok(())
+        });
+        writes
     }
 
     /// Test seam: PTY output for a tracker `test_terminal_worker` made, by the path of the reader thread.
@@ -1589,6 +1630,9 @@ impl TerminalRuntime {
     }
 
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
+        if let Some(team) = self.team() {
+            team.user_stopped_lead(session_id)?;
+        }
         let remote = self
             .reporter()
             .map(|r| r.terminal_session(session_id))
@@ -2446,7 +2490,7 @@ mod tests {
             "😀".repeat(20001),
         ] {
             assert!(
-                runtime.queue_team_task("worker", &task).is_err(),
+                runtime.queue_team_task("worker", &task, None).is_err(),
                 "unsafe task must be rejected"
             );
             assert!(runtime.trackers.lock().unwrap()["worker"]
@@ -2457,7 +2501,7 @@ mod tests {
                 .is_none());
         }
         runtime
-            .queue_team_task("worker", &format!("{}\n\r\t", "😀".repeat(19997)))
+            .queue_team_task("worker", &format!("{}\n\r\t", "😀".repeat(19997)), None)
             .unwrap();
     }
 

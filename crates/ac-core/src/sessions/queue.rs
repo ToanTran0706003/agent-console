@@ -58,11 +58,11 @@ impl QueueStore {
         )?;
         tx.execute(
             "INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at)
-             SELECT ?1,team_lead_id,'message',id,?2,?3,?4 FROM sessions
-             WHERE id=?5 AND team_role='worker'",
+             SELECT ?1,s.team_lead_id,'message',s.id,
+               (SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE lead_id=s.team_lead_id AND kind='message'),?2,?3 FROM sessions s
+             WHERE s.id=?4 AND s.team_role='worker'",
             params![
                 queued.id,
-                queued.position,
                 serde_json::to_string(&queued).expect("queued data serializes"),
                 crate::ids::now_rfc3339(),
                 session_id
@@ -83,15 +83,10 @@ impl QueueStore {
     }
 
     pub fn remove(&self, session_id: &str, id: &str) -> Result<()> {
-        self.db.conn().execute(
-            "DELETE FROM queued_messages WHERE session_id = ?1 AND id = ?2",
-            params![session_id, id],
-        )?;
-        Ok(())
+        self.delivered(session_id, id)
     }
 
-    /// Acknowledges a successful send. A failed send, or an edit/clear of the live
-    /// queue, must not erase the recovery ledger (explicit discard belongs to T10).
+    /// Successful delivery and explicit user removal both retire the work atomically.
     pub(crate) fn delivered(&self, session_id: &str, id: &str) -> Result<()> {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
@@ -125,10 +120,41 @@ impl QueueStore {
     }
 
     pub fn clear(&self, session_id: &str) -> Result<()> {
-        self.db.conn().execute(
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
             "DELETE FROM queued_messages WHERE session_id = ?1",
             [session_id],
         )?;
+        tx.execute(
+            "DELETE FROM team_pending WHERE kind='message' AND worker_id=?1",
+            [session_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Upgrade old queues once at core open, without sending or changing ids.
+    pub(crate) fn backfill(db: &Db) -> Result<()> {
+        let mut conn = db.conn();
+        let tx = conn.transaction()?;
+        let messages: Vec<QueuedMessage> = {
+            let mut stmt = tx.prepare(&format!("{SELECT} WHERE session_id IN (SELECT id FROM sessions WHERE team_role='worker') ORDER BY session_id, position"))?;
+            let rows = stmt
+                .query_map([], row_message)?
+                .collect::<rusqlite::Result<_>>()?;
+            rows
+        };
+        for message in messages {
+            tx.execute(
+                "INSERT OR IGNORE INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at)
+                 SELECT ?1,s.team_lead_id,'message',s.id,
+                 (SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE lead_id=s.team_lead_id AND kind='message'),?2,?3
+                 FROM sessions s WHERE s.id=?4 AND s.team_role='worker'",
+                params![message.id, serde_json::to_string(&message).expect("queued data serializes"), crate::ids::now_rfc3339(), message.session_id],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 }

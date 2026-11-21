@@ -1019,6 +1019,7 @@ impl ChatRuntime {
                 Ok(())
             }
             Err(error) => {
+                super::hooks::lifecycle::clear_team_live(&sessions.db.conn(), &session.id)?;
                 agent
                     .state
                     .lock()
@@ -1047,6 +1048,12 @@ impl ChatRuntime {
         let agent = self.agent(id);
         let pending = {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let sessions = self.sessions()?;
+            if state.active && self.shutting_down.load(Ordering::Acquire) {
+                sessions.record_team_stop(id)?;
+            } else {
+                super::hooks::lifecycle::clear_team_live(&sessions.db.conn(), id)?;
+            }
             state.active = false;
             self.cancel_pending(id)
         };
@@ -1142,6 +1149,11 @@ impl ChatRuntime {
     fn sleep_locked(&self, id: &str) -> Result<Session> {
         let agent = self.agent(id);
         let sessions = self.sessions()?;
+        if sessions.get(id)?.team == Some(TeamRole::Lead) {
+            if let Some(team) = self.team() {
+                team.user_stopped_lead(id)?;
+            }
+        }
         {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.active = false;
@@ -1637,6 +1649,18 @@ mod tests {
     struct FailingHandle {
         failed: bool,
         messages: Arc<Mutex<Vec<String>>>,
+    }
+    impl ChatRuntime {
+        pub(crate) fn test_successful_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            let agent = self.agent(id);
+            agent.state.lock().unwrap().active = true;
+            *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+                failed: true,
+                messages: messages.clone(),
+            }));
+            messages
+        }
     }
     impl AgentHandle for FailingHandle {
         fn send(&mut self, text: &str, _: &[String]) -> Result<()> {

@@ -932,6 +932,8 @@ impl TeamService {
             let mut state = self.lock();
             let replaced = state.live.contains(&lead.id);
             if replaced {
+                // Agent replacement is intentional: its queued worker work is cancelled.
+                self.discard_worker_rows(&lead.id)?;
                 state.clear_lead(&lead.id);
                 self.changed.notify_all();
             }
@@ -1021,6 +1023,7 @@ impl TeamService {
             let mut state = self.lock();
             state.live.remove(lead_id);
             // A request that leaves the list without an answer is denied: its waiting call wakes up and says so.
+            // Exit also covers failed starts and app shutdown: keep durable work.
             state.clear_lead(lead_id);
             self.changed.notify_all();
         }
@@ -1105,6 +1108,8 @@ impl TeamService {
         // The queue goes first: a slot freed below must not start one of its entries.
         {
             let mut state = self.lock();
+            // This entry point is the user's Stop team; shutdown uses shutdown().
+            self.discard_worker_rows(lead_id)?;
             // A worker that was admitted and is not running yet (its call is between the user's "allow" and the start of
             // its agent, or a tick picked it) was admitted under the generation that ends here: it never starts.
             state.bump(lead_id);
@@ -1491,11 +1496,8 @@ impl TeamService {
                 let mut state = self.lock();
                 // Keep the recovery row on every failed start, including shutdown
                 // racing with admission. Only a completed start acknowledges it.
-                if result.is_ok() {
-                    self.sessions.db.conn().execute(
-                        "DELETE FROM team_pending WHERE kind='worker' AND id=?1",
-                        [&job.queue_id],
-                    )?;
+                if matches!(result, Ok(true)) {
+                    self.acknowledge_worker(&job.queue_id);
                 }
                 state.queue.retain(|q| q.queue_id != job.queue_id);
             }
@@ -1510,6 +1512,36 @@ impl TeamService {
         Ok(())
     }
 
+    pub(crate) fn acknowledge_worker(&self, queue_id: &str) {
+        if let Err(error) = self.sessions.db.conn().execute(
+            "DELETE FROM team_pending WHERE kind='worker' AND id=?1",
+            [queue_id],
+        ) {
+            // Delivery succeeded. T10 reconciles a stale row; never wedge the live queue.
+            tracing::warn!(%queue_id, code = ?error.sqlite_error_code(), "cannot acknowledge team worker");
+        }
+    }
+
+    fn discard_worker_rows(&self, lead_id: &str) -> Result<()> {
+        self.sessions.db.conn().execute(
+            "DELETE FROM team_pending WHERE kind='worker' AND lead_id=?1",
+            [lead_id],
+        )?;
+        Ok(())
+    }
+
+    /// Explicit stop/replace of a lead cancels its queued work. Shutdown and
+    /// unexpected exit retain it and never enter this path.
+    pub(crate) fn user_stopped_lead(&self, lead_id: &str) -> Result<()> {
+        if !self.is_stopped() && self.sessions.get(lead_id)?.team == Some(TeamRole::Lead) {
+            let mut state = self.lock();
+            self.discard_worker_rows(lead_id)?;
+            state.clear_lead(lead_id);
+            self.changed.notify_all();
+        }
+        Ok(())
+    }
+
     /// The app is closing: nothing new starts, every waiting call is released as denied, the endpoint goes.
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
@@ -1518,6 +1550,7 @@ impl TeamService {
             let mut state = self.lock();
             state.requests.clear();
             state.answers.clear();
+            // App shutdown is not cancellation: keep team_pending for restore.
             state.queue.clear();
             self.changed.notify_all();
         }
@@ -2285,7 +2318,8 @@ impl TeamService {
 
     /// Creates the worker's session in a worktree of the lead's branch and hands it its task. The reservation ends as
     /// soon as the worker's agent runs and is counted as running.
-    fn start_job(&self, job: &Queued, reservation: Held<'_>) -> Result<()> {
+    /// True acknowledges chat delivery; terminal delivery is acknowledged by its PTY tracker later.
+    fn start_job(&self, job: &Queued, reservation: Held<'_>) -> Result<bool> {
         if self.is_stopped() {
             return Err(CoreError::Invalid("the app is closing".into()));
         }
@@ -2345,7 +2379,7 @@ impl TeamService {
             // It was the stop that took the worker from its task, not a failure of the worker.
             return Err(CoreError::Conflict(STOPPED.into()));
         }
-        delivered
+        delivered.map(|()| worker.mode == SessionMode::Chat)
     }
 
     /// Whether the worker of this job is still wanted: the app runs, the lead's agent is the one that asked for it (a
@@ -2379,7 +2413,9 @@ impl TeamService {
     fn deliver(&self, worker_id: &str, job: &Queued) -> Result<()> {
         if self.sessions.get(worker_id)?.mode == SessionMode::Terminal {
             self.lock().delivering.insert(worker_id.into());
-            return self.terminal()?.queue_team_task(worker_id, &job.task);
+            return self
+                .terminal()?
+                .queue_team_task(worker_id, &job.task, Some(&job.queue_id));
         }
         let mut not_running = false;
         let sent = self
@@ -2718,6 +2754,16 @@ impl TeamOps for TeamService {
         let (dropped, starting) = {
             let mut state = self.lock();
             let before = state.queue.len();
+            for job in state
+                .queue
+                .iter()
+                .filter(|q| q.lead_id == lead_id && q.handle() == worker && !q.starting)
+            {
+                self.sessions.db.conn().execute(
+                    "DELETE FROM team_pending WHERE kind='worker' AND id=?1",
+                    [&job.queue_id],
+                )?;
+            }
             state
                 .queue
                 .retain(|q| !(q.lead_id == lead_id && q.handle() == worker && !q.starting));
@@ -3743,13 +3789,17 @@ enabled = false
     }
 
     fn message_worker(r: &Rig) -> Session {
+        message_worker_n(r, 1)
+    }
+
+    fn message_worker_n(r: &Rig, n: u32) -> Session {
         let worker = r
             .core
             .sessions
             .create_worker(
                 CreateSessionInput {
                     project_id: r.lead.project_id.clone(),
-                    name: Some(launch::worker_name(&r.lead.creature, 1)),
+                    name: Some(launch::worker_name(&r.lead.creature, n)),
                     ..Default::default()
                 },
                 &r.lead.id,
@@ -3771,8 +3821,202 @@ enabled = false
             .entry(r.lead.id.clone())
             .or_default()
             .workers
-            .insert("w1".into(), worker.id.clone());
+            .insert(format!("w{n}"), worker.id.clone());
         worker
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_terminal_waits_for_pty_and_failed_ack_does_not_stick() {
+        use crate::sessions::{
+            runtime::SessionRuntime, runtime_chat::ChatRuntime, terminal::TerminalRuntime,
+        };
+        #[derive(Default)]
+        struct PretendRuntime {
+            terminal: OnceLock<std::sync::Weak<TerminalRuntime>>,
+            chat: OnceLock<std::sync::Weak<ChatRuntime>>,
+        }
+        impl SessionRuntime for PretendRuntime {
+            fn start(&self, session: &Session) -> Result<()> {
+                if matches!(session.team, Some(TeamRole::Worker { .. })) {
+                    if session.mode == SessionMode::Terminal {
+                        self.terminal
+                            .get()
+                            .unwrap()
+                            .upgrade()
+                            .unwrap()
+                            .test_starting_worker(&session.id, session.agent);
+                    } else {
+                        self.chat
+                            .get()
+                            .unwrap()
+                            .upgrade()
+                            .unwrap()
+                            .test_successful_handle(&session.id);
+                    }
+                }
+                Ok(())
+            }
+            fn stop(&self, _: &str) -> Result<()> {
+                Ok(())
+            }
+            fn is_running(&self, _: &str) -> bool {
+                false
+            }
+        }
+        for (mode, delivery) in [
+            (SessionMode::Terminal, Some(true)),
+            (SessionMode::Terminal, Some(false)),
+            (SessionMode::Terminal, None),
+            (SessionMode::Chat, Some(true)),
+        ] {
+            let data = tempfile::tempdir().unwrap();
+            let runtime = Arc::new(PretendRuntime::default());
+            let core = Core::open_with_runtime(data.path(), RecordingSink::new(), runtime.clone())
+                .unwrap();
+            runtime
+                .terminal
+                .set(Arc::downgrade(&core.terminal))
+                .ok()
+                .unwrap();
+            runtime.chat.set(Arc::downgrade(&core.chat)).ok().unwrap();
+            let project = core
+                .projects
+                .add(AddProjectInput {
+                    path: data.path().to_string_lossy().into(),
+                    mode: AddMode::Folder,
+                })
+                .unwrap()
+                .remove(0);
+            let lead = core
+                .sessions
+                .create(CreateSessionInput {
+                    project_id: project.id.clone(),
+                    team: Some(true),
+                    mode,
+                    ..Default::default()
+                })
+                .unwrap();
+            core.team.lock().live.insert(lead.id.clone());
+            let mut settings = core.settings.get().unwrap().team;
+            settings.max_workers_per_session = 1;
+            settings.min_free_ram_mb = 0;
+            settings.min_free_disk_gb = 0;
+            core.settings
+                .set(crate::model::SettingsPatch {
+                    team: Some(settings),
+                    ..Default::default()
+                })
+                .unwrap();
+            core.team.lock().starting.insert(lead.id.clone(), 1);
+            core.team
+                .spawn(&lead, &project, args_of("Do this work."), 0, false)
+                .unwrap();
+            if mode == SessionMode::Chat {
+                core.db.conn().execute_batch("CREATE TRIGGER reject_worker_ack BEFORE DELETE ON team_pending WHEN OLD.kind='worker' BEGIN SELECT RAISE(ABORT,'reject ack'); END;").unwrap();
+            }
+            core.team.lock().starting.clear();
+            core.team.drain().unwrap();
+            assert!(
+                core.team.view(&lead.id).unwrap().queued.is_empty(),
+                "successful admission must leave the live queue even if ack fails"
+            );
+            assert_eq!(
+                pending(&core, &lead.id, "worker").len(),
+                1,
+                "PTY not written yet, or acknowledgement failed"
+            );
+            let worker = core
+                .sessions
+                .list()
+                .unwrap()
+                .into_iter()
+                .find(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
+                .unwrap();
+            if mode == SessionMode::Terminal {
+                if let Some(succeeds) = delivery {
+                    let writes = core.terminal.test_write_worker(&worker.id, succeeds);
+                    assert_eq!(writes.len(), usize::from(succeeds));
+                    assert_eq!(
+                        pending(&core, &lead.id, "worker").len(),
+                        usize::from(!succeeds)
+                    );
+                }
+                // None models a terminal exiting before it was ready for any write.
+                core.team.terminal_exited(&worker.id);
+                assert_eq!(
+                    pending(&core, &lead.id, "worker").len(),
+                    usize::from(delivery != Some(true))
+                );
+            }
+            core.shutdown();
+        }
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_user_removal_and_message_order() {
+        let r = pending_rig();
+        queue_job(&r, "Removed task.").unwrap();
+        r.core.team.stop(&r.lead.id, "w1").unwrap();
+        assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+        queue_job(&r, "Stop all.").unwrap();
+        r.core.team.stop_all(&r.lead.id).unwrap();
+        assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+        queue_job(&r, "Lead stopped by user.").unwrap();
+        r.core.chat.sleep(&r.lead.id).unwrap();
+        assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+        let worker = message_worker(&r);
+        let other = message_worker_n(&r, 2);
+        r.core.queue.push(&worker.id, "First", &[]).unwrap();
+        r.core.queue.push(&other.id, "Second", &[]).unwrap();
+        let rows = pending(&r.core, &r.lead.id, "message");
+        assert!(rows[0].1 < rows[1].1);
+        r.core.chat.queue_clear(&worker.id).unwrap();
+        let message = r.core.queue.push(&worker.id, "Third", &[]).unwrap();
+        let rows = pending(&r.core, &r.lead.id, "message");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].0, message.id);
+        r.core.chat.queue_remove(&worker.id, &message.id).unwrap();
+        assert_eq!(pending(&r.core, &r.lead.id, "message").len(), 1);
+        // Ledger failure rolls back Delete/Edit and Clear with their live queue mutation.
+        r.core.db.conn().execute_batch("CREATE TRIGGER reject_message_removal BEFORE DELETE ON team_pending WHEN OLD.kind='message' BEGIN SELECT RAISE(ABORT,'reject removal'); END;").unwrap();
+        let message = r.core.queue.list(&other.id).unwrap().remove(0);
+        assert!(r.core.chat.queue_remove(&other.id, &message.id).is_err());
+        assert!(r.core.chat.queue_clear(&other.id).is_err());
+        assert_eq!(r.core.queue.list(&other.id).unwrap(), [message]);
+        assert_eq!(pending(&r.core, &r.lead.id, "message").len(), 1);
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_message_backfill_at_open_is_idempotent() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        let first = r.core.queue.push(&worker.id, "First", &[]).unwrap();
+        let second = r.core.queue.push(&worker.id, "Second", &[]).unwrap();
+        r.core
+            .db
+            .conn()
+            .execute("DELETE FROM team_pending WHERE kind='message'", [])
+            .unwrap();
+        r.core.shutdown();
+        for _ in 0..2 {
+            let reopened = Core::open_with_runtime(
+                r._data.path(),
+                RecordingSink::new(),
+                Arc::new(NoopRuntime),
+            )
+            .unwrap();
+            let rows = pending(&reopened, &r.lead.id, "message");
+            assert_eq!(
+                rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+                [first.id.as_str(), second.id.as_str()]
+            );
+            assert!(rows[0].1 < rows[1].1);
+            assert!(!reopened.chat.is_running(&worker.id));
+            reopened.shutdown();
+        }
     }
 
     // S-UB-5
@@ -3837,8 +4081,11 @@ enabled = false
         assert!(r.core.chat.queue_send_now(&worker.id, &message.id).is_err());
         assert_eq!(pending(&r.core, &r.lead.id, "message").len(), 1);
         assert_eq!(r.core.queue.list(&worker.id).unwrap().len(), 1);
-        // The runtime acknowledges only a successful delivery.
-        r.core.queue.delivered(&worker.id, &message.id).unwrap();
+        // The runtime must really write once before acknowledging both records.
+        let received = r.core.chat.test_successful_handle(&worker.id);
+        r.core.chat.queue_send_now(&worker.id, &message.id).unwrap();
+        assert_eq!(*received.lock().unwrap(), ["Next task."]);
+        assert!(r.core.queue.list(&worker.id).unwrap().is_empty());
         assert!(pending(&r.core, &r.lead.id, "message").is_empty());
         r.core.db.conn().execute_batch("CREATE TRIGGER reject_pending_message BEFORE INSERT ON team_pending WHEN NEW.kind='message' BEGIN SELECT RAISE(ABORT,'reject pending'); END;").unwrap();
         assert!(r

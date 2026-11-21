@@ -23,10 +23,19 @@ pub(crate) fn record_team_stop(
          WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'",
         rusqlite::params![id, boot_marker()],
     )?;
+    clear_team_live(conn, id)?;
+    Ok(())
+}
+
+pub(crate) fn clear_team_live(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM settings WHERE key='team.live:' || ?1", [id])?;
     Ok(())
 }
 
 pub(crate) fn record_team_boot(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    // Internal durable launch marker: WaitingInput does not tell us whether a
+    // chat process was still live when the app died. Explicit ends remove it.
+    conn.execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'team.live:' || id,'true' FROM sessions WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'", [id])?;
     conn.execute(
         "UPDATE sessions SET boot_id=?2, lost_reason=NULL, lost_boot_id=NULL, lost_dismissed=0
          WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'",
@@ -68,7 +77,11 @@ fn recover_after_restart_with_boot_marker(
                 && (matches!(
                     session.state,
                     SessionState::Starting | SessionState::Working | SessionState::NeedsPermission
-                ) || (session.mode == SessionMode::Terminal
+                ) || tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='team.live:' || ?1)",
+                    [&session.id],
+                    |r| r.get::<_, bool>(0),
+                )? || (session.mode == SessionMode::Terminal
                     && session.state == SessionState::WaitingInput)
                     || tx
                         .query_row(
@@ -280,6 +293,49 @@ mod tests {
             )
             .unwrap();
         assert_eq!(reason.as_deref(), Some("app_stopped"));
+        // A live chat member can be idle when the app dies. Its durable launch
+        // marker, rather than WaitingInput alone, distinguishes it from a stop.
+        for role in ["lead", "worker"] {
+            super::record_team_boot(&db.conn(), "lead").unwrap();
+            db.conn().execute("UPDATE sessions SET state='waiting_input', team_role=?1, team_lead_id=CASE WHEN ?1='worker' THEN 'lead' ELSE NULL END, boot_id='boot-a', lost_reason=NULL WHERE id='lead'", [role]).unwrap();
+            super::recover_after_restart_with_boot_marker(
+                &db,
+                RecordingSink::new().as_ref(),
+                || Some("boot-b".into()),
+            )
+            .unwrap();
+            let reason: Option<String> = db
+                .conn()
+                .query_row(
+                    "SELECT lost_reason FROM sessions WHERE id='lead'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(reason.as_deref(), Some("host_rebooted"), "idle chat {role}");
+        }
+        // An idle-looking member deliberately ended earlier has no live marker.
+        super::record_team_boot(&db.conn(), "lead").unwrap();
+        super::clear_team_live(&db.conn(), "lead").unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input', lost_reason=NULL WHERE id='lead'",
+                [],
+            )
+            .unwrap();
+        super::recover_after_restart_with_boot_marker(&db, RecordingSink::new().as_ref(), || {
+            Some("boot-b".into())
+        })
+        .unwrap();
+        let reason: Option<String> = db
+            .conn()
+            .query_row(
+                "SELECT lost_reason FROM sessions WHERE id='lead'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(reason, None);
         for (marker, expected) in [
             (
                 (|| Some("boot-a".to_owned())) as fn() -> Option<String>,
@@ -292,7 +348,7 @@ mod tests {
             ((|| None) as fn() -> Option<String>, "app_stopped"),
         ] {
             for role in ["lead", "worker"] {
-                db.conn().execute("UPDATE sessions SET state='working', team_role=?1, team_lead_id=CASE WHEN ?1='worker' THEN 'lead' ELSE NULL END, lost_reason=NULL WHERE id='lead'", [role]).unwrap();
+                db.conn().execute("UPDATE sessions SET state='working', team_role=?1, team_lead_id=CASE WHEN ?1='worker' THEN 'lead' ELSE NULL END, boot_id='boot-a', lost_reason=NULL WHERE id='lead'", [role]).unwrap();
                 let (_, resume) = super::recover_after_restart_with_boot_marker(
                     &db,
                     RecordingSink::new().as_ref(),
