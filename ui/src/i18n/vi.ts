@@ -841,6 +841,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "status.p8.level.warn": "gần hết",
   "status.p8.level.bad": "gần cạn hạn mức",
   "status.p8.windowAria": "{account}, {window}: {percent}%, {level}",
+  "status.p8.noUsageMark": "—",
+  "status.p8.noUsage": "Chưa có số liệu mức dùng của {provider} — sẽ hiện khi một phiên {provider} ở chế độ Chat chạy",
   // --- P3 shell ---
   "palette.switchLanguage": "Chuyển sang tiếng Anh",
   "shell.emptyTitle": "Sẵn sàng cho phiên làm việc mới",

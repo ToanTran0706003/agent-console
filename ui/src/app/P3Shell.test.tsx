@@ -27,18 +27,22 @@ test("P3 titlebar removes language buttons and palette names the target language
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
 });
 
-// S-SB-2, S-SB-3: a single enabled host no longer occupies a section.
-test("P3 single host lives in Workspaces; add host remains in its options menu", async () => {
+// S-SB-2, S-SB-3: this computer alone still has the Hosts section, with its usage line and info button; the Workspaces header holds no host chip.
+test("P3 a single host keeps the Hosts section; add host remains in the Workspaces options menu", async () => {
   const { user } = renderWithApi(<App />);
   const local = await screen.findByRole("button", { name: /Máy này/ });
-  expect(local.closest(".wsh")).not.toBeNull();
-  expect(document.querySelector(".nsec")).toBeNull();
+  expect(local.closest(".wsh")).toBeNull();
+  expect(local.closest(".host-row")).not.toBeNull();
+  expect(local).toHaveTextContent(/CPU \d+% · RAM \d+%/);
+  expect(document.querySelector(".nsec")).toHaveTextContent("Máy chủ");
+  expect(screen.getByRole("button", { name: /^Thông tin máy / })).toBeInTheDocument();
+  expect(document.querySelector(".wsh .host-row, .host-chip, .host-filter")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Tuỳ chọn danh sách" }));
   await user.click(screen.getByRole("menuitem", { name: "Thêm máy chủ" }));
   expect(useUi.getState().settingsSection).toBe("hosts");
 });
 
-// S-SB-2: multiple hosts retain a compact list.
+// S-SB-2: every enabled host has its row.
 test("P3 two enabled hosts retain the host section", async () => {
   const api = new FakeApi();
   const { user } = renderWithApi(<App />, api);

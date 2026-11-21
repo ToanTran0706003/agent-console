@@ -94,6 +94,29 @@ test("a provider with no snapshot still has its account chip", async () => {
   expect(screen.getByRole("button", { name: /codex/i })).toBeInTheDocument();
 });
 
+// S-ST-1 — a Codex reading only arrives when a Codex Chat session runs; until then the chip says so instead of showing a bare name.
+test.each([["vi", /Chưa có số liệu mức dùng của Codex/], ["en", /No Codex usage reading yet/]] as const)("%s a provider with no reading shows a dash and says why in its tooltip", async (language, reason) => {
+  setLanguage(language);
+  const api = new FakeApi();
+  api.seed.usage.splice(0, api.seed.usage.length, ...api.seed.usage.filter(s => s.provider === "claude"));
+  renderWithApi(<StatusBar />, api);
+  const off = subscribeUsage(api);
+  const claude = await screen.findByRole("button", { name: /Claude/ });
+  await waitFor(() => expect(claude).toHaveTextContent("82%"));
+  const chip = screen.getByRole("button", { name: /Codex/ });
+  expect(chip).toHaveClass("sbi-provider", "no-data");
+  expect(chip).toHaveTextContent(/^Codex—$/);
+  expect(chip.querySelector(".sbi-percent")).toHaveTextContent("—");
+  expect(chip.querySelector(".usage-dot")).toBeNull();
+  expect(chip).toHaveAccessibleName(reason);
+  act(() => chip.focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(reason);
+  act(() => api.emit("usage-changed", codex(16)));
+  expect(chip).toHaveTextContent(/^Codex16%$/);
+  expect(chip.querySelector(".usage-dot")).toHaveClass("ok");
+  off();
+});
+
 test("popover_lists_accounts_and_manage_link", async () => {
   const { user } = renderWithApi(<StatusBar />);
   await user.click(await screen.findByRole("button", { name: /tài khoản Claude/ }));
@@ -242,7 +265,7 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
   }
   act(() => useUsage.setState({ byKey: { codex: codex(100) } }));
   expect(provider).toHaveClass("sbi-provider", "no-data");
-  expect(provider).toHaveTextContent(/^Claude$/);
+  expect(provider).toHaveTextContent(/^Claude—$/);
   expect(provider.querySelector(".usage-dot")).toBeNull();
   const codexChip = screen.getByRole("button", { name: /Codex/ });
   expect(codexChip).toHaveClass("sbi-provider", "bad");

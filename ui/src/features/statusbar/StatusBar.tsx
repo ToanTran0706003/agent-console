@@ -23,7 +23,8 @@ const NEXT: Record<KeepAwake, KeepAwake> = { auto: "on", on: "off", off: "auto" 
 
 /**
  * The 24 px bar at the bottom (S-ST-1/2). Left: a chip per provider with its highest usage ("Claude 82%"), amber from 80 %
- * and red from 100 %; a press opens every account's numbers. Right: Keep awake, which cycles on click and is applied by the
+ * and red from 100 %; a provider with no reading yet shows "—" and a tooltip saying why; a press opens every account's
+ * numbers. Right: Keep awake, which cycles on click and is applied by the
  * core (`PowerSink`), and "N working · M need you".
  */
 export function StatusBar() {
@@ -65,8 +66,9 @@ export function StatusBar() {
         {(["claude", "codex"] as const).filter(shown).map(provider => {
           const chip = chips.find(chip => chip.provider === provider);
           const percent = chip && (statusbar.usage_display === "remaining" ? 100 - chip.percent : chip.percent);
-          const label = t("accounts.chipAria", { provider: t(`status.provider.${provider}`) });
-          const description = chip ? `${label}, ${percent}%, ${t(`status.p8.level.${chip.level}`)}` : label;
+          const name = t(`status.provider.${provider}`);
+          const label = t("accounts.chipAria", { provider: name });
+          const description = `${label}, ${chip ? `${percent}%, ${t(`status.p8.level.${chip.level}`)}` : t("status.p8.noUsage", { provider: name })}`;
           return (
             <Tooltip key={provider} content={description} side="top">
               <button
@@ -81,8 +83,10 @@ export function StatusBar() {
                 }}
               >
                 <Icon name="activity" size={12} />
-                {t(`status.provider.${provider}`)}
-                {chip && <><span className={`usage-dot ${chip.level}`} aria-hidden="true" /><span className="sbi-percent">{percent}%</span></>}
+                {name}
+                {chip
+                  ? <><span className={`usage-dot ${chip.level}`} aria-hidden="true" /><span className="sbi-percent">{percent}%</span></>
+                  : <span className="sbi-percent">{t("status.p8.noUsageMark")}</span>}
               </button>
             </Tooltip>
           );
