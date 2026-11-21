@@ -379,13 +379,24 @@ export function defaultSeed(): Seed {
     monitorSnapshots: [
       {
         host_id: "local", state: "running", sample: history[719]!,
+        health: null,
         per_core: Array.from({ length: 12 }, (_, i) => 12 + i),
         disks: [{ mount: "C:", free_gb: 180, total_gb: 512 }, { mount: "D:", free_gb: 650, total_gb: 1024 }],
         net_rx_bps: 125_000, net_tx_bps: 24_000, uptime_s: 86_400, alerts: [],
       },
       {
         host_id: "wsl:Ubuntu", state: "stopped", sample: null, per_core: [], disks: [],
+        health: null,
         net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [],
+      },
+      {
+        host_id: "ssh:build-box", state: "running", sample: null, per_core: [], disks: [],
+        net_rx_bps: null, net_tx_bps: null, uptime_s: 86_400, alerts: [],
+        health: {
+          readAtMs: now, bootId: "11111111-1111-4111-8111-111111111111", os: "Ubuntu 24.04.1 LTS",
+          rebootRequired: true, rebootPackages: ["linux-image-demo"], updates: 12, securityUpdates: 5,
+          failedUnits: ["demo.service"], disks: [{ mount: "/", free_gb: 50, total_gb: 100 }],
+        },
       },
     ],
     monitorHistory: { local: history },

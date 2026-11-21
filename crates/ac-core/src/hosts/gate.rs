@@ -62,6 +62,29 @@ impl HostGate {
         .transpose()
     }
 
+    /// [`HostGate::run`] with a check made after admission, just before the command starts (a background read that
+    /// waited may no longer be wanted): `ready()` false runs nothing and returns `Ok(None)`.
+    pub(crate) fn run_if(
+        &self,
+        host_id: &str,
+        priority: Priority,
+        period: Option<Duration>,
+        ready: impl FnOnce() -> bool,
+        command: Command,
+        timeout: Duration,
+    ) -> Result<Option<Captured>> {
+        self.run_with(host_id, priority, period, || {
+            if !ready() {
+                return Ok(None);
+            }
+            proc::run_capture(command, timeout)
+                .map(Some)
+                .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
+        })
+        .transpose()
+        .map(Option::flatten)
+    }
+
     pub(crate) fn run_with<T>(
         &self,
         host_id: &str,

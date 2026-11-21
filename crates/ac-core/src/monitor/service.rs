@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::remote::{self, Debounce, ProbeChild, RemoteReading};
 use super::{local, pdh, pdh::PdhReading, Alert, DiskUsage, HostSnapshot, HostState, Sample};
+use crate::hosts::health::HostHealth;
 use crate::model::{Host as HostRow, HostKind};
 use crate::settings_blocks::TeamSettings;
 
@@ -117,6 +118,7 @@ impl WatchLeases {
 struct RemoteEntry {
     ring: Ring,
     snapshot: Option<HostSnapshot>,
+    health: Option<HostHealth>,
 }
 
 #[derive(Default)]
@@ -140,6 +142,7 @@ impl State {
             .sample
             .or_else(|| entry.snapshot.as_ref().and_then(|s| s.sample.clone()));
         entry.snapshot = Some(HostSnapshot {
+            health: entry.health.clone(),
             host_id: host_id.into(),
             state: HostState::Running,
             sample,
@@ -157,6 +160,7 @@ impl State {
     fn set_remote_state(&mut self, host_id: &str, state: HostState) {
         let entry = self.remote.entry(host_id.into()).or_default();
         entry.snapshot = Some(HostSnapshot {
+            health: entry.health.clone(),
             host_id: host_id.into(),
             state,
             sample: None,
@@ -227,6 +231,7 @@ impl State {
         let alerts = alerts_from(self.ring.0.iter(), self.ring.0.back(), free_disk, &team);
         let sample = sample.or_else(|| self.latest.as_ref().and_then(|s| s.sample.clone()));
         self.latest = Some(HostSnapshot {
+            health: None,
             host_id: "local".into(),
             state: HostState::Running,
             sample,
@@ -263,9 +268,11 @@ fn now_ms() -> u64 {
 
 type ReadRunning = Box<dyn FnMut() -> Option<Vec<String>> + Send>;
 type SpawnProbe = Box<dyn FnMut(&HostRow) -> io::Result<ProbeChild> + Send>;
+type ReadHealth = Arc<dyn Fn(&HostRow, &dyn Fn() -> bool) -> Option<HostHealth> + Send + Sync>;
 
 /// What the probes ask of the outside world; tests put a pretend host here, so no WSL is ever started by a test.
 struct Env {
+    health: ReadHealth,
     /// `wsl.exe -l -q --running`; `None` when it could not be read.
     running: ReadRunning,
     /// The probe process of one host, from its row. Called only for a distro that the latest `--running` read lists.
@@ -278,6 +285,11 @@ struct Env {
 impl Env {
     fn real() -> Self {
         Self {
+            health: Arc::new(|host, watched| {
+                crate::hosts::health::read_background(host, watched)
+                    .ok()
+                    .flatten()
+            }),
             running: Box::new(remote::read_wsl_running),
             spawn: Box::new(remote::spawn_host_probe),
             now_ms,
@@ -321,6 +333,9 @@ struct Backoff {
 }
 
 struct Host {
+    last_health: Option<Instant>,
+    health_job: Option<JoinHandle<()>>,
+    health_active: Arc<AtomicBool>,
     /// The row the probe is built from (`host_argv` checks it again at every start).
     row: HostRow,
     distro: String,
@@ -335,11 +350,63 @@ struct Host {
 }
 
 impl Host {
+    fn health_step(&mut self, now: Instant, state: &Arc<Mutex<State>>, env: &Env) {
+        if let Some(job) = self.health_job.take() {
+            if !job.is_finished() {
+                self.health_job = Some(job);
+                return;
+            }
+            let _ = job.join();
+        }
+        if self.last_health.is_some_and(|last| {
+            now.saturating_duration_since(last) < crate::hosts::health::HEALTH_PERIOD
+        }) {
+            return;
+        }
+        self.last_health = Some(now);
+        let (state, read, active, row) = (
+            Arc::clone(state),
+            Arc::clone(&env.health),
+            Arc::clone(&self.health_active),
+            self.row.clone(),
+        );
+        // At most one bounded health job per host. Gate/SSH waits must not stall local sampling.
+        self.health_job = thread::Builder::new()
+            .name("ac-host-health".into())
+            .spawn(move || {
+                let watched = || {
+                    active.load(Ordering::SeqCst)
+                        && lock(&state)
+                            .leases
+                            .watched(Instant::now())
+                            .contains(&row.id)
+                };
+                if let Some(health) = read(&row, &watched) {
+                    let mut state = lock(&state);
+                    // A job may finish after its lease ended, or after this host was watched anew.
+                    if !active.load(Ordering::SeqCst)
+                        || !state.leases.watched(Instant::now()).contains(&row.id)
+                    {
+                        return;
+                    }
+                    let entry = state.remote.entry(row.id).or_default();
+                    if let Some(snapshot) = &mut entry.snapshot {
+                        snapshot.health = Some(health.clone());
+                    }
+                    entry.health = Some(health);
+                }
+            })
+            .ok();
+    }
+
     /// The row is cloned here, once per lease: an edited row (a new alias, a new folder) applies at the next lease.
     /// Whether the host is still wanted at all is asked again at every pass (`probe_candidates`), so a host that is
     /// switched off is ended within a tick.
     fn new(row: &HostRow) -> Self {
         Self {
+            last_health: None,
+            health_job: None,
+            health_active: Arc::new(AtomicBool::new(true)),
             row: row.clone(),
             distro: row.distro.clone().unwrap_or_default(),
             debounce: Debounce::default(),
@@ -582,6 +649,7 @@ impl RemoteProbes {
         for (id, host) in hosts.iter_mut() {
             if host.row.kind == HostKind::Ssh {
                 host.ssh_step(now, state, env);
+                host.health_step(now, state, env);
                 continue;
             }
             if !host.fed {
@@ -593,6 +661,9 @@ impl RemoteProbes {
                 continue;
             }
             lock(state).clear_remote_stopped(id);
+            if fresh && remote::may_probe(&host.distro, running_now) {
+                host.health_step(now, state, env);
+            }
             if host.probe.is_none()
                 && fresh
                 && *reads > host.restart_after
@@ -612,6 +683,7 @@ impl RemoteProbes {
     /// Ends the probe of a host that is no longer watched and drops its numbers. The wait of an SSH host stays.
     fn forget(&mut self, host_id: &str, now: Instant) {
         if let Some(mut host) = self.hosts.remove(host_id) {
+            host.health_active.store(false, Ordering::SeqCst);
             if let Some(running) = host.probe.take() {
                 running.stop(self.join_limit);
             }
@@ -707,6 +779,7 @@ impl MonitorService {
                 let disks = local::disks();
                 let uptime_s = local::uptime_s();
                 lock(&shared).latest = Some(HostSnapshot {
+                    health: None,
                     host_id: "local".into(),
                     state: HostState::Running,
                     sample: None,
@@ -1214,6 +1287,7 @@ mod tests {
     fn fake_env(fake: &Arc<Fake>) -> Env {
         let (for_read, for_spawn) = (Arc::clone(fake), Arc::clone(fake));
         Env {
+            health: Arc::new(|_, _| None),
             running: Box::new(move || {
                 for_read.reads.fetch_add(1, SeqCst);
                 for_read.running.lock().unwrap().clone()
@@ -1265,6 +1339,127 @@ mod tests {
         (state, probes)
     }
 
+    // S-UB-6
+    #[test]
+    fn health_read_does_not_block_sampler() {
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let (started, reading) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let blocked = Mutex::new(blocked);
+        probes.env.health = Arc::new(move |_, _| {
+            started.send(()).unwrap();
+            blocked.lock().unwrap().recv().unwrap();
+            None
+        });
+        let (done, finished) = mpsc::channel();
+        let sampler = thread::spawn(move || {
+            lock(&state).leases.watch("ssh:box", Instant::now());
+            remote_pass(&state, &mut probes, &known_hosts, Instant::now());
+            done.send(()).unwrap();
+            probes
+        });
+        reading.recv_timeout(Duration::from_secs(3)).unwrap();
+        let responsive = finished.recv_timeout(Duration::from_secs(1)).is_ok();
+        release.send(()).unwrap();
+        drop(sampler.join().unwrap());
+        assert!(
+            responsive,
+            "a gated health read must not block the monitor sampler"
+        );
+    }
+
+    // S-UB-6
+    #[test]
+    fn health_every_60s_only_while_watched() {
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        probes.env.health = Arc::new(move |_, _| {
+            counted.fetch_add(1, SeqCst);
+            None
+        });
+        let base = Instant::now();
+        pass_at(&state, &mut probes, base, 0, &[]);
+        assert_eq!(calls.load(SeqCst), 0);
+        for t in [0, 20, 40, 59] {
+            pass_at(&state, &mut probes, base, t, &["ssh:box"]);
+        }
+        assert_eq!(calls.load(SeqCst), 1);
+        pass_at(&state, &mut probes, base, 60, &["ssh:box"]);
+        assert_eq!(calls.load(SeqCst), 2);
+        pass_at(&state, &mut probes, base, 90, &[]);
+        pass_at(&state, &mut probes, base, 150, &[]);
+        assert_eq!(calls.load(SeqCst), 2);
+    }
+
+    // S-UB-6
+    #[test]
+    fn stopped_distro_never_read() {
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        probes.env.health = Arc::new(move |_, _| {
+            counted.fetch_add(1, SeqCst);
+            None
+        });
+        let base = Instant::now();
+        for t in [0, 10, 20, 60] {
+            pass_at(&state, &mut probes, base, t, &["wsl:Ubuntu"]);
+        }
+        assert_eq!(calls.load(SeqCst), 0);
+        fake.set_running(Some(&["Ubuntu"]));
+        for t in [70, 80, 90] {
+            pass_at(&state, &mut probes, base, t, &["wsl:Ubuntu"]);
+        }
+        assert_eq!(calls.load(SeqCst), 1);
+        fake.set_running(Some(&[]));
+        for t in [100, 120, 150] {
+            pass_at(&state, &mut probes, base, t, &["wsl:Ubuntu"]);
+        }
+        assert_eq!(calls.load(SeqCst), 1);
+    }
+
+    // S-UB-6
+    #[test]
+    fn incomplete_block_keeps_last_good() {
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let complete = include_str!("../../../../fixtures/protocol/ubuntu/health-2404.txt");
+        let first = AtomicBool::new(true);
+        probes.env.health = Arc::new(move |_, _| {
+            let text = if first.swap(false, SeqCst) {
+                complete
+            } else {
+                "@@boot\ntruncated"
+            };
+            crate::hosts::health::parse_health(text)
+        });
+        let base = Instant::now();
+        pass_at(&state, &mut probes, base, 0, &["ssh:box"]);
+        let good = lock(&state)
+            .remote
+            .get("ssh:box")
+            .and_then(|r| r.health.clone());
+        assert!(good.is_some(), "complete block must be published");
+        fake.print(0, &block(1));
+        assert_eq!(
+            wait_for("snapshot with health", || remote(&state, "ssh:box")).health,
+            good
+        );
+        for t in [20, 40, 60] {
+            pass_at(&state, &mut probes, base, t, &["ssh:box"]);
+        }
+        assert_eq!(lock(&state).remote["ssh:box"].health, good);
+        fake.print(0, &block(2));
+        let snapshot = wait_for("new sample retaining health", || {
+            remote(&state, "ssh:box").filter(|s| s.sample.is_some())
+        });
+        assert_eq!(snapshot.health, good);
+    }
+
     /// The hosts the app knows and may probe: WSL distros and SSH hosts.
     fn known_hosts() -> Vec<HostRow> {
         let wsl = ["Ubuntu", "Debian", "Ubuntu-22.04", "docker-desktop"].map(rows::wsl);
@@ -1285,6 +1480,12 @@ mod tests {
             lock(state).leases.watch(id, now);
         }
         remote_pass(state, probes, &known_hosts, now);
+        // Pretend transports return immediately; finish their jobs before assertions on this injected tick.
+        for host in probes.hosts.values_mut() {
+            if let Some(job) = host.health_job.take() {
+                job.join().unwrap();
+            }
+        }
     }
 
     fn remote(state: &Arc<Mutex<State>>, id: &str) -> Option<HostSnapshot> {

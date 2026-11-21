@@ -435,7 +435,7 @@ pub fn parse_health(text: &str) -> Option<HostHealth>;   // None = incomplete bl
   as `Background` with a 60 s period.
 - An on-demand read (`hosts::health::read_now(host)`, used by T05, T06, T13 and T15) goes through the gate as `User`.
 
-- [ ] **Failing tests** (`// S-UB-6`):
+- [x] **Failing tests** (`// S-UB-6`):
   - `parse_health_ubuntu_2404`, `parse_health_ubuntu_2204` (T01 fixtures);
   - `parse_health_missing_files_are_none` (no systemd, no update-notifier → `None`, not 0);
   - `lists_are_capped` (20 packages, 50 units, 256 disks);
@@ -445,7 +445,7 @@ pub fn parse_health(text: &str) -> Option<HostHealth>;   // None = incomplete bl
   - `health_every_60s_only_while_watched`;
   - `stopped_distro_never_read`;
   - `fake_snapshot_has_health` (`ui/src/ipc/fake.health.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::health health_every_60s_only_while_watched stopped_distro_never_read`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::health health_every_60s_only_while_watched stopped_distro_never_read`;
   `npm --prefix ui test -- src/ipc/fake.health.test.ts`; `npm run check`.
 
 ### Task M13-T05 (R): Combined boot id and verdict
