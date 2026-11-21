@@ -206,8 +206,11 @@ function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
   ui.closeDialog();
   const first = projects[0];
   if (!first) return;
+  const store = useProjects.getState();
+  const missing = projects.filter(p => !store.projects.some(current => current.id === p.id));
+  if (missing.length > 0) store.setAll([...store.projects, ...missing]);
   useUi.setState(s => ({ openProjects: new Set(s.openProjects).add(first.id) }));
-  // the dialog was open underneath: keep the agent it was opened for (the new-Claude / new-Codex shortcut), only the project changes
+  // Resume the suspended draft with the new project, keeping its agent shortcut prefill.
   if (returnTo === "createWorktree") ui.openCreate({ projectId: first.id, agent: ui.createDialog.agent });
 }
 

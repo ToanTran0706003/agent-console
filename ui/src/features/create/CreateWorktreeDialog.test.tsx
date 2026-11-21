@@ -95,7 +95,9 @@ test("field: Blank Terminal forces terminal and hides mode", async () => {
 });
 // S-CW-2
 test("field: Run on → host_id", async () => {
-  const { api, user } = await openDialog();
+  const configured = new FakeApi();
+  configured.seed.hosts.find(host => host.kind === "wsl")!.enabled = true;
+  const { api, user } = await openDialog({ projectId: "a" }, configured);
   await user.selectOptions(screen.getByLabelText(/Chạy trên|Run on/), "local");
   await submit(user);
   expect(lastCreate(api).host_id).toBe("local");
@@ -291,13 +293,14 @@ test("while a host is picked in the sidebar the session starts on it", async () 
   expect(lastCreate(api).host_id).toBe("wsl:Debian");
 });
 
-test("the last Project option adds a project and returns here with it picked; the + does the same; Esc closes only the top dialog", async () => {
+test("the Project option and + suspend the draft until Add project closes or returns a project", async () => {
   const api = new FakeApi();
   const { user } = await openDialog({ projectId: "a" }, api);
   await user.selectOptions(screen.getByLabelText(/^Dự án/), "__add");
   expect(useUi.getState().dialog).toEqual({ kind: "addProject", returnTo: "createWorktree" });
-  expect((screen.getByLabelText(/^Dự án/) as HTMLSelectElement).value).toBe("a");
+  expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
   act(() => useUi.getState().closeDialog());
+  expect(screen.getByLabelText(/^Dự án/)).toHaveValue("a");
   await user.click(screen.getByRole("button", { name: "Thêm dự án" }));
   expect(useUi.getState().dialog).toEqual({ kind: "addProject", returnTo: "createWorktree" });
   // M1's App code reopens the dialog with the new project (`projectsAdded`): the form follows

@@ -57,6 +57,8 @@ test("remote selection waits for its mapping, reads and plans on that host, and 
   const creations = vi.spyOn(api, "sessionCreate");
   const { user } = await openDialog(api);
   const picker = screen.getByLabelText(/Chạy trên/);
+  expect(picker.closest(".cw-field")?.parentElement).toHaveClass("cw-body");
+  expect(screen.getByLabelText("Dự án").closest(".cw-field")?.parentElement).toHaveClass("cw-body");
   expect(within(picker).queryByRole("option", { name: "Ubuntu" })).toBeNull();
   branches.mockClear();
   await user.selectOptions(picker, hostId);
@@ -162,10 +164,29 @@ test.each(["disabled", "removed"])("an explicit host that is %s keeps the pick a
   await user.selectOptions(screen.getByLabelText(/Chạy trên/), hostId);
   await waitFor(() => expect(create()).toBeEnabled());
   act(() => useHosts.setState(s => ({ hosts: state === "removed" ? s.hosts.filter(h => h.id !== hostId) : s.hosts.map(h => h.id === hostId ? { ...h, enabled: false } : h) })));
-  expect(screen.getByLabelText(/Chạy trên/)).toHaveValue(hostId);
+  expect(screen.queryByLabelText(/Chạy trên/)).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent(t("vm22.selectAnotherHost"));
   expect(create()).toBeDisabled();
+  await user.click(create());
+  await user.click(screen.getByLabelText(/Tạo từ/));
   await user.keyboard("{Control>}{Enter}{/Control}");
   expect(creations).not.toHaveBeenCalled();
+  screen.getByRole("button", { name: t("host.local") }).focus();
+  await user.keyboard(" ");
+  await waitFor(() => expect(create()).toBeEnabled());
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByLabelText("Agent")).toHaveFocus();
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  await waitFor(() => expect(creations).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ host_id: "local" })));
+});
+
+test("one enabled host hides Run on even with disabled hosts present", async () => {
+  const api = remoteApi();
+  api.seed.hosts = api.seed.hosts.map(host => ({ ...host, enabled: host.kind === "local" }));
+  await openDialog(api);
+  expect(screen.queryByLabelText(/Chạy trên/)).toBeNull();
+  expect(screen.queryByText(t("create.runOn"))).toBeNull();
+  expect(create()).toBeEnabled();
 });
 
 test("unknown WSL does not read branches, plan or preflight until Create", async () => {
@@ -240,6 +261,8 @@ test("a changed draft cancels creation waiting on user-triggered preflight", asy
   await waitFor(() => expect(create()).toBeEnabled());
   await user.click(create());
   expect(preflight).toHaveBeenCalledExactlyOnceWith(hostId);
+  expect(screen.getByRole("button", { name: t("create.addProject") })).toBeDisabled();
+  expect(within(screen.getByLabelText(t("create.project"))).getByRole("option", { name: t("create.addProjectOption") })).toBeDisabled();
   await user.type(screen.getByLabelText(pathLabel), "/changed");
   await act(async () => release(api.seed.hostPreflight));
   expect(creations).not.toHaveBeenCalled();

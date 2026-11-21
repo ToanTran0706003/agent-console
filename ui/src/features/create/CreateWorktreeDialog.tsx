@@ -56,6 +56,9 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const sessions = useSessions(s => s.byId);
   const settings = useSettings(s => s.settings);
   const filtered = useUi(s => s.hostFilter);
+  const suspended = useUi(s => s.dialog?.kind === "addProject");
+  // Modal mounts again after Add project. Keep the opener from the original mount.
+  const opener = useRef(document.activeElement);
   const agentSelect = useRef<HTMLSelectElement>(null);
   const inFlight = useRef(false);
   useMonitorPolling();
@@ -84,9 +87,14 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const [choicePick, setChoicePick] = useState<{ branch: string; choice: BranchChoice } | null>(null);
   const [newName, setNewName] = useState("");
 
-  // "Add a project" brings the user back here with the new project picked
+  // A branch typed for the previous project does not carry over to the new repository.
   useEffect(() => {
-    if (prefill.projectId) setProjectId(prefill.projectId);
+    if (!prefill.projectId) return;
+    setProjectId(prefill.projectId);
+    if (source === "branch") {
+      setText("");
+      setSource("smart");
+    }
   }, [prefill.projectId]);
 
   const picked = projects.find(p => p.id === projectId);
@@ -178,7 +186,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   function changeProject(id: string) {
     if (id === ADD_PROJECT) {
-      // this dialog stays underneath; App reopens it with the new project (`projectsAdded`)
+      if (inFlight.current) return;
+      // Suspend the modal while keeping this draft mounted; App selects the added project.
       useUi.getState().openDialog({ kind: "addProject", returnTo: "createWorktree" });
       return;
     }
@@ -375,61 +384,77 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     </label>
   );
 
+  // Keep all draft state above mounted, but only Add project owns an overlay and focus.
+  if (suspended) return null;
+
   return (
     <div className="cw-root" onKeyDown={onKeyDown}>
-      <Modal size="form" title={t("create.title")} onClose={() => useUi.getState().closeCreate()} closeLabel={t("common.close")} footer={footer}>
+      <Modal size="form" title={t("create.title")} closeLabel={t("common.close")} footer={footer} onClose={() => {
+        useUi.getState().closeCreate();
+        if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+      }}>
         <div className="cw-body">
-          <div className="cw-top">
-            <div className="cw-field">
-              <div className="cw-lab">
-                <label htmlFor={`${uid}-project`}>{t("create.project")}</label>
-                <Tooltip content={t("create.addProject")}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("create.addProject")} onClick={() => changeProject(ADD_PROJECT)}>
-                  <Icon name="plus" size={16} />
-                </button></Tooltip>
-              </div>
-              <span className="select-wrap"><select id={`${uid}-project`} className="select" value={project?.id ?? ""} onChange={e => changeProject(e.target.value)}>
-                {choices.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-                <option disabled>──────────</option>
-                <option value={ADD_PROJECT}>{t("create.addProjectOption")}</option>
-              </select></span>
-              {choices.length === 0 ? <div className="cw-help">{t("create.noProjects")}</div> : null}
-              {repos.length > 1 ? (
-                <span className="select-wrap"><select
-                  className="select cw-repo"
-                  aria-label={t("create.repo")}
-                  value={repo?.id ?? ""}
-                  onChange={e => {
-                    setRepoPick(e.target.value);
-                    setFromPick(null);
-                  }}
-                >
-                  {repos.map(r => (
-                    <option key={r.id} value={r.id}>
-                      {t("create.repoOption", { name: r.name })}
-                    </option>
-                  ))}
-                </select></span>
-              ) : null}
+          {choices.length === 0 ? <div className="cw-field">
+            <div className="cw-help">{t("create.noProjects")}</div>
+            <button type="button" className="btn btn-outline" disabled={busy} onClick={() => changeProject(ADD_PROJECT)}>
+              <Icon name="plus" size={16} />{t("create.addProject")}
+            </button>
+          </div> : <div className="cw-field">
+            <div className="cw-lab">
+              <label htmlFor={`${uid}-project`}>{t("create.project")}</label>
+              <Tooltip content={t("create.addProject")}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("create.addProject")} disabled={busy} onClick={() => changeProject(ADD_PROJECT)}>
+                <Icon name="plus" size={16} />
+              </button></Tooltip>
             </div>
-            <div className="cw-field">
-              <div className="cw-lab">
-                <label htmlFor={`${uid}-host`}>{t("create.runOn")}</label>
-              </div>
-              <span className="select-wrap"><select id={`${uid}-host`} className="select" value={hostId} onChange={e => setHostPick(e.target.value)}>
-                {invalidHost && <option value={hostId} disabled>{hostId}</option>}
-                {enabledHosts.map(h => (
-                  <option key={h.id} value={h.id}>
-                    {h.kind === "local" ? t("host.local") : hosts.some(other => other.id !== h.id && other.name === h.name) ? `${h.name} · ${h.id}` : h.name}
+            <span className="select-wrap"><select id={`${uid}-project`} className="select" value={project?.id ?? ""} onChange={e => changeProject(e.target.value)}>
+              {choices.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+              <option disabled>──────────</option>
+              <option value={ADD_PROJECT} disabled={busy}>{t("create.addProjectOption")}</option>
+            </select></span>
+            {repos.length > 1 ? (
+              <span className="select-wrap"><select
+                className="select cw-repo"
+                aria-label={t("create.repo")}
+                value={repo?.id ?? ""}
+                onChange={e => {
+                  setRepoPick(e.target.value);
+                  setFromPick(null);
+                }}
+              >
+                {repos.map(r => (
+                  <option key={r.id} value={r.id}>
+                    {t("create.repoOption", { name: r.name })}
                   </option>
                 ))}
               </select></span>
-              {invalidHost && <p className="cw-help" role="alert">{t("vm22.selectAnotherHost")}</p>}
+            ) : null}
+          </div>}
+          {enabledHosts.length > 1 ? <div className="cw-field">
+            <div className="cw-lab">
+              <label htmlFor={`${uid}-host`}>{t("create.runOn")}</label>
             </div>
-          </div>
+            <span className="select-wrap"><select id={`${uid}-host`} className="select" value={hostId} onChange={e => setHostPick(e.target.value)}>
+              {invalidHost && <option value={hostId} disabled>{hostId}</option>}
+              {enabledHosts.map(h => (
+                <option key={h.id} value={h.id}>
+                  {h.kind === "local" ? t("host.local") : hosts.some(other => other.id !== h.id && other.name === h.name) ? `${h.name} · ${h.id}` : h.name}
+                </option>
+              ))}
+            </select></span>
+            {invalidHost && <p className="cw-help" role="alert">{t("vm22.selectAnotherHost")}</p>}
+          </div> : invalidHost ? <div className="cw-field">
+            <p className="cw-help" role="alert">{t("vm22.selectAnotherHost")}</p>
+            {enabledHosts.map(h => <button key={h.id} type="button" className="btn btn-outline" onClick={() => {
+              setHostPick(h.id);
+              agentSelect.current?.focus();
+            }}>
+              {h.kind === "local" ? t("host.local") : h.name}
+            </button>)}
+          </div> : null}
 
           {remote && <div className="cw-field">
             <label htmlFor={`${uid}-remote-path`}>{t("vm22.repoPath")}</label>

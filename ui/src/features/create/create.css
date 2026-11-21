@@ -1,7 +1,6 @@
 /* @scale-checked */
 .cw-root { display: contents; }
 .cw-body, .cw-advb { display: flex; flex-direction: column; gap: var(--space-4); }
-.cw-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
 .cw-field { display: flex; flex-direction: column; gap: var(--space-1h); min-width: 0; }
 .cw-field > .select-wrap { width: 100%; }
 .cw-lab { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--h-sm); font-size: 14px; line-height: 20px; font-weight: 500; }
