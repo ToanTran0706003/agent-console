@@ -1,5 +1,24 @@
 import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
+import { teamSeed } from "./seed";
+
+// S-UB-5
+it("fake_team_restore_report", async () => {
+  const seed = teamSeed();
+  seed.lostEntries.push(...["team-lead", "team-w1"].map(sessionId => ({ sessionId, hostId: "local", teamLeadId: "team-lead", reason: "app_stopped" as const, foundAt: "now", conversation: true })));
+  const api = new FakeApi(seed);
+  const report = await api.teamRestore("team-lead");
+  expect(report.leadId).toBe("team-lead");
+  expect(report.members.map(([id]) => id)).toEqual(expect.arrayContaining(["team-lead", ...[1, 2, 3, 4, 5].map(n => `team-w${n}`)]));
+  expect(report.members).toContainEqual(["team-lead", { kind: "Restored" }]);
+  expect(report.members).toContainEqual(["team-w4", { kind: "LeftStopped" }]);
+  expect(report.queueTotal).toBe(1);
+  expect(report.messagesTotal).toBe(0);
+  expect((await api.teamRestore("team-lead")).queueTotal).toBe(0);
+  expect((await api.lostList()).some(e => e.teamLeadId === "team-lead")).toBe(false);
+  await api.teamPendingDiscard("team-lead");
+  expect((await api.teamView("team-lead")).queued).toEqual([]);
+});
 
 // S-UB-3
 it("dismissed_lost_stays_restorable", async () => {

@@ -100,6 +100,8 @@ export interface Api {
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]>;
   lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]>;
   lostDismiss(sessionIds: string[]): Promise<void>;
+  teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport>;
+  teamPendingDiscard(leadId: string): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;
   teamRequests(): Promise<SpawnRequest[]>;
   teamSpawnAnswer(requestId: string, allow: boolean): Promise<void>;

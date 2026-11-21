@@ -103,6 +103,7 @@ impl Core {
         self.recovery.get_or_init(|| {
             recovery::RecoveryService::new(self.db.clone())
                 .with_terminal(self.sessions.clone(), self.terminal.clone())
+                .with_team(self.team.clone())
         })
     }
     /// Starts the sampler only when monitoring is first used. Its callbacks own service Arcs,

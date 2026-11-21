@@ -177,6 +177,8 @@ fn main() {
             commands::ubuntu::session_clear_history,
             commands::ubuntu::lost_dismiss,
             commands::ubuntu::lost_restore,
+            commands::ubuntu::team_restore,
+            commands::ubuntu::team_pending_discard,
             commands::sessions::sessions_list,
             commands::sessions::session_create,
             commands::sessions::session_update,

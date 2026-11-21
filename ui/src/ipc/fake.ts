@@ -1084,12 +1084,16 @@ export class FakeApi implements Api {
   }
 
   private teamSnapshot(leadId: string): TeamView {
-    this.sessionById(leadId);
+    const lead = this.sessionById(leadId);
+    const members = lead.team?.role === "lead" ? this.sessions.filter(s => s.id === leadId || s.team?.role === "worker" && s.team.lead_id === leadId) : [];
+    const used = members.reduce((n, s) => n + (this.seed.transcripts[s.id] ?? []).reduce((sum, row) =>
+      sum + (row.event.type === "turn_completed" ? (row.event.input_tokens ?? 0) + (row.event.output_tokens ?? 0) : 0), 0), 0);
+    const budget = this.seed.settings.team.token_budget;
     return structuredClone({
       lead_id: leadId,
       running: this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s)).length,
       per_session_limit: this.seed.settings.team.max_workers_per_session,
-      tokens_used: 0, token_budget: this.seed.settings.team.token_budget, paused: false,
+      tokens_used: used, token_budget: budget, paused: budget > 0 && used >= budget,
       queued: (this.seed.teamQueued ?? []).filter(q => q.lead_id === leadId),
       spawn_requests: (this.seed.teamRequests ?? []).filter(r => r.lead_id === leadId),
     });
@@ -1102,6 +1106,94 @@ export class FakeApi implements Api {
   async teamView(leadId: string): Promise<TeamView> {
     this.log("teamView", leadId);
     return this.teamSnapshot(leadId);
+  }
+
+  async teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
+    this.log("teamRestore", leadId);
+    const lead = this.sessionById(leadId);
+    if (lead.team?.role !== "lead") throw new Error("not a team lead");
+    const workers = this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId);
+    const saved = (this.seed.teamQueued ?? []).filter(q => q.lead_id === leadId);
+    const report: import("../bindings/TeamRestoreReport").TeamRestoreReport = {
+      leadId, members: [], queueRestored: 0, queueTotal: saved.length,
+      messagesDelivered: 0, messagesTotal: workers.reduce((n, w) => n + (this.queues.get(w.id)?.length ?? 0), 0),
+    };
+    const lost = (id: string) => this.seed.lostEntries.some(e => e.sessionId === id);
+    const budget = this.seed.settings.team.token_budget;
+    const used = this.teamSnapshot(leadId).tokens_used;
+    const refusal = lead.host_id !== "local" ? "remote_team_not_supported" : budget > 0 && used >= budget ? "team_paused" : this.seed.teamRestoreFailures?.[leadId];
+    if (refusal) {
+      report.members.push([leadId, { kind: "NotRestored", reason: refusal }]);
+      for (const w of workers) report.members.push([w.id, lost(w.id) ? { kind: "NotRestored", reason: refusal === "team_paused" ? refusal : "lead_not_restored" } : { kind: "LeftStopped" }]);
+      return report;
+    }
+    const restore = (session: Session) => {
+      if (lost(session.id)) this.appendItem(session.id, { type: "notice", text: "notice.team_restored_cut" });
+      this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== session.id);
+      this.restored.add(session.id);
+      this.moveTo(session.id, "waiting_input");
+    };
+    restore(lead);
+    report.members.push([leadId, { kind: "Restored" }]);
+    for (const w of workers) {
+      if (!lost(w.id)) { report.members.push([w.id, this.restored.has(w.id) || this.teamRunning(w) ? { kind: "Restored" } : { kind: "LeftStopped" }]); continue; }
+      const failure = this.seed.teamRestoreFailures?.[w.id];
+      if (failure) { report.members.push([w.id, { kind: "NotRestored", reason: failure }]); continue; }
+      const running = workers.filter(s => s.id !== w.id && this.teamRunning(s)).length;
+      const global = this.sessions.filter(s => s.team?.role === "worker" && s.id !== w.id && this.teamRunning(s)).length;
+      if (running >= this.seed.settings.team.max_workers_per_session || global >= this.seed.settings.team.max_workers_global) {
+        const queued = this.seed.teamQueued ??= [];
+        if (!Object.values(this.seed.teamRestoreQueued ?? {}).includes(w.id)) {
+          const queueId = `restore-${w.id}`;
+          queued.push({ queue_id: queueId, lead_id: leadId, handle: `w${workers.indexOf(w) + 1}`, title: w.title, agent: w.agent, edit: false, position: queued.length + 1, reason: running >= this.seed.settings.team.max_workers_per_session ? "session_limit" : "global_limit" });
+          (this.seed.teamRestoreQueued ??= {})[queueId] = w.id;
+        }
+        report.members.push([w.id, { kind: "Queued" }]);
+        continue;
+      }
+      restore(w);
+      report.members.push([w.id, { kind: "Restored" }]);
+    }
+    for (const q of saved) {
+      const targetId = this.seed.teamRestoreQueued?.[q.queue_id];
+      const running = this.sessions.filter(s => s.id !== targetId && s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s)).length;
+      const global = this.sessions.filter(s => s.id !== targetId && s.team?.role === "worker" && this.teamRunning(s)).length;
+      if (running >= this.seed.settings.team.max_workers_per_session || global >= this.seed.settings.team.max_workers_global) { report.queueRestored++; continue; }
+      if (targetId) {
+        restore(this.sessionById(targetId));
+        const member = report.members.find(([id]) => id === targetId);
+        if (member) member[1] = { kind: "Restored" };
+        delete this.seed.teamRestoreQueued![q.queue_id];
+      } else {
+        const worker = this.createTeamWorker({ request_id: q.queue_id, lead_id: leadId, title: q.title, agent: q.agent, edit: q.edit, task: this.seed.teamPendingTasks?.[q.queue_id] ?? q.title });
+        report.members.push([worker.id, { kind: "Restored" }]);
+      }
+      this.seed.teamQueued = (this.seed.teamQueued ?? []).filter(row => row.queue_id !== q.queue_id);
+      report.queueRestored++;
+    }
+    for (const w of workers) {
+      if (!report.members.some(([id, o]) => id === w.id && o.kind === "Restored")) continue;
+      for (const m of [...(this.queues.get(w.id) ?? [])]) {
+        await this.sessionQueueSendNow(w.id, m.id);
+        report.messagesDelivered++;
+      }
+    }
+    this.announceTeam(leadId);
+    return structuredClone(report);
+  }
+
+  async teamPendingDiscard(leadId: string): Promise<void> {
+    this.log("teamPendingDiscard", leadId);
+    const lead = this.sessionById(leadId);
+    if (lead.team?.role !== "lead") throw new Error("not a team lead");
+    for (const q of this.seed.teamQueued ?? []) {
+      if (q.lead_id !== leadId) continue;
+      if (this.seed.teamRestoreQueued) delete this.seed.teamRestoreQueued[q.queue_id];
+      if (this.seed.teamPendingTasks) delete this.seed.teamPendingTasks[q.queue_id];
+    }
+    this.seed.teamQueued = (this.seed.teamQueued ?? []).filter(q => q.lead_id !== leadId);
+    for (const worker of this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId)) this.queues.delete(worker.id);
+    this.announceTeam(leadId);
   }
 
   async teamRequests(): Promise<SpawnRequest[]> {
