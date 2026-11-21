@@ -38,8 +38,9 @@ impl QueueStore {
         text: &str,
         attachments: &[String],
     ) -> Result<QueuedMessage> {
-        let conn = self.db.conn();
-        let position = conn.query_row(
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        let position = tx.query_row(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM queued_messages WHERE session_id = ?1",
             [session_id],
             |row| row.get(0),
@@ -51,10 +52,23 @@ impl QueueStore {
             text: text.into(),
             attachments: attachments.to_vec(),
         };
-        conn.execute(
+        tx.execute(
             "INSERT INTO queued_messages(id, session_id, position, text, attachments_json) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![queued.id, session_id, position, text, serde_json::to_string(attachments).expect("string array")],
         )?;
+        tx.execute(
+            "INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at)
+             SELECT ?1,s.team_lead_id,'message',s.id,
+               (SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE lead_id=s.team_lead_id AND kind='message'),?2,?3 FROM sessions s
+             WHERE s.id=?4 AND s.team_role='worker' AND s.team_lead_id IS NOT NULL",
+            params![
+                queued.id,
+                serde_json::to_string(&queued).expect("queued data serializes"),
+                crate::ids::now_rfc3339(),
+                session_id
+            ],
+        )?;
+        tx.commit()?;
         Ok(queued)
     }
 
@@ -69,10 +83,22 @@ impl QueueStore {
     }
 
     pub fn remove(&self, session_id: &str, id: &str) -> Result<()> {
-        self.db.conn().execute(
-            "DELETE FROM queued_messages WHERE session_id = ?1 AND id = ?2",
+        self.delivered(session_id, id)
+    }
+
+    /// Successful delivery and explicit user removal both retire the work atomically.
+    pub(crate) fn delivered(&self, session_id: &str, id: &str) -> Result<()> {
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM queued_messages WHERE session_id=?1 AND id=?2",
             params![session_id, id],
         )?;
+        tx.execute(
+            "DELETE FROM team_pending WHERE kind='message' AND worker_id=?1 AND id=?2",
+            params![session_id, id],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -94,10 +120,43 @@ impl QueueStore {
     }
 
     pub fn clear(&self, session_id: &str) -> Result<()> {
-        self.db.conn().execute(
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
             "DELETE FROM queued_messages WHERE session_id = ?1",
             [session_id],
         )?;
+        tx.execute(
+            "DELETE FROM team_pending WHERE kind='message' AND worker_id=?1",
+            [session_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Upgrade old queues once at core open, without sending or changing ids.
+    pub(crate) fn backfill(db: &Db) -> Result<()> {
+        let mut conn = db.conn();
+        let tx = conn.transaction()?;
+        let messages: Vec<QueuedMessage> = {
+            // Legacy rows have no creation timestamp comparable to the ledger.
+            // Keep existing ord values and append legacy messages in enqueue (rowid) order across workers.
+            let mut stmt = tx.prepare(&format!("{SELECT} WHERE session_id IN (SELECT id FROM sessions WHERE team_role='worker' AND team_lead_id IS NOT NULL) ORDER BY rowid"))?;
+            let rows = stmt
+                .query_map([], row_message)?
+                .collect::<rusqlite::Result<_>>()?;
+            rows
+        };
+        for message in messages {
+            tx.execute(
+                "INSERT OR IGNORE INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at)
+                 SELECT ?1,s.team_lead_id,'message',s.id,
+                 (SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE lead_id=s.team_lead_id AND kind='message'),?2,?3
+                 FROM sessions s WHERE s.id=?4 AND s.team_role='worker' AND s.team_lead_id IS NOT NULL",
+                params![message.id, serde_json::to_string(&message).expect("queued data serializes"), crate::ids::now_rfc3339(), message.session_id],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 }

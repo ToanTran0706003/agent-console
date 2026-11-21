@@ -34,7 +34,7 @@ use state::{next_state, StateInput};
 type DeleteCheck<'a> = dyn Fn(&Session) -> Result<()> + 'a;
 
 pub struct SessionService {
-    db: Arc<Db>,
+    pub(crate) db: Arc<Db>,
     sink: Arc<dyn EventSink>,
     runtime: Arc<dyn SessionRuntime>,
     settings: Arc<SettingsService>,
@@ -602,7 +602,9 @@ impl SessionService {
         if !may_start() {
             return self.set_state_input(&session.id, StateInput::Slept);
         }
+        hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
         if let Err(error) = self.runtime.start(&session) {
+            hooks::lifecycle::clear_team_live(&self.db.conn(), &session.id)?;
             // ChatRuntime reports its own translated spawn error. Terminal and
             // other runtimes may only report Exited or return an error.
             let already_reported = queries::transcript(&self.db.conn(), &session.id)?
@@ -705,6 +707,9 @@ impl SessionService {
             Ok(sessions) => {
                 for session in sessions {
                     if self.runtime.is_running(&session.id) {
+                        if let Err(error) = self.record_team_stop(&session.id) {
+                            tracing::warn!(id = %session.id, %error, "cannot record team app stop");
+                        }
                         if let Err(error) = self.runtime.stop(&session.id) {
                             tracing::warn!(id = %session.id, %error, "cannot stop session during shutdown");
                         }
@@ -1307,6 +1312,17 @@ impl SessionService {
         let (session, changed) = {
             let conn = self.db.conn();
             let mut session = queries::get(&conn, id)?;
+            if matches!(input, StateInput::Woke | StateInput::Spawned) {
+                hooks::lifecycle::record_team_boot(&conn, id)?;
+            }
+            if matches!(
+                input,
+                StateInput::Slept
+                    | StateInput::ProcessExited { .. }
+                    | StateInput::Agent(AgentEvent::Exited { .. })
+            ) {
+                hooks::lifecycle::clear_team_live(&conn, id)?;
+            }
             let state = next_state(session.state, &input);
             let changed = state != session.state;
             if changed {
@@ -1320,6 +1336,14 @@ impl SessionService {
             self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         }
         Ok(session)
+    }
+
+    pub(crate) fn record_team_stop(&self, id: &str) -> Result<()> {
+        hooks::lifecycle::record_team_stop(
+            &self.db.conn(),
+            id,
+            hooks::lifecycle::windows_boot_marker,
+        )
     }
 
     /// First-prompt naming (S-CW-9, S-SE-12): independent title/branch switches;
