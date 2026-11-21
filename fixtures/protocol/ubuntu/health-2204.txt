@@ -1,0 +1,15 @@
+@@boot
+22222222-2222-4222-8222-222222222222
+@@os
+NAME="Ubuntu"
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+@@reboot
+@@missing
+@@updates
+0 updates can be applied immediately.
+0 of these updates are standard security updates.
+@@failed
+@@df
+Filesystem 1024-blocks Used Available Capacity Mounted on
+/dev/demo1 104857600 52428800 52428800 50% /
+@@end

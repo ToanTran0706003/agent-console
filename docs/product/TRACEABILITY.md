@@ -203,7 +203,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-UB-3 | **ACCEPTED GAP**: Accepted gap: planned in M13-T08 |
 | S-UB-4 | **ACCEPTED GAP**: Accepted gap: planned in M13-T07 |
 | S-UB-5 | **ACCEPTED GAP**: Accepted gap: planned in M13-T10 |
-| S-UB-6 | **ACCEPTED GAP**: Accepted gap: planned in M13-T04 |
+| S-UB-6 | ui/src/ipc/fake.health.test.ts::fake_snapshot_has_health<br>crates/ac-core/src/hosts/health.rs::parse_health_ubuntu_2404<br>crates/ac-core/src/hosts/health.rs::parse_health_ubuntu_2204<br>crates/ac-core/src/hosts/health.rs::parse_health_missing_files_are_none<br>crates/ac-core/src/hosts/health.rs::lists_are_capped<br>crates/ac-core/src/hosts/health.rs::health_script_is_constant_and_read_only<br>crates/ac-core/src/monitor/service.rs::health_read_does_not_block_sampler<br>crates/ac-core/src/monitor/service.rs::health_every_60s_only_while_watched<br>crates/ac-core/src/monitor/service.rs::stopped_distro_never_read<br>crates/ac-core/src/monitor/service.rs::incomplete_block_keeps_last_good |
 | S-UB-7 | **ACCEPTED GAP**: Accepted gap: planned in M13-T15 |
 | S-UB-8 | **ACCEPTED GAP**: Accepted gap: planned in M13-T14 |
 | S-UB-9 | **ACCEPTED GAP**: Accepted gap: planned in M13-T16 |
@@ -257,7 +257,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UB-3: Accepted gap: planned in M13-T08
 - S-UB-4: Accepted gap: planned in M13-T07
 - S-UB-5: Accepted gap: planned in M13-T10
-- S-UB-6: Accepted gap: planned in M13-T04
 - S-UB-7: Accepted gap: planned in M13-T15
 - S-UB-8: Accepted gap: planned in M13-T14
 - S-UB-9: Accepted gap: planned in M13-T16
