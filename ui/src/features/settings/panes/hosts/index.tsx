@@ -56,7 +56,7 @@ function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run
 
   const folderChanged = folder !== (host.work_root ?? "");
   return <div role="group" aria-label={host.name}>
-    <SettingsRow label={host.name} description={t(`vm21.kind.${host.kind}`)}>
+    <SettingsRow label={host.name} description={t(`vm21.kind.${host.kind}`)} hint={host.kind === "wsl" ? t("vm21.experimental") : undefined}>
       <label><input type="checkbox" className="checkbox" checked={host.enabled} disabled={busy} onChange={e => {
         const enabled = e.currentTarget.checked;
         run(async () => replaceHost(await api.hostUpdate(host.id, { enabled })));
@@ -123,7 +123,7 @@ export function HostsSection({ visible }: SectionProps) {
     {visible("hosts.list") && <div data-row="hosts.list" data-settings-section="hosts.list"
       data-settings-search-title={t("settings.hosts.list")} aria-busy={busy}>
       {hosts.map(host => <HostSettings key={host.id} host={host} busy={busy} run={run} />)}
-      <SettingsRow label={t("vm21.addHost")} description={t("vm21.addDescription")}>
+      <SettingsRow label={t("vm21.addHost")} description={t("vm21.addDescription")} hint={t("vm21.experimental")}>
         <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => pick("ssh")}>{t("vm21.addSsh")}</button>
         <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => pick("docker")}>{t("vm21.addDocker")}</button>
       </SettingsRow>

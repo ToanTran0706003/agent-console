@@ -12,6 +12,18 @@ function renderHosts(api = new FakeApi()) {
   return renderWithApi(<HostsSection visible={() => true} />, api);
 }
 
+it.each([
+  ["en", "Add SSH host", "Experimental"],
+  ["vi", "Thêm máy chủ SSH", "Thử nghiệm"],
+] as const)("labels remote host setup as experimental in %s", async (language, sshButton, experimental) => {
+  setLanguage(language);
+  renderHosts();
+  const wsl = await screen.findByRole("group", { name: "Ubuntu" });
+  const addRow = screen.getByRole("button", { name: sshButton }).closest<HTMLElement>("[data-settings-row]")!;
+  expect(within(addRow).getByText(experimental, { exact: false })).toBeVisible();
+  expect(within(wsl).getByText(experimental, { exact: false })).toBeVisible();
+});
+
 // S-VM-8
 it("enables a detected WSL distro and saves its work folder", async () => {
   const { api, user } = renderHosts();
