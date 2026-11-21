@@ -1,9 +1,26 @@
 {
   "provenance": "synthetic, unproven until M13-T01; Ubuntu 22.04",
   "cwd": "/home/demo/wt/a.b",
+  "colliding_cwd": "/home/demo/wt/a-b",
   "files_newest_first": [
-    "$HOME/.claude/projects/-home-demo-wt-a-b/019a9c20-1234-7000-8000-12345678abcd.jsonl",
-    "$HOME/.claude/projects/-home-demo-wt-a-b/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl"
+    {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/bbbbbbbb-1111-4222-8333-444444444444.jsonl", "lines": [
+      {"type": "summary", "summary": "newest file of the shared folder, but it belongs to the colliding path"},
+      {"type": "user", "cwd": "/home/demo/wt/a-b", "sessionId": "bbbbbbbb-1111-4222-8333-444444444444"}
+    ]},
+    {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/not-a-uuid.jsonl", "lines": [
+      {"type": "user", "cwd": "/home/demo/wt/a.b"}
+    ]},
+    {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/cccccccc-1111-4222-8333-444444444444.jsonl", "lines": [
+      {"type": "summary", "summary": "no top-level cwd anywhere in this file"}
+    ]},
+    {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/019a9c20-1234-7000-8000-12345678abcd.jsonl", "lines": [
+      {"type": "file-history-snapshot", "snapshot": {"cwd": "/home/demo/wt/a-b"}},
+      {"type": "user", "cwd": "/home/demo/wt/a.b", "sessionId": "019a9c20-1234-7000-8000-12345678abcd"}
+    ]},
+    {"path": "$HOME/.claude/projects/-home-demo-wt-a-b/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl", "lines": [
+      {"type": "user", "cwd": "/home/demo/wt/a.b"}
+    ]}
   ],
-  "stdout": "019a9c20-1234-7000-8000-12345678abcd\n"
+  "stdout": "019a9c20-1234-7000-8000-12345678abcd\n",
+  "colliding_stdout": "bbbbbbbb-1111-4222-8333-444444444444\n"
 }
