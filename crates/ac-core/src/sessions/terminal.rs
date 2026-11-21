@@ -10,6 +10,7 @@ use crate::model::{
     Account, AgentKind, Host, HostKind, Provider, Session, SessionMode, SessionState, TeamRole,
 };
 use crate::pty::{PtyHooks, PtyManager, PtySpec};
+use crate::recovery::wsl_ready;
 use crate::settings::SettingsService;
 use crate::team::{launch::TerminalTeamArgs, TeamService};
 use crate::{CoreError, Result};
@@ -35,7 +36,7 @@ trait RestoreTransport {
         start()
     }
     fn preflight(&self, host: &Host) -> Result<crate::monitor::Preflight> {
-        crate::hosts::preflight::preflight(host)
+        crate::hosts::preflight::preflight_for_restore(host)
     }
     fn has(&self, context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
         remote_has(context, session, &|| Ok(()))
@@ -307,16 +308,6 @@ fn remote_terminal_exit_state(host: HostKind, code: Option<i32>) -> SessionState
     } else {
         SessionState::Exited
     }
-}
-
-/// A stopped WSL distro is never started by `wsl.exe -d`: only a distro of the latest `--running` read may run a
-/// command; no WSL host (or no distro name) is not asked.
-fn wsl_ready(host: &Host, read_running: impl FnOnce() -> Option<Vec<String>>) -> bool {
-    host.kind != HostKind::Wsl
-        || host.distro.as_deref().is_some_and(|distro| {
-            read_running()
-                .is_some_and(|running| crate::monitor::remote::may_probe(distro, &running))
-        })
 }
 
 /// [`remote_capture`] for a command on the tmux of `context`'s host. The WSL distro is checked again right after the
@@ -1735,7 +1726,12 @@ impl TerminalRuntime {
             Ok(())
         };
         if create {
-            let preflight = crate::hosts::preflight::preflight(&context.host)?;
+            // A restore has a budget of its own: a preflight that spent it is a timeout, not a failed preflight.
+            let preflight = if restoring {
+                crate::hosts::preflight::preflight_for_restore(&context.host)?
+            } else {
+                crate::hosts::preflight::preflight(&context.host)?
+            };
             if !preflight.ok
                 || match session.agent {
                     AgentKind::Blank => false,
@@ -2578,6 +2574,7 @@ pub(crate) use tests::{
     assert_no_conversation_needs_explicit_fresh_agent,
     assert_restore_checks_preflight_and_ownership, assert_restore_reattaches_when_tmux_still_there,
     assert_restore_respects_max_terminals, assert_stopped_distro_started_only_by_restore,
+    assert_sub_step_deadline_is_restore_timed_out,
 };
 
 #[cfg(test)]
@@ -2674,7 +2671,7 @@ mod tests {
     #[test]
     fn restore_failed_lookup_never_starts_fresh_agent() {
         for fresh in [false, true] {
-            for lookup in ["refused", "exit", "timeout"] {
+            for lookup in ["refused", "exit", "timeout", "script_read_failure"] {
                 let f = restore_fixture();
                 let transport = PretendRestore {
                     lookup,
@@ -2745,6 +2742,8 @@ mod tests {
     struct PretendRestore {
         boot_state: &'static str,
         lookup: &'static str,
+        /// The step whose gate budget has run out ("preflight" or "boot"), the restore's own budget still whole.
+        expire: &'static str,
         up: std::cell::Cell<Option<bool>>,
         preflight_ok: bool,
         present: bool,
@@ -2757,6 +2756,7 @@ mod tests {
             Self {
                 boot_state: "ok",
                 lookup: "found",
+                expire: "",
                 up: std::cell::Cell::new(Some(true)),
                 preflight_ok: true,
                 present: false,
@@ -2767,7 +2767,19 @@ mod tests {
         }
     }
     impl RestoreTransport for PretendRestore {
-        fn read_boot(&self, _: &Host) -> Result<crate::hosts::boot::BootId> {
+        fn read_boot(&self, host: &Host) -> Result<crate::hosts::boot::BootId> {
+            if self.expire == "boot" {
+                let health = crate::hosts::health::read_via(
+                    host,
+                    &|| true,
+                    || None,
+                    |_, _| Err(CoreError::DeadlineExceeded),
+                )?;
+                return Ok(crate::hosts::boot::BootId::from_health(
+                    host.kind,
+                    health.as_ref(),
+                ));
+            }
             if self.boot_state == "error" {
                 return Err(CoreError::Process("pretend read failure".into()));
             }
@@ -2794,8 +2806,13 @@ mod tests {
             self.up.set(Some(true));
             Ok(())
         }
-        fn preflight(&self, _: &Host) -> Result<crate::monitor::Preflight> {
+        fn preflight(&self, host: &Host) -> Result<crate::monitor::Preflight> {
             self.calls.borrow_mut().push("preflight");
+            if self.expire == "preflight" {
+                return crate::hosts::preflight::preflight_via(host, true, |_, _| {
+                    Err(CoreError::DeadlineExceeded)
+                });
+            }
             Ok(crate::monitor::Preflight {
                 ok: self.preflight_ok,
                 claude: Some("demo".into()),
@@ -2819,6 +2836,27 @@ mod tests {
                         stdout: String::new(),
                         stderr: String::new(),
                     })),
+                    // The real finder script on a HOME that holds this worktree's transcript, with a failing ls: it
+                    // must end with a failure code, which is a failed lookup and never "no conversation".
+                    "script_read_failure" => {
+                        use crate::hosts::conversation::tests::{finder_result, put};
+                        let home = tempfile::TempDir::new().unwrap();
+                        let folder = cwd.replace(['/', '.'], "-");
+                        let transcript = "019a9c20-1234-7000-8000-12345678abcd";
+                        put(
+                            home.path(),
+                            &format!(".claude/projects/{folder}/{transcript}.jsonl"),
+                            &[serde_json::json!({"type": "user", "cwd": cwd})],
+                            0,
+                        );
+                        let (code, stdout) =
+                            finder_result(home.path(), "claude", cwd, Some(("ls", "exit 2")));
+                        Ok(Some(crate::proc::Captured {
+                            success: code == Some(0),
+                            stdout,
+                            stderr: String::new(),
+                        }))
+                    }
                     _ => Err(CoreError::Process("pretend timeout".into())),
                 }
             })
@@ -2837,6 +2875,44 @@ mod tests {
                 .push(if create { "create" } else { "attach" });
             self.resumed.borrow_mut().push(resume.map(str::to_owned));
             Ok(())
+        }
+    }
+
+    /// A step's own gate budget runs out while the restore's 60 s are not spent: the restore is told so by
+    /// `DeadlineExceeded` (never swallowed into a refusal), starts nothing, keeps the entry, and is a timeout.
+    pub(crate) fn assert_sub_step_deadline_is_restore_timed_out() {
+        use crate::recovery::{restore_outcome, RestoreOutcome};
+        for expire in ["preflight", "boot"] {
+            let f = restore_fixture();
+            let transport = PretendRestore {
+                expire,
+                ..Default::default()
+            };
+            assert!(!crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero());
+            let result = f
+                .runtime
+                .restore_remote_with(&f.sessions, &f.id, true, &transport);
+            assert!(
+                matches!(result, Err(CoreError::DeadlineExceeded)),
+                "{expire}: {result:?}"
+            );
+            assert!(!transport.calls.borrow().contains(&"create"), "{expire}");
+            assert_eq!(
+                restore_outcome(result),
+                RestoreOutcome::Failed {
+                    reason: "restore_timed_out".into()
+                },
+                "{expire}"
+            );
+            let lost: bool =
+                f.db.conn()
+                    .query_row(
+                        "SELECT lost_reason IS NOT NULL FROM sessions WHERE id=?1",
+                        [&f.id],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+            assert!(lost, "{expire}");
         }
     }
 

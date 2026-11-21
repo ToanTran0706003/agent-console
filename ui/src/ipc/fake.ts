@@ -289,8 +289,10 @@ export class FakeApi implements Api {
     return sessionIds.map(sessionId => {
       const entry = this.seed.lostEntries.find(e => e.sessionId === sessionId);
       let outcome: import("../bindings/RestoreOutcome").RestoreOutcome;
-      if (this.restored.has(sessionId)) outcome = { kind: "AlreadyRunning" };
-      else if (!entry) outcome = { kind: "Failed", reason: this.sessions.some(s => s.id === sessionId) ? "session_not_lost" : "session_not_found" };
+      // Same order as Rust (recovery/mod.rs restore_with): the session row first, then the ledger, then the lost mark.
+      if (!this.sessions.some(s => s.id === sessionId)) outcome = { kind: "Failed", reason: "session_not_found" };
+      else if (this.restored.has(sessionId)) outcome = { kind: "AlreadyRunning" };
+      else if (!entry) outcome = { kind: "Failed", reason: "session_not_lost" };
       else outcome = this.seed.restoreOutcomes[sessionId] ?? (entry.conversation === true || freshAgent
         ? { kind: "Restored" } : { kind: "NoConversation" });
       if (outcome.kind === "Restored" || outcome.kind === "AlreadyRunning") {
@@ -327,7 +329,7 @@ export class FakeApi implements Api {
   }
   async lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
     this.log("lostList");
-    return structuredClone(this.seed.lostEntries.filter(e => !this.dismissedLost.has(e.sessionId))).sort((a, b) =>
+    return structuredClone(this.seed.lostEntries.filter(e => !this.dismissedLost.has(e.sessionId) && this.sessions.some(s => s.id === e.sessionId))).sort((a, b) =>
       a.hostId.localeCompare(b.hostId) || a.foundAt.localeCompare(b.foundAt));
   }
 

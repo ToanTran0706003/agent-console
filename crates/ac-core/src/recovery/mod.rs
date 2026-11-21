@@ -113,26 +113,7 @@ impl RecoveryService {
                 };
             };
             let _deadline = crate::hosts::gate::CommandDeadline::new(Duration::from_secs(60));
-            terminal
-                .restore_remote(sessions, id, fresh)
-                .unwrap_or_else(|error| match error {
-                    crate::CoreError::DeadlineExceeded => RestoreOutcome::Failed {
-                        reason: "restore_timed_out".into(),
-                    },
-                    _ if crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero() => {
-                        RestoreOutcome::Failed {
-                            reason: "restore_timed_out".into(),
-                        }
-                    }
-                    crate::CoreError::Invalid(ref text)
-                        if text.starts_with("Too many terminals open (limit ") =>
-                    {
-                        RestoreOutcome::Waiting
-                    }
-                    _ => RestoreOutcome::Failed {
-                        reason: "restore_failed".into(),
-                    },
-                })
+            restore_outcome(terminal.restore_remote(sessions, id, fresh))
         })
     }
 
@@ -371,6 +352,30 @@ impl RecoveryService {
     }
 }
 
+/// What a restore that ended with `result` reports. A spent budget is a timeout whichever step spent it: the gate's own
+/// per-command budget (a sub-step) ends before the 60 s of the whole restore, and only the whole one is seen by
+/// `gate::remaining`.
+pub(crate) fn restore_outcome(result: Result<RestoreOutcome>) -> RestoreOutcome {
+    result.unwrap_or_else(|error| match error {
+        crate::CoreError::DeadlineExceeded => RestoreOutcome::Failed {
+            reason: "restore_timed_out".into(),
+        },
+        _ if crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero() => {
+            RestoreOutcome::Failed {
+                reason: "restore_timed_out".into(),
+            }
+        }
+        crate::CoreError::Invalid(ref text)
+            if text.starts_with("Too many terminals open (limit ") =>
+        {
+            RestoreOutcome::Waiting
+        }
+        _ => RestoreOutcome::Failed {
+            reason: "restore_failed".into(),
+        },
+    })
+}
+
 pub(crate) fn running(host: &Host) -> Option<bool> {
     if host.kind == HostKind::Wsl {
         let names = crate::monitor::remote::read_wsl_running()?;
@@ -384,7 +389,18 @@ pub(crate) fn running(host: &Host) -> Option<bool> {
 }
 
 pub(crate) fn wsl_running(host: &Host) -> bool {
-    running(host) == Some(true)
+    wsl_ready(host, crate::monitor::remote::read_wsl_running)
+}
+
+/// A stopped WSL distro is never started by `wsl.exe -d`: only a distro of the latest `--running` read may run a command;
+/// a host that is not WSL needs no read, and a WSL host without a distro name is not asked. Every probe builds its
+/// `ready` from this, with the reader passed in, so that a test can put a pretend reader behind the production code.
+pub(crate) fn wsl_ready(host: &Host, read_running: impl FnOnce() -> Option<Vec<String>>) -> bool {
+    host.kind != HostKind::Wsl
+        || host.distro.as_deref().is_some_and(|distro| {
+            read_running()
+                .is_some_and(|running| crate::monitor::remote::may_probe(distro, &running))
+        })
 }
 
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
@@ -451,16 +467,20 @@ mod tests {
     fn stopped_distro_started_only_by_restore() {
         crate::sessions::terminal::assert_stopped_distro_started_only_by_restore();
         // Production probes must recheck after admission, not just before queuing.
+        // (The behaviour is proved per entry point by hosts::gate::stopped_while_queued_probe_paths_run_nothing.)
         for source in [
             include_str!("../hosts/preflight.rs"),
             include_str!("../hosts/ports.rs"),
+            include_str!("../hosts/health.rs"),
+            include_str!("../hosts/conversation.rs"),
+            include_str!("../git/mod.rs"),
         ] {
             let production = source.split("#[cfg(test)]").next().unwrap();
             assert!(
-                production.contains(".run_if("),
+                production.contains(".run_if"),
                 "probe can start a stopped distro"
             );
-            assert!(production.contains("wsl_running(host)"));
+            assert!(production.contains("wsl_ready(host"));
         }
         let mut callers = Vec::new();
         fn scan(
@@ -723,6 +743,41 @@ mod tests {
         assert_eq!(events[0].fields["session"], id);
         assert!(!format!("{events:?}").contains("secret"));
     }
+
+    // S-UB-3
+    #[test]
+    fn restore_sub_step_deadline_is_restore_timed_out() {
+        use crate::CoreError;
+        // A step's own budget ends before the restore's 60 s: the steps report it, and it is a timeout.
+        crate::sessions::terminal::assert_sub_step_deadline_is_restore_timed_out();
+        let timed_out = RestoreOutcome::Failed {
+            reason: "restore_timed_out".into(),
+        };
+        assert_eq!(restore_outcome(Err(CoreError::DeadlineExceeded)), timed_out);
+        assert_eq!(
+            restore_outcome(Err(CoreError::Invalid("x".into()))),
+            RestoreOutcome::Failed {
+                reason: "restore_failed".into()
+            }
+        );
+        assert_eq!(
+            restore_outcome(Err(CoreError::Invalid(
+                "Too many terminals open (limit 2)".into()
+            ))),
+            RestoreOutcome::Waiting
+        );
+        assert_eq!(
+            restore_outcome(Ok(RestoreOutcome::Restored)),
+            RestoreOutcome::Restored
+        );
+        // The whole budget spent: any error is a timeout.
+        let _spent = crate::hosts::gate::CommandDeadline::new(Duration::ZERO);
+        assert_eq!(
+            restore_outcome(Err(CoreError::Invalid("x".into()))),
+            timed_out
+        );
+    }
+
     fn boot(linux: &str) -> BootId {
         BootId {
             windows: None,

@@ -125,17 +125,23 @@ pub fn parse_docker_port(stdout: &str) -> Vec<ListeningPort> {
 /// Starts `program args` and waits for it for at most [`LIST_TIMEOUT`]; `None` when it does not start or does not end in time
 /// (it is then ended, with what it started).
 fn run_listing(host: &Host, program: &Path, args: &[OsString]) -> Option<Captured> {
-    run_listing_on(super::gate::HostGate::global(), host, program, args, || {
-        crate::recovery::wsl_running(host)
-    })
+    run_listing_with(
+        super::gate::HostGate::global(),
+        host,
+        program,
+        args,
+        crate::monitor::remote::read_wsl_running,
+    )
 }
 
-pub(crate) fn run_listing_on(
+/// [`run_listing`] on `gate`, with the reader of the running distros passed in: the host is asked only if the distro is
+/// running at the moment the gate lets the command start, and the reader is not asked before that.
+pub(crate) fn run_listing_with(
     gate: &super::gate::HostGate,
     host: &Host,
     program: &Path,
     args: &[OsString],
-    ready: impl FnOnce() -> bool,
+    read_running: impl FnOnce() -> Option<Vec<String>>,
 ) -> Option<Captured> {
     let mut command = proc::cmd(program);
     command.args(args);
@@ -143,7 +149,7 @@ pub(crate) fn run_listing_on(
         &host.id,
         super::gate::Priority::User,
         None,
-        ready,
+        || crate::recovery::wsl_ready(host, read_running),
         command,
         LIST_TIMEOUT,
     )

@@ -170,27 +170,24 @@ impl Runner {
         argv: &[std::ffi::OsString],
         codes: &[i32],
     ) -> Result<String, GitError> {
-        self.capture_allow_codes_on(
+        self.capture_allow_codes_with(
             crate::hosts::gate::HostGate::global(),
             program,
             argv,
             codes,
-            || match self {
-                Self::Host(host) | Self::HostWorktree { host, .. } => {
-                    crate::recovery::wsl_running(host)
-                }
-                Self::Local => false,
-            },
+            crate::monitor::remote::read_wsl_running,
         )
     }
 
-    pub(crate) fn capture_allow_codes_on(
+    /// [`Runner::capture_allow_codes`] on `gate`, with the reader of the running distros passed in: the host is asked only
+    /// if the distro is running at the moment the gate lets the command start, and the reader is not asked before that.
+    pub(crate) fn capture_allow_codes_with(
         &self,
         gate: &crate::hosts::gate::HostGate,
         program: &Path,
         argv: &[std::ffi::OsString],
         codes: &[i32],
-        ready: impl FnOnce() -> bool,
+        read_running: impl FnOnce() -> Option<Vec<String>>,
     ) -> Result<String, GitError> {
         let mut command = proc::cmd(program);
         command.args(argv).stdin(Stdio::null());
@@ -203,7 +200,7 @@ impl Runner {
                 &host.id,
                 crate::hosts::gate::Priority::User,
                 None,
-                ready,
+                || crate::recovery::wsl_ready(host, read_running),
                 command,
                 std::time::Duration::from_secs(30),
             )

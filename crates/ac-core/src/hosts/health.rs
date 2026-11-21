@@ -201,6 +201,23 @@ fn read_if(
     period: Option<Duration>,
     allowed: &dyn Fn() -> bool,
 ) -> Result<Option<HostHealth>> {
+    read_via(host, allowed, remote::read_wsl_running, |command, ready| {
+        HostGate::global().run_if(&host.id, priority, period, ready, command, HEALTH_TIMEOUT)
+    })
+}
+
+/// [`read_if`] over a `run` (the gate in production) that gets the command and the check to make right after admission,
+/// and a reader of the running distros. A spent budget is kept apart from "no reading": the restore that asked for the
+/// boot has a budget of its own, and the callers that only want a reading take `.ok()`.
+pub(crate) fn read_via(
+    host: &Host,
+    allowed: &dyn Fn() -> bool,
+    read_running: impl FnOnce() -> Option<Vec<String>>,
+    run: impl FnOnce(
+        std::process::Command,
+        Box<dyn FnOnce() -> bool + '_>,
+    ) -> Result<Option<proc::Captured>>,
+) -> Result<Option<HostHealth>> {
     if !matches!(host.kind, HostKind::Ssh | HostKind::Wsl | HostKind::Docker) {
         return Err(CoreError::Invalid(
             "health requires an Ubuntu remote host".into(),
@@ -210,22 +227,11 @@ fn read_if(
     let mut command = proc::cmd(program);
     command.args(args);
     // Rechecked after admission: a background read may have waited in the gate.
-    let ready = || {
-        if !allowed() {
-            return false;
-        }
-        if host.kind == HostKind::Wsl {
-            let (Some(running), Some(distro)) =
-                (remote::read_wsl_running(), host.distro.as_deref())
-            else {
-                return false;
-            };
-            return remote::may_probe(distro, &running);
-        }
-        true
-    };
-    let captured =
-        HostGate::global().run_if(&host.id, priority, period, ready, command, HEALTH_TIMEOUT);
+    let ready = move || allowed() && crate::recovery::wsl_ready(host, read_running);
+    let captured = run(command, Box::new(ready));
+    if matches!(captured, Err(CoreError::DeadlineExceeded)) {
+        return Err(CoreError::DeadlineExceeded);
+    }
     Ok(captured
         .ok()
         .flatten()
@@ -277,6 +283,49 @@ mod tests {
     use super::*;
     const U24: &str = include_str!("../../../../fixtures/protocol/ubuntu/health-2404.txt");
     const U22: &str = include_str!("../../../../fixtures/protocol/ubuntu/health-2204.txt");
+
+    // S-UB-3
+    // The boot of a restore is read with a budget of its own: a gate that ran it out is an error the restore reports
+    // as a timeout, not "no reading" (which would be a refused restore). Every other failure stays "no reading".
+    #[test]
+    fn health_read_keeps_a_spent_budget_an_error() {
+        let host = Host {
+            id: "ssh:demo".into(),
+            kind: HostKind::Ssh,
+            name: "Demo".into(),
+            distro: None,
+            target: Some("demo".into()),
+            work_root: Some("/srv/work".into()),
+            enabled: true,
+        };
+        let spent = read_via(
+            &host,
+            &|| true,
+            || None,
+            |_, _| Err(CoreError::DeadlineExceeded),
+        );
+        assert!(matches!(spent, Err(CoreError::DeadlineExceeded)));
+        for other in [Ok(None), Err(CoreError::Process("no start".into()))] {
+            assert_eq!(
+                read_via(&host, &|| true, || None, |_, _| other).unwrap(),
+                None
+            );
+        }
+        // Production wiring: a restore budget that is already spent stops the read before any process starts.
+        let _budget = crate::hosts::gate::CommandDeadline::new(Duration::ZERO);
+        assert!(matches!(read_now(&host), Err(CoreError::DeadlineExceeded)));
+        assert!(matches!(
+            crate::hosts::preflight::preflight_for_restore(&host),
+            Err(CoreError::DeadlineExceeded)
+        ));
+        assert_eq!(
+            crate::hosts::preflight::preflight(&host)
+                .unwrap()
+                .reason
+                .as_deref(),
+            Some("timeout")
+        );
+    }
 
     // S-UB-6
     #[test]

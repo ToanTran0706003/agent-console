@@ -423,7 +423,10 @@ pub(crate) mod tests {
         }
     }
 
-    // S-UB-3: exercise the production dispatch of every probe with a pretend running read.
+    // S-UB-3: every probe of a host goes through its production entry point (`*_with`, `tmux_capture_on`,
+    // `finder_transport`), which builds the check of the running distros itself from the reader it is given. A
+    // pretend reader and a pretend command (`cmd.exe` writing a marker) sit behind them, so the test fails for an
+    // entry point that reads only before queuing, never reads, or reads somewhere the gate does not hold.
     #[test]
     fn stopped_while_queued_probe_paths_run_nothing() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -433,6 +436,7 @@ pub(crate) mod tests {
             "git",
             "tmux has-session",
             "conversation",
+            "health",
         ] {
             let dir = tempfile::TempDir::new().unwrap();
             let marker = dir.path().join("ran.txt");
@@ -455,9 +459,14 @@ pub(crate) mod tests {
                 let queued_gate = gate.clone();
                 pending = Some(thread::spawn(move || {
                     let gate = queued_gate;
-                    let ready = || {
+                    // The reader of `wsl.exe -l -q --running`: it must be asked after admission, never before.
+                    let reader = || {
                         checked_read.store(true, Ordering::SeqCst);
-                        running_read.load(Ordering::SeqCst)
+                        Some(if running_read.load(Ordering::SeqCst) {
+                            vec!["ac-test-pretend".to_string()]
+                        } else {
+                            Vec::new()
+                        })
                     };
                     let program = std::path::Path::new("cmd.exe");
                     let args: Vec<std::ffi::OsString> = vec![
@@ -468,41 +477,48 @@ pub(crate) mod tests {
                         ">".into(),
                         marker.into(),
                     ];
+                    let fake_command = || {
+                        let mut command = crate::proc::cmd(program);
+                        command.args(&args);
+                        command
+                    };
                     match path {
-                        "preflight" => assert!(crate::hosts::preflight::run_host_on(
-                            &gate, &host, program, &args, ready
+                        "preflight" => assert!(crate::hosts::preflight::run_host_with(
+                            &gate, &host, program, &args, reader
                         )
+                        .unwrap()
                         .is_none()),
-                        "ports" => assert!(crate::hosts::ports::run_listing_on(
-                            &gate, &host, program, &args, ready
+                        "ports" => assert!(crate::hosts::ports::run_listing_with(
+                            &gate, &host, program, &args, reader
                         )
                         .is_none()),
                         "git" => assert!(crate::git::Runner::Host(host.clone())
-                            .capture_allow_codes_on(&gate, program, &args, &[0], ready)
+                            .capture_allow_codes_with(&gate, program, &args, &[0], reader)
                             .is_err()),
                         "tmux has-session" => assert!(crate::sessions::terminal::tmux_capture_on(
-                            &gate,
-                            &host,
-                            program,
-                            &args,
-                            || {
-                                if ready() {
-                                    Some(vec!["ac-test-pretend".into()])
-                                } else {
-                                    Some(vec![])
-                                }
-                            }
+                            &gate, &host, program, &args, reader
                         )
                         .is_err()),
-                        "conversation" => {
-                            let mut command = crate::proc::cmd(program);
-                            command.args(args);
-                            assert!(crate::hosts::conversation::run_finder_on(
-                                &gate, &host, ready, command
+                        "conversation" => assert!(crate::hosts::conversation::finder_transport(
+                            &gate, &host, reader
+                        )(fake_command())
+                        .unwrap()
+                        .is_none()),
+                        "health" => assert!(crate::hosts::health::read_via(
+                            &host,
+                            &|| true,
+                            reader,
+                            |_, ready| gate.run_if(
+                                &host.id,
+                                Priority::User,
+                                None,
+                                ready,
+                                fake_command(),
+                                Duration::from_secs(30)
                             )
-                            .unwrap()
-                            .is_none());
-                        }
+                        )
+                        .unwrap()
+                        .is_none()),
                         _ => unreachable!(),
                     }
                 }));
@@ -514,7 +530,10 @@ pub(crate) mod tests {
                 running.store(false, Ordering::SeqCst);
             });
             pending.unwrap().join().unwrap();
-            assert!(checked.load(Ordering::SeqCst));
+            assert!(
+                checked.load(Ordering::SeqCst),
+                "{path} never read after admission"
+            );
             assert!(!marker.exists(), "stopped distro ran probe: {path}");
         }
     }

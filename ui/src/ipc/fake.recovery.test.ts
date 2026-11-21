@@ -50,3 +50,20 @@ it("fake_lost_list_and_dismiss", async () => {
   await api.lostDismiss([entries[0]!.sessionId]);
   expect((await api.lostList()).map(e => e.sessionId)).toEqual([entries[1]!.sessionId]);
 });
+
+// S-UB-3
+it("lost_entries_are_real_sessions_and_a_deleted_one_is_not_found", async () => {
+  const api = new FakeApi();
+  const real = new Set((await api.sessionsList()).map(s => s.id));
+  const entries = await api.lostList();
+  expect(entries.length).toBeGreaterThan(0);
+  for (const e of entries) expect(real.has(e.sessionId), e.sessionId).toBe(true);
+  const [gone, restored] = [entries[0]!.sessionId, entries[1]!.sessionId];
+  // Like Rust: the session is looked up first, so a deleted one is never "not lost" nor "already running".
+  await api.sessionDelete(gone, false);
+  expect((await api.lostRestore([gone], true))[0]!.outcome).toEqual({ kind: "Failed", reason: "session_not_found" });
+  expect((await api.lostList()).map(e => e.sessionId)).not.toContain(gone);
+  expect((await api.lostRestore([restored], true))[0]!.outcome).toEqual({ kind: "Restored" });
+  await api.sessionDelete(restored, false);
+  expect((await api.lostRestore([restored], true))[0]!.outcome).toEqual({ kind: "Failed", reason: "session_not_found" });
+});

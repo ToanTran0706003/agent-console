@@ -381,9 +381,10 @@ export function defaultSeed(): Seed {
     ...demoDbSeed(),
     scrollStates: {},
     restoreOutcomes: {},
+    // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).
     lostEntries: [
-      { sessionId: "lost-ssh-demo", hostId: "ssh:build-box", teamLeadId: "demo-team-lead", reason: "host_rebooted", foundAt: new Date(now).toISOString(), conversation: null },
-      { sessionId: "lost-wsl-demo", hostId: "wsl:Ubuntu", teamLeadId: null, reason: "wsl_stopped", foundAt: new Date(now).toISOString(), conversation: null },
+      { sessionId: "s-sleep", hostId: "ssh:build-box", teamLeadId: "demo-team-lead", reason: "host_rebooted", foundAt: new Date(now).toISOString(), conversation: null },
+      { sessionId: "s-exit", hostId: "wsl:Ubuntu", teamLeadId: null, reason: "wsl_stopped", foundAt: new Date(now).toISOString(), conversation: null },
     ],
     monitorSnapshots: [
       {

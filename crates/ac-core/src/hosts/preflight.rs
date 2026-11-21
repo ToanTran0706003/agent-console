@@ -184,33 +184,38 @@ fn windows_drive_free_gb() -> Option<f32> {
     drive_free_gb(&appdata.to_string_lossy(), &local::disks())
 }
 
-/// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `None` when it does not start or does not
-/// end in time (it is then ended, with what it started).
-fn run_host(host: &Host, program: &Path, args: &[OsString]) -> Option<Captured> {
-    run_host_on(super::gate::HostGate::global(), host, program, args, || {
-        crate::recovery::wsl_running(host)
-    })
+/// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `Ok(None)` when it does not start or does
+/// not end in time (it is then ended, with what it started). The one error kept apart is `DeadlineExceeded`: a spent
+/// budget is not "no answer" for a caller that has a budget of its own (a restore).
+fn run_host(host: &Host, program: &Path, args: &[OsString]) -> Result<Option<Captured>> {
+    run_host_with(
+        super::gate::HostGate::global(),
+        host,
+        program,
+        args,
+        crate::monitor::remote::read_wsl_running,
+    )
 }
 
-pub(crate) fn run_host_on(
+/// [`run_host`] on `gate`, with the reader of the running distros passed in: the host is asked only if the distro is
+/// running at the moment the gate lets the command start, and the reader is not asked before that.
+pub(crate) fn run_host_with(
     gate: &super::gate::HostGate,
     host: &Host,
     program: &Path,
     args: &[OsString],
-    ready: impl FnOnce() -> bool,
-) -> Option<Captured> {
+    read_running: impl FnOnce() -> Option<Vec<String>>,
+) -> Result<Option<Captured>> {
     let mut command = proc::cmd(program);
     command.args(args);
     gate.run_if(
         &host.id,
         super::gate::Priority::User,
         None,
-        ready,
+        || crate::recovery::wsl_ready(host, read_running),
         command,
         PREFLIGHT_TIMEOUT,
     )
-    .ok()
-    .flatten()
 }
 
 /// [`preflight`] with the way to run the command and to read the Windows drive passed in, so that the tests need no
@@ -264,11 +269,38 @@ fn preflight_with(
 /// session), never from the monitor. A failed preflight is an answer (`ok: false` and a reason code), not an error; an
 /// error is a row that `host_argv` refuses.
 pub fn preflight(host: &Host) -> Result<Preflight> {
-    preflight_with(
+    preflight_via(host, false, |program, args| run_host(host, program, args))
+}
+
+/// [`preflight`] for a restore, which has a budget of its own: a command that the gate ended because its budget was spent
+/// is `Err(DeadlineExceeded)`, so that the restore reports a timeout and not a failed preflight.
+pub(crate) fn preflight_for_restore(host: &Host) -> Result<Preflight> {
+    preflight_via(host, true, |program, args| run_host(host, program, args))
+}
+
+/// [`preflight_with`] over a `run` that can tell a spent budget from "no answer"; `deadline_is_error` keeps the former
+/// an error, otherwise it is the `timeout` answer, as it always was.
+pub(crate) fn preflight_via(
+    host: &Host,
+    deadline_is_error: bool,
+    run: impl FnOnce(&Path, &[OsString]) -> Result<Option<Captured>>,
+) -> Result<Preflight> {
+    let spent = std::cell::Cell::new(false);
+    let preflight = preflight_with(
         host,
-        |program, args| run_host(host, program, args),
+        |program, args| match run(program, args) {
+            Err(crate::CoreError::DeadlineExceeded) => {
+                spent.set(true);
+                None
+            }
+            other => other.ok().flatten(),
+        },
         windows_drive_free_gb,
-    )
+    )?;
+    if deadline_is_error && spent.get() {
+        return Err(crate::CoreError::DeadlineExceeded);
+    }
+    Ok(preflight)
 }
 
 impl HostService {
@@ -506,6 +538,33 @@ mod tests {
             };
             assert!(asked.get(), "{:?}: the command was never run", host.kind);
             assert_eq!(got, want, "{:?}", host.kind);
+        }
+    }
+
+    // S-UB-3
+    // A spent gate budget is an error of its own for a restore (which reports a timeout), and the same `timeout` answer as
+    // ever for every other caller; no other failure is ever more than the answer.
+    #[test]
+    fn preflight_spent_budget_is_an_error_only_for_a_restore() {
+        for host in remote_hosts(Some("/srv/w")) {
+            let timeout = Preflight {
+                reason: Some("timeout".into()),
+                ..Preflight::default()
+            };
+            for restore in [false, true] {
+                let spent = preflight_via(&host, restore, |_, _| Err(CoreError::DeadlineExceeded));
+                if restore {
+                    assert!(matches!(spent, Err(CoreError::DeadlineExceeded)));
+                } else {
+                    assert_eq!(spent.unwrap(), timeout, "{:?}", host.kind);
+                }
+                for other in [Ok(None), Err(CoreError::Process("no start".into()))] {
+                    assert_eq!(
+                        preflight_via(&host, restore, |_, _| other).unwrap(),
+                        timeout
+                    );
+                }
+            }
         }
     }
 
