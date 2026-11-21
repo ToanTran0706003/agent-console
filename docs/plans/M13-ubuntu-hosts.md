@@ -535,14 +535,14 @@ pub fn valid_conversation_id(s: &str) -> bool;   // UUID only
   rollout whose session-meta working folder equals `$2` (fixed-string match, no regex built from the path).
 - The id is stored with `SessionService::set_agent_ref`. An id that another live session of the app uses is refused.
 
-- [ ] **Failing tests** (`// S-UB-4`):
+- [x] **Failing tests** (`// S-UB-4`):
   - `find_claude_transcript_newest_for_cwd` and `find_codex_rollout_by_cwd` (the T01 fixtures, through a pretend host);
   - `conversation_id_must_be_uuid` (a table: path, `--x`, `;`, newline, 35 and 37 chars);
   - `cwd_is_an_argument_not_script_text`;
   - `remote_new_with_resume_argv` (claude and codex rows, beside the M11 `remote_terminal_argv_tmux`);
   - `no_id_no_resume_flag`;
   - `id_in_use_by_live_session_refused`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::conversation remote_new_with_resume_argv no_id_no_resume_flag id_in_use_by_live_session_refused`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::conversation remote_new_with_resume_argv no_id_no_resume_flag id_in_use_by_live_session_refused`;
   `npm run check`.
 
 **Review:** security: the host's answer is data; the only words added to the launch are a validated UUID.
