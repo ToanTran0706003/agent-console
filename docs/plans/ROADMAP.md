@@ -172,13 +172,13 @@ Song song với M10 (∥M10, không chung file và không chờ task M10 nào): 
 - [x] M11-T15 `hosts::exec`: `host_argv`, `sh_quote` (review bảo mật)
 - [x] M11-T16 Preflight theo máy chủ
 - [x] M11-T17 Git + worktree trên máy chủ (`git::Runner`)
-- [x] M11-T18 Backend Terminal từ xa trong tmux riêng từng UUID + IPC Kết nối lại + Terminal nhanh tạm thời (review bảo mật); UI còn ở T22, kiểm chứng host thật ở T24
+- [x] M11-T18 Backend Terminal từ xa trong tmux riêng từng UUID + IPC Kết nối lại + Terminal nhanh tạm thời (review bảo mật); UI đã kiểm chứng giả lập ở T22, kiểm chứng host thật ở T24
 - [x] M11-T19 Cổng đang nghe + chuyển cổng (chỉ 127.0.0.1) (review bảo mật)
 - [x] M11-T20 Mở trong VS Code Remote (review bảo mật); Terminal nhanh thuộc T18
 - [x] M11-T21 UI Cài đặt › Máy chủ: thêm / bật / thư mục làm việc / preflight
-- [ ] M11-T22 UI chọn máy chủ khi tạo, chip máy chủ, Kết nối lại, cổng + VS Code trong bảng
-- [ ] M11-T23 Worker chạy trên máy chủ của phiên chính, nhận vào theo tải máy chủ đó
-- [ ] M11-T24 Test chạy thật (AC_LIVE) trên WSL Ubuntu + Docker, ngân sách CPU, đóng milestone
+- [x] M11-T22 Chọn máy và repo khi tạo worktree, hiện máy trên từng phiên, kết nối lại, mở cổng, VS Code và Terminal nhanh
+- [ ] M11-T23 Worker chạy trên máy chủ của phiên chính theo tải máy. BLOCKED: cần mở rộng cơ chế khởi chạy và kết nối Team từ xa có xác thực.
+- [ ] M11-T24 Chạy thử trên WSL và đo CPU nhàn rỗi 10 phút. BLOCKED: chờ T23 và WSL kiểm thử riêng có Claude/Codex native đã đăng nhập.
 
 ### M12 — Phòng họp AI
 

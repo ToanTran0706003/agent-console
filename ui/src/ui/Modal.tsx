@@ -26,6 +26,8 @@ export function Modal(props: {
   headerStart?: ReactNode;
   closeLabel?: string;
   closeDisabled?: boolean;
+  /** Shells keep Esc/Tab while their input owns focus; every other modal keeps the default capture. */
+  terminalKeys?: boolean;
   /** Palette keeps its specialized list geometry while sharing overlay and focus behavior. */
   variant?: "palette";
   id?: string;
@@ -81,6 +83,7 @@ export function Modal(props: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (composing(e) || !isTopOverlay(id)) return;
+      if (props.terminalKeys && (e.key === "Escape" || e.key === "Tab") && e.target instanceof Element && e.target.closest("[data-modal-terminal]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -102,7 +105,7 @@ export function Modal(props: {
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [id]);
+  }, [id, props.terminalKeys]);
 
   const heading = (
     <h2 id={`${id}-title`} className="modal-title">

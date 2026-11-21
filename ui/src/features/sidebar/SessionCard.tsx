@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties, type KeyboardEvent, type Mouse
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useProjects } from "../../state/projects";
+import { useHosts } from "../../state/hosts";
 import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
 import { useSettings } from "../../state/settings";
@@ -61,6 +62,9 @@ export function SessionCard(props: {
   const { session: s, child, depth = child ? 1 : 0, showProject, childCount = 0, layout, onOpen, onContextMenu } = props;
   const t = useT();
   const cacheTimer = useSettings(s => s.settings?.appearance.cache_timer ?? false) && s.agent === "claude" && s.mode === "chat";
+  const hosts = useHosts(x => x.hosts);
+  const host = hosts.find(h => h.id === s.host_id);
+  const hostLabel = s.host_id !== "local" ? host ? hosts.some(h => h.id !== host.id && h.name === host.name) ? `${host.name} · ${host.id}` : host.name : s.host_id : null;
   const badge = useLedger(l => l.badges[s.id]);
   const open = useUi(u => u.view === "chat" && u.currentSessionId === s.id);
   const project = useProjects(p => (showProject ? p.projects.find(x => x.id === s.project_id) : undefined));
@@ -69,10 +73,10 @@ export function SessionCard(props: {
   const titleSlug = s.title.normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").slice(0, 40).replace(/-$/, "");
   const redundant = slug !== "" && slug === titleSlug;
   const counts = props.team ? teamLine(t, props.team) : null;
-  const otherMeta = Boolean(project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
+  const otherMeta = Boolean(hostLabel || project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
   const hasMeta = layout === "detailed" && (otherMeta || (branch !== "" && !redundant));
   const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !otherMeta ? "branch-only" : "", s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
-  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${counts ? ` · ${counts}` : ""}`;
+  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${counts ? ` · ${counts}` : ""}${hostLabel ? ` · ${hostLabel}` : ""}`;
 
   function menuFromKeyboard(e: KeyboardEvent<HTMLButtonElement>) {
     if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
@@ -123,6 +127,7 @@ export function SessionCard(props: {
         <span className="w1">
           {s.unread ? <span className="srx">{t("sidebar.unread")}</span> : null}
           <span className="wt">{s.title}</span>
+          {layout === "compact" && hostLabel && <span className="wmeta">{hostLabel}</span>}
           {s.unread ? <Icon name="eye" size={12} /> : null}
           {s.pinned ? <Icon name="pin" size={12} /> : null}
           {s.permission_mode === "bypass" ? (
@@ -131,6 +136,7 @@ export function SessionCard(props: {
         </span>
         {layout === "detailed" ? (
           <span className="w2">
+            {hostLabel && <span className="wmeta">{hostLabel}</span>}
             {project ? (
               <span className="wpj" aria-label={project.name}>
                 {project.name}

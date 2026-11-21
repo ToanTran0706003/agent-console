@@ -818,10 +818,15 @@ container; each has a work folder on the host; remove only deletes the row. A ho
 - "Kết nối lại" for a disconnected remote session (S-VM-11);
 - the host panel lists listening ports with "Mở" (S-VM-12) and offers "Mở trong VS Code" and "Terminal nhanh" (S-VM-13).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `CreateWorktreeDialog.host.test.tsx` (new);
   - `HostPanel.ports.test.tsx` (new).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/create src/features/hosts`; `npm run check`.
+- [x] **Verify:** focused create, hosts, ChatHeader, sidebar SessionCard, Terminal and Modal tests (lead): `Test Files 19 passed (19)`, `Tests 252 passed (252)`; typecheck and diff-check exit 0.
+
+The Edge preview exercised six synthetic sessions across WSL and SSH at 1440 × 900 and 960 × 600 in light and
+dark mode. It checked explicit reconnect, SSH port forwarding through FakeApi, temporary PTY cleanup, branch
+selection, and a host disabled during creation. The UI/docs merge gate covers root checks, traceability, typecheck,
+and the full UI suite. Real hosts are tracked in T24.
 
 ---
 
@@ -829,6 +834,11 @@ container; each has a work folder on the host; remove only deletes the row. A ho
 
 ### Task M11-T23 (R): Workers on the lead's host; admission uses that host's load
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (free disk: min with Windows drive (T16); RAM is VM-wide (T06)).
+
+> BLOCKED: `sessions/mod.rs` refuses remote Team session creation and `sessions/terminal.rs` rejects team
+> metadata for remote Terminal launches. `team/http.rs` accepts traffic on Windows loopback and validates the HTTP
+> Host header. `team/launch.rs` uses Windows-local configuration, `curl.exe`, and callback addresses.
+> A revised task needs remote lead startup, an authenticated Team connection, and per-host resource admission.
 
 **Files:** `crates/ac-core/src/team/` (the files where `admit` is called).
 
@@ -844,6 +854,11 @@ RAM and disk. Workers on a different host than the lead's are out (Rejected; M12
 
 ### Task M11-T24 (L, live): Live runs, CPU budget, closeout
 > NOTE (T12): read PROTOCOLS "Remote hosts" › "Consequences for M11 tasks" first; its DIFFERS items override this task's text (needs user-installed claude, codex; no Docker or SSH here; never wsl --shutdown).
+
+> BLOCKED: Depends on T23 and an isolated WSL test distro with native, authenticated Claude and Codex (PROTOCOLS).
+> The WSL inventory listed `Ubuntu` and `Ubuntu-22.04` without starting them. Native CLI availability and sign-in
+> still need verification. Docker CLI, Docker Desktop service, and `.ssh/config` were absent on this machine.
+> The live run and 10-minute idle CPU measurement remain open.
 
 **Files:** `crates/ac-core/tests/live_remote.rs` (new, `#[ignore]`, runs with `AC_LIVE=1`), docs.
 

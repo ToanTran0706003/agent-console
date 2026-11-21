@@ -59,12 +59,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const agentSelect = useRef<HTMLSelectElement>(null);
   const inFlight = useRef(false);
   useMonitorPolling();
-  const alerts = useMonitor(s => s.local?.alerts.join(",") ?? "");
-  const resourceWarning = alerts !== "";
   const [resourceArmed, setResourceArmed] = useState(false);
-  useEffect(() => {
-    if (!resourceWarning) setResourceArmed(false);
-  }, [resourceWarning]);
 
   // A choice the user has made is kept here; until then the form shows what the settings and the data say,
   // so settings or lists that arrive late still apply.
@@ -96,7 +91,6 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   const picked = projects.find(p => p.id === projectId);
   const project = picked ?? projects.find(p => !p.hidden);
-  const askSetup = !!project?.config.workflow.setup_script.trim() && project.config.workflow.setup_policy === "ask";
   const runSetup = setupChoice && setupChoice.projectId === project?.id ? setupChoice.run : true;
   const choices = projects.filter(p => !p.hidden || p === picked);
   const repos = project?.repos ?? [];
@@ -104,16 +98,29 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const enabledHosts = hosts.filter(h => h.enabled);
   const hostId =
     hostPick ??
-    (enabledHosts.some(h => h.id === filtered) ? filtered : (enabledHosts.find(h => h.kind === "local") ?? enabledHosts[0])?.id) ??
+    filtered ??
+    (enabledHosts.find(h => h.kind === "local") ?? enabledHosts[0])?.id ??
     "";
+  const host = enabledHosts.find(h => h.id === hostId);
+  const invalidHost = !host && !(hosts.length === 0 && hostPick === null && (filtered === null || filtered === "local"));
+  const remote = !!host && host.kind !== "local";
+  const askSetup = !remote && !!project?.config.workflow.setup_script.trim() && project.config.workflow.setup_policy === "ask";
+  const snapshot = useMonitor(s => s.snapshots[hostId]);
+  const alerts = useMonitor(s => (remote ? s.snapshots[hostId] : s.local)?.alerts.join(",") ?? "");
+  const resourceWarning = alerts !== "";
+  const warningKey = JSON.stringify([hostId, alerts]);
+  const armedWarning = useRef<string | null>(null);
+  useEffect(() => { armedWarning.current = null; setResourceArmed(false); }, [warningKey]);
+  const wslNeedsStart = host?.kind === "wsl" && snapshot?.state !== "running";
+  const passiveReady = !remote || host?.kind !== "wsl" || snapshot?.state === "running";
   const defaultAgent = settings?.default_agent ?? "claude";
   const agent = agentPick ?? prefill.agent ?? defaultAgent;
   const blank = agent === "blank";
   useEffect(() => {
     if (blank) setTeam(false);
   }, [blank]);
-  const mode = modePick ?? settings?.default_mode ?? "chat";
-  const missingCli = !blank && appInfo !== null && appInfo[agent === "claude" ? "claude_version" : "codex_version"] === null;
+  const mode = remote ? "terminal" : modePick ?? settings?.default_mode ?? "chat";
+  const missingCli = !remote && !blank && appInfo !== null && appInfo[agent === "claude" ? "claude_version" : "codex_version"] === null;
   const cliBlocked = missingCli && mode === "chat";
   const siblings = Object.values(sessions).filter(s => s.project_id === project?.id);
   const parentId = siblings.some(s => s.id === parentPick) ? parentPick : "";
@@ -121,21 +128,53 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const otherTeams = !blank && team ? siblings.filter(s => s.team?.role === "lead" && CAN_SLEEP.includes(s.state) && (BUSY.includes(s.state) || runningWorkers(sessions, s.id).length > 0)).length : 0;
 
   // the branches of the repo, for the Branch from chip and the suggestions
-  const [loaded, setLoaded] = useState<{ repoId: string; list: string[] } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; list: string[] } | null>(null);
   const repoId = repo?.id;
+  const mappingKey = JSON.stringify([repoId, hostId]);
+  const [mapping, setMapping] = useState<{ key: string; path: string | null } | null>(null);
+  const [pathDraft, setPathDraft] = useState("");
+  const [mappingError, setMappingError] = useState("");
+  const [savingPath, setSavingPath] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const currentContext = useRef({ key: "" });
+  const branchKey = JSON.stringify([repoId, hostId, remote ? mapping?.key === mappingKey ? mapping.path : null : "local"]);
+  if (currentContext.current.key !== branchKey) currentContext.current = { key: branchKey };
+  const remoteReady = !invalidHost && (!remote || (!!repoId && !!host?.work_root && mapping?.key === mappingKey && !!mapping.path && mapping.path === pathDraft && !savingPath && (host.kind === "wsl" || snapshot?.state !== "stopped")));
   useEffect(() => {
-    if (!repoId) return;
     let live = true;
-    api.repoBranches(repoId).then(
-      list => live && setLoaded({ repoId, list }),
+    setMapping(null); setPathDraft(""); setMappingError(""); setSavingPath(false);
+    if (remote && repoId) void api.hostRepoPath(hostId, repoId).then(path => {
+      if (live) { setMapping({ key: mappingKey, path }); setPathDraft(path ?? ""); }
+    }, e => { if (live) setMappingError(errorText(e)); });
+    return () => { live = false; };
+  }, [api, remote, hostId, repoId, mappingKey, retry]);
+  useEffect(() => {
+    setFromPick(null); setChoicePick(null); setNewName(""); setBranchName(""); setPlanned(null);
+    if (remote) setTeam(false);
+  }, [branchKey, remote]);
+  async function savePath() {
+    if (!repoId || !remote || savingPath) return;
+    const context = currentContext.current;
+    setSavingPath(true); setMappingError("");
+    try {
+      await api.hostSetRepoPath(hostId, repoId, pathDraft);
+      if (currentContext.current === context) setMapping({ key: mappingKey, path: pathDraft });
+    } catch (e) { if (currentContext.current === context) setMappingError(errorText(e)); }
+    finally { if (currentContext.current === context) setSavingPath(false); }
+  }
+  useEffect(() => {
+    if (!repoId || !remoteReady || !passiveReady) return;
+    let live = true;
+    (remote ? api.repoBranches(repoId, hostId) : api.repoBranches(repoId)).then(
+      list => live && setLoaded({ key: branchKey, list }),
       () => undefined, // no suggestions; the session can still be made from the default branch
     );
     return () => {
       live = false;
     };
-  }, [api, repoId]);
-  const branches = loaded && loaded.repoId === repoId ? loaded.list : [];
-  const from = fromPick && branches.includes(fromPick) ? fromPick : project?.config.workflow.base_ref ?? (branches.length > 0 && repo ? defaultBase(branches, repo.default_branch) : "");
+  }, [api, repoId, hostId, remote, remoteReady, passiveReady, branchKey, retry]);
+  const branches = remoteReady && passiveReady && loaded?.key === branchKey ? loaded.list : [];
+  const from = fromPick && branches.includes(fromPick) ? fromPick : project?.config.workflow.base_ref ?? (remote ? "" : branches.length > 0 && repo ? defaultBase(branches, repo.default_branch) : "");
 
   function changeProject(id: string) {
     if (id === ADD_PROJECT) {
@@ -162,10 +201,12 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const asked = branchName.trim() || smart.branch || undefined;
 
   // S-CW-10: while there is something to name, the core says what that branch is, whether it exists and where it is checked out.
-  const planKey = project && repo && (named || asked) ? JSON.stringify([project.id, repo.id, named ?? "", asked ?? ""]) : null;
+  const planInputKey = project && repo && remoteReady && (named || asked) ? JSON.stringify([project.id, branchKey, named ?? "", asked ?? "", agent, mode]) : null;
+  const planKey = planInputKey === null ? null : JSON.stringify([planInputKey, host?.kind === "wsl" ? snapshot?.state : null]);
   const planFor = () =>
     api.sessionBranchPlan({
       project_id: project!.id,
+      ...(remote ? { host_id: hostId } : {}),
       ...(repo ? { repo_id: repo.id } : {}),
       ...(named ? { name: named } : {}),
       ...(asked ? { branch: asked } : {}),
@@ -173,7 +214,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
       mode,
     } as CreateSessionInput);
   useEffect(() => {
-    if (planKey === null) return;
+    if (planKey === null || !passiveReady) return;
     let live = true;
     const timer = setTimeout(() => {
       planFor().then(
@@ -187,7 +228,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     };
     // the key holds everything the request is made of
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, planKey]);
+  }, [api, planKey, passiveReady]);
   const plan = planned !== null && planned.key === planKey ? planned.plan : null;
   // A taken branch asks for a choice. A branch the user named defaults to itself; a name that happens to collide, to a new branch.
   const taken = plan?.exists ? plan : null;
@@ -212,13 +253,29 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
       ...(parentId ? { parent_id: parentId } : {}),
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(askSetup ? { run_setup: runSetup } : {}),
-      ...(!blank && team ? { team: true } : {}),
+      ...(!remote && !blank && team ? { team: true } : {}),
     } as CreateSessionInput; // the optional keys are left out, not sent as null
   }
 
+  // Invalidate an awaiting submit on any edit or readiness change, even if the user later reverts it.
+  const submitKey = JSON.stringify([host, project?.id, branchKey, pathDraft, savingPath, remoteReady, blocked, cliBlocked, planInputKey, alerts, project ? input() : null, choice, newName]);
+  const submitContext = useRef({ key: submitKey, state: snapshot?.state });
+  if (submitContext.current.key !== submitKey || (submitContext.current.state !== snapshot?.state
+    && !(inFlight.current && host?.kind === "wsl" && submitContext.current.state !== "running" && snapshot?.state === "running"))) {
+    submitContext.current = { key: submitKey, state: snapshot?.state };
+  } else submitContext.current.state = snapshot?.state;
+  useEffect(() => () => { submitContext.current = { key: "closed", state: undefined }; }, []);
+
   async function submit() {
-    if (inFlight.current || !project || blocked || cliBlocked) return;
-    if (resourceWarning && !resourceArmed) {
+    if (inFlight.current || !project || blocked || cliBlocked || !remoteReady || (remote && !repo)) return;
+    const context = submitContext.current;
+    const valid = () => submitContext.current === context
+      && JSON.stringify(useHosts.getState().hosts.find(h => h.id === hostId)) === JSON.stringify(host)
+      && (useMonitor.getState().snapshots[hostId]?.state === context.state
+        || (wslNeedsStart && useMonitor.getState().snapshots[hostId]?.state === "running"))
+      && ((remote ? useMonitor.getState().snapshots[hostId] : useMonitor.getState().local)?.alerts.join(",") ?? "") === alerts;
+    if (resourceWarning && armedWarning.current !== warningKey) {
+      armedWarning.current = warningKey;
       setResourceArmed(true);
       return;
     }
@@ -226,25 +283,44 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     setBusy(true);
     setError("");
     try {
+      if (remote) {
+        const check = await api.hostPreflight(hostId);
+        if (!valid()) return;
+        if (!check.ok) {
+          // Bounded reuse of HostCheck's stable backend reason mapping (Settings > Hosts).
+          const keys: Record<string, string> = {
+            no_work_root: "noWorkRoot", timeout: "timeout", unreachable: "unreachable",
+            bad_output: "badOutput", work_missing: "workMissing", no_git: "noGit", no_tmux: "noTmux",
+          };
+          setError(t(`vm21.failure.${keys[check.reason ?? ""] ?? "unknown"}`));
+          return;
+        }
+        if (!blank && check[agent === "claude" ? "claude" : "codex"] === null) {
+          setError(t("vm22.missingCli", { agent: t(`agent.${agent}`) }));
+          return;
+        }
+      }
       // The plan may still be on its way (the user was quick): ask now. A taken branch lets them choose first, unless it is
       // the branch they named and it is free to use: that is what Create did before there was a choice.
       if (planKey !== null && planned?.key !== planKey) {
         const fresh = await planFor().catch(() => null);
+        if (!valid()) return;
         setPlanned({ key: planKey, plan: fresh });
         if (fresh?.exists && (asked === undefined || fresh.checked_out_at !== null)) return;
       }
+      if (!valid()) return;
       const session = await api.sessionCreate(input());
       useSessions.getState().upsert(session);
       // remember the form, and the agent when asked to; a failure here must not undo the session
       const patch: SettingsPatch = {};
-      if (!blank && mode !== (settings?.default_mode ?? "chat")) patch.default_mode = mode;
+      if (!remote && !blank && mode !== (settings?.default_mode ?? "chat")) patch.default_mode = mode;
       if (setDefault && agent !== defaultAgent) patch.default_agent = agent;
       if (Object.keys(patch).length > 0) api.settingsSet(patch).catch(e => console.error("could not save the defaults", patch, e));
       const ui = useUi.getState();
       ui.closeCreate();
       ui.openSession(session.id);
     } catch (e) {
-      setError(errorText(e));
+      if (valid()) setError(errorText(e));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -284,7 +360,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           <Icon name="alert" size={16} />{error}
         </div>
       ) : null}
-      <button type="button" className="btn btn-default cw-submit" aria-busy={busy} disabled={busy || !project || blocked || cliBlocked} onClick={() => void submit()}>
+      <button type="button" className="btn btn-default cw-submit" aria-busy={busy} disabled={busy || !project || blocked || cliBlocked || !remoteReady || (remote && !repo)} onClick={() => void submit()}>
         <Icon name="plus" size={16} />
         {busy ? t("create.creating") : resourceWarning && resourceArmed ? t("vm11.createAnyway") : t("create.submit")}
         <kbd className="kbd" aria-hidden="true">Ctrl Enter</kbd>
@@ -294,7 +370,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   const teamControl = (
     <label className="cw-def cw-setdef">
-      <input type="checkbox" className="checkbox" checked={team} onChange={e => setTeam(e.target.checked)} aria-describedby={`${uid}-team-hint`} />
+      <input type="checkbox" className="checkbox" disabled={remote} checked={team} onChange={e => setTeam(e.target.checked)} aria-describedby={`${uid}-team-hint`} />
       {t("create.team")}
     </label>
   );
@@ -344,14 +420,30 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 <label htmlFor={`${uid}-host`}>{t("create.runOn")}</label>
               </div>
               <span className="select-wrap"><select id={`${uid}-host`} className="select" value={hostId} onChange={e => setHostPick(e.target.value)}>
+                {invalidHost && <option value={hostId} disabled>{hostId}</option>}
                 {enabledHosts.map(h => (
                   <option key={h.id} value={h.id}>
-                    {h.kind === "local" ? t("host.local") : h.name}
+                    {h.kind === "local" ? t("host.local") : hosts.some(other => other.id !== h.id && other.name === h.name) ? `${h.name} · ${h.id}` : h.name}
                   </option>
                 ))}
               </select></span>
+              {invalidHost && <p className="cw-help" role="alert">{t("vm22.selectAnotherHost")}</p>}
             </div>
           </div>
+
+          {remote && <div className="cw-field">
+            <label htmlFor={`${uid}-remote-path`}>{t("vm22.repoPath")}</label>
+            <div className="cw-agrow">
+              <input id={`${uid}-remote-path`} className="input" style={{ minWidth: 0, flex: 1 }} disabled={mapping?.key !== mappingKey || savingPath} value={pathDraft} onChange={e => setPathDraft(e.target.value)} spellCheck={false} />
+              <button type="button" className="btn btn-ghost btn-sm" disabled={!repoId || mapping?.key !== mappingKey || savingPath || pathDraft === mapping.path || !/^\/(?!\/)/.test(pathDraft) || /[\\\x00-\x1f\x7f]/.test(pathDraft) || pathDraft.split("/").includes("..")} aria-busy={savingPath} onClick={() => void savePath()}>{t(savingPath ? "vm22.saving" : "vm22.savePath")}</button>
+              {mappingError && <button type="button" className="btn btn-ghost btn-sm" disabled={savingPath} onClick={() => setRetry(n => n + 1)}>{t("vm22.retry")}</button>}
+            </div>
+            <span className="cw-help" role="status">{t(mapping?.key !== mappingKey ? "vm22.loading" : mapping.path && mapping.path === pathDraft ? "vm22.saved" : "vm22.saveHint")}</span>
+            {mappingError && <p role="alert">{mappingError}</p>}
+            {!host?.work_root && <p className="cw-help" role="status">{t("vm21.failure.noWorkRoot")}</p>}
+            {wslNeedsStart && <p className="cw-help" role="status">{t("vm22.startWsl")}</p>}
+            <p className="cw-help">{t("vm22.terminalOnly")}</p>
+          </div>}
 
           <div className="cw-field">
             <div className="cw-lab">
@@ -473,14 +565,14 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 {t("create.agent")} <i>{t("p7.optional")}</i>
               </span>
               <span className="cw-lr">
-                {blank ? null : (
+                {blank || remote ? null : (
                   <Tabs<SessionMode> className="cw-seg" label={t("create.mode")} value={mode} onChange={setModePick}
                     items={[
                       { value: "chat", label: <><Icon name="chat" size={14} />{t("create.modeMessages")}</> },
                       { value: "terminal", label: <><Icon name="terminal" size={14} />{t("create.modeTerminal")}</> },
                     ]} />
                 )}
-                <Tooltip content={t("create.agentSettingsTip")}><button
+                {!remote && <Tooltip content={t("create.agentSettingsTip")}><button
                   type="button"
                   className="btn btn-ghost btn-icon-sm"
                   aria-label={t("create.agentSettings")}
@@ -490,7 +582,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                   }}
                 >
                   <Icon name="gear" size={16} />
-                </button></Tooltip>
+                </button></Tooltip>}
               </span>
             </div>
             <div className="cw-agrow">
@@ -526,7 +618,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               ) : null}
             </div>
             {missingCli ? <p className="settings-description settings-error" role="status"><Icon name="alert" size={12} /> {t(agent === "claude" ? "a2a.claudeMissing" : "a2a.codexMissing")}</p> : null}
-            {!blank ? (
+            {!blank && !remote ? (
               <div className={team ? "cw-field" : undefined}>
                 <Tooltip content={team ? null : t("create.teamHint")}>{teamControl}</Tooltip>
                 <div className={team ? "cw-help" : "sr-only"} id={`${uid}-team-hint`}>{t("create.teamHint")}</div>
@@ -541,13 +633,14 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           </button>
           {advanced ? (
             <div className="cw-advb" id={`${uid}-adv`}>
-              {branchesFrom && branches.length > 0 ? (
+              {(remote || branchesFrom) && repo && branches.length > 0 ? (
                 <div className="cw-field">
                   <div className="cw-lab">
                     <label htmlFor={`${uid}-from`}>{t("create.branchFrom")}</label>
                   </div>
                   <span className="select-wrap"><select id={`${uid}-from`} className="select" value={from} onChange={e => setFromPick(e.target.value)}>
-                    {(branches.includes(from) ? branches : [from, ...branches]).map(branch => <option key={branch} value={branch}>{branch}{branch === repo?.default_branch ? t("create.defaultSuffix") : ""}</option>)}
+                    {remote && !from && <option value="">{t("vm22.remoteDefault")}</option>}
+                    {(branches.includes(from) || remote && !from ? branches : [from, ...branches]).map(branch => <option key={branch} value={branch}>{branch}{!remote && branch === repo?.default_branch ? t("create.defaultSuffix") : ""}</option>)}
                   </select></span>
                 </div>
               ) : null}
