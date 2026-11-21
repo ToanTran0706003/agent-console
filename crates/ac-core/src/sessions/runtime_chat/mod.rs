@@ -671,25 +671,76 @@ impl ChatRuntime {
     }
 
     pub fn queue_send_now(&self, id: &str, queued_id: &str) -> Result<Vec<QueuedMessage>> {
+        self.queue_send_now_inner(id, queued_id, false)
+    }
+
+    pub(crate) fn restore_queue_send_now(
+        &self,
+        id: &str,
+        queued_id: &str,
+    ) -> Result<Vec<QueuedMessage>> {
+        self.queue_send_now_inner(id, queued_id, true)
+    }
+
+    fn queue_send_now_inner(
+        &self,
+        id: &str,
+        queued_id: &str,
+        restoring: bool,
+    ) -> Result<Vec<QueuedMessage>> {
         let agent = self.agent(id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if restoring
+            && !agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .active
+        {
+            return Err(CoreError::Conflict("worker_not_running".into()));
+        }
+        if !restoring && self.queue.is_sending(queued_id)? {
+            return Err(CoreError::Conflict("delivery_uncertain".into()));
+        }
         let message = self
             .queue
             .list(id)?
             .into_iter()
             .find(|m| m.id == queued_id)
             .ok_or_else(|| CoreError::NotFound(format!("queued message {queued_id}")))?;
+        let saved_team_message = self.queue.is_team_message(queued_id)?;
+        // Explicit Send now may wake; restore has already refused inactive runtimes above.
+        // A spawn failure handed nothing to an agent and must remain retryable.
+        if !restoring && saved_team_message && !self.is_running(id) {
+            let sessions = self.sessions()?;
+            let session = sessions.set_state_input(id, StateInput::Woke)?;
+            self.start_locked(&session)?;
+        }
+        if !restoring && saved_team_message && !self.queue.mark_sending(queued_id)? {
+            return Err(CoreError::Conflict("delivery_uncertain".into()));
+        }
         self.send_locked(
             id,
             &message.text,
             message.attachments,
             true,
             None,
-            &mut |_| Ok(()),
+            &mut |delivery| {
+                if restoring && delivery == Delivery::Wake {
+                    Err(CoreError::Conflict("worker_not_running".into()))
+                } else {
+                    Ok(())
+                }
+            },
         )?;
+        // The Codex adapter currently exposes no accepted/ack event to this runtime.
+        // A successful pipe write cannot retire durable recovery work.
+        if saved_team_message && self.sessions()?.get(id)?.agent == AgentKind::Codex {
+            return Err(CoreError::Conflict("delivery_uncertain".into()));
+        }
         self.queue.delivered(id, queued_id)?;
         self.emit_queue(id)
     }
@@ -813,6 +864,13 @@ impl ChatRuntime {
                 .unwrap_or_else(PoisonError::into_inner);
             let result = (|| -> Result<()> {
                 if let Some(message) = runtime.queue.list(&id)?.into_iter().next() {
+                    if runtime.queue.is_sending(&message.id)? {
+                        return Ok(());
+                    }
+                    let saved_team_message = runtime.queue.is_team_message(&message.id)?;
+                    if saved_team_message && !runtime.queue.mark_sending(&message.id)? {
+                        return Ok(());
+                    }
                     if runtime.send_locked(
                         &id,
                         &message.text,
@@ -822,6 +880,11 @@ impl ChatRuntime {
                         &mut |_| Ok(()),
                     )? == SendOutcome::Sent
                     {
+                        if saved_team_message
+                            && runtime.sessions()?.get(&id)?.agent == AgentKind::Codex
+                        {
+                            return Ok(());
+                        }
                         runtime.queue.delivered(&id, &message.id)?;
                         runtime.emit_queue(&id)?;
                     }
@@ -1750,7 +1813,13 @@ mod tests {
         assert!(core.chat.queue_send_now(&worker.id, &message.id).is_err());
         assert_eq!(count(), 1);
         assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);
-        core.chat.queue_send_now(&worker.id, &message.id).unwrap();
+        // A write error may follow a partial delivery. Keep the stored id uncertain until the user discards it.
+        assert!(core.chat.queue_send_now(&worker.id, &message.id).is_err());
+        assert_eq!(*messages.lock().unwrap(), ["Next task."]);
+        core.chat.queue_remove(&worker.id, &message.id).unwrap();
+        assert!(!core.queue.is_sending(&message.id).unwrap());
+        let retry = core.queue.push(&worker.id, "Next task.", &[]).unwrap();
+        core.chat.queue_send_now(&worker.id, &retry.id).unwrap();
         assert_eq!(count(), 0);
         assert!(core.queue.list(&worker.id).unwrap().is_empty());
         assert_eq!(*messages.lock().unwrap(), ["Next task.", "Next task."]);

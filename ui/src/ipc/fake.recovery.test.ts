@@ -16,6 +16,14 @@ it("fake_team_restore_report", async () => {
   expect(report.messagesTotal).toBe(0);
   expect((await api.teamRestore("team-lead")).queueTotal).toBe(0);
   expect((await api.lostList()).some(e => e.teamLeadId === "team-lead")).toBe(false);
+  await api.sessionSend("team-w1", "turn", [], false);
+  await api.sessionSend("team-w1", "saved", [], false);
+  const messages = await api.sessionQueueList("team-w1");
+  await api.sessionSleep("team-w1");
+  const again = await api.teamRestore("team-lead");
+  expect(again.members).toContainEqual(["team-w1", { kind: "LeftStopped" }]);
+  expect(again.messagesDelivered).toBe(0);
+  expect(await api.sessionQueueList("team-w1")).toEqual(messages);
   await api.teamPendingDiscard("team-lead");
   expect((await api.teamView("team-lead")).queued).toEqual([]);
 });

@@ -15,6 +15,8 @@ pub(crate) fn record_team_stop(
     id: &str,
     boot_marker: fn() -> Option<String>,
 ) -> Result<()> {
+    // Capture the turn before stop/restart changes the state. Preserve the recovery id on retries.
+    conn.execute("INSERT OR IGNORE INTO settings(key,value_json) SELECT 'team.cut:' || id,json_quote(?2) FROM sessions WHERE id=?1 AND team_role IS NOT NULL AND state IN ('working','needs_permission')", rusqlite::params![id, crate::ids::new_id()])?;
     conn.execute(
         "UPDATE sessions SET lost_reason=CASE
              WHEN boot_id IS NOT NULL AND ?2 IS NOT NULL AND boot_id<>?2 THEN 'host_rebooted'

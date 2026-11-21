@@ -1136,7 +1136,7 @@ export class FakeApi implements Api {
     restore(lead);
     report.members.push([leadId, { kind: "Restored" }]);
     for (const w of workers) {
-      if (!lost(w.id)) { report.members.push([w.id, this.restored.has(w.id) || this.teamRunning(w) ? { kind: "Restored" } : { kind: "LeftStopped" }]); continue; }
+      if (!lost(w.id)) { report.members.push([w.id, this.teamRunning(w) ? { kind: "Restored" } : { kind: "LeftStopped" }]); continue; }
       const failure = this.seed.teamRestoreFailures?.[w.id];
       if (failure) { report.members.push([w.id, { kind: "NotRestored", reason: failure }]); continue; }
       const running = workers.filter(s => s.id !== w.id && this.teamRunning(s)).length;

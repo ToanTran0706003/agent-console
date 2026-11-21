@@ -137,7 +137,14 @@ fn team_pending_cascades_with_lead() {
     }
     conn.execute("DELETE FROM sessions WHERE id = 'worker'", [])
         .unwrap();
-    assert_eq!(rows(&conn, "team_pending", None).len(), 2);
+    assert_eq!(rows(&conn, "team_pending", None).len(), 3);
+    assert!(conn
+        .query_row(
+            "SELECT worker_id IS NULL FROM team_pending WHERE id='w'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap());
     conn.execute("DELETE FROM sessions WHERE id = 'lead'", [])
         .unwrap();
     let remaining = rows(&conn, "team_pending", None);
@@ -159,6 +166,32 @@ fn team_pending_cascades_with_lead() {
             .unwrap(),
         0
     );
+}
+
+// S-UB-5
+#[test]
+fn team_pending_worker_link_upgrade_keeps_rows() {
+    let dir = ac_core::testing::temp_dir();
+    let path = dir.path().join("worker-link.db");
+    let before = {
+        let db = Db::open_at_version(&path, THROUGH_0021 + 1);
+        let conn = db.conn();
+        seed(&conn);
+        conn.execute_batch("INSERT INTO team_pending VALUES ('w','lead','worker','worker',7,'{\"task\":\"keep\"}','before');").unwrap();
+        rows(&conn, "team_pending", None)
+    };
+    for _ in 0..2 {
+        let db = Db::open(&path).unwrap();
+        assert_eq!(rows(&db.conn(), "team_pending", None), before);
+    }
+    let db = Db::open(&path).unwrap();
+    let conn = db.conn();
+    conn.execute("DELETE FROM sessions WHERE id='worker'", [])
+        .unwrap();
+    let saved = rows(&conn, "team_pending", None);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0][3], Value::Null);
+    assert_eq!(saved[0][5], before[0][5]);
 }
 
 #[test]
