@@ -2175,6 +2175,9 @@ mod tests {
             .unwrap();
         record().unwrap(); // successful interactive attach
         assert_eq!(saved().as_deref(), Some(expected.as_str()));
+        // An unreadable boot never overwrites the recording (Unknown would hide a later reboot).
+        record_remote_seen(reporter.as_ref(), &session, &host, |_| Ok(None)).unwrap();
+        assert_eq!(saved().as_deref(), Some(expected.as_str()));
         let output = |stderr: &str| crate::proc::Captured {
             stdout: String::new(),
             stderr: stderr.into(),

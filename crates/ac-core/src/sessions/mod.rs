@@ -71,6 +71,12 @@ impl RuntimeReporter for SessionService {
             crate::hosts::health::save_read(&self.db, host, health)?;
         }
         let boot = crate::hosts::boot::BootId::from_health(host.kind, health);
+        // An unreadable part never overwrites a good recording: Unknown would hide a later reboot.
+        let complete = boot.linux.is_some()
+            && (host.kind != crate::model::HostKind::Wsl || boot.windows.is_some());
+        if !complete {
+            return Ok(());
+        }
         queries::set_boot_id(&self.db.conn(), id, &boot)
     }
     fn terminal_host_operation(&self, id: &str) -> Result<Arc<std::sync::Mutex<()>>> {
