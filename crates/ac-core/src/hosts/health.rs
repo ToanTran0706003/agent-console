@@ -186,27 +186,30 @@ fn read_if(
         ));
     }
     let (program, args) = host_argv(host, None, "sh", &["-c", HEALTH_SCRIPT, "sh"])?;
-    Ok(HostGate::global()
-        .run_with(&host.id, priority, period, || {
-            if !allowed() {
-                return None;
-            }
-            // Recheck after admission: a background command may have waited in the gate.
-            if host.kind == HostKind::Wsl {
-                let running = remote::read_wsl_running()?;
-                if !remote::may_probe(host.distro.as_deref()?, &running) {
-                    return None;
-                }
-            }
-            let mut command = proc::cmd(program);
-            command.args(args);
-            let captured = proc::run_capture(command, HEALTH_TIMEOUT)?;
-            captured
-                .success
-                .then(|| parse_health(&captured.stdout))
-                .flatten()
-        })
-        .flatten())
+    let mut command = proc::cmd(program);
+    command.args(args);
+    // Rechecked after admission: a background read may have waited in the gate.
+    let ready = || {
+        if !allowed() {
+            return false;
+        }
+        if host.kind == HostKind::Wsl {
+            let (Some(running), Some(distro)) =
+                (remote::read_wsl_running(), host.distro.as_deref())
+            else {
+                return false;
+            };
+            return remote::may_probe(distro, &running);
+        }
+        true
+    };
+    let captured =
+        HostGate::global().run_if(&host.id, priority, period, ready, command, HEALTH_TIMEOUT);
+    Ok(captured
+        .ok()
+        .flatten()
+        .filter(|captured| captured.success)
+        .and_then(|captured| parse_health(&captured.stdout)))
 }
 
 #[cfg(test)]
