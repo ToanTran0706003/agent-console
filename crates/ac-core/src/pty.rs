@@ -222,7 +222,7 @@ impl Slot {
 
 // Remove only our own reservation on spawn failure or cancellation. A newer
 // open after forget must never be removed or overwritten by this operation.
-struct Reservation<'a> {
+pub(crate) struct Reservation<'a> {
     manager: &'a PtyManager,
     key: &'a str,
     token: Arc<()>,
@@ -272,6 +272,10 @@ impl PtyManager {
     }
 
     pub fn open(&self, key: &str, spec: PtySpec, hooks: PtyHooks) -> Result<()> {
+        self.open_slot(key, spec, hooks, None)
+    }
+
+    pub(crate) fn reserve_restore<'a>(&'a self, key: &'a str) -> Result<Reservation<'a>> {
         let limit = self
             .settings
             .as_ref()
@@ -292,6 +296,30 @@ impl PtyManager {
         };
         entries.insert(key.to_owned(), Slot::Starting(reservation.token.clone()));
         drop(entries);
+        Ok(reservation)
+    }
+
+    pub(crate) fn open_reserved(
+        &self,
+        key: &str,
+        spec: PtySpec,
+        hooks: PtyHooks,
+        reservation: Reservation<'_>,
+    ) -> Result<()> {
+        self.open_slot(key, spec, hooks, Some(reservation))
+    }
+
+    fn open_slot(
+        &self,
+        key: &str,
+        spec: PtySpec,
+        hooks: PtyHooks,
+        reserved: Option<Reservation<'_>>,
+    ) -> Result<()> {
+        let reservation = match reserved {
+            Some(reservation) => reservation,
+            None => self.reserve_restore(key)?,
+        };
         #[cfg(test)]
         {
             let hook = self.before_spawn.lock().unwrap().take();

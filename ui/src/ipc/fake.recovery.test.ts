@@ -1,6 +1,21 @@
 import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
 
+// S-UB-3
+it("fake_lost_restore_results", async () => {
+  const api = new FakeApi();
+  const entries = await api.lostList();
+  const ids = entries.map(e => e.sessionId);
+  const first = await api.lostRestore(ids, false);
+  expect(first).toEqual(ids.map(sessionId => ({ sessionId, outcome: { kind: "NoConversation" } })));
+  expect(await api.lostList()).toHaveLength(2);
+  const restored = await api.lostRestore(ids, true);
+  expect(restored).toEqual(ids.map(sessionId => ({ sessionId, outcome: { kind: "Restored" } })));
+  expect(await api.lostList()).toEqual([]);
+  expect(await api.lostRestore(ids, true)).toEqual(ids.map(sessionId => ({ sessionId, outcome: { kind: "AlreadyRunning" } })));
+  expect((await api.lostRestore(["missing"], true))[0]!.outcome.kind).toBe("Failed");
+});
+
 // S-UB-2
 it("fake_lost_list_and_dismiss", async () => {
   const api = new FakeApi();

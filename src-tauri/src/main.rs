@@ -176,6 +176,7 @@ fn main() {
             commands::ubuntu::session_scroll,
             commands::ubuntu::session_clear_history,
             commands::ubuntu::lost_dismiss,
+            commands::ubuntu::lost_restore,
             commands::sessions::sessions_list,
             commands::sessions::session_create,
             commands::sessions::session_update,

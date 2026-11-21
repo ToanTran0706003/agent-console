@@ -186,14 +186,15 @@ fn windows_drive_free_gb() -> Option<f32> {
 
 /// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `None` when it does not start or does not
 /// end in time (it is then ended, with what it started).
-fn run_host(host_id: &str, program: &Path, args: &[OsString]) -> Option<Captured> {
+fn run_host(host: &Host, program: &Path, args: &[OsString]) -> Option<Captured> {
     let mut command = proc::cmd(program);
     command.args(args);
     super::gate::HostGate::global()
-        .run(
-            host_id,
+        .run_if(
+            &host.id,
             super::gate::Priority::User,
             None,
+            || crate::recovery::wsl_running(host),
             command,
             PREFLIGHT_TIMEOUT,
         )
@@ -254,7 +255,7 @@ fn preflight_with(
 pub fn preflight(host: &Host) -> Result<Preflight> {
     preflight_with(
         host,
-        |program, args| run_host(&host.id, program, args),
+        |program, args| run_host(host, program, args),
         windows_drive_free_gb,
     )
 }

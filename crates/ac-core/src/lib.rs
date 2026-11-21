@@ -100,8 +100,10 @@ pub struct Core {
 
 impl Core {
     pub fn recovery(&self) -> &recovery::RecoveryService {
-        self.recovery
-            .get_or_init(|| recovery::RecoveryService::new(self.db.clone()))
+        self.recovery.get_or_init(|| {
+            recovery::RecoveryService::new(self.db.clone())
+                .with_terminal(self.sessions.clone(), self.terminal.clone())
+        })
     }
     /// Starts the sampler only when monitoring is first used. Its callbacks own service Arcs,
     /// never Core or its initialization lock, so joining the sampler cannot deadlock on Core.

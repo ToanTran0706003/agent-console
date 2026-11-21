@@ -6,7 +6,11 @@ use crate::{
 };
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Condvar, Mutex},
+    time::Duration,
+};
 use ts_rs::TS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -31,6 +35,31 @@ pub struct LostEntry {
     pub conversation: Option<bool>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind")]
+#[ts(export)]
+pub enum RestoreOutcome {
+    Restored,
+    AlreadyRunning,
+    NoConversation,
+    Waiting,
+    Failed { reason: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RestoreResult {
+    pub session_id: String,
+    pub outcome: RestoreOutcome,
+}
+
+#[derive(Default)]
+struct Restores {
+    active: HashSet<String>,
+    hosts: HashMap<String, usize>,
+}
+
 pub fn is_lost(
     tmux_present: Option<bool>,
     verdict: BootVerdict,
@@ -50,10 +79,108 @@ pub fn is_lost(
 
 pub struct RecoveryService {
     db: Arc<Db>,
+    terminal: Option<(
+        Arc<crate::sessions::SessionService>,
+        Arc<crate::sessions::terminal::TerminalRuntime>,
+    )>,
+    restores: Mutex<Restores>,
+    changed: Condvar,
 }
 impl RecoveryService {
     pub fn new(db: Arc<Db>) -> Self {
-        Self { db }
+        Self {
+            db,
+            terminal: None,
+            restores: Mutex::default(),
+            changed: Condvar::new(),
+        }
+    }
+
+    pub(crate) fn with_terminal(
+        mut self,
+        sessions: Arc<crate::sessions::SessionService>,
+        terminal: Arc<crate::sessions::terminal::TerminalRuntime>,
+    ) -> Self {
+        self.terminal = Some((sessions, terminal));
+        self
+    }
+
+    pub fn restore(&self, session_ids: Vec<String>, fresh_agent: bool) -> Vec<RestoreResult> {
+        self.restore_with(&session_ids, fresh_agent, &|id, fresh| {
+            let Some((sessions, terminal)) = &self.terminal else {
+                return RestoreOutcome::Failed {
+                    reason: "restore_unavailable".into(),
+                };
+            };
+            let _deadline = crate::hosts::gate::CommandDeadline::new(Duration::from_secs(60));
+            terminal
+                .restore_remote(sessions, id, fresh)
+                .unwrap_or_else(|error| match error {
+                    crate::CoreError::Invalid(ref text)
+                        if text.starts_with("Too many terminals open (limit ") =>
+                    {
+                        RestoreOutcome::Waiting
+                    }
+                    _ => RestoreOutcome::Failed {
+                        reason: "restore_failed".into(),
+                    },
+                })
+        })
+    }
+
+    fn restore_with(
+        &self,
+        ids: &[String],
+        fresh: bool,
+        run: &impl Fn(&str, bool) -> RestoreOutcome,
+    ) -> Vec<RestoreResult> {
+        ids.iter().map(|id| {
+            let mut host = String::new();
+            let outcome = (|| -> Result<RestoreOutcome> {
+                let mut state = self.restores.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let row: Option<(String, Option<String>, bool)> = self.db.conn().query_row(
+                    "SELECT host_id,lost_reason,EXISTS(SELECT 1 FROM settings WHERE key='recovery.restored:' || sessions.id AND (sessions.lost_reason IS NULL OR json_extract(value_json,'$')=COALESCE(sessions.lost_boot_id,(SELECT boot_id FROM host_boots WHERE host_id=sessions.host_id),'unknown'))) FROM sessions WHERE id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+                ).optional()?;
+                let Some((host_id, lost, restored)) = row else { return Ok(RestoreOutcome::Failed { reason: "session_not_found".into() }); };
+                host = host_id;
+                if restored || state.active.contains(id) {
+                    return Ok(RestoreOutcome::AlreadyRunning);
+                }
+                if lost.is_none() { return Ok(RestoreOutcome::Failed { reason: "session_not_lost".into() }); }
+                state.active.insert(id.clone());
+                while state.hosts.get(&host).copied().unwrap_or(0) >= 2 {
+                    state = self.changed.wait(state).unwrap_or_else(std::sync::PoisonError::into_inner);
+                }
+                *state.hosts.entry(host.clone()).or_default() += 1;
+                drop(state);
+                // Keep admission until the result is durable: another item must not race the ledger write.
+                let mut outcome = run(id, fresh);
+                if matches!(outcome, RestoreOutcome::Restored | RestoreOutcome::AlreadyRunning) {
+                    let save = (|| -> Result<()> {
+                        let mut conn = self.db.conn();
+                        let tx = conn.transaction()?;
+                        tx.execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'recovery.restored:' || id,json_quote(COALESCE(lost_boot_id,(SELECT boot_id FROM host_boots WHERE host_id=sessions.host_id),'unknown')) FROM sessions WHERE id=?1", [id])?;
+                        tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [id])?;
+                        tx.commit()?;
+                        Ok(())
+                    })();
+                    if save.is_err() { outcome = RestoreOutcome::Failed { reason: "ledger_write_failed".into() }; }
+                }
+                let mut state = self.restores.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                state.active.remove(id);
+                *state.hosts.get_mut(&host).expect("admitted host") -= 1;
+                self.changed.notify_all();
+                Ok(outcome)
+            })().unwrap_or(RestoreOutcome::Failed { reason: "ledger_read_failed".into() });
+            let key = match &outcome {
+                RestoreOutcome::Restored => "restored", RestoreOutcome::AlreadyRunning => "already_running",
+                RestoreOutcome::NoConversation => "no_conversation", RestoreOutcome::Waiting => "waiting", RestoreOutcome::Failed { .. } => "failed",
+            };
+            // Unknown request strings are not trusted session metadata and may contain command text.
+            let log_id = uuid::Uuid::parse_str(id).ok().filter(|uuid| uuid.hyphenated().to_string() == *id).map(|_| id.as_str());
+            crate::hosts::gate::ops_log(&host, log_id, "restore", key);
+            RestoreResult { session_id: id.clone(), outcome }
+        }).collect()
     }
 
     pub fn lost_list(&self) -> Result<Vec<LostEntry>> {
@@ -236,7 +363,7 @@ impl RecoveryService {
     }
 }
 
-fn running(host: &Host) -> Option<bool> {
+pub(crate) fn running(host: &Host) -> Option<bool> {
     if host.kind == HostKind::Wsl {
         let names = crate::monitor::remote::read_wsl_running()?;
         Some(crate::monitor::remote::may_probe(
@@ -246,6 +373,10 @@ fn running(host: &Host) -> Option<bool> {
     } else {
         Some(true)
     }
+}
+
+pub(crate) fn wsl_running(host: &Host) -> bool {
+    running(host) == Some(true)
 }
 
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
@@ -307,6 +438,27 @@ mod tests {
     use crate::model::Host;
     use std::sync::Arc;
 
+    // S-UB-3
+    #[test]
+    fn stopped_distro_started_only_by_restore() {
+        crate::sessions::terminal::assert_stopped_distro_started_only_by_restore();
+        // Production probes must recheck after admission, not just before queuing.
+        for source in [
+            include_str!("../hosts/preflight.rs"),
+            include_str!("../hosts/ports.rs"),
+        ] {
+            let production = source.split("#[cfg(test)]").next().unwrap();
+            assert!(
+                production.contains(".run_if("),
+                "probe can start a stopped distro"
+            );
+            assert!(production.contains("wsl_running(host)"));
+        }
+        let terminal = include_str!("../sessions/terminal.rs");
+        let production = terminal.split("#[cfg(test)]\nmod tests").next().unwrap();
+        assert!(production.contains("pub(crate) fn restore_remote("));
+    }
+
     fn fixture() -> (RecoveryService, Host) {
         let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
         db.conn().execute_batch("INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','.','folder','blue','now');
@@ -319,6 +471,152 @@ mod tests {
             .get("ssh:demo")
             .unwrap();
         (RecoveryService::new(db), host)
+    }
+
+    fn lost_fixture() -> (RecoveryService, String) {
+        let (service, host) = fixture();
+        detect(&service, &host, "new");
+        let id = service.lost_list().unwrap()[0].session_id.clone();
+        (service, id)
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_checks_preflight_and_ownership() {
+        crate::sessions::terminal::assert_restore_checks_preflight_and_ownership();
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_reattaches_when_tmux_still_there() {
+        crate::sessions::terminal::assert_restore_reattaches_when_tmux_still_there();
+        let (service, id) = lost_fixture();
+        let result = service.restore_with(std::slice::from_ref(&id), false, &|_, _| {
+            RestoreOutcome::AlreadyRunning
+        });
+        assert_eq!(result[0].outcome, RestoreOutcome::AlreadyRunning);
+        assert!(service.lost_list().unwrap().is_empty());
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_all_two_per_host() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (service, id) = lost_fixture();
+        let second = "019a9c20-1234-7000-8000-000000000002";
+        let third = "019a9c20-1234-7000-8000-000000000003";
+        for next in [second, third] {
+            service.db.conn().execute("INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,lost_reason,lost_boot_id) VALUES (?1,'p','wt','ssh:demo','demo','otter','claude','terminal','disconnected','now','now','host_rebooted','-/new')", [next]).unwrap();
+        }
+        let active = AtomicUsize::new(0);
+        let maximum = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for id in [id.as_str(), second, third] {
+                let (service, active, maximum) = (&service, &active, &maximum);
+                scope.spawn(move || {
+                    service.restore_with(&[id.into()], false, &|_, _| {
+                        let count = active.fetch_add(1, Ordering::SeqCst) + 1;
+                        maximum.fetch_max(count, Ordering::SeqCst);
+                        assert!(count <= 2);
+                        std::thread::sleep(Duration::from_millis(30));
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        RestoreOutcome::Restored
+                    });
+                });
+            }
+        });
+        assert!(maximum.load(Ordering::SeqCst) <= 2);
+        assert!(service.lost_list().unwrap().is_empty());
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_respects_max_terminals() {
+        crate::sessions::terminal::assert_restore_respects_max_terminals();
+        let (service, id) = lost_fixture();
+        assert_eq!(
+            service.restore_with(&[id], false, &|_, _| RestoreOutcome::Waiting)[0].outcome,
+            RestoreOutcome::Waiting
+        );
+        assert_eq!(service.lost_list().unwrap().len(), 1);
+        let source = include_str!("../sessions/terminal.rs");
+        assert!(source.contains("reserve_restore"));
+    }
+
+    // S-UB-3
+    #[test]
+    fn double_restore_is_one() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (service, id) = lost_fixture();
+        let calls = AtomicUsize::new(0);
+        let restore = |_: &str, _: bool| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(20));
+            RestoreOutcome::Restored
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| service.restore_with(std::slice::from_ref(&id), false, &restore));
+            }
+        });
+        service.restore_with(&[id], false, &restore);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    // S-UB-3
+    #[test]
+    fn failed_item_stays_in_ledger() {
+        let (service, id) = lost_fixture();
+        let fail = RestoreOutcome::Failed {
+            reason: "preflight_failed".into(),
+        };
+        assert_eq!(
+            service.restore_with(&[id], false, &|_, _| fail.clone())[0].outcome,
+            fail
+        );
+        assert_eq!(service.lost_list().unwrap().len(), 1);
+    }
+
+    // S-UB-3
+    #[test]
+    fn no_conversation_needs_explicit_fresh_agent() {
+        crate::sessions::terminal::assert_no_conversation_needs_explicit_fresh_agent();
+        let (service, id) = lost_fixture();
+        let restore = |_: &str, fresh| {
+            if fresh {
+                RestoreOutcome::Restored
+            } else {
+                RestoreOutcome::NoConversation
+            }
+        };
+        assert_eq!(
+            service.restore_with(std::slice::from_ref(&id), false, &restore)[0].outcome,
+            RestoreOutcome::NoConversation
+        );
+        assert_eq!(service.lost_list().unwrap().len(), 1);
+        assert_eq!(
+            service.restore_with(&[id], true, &restore)[0].outcome,
+            RestoreOutcome::Restored
+        );
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_logs_without_command_lines() {
+        let (service, id) = lost_fixture();
+        let events = crate::hosts::gate::log_capture::capture(|| {
+            service.restore_with(std::slice::from_ref(&id), false, &|_, _| {
+                RestoreOutcome::Failed {
+                    reason: "secret command output".into(),
+                }
+            });
+        });
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].target, "ac::ops");
+        assert_eq!(events[0].fields["action"], "restore");
+        assert_eq!(events[0].fields["outcome"], "failed");
+        assert_eq!(events[0].fields["session"], id);
+        assert!(!format!("{events:?}").contains("secret"));
     }
     fn boot(linux: &str) -> BootId {
         BootId {

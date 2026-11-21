@@ -281,6 +281,24 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  private restored = new Set<string>();
+
+  async lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]> {
+    this.log("lostRestore", sessionIds, freshAgent);
+    return sessionIds.map(sessionId => {
+      const entry = this.seed.lostEntries.find(e => e.sessionId === sessionId);
+      let outcome: import("../bindings/RestoreOutcome").RestoreOutcome;
+      if (this.restored.has(sessionId)) outcome = { kind: "AlreadyRunning" };
+      else if (!entry) outcome = { kind: "Failed", reason: "session_not_found" };
+      else outcome = this.seed.restoreOutcomes[sessionId] ?? (entry.conversation === true || freshAgent
+        ? { kind: "Restored" } : { kind: "NoConversation" });
+      if (outcome.kind === "Restored" || outcome.kind === "AlreadyRunning") {
+        this.restored.add(sessionId);
+        this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== sessionId);
+      }
+      return structuredClone({ sessionId, outcome });
+    });
+  }
   private tmuxSession(id: string): Session {
     const session = this.sessionById(id);
     const host = this.seed.hosts.find(h => h.id === session.host_id);

@@ -177,10 +177,11 @@ impl Runner {
             Self::Local => return Err(remote_refusal()),
         };
         let (output, code) = crate::hosts::gate::HostGate::global()
-            .run_with_code(
+            .run_if_with_code(
                 &host.id,
                 crate::hosts::gate::Priority::User,
                 None,
+                || crate::recovery::wsl_running(host),
                 command,
                 std::time::Duration::from_secs(30),
             )

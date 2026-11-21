@@ -6,6 +6,30 @@ use std::time::{Duration, Instant};
 use crate::proc::{self, Captured};
 use crate::{CoreError, Result};
 
+thread_local! {
+    static DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// A restore's commands share one monotonic budget, including gate admission.
+pub(crate) struct CommandDeadline(Option<Instant>);
+impl CommandDeadline {
+    pub(crate) fn new(budget: Duration) -> Self {
+        Self(DEADLINE.with(|value| value.replace(Some(Instant::now() + budget))))
+    }
+}
+impl Drop for CommandDeadline {
+    fn drop(&mut self) {
+        DEADLINE.with(|value| value.set(self.0));
+    }
+}
+pub(crate) fn remaining(timeout: Duration) -> Duration {
+    DEADLINE.with(|value| {
+        value.get().map_or(timeout, |end| {
+            timeout.min(end.saturating_duration_since(Instant::now()))
+        })
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Priority {
     User,
@@ -41,12 +65,16 @@ impl HostGate {
         timeout: Duration,
     ) -> Result<Option<Captured>> {
         self.run_with(host_id, priority, period, || {
-            proc::run_capture(command, timeout)
+            if remaining(timeout).is_zero() {
+                return Err(CoreError::Process("remote command timed out".into()));
+            }
+            proc::run_capture(command, remaining(timeout))
                 .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
         })
         .transpose()
     }
 
+    #[allow(dead_code)] // T03 interface retained for callers that need no post-admission predicate.
     pub(crate) fn run_with_code(
         &self,
         host_id: &str,
@@ -73,7 +101,10 @@ impl HostGate {
             if !ready() {
                 return Ok(None);
             }
-            proc::run_capture_with_code(command, timeout)
+            if remaining(timeout).is_zero() {
+                return Ok(None);
+            }
+            proc::run_capture_with_code(command, remaining(timeout))
                 .map(Some)
                 .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
         })
@@ -96,7 +127,10 @@ impl HostGate {
             if !ready() {
                 return Ok(None);
             }
-            proc::run_capture(command, timeout)
+            if remaining(timeout).is_zero() {
+                return Ok(None);
+            }
+            proc::run_capture(command, remaining(timeout))
                 .map(Some)
                 .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
         })
@@ -123,11 +157,15 @@ impl HostGate {
         }
         loop {
             let slot = slots.get_mut(host_id).expect("queued host");
-            let remaining = if priority == Priority::Background {
+            let mut remaining = if priority == Priority::Background {
                 period.map(|period| period.saturating_sub(started.elapsed()))
             } else {
                 None
             };
+            if let Some(end) = DEADLINE.with(|value| value.get()) {
+                let budget = end.saturating_duration_since(Instant::now());
+                remaining = Some(remaining.map_or(budget, |wait| wait.min(budget)));
+            }
             // Check staleness before admission, including after a notification frees a slot.
             let stale = remaining.is_some_and(|remaining| remaining.is_zero());
             if stale || (slot.running < 4 && (priority == Priority::User || slot.users == 0)) {
