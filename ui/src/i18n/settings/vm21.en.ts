@@ -1,4 +1,5 @@
 export default {
+  "vm21.experimental": "Experimental",
   "vm21.kind.wsl": "WSL distribution",
   "vm21.kind.ssh": "SSH host",
   "vm21.kind.docker": "Docker container",

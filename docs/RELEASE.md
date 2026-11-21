@@ -23,6 +23,8 @@ npm run tauri icon assets/app-icon.svg
 
 ## Manual smoke checklist
 
+Run these checks in the installed app using a throwaway local Git repository and its worktrees. Use Claude `haiku`; when using Codex, select `gpt-6.1-sol` with low reasoning effort. Keep this beta installed after smoke testing.
+
 1. Install the per-user build; the Start menu entry opens the app maximized on its first start. Later starts restore the window state left by the user through the window-state plugin.
 2. Add a project with Browse.
 3. Ctrl N, then create with an empty name → a creature-named session opens.
@@ -30,4 +32,12 @@ npm run tauri icon assets/app-icon.svg
 5. A permission prompt → Allow works.
 6. Ctrl Shift G opens the Details pane on its Changes tab, which lists the agent's file; clicking it opens the diff in the main area, and ← Back returns to the chat. Its Files tab shows the session's folder without what `.gitignore` hides; clicking a file opens it read-only in the main area (a binary or over-1-MB file says so), and ← Back returns to the chat.
 7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you; sending a message resumes it.
-8. Uninstall from Settings › Apps.
+8. In Team Chat, have the lead assign one task to an actual worker; verify the worker executes it and its result appears in Team Chat.
+9. Verify the CPU/RAM chips and Hosts › This computer show live values, including available disk in the machine panel.
+10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
+11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
+12. Verify Agent Console appears in Windows Settings › Apps.
+
+## Separate uninstall check
+
+Uninstall from Windows Settings › Apps is a separate manual check. Keep this beta installed after the smoke checklist; do not run the uninstall check during this beta smoke run.

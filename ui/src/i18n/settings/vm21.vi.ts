@@ -1,4 +1,5 @@
 export default {
+  "vm21.experimental": "Thử nghiệm",
   "vm21.kind.wsl": "Bản phân phối WSL",
   "vm21.kind.ssh": "Máy chủ SSH",
   "vm21.kind.docker": "Container Docker",
