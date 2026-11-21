@@ -1,0 +1,2 @@
+HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters
+    BootId    REG_DWORD    0x2a

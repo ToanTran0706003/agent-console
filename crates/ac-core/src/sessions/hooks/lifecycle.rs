@@ -5,10 +5,9 @@ use crate::ids::now_rfc3339;
 use crate::model::{Session, SessionMode, SessionState, TeamRole, TranscriptItem};
 use crate::Result;
 
-/// T05 plugs `hosts::boot::windows_boot_part` into this local-only seam.
-/// Until then an unreadable marker is Unknown, never evidence of a reboot.
+/// The boot of this computer (M13-T05). An unreadable marker is Unknown, never evidence of a reboot.
 pub(crate) fn windows_boot_marker() -> Option<String> {
-    None
+    crate::hosts::boot::windows_boot_part()
 }
 
 pub(crate) fn record_team_stop(
@@ -283,7 +282,11 @@ mod tests {
             INSERT INTO hosts(id,kind,name) VALUES ('local','local','Local');
             INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,team_role,created_at,updated_at,boot_id) VALUES
             ('lead','p','local','lead','otter','claude','chat','working','lead','now','now','boot-a');").unwrap();
-        super::recover_after_restart(&db, RecordingSink::new().as_ref()).unwrap();
+        // Same boot as recorded (the real marker is this computer's counter since T05).
+        super::recover_after_restart_with_boot_marker(&db, RecordingSink::new().as_ref(), || {
+            Some("boot-a".into())
+        })
+        .unwrap();
         let reason: Option<String> = db
             .conn()
             .query_row(

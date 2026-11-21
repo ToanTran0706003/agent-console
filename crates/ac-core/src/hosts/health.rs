@@ -137,7 +137,9 @@ pub fn parse_health(text: &str) -> Option<HostHealth> {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64,
-        boot_id: first(0),
+        boot_id: first(0)
+            .as_deref()
+            .and_then(super::boot::parse_linux_boot_id),
         os,
         reboot_required: match blocks[2].first().copied() {
             Some("1") => Some(true),
@@ -163,6 +165,11 @@ pub fn read_now(host: &Host) -> Result<Option<HostHealth>> {
     read(host, Priority::User, None)
 }
 
+pub(crate) fn save_read(db: &crate::db::Db, host: &Host, health: &HostHealth) -> Result<()> {
+    super::boot::save_host_read(db, host, health)?;
+    Ok(())
+}
+
 pub(crate) fn read_background(
     host: &Host,
     watched: &dyn Fn() -> bool,
@@ -180,7 +187,7 @@ fn read_if(
     period: Option<Duration>,
     allowed: &dyn Fn() -> bool,
 ) -> Result<Option<HostHealth>> {
-    if !matches!(host.kind, HostKind::Ssh | HostKind::Wsl) {
+    if !matches!(host.kind, HostKind::Ssh | HostKind::Wsl | HostKind::Docker) {
         return Err(CoreError::Invalid(
             "health requires an Ubuntu remote host".into(),
         ));
@@ -214,6 +221,45 @@ fn read_if(
 
 #[cfg(test)]
 mod tests {
+    // S-UB-1
+    #[test]
+    fn host_boot_saved_on_read() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        db.conn().execute_batch("INSERT INTO hosts(id, kind, name, target, enabled) VALUES ('ssh:demo', 'ssh', 'Demo', 'demo', 1)").unwrap();
+        let host = crate::hosts::HostService::new(std::sync::Arc::new(db.clone()))
+            .get("ssh:demo")
+            .unwrap();
+        let mut health = parse_health(include_str!(
+            "../../../../fixtures/protocol/ubuntu/health-2404.txt"
+        ))
+        .unwrap();
+        for (linux, read_at) in [
+            (Some("01234567-89ab-cdef-0123-456789abcdef"), 42),
+            (Some("fedcba98-7654-3210-fedc-ba9876543210"), 1),
+            (None, 0),
+        ] {
+            health.boot_id = linux.map(str::to_owned);
+            health.read_at_ms = read_at;
+            save_read(&db, &host, &health).unwrap();
+            let saved: (String, String) = db
+                .conn()
+                .query_row(
+                    "SELECT boot_id, read_at FROM host_boots WHERE host_id = 'ssh:demo'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                saved,
+                (format!("-/{}", linux.unwrap_or("-")), read_at.to_string())
+            );
+            let count: i64 = db
+                .conn()
+                .query_row("SELECT count(*) FROM host_boots", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(count, 1);
+        }
+    }
     use super::*;
     const U24: &str = include_str!("../../../../fixtures/protocol/ubuntu/health-2404.txt");
     const U22: &str = include_str!("../../../../fixtures/protocol/ubuntu/health-2204.txt");

@@ -105,6 +105,7 @@ impl Core {
                 let settings = self.settings.clone();
                 let hosts = self.hosts.clone();
                 monitor::service::MonitorService::start(
+                    self.db.clone(),
                     move || match settings.get() {
                         Ok(settings) => {
                             let mount = settings.worktree_root.as_deref().and_then(worktree_drive);

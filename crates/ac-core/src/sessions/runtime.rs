@@ -9,6 +9,14 @@ pub struct RemoteTerminalContext {
 }
 
 pub trait RuntimeReporter: Send + Sync {
+    fn record_remote_boot(
+        &self,
+        _id: &str,
+        _host: &Host,
+        _health: Option<&crate::hosts::health::HostHealth>,
+    ) -> Result<()> {
+        Ok(())
+    }
     fn terminal_host_operation(&self, _id: &str) -> Result<std::sync::Arc<std::sync::Mutex<()>>> {
         Err(crate::CoreError::Invalid(
             "Remote terminal operation refused".into(),

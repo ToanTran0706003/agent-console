@@ -283,12 +283,14 @@ struct Env {
 }
 
 impl Env {
-    fn real() -> Self {
+    fn real(db: std::sync::Arc<crate::db::Db>) -> Self {
         Self {
-            health: Arc::new(|host, watched| {
-                crate::hosts::health::read_background(host, watched)
+            health: Arc::new(move |host, watched| {
+                let health = crate::hosts::health::read_background(host, watched)
                     .ok()
-                    .flatten()
+                    .flatten()?;
+                crate::hosts::health::save_read(&db, host, &health).ok()?;
+                Some(health)
             }),
             running: Box::new(remote::read_wsl_running),
             spawn: Box::new(remote::spawn_host_probe),
@@ -751,10 +753,11 @@ impl MonitorService {
     /// while a `wsl:` or `ssh:` host is watched. A watched host gets a probe process (see `RemoteProbes`).
     /// Neither may take a lock the caller holds while dropping the service: Drop joins that thread.
     pub fn start(
+        db: Arc<crate::db::Db>,
         deps: impl Fn() -> (TeamSettings, Option<String>) + Send + 'static,
         hosts: impl Fn() -> Vec<HostRow> + Send + 'static,
     ) -> std::io::Result<Self> {
-        Self::start_with(deps, hosts, Env::real(), TICK)
+        Self::start_with(deps, hosts, Env::real(db), TICK)
     }
 
     fn start_with(
@@ -1162,7 +1165,12 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn service_starts_and_stops() {
-        let service = MonitorService::start(|| (team(), None), Vec::new).unwrap();
+        let service = MonitorService::start(
+            Arc::new(crate::db::Db::open_in_memory().unwrap()),
+            || (team(), None),
+            Vec::new,
+        )
+        .unwrap();
         let deadline = Instant::now() + Duration::from_secs(15);
         let first = loop {
             let snapshots = service.snapshot();

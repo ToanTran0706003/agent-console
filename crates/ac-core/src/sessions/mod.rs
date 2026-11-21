@@ -61,6 +61,24 @@ fn pick_repo<'a>(project: &'a Project, repo_id: Option<&str>) -> Result<Option<&
 }
 
 impl RuntimeReporter for SessionService {
+    fn record_remote_boot(
+        &self,
+        id: &str,
+        host: &crate::model::Host,
+        health: Option<&crate::hosts::health::HostHealth>,
+    ) -> Result<()> {
+        if let Some(health) = health {
+            crate::hosts::health::save_read(&self.db, host, health)?;
+        }
+        let boot = crate::hosts::boot::BootId::from_health(host.kind, health);
+        // An unreadable part never overwrites a good recording: Unknown would hide a later reboot.
+        let complete = boot.linux.is_some()
+            && (host.kind != crate::model::HostKind::Wsl || boot.windows.is_some());
+        if !complete {
+            return Ok(());
+        }
+        queries::set_boot_id(&self.db.conn(), id, &boot)
+    }
     fn terminal_host_operation(&self, id: &str) -> Result<Arc<std::sync::Mutex<()>>> {
         Ok(self.db.host_operation(id))
     }
