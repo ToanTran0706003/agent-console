@@ -693,11 +693,15 @@ pub(crate) fn running_from(success: bool, stdout: &str) -> Vec<String> {
 /// more than 3 s (nothing is known: the caller keeps what it knew); a failed command is an empty list, see
 /// [`running_from`].
 pub(crate) fn read_wsl_running() -> Option<Vec<String>> {
+    let timeout = crate::hosts::gate::remaining(Duration::from_secs(3));
+    if timeout.is_zero() {
+        return None;
+    }
     let mut command = proc::cmd("wsl.exe");
     command.args(["-l", "-q", "--running"]);
     // UTF-8 instead of UTF-16 where WSL supports it: `run_capture` hands text over
     command.env("WSL_UTF8", "1");
-    let out = proc::run_capture(command, Duration::from_secs(3))?;
+    let out = proc::run_capture(command, timeout)?;
     Some(running_from(out.success, &out.stdout))
 }
 

@@ -85,6 +85,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  restoreOutcomes: Record<string, import("../bindings/RestoreOutcome").RestoreOutcome>;
   scrollStates: Record<string, import("../bindings/ScrollState").ScrollState>;
   lostEntries: import("../bindings/LostEntry").LostEntry[];
   monitorSnapshots: import("../bindings/HostSnapshot").HostSnapshot[];
@@ -379,9 +380,11 @@ export function defaultSeed(): Seed {
   return {
     ...demoDbSeed(),
     scrollStates: {},
+    restoreOutcomes: {},
+    // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).
     lostEntries: [
-      { sessionId: "lost-ssh-demo", hostId: "ssh:build-box", teamLeadId: "demo-team-lead", reason: "host_rebooted", foundAt: new Date(now).toISOString(), conversation: null },
-      { sessionId: "lost-wsl-demo", hostId: "wsl:Ubuntu", teamLeadId: null, reason: "wsl_stopped", foundAt: new Date(now).toISOString(), conversation: null },
+      { sessionId: "s-sleep", hostId: "ssh:build-box", teamLeadId: "demo-team-lead", reason: "host_rebooted", foundAt: new Date(now).toISOString(), conversation: null },
+      { sessionId: "s-exit", hostId: "wsl:Ubuntu", teamLeadId: null, reason: "wsl_stopped", foundAt: new Date(now).toISOString(), conversation: null },
     ],
     monitorSnapshots: [
       {

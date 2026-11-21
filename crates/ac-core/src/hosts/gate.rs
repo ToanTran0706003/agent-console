@@ -6,6 +6,41 @@ use std::time::{Duration, Instant};
 use crate::proc::{self, Captured};
 use crate::{CoreError, Result};
 
+thread_local! {
+    static DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// A restore's commands share one monotonic budget, including gate admission.
+pub(crate) struct CommandDeadline(Option<Instant>);
+impl CommandDeadline {
+    pub(crate) fn new(budget: Duration) -> Self {
+        Self(DEADLINE.with(|value| {
+            let end = Instant::now() + budget;
+            value.replace(Some(value.get().map_or(end, |outer| outer.min(end))))
+        }))
+    }
+}
+impl Drop for CommandDeadline {
+    fn drop(&mut self) {
+        DEADLINE.with(|value| value.set(self.0));
+    }
+}
+pub(crate) fn remaining(timeout: Duration) -> Duration {
+    DEADLINE.with(|value| {
+        value.get().map_or(timeout, |end| {
+            timeout.min(end.saturating_duration_since(Instant::now()))
+        })
+    })
+}
+
+fn check_budget() -> Result<()> {
+    if remaining(Duration::MAX).is_zero() {
+        Err(CoreError::DeadlineExceeded)
+    } else {
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Priority {
     User,
@@ -40,13 +75,19 @@ impl HostGate {
         command: Command,
         timeout: Duration,
     ) -> Result<Option<Captured>> {
-        self.run_with(host_id, priority, period, || {
-            proc::run_capture(command, timeout)
-                .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
-        })
-        .transpose()
+        let _deadline = CommandDeadline::new(timeout);
+        let result = self
+            .run_with(host_id, priority, period, || {
+                check_budget()?;
+                proc::run_capture(command, remaining(timeout))
+                    .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
+            })
+            .transpose();
+        check_budget()?;
+        result
     }
 
+    #[allow(dead_code)] // T03 interface retained for callers that need no post-admission predicate.
     pub(crate) fn run_with_code(
         &self,
         host_id: &str,
@@ -69,16 +110,23 @@ impl HostGate {
         command: Command,
         timeout: Duration,
     ) -> Result<Option<(Captured, Option<i32>)>> {
-        self.run_with(host_id, priority, period, || {
-            if !ready() {
-                return Ok(None);
-            }
-            proc::run_capture_with_code(command, timeout)
-                .map(Some)
-                .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
-        })
-        .transpose()
-        .map(Option::flatten)
+        let _deadline = CommandDeadline::new(timeout);
+        let result = self
+            .run_with(host_id, priority, period, || {
+                check_budget()?;
+                let ready = ready();
+                check_budget()?;
+                if !ready {
+                    return Ok(None);
+                }
+                proc::run_capture_with_code(command, remaining(timeout))
+                    .map(Some)
+                    .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
+            })
+            .transpose()
+            .map(Option::flatten);
+        check_budget()?;
+        result
     }
 
     /// [`HostGate::run`] with a check made after admission, just before the command starts (a background read that
@@ -92,16 +140,23 @@ impl HostGate {
         command: Command,
         timeout: Duration,
     ) -> Result<Option<Captured>> {
-        self.run_with(host_id, priority, period, || {
-            if !ready() {
-                return Ok(None);
-            }
-            proc::run_capture(command, timeout)
-                .map(Some)
-                .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
-        })
-        .transpose()
-        .map(Option::flatten)
+        let _deadline = CommandDeadline::new(timeout);
+        let result = self
+            .run_with(host_id, priority, period, || {
+                check_budget()?;
+                let ready = ready();
+                check_budget()?;
+                if !ready {
+                    return Ok(None);
+                }
+                proc::run_capture(command, remaining(timeout))
+                    .map(Some)
+                    .ok_or_else(|| CoreError::Process("remote command failed or timed out".into()))
+            })
+            .transpose()
+            .map(Option::flatten);
+        check_budget()?;
+        result
     }
 
     pub(crate) fn run_with<T>(
@@ -123,11 +178,15 @@ impl HostGate {
         }
         loop {
             let slot = slots.get_mut(host_id).expect("queued host");
-            let remaining = if priority == Priority::Background {
+            let mut remaining = if priority == Priority::Background {
                 period.map(|period| period.saturating_sub(started.elapsed()))
             } else {
                 None
             };
+            if let Some(end) = DEADLINE.with(|value| value.get()) {
+                let budget = end.saturating_duration_since(Instant::now());
+                remaining = Some(remaining.map_or(budget, |wait| wait.min(budget)));
+            }
             // Check staleness before admission, including after a notification frees a slot.
             let stale = remaining.is_some_and(|remaining| remaining.is_zero());
             if stale || (slot.running < 4 && (priority == Priority::User || slot.users == 0)) {
@@ -245,10 +304,84 @@ pub mod log_capture {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::{mpsc, Arc};
     use std::thread;
+
+    // S-UB-3
+    #[test]
+    fn ready_budget_overrun_is_an_error() {
+        for (with_code, predicate_result) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let gate = HostGate::default();
+            let _deadline = CommandDeadline::new(Duration::from_millis(10));
+            let ready = || {
+                std::thread::sleep(Duration::from_millis(25));
+                predicate_result
+            };
+            let command = crate::proc::cmd("must-not-run");
+            let result = if with_code {
+                gate.run_if_with_code(
+                    "h",
+                    Priority::User,
+                    None,
+                    ready,
+                    command,
+                    Duration::from_secs(30),
+                )
+                .map(|_| ())
+            } else {
+                gate.run_if(
+                    "h",
+                    Priority::User,
+                    None,
+                    ready,
+                    command,
+                    Duration::from_secs(30),
+                )
+                .map(|_| ())
+            };
+            assert!(
+                matches!(result, Err(CoreError::DeadlineExceeded)),
+                "predicate overrun must be a distinct timeout, not refusal"
+            );
+        }
+    }
+
+    // S-UB-3
+    #[test]
+    fn expired_budget_skips_predicate_and_nested_deadline_cannot_extend_it() {
+        let gate = HostGate::default();
+        let _deadline = CommandDeadline::new(Duration::ZERO);
+        for with_code in [false, true] {
+            let ready = || panic!("expired budget must not run the running read");
+            let command = crate::proc::cmd("must-not-run");
+            let result = if with_code {
+                gate.run_if_with_code(
+                    "host",
+                    Priority::User,
+                    None,
+                    ready,
+                    command,
+                    Duration::from_secs(30),
+                )
+                .map(|_| ())
+            } else {
+                gate.run_if(
+                    "host",
+                    Priority::User,
+                    None,
+                    ready,
+                    command,
+                    Duration::from_secs(30),
+                )
+                .map(|_| ())
+            };
+            assert!(matches!(result, Err(CoreError::DeadlineExceeded)));
+        }
+    }
 
     // All four closures remain alive until the test releases them, including on assertion failure.
     fn occupied(f: impl FnOnce(Arc<HostGate>, &mut Vec<mpsc::Sender<()>>)) {
@@ -287,6 +420,121 @@ mod tests {
             drop(slots);
             assert!(Instant::now() < deadline, "requests did not queue");
             thread::yield_now();
+        }
+    }
+
+    // S-UB-3: every probe of a host goes through its production entry point (`*_with`, `tmux_capture_on`,
+    // `finder_transport`), which builds the check of the running distros itself from the reader it is given. A
+    // pretend reader and a pretend command (`cmd.exe` writing a marker) sit behind them, so the test fails for an
+    // entry point that reads only before queuing, never reads, or reads somewhere the gate does not hold.
+    #[test]
+    fn stopped_while_queued_probe_paths_run_nothing() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        for path in [
+            "preflight",
+            "ports",
+            "git",
+            "tmux has-session",
+            "conversation",
+            "health",
+        ] {
+            let dir = tempfile::TempDir::new().unwrap();
+            let marker = dir.path().join("ran.txt");
+            let host = crate::model::Host {
+                id: "host".into(),
+                kind: crate::model::HostKind::Wsl,
+                name: "pretend".into(),
+                distro: Some("ac-test-pretend".into()),
+                target: None,
+                work_root: None,
+                enabled: true,
+            };
+            let running = Arc::new(AtomicBool::new(true));
+            let checked = Arc::new(AtomicBool::new(false));
+            let mut pending = None;
+            occupied(|gate, _| {
+                let running_read = running.clone();
+                let checked_read = checked.clone();
+                let marker = marker.clone();
+                let queued_gate = gate.clone();
+                pending = Some(thread::spawn(move || {
+                    let gate = queued_gate;
+                    // The reader of `wsl.exe -l -q --running`: it must be asked after admission, never before.
+                    let reader = || {
+                        checked_read.store(true, Ordering::SeqCst);
+                        Some(if running_read.load(Ordering::SeqCst) {
+                            vec!["ac-test-pretend".to_string()]
+                        } else {
+                            Vec::new()
+                        })
+                    };
+                    let program = std::path::Path::new("cmd.exe");
+                    let args: Vec<std::ffi::OsString> = vec![
+                        "/D".into(),
+                        "/C".into(),
+                        "echo".into(),
+                        "ran".into(),
+                        ">".into(),
+                        marker.into(),
+                    ];
+                    let fake_command = || {
+                        let mut command = crate::proc::cmd(program);
+                        command.args(&args);
+                        command
+                    };
+                    match path {
+                        "preflight" => assert!(crate::hosts::preflight::run_host_with(
+                            &gate, &host, program, &args, reader
+                        )
+                        .unwrap()
+                        .is_none()),
+                        "ports" => assert!(crate::hosts::ports::run_listing_with(
+                            &gate, &host, program, &args, reader
+                        )
+                        .is_none()),
+                        "git" => assert!(crate::git::Runner::Host(host.clone())
+                            .capture_allow_codes_with(&gate, program, &args, &[0], reader)
+                            .is_err()),
+                        "tmux has-session" => assert!(crate::sessions::terminal::tmux_capture_on(
+                            &gate, &host, program, &args, reader
+                        )
+                        .is_err()),
+                        "conversation" => assert!(crate::hosts::conversation::finder_transport(
+                            &gate, &host, reader
+                        )(fake_command())
+                        .unwrap()
+                        .is_none()),
+                        "health" => assert!(crate::hosts::health::read_via(
+                            &host,
+                            &|| true,
+                            reader,
+                            |_, ready| gate.run_if(
+                                &host.id,
+                                Priority::User,
+                                None,
+                                ready,
+                                fake_command(),
+                                Duration::from_secs(30)
+                            )
+                        )
+                        .unwrap()
+                        .is_none()),
+                        _ => unreachable!(),
+                    }
+                }));
+                queued(&gate, 1, 0);
+                assert!(
+                    !checked.load(Ordering::SeqCst),
+                    "read must wait for admission: {path}"
+                );
+                running.store(false, Ordering::SeqCst);
+            });
+            pending.unwrap().join().unwrap();
+            assert!(
+                checked.load(Ordering::SeqCst),
+                "{path} never read after admission"
+            );
+            assert!(!marker.exists(), "stopped distro ran probe: {path}");
         }
     }
 
@@ -470,7 +718,7 @@ mod tests {
     }
 
     // Lex only code: braces and call-like text in comments or literals are not Rust syntax.
-    fn rust_tokens(source: &str) -> Vec<&str> {
+    pub(crate) fn rust_tokens(source: &str) -> Vec<&str> {
         let bytes = source.as_bytes();
         let character = regex::Regex::new(r"^'(?:[^'\\\n]|\\(?:.|u\{[0-9a-fA-F_]+\}))'").unwrap();
         let mut tokens = Vec::new();

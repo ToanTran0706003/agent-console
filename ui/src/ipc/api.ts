@@ -98,6 +98,7 @@ export interface Api {
   sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState>;
   sessionClearHistory(id: string): Promise<void>;
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]>;
+  lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]>;
   lostDismiss(sessionIds: string[]): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;
   teamRequests(): Promise<SpawnRequest[]>;

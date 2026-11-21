@@ -10,6 +10,7 @@ use crate::model::{
     Account, AgentKind, Host, HostKind, Provider, Session, SessionMode, SessionState, TeamRole,
 };
 use crate::pty::{PtyHooks, PtyManager, PtySpec};
+use crate::recovery::wsl_ready;
 use crate::settings::SettingsService;
 use crate::team::{launch::TerminalTeamArgs, TeamService};
 use crate::{CoreError, Result};
@@ -18,6 +19,45 @@ use super::runtime::{RemoteTerminalContext, RuntimeReporter, SessionRuntime};
 use super::state::StateInput;
 
 pub const IDLE_AFTER: Duration = Duration::from_secs(2);
+
+/// Only I/O is replaceable; ownership, conversation validation and slot admission stay in the restore path.
+trait RestoreTransport {
+    fn read_boot(&self, host: &Host) -> Result<crate::hosts::boot::BootId> {
+        let health = crate::hosts::health::read_now(host)?;
+        Ok(crate::hosts::boot::BootId::from_health(
+            host.kind,
+            health.as_ref(),
+        ))
+    }
+    fn running(&self, host: &Host) -> Option<bool> {
+        crate::recovery::running(host)
+    }
+    fn boot(&self, start: impl FnOnce() -> Result<()>) -> Result<()> {
+        start()
+    }
+    fn preflight(&self, host: &Host) -> Result<crate::monitor::Preflight> {
+        crate::hosts::preflight::preflight_for_restore(host)
+    }
+    fn has(&self, context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
+        remote_has(context, session, &|| Ok(()))
+    }
+    fn find(&self, host: &Host, agent: AgentKind, cwd: &str) -> Result<Option<String>> {
+        crate::hosts::conversation::find_conversation(host, agent, cwd)
+    }
+    fn start(
+        &self,
+        runtime: &TerminalRuntime,
+        session: &Session,
+        context: &RemoteTerminalContext,
+        resume: Option<&str>,
+        reservation: crate::pty::Reservation<'_>,
+        create: bool,
+    ) -> Result<()> {
+        runtime.start_remote_locked(session, context, create, resume, Some(reservation))
+    }
+}
+struct SystemRestoreTransport;
+impl RestoreTransport for SystemRestoreTransport {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -121,6 +161,23 @@ enum RemoteTerminalAction {
 
 fn remote_refused() -> CoreError {
     CoreError::Invalid("Remote terminal operation refused".into())
+}
+
+fn restore_lock<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
+    // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+    const LOCK_POLL: Duration = Duration::from_millis(10);
+    loop {
+        if crate::hosts::gate::remaining(LOCK_POLL).is_zero() {
+            return Err(remote_refused());
+        }
+        match mutex.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(std::sync::TryLockError::Poisoned(error)) => return Ok(error.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                std::thread::park_timeout(crate::hosts::gate::remaining(LOCK_POLL))
+            }
+        }
+    }
 }
 
 fn remote_pty_error(error: CoreError) -> CoreError {
@@ -253,30 +310,6 @@ fn remote_terminal_exit_state(host: HostKind, code: Option<i32>) -> SessionState
     }
 }
 
-fn remote_capture(
-    host_id: &str,
-    program: &Path,
-    args: &[OsString],
-) -> Result<(crate::proc::Captured, Option<i32>)> {
-    remote_capture_on(
-        crate::hosts::gate::HostGate::global(),
-        host_id,
-        program,
-        args,
-        || true,
-    )
-}
-
-/// A stopped WSL distro is never started by `wsl.exe -d`: only a distro of the latest `--running` read may run a
-/// command; no WSL host (or no distro name) is not asked.
-fn wsl_ready(host: &Host, read_running: impl FnOnce() -> Option<Vec<String>>) -> bool {
-    host.kind != HostKind::Wsl
-        || host.distro.as_deref().is_some_and(|distro| {
-            read_running()
-                .is_some_and(|running| crate::monitor::remote::may_probe(distro, &running))
-        })
-}
-
 /// [`remote_capture`] for a command on the tmux of `context`'s host. The WSL distro is checked again right after the
 /// gate admits the request, because the request may have waited while the distro stopped.
 fn tmux_capture(
@@ -293,7 +326,7 @@ fn tmux_capture(
     )
 }
 
-fn tmux_capture_on(
+pub(crate) fn tmux_capture_on(
     gate: &crate::hosts::gate::HostGate,
     host: &Host,
     program: &Path,
@@ -336,7 +369,10 @@ fn remote_capture_result(
     result: Result<Option<(crate::proc::Captured, Option<i32>)>>,
 ) -> Result<(crate::proc::Captured, Option<i32>)> {
     result
-        .map_err(|_| remote_refused())?
+        .map_err(|error| match error {
+            CoreError::DeadlineExceeded => error,
+            _ => remote_refused(),
+        })?
         .ok_or_else(remote_refused)
 }
 
@@ -345,9 +381,18 @@ fn guarded_remote_argv(
     session: &Session,
     action: RemoteTerminalAction,
 ) -> Result<(PathBuf, Vec<OsString>)> {
+    guarded_remote_resume_argv(context, session, action, None)
+}
+
+fn guarded_remote_resume_argv(
+    context: &RemoteTerminalContext,
+    session: &Session,
+    action: RemoteTerminalAction,
+    resume: Option<&str>,
+) -> Result<(PathBuf, Vec<OsString>)> {
     // Pure builder is also the common row/UUID validation for all operations.
     let _ = remote_terminal_argv(&context.host, session, action)?;
-    let words = remote_words(&context.host, session, action, None)?;
+    let words = remote_words(&context.host, session, action, resume)?;
     if matches!(
         action,
         RemoteTerminalAction::Has | RemoteTerminalAction::Kill | RemoteTerminalAction::List
@@ -417,7 +462,7 @@ fn remote_has(
 ) -> Result<bool> {
     let (has_program, has_args) = guarded_remote_argv(context, session, RemoteTerminalAction::Has)?;
     // The guarded invocation fails closed (97) before tmux for invalid or inaccessible paths.
-    let (output, code) = remote_capture(&context.host.id, &has_program, &has_args)?;
+    let (output, code) = tmux_capture(context, &has_program, &has_args)?;
     remote_has_result(output, code, seen)
 }
 
@@ -458,7 +503,7 @@ fn record_remote_seen(
 
 fn remote_server_empty(context: &RemoteTerminalContext, session: &Session) -> Result<bool> {
     let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::List)?;
-    let (output, code) = remote_capture(&context.host.id, &program, &args)?;
+    let (output, code) = tmux_capture(context, &program, &args)?;
     match code {
         Some(0) => Ok(false),
         Some(1)
@@ -1468,6 +1513,142 @@ impl TerminalRuntime {
         result
     }
 
+    pub(crate) fn restore_remote(
+        &self,
+        sessions: &crate::sessions::SessionService,
+        id: &str,
+        fresh_agent: bool,
+    ) -> Result<crate::recovery::RestoreOutcome> {
+        self.restore_remote_with(sessions, id, fresh_agent, &SystemRestoreTransport)
+    }
+
+    fn restore_remote_with(
+        &self,
+        sessions: &crate::sessions::SessionService,
+        id: &str,
+        fresh_agent: bool,
+        transport: &impl RestoreTransport,
+    ) -> Result<crate::recovery::RestoreOutcome> {
+        use crate::hosts::conversation::ensure_conversation_available;
+        use crate::recovery::RestoreOutcome;
+        let operation = self.operation(id);
+        let _operation = restore_lock(&operation)?;
+        let session = sessions.get(id)?;
+        let context = self.remote_context(&session)?.ok_or_else(remote_refused)?;
+        if !context.host.enabled {
+            return Err(remote_refused());
+        }
+        // Validate the persisted M11 ownership before granting the only permission to boot WSL.
+        guarded_remote_argv(&context, &session, RemoteTerminalAction::Has)?;
+        match transport.running(&context.host) {
+            Some(true) => {}
+            Some(false) if context.host.kind == HostKind::Wsl => {
+                transport.boot(|| self.start_stopped_distro_for_restore(&context.host))?
+            }
+            _ => return Err(remote_refused()),
+        }
+        let preflight = transport.preflight(&context.host)?;
+        if !preflight.ok
+            || match session.agent {
+                AgentKind::Blank => false,
+                AgentKind::Claude => preflight.claude.is_none(),
+                AgentKind::Codex => preflight.codex.is_none(),
+            }
+        {
+            return Err(remote_refused());
+        }
+        let present = transport.has(&context, &session)?;
+        if present && self.pty.is_alive(id) {
+            return Ok(RestoreOutcome::AlreadyRunning);
+        }
+        // Reserve the actual PTY slot before creating a remote workload, not a racy count of live PTYs.
+        let reservation = self.pty.reserve_restore(id)?;
+        if present {
+            transport.start(self, &session, &context, None, reservation, false)?;
+            return Ok(RestoreOutcome::AlreadyRunning);
+        }
+        // A shared lock fences competing conversation claims across different sessions.
+        static CONVERSATIONS: Mutex<()> = Mutex::new(());
+        let _conversations = restore_lock(&CONVERSATIONS)?;
+        let conversation = match sessions.agent_ref(id)? {
+            Some(id) => Some(id),
+            None if session.agent != AgentKind::Blank => {
+                transport.find(&context.host, session.agent, &session.cwd)?
+            }
+            None => None,
+        };
+        if let Some(reference) = &conversation {
+            let live = sessions
+                .list()?
+                .into_iter()
+                .filter(|other| !matches!(other.state, SessionState::Exited | SessionState::Error))
+                .map(|other| {
+                    sessions
+                        .agent_ref(&other.id)
+                        .map(|reference| reference.map(|reference| (other.id, reference)))
+                })
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten();
+            ensure_conversation_available(reference, id, live)?;
+            sessions.set_agent_ref(id, reference)?;
+        } else if !fresh_agent {
+            return Ok(RestoreOutcome::NoConversation);
+        }
+        // Reachability/preflight is not a boot reading. Unknown must never authorize a workload.
+        let boot = transport.read_boot(&context.host)?;
+        if boot
+            .linux
+            .as_deref()
+            .and_then(crate::hosts::boot::parse_linux_boot_id)
+            .is_none()
+            || crate::hosts::boot::verdict(context.host.kind, &boot, &boot)
+                != crate::hosts::boot::BootVerdict::Same
+        {
+            return Err(remote_refused());
+        }
+        transport.start(
+            self,
+            &session,
+            &context,
+            conversation.as_deref(),
+            reservation,
+            true,
+        )?;
+        Ok(RestoreOutcome::Restored)
+    }
+
+    /// The sole production operation allowed to boot a stopped distro, reached only by explicit restore.
+    fn start_stopped_distro_for_restore(&self, host: &Host) -> Result<()> {
+        let reporter = self.reporter().ok_or_else(remote_refused)?;
+        let operation = reporter.terminal_host_operation(&host.id)?;
+        let _operation = restore_lock(&operation)?;
+        if reporter.terminal_host(&host.id)? != *host
+            || !host.enabled
+            || self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(remote_refused());
+        }
+        let (program, args) = crate::hosts::exec::host_argv(host, None, "/bin/true", &[])?;
+        let mut command = crate::proc::cmd(program);
+        command.args(args);
+        let output = crate::hosts::gate::HostGate::global()
+            .run(
+                &host.id,
+                crate::hosts::gate::Priority::User,
+                None,
+                command,
+                Duration::from_secs(60),
+            )?
+            .ok_or_else(remote_refused)?;
+        if !output.success || !crate::recovery::wsl_running(host) {
+            return Err(remote_refused());
+        }
+        Ok(())
+    }
+
     pub fn reconnect(&self, session: &Session) -> Result<()> {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1480,7 +1661,7 @@ impl TerminalRuntime {
         }
         let context = self.remote_context(&session)?.ok_or_else(remote_refused)?;
         reporter.detect_remote_loss(&context.host)?;
-        self.start_remote_locked(&session, &context, false)
+        self.start_remote_locked(&session, &context, false, None, None)
     }
 
     pub fn restart_remote(&self, session: &Session) -> Result<()> {
@@ -1498,7 +1679,10 @@ impl TerminalRuntime {
         session: &Session,
         context: &RemoteTerminalContext,
         create: bool,
+        resume: Option<&str>,
+        reservation: Option<crate::pty::Reservation<'_>>,
     ) -> Result<()> {
+        let restoring = reservation.is_some();
         let _ = guarded_remote_argv(
             context,
             session,
@@ -1519,10 +1703,17 @@ impl TerminalRuntime {
             return Err(CoreError::Conflict("Terminal is already attached".into()));
         }
         while trackers.contains_key(&session.id) {
-            trackers = self.exited.wait(trackers).unwrap();
+            let budget = crate::hosts::gate::remaining(Duration::from_secs(60));
+            if budget.is_zero() {
+                return Err(remote_refused());
+            }
+            trackers = self.exited.wait_timeout(trackers, budget).unwrap().0;
         }
         drop(trackers);
         let validate = || -> Result<()> {
+            if crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero() {
+                return Err(remote_refused());
+            }
             let fresh = self.remote_context(session)?.ok_or_else(remote_refused)?;
             if fresh.host != context.host
                 || fresh.repo != context.repo
@@ -1535,7 +1726,12 @@ impl TerminalRuntime {
             Ok(())
         };
         if create {
-            let preflight = crate::hosts::preflight::preflight(&context.host)?;
+            // A restore has a budget of its own: a preflight that spent it is a timeout, not a failed preflight.
+            let preflight = if restoring {
+                crate::hosts::preflight::preflight_for_restore(&context.host)?
+            } else {
+                crate::hosts::preflight::preflight(&context.host)?
+            };
             if !preflight.ok
                 || match session.agent {
                     AgentKind::Blank => false,
@@ -1552,16 +1748,15 @@ impl TerminalRuntime {
             .reporter()
             .ok_or_else(remote_refused)?
             .terminal_host_operation(&context.host.id)?;
-        let _host_operation = host_operation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let _host_operation = restore_lock(&host_operation)?;
         validate()?;
         if create {
             if !remote_server_empty(context, session)? {
                 return Err(remote_refused());
             }
             validate()?;
-            let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::New)?;
+            let (program, args) =
+                guarded_remote_resume_argv(context, session, RemoteTerminalAction::New, resume)?;
             // Session -> host -> shutdown, after preflight. Keep the check and
             // dispatch atomic with begin_shutdown; release before PTY callbacks.
             let _shutdown_fence = self.quick.lock().unwrap();
@@ -1576,7 +1771,7 @@ impl TerminalRuntime {
             if let Some(r) = self.reporter() {
                 r.report(&session.id, StateInput::RemoteLaunchUncertain);
             }
-            let (_, code) = remote_capture(&context.host.id, &program, &args)?;
+            let (_, code) = tmux_capture(context, &program, &args)?;
             if code != Some(0) {
                 return Err(remote_refused());
             }
@@ -1584,6 +1779,10 @@ impl TerminalRuntime {
         } else if !remote_has(context, session, &|| {
             self.record_remote_boot(session, context)
         })? {
+            // It disappeared between restore's probe and attach. Keep the lost entry for a retry.
+            if restoring {
+                return Err(remote_refused());
+            }
             validate()?;
             if !remote_server_empty(context, session)? {
                 return Err(remote_refused());
@@ -1626,35 +1825,38 @@ impl TerminalRuntime {
         let exit_id = session.id.clone();
         let mut trackers = self.trackers.lock().unwrap();
         validate()?;
+        if !wsl_ready(&context.host, crate::monitor::remote::read_wsl_running) {
+            return Err(remote_refused());
+        }
         trackers.insert(session.id.clone(), tracker);
         self.remote_runs
             .lock()
             .unwrap()
             .insert(session.id.clone(), (context.host.kind, session.clone()));
-        let result = self
-            .pty
-            .open(
-                &session.id,
-                spec,
-                PtyHooks {
-                    on_bytes: Box::new(move |bytes| {
-                        if let Some(runtime) = bytes_runtime.upgrade() {
-                            let mut trackers = runtime.trackers.lock().unwrap();
-                            if let Some(tracker) = trackers.get_mut(&bytes_id) {
-                                if Arc::ptr_eq(&tracker.run, &bytes_run) {
-                                    runtime.on_output(&bytes_id, tracker, bytes);
-                                }
-                            }
+        let hooks = PtyHooks {
+            on_bytes: Box::new(move |bytes| {
+                if let Some(runtime) = bytes_runtime.upgrade() {
+                    let mut trackers = runtime.trackers.lock().unwrap();
+                    if let Some(tracker) = trackers.get_mut(&bytes_id) {
+                        if Arc::ptr_eq(&tracker.run, &bytes_run) {
+                            runtime.on_output(&bytes_id, tracker, bytes);
                         }
-                    }),
-                    on_exit: Box::new(move |code| {
-                        if let Some(runtime) = exit_runtime.upgrade() {
-                            runtime.process_exited(&exit_id, &run, false, code);
-                        }
-                    }),
-                },
-            )
-            .map_err(remote_pty_error);
+                    }
+                }
+            }),
+            on_exit: Box::new(move |code| {
+                if let Some(runtime) = exit_runtime.upgrade() {
+                    runtime.process_exited(&exit_id, &run, false, code);
+                }
+            }),
+        };
+        let result = match reservation {
+            Some(reservation) => self
+                .pty
+                .open_reserved(&session.id, spec, hooks, reservation),
+            None => self.pty.open(&session.id, spec, hooks),
+        }
+        .map_err(remote_pty_error);
         if result.is_err() {
             trackers.remove(&session.id);
             self.remote_runs.lock().unwrap().remove(&session.id);
@@ -1707,6 +1909,7 @@ impl TerminalRuntime {
                 .terminal_host(&host.id)?;
             if fresh != *host
                 || !fresh.enabled
+                || !wsl_ready(host, crate::monitor::remote::read_wsl_running)
                 || self
                     .shutting_down
                     .load(std::sync::atomic::Ordering::Acquire)
@@ -2014,7 +2217,7 @@ impl TerminalRuntime {
                                 &session,
                                 RemoteTerminalAction::Kill,
                             )?;
-                            let (_, code) = remote_capture(&context.host.id, &program, &args)?;
+                            let (_, code) = tmux_capture(&context, &program, &args)?;
                             if code != Some(0)
                                 || remote_has(&context, &session, &|| {
                                     self.record_remote_boot(&session, &context)
@@ -2100,7 +2303,7 @@ impl SessionRuntime for TerminalRuntime {
             if session.state == SessionState::Disconnected {
                 return Err(remote_refused());
             }
-            let result = self.start_remote_locked(session, &context, true);
+            let result = self.start_remote_locked(session, &context, true, None, None);
             if result.is_err() && !self.pty.is_alive(&session.id) {
                 if let Some(r) = self.reporter() {
                     r.report(
@@ -2367,6 +2570,14 @@ fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::{
+    assert_no_conversation_needs_explicit_fresh_agent,
+    assert_restore_checks_preflight_and_ownership, assert_restore_reattaches_when_tmux_still_there,
+    assert_restore_respects_max_terminals, assert_stopped_distro_started_only_by_restore,
+    assert_sub_step_deadline_is_restore_timed_out,
+};
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
@@ -2410,6 +2621,451 @@ mod tests {
             base_ref: "main".into(),
         });
         (host, session)
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_requires_complete_boot_before_workload() {
+        for wsl in [false, true] {
+            for boot_state in ["missing", "invalid", "error", "partial"] {
+                if !wsl && boot_state == "partial" {
+                    continue;
+                }
+                let f = restore_fixture();
+                if wsl {
+                    f.db.conn()
+                        .execute(
+                            "UPDATE hosts SET kind='wsl',distro='ac-test-demo',target=NULL",
+                            [],
+                        )
+                        .unwrap();
+                }
+                let transport = PretendRestore {
+                    boot_state,
+                    ..Default::default()
+                };
+                if wsl {
+                    transport.up.set(Some(false));
+                }
+                assert!(
+                    f.runtime
+                        .restore_remote_with(&f.sessions, &f.id, true, &transport)
+                        .is_err(),
+                    "unreadable boot must refuse restore"
+                );
+                assert!(!transport.calls.borrow().contains(&"create"));
+                let lost: bool =
+                    f.db.conn()
+                        .query_row(
+                            "SELECT lost_reason IS NOT NULL FROM sessions WHERE id=?1",
+                            [&f.id],
+                            |r| r.get(0),
+                        )
+                        .unwrap();
+                assert!(lost);
+            }
+        }
+    }
+
+    // S-UB-3
+    #[test]
+    fn restore_failed_lookup_never_starts_fresh_agent() {
+        for fresh in [false, true] {
+            for lookup in ["refused", "exit", "timeout", "script_read_failure"] {
+                let f = restore_fixture();
+                let transport = PretendRestore {
+                    lookup,
+                    ..Default::default()
+                };
+                assert!(f
+                    .runtime
+                    .restore_remote_with(&f.sessions, &f.id, fresh, &transport)
+                    .is_err());
+                assert!(!transport.calls.borrow().contains(&"create"));
+                let lost: bool =
+                    f.db.conn()
+                        .query_row(
+                            "SELECT lost_reason IS NOT NULL FROM sessions WHERE id=?1",
+                            [&f.id],
+                            |r| r.get(0),
+                        )
+                        .unwrap();
+                assert!(lost);
+            }
+        }
+    }
+
+    struct RestoreFixture {
+        db: Arc<crate::db::Db>,
+        sessions: Arc<crate::sessions::SessionService>,
+        runtime: Arc<TerminalRuntime>,
+        id: String,
+    }
+    fn restore_fixture() -> RestoreFixture {
+        let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
+        db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,work_root,enabled) VALUES ('ssh:demo','ssh','Demo','demo','/srv/work',1);
+            INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','Demo','.','folder','red','now');
+            INSERT INTO repos(id,project_id,name,path,default_branch) VALUES ('r','p','Demo','.','main');
+            INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at,remote_repo_path) VALUES ('019a9c20-1234-7000-8000-12345678abcd','r','/srv/work/ac-wt-019a9c20-1234-7000-8000-12345678abcd','demo','main','now','/srv/repo');
+            INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,lost_reason) VALUES ('019a9c20-1234-7000-8000-000000000001','p','019a9c20-1234-7000-8000-12345678abcd','ssh:demo','demo','otter','claude','terminal','disconnected','now','now','host_rebooted');").unwrap();
+        let sink = crate::events::RecordingSink::new();
+        let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
+        settings
+            .set(crate::model::SettingsPatch {
+                terminal: Some(crate::settings_blocks::TerminalSettings {
+                    max_terminals: 2,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        let runtime = TerminalRuntime::new(
+            PtyManager::with_settings(settings.clone()),
+            settings.clone(),
+        );
+        let sessions = crate::sessions::SessionService::new(
+            db.clone(),
+            sink.clone(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+            settings,
+            Arc::new(crate::projects::ProjectService::new(db.clone(), sink)),
+        );
+        runtime.set_reporter(sessions.clone());
+        RestoreFixture {
+            db,
+            sessions,
+            runtime,
+            id: "019a9c20-1234-7000-8000-000000000001".into(),
+        }
+    }
+
+    struct PretendRestore {
+        boot_state: &'static str,
+        lookup: &'static str,
+        /// The step whose gate budget has run out ("preflight" or "boot"), the restore's own budget still whole.
+        expire: &'static str,
+        up: std::cell::Cell<Option<bool>>,
+        preflight_ok: bool,
+        present: bool,
+        found: Option<String>,
+        calls: std::cell::RefCell<Vec<&'static str>>,
+        resumed: std::cell::RefCell<Vec<Option<String>>>,
+    }
+    impl Default for PretendRestore {
+        fn default() -> Self {
+            Self {
+                boot_state: "ok",
+                lookup: "found",
+                expire: "",
+                up: std::cell::Cell::new(Some(true)),
+                preflight_ok: true,
+                present: false,
+                found: None,
+                calls: Default::default(),
+                resumed: Default::default(),
+            }
+        }
+    }
+    impl RestoreTransport for PretendRestore {
+        fn read_boot(&self, host: &Host) -> Result<crate::hosts::boot::BootId> {
+            if self.expire == "boot" {
+                let health = crate::hosts::health::read_via(
+                    host,
+                    &|| true,
+                    || None,
+                    |_, _| Err(CoreError::DeadlineExceeded),
+                )?;
+                return Ok(crate::hosts::boot::BootId::from_health(
+                    host.kind,
+                    health.as_ref(),
+                ));
+            }
+            if self.boot_state == "error" {
+                return Err(CoreError::Process("pretend read failure".into()));
+            }
+            if self.boot_state == "missing" {
+                return Ok(crate::hosts::boot::BootId::default());
+            }
+            Ok(crate::hosts::boot::BootId {
+                windows: (self.boot_state != "partial").then(|| "pretend-windows".into()),
+                linux: Some(
+                    if self.boot_state == "invalid" {
+                        "invalid"
+                    } else {
+                        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+                    }
+                    .into(),
+                ),
+            })
+        }
+        fn running(&self, _: &Host) -> Option<bool> {
+            self.up.get()
+        }
+        fn boot(&self, _: impl FnOnce() -> Result<()>) -> Result<()> {
+            self.calls.borrow_mut().push("boot");
+            self.up.set(Some(true));
+            Ok(())
+        }
+        fn preflight(&self, host: &Host) -> Result<crate::monitor::Preflight> {
+            self.calls.borrow_mut().push("preflight");
+            if self.expire == "preflight" {
+                return crate::hosts::preflight::preflight_via(host, true, |_, _| {
+                    Err(CoreError::DeadlineExceeded)
+                });
+            }
+            Ok(crate::monitor::Preflight {
+                ok: self.preflight_ok,
+                claude: Some("demo".into()),
+                ..Default::default()
+            })
+        }
+        fn has(&self, _: &RemoteTerminalContext, _: &Session) -> Result<bool> {
+            self.calls.borrow_mut().push("has");
+            Ok(self.present)
+        }
+        fn find(&self, host: &Host, agent: AgentKind, cwd: &str) -> Result<Option<String>> {
+            self.calls.borrow_mut().push("find");
+            if self.lookup == "found" {
+                return Ok(self.found.clone());
+            }
+            crate::hosts::conversation::find_conversation_with(host, agent, cwd, |_| {
+                match self.lookup {
+                    "refused" => Ok(None),
+                    "exit" => Ok(Some(crate::proc::Captured {
+                        success: false,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    })),
+                    // The real finder script on a HOME that holds this worktree's transcript, with a failing ls: it
+                    // must end with a failure code, which is a failed lookup and never "no conversation".
+                    "script_read_failure" => {
+                        use crate::hosts::conversation::tests::{finder_result, put};
+                        let home = tempfile::TempDir::new().unwrap();
+                        let folder = cwd.replace(['/', '.'], "-");
+                        let transcript = "019a9c20-1234-7000-8000-12345678abcd";
+                        put(
+                            home.path(),
+                            &format!(".claude/projects/{folder}/{transcript}.jsonl"),
+                            &[serde_json::json!({"type": "user", "cwd": cwd})],
+                            0,
+                        );
+                        let (code, stdout) =
+                            finder_result(home.path(), "claude", cwd, Some(("ls", "exit 2")));
+                        Ok(Some(crate::proc::Captured {
+                            success: code == Some(0),
+                            stdout,
+                            stderr: String::new(),
+                        }))
+                    }
+                    _ => Err(CoreError::Process("pretend timeout".into())),
+                }
+            })
+        }
+        fn start(
+            &self,
+            _: &TerminalRuntime,
+            _: &Session,
+            _: &RemoteTerminalContext,
+            resume: Option<&str>,
+            _: crate::pty::Reservation<'_>,
+            create: bool,
+        ) -> Result<()> {
+            self.calls
+                .borrow_mut()
+                .push(if create { "create" } else { "attach" });
+            self.resumed.borrow_mut().push(resume.map(str::to_owned));
+            Ok(())
+        }
+    }
+
+    /// A step's own gate budget runs out while the restore's 60 s are not spent: the restore is told so by
+    /// `DeadlineExceeded` (never swallowed into a refusal), starts nothing, keeps the entry, and is a timeout.
+    pub(crate) fn assert_sub_step_deadline_is_restore_timed_out() {
+        use crate::recovery::{restore_outcome, RestoreOutcome};
+        for expire in ["preflight", "boot"] {
+            let f = restore_fixture();
+            let transport = PretendRestore {
+                expire,
+                ..Default::default()
+            };
+            assert!(!crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero());
+            let result = f
+                .runtime
+                .restore_remote_with(&f.sessions, &f.id, true, &transport);
+            assert!(
+                matches!(result, Err(CoreError::DeadlineExceeded)),
+                "{expire}: {result:?}"
+            );
+            assert!(!transport.calls.borrow().contains(&"create"), "{expire}");
+            assert_eq!(
+                restore_outcome(result),
+                RestoreOutcome::Failed {
+                    reason: "restore_timed_out".into()
+                },
+                "{expire}"
+            );
+            let lost: bool =
+                f.db.conn()
+                    .query_row(
+                        "SELECT lost_reason IS NOT NULL FROM sessions WHERE id=?1",
+                        [&f.id],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+            assert!(lost, "{expire}");
+        }
+    }
+
+    pub(crate) fn assert_restore_checks_preflight_and_ownership() {
+        let f = restore_fixture();
+        let transport = PretendRestore {
+            preflight_ok: false,
+            ..Default::default()
+        };
+        assert!(f
+            .runtime
+            .restore_remote_with(&f.sessions, &f.id, true, &transport)
+            .is_err());
+        assert_eq!(*transport.calls.borrow(), ["preflight"]);
+        transport.calls.borrow_mut().clear();
+        f.db.conn()
+            .execute("UPDATE worktrees SET path='/srv/foreign'", [])
+            .unwrap();
+        assert!(f
+            .runtime
+            .restore_remote_with(&f.sessions, &f.id, true, &transport)
+            .is_err());
+        assert!(
+            transport.calls.borrow().is_empty(),
+            "foreign worktree rejected before transport"
+        );
+    }
+
+    pub(crate) fn assert_restore_reattaches_when_tmux_still_there() {
+        let f = restore_fixture();
+        let transport = PretendRestore {
+            present: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            f.runtime
+                .restore_remote_with(&f.sessions, &f.id, false, &transport)
+                .unwrap(),
+            crate::recovery::RestoreOutcome::AlreadyRunning
+        );
+        assert_eq!(*transport.calls.borrow(), ["preflight", "has", "attach"]);
+        assert_eq!(*transport.resumed.borrow(), [None]);
+    }
+
+    pub(crate) fn assert_restore_respects_max_terminals() {
+        let f = restore_fixture();
+        let first = f.runtime.pty.reserve_restore("first").unwrap();
+        let second = f.runtime.pty.reserve_restore("second").unwrap();
+        let transport = PretendRestore::default();
+        assert!(
+            matches!(f.runtime.restore_remote_with(&f.sessions, &f.id, true, &transport), Err(CoreError::Invalid(text)) if text.starts_with("Too many terminals open (limit 2)"))
+        );
+        assert_eq!(*transport.calls.borrow(), ["preflight", "has"]);
+        drop((first, second));
+        transport.calls.borrow_mut().clear();
+        assert_eq!(
+            f.runtime
+                .restore_remote_with(&f.sessions, &f.id, true, &transport)
+                .unwrap(),
+            crate::recovery::RestoreOutcome::Restored
+        );
+    }
+
+    pub(crate) fn assert_no_conversation_needs_explicit_fresh_agent() {
+        let f = restore_fixture();
+        let transport = PretendRestore::default();
+        assert_eq!(
+            f.runtime
+                .restore_remote_with(&f.sessions, &f.id, false, &transport)
+                .unwrap(),
+            crate::recovery::RestoreOutcome::NoConversation
+        );
+        assert_eq!(*transport.calls.borrow(), ["preflight", "has", "find"]);
+        transport.calls.borrow_mut().clear();
+        assert_eq!(
+            f.runtime
+                .restore_remote_with(&f.sessions, &f.id, true, &transport)
+                .unwrap(),
+            crate::recovery::RestoreOutcome::Restored
+        );
+        assert_eq!(
+            *transport.calls.borrow(),
+            ["preflight", "has", "find", "create"]
+        );
+        assert_eq!(*transport.resumed.borrow(), [None]);
+        let stored = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        f.sessions.set_agent_ref(&f.id, stored).unwrap();
+        transport.calls.borrow_mut().clear();
+        assert_eq!(
+            f.runtime
+                .restore_remote_with(&f.sessions, &f.id, false, &transport)
+                .unwrap(),
+            crate::recovery::RestoreOutcome::Restored
+        );
+        assert_eq!(*transport.calls.borrow(), ["preflight", "has", "create"]);
+        assert_eq!(
+            transport.resumed.borrow().last().unwrap().as_deref(),
+            Some(stored)
+        );
+        f.sessions
+            .set_agent_ref(&f.id, "invalid;reference")
+            .unwrap();
+        transport.calls.borrow_mut().clear();
+        assert!(f
+            .runtime
+            .restore_remote_with(&f.sessions, &f.id, true, &transport)
+            .is_err());
+        assert_eq!(*transport.calls.borrow(), ["preflight", "has"]);
+        f.sessions.set_agent_ref(&f.id, stored).unwrap();
+        f.db.conn().execute_batch("INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at,remote_repo_path) VALUES ('019a9c20-1234-7000-8000-12345678abce','r','/srv/work/ac-wt-019a9c20-1234-7000-8000-12345678abce','other','main','now','/srv/repo');
+            INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,agent_ref,mode,state,created_at,updated_at) VALUES ('019a9c20-1234-7000-8000-000000000002','p','019a9c20-1234-7000-8000-12345678abce','ssh:demo','other','otter','claude','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','terminal','working','now','now');").unwrap();
+        transport.calls.borrow_mut().clear();
+        assert!(f
+            .runtime
+            .restore_remote_with(&f.sessions, &f.id, true, &transport)
+            .is_err());
+        assert_eq!(
+            *transport.calls.borrow(),
+            ["preflight", "has"],
+            "conversation of another worktree refused"
+        );
+    }
+
+    pub(crate) fn assert_stopped_distro_started_only_by_restore() {
+        let f = restore_fixture();
+        f.db.conn()
+            .execute(
+                "UPDATE hosts SET kind='wsl',distro='ac-test-demo',target=NULL WHERE id='ssh:demo'",
+                [],
+            )
+            .unwrap();
+        let transport = PretendRestore::default();
+        transport.up.set(Some(false));
+        assert_eq!(
+            f.runtime
+                .restore_remote_with(&f.sessions, &f.id, true, &transport)
+                .unwrap(),
+            crate::recovery::RestoreOutcome::Restored
+        );
+        assert_eq!(
+            *transport.calls.borrow(),
+            ["boot", "preflight", "has", "find", "create"]
+        );
+        transport.calls.borrow_mut().clear();
+        transport.up.set(None);
+        assert!(f
+            .runtime
+            .restore_remote_with(&f.sessions, &f.id, true, &transport)
+            .is_err());
+        assert!(
+            transport.calls.borrow().is_empty(),
+            "unknown WSL state starts nothing"
+        );
     }
 
     // S-UB-12

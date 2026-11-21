@@ -1,6 +1,41 @@
 import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
 
+// S-UB-3
+it("dismissed_lost_stays_restorable", async () => {
+  const api = new FakeApi();
+  const id = (await api.lostList())[0]!.sessionId;
+  await api.lostDismiss([id]);
+  expect((await api.lostList()).some(e => e.sessionId === id)).toBe(false);
+  expect((await api.lostRestore([id], true))[0]!.outcome).toEqual({ kind: "Restored" });
+});
+
+// S-UB-3
+it("restore_distinguishes_missing_session_from_not_lost", async () => {
+  const api = new FakeApi();
+  const lost = new Set((await api.lostList()).map(e => e.sessionId));
+  const session = (await api.sessionsList()).find(s => !lost.has(s.id))!;
+  expect((await api.lostRestore([session.id, "missing"], true)).map(r => r.outcome)).toEqual([
+    { kind: "Failed", reason: "session_not_lost" },
+    { kind: "Failed", reason: "session_not_found" },
+  ]);
+});
+
+// S-UB-3
+it("fake_lost_restore_results", async () => {
+  const api = new FakeApi();
+  const entries = await api.lostList();
+  const ids = entries.map(e => e.sessionId);
+  const first = await api.lostRestore(ids, false);
+  expect(first).toEqual(ids.map(sessionId => ({ sessionId, outcome: { kind: "NoConversation" } })));
+  expect(await api.lostList()).toHaveLength(2);
+  const restored = await api.lostRestore(ids, true);
+  expect(restored).toEqual(ids.map(sessionId => ({ sessionId, outcome: { kind: "Restored" } })));
+  expect(await api.lostList()).toEqual([]);
+  expect(await api.lostRestore(ids, true)).toEqual(ids.map(sessionId => ({ sessionId, outcome: { kind: "AlreadyRunning" } })));
+  expect((await api.lostRestore(["missing"], true))[0]!.outcome.kind).toBe("Failed");
+});
+
 // S-UB-2
 it("fake_lost_list_and_dismiss", async () => {
   const api = new FakeApi();
@@ -14,4 +49,21 @@ it("fake_lost_list_and_dismiss", async () => {
   await api.lostDismiss([entries[0]!.sessionId, "missing"]);
   await api.lostDismiss([entries[0]!.sessionId]);
   expect((await api.lostList()).map(e => e.sessionId)).toEqual([entries[1]!.sessionId]);
+});
+
+// S-UB-3
+it("lost_entries_are_real_sessions_and_a_deleted_one_is_not_found", async () => {
+  const api = new FakeApi();
+  const real = new Set((await api.sessionsList()).map(s => s.id));
+  const entries = await api.lostList();
+  expect(entries.length).toBeGreaterThan(0);
+  for (const e of entries) expect(real.has(e.sessionId), e.sessionId).toBe(true);
+  const [gone, restored] = [entries[0]!.sessionId, entries[1]!.sessionId];
+  // Like Rust: the session is looked up first, so a deleted one is never "not lost" nor "already running".
+  await api.sessionDelete(gone, false);
+  expect((await api.lostRestore([gone], true))[0]!.outcome).toEqual({ kind: "Failed", reason: "session_not_found" });
+  expect((await api.lostList()).map(e => e.sessionId)).not.toContain(gone);
+  expect((await api.lostRestore([restored], true))[0]!.outcome).toEqual({ kind: "Restored" });
+  await api.sessionDelete(restored, false);
+  expect((await api.lostRestore([restored], true))[0]!.outcome).toEqual({ kind: "Failed", reason: "session_not_found" });
 });

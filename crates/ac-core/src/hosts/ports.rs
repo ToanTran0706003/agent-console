@@ -124,19 +124,37 @@ pub fn parse_docker_port(stdout: &str) -> Vec<ListeningPort> {
 
 /// Starts `program args` and waits for it for at most [`LIST_TIMEOUT`]; `None` when it does not start or does not end in time
 /// (it is then ended, with what it started).
-fn run_listing(host_id: &str, program: &Path, args: &[OsString]) -> Option<Captured> {
+fn run_listing(host: &Host, program: &Path, args: &[OsString]) -> Option<Captured> {
+    run_listing_with(
+        super::gate::HostGate::global(),
+        host,
+        program,
+        args,
+        crate::monitor::remote::read_wsl_running,
+    )
+}
+
+/// [`run_listing`] on `gate`, with the reader of the running distros passed in: the host is asked only if the distro is
+/// running at the moment the gate lets the command start, and the reader is not asked before that.
+pub(crate) fn run_listing_with(
+    gate: &super::gate::HostGate,
+    host: &Host,
+    program: &Path,
+    args: &[OsString],
+    read_running: impl FnOnce() -> Option<Vec<String>>,
+) -> Option<Captured> {
     let mut command = proc::cmd(program);
     command.args(args);
-    super::gate::HostGate::global()
-        .run(
-            host_id,
-            super::gate::Priority::User,
-            None,
-            command,
-            LIST_TIMEOUT,
-        )
-        .ok()
-        .flatten()
+    gate.run_if(
+        &host.id,
+        super::gate::Priority::User,
+        None,
+        || crate::recovery::wsl_ready(host, read_running),
+        command,
+        LIST_TIMEOUT,
+    )
+    .ok()
+    .flatten()
 }
 
 /// A host that the user switched off is not asked anything, not even for its ports: nothing is started for it (the monitor
@@ -156,7 +174,7 @@ pub(crate) fn require_enabled(host: &Host) -> Result<()> {
 /// [`host_argv`] or [`docker_port_argv`] refuses (no process is started), a command that fails and one that does not answer
 /// in time.
 pub fn host_ports(host: &Host) -> Result<Vec<ListeningPort>> {
-    host_ports_with(host, |program, args| run_listing(&host.id, program, args))
+    host_ports_with(host, |program, args| run_listing(host, program, args))
 }
 
 /// [`host_ports`] with the way to run the command passed in, so that the tests need no process.
@@ -342,8 +360,9 @@ impl HostService {
     /// such host, `Invalid` when it is switched off. Blocking (an SSH forward settles for up to 1.5 s, `docker port` may take
     /// longer): call it off the UI thread.
     pub fn port_forward(&self, id: &str, port: u16) -> Result<u16> {
-        self.forward(&self.get(id)?, port, |program, args| {
-            run_listing(id, program, args)
+        let host = self.get(id)?;
+        self.forward(&host, port, |program, args| {
+            run_listing(&host, program, args)
         })
     }
 

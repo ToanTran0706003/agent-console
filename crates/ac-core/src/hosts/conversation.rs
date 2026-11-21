@@ -1,6 +1,6 @@
 use crate::hosts::exec::host_argv;
 use crate::hosts::gate::{HostGate, Priority};
-use crate::model::{AgentKind, Host, HostKind};
+use crate::model::{AgentKind, Host};
 use crate::{CoreError, Result};
 
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
@@ -17,12 +17,17 @@ pub const CODEX_ROLLOUT_LAYOUT: &str = "$HOME/.codex/sessions/YYYY/MM/DD/rollout
 // - claude: the first line with a top-level cwd (read to the end of the file if need be) must equal the path exactly;
 //   a later line never rescues a file whose first cwd differs.
 // The Claude folder name only finds the candidates: `/` and `.` both encode to `-`, so `a.b` and `a-b` share a folder.
+// Three endings, so that a failure is never mistaken for "nothing there": the id (exit 0); a search that ran to its end
+// without a match, including no candidate files at all (exit 0, nothing printed); and anything that stopped it (exit 3,
+// nothing printed): a listing or a read that failed, a first line that is not JSON, a match without a valid id, an
+// unknown agent or a path that is not absolute. No pipe feeds a loop, so no failure hides inside one.
 pub const FIND_CONVERSATION_SCRIPT: &str = r#"
-case "$2" in /*) ;; *) exit 0;; esac
+case "$2" in /*) ;; *) exit 3;; esac
+case "$HOME" in /*) ;; *) exit 3;; esac
 cwd="$2"
 verify() {
     env LC_ALL=C AC_FIND_MODE="$1" AC_FIND_CWD="$cwd" awk '
-    function fail() { bad=1; exit }
+    function fail() { bad=1; exit 3 }
     function ws() { while (substr(s,p,1) ~ /[[:space:]]/ && p<=length(s)) p++ }
     function hex(    i,n,c) {
         n=0
@@ -129,30 +134,48 @@ verify() {
     }' "$2"
 }
 h='[0123456789abcdefABCDEF]'; h4=$h$h$h$h
+nl='
+'
 case "$1" in
 claude)
-    encoded=$(printf '%s' "$2" | tr '/.' '-')
+    encoded=$(printf '%s' "$2" | tr '/.' '-') || exit 3
     dir=$HOME/.claude/projects/$encoded
     [ -d "$dir" ] || exit 0
-    ls -1t -- "$dir"/*.jsonl 2>/dev/null | while IFS= read -r file; do
-        [ -f "$file" ] || continue
-        id=${file##*/}; id=${id%.jsonl}
+    list=$(ls -1t -- "$dir") || exit 3
+    set -f; IFS=$nl
+    for name in $list; do
+        case "$name" in *.jsonl) ;; *) continue;; esac
+        id=${name%.jsonl}
         case "$id" in
         $h4$h4-$h4-$h4-$h4-$h4$h4$h4) ;;
         *) continue;;
         esac
-        case $(verify claude "$file") in found:) printf '%s' "$id"; break;; esac
+        [ -f "$dir/$name" ] || continue
+        found=$(verify claude "$dir/$name") || exit 3
+        case "$found" in found:) printf '%s' "$id"; exit 0;; esac
     done
+    exit 0
     ;;
 codex)
-    ls -1t -- "$HOME"/.codex/sessions/*/*/*/rollout-*.jsonl 2>/dev/null |
-    while IFS= read -r file; do
+    base=$HOME/.codex/sessions
+    [ -d "$base" ] || exit 0
+    find "$base" -type d >/dev/null || exit 3
+    set -- "$base"/*/*/*/rollout-*.jsonl
+    [ -e "$1" ] || exit 0
+    list=$(ls -1t -- "$@") || exit 3
+    set -f; IFS=$nl
+    for file in $list; do
         [ -f "$file" ] || continue
-        id=$(verify codex "$file")
-        case "$id" in found:*) printf '%s' "${id#found:}"; break;; esac
+        found=$(verify codex "$file") || exit 3
+        case "$found" in
+        found:?*) printf '%s' "${found#found:}"; exit 0;;
+        found:) exit 3;;
+        esac
     done
+    exit 0
     ;;
 esac
+exit 3
 "#;
 
 pub fn valid_conversation_id(s: &str) -> bool {
@@ -204,31 +227,39 @@ fn finder_argv(
 }
 
 pub fn find_conversation(host: &Host, agent: AgentKind, worktree: &str) -> Result<Option<String>> {
-    find_conversation_with(host, agent, worktree, |command| {
-        let ready = || {
-            host.kind != HostKind::Wsl || {
-                let (Some(running), Some(distro)) = (
-                    crate::monitor::remote::read_wsl_running(),
-                    host.distro.as_deref(),
-                ) else {
-                    return false;
-                };
-                crate::monitor::remote::may_probe(distro, &running)
-            }
-        };
-        HostGate::global().run_if(
+    find_conversation_with(
+        host,
+        agent,
+        worktree,
+        finder_transport(
+            HostGate::global(),
+            host,
+            crate::monitor::remote::read_wsl_running,
+        ),
+    )
+}
+
+/// The transport of [`find_conversation`]: the gate, with the reader of the running distros passed in. The host is asked
+/// only if the distro is running at the moment the gate lets the command start, and the reader is not asked before that.
+pub(crate) fn finder_transport<'a>(
+    gate: &'a HostGate,
+    host: &'a Host,
+    read_running: impl FnOnce() -> Option<Vec<String>> + 'a,
+) -> impl FnOnce(std::process::Command) -> Result<Option<crate::proc::Captured>> + 'a {
+    move |command| {
+        gate.run_if(
             &host.id,
             Priority::User,
             None,
-            ready,
+            || crate::recovery::wsl_ready(host, read_running),
             command,
             std::time::Duration::from_secs(30),
         )
-    })
+    }
 }
 
 /// The only transport call is `transport`; it is reached after every refusal of [`finder_argv`].
-fn find_conversation_with(
+pub(crate) fn find_conversation_with(
     host: &Host,
     agent: AgentKind,
     worktree: &str,
@@ -237,9 +268,15 @@ fn find_conversation_with(
     let (program, args) = finder_argv(host, agent, worktree)?;
     let mut command = crate::proc::cmd(program);
     command.args(args);
-    Ok(transport(command)?
+    let output = transport(command)?
         .filter(|output| output.success)
-        .and_then(|output| parse_output(&output.stdout)))
+        .ok_or_else(|| CoreError::Process("Conversation lookup failed".into()))?;
+    if output.stdout.trim().is_empty() {
+        return Ok(None);
+    }
+    parse_output(&output.stdout)
+        .map(Some)
+        .ok_or_else(|| CoreError::Process("Invalid conversation lookup response".into()))
 }
 
 pub fn ensure_conversation_available(
@@ -273,6 +310,42 @@ pub fn set_conversation_ref(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    // S-UB-3
+    #[test]
+    fn failed_conversation_lookup_is_not_not_found() {
+        for output in [
+            None,
+            Some(crate::proc::Captured {
+                stdout: String::new(),
+                stderr: String::new(),
+                success: false,
+            }),
+        ] {
+            assert!(
+                find_conversation_with(&host(), AgentKind::Claude, "/home/demo/wt", |_| Ok(output))
+                    .is_err(),
+                "refused or failed transport is not NotFound"
+            );
+        }
+        assert!(
+            find_conversation_with(&host(), AgentKind::Claude, "/home/demo/wt", |_| Err(
+                CoreError::Process("timeout".into())
+            ))
+            .is_err()
+        );
+        assert_eq!(
+            find_conversation_with(&host(), AgentKind::Claude, "/home/demo/wt", |_| Ok(Some(
+                crate::proc::Captured {
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    success: true
+                }
+            )))
+            .unwrap(),
+            None
+        );
+    }
     use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, UNIX_EPOCH};
@@ -344,38 +417,65 @@ pub(crate) mod tests {
             .unwrap()
     }
 
-    /// stdout of the real `FIND_CONVERSATION_SCRIPT` for `agent` and `cwd` under `home`, started as
-    /// `sh -c <SCRIPT> sh <agent> <cwd>` (by a one-line wrapper that only hands the three words over unchanged).
-    fn run_finder(home: &Path, agent: &str, cwd: &str) -> String {
+    /// What the real `FIND_CONVERSATION_SCRIPT` ends with for `agent` and `cwd` under `home`: its exit code and stdout.
+    /// It is started as `sh -c <SCRIPT> sh <agent> <cwd>` by a short wrapper that only hands the three words over
+    /// unchanged. `fake` is a command name and shell body that the wrapper puts first on PATH (msys puts its own
+    /// `/usr/bin` first, so the wrapper does it): a failing `ls`, `awk` or `find` is how a read failure is simulated,
+    /// because `chmod 000` makes nothing unreadable under msys on NTFS.
+    pub(crate) fn finder_result(
+        home: &Path,
+        agent: &str,
+        cwd: &str,
+        fake: Option<(&str, &str)>,
+    ) -> (Option<i32>, String) {
+        let bin = fake.map(|(name, body)| {
+            let dir = home.join("fake-bin");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            dir.to_string_lossy().into_owned()
+        });
         let output = run_sh(
             home,
-            r#"sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
+            r#"if [ -n "$T_BIN" ]; then PATH="$(cygpath -u "$T_BIN" 2>/dev/null || printf '%s' "$T_BIN"):$PATH"; fi
+sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             &[
                 ("T_SCRIPT", FIND_CONVERSATION_SCRIPT),
                 ("T_AGENT", agent),
                 ("T_CWD", cwd),
+                ("T_BIN", bin.as_deref().unwrap_or("")),
             ],
         );
-        assert!(
-            output.status.success(),
-            "finder {agent} {cwd:?} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+        )
+    }
+
+    /// stdout of the real `FIND_CONVERSATION_SCRIPT` for `agent` and `cwd` under `home`; the script must end well.
+    fn run_finder(home: &Path, agent: &str, cwd: &str) -> String {
+        let (code, stdout) = finder_result(home, agent, cwd, None);
+        assert_eq!(code, Some(0), "finder {agent} {cwd:?} did not end well");
+        stdout
     }
 
     /// Writes JSON lines to `home/rel`; `rank` 0 is the newest file, each rank an hour older.
-    fn put(home: &Path, rel: &str, lines: &[Value], rank: u64) {
-        let path = home.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(
-            &path,
-            lines
+    pub(crate) fn put(home: &Path, rel: &str, lines: &[Value], rank: u64) {
+        put_raw(
+            home,
+            rel,
+            &lines
                 .iter()
                 .map(|line| format!("{line}\n"))
                 .collect::<String>(),
-        )
-        .unwrap();
+            rank,
+        );
+    }
+
+    /// [`put`] with the file text as it is (a truncated line, an empty file).
+    fn put_raw(home: &Path, rel: &str, text: &str, rank: u64) {
+        let path = home.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
         std::fs::File::options()
             .write(true)
             .open(&path)
@@ -741,5 +841,199 @@ pub(crate) mod tests {
         );
         assert!(ensure_conversation_available(ID, "restoring", []).is_ok());
         assert!(ensure_conversation_available("--bad", "restoring", []).is_err());
+    }
+
+    // S-UB-3: "nothing found" is only a search that ran to its end; any failure to list, read or verify ends with a
+    // non-zero code and no id, so a restore cannot take it for NotFound and start a fresh agent beside a conversation
+    // it could not see. Failures are simulated by a failing `ls`, `awk`, `find` or `tr` first on PATH.
+    #[test]
+    fn finder_failure_is_a_code_not_nothing() {
+        let claude = fixture(include_str!(
+            "../../../../fixtures/protocol/ubuntu/conversation-claude-2204.json"
+        ));
+        let codex = fixture(include_str!(
+            "../../../../fixtures/protocol/ubuntu/conversation-codex-2404.json"
+        ));
+        let cwd = claude["cwd"].as_str().unwrap();
+        let denied = "echo 'ls: cannot open directory: Permission denied' >&2; exit 2";
+        for (agent, fake) in [
+            ("claude", ("ls", denied)),
+            (
+                "claude",
+                ("awk", "echo 'awk: cannot open file' >&2; exit 2"),
+            ),
+            ("claude", ("tr", "exit 1")),
+            ("claude", ("env", "exit 127")),
+            ("codex", ("ls", denied)),
+            (
+                "codex",
+                ("find", "echo 'find: Permission denied' >&2; exit 1"),
+            ),
+            ("codex", ("awk", "echo 'awk: cannot open file' >&2; exit 2")),
+            ("codex", ("env", "exit 127")),
+        ] {
+            let home = tempfile::TempDir::new().unwrap();
+            build_tree(home.path(), &claude, "files_newest_first");
+            build_tree(home.path(), &codex, "rollouts_newest_first");
+            assert_eq!(
+                finder_result(home.path(), agent, cwd, Some(fake)),
+                (Some(3), String::new()),
+                "{agent} with a failing {}",
+                fake.0
+            );
+            // The same tree without the failure still finds the conversation.
+            assert_eq!(
+                finder_result(home.path(), agent, cwd, None),
+                (Some(0), ID.to_string()),
+                "{agent}"
+            );
+        }
+    }
+
+    // S-UB-3: exit 0 with nothing printed is for a search that completed without a match, including no candidate
+    // files at all.
+    #[test]
+    fn finder_nothing_found_is_exit_zero_and_empty() {
+        const CWD: &str = "/home/demo/wt/none";
+        const FOLDER: &str = ".claude/projects/-home-demo-wt-none";
+        const ROLLOUT: &str = ".codex/sessions/2026/11/21/rollout-a.jsonl";
+        let user_of = |cwd: &str| [json!({"type": "user", "cwd": cwd})];
+        for (agent, what, setup) in [
+            (
+                "claude",
+                "nothing in HOME",
+                Box::new(|_: &Path| {}) as Box<dyn Fn(&Path)>,
+            ),
+            (
+                "claude",
+                "empty project folder",
+                Box::new(|home: &Path| std::fs::create_dir_all(home.join(FOLDER)).unwrap()),
+            ),
+            (
+                "claude",
+                "no transcript of this path",
+                Box::new(|home: &Path| {
+                    put(
+                        home,
+                        &format!("{FOLDER}/{ID}.jsonl"),
+                        &user_of("/home/demo/wt/other"),
+                        0,
+                    )
+                }),
+            ),
+            (
+                "claude",
+                "only names that are not a UUID",
+                Box::new(|home: &Path| {
+                    put(home, &format!("{FOLDER}/notes.jsonl"), &user_of(CWD), 0)
+                }),
+            ),
+            ("codex", "nothing in HOME", Box::new(|_: &Path| {})),
+            (
+                "codex",
+                "empty sessions folder",
+                Box::new(|home: &Path| {
+                    std::fs::create_dir_all(home.join(".codex/sessions/2026/11/21")).unwrap()
+                }),
+            ),
+            (
+                "codex",
+                "no rollout of this path",
+                Box::new(|home: &Path| {
+                    put(home, ROLLOUT, &[session_meta(ID, "/home/demo/wt/other")], 0)
+                }),
+            ),
+            (
+                "codex",
+                "first line is not a session_meta",
+                Box::new(|home: &Path| {
+                    put(
+                        home,
+                        ROLLOUT,
+                        &[json!({"type": "event_msg", "payload": {"cwd": CWD}})],
+                        0,
+                    )
+                }),
+            ),
+        ] {
+            let home = tempfile::TempDir::new().unwrap();
+            setup(home.path());
+            assert_eq!(
+                finder_result(home.path(), agent, CWD, None),
+                (Some(0), String::new()),
+                "{agent}: {what}"
+            );
+        }
+    }
+
+    // S-UB-3: a first line that cannot be read as JSON (or a rollout that matches but has no valid id) is not "no
+    // match": the search cannot tell, so it fails. An empty file and lines that are never read are fine.
+    #[test]
+    fn finder_unreadable_json_is_a_code_not_nothing() {
+        const CWD: &str = "/home/demo/wt/a.b";
+        let claude = |name: &str| format!(".claude/projects/-home-demo-wt-a-b/{name}.jsonl");
+        let rollout = |name: &str| format!(".codex/sessions/2026/11/21/{name}.jsonl");
+        let user = json!({"type": "user", "cwd": CWD}).to_string();
+        let older = "00000001-0000-4000-8000-000000000001";
+        let truncated = "{\"type\":\"user\",\"cwd\":";
+        // Claude: a newer transcript with a truncated first line hides whether it is this path's: fail.
+        let home = tempfile::TempDir::new().unwrap();
+        put_raw(home.path(), &claude(ID), truncated, 0);
+        put_raw(home.path(), &claude(older), &format!("{user}\n"), 1);
+        assert_eq!(
+            finder_result(home.path(), "claude", CWD, None),
+            (Some(3), String::new())
+        );
+        // Claude: a corrupt line after the first top-level cwd is never read, and an empty file has no cwd.
+        let home = tempfile::TempDir::new().unwrap();
+        put_raw(home.path(), &claude(ID), &format!("{user}\n{truncated}"), 0);
+        assert_eq!(
+            finder_result(home.path(), "claude", CWD, None),
+            (Some(0), ID.to_string())
+        );
+        let home = tempfile::TempDir::new().unwrap();
+        put_raw(home.path(), &claude(DECOY_ID), "", 0);
+        put_raw(home.path(), &claude(older), &format!("{user}\n"), 1);
+        assert_eq!(
+            finder_result(home.path(), "claude", CWD, None),
+            (Some(0), older.to_string())
+        );
+        // Codex: a truncated first line, and a matching rollout whose id is not a UUID, both fail.
+        for (what, text) in [
+            ("truncated", truncated.to_string()),
+            ("bad id", format!("{}\n", session_meta("not-a-uuid", CWD))),
+        ] {
+            let home = tempfile::TempDir::new().unwrap();
+            put_raw(home.path(), &rollout("rollout-new"), &text, 0);
+            put(
+                home.path(),
+                &rollout("rollout-old"),
+                &[session_meta(ID, CWD)],
+                1,
+            );
+            assert_eq!(
+                finder_result(home.path(), "codex", CWD, None),
+                (Some(3), String::new()),
+                "{what}"
+            );
+        }
+    }
+
+    // S-UB-3: a call that is not an absolute path of a known agent is a failure, not an empty search.
+    #[test]
+    fn finder_refuses_unknown_agent_and_relative_path() {
+        let home = tempfile::TempDir::new().unwrap();
+        for (agent, cwd) in [
+            ("gemini", "/home/demo/wt/a.b"),
+            ("", "/home/demo/wt/a.b"),
+            ("claude", "home/demo/wt/a.b"),
+            ("codex", ""),
+        ] {
+            assert_eq!(
+                finder_result(home.path(), agent, cwd, None),
+                (Some(3), String::new()),
+                "{agent:?} {cwd:?}"
+            );
+        }
     }
 }

@@ -568,7 +568,7 @@ lost_restore(session_ids: Vec<String>, fresh_agent: bool) -> Vec<RestoreResult>;
   starts; a failed session keeps its entry.
 - A restore of a session on a stopped WSL distro may start it: this is the only path in the app that does.
 
-- [ ] **Failing tests** (`// S-UB-3`):
+- [x] **Failing tests** (`// S-UB-3`):
   - `restore_checks_preflight_and_ownership`;
   - `restore_reattaches_when_tmux_still_there`;
   - `restore_all_two_per_host`;
@@ -579,7 +579,7 @@ lost_restore(session_ids: Vec<String>, fresh_agent: bool) -> Vec<RestoreResult>;
   - `stopped_distro_started_only_by_restore` (a grep test: no other caller starts a stopped distro);
   - `restore_logs_without_command_lines`;
   - `fake_lost_restore_results`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery stopped_distro_started_only_by_restore`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- recovery stopped_distro_started_only_by_restore`;
   `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
 
 **Review:** security: resumes only the stored conversation of that session, once; no workload outside the owned worktree.

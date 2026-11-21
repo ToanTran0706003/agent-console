@@ -79,6 +79,9 @@ export class TauriApi implements Api {
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
     return invoke("lost_list");
   }
+  lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]> {
+    return invoke("lost_restore", { sessionIds, freshAgent });
+  }
   lostDismiss(sessionIds: string[]): Promise<void> {
     return invoke("lost_dismiss", { sessionIds });
   }
