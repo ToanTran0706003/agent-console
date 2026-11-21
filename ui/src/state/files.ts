@@ -25,6 +25,11 @@ type FilesState = {
   reset(): void;
 };
 
+/** How many folders one click opens down a chain of folders that hold only a folder (S-DT-10): a tree cannot make the tab read without end. */
+const MAX_CHAIN = 32;
+/** Bumped when the store is reset: a read that was on its way then belongs to state that is gone, and must not bring it back. */
+let epoch = 0;
+
 const without = (set: ReadonlySet<string>, item: string) => new Set([...set].filter(x => x !== item));
 
 /**
@@ -43,21 +48,30 @@ export const useFiles = create<FilesState>()((set, get) => {
     toggle: async (api, id, dir) => {
       const entry = get().bySession[id] ?? EMPTY_FILES;
       if (entry.open.has(dir)) return patch(id, e => ({ open: without(e.open, dir) }));
-      patch(id, e => ({ open: new Set(e.open).add(dir) }));
-      if (entry.dirs[dir] === undefined) {
-        try {
-          const entries = await api.filesList(id, dir);
-          patch(id, e => ({ dirs: { ...e.dirs, [dir]: entries }, error: null, failedDir: undefined }));
-        } catch (e) {
-          patch(id, entry => ({ open: without(entry.open, dir), error: errorText(e), failedDir: dir }));
-          return;
+      const run = epoch;
+      const chain = [dir]; // the folders this click opened, the clicked one first: it goes on only while all of them stay open
+      for (;;) {
+        const here = chain.at(-1)!;
+        patch(id, e => ({ open: new Set(e.open).add(here) }));
+        if (get().bySession[id]?.dirs[here] === undefined) {
+          try {
+            const entries = await api.filesList(id, here);
+            if (run !== epoch) return;
+            patch(id, e => ({ dirs: { ...e.dirs, [here]: entries }, error: null, failedDir: undefined }));
+          } catch (e) {
+            if (run !== epoch) return;
+            patch(id, entry => ({ open: without(entry.open, here), error: errorText(e), failedDir: here }));
+            return;
+          }
         }
+        // ponytail: counts the entries as the core listed them; with ignored entries hidden (Settings) a chain the tree shows
+        // merged may need one more click. Pass the setting in if that shows up.
+        const now = get().bySession[id];
+        const only = now?.dirs[here];
+        if (!now || !chain.every(d => now.open.has(d)) || chain.length >= MAX_CHAIN) return;
+        if (only?.length !== 1 || only[0]!.kind !== "dir" || now.open.has(only[0]!.path)) return;
+        chain.push(only[0]!.path);
       }
-      // ponytail: counts the entries as the core listed them; with ignored entries hidden (Settings) a chain the tree shows
-      // merged may need one more click. Pass the setting in if that shows up.
-      const now = get().bySession[id];
-      const only = now?.dirs[dir];
-      if (only?.length === 1 && only[0]!.kind === "dir" && !now!.open.has(only[0]!.path)) await get().toggle(api, id, only[0]!.path);
     },
     collapseAll: id => {
       if (get().bySession[id]?.open.size) patch(id, () => ({ open: new Set() }));
@@ -94,6 +108,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       });
     },
     reset: () => {
+      epoch++;
       latestRefresh.clear();
       set({ bySession: {} });
     },

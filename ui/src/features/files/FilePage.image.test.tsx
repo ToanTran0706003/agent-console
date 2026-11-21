@@ -295,3 +295,172 @@ test("the picture sits on a checkerboard that is drawn from tokens both themes d
 });
 
 beforeEach(() => setLanguage("vi"));
+
+// S-DT-9
+test("the page's context menu is not offered over the picture, so 'open image in a new window' cannot make a top-level document of an svg blob", async () => {
+  await renderPicture(LOGO);
+  const img = await picture();
+  const stage = screen.getByRole("region", { name: "Nội dung của logo.png" });
+  expect(img).toHaveAttribute("draggable", "false");
+  expect(fireEvent.contextMenu(img)).toBe(false); // cancelled
+  expect(fireEvent.contextMenu(stage)).toBe(false);
+});
+
+// S-DT-9
+test("nor over an svg: the menu is not offered there either", async () => {
+  const api = new FakeApi();
+  api.seed.filesBySession[SID]!["assets/evil.svg"] = { image: "image/svg+xml", base64: base64(EVIL_SVG) };
+  await renderPicture("assets/evil.svg", api);
+  const img = await screen.findByRole("img", { name: "evil.svg" });
+  expect(fireEvent.contextMenu(img)).toBe(false);
+});
+
+/** The picture or the text of `path` open on a fake with timers the test drives; `reads()` is how many times it was asked for. */
+async function renderTimed(path: string, api: FakeApi) {
+  vi.useFakeTimers();
+  renderWithApi(<ChatView />, api);
+  await act(async () => {
+    await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
+    useUi.getState().openSession(SID);
+    useUi.getState().openViewer({ kind: "file", sessionId: SID, path });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  return {
+    reads: () => api.calls.filter(c => c.name === "filesRead").length,
+    statuses: () => api.calls.filter(c => c.name === "gitStatus").length,
+    /** The agent changed `changed`; the status reloads and the file is read again a second later, as the app does. */
+    async changed(changed: string) {
+      act(() =>
+        api.emit("transcript-appended", { session_id: SID, item: { seq: 9, at: "", event: { type: "file_changed", id: "x", path: changed, kind: "edit", diff: null } } }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    },
+  };
+}
+
+// S-DT-9
+test("a picture is not read again when the worktree's status changes for other files, but is when the change is its own", async () => {
+  const api = new FakeApi();
+  const view = await renderTimed(LOGO, api);
+  expect(view.reads()).toBe(1);
+  const statuses = view.statuses();
+  await view.changed("package.json"); // an agent writes elsewhere: the status reloads, the picture is left alone
+  api.seed.gitStatusBySession[SID]!.files.push({ path: "src/new.ts", index: "?", worktree: "?", renamed_from: null });
+  await view.changed("src/new.ts");
+  expect(view.statuses()).toBe(statuses + 2);
+  expect(view.reads()).toBe(1);
+  await view.changed(LOGO); // the picture itself
+  expect(view.reads()).toBe(2);
+  const root = api.sessions.find(s => s.id === SID)!.cwd;
+  await view.changed(`${root}\\assets\\logo.png`); // an agent names it by its full path
+  expect(view.reads()).toBe(3);
+  await view.changed(`${root}\\assets\\other.png`);
+  await view.changed("assets/logo.png.bak");
+  expect(view.reads()).toBe(3);
+});
+
+// S-DT-9
+test("a picture is read again when its own line in the worktree's status changes, however the status came to be read", async () => {
+  const api = new FakeApi();
+  const view = await renderTimed(LOGO, api);
+  api.seed.gitStatusBySession[SID]!.files.push({ path: LOGO, index: ".", worktree: "M", renamed_from: null });
+  await view.changed("package.json"); // the status now has a line for the picture: that is a change of its own
+  expect(view.reads()).toBe(2);
+  await view.changed("package.json"); // the same line again: nothing new
+  expect(view.reads()).toBe(2);
+  api.seed.gitStatusBySession[SID]!.files.find(f => f.path === LOGO)!.index = "M";
+  await view.changed("package.json");
+  expect(view.reads()).toBe(3);
+});
+
+// S-DT-7
+test("a text file is still read again with every status, as before", async () => {
+  const api = new FakeApi();
+  const view = await renderTimed("package.json", api);
+  const before = view.reads(); // the first, and the one the first status brings
+  await view.changed("src/other.ts");
+  expect(view.reads()).toBe(before + 1);
+});
+
+/** `filesRead` that answers only when the test lets it, remembering how many are waiting at once. */
+function slowReads(api: FakeApi) {
+  const real = api.filesRead.bind(api);
+  const waiting: (() => void)[] = [];
+  const seen = { active: 0, most: 0, started: 0 };
+  vi.spyOn(api, "filesRead").mockImplementation(async (id, path) => {
+    seen.started++;
+    seen.active++;
+    seen.most = Math.max(seen.most, seen.active);
+    await new Promise<void>(resolve => waiting.push(resolve));
+    seen.active--;
+    return real(id, path);
+  });
+  const answer = async () => {
+    const one = waiting.shift();
+    await act(async () => {
+      one?.();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  };
+  return { seen, answer, waiting: () => waiting.length };
+}
+
+// S-DT-9
+test("reads of one file do not overlap: changes while one is on its way come to one more read, after it", async () => {
+  const api = new FakeApi();
+  const slow = slowReads(api);
+  const view = await renderTimed(LOGO, api);
+  expect(slow.seen.started).toBe(1);
+  await view.changed(LOGO);
+  await view.changed(LOGO);
+  await view.changed(LOGO);
+  expect(slow.seen.started).toBe(1); // still the first, nothing started beside it
+  await slow.answer();
+  expect(slow.seen.started).toBe(2); // one more, for all three changes
+  await view.changed(LOGO);
+  expect(slow.seen.started).toBe(2);
+  await slow.answer();
+  expect(slow.seen.started).toBe(3);
+  await slow.answer();
+  expect(slow.seen.started).toBe(3);
+  expect(slow.seen.most).toBe(1);
+  expect(slow.waiting()).toBe(0);
+  expect(screen.getByRole("img", { name: "logo.png" })).toBeInTheDocument();
+});
+
+// S-DT-7
+test("reads of a text file do not overlap either: the statuses that come while one is on its way make one more read", async () => {
+  const api = new FakeApi();
+  const slow = slowReads(api);
+  const view = await renderTimed("package.json", api);
+  await view.changed("a.ts");
+  await view.changed("b.ts");
+  expect(slow.seen.started).toBe(1);
+  await slow.answer();
+  expect(slow.seen.started).toBe(2);
+  await slow.answer();
+  expect(slow.seen.started).toBe(2);
+  expect(slow.seen.most).toBe(1);
+  expect(screen.getByText(/demo-toi-uu-truy-van/)).toBeInTheDocument();
+});
+
+// S-DT-9
+test("another file is read at once, even while the last one is still on its way", async () => {
+  const api = new FakeApi();
+  const slow = slowReads(api);
+  await renderTimed(LOGO, api);
+  act(() => useUi.getState().openViewer({ kind: "file", sessionId: SID, path: "package.json" }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(slow.seen.started).toBe(2);
+  await slow.answer();
+  await slow.answer();
+  expect(screen.getByText(/demo-toi-uu-truy-van/)).toBeInTheDocument(); // the answer of the file that is open, not of the one left
+  expect(screen.queryByRole("img", { name: "logo.png" })).toBeNull();
+});

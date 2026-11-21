@@ -115,7 +115,8 @@ export function ImageView(props: { name: string; label: string; mime: string; da
         </button>
         <span className="iv-info">{natural?.known ? t("files.imageInfo", { w: String(natural.w), h: String(natural.h), size: sizeText }) : t("files.imageSize", { size: sizeText })}</span>
       </div>
-      <div className="iv-stage" ref={stage} role="region" aria-label={label} tabIndex={0}>
+      {/* no context menu over the picture: its "open image in a new window" would make a top-level document of a blob (an svg's, with its scripts) */}
+      <div className="iv-stage" ref={stage} role="region" aria-label={label} tabIndex={0} onContextMenu={e => e.preventDefault()}>
         {url ? (
           <img
             ref={img}

@@ -101,6 +101,17 @@ export function isMarkdown(path: string): boolean {
   return /\.(md|markdown)$/i.test(path);
 }
 
+/**
+ * Whether the path an agent named in a `file_changed` event (relative to the folder, or full, with either slash) is `rel` of
+ * the session's folder `root`. Names on Windows do not differ by case.
+ */
+export function isSameFile(eventPath: string, rel: string, root: string): boolean {
+  const norm = (path: string) => path.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+  const base = `${norm(root).replace(/\/+$/, "")}/`;
+  const named = norm(eventPath);
+  return (named.startsWith(base) ? named.slice(base.length) : named) === norm(rel);
+}
+
 /** A name that says it is a picture the viewer draws (S-DT-9). Only a hint for the words of a refusal: the core decides by the bytes. */
 export function isImage(path: string): boolean {
   return /\.(png|jpe?g|gif|webp|bmp|ico|svg)$/i.test(path);

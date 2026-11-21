@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { FileEntry } from "../../bindings/FileEntry";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GitStatus } from "../../bindings/GitStatus";
-import { absolutePath, formatSize, isMarkdown, marksOf, rowKey, rowsOf, rowsOfPaths } from "./tree";
+import { absolutePath, formatSize, isMarkdown, isSameFile, marksOf, rowKey, rowsOf, rowsOfPaths } from "./tree";
 import { setLanguage } from "../../i18n";
 
 // S-DT-4
@@ -210,4 +210,18 @@ test("a merged row keeps the identity of the folder it starts at, so the row tha
   expect(broken.map(rowKey)).toEqual(["web"]);
   const more = rowsOf({ "": Array.from({ length: 501 }, (_, i) => file(`f${i}`)) }, new Set()).at(-1)!;
   expect(rowKey(more)).toBe(more.path);
+});
+
+// S-DT-9
+test("isSameFile: a path an agent named is the file by its relative or its full name, with either slash and in any case, and nothing else", () => {
+  const root = "C:\\work\\.worktrees\\app\\fix";
+  expect(isSameFile("assets/logo.png", "assets/logo.png", root)).toBe(true);
+  expect(isSameFile("./assets/logo.png", "assets/logo.png", root)).toBe(true);
+  expect(isSameFile("assets\\logo.png", "assets/logo.png", root)).toBe(true);
+  expect(isSameFile("C:\\work\\.worktrees\\app\\fix\\assets\\logo.png", "assets/logo.png", root)).toBe(true);
+  expect(isSameFile("c:/WORK/.worktrees/app/fix/Assets/Logo.PNG", "assets/logo.png", `${root}\\`)).toBe(true);
+  expect(isSameFile("assets/logo.png.bak", "assets/logo.png", root)).toBe(false);
+  expect(isSameFile("other/assets/logo.png", "assets/logo.png", root)).toBe(false);
+  expect(isSameFile("C:\\work\\.worktrees\\app\\fix2\\assets\\logo.png", "assets/logo.png", root)).toBe(false);
+  expect(isSameFile("C:\\elsewhere\\assets\\logo.png", "assets/logo.png", root)).toBe(false);
 });

@@ -1,5 +1,5 @@
 // What the Files tab knows of a session's folder: the folders it has loaded and which are open (S-DT-4).
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { FakeApi } from "../ipc/fake";
 import { useFiles } from "./files";
 
@@ -139,4 +139,100 @@ test("collapseAll shuts every open folder at once, and keeps what was read", asy
   expect(lists()).toEqual(["src", "src/queries", "docs"]);
   collapseAll("never-asked"); // a session the tab never read: nothing to shut, nothing broken
   expect(entry("never-asked")?.open.size ?? 0).toBe(0);
+});
+
+/** A chain `depth` folders deep, each holding only the next, with a file at the bottom: d0/d1/…/d{depth-1}/end.txt. */
+function chain(depth: number) {
+  const parts = Array.from({ length: depth }, (_, i) => `d${i}`);
+  api.seed.filesBySession[SID]![`${parts.join("/")}/end.txt`] = "x";
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+}
+
+/** `filesList` that answers `held` only when the test lets it. */
+function hold(held: string) {
+  const real = api.filesList.bind(api);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => (release = resolve));
+  waiting.on = false;
+  api.filesList = async (id, dir) => {
+    if (dir === held) {
+      waiting.on = true;
+      await gate;
+    }
+    return real(id, dir);
+  };
+  return release;
+}
+const waiting = { on: false };
+
+// S-DT-10
+test("the chain of single-folder folders that opens by itself stops at 32 levels, and goes on from there when that row is opened", async () => {
+  const { toggle } = useFiles.getState();
+  const folders = chain(40);
+  await toggle(api, SID, folders[0]!);
+  expect(entry()!.open.size).toBe(32);
+  expect(lists()).toEqual(folders.slice(0, 32));
+  expect(entry()!.open.has(folders[31]!)).toBe(true);
+  expect(entry()!.open.has(folders[32]!)).toBe(false);
+  await toggle(api, SID, folders[31]!); // the row that shows is the 32nd folder: shut it, and open it again
+  await toggle(api, SID, folders[31]!);
+  expect(entry()!.open.has(folders[32]!)).toBe(true); // 32 more levels from there
+  expect(entry()!.open.size).toBe(32 + 8);
+});
+
+// S-DT-10
+test("the chain stops when the folder it started from is shut while a folder of it is being read", async () => {
+  const { toggle } = useFiles.getState();
+  const folders = chain(6);
+  const release = hold(folders[2]!);
+  const opening = toggle(api, SID, folders[0]!);
+  await vi.waitFor(() => expect(waiting.on).toBe(true));
+  await toggle(api, SID, folders[0]!); // shut it
+  expect(entry()!.open.has(folders[0]!)).toBe(false);
+  release();
+  await opening;
+  expect(lists()).toEqual(folders.slice(0, 3)); // the one on its way was kept as read, and nothing after it was asked
+  expect(entry()!.dirs[folders[2]!]).toBeDefined();
+  expect(entry()!.open.has(folders[3]!)).toBe(false);
+});
+
+// S-DT-10
+test("the chain stops when the folder being read is shut by the user meanwhile (the row that shows is the deepest one)", async () => {
+  const { toggle } = useFiles.getState();
+  const folders = chain(6);
+  const release = hold(folders[2]!);
+  const opening = toggle(api, SID, folders[0]!);
+  await vi.waitFor(() => expect(waiting.on).toBe(true));
+  await toggle(api, SID, folders[2]!); // the merged row shows folders[2], still on its way: the user shuts it
+  release();
+  await opening;
+  expect(lists()).toEqual(folders.slice(0, 3));
+  expect(entry()!.open.has(folders[3]!)).toBe(false);
+});
+
+// S-DT-10
+test("the chain stops when the store is reset (the session or the app state changed) and leaves nothing behind", async () => {
+  const { toggle, reset } = useFiles.getState();
+  const folders = chain(6);
+  const release = hold(folders[2]!);
+  const opening = toggle(api, SID, folders[0]!);
+  await vi.waitFor(() => expect(waiting.on).toBe(true));
+  reset();
+  release();
+  await opening;
+  expect(lists()).toEqual(folders.slice(0, 3));
+  expect(entry()).toBeUndefined();
+  expect(useFiles.getState().bySession).toEqual({});
+});
+
+// S-DT-4
+test("a folder that was being read when the store was reset does not come back", async () => {
+  const { toggle, reset } = useFiles.getState();
+  const release = hold("docs");
+  const opening = toggle(api, SID, "docs");
+  await vi.waitFor(() => expect(waiting.on).toBe(true));
+  reset();
+  release();
+  await opening;
+  expect(entry()).toBeUndefined();
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { FileRead } from "../../bindings/FileRead";
@@ -15,7 +15,7 @@ import { Tooltip } from "../../ui/Tooltip";
 import { components } from "../chat/MessageBubble";
 import { useSessionChanges } from "../changes/useSessionChanges";
 import { ImageView } from "./ImageView";
-import { absolutePath, formatSize, isImage, isMarkdown } from "./tree";
+import { absolutePath, formatSize, isImage, isMarkdown, isSameFile } from "./tree";
 import "./files.css";
 
 type Shown = { key: string; read: FileRead } | { key: string; error: string };
@@ -57,16 +57,66 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
   const [attempt, setAttempt] = useState(0);
   const path = viewer.path;
 
+  // One read of a file at a time: a read asked for while one is on its way waits for it and is one more read after it, however
+  // many were asked (a 20 MB picture is about 27 MB of base64 each time). What a read brings is kept only if that file is still wanted.
+  const wanted = useRef("");
+  const flights = useRef(new Map<string, { again: boolean }>());
+  const reread = useRef<() => void>(() => {});
+  const touched = useRef(false); // an agent changed this very file since the last read
+  const key = `${session.id}\n${path}`;
   useEffect(() => {
-    let live = true;
-    api.filesRead(session.id, path).then(
-      read => live && setShown({ key: path, read }),
-      e => live && setShown({ key: path, error: errorText(e) }),
-    );
-    return () => {
-      live = false;
+    wanted.current = key;
+    touched.current = false;
+    const read = () => {
+      const flight = flights.current.get(key);
+      if (flight) {
+        flight.again = true;
+        return;
+      }
+      const mine = { again: false };
+      flights.current.set(key, mine);
+      api
+        .filesRead(session.id, path)
+        .then(
+          (body): Shown => ({ key: path, read: body }),
+          (e): Shown => ({ key: path, error: errorText(e) }),
+        )
+        .then(result => {
+          flights.current.delete(key);
+          if (wanted.current !== key) return;
+          setShown(result);
+          if (mine.again) read();
+        });
     };
-  }, [api, session.id, path, status, attempt]);
+    reread.current = read;
+    read();
+    return () => {
+      if (wanted.current === key) wanted.current = "";
+    };
+  }, [api, session.id, path, key, attempt]);
+
+  useEffect(
+    () =>
+      api.on("transcript-appended", ({ session_id, item }) => {
+        if (session_id === session.id && item.event.type === "file_changed" && isSameFile(item.event.path, path, session.cwd)) touched.current = true;
+      }),
+    [api, session.id, session.cwd, path],
+  );
+
+  // What the agent writes shows up (S-DT-7): a text file is read again with every status of the worktree. A picture is big, so
+  // it is read again only when the status says something about it: the agent named it, or its own line in the status changed.
+  const line = status?.files.find(f => f.path === path);
+  const sign = line ? `${line.index}${line.worktree}${line.renamed_from ?? ""}` : "";
+  const before = useRef({ status, sign });
+  const picture = isImage(path) || (shown !== null && shown.key === path && "read" in shown && shown.read.body.type === "image");
+  useEffect(() => {
+    const last = before.current;
+    before.current = { status, sign };
+    if (last.status === status) return; // not a new status: another file was opened
+    const concerns = touched.current || last.sign !== sign;
+    touched.current = false;
+    if (concerns || !picture) reread.current();
+  }, [status, sign, picture]);
 
   const slash = path.lastIndexOf("/") + 1;
   const name = path.slice(slash);
