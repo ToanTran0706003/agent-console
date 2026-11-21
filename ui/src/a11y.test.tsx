@@ -106,7 +106,7 @@ describe.each(["chat", "grid", "settings"] as const satisfies readonly View[])("
 
 // S-GL-6, S-SV-3
 describe("the split view", () => {
-  it("every pane is named, chat replies are labelled, and terminal hints replace disabled inputs", async () => {
+  it("every pane is named, chat replies are labelled, and terminal panes have a named Open terminal button instead of a disabled input", async () => {
     await ready();
     act(() => useUi.setState({ view: "grid" }));
     await settle();
@@ -116,7 +116,7 @@ describe("the split view", () => {
       expect(computeAccessibleName(pane).trim(), short(pane)).not.toBe("");
       const reply = pane.querySelector("input.gp-reply");
       if (reply) expect(computeAccessibleName(reply).trim(), short(reply)).not.toBe("");
-      else expect(pane.querySelector(".gp-no-reply"), short(pane)).toHaveTextContent("Phiên terminal: mở phiên để gõ");
+      else expect(pane.querySelector("button.gp-open"), short(pane)).toHaveAccessibleName("Mở terminal");
     }
     expect(screen.getByRole("button", { name: "Phím tắt" })).toBeInTheDocument();
     expect(audit()).toEqual([]);

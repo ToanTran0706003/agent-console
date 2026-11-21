@@ -383,7 +383,7 @@ export const en = {
   "grid.keys": "← → ↑ ↓ or J K pick a pane · A allow · D deny · R or Enter type a reply · Esc leave the box · O open the session",
   "grid.reply": "Reply…",
   "grid.replyTo": "Reply to {title}",
-  "grid.noReply": "Terminal session: open it to type",
+  "grid.openTerminal": "Open terminal",
   "grid.queued": "Queued, sent when the agent finishes its turn",
   "grid.empty": "No sessions in this group.",
   "terminal.exited": "Process exited",

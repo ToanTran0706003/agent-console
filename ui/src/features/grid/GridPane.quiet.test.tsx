@@ -34,5 +34,6 @@ test("a session asleep with a turn the user has not seen keeps its full pane", a
   api.sessions.find(s => s.id === "s-sleep")!.unread = true;
   const list = await grid(api);
   expect(paneOf(list, "s-sleep")).not.toHaveClass("quiet");
-  expect(paneOf(list, "s-sleep").querySelector(".gp-need")).not.toBeNull();
+  // its preview block shows once there is something in it: an empty one is not drawn (user, 21/11/2026)
+  expect(paneOf(list, "s-sleep").querySelector(".gp-act")).not.toBeNull();
 });
