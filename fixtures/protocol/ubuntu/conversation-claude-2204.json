@@ -1,0 +1,9 @@
+{
+  "provenance": "synthetic, unproven until M13-T01; Ubuntu 22.04",
+  "cwd": "/home/demo/wt/a.b",
+  "files_newest_first": [
+    "$HOME/.claude/projects/-home-demo-wt-a-b/019a9c20-1234-7000-8000-12345678abcd.jsonl",
+    "$HOME/.claude/projects/-home-demo-wt-a-b/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl"
+  ],
+  "stdout": "019a9c20-1234-7000-8000-12345678abcd\n"
+}

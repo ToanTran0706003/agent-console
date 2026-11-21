@@ -48,7 +48,15 @@ fn remote_words(
     host: &Host,
     session: &Session,
     action: RemoteTerminalAction,
+    resume: Option<&str>,
 ) -> Result<Vec<String>> {
+    if resume.is_some_and(|id| {
+        action != RemoteTerminalAction::New
+            || session.agent == AgentKind::Blank
+            || !crate::hosts::conversation::valid_conversation_id(id)
+    }) {
+        return Err(remote_refused());
+    }
     let uuid = uuid::Uuid::parse_str(&session.id).map_err(|_| remote_refused())?;
     let worktree = session.worktree.as_ref().ok_or_else(remote_refused)?;
     if uuid.hyphenated().to_string() != session.id
@@ -84,6 +92,17 @@ fn remote_words(
                 ]
                 .map(String::from),
             );
+            if let Some(id) = resume {
+                words.extend([
+                    if session.agent == AgentKind::Claude {
+                        "--resume"
+                    } else {
+                        "resume"
+                    }
+                    .into(),
+                    id.into(),
+                ]);
+            }
         }
         _ => {
             words.push(
@@ -119,7 +138,7 @@ fn remote_terminal_argv(
     session: &Session,
     action: RemoteTerminalAction,
 ) -> Result<(PathBuf, Vec<OsString>)> {
-    let words = remote_words(host, session, action)?;
+    let words = remote_words(host, session, action, None)?;
     let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
     // tmux 3.2a inherits this guarded cwd. Never pass a configured path through tmux's -c format expansion.
     let cwd = (action == RemoteTerminalAction::New).then_some(session.cwd.as_str());
@@ -178,7 +197,7 @@ fn guarded_remote_argv(
 ) -> Result<(PathBuf, Vec<OsString>)> {
     // Pure builder is also the common row/UUID validation for all operations.
     let _ = remote_terminal_argv(&context.host, session, action)?;
-    let words = remote_words(&context.host, session, action)?;
+    let words = remote_words(&context.host, session, action, None)?;
     if matches!(
         action,
         RemoteTerminalAction::Has | RemoteTerminalAction::Kill | RemoteTerminalAction::List
@@ -2126,6 +2145,69 @@ fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    fn resume_fixture() -> (Host, Session) {
+        let id = "019a9c20-1234-7000-8000-12345678abcd";
+        let host = Host {
+            id: "wsl:demo".into(),
+            kind: HostKind::Wsl,
+            name: "Demo".into(),
+            distro: Some("ac-test-demo".into()),
+            target: None,
+            work_root: None,
+            enabled: true,
+        };
+        let mut session = mk_session(id, SessionMode::Terminal);
+        session.host_id = host.id.clone();
+        session.cwd = format!("/home/demo/ac-wt-{id}");
+        session.worktree = Some(crate::model::Worktree {
+            id: id.into(),
+            repo_id: "demo".into(),
+            path: session.cwd.clone(),
+            branch: "demo".into(),
+            base_ref: "main".into(),
+        });
+        (host, session)
+    }
+
+    // S-UB-4
+    #[test]
+    fn remote_new_with_resume_argv() {
+        let (host, mut session) = resume_fixture();
+        let id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        for (agent, tool, flag) in [
+            (AgentKind::Claude, "claude", "--resume"),
+            (AgentKind::Codex, "codex", "resume"),
+        ] {
+            session.agent = agent;
+            let words = remote_words(&host, &session, RemoteTerminalAction::New, Some(id)).unwrap();
+            assert!(
+                words[words.len() - 3..] == [tool, flag, id],
+                "resume argv suffix must contain the selected CLI, resume flag and UUID"
+            );
+            for bad in ["", " ", "--x", ";", &format!("{id}\n")] {
+                assert!(
+                    remote_words(&host, &session, RemoteTerminalAction::New, Some(bad)).is_err()
+                );
+            }
+            assert!(remote_words(&host, &session, RemoteTerminalAction::Attach, Some(id)).is_err());
+        }
+        session.agent = AgentKind::Blank;
+        assert!(remote_words(&host, &session, RemoteTerminalAction::New, Some(id)).is_err());
+    }
+
+    // S-UB-4
+    #[test]
+    fn no_id_no_resume_flag() {
+        let (host, mut session) = resume_fixture();
+        for agent in [AgentKind::Claude, AgentKind::Codex, AgentKind::Blank] {
+            session.agent = agent;
+            let words = remote_words(&host, &session, RemoteTerminalAction::New, None).unwrap();
+            assert!(!words
+                .iter()
+                .any(|word| word == "--resume" || word == "resume"));
+        }
+    }
 
     // S-UB-1
     #[test]
