@@ -66,3 +66,10 @@ it("declares plain theme alphas and exactly one shared root plate formula per su
     }
   }
 });
+
+// S-BG-4 (user, 21/11/2026): the picture must look the same across the whole window, so every surface uses one veil strength per theme.
+it.each(["light", "dark"] as const)("%s uses one veil strength for canvas, shell and card", theme => {
+  const vars = themeTokens(theme);
+  expect(vars["bg-alpha-shell"]).toBe(vars["bg-alpha-canvas"]);
+  expect(vars["bg-alpha-card"]).toBe(vars["bg-alpha-canvas"]);
+});
