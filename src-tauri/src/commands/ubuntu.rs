@@ -22,6 +22,15 @@ pub async fn session_reconnect_stop(app: AppHandle, id: String) -> Result<(), St
 }
 
 #[tauri::command]
+pub async fn reboot_check(
+    app: AppHandle,
+    host_id: String,
+) -> Result<ac_core::hosts::reboot::RebootCheck, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.reboot_check(host_id)).await
+}
+
+#[tauri::command]
 pub async fn session_scroll(
     app: AppHandle,
     id: String,

@@ -5,6 +5,7 @@ pub mod gate;
 pub mod health;
 pub mod ports;
 pub mod preflight;
+pub mod reboot;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

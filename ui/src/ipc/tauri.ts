@@ -76,6 +76,9 @@ import type { DbStatement } from "../bindings/DbStatement";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
+  rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
+    return invoke("reboot_check", { hostId });
+  }
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
     return invoke("lost_list");
   }

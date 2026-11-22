@@ -109,6 +109,8 @@ export type Seed = {
   projects: Project[];
   scans: Record<string, ScanResult>;
   hosts: Host[];
+  rebootCheck: Pick<import("../bindings/RebootCheck").RebootCheck,
+    "permission" | "sudoersHint" | "liveTmux" | "dirty" | "rebootRequired" | "updates" | "securityUpdates">;
   /** What `sshAliases` returns: the `Host` names of a pretend `~/.ssh/config`. */
   sshAliases: string[];
   sessions: Session[];
@@ -472,6 +474,10 @@ export function defaultSeed(): Seed {
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
       { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false, target: null, work_root: null },
     ],
+    rebootCheck: {
+      permission: "sudo", sudoersHint: "demo ALL=(root) NOPASSWD: /usr/sbin/reboot",
+      liveTmux: 0, dirty: [], rebootRequired: true, updates: 12, securityUpdates: 5,
+    },
     sshAliases: ["build-box", "staging"],
     sessions: seedSessions(projects),
     // System default is virtual; only explicitly added isolated logins are stored.

@@ -1,0 +1,9 @@
+@@uid
+1000
+@@user
+demo
+@@sudo
+Sorry, user demo is not allowed to execute '/usr/sbin/reboot' as root on demo-box.
+@@code
+1
+@@end
