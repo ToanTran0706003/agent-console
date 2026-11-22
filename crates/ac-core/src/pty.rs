@@ -480,7 +480,8 @@ impl PtyManager {
         self.write_gated(key, data, &mut || Ok(()))
     }
 
-    /// Refusals before a writer exists have not handed any bytes off.
+    /// Refusals before the gate (no writer, the program ended) have not handed any bytes off. After the gate, an `Err`
+    /// that `agents::is_unsent` knows put no byte in the terminal; any other may follow a partial write.
     pub(crate) fn write_gated(
         &self,
         key: &str,
@@ -491,11 +492,16 @@ impl PtyManager {
         let mut writer = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let writer = writer
             .as_mut()
+            .filter(|_| entry.alive.load(Ordering::Acquire))
             .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?;
         gate()?;
-        writer.write_all(data.as_bytes())?;
-        writer.flush()?;
-        Ok(())
+        let mut sent = 0;
+        crate::proc::write_counted(writer, data.as_bytes(), &mut sent)
+            .and_then(|()| writer.flush())
+            .map_err(|e| match sent {
+                0 => CoreError::Process(format!("{}: {e}", crate::agents::UNSENT)),
+                _ => e.into(),
+            })
     }
 
     pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
@@ -537,6 +543,12 @@ impl PtyManager {
         }
         entries.remove(key);
         Ok(())
+    }
+
+    /// Whether the key has a terminal at all, running or ended.
+    #[cfg(test)]
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.entry(key).is_ok()
     }
 
     pub fn is_alive(&self, key: &str) -> bool {

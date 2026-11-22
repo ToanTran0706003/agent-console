@@ -308,7 +308,7 @@ Behaviour learned from an analysis of TermNest (MIT, `~/.claude/dossiers/agent-c
   1. The lead. A Chat lead resumes its conversation and sends nothing by itself; a Terminal lead follows S-UB-4. When the lead cannot come back nothing else starts, and the entry stays with the reason.
   2. Every worker that was running or waiting for an answer resumes its conversation through the normal admission, so it may queue (S-TEAM-8). A worker stopped on purpose, or one that had finished, stays as it was (S-TEAM-9).
   3. The queued workers go back into the queue in their old order.
-  4. Each undelivered message reaches its worker exactly once; a stored id prevents a duplicate.
+  4. Each undelivered message reaches its worker at most once; a stored id prevents a duplicate. A message whose delivery started but was not confirmed is reported as 'không chắc đã giao' and is never sent again by itself.
   The team gets new tokens (S-TEAM-10), and a team paused by its token budget stays paused (S-TEAM-11). A turn that was running at the stop is never sent again. The member's transcript gets the notice "Đã khôi phục — lượt đang dở đã bị ngắt", and the lead's next `team_wait` names the restored workers and those whose turn was cut. The report lists every member and item as restored, queued, not restored (with the reason) or left stopped on purpose, plus "n/m việc trong hàng chờ" and "k/l tin nhắn". A partial result is never shown as done. Dismissing a team entry deletes its saved queue and messages, after a two-press confirm that names the counts.
 - **S-UB-6** Ubuntu health. The host panel of a running WSL or SSH host shows:
   - the OS (`PRETTY_NAME`);

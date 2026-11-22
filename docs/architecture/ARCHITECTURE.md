@@ -826,7 +826,7 @@ Plan: `docs/plans/M13-ubuntu-hosts.md` (CEO rulings 21/11/2026). No new dependen
 M13 takes one migration, with the next free number when M13-T02 runs.
 - `host_boots(host_id, boot_id, read_at)`.
 - `sessions` gains `boot_id`, `lost_boot_id`, `lost_reason` (`host_rebooted|wsl_restarted|wsl_stopped|app_stopped`), `lost_dismissed`, `ram_limit_mb`, `cpu_limit_pct`, `team_ram_limit_mb` and `team_cpu_limit_pct`.
-- `team_pending(id, lead_id, kind worker|message, worker_id, ord, payload, created_at)`. `TeamService` writes it through, and deletes a row only after the start or the delivery succeeded.
+- `team_pending(id, lead_id, kind worker|message, worker_id, ord, payload, created_at)`. `TeamService` writes it through, and deletes a row only after the start or the delivery succeeded. Delivery is at most once (T10, CEO ruling 22/11): a row is marked handed off when the first byte can reach the agent (a Terminal worker's paste write, a chat agent's stdin write) and goes back to pending only when no byte was written; any other unconfirmed delivery is `delivery_uncertain` and is never sent again by itself.
 
 ### 15.3 Types
 ts-rs, each in the module that owns it. The fields are planner-level: a task may refine them in its Interfaces block before its red tests.

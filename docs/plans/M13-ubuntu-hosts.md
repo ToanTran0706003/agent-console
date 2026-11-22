@@ -726,6 +726,8 @@ S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
 
 ### Task M13-T10 (R): Team restore: `team_restore`, `team_pending_discard`
 
+> CEO ruling 22/11: at-most-once delivery
+
 **Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/team/mod.rs` (a restore entry point that goes through the
 normal admission and issues new tokens), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
 `ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.

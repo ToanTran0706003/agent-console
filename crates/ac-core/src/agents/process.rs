@@ -51,16 +51,15 @@ impl LineWriter {
                     // its caller gave up: nothing of it is written
                     continue;
                 }
-                // A line cut short is no request: only a failure after the whole line went out may have delivered it.
-                let result = match sink.write_all(job.line.as_bytes()) {
-                    Err(e) => Err(CoreError::Process(format!("{UNSENT}: {e}"))),
-                    Ok(()) => sink
-                        .write_all(b"\n")
-                        .and_then(|_| sink.flush())
-                        .map_err(|e| {
-                            CoreError::Process(format!("agent input write was cut short: {e}"))
-                        }),
-                };
+                // At most once: only a failure before the first byte went out is unsent; after it the agent may have it.
+                let mut sent = 0;
+                let result = proc::write_counted(&mut sink, job.line.as_bytes(), &mut sent)
+                    .and_then(|()| proc::write_counted(&mut sink, b"\n", &mut sent))
+                    .and_then(|()| sink.flush())
+                    .map_err(|e| match sent {
+                        0 => CoreError::Process(format!("{UNSENT}: {e}")),
+                        _ => CoreError::Process(format!("agent input write was cut short: {e}")),
+                    });
                 let failed = result.is_err();
                 if let Err(e) = &result {
                     tracing::debug!(%e, "agent pipe write failed");
@@ -95,13 +94,6 @@ impl LineWriter {
         })
     }
 
-    /// A writer whose thread never runs: the queue takes lines and nobody reads them.
-    #[cfg(test)]
-    fn unserviced(wait: Duration) -> (Self, mpsc::Receiver<Job>) {
-        let (tx, rx) = mpsc::channel();
-        (Self { tx, wait }, rx)
-    }
-
     #[cfg(test)]
     fn with_sink(sink: impl Write + Send + 'static, wait: Duration) -> Self {
         Self {
@@ -112,8 +104,8 @@ impl LineWriter {
 }
 
 impl Pending {
-    /// What became of the line. `Err` that [`super::is_unsent`] knows: nothing of it went out (the writer was gone, a
-    /// write of its text failed, or the writer never took it, and now never will). Any other `Err` may follow a
+    /// What became of the line. `Err` that [`super::is_unsent`] knows: nothing of it went out (the writer was gone, the
+    /// pipe failed before its first byte, or the writer never took it, and now never will). Any other `Err` may follow a
     /// partial delivery.
     pub(crate) fn wait(self) -> Result<()> {
         match self.rx.recv_timeout(self.wait) {
@@ -459,17 +451,93 @@ mod tests {
         assert_eq!(*wrote.lock().unwrap(), b"task");
     }
 
-    // S-UB-5: an injected writer that never runs: the wait ends, the line is reported unsent, and a writer that wakes up
-    // later does not write it.
+    /// A pipe that takes `take` bytes of the first write call, then refuses the next one.
+    struct PartialSink {
+        take: usize,
+        wrote: Arc<Mutex<Vec<u8>>>,
+    }
+    impl Write for PartialSink {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let mut wrote = self.wrote.lock().unwrap();
+            if !wrote.is_empty() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "pretend pipe closed",
+                ));
+            }
+            let n = self.take.min(buf.len());
+            wrote.extend_from_slice(&buf[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // S-UB-5 (at most once): part of the JSON went out before the pipe failed: the agent may have it, so it is not unsent.
     #[test]
-    fn a_line_the_writer_never_takes_is_unsent_and_never_written() {
-        let (writer, queue) = LineWriter::unserviced(Duration::from_millis(50));
-        let error = writer.submit("task").unwrap().wait().unwrap_err();
+    fn a_line_cut_inside_its_text_is_not_reported_unsent() {
+        let wrote = Arc::new(Mutex::new(Vec::new()));
+        let sink = PartialSink {
+            take: 3,
+            wrote: wrote.clone(),
+        };
+        let writer = LineWriter::with_sink(sink, Duration::from_secs(10));
+        let error = writer.submit("{\"task\":1}").unwrap().wait().unwrap_err();
+        assert!(!super::super::is_unsent(&error), "{error}");
+        assert_eq!(*wrote.lock().unwrap(), b"{\"t");
+    }
+
+    /// A pipe whose first write call waits for `release`, and that keeps all it is given.
+    struct GatedSink {
+        release: Option<mpsc::Receiver<()>>,
+        wrote: Arc<Mutex<Vec<u8>>>,
+    }
+    impl Write for GatedSink {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if let Some(release) = self.release.take() {
+                release.recv().unwrap();
+            }
+            self.wrote.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // S-UB-5: the real writer is busy with a line; the next line's caller gives up (unsent), and the writer, once free,
+    // never writes it.
+    #[test]
+    fn a_line_its_caller_gave_up_is_never_written_by_the_real_writer() {
+        let wrote = Arc::new(Mutex::new(Vec::new()));
+        let (release, gate) = mpsc::channel();
+        let sink = GatedSink {
+            release: Some(gate),
+            wrote: wrote.clone(),
+        };
+        let writer = LineWriter::with_sink(sink, Duration::from_millis(100));
+        let first = writer.submit("first").unwrap();
+        let error = writer.submit("second").unwrap().wait().unwrap_err();
         assert!(super::super::is_unsent(&error), "{error}");
-        let late = queue.recv().unwrap();
-        assert!(
-            late.taken.load(Ordering::Acquire),
-            "a late writer would still write the line the caller gave up"
+        release.send(()).unwrap();
+        let third = writer.submit("third").unwrap();
+        first
+            .rx
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        third
+            .rx
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(wrote.lock().unwrap().clone()).unwrap(),
+            "first
+third
+",
+            "the writer wrote a line whose caller was told it was not sent"
         );
     }
 

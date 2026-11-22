@@ -550,9 +550,16 @@ impl Claim<'_> {
         Ok(linked)
     }
 
-    /// Takes the hand-off mark back: the agent's pipe took no byte of the task, so the next claim may hand it off again.
+    /// Takes the hand-off mark back: the agent took no byte of the task, so the next claim may hand it off again. A task
+    /// the user discarded while it was going out (`pending_discard`) is deleted now instead.
     fn unmark_handoff(&self) {
-        if let Err(error) = self.team.sessions.db.conn().execute("UPDATE team_pending SET payload=json_remove(payload,'$.handoff_started') WHERE id=?1 AND owner=?2", rusqlite::params![self.id,self.owner]) {
+        let result = (|| -> rusqlite::Result<()> {
+            let conn = self.team.sessions.db.conn();
+            conn.execute("DELETE FROM team_pending WHERE id=?1 AND owner=?2 AND json_extract(payload,'$.discarded') IS NOT NULL", rusqlite::params![self.id,self.owner])?;
+            conn.execute("UPDATE team_pending SET payload=json_remove(payload,'$.handoff_started') WHERE id=?1 AND owner=?2", rusqlite::params![self.id,self.owner])?;
+            Ok(())
+        })();
+        if let Err(error) = result {
             tracing::warn!(code = ?error.sqlite_error_code(), "cannot take back the hand-off mark");
         }
     }
@@ -623,8 +630,8 @@ pub type LeadLaunch = (Vec<String>, Vec<(String, String)>);
 pub struct TeamService {
     run_id: String,
     restore_gate: Mutex<()>,
-    /// Held while a terminal worker's Enter is checked and written (`enter_lock`), and by a discard while it deletes the
-    /// saved work: the Enter is written before the discard, or the discard comes first and the Enter never goes out.
+    /// Held from the gate of a terminal worker's task write (paste or Enter) until its outcome is saved (`enter_lock`), and
+    /// by a discard while it deletes the saved work: a discard sees a task before its paste, or its saved outcome.
     enter_gate: Mutex<()>,
     terminal: OnceLock<Weak<crate::sessions::terminal::TerminalRuntime>>,
     terminal_sessions: Mutex<HashSet<String>>,
@@ -1341,14 +1348,22 @@ impl TeamService {
             .unwrap_or_else(PoisonError::into_inner);
         let lead = self.lead_session(lead_id)?;
         let mut state = self.lock();
-        // An Enter that is going out is written first; one that comes after finds its row gone (`terminal_handoff`).
+        // A terminal task write that is going out is saved first; a paste that comes after finds its row gone.
         let entering = self.enter_lock();
         let mut conn = self.sessions.db.conn();
         let tx = conn.transaction()?;
         // Remove only messages represented by this lead's durable pending rows.
         tx.execute("DELETE FROM settings WHERE key IN (SELECT 'team.sending:' || id FROM team_pending WHERE lead_id=?1 AND kind='message')", [lead_id])?;
         tx.execute("DELETE FROM queued_messages WHERE id IN (SELECT id FROM team_pending WHERE lead_id=?1 AND kind='message')", [lead_id])?;
-        tx.execute("DELETE FROM team_pending WHERE lead_id=?1", [lead_id])?;
+        // At most once: a task this run is handing off right now may already be with its worker. It stays, marked; its
+        // delivery then deletes it (sent), deletes it for the discard (no byte went out), or leaves it uncertain.
+        let in_flight = "kind='worker' AND owner IS NOT NULL AND substr(owner,1,length(?2))=?2 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0";
+        let run = format!("{}/", self.run_id);
+        tx.execute(&format!("UPDATE team_pending SET payload=json_set(payload,'$.discarded',json('true')) WHERE lead_id=?1 AND {in_flight}"), rusqlite::params![lead_id, run])?;
+        tx.execute(
+            &format!("DELETE FROM team_pending WHERE lead_id=?1 AND NOT ({in_flight})"),
+            rusqlite::params![lead_id, run],
+        )?;
         tx.commit()?;
         drop(entering);
         state.queue.retain(|q| q.lead_id != lead_id);
@@ -2397,6 +2412,7 @@ impl TeamService {
     }
 
     pub(crate) fn acknowledge_worker(&self, queue_id: &str, owner: &str) {
+        self.point("acknowledging", queue_id);
         Claim {
             team: self,
             id: queue_id.into(),
@@ -2417,7 +2433,8 @@ impl TeamService {
         });
     }
 
-    /// The gate of a task's Enter, under `enter_lock`: the task may be submitted from here on, so it is marked.
+    /// The gate of a task's paste, under `enter_lock`: the first byte of the task may reach the agent from here on, so it
+    /// is marked (at most once).
     pub(crate) fn terminal_handoff(
         &self,
         queue_id: &str,
@@ -2444,8 +2461,20 @@ impl TeamService {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The paste of a task: only checks that the task is still this tracker's. A paste alone submits nothing.
-    pub(crate) fn terminal_paste(&self, queue_id: &str, owner: &str) -> Result<()> {
+    /// A paste that put no byte in the terminal: the task was not handed off (`Claim::unmark_handoff`).
+    pub(crate) fn terminal_unsent(&self, queue_id: &str, owner: &str) {
+        Claim {
+            team: self,
+            id: queue_id.into(),
+            owner: owner.into(),
+            done: true,
+            handoff_only: false,
+        }
+        .unmark_handoff();
+    }
+
+    /// The gate of a task's Enter: the task (pasted, so marked) is still this tracker's.
+    pub(crate) fn terminal_enter(&self, queue_id: &str, owner: &str) -> Result<()> {
         let claim = Claim {
             team: self,
             id: queue_id.into(),
@@ -6611,7 +6640,7 @@ enabled = false
 
     // S-UB-5
     #[test]
-    fn team_restore_terminal_discard_between_paste_and_enter_never_submits() {
+    fn team_restore_terminal_discard_between_paste_and_enter_keeps_the_hand_off() {
         pending_terminal_scenario(SessionMode::Terminal, "discard_before_enter");
     }
 
@@ -6759,35 +6788,192 @@ enabled = false
         worker
     }
 
-    // S-UB-5
+    // S-UB-5 (CEO ruling 22/11, at most once): the paste is the hand-off. The PTY ends before the Enter: the task may
+    // be in the agent's input, so it is uncertain and never handed off again by itself.
     #[test]
-    fn team_restore_terminal_exit_between_paste_and_enter_stays_claimable() {
+    fn team_restore_terminal_exit_between_paste_and_enter_is_uncertain() {
         let r = pending_rig();
         let worker = terminal_linked_job(&r);
         let (id, _) = terminal_task_handed_to_tracker(&r, &worker);
-        // The paste goes out; the PTY ends before the Enter.
         assert_eq!(r.core.terminal.test_write_worker(&worker.id, true).len(), 1);
         r.core.terminal.test_worker_exit(&worker.id);
         let rows = pending(&r.core, &r.lead.id, "worker");
         assert_eq!(rows.len(), 1);
-        assert_ne!(
+        assert_eq!(
             rows[0].2.get("handoff_started"),
             Some(&Value::Bool(true)),
-            "a paste alone is no hand-off"
+            "the paste is the hand-off"
         );
-        let again = r.core.team.claim(&id).unwrap();
         assert!(
-            again.is_some(),
-            "nothing was submitted: the next restore or drain must be able to take the task"
+            r.core.team.claim(&id).unwrap().is_none(),
+            "the pasted task may be in the agent's input: never hand it off again"
         );
-        drop(again);
-        // The next hand-off delivers it, once.
+    }
+
+    // S-UB-5: a paste that put no byte in the terminal (refused before the gate, or the write failed before its first
+    // byte) hands nothing off: the task stays claimable.
+    #[test]
+    fn team_restore_terminal_paste_that_wrote_nothing_stays_claimable() {
+        for gated in [false, true] {
+            let r = pending_rig();
+            let worker = terminal_linked_job(&r);
+            let (id, _) = terminal_task_handed_to_tracker(&r, &worker);
+            r.core.terminal.test_advance_worker(&worker.id, |_, gate| {
+                if gated {
+                    gate()?;
+                }
+                Err(CoreError::Process(format!(
+                    "{}: pretend PTY closed",
+                    crate::agents::UNSENT
+                )))
+            });
+            r.core.terminal.test_worker_exit(&worker.id);
+            let rows = pending(&r.core, &r.lead.id, "worker");
+            assert_eq!(rows.len(), 1, "gated {gated}");
+            assert_ne!(
+                rows[0].2.get("handoff_started"),
+                Some(&Value::Bool(true)),
+                "gated {gated}"
+            );
+            assert!(
+                r.core.team.claim(&id).unwrap().is_some(),
+                "no byte went out: the task must be claimable again (gated {gated})"
+            );
+        }
+    }
+
+    // S-UB-5: a discard after the paste started does not delete the handed-off task; the Enter still goes out and
+    // acknowledges it.
+    #[test]
+    fn team_restore_discard_after_paste_keeps_the_handed_off_task() {
+        let r = pending_rig();
+        let worker = terminal_linked_job(&r);
         let (id, _) = terminal_task_handed_to_tracker(&r, &worker);
         assert_eq!(r.core.terminal.test_write_worker(&worker.id, true).len(), 1);
+        r.core.team.pending_discard(&r.lead.id).unwrap();
+        let rows = pending(&r.core, &r.lead.id, "worker");
+        assert!(
+            rows.iter()
+                .any(|row| row.0 == id && row.2.get("handoff_started") == Some(&Value::Bool(true))),
+            "the discard deleted a task whose delivery had started"
+        );
         assert_eq!(r.core.terminal.test_write_worker(&worker.id, true), ["\r"]);
-        assert!(pending(&r.core, &r.lead.id, "worker")
-            .iter()
-            .all(|row| row.0 != id));
+        assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+    }
+
+    // S-UB-5: a discard that comes while a chat write is under way keeps the row; when the write turns out to have put
+    // no byte in the pipe, the discard is honoured then (the row does not go back to the queue).
+    #[test]
+    fn team_restore_discard_during_an_unsent_write_deletes_the_task() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        linked_job(&r, &worker, false);
+        let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
+        let claim = r.core.team.claim(&id).unwrap().unwrap();
+        assert!(claim.mark_handoff(&worker.id).unwrap());
+        r.core.team.pending_discard(&r.lead.id).unwrap();
+        assert_eq!(pending(&r.core, &r.lead.id, "worker").len(), 1);
+        claim.unmark_handoff();
+        drop(claim);
+        assert!(
+            pending(&r.core, &r.lead.id, "worker").is_empty(),
+            "a discarded task that was not sent must not go back to the queue"
+        );
+    }
+
+    // S-UB-5: the Enter's lock is held until the hand-off is acknowledged in the database: a discard waits for it.
+    #[test]
+    fn team_restore_discard_waits_for_the_terminal_acknowledgement() {
+        let r = pending_rig();
+        let worker = terminal_linked_job(&r);
+        terminal_task_handed_to_tracker(&r, &worker);
+        assert_eq!(r.core.terminal.test_write_worker(&worker.id, true).len(), 1);
+        let seen = Arc::new(Mutex::new(None));
+        {
+            let team = Arc::downgrade(&r.core.team);
+            let lead = r.lead.id.clone();
+            let seen = seen.clone();
+            r.core.team.set_test_point(move |phase, _| {
+                if phase == "acknowledging" {
+                    let finished = Arc::new(AtomicBool::new(false));
+                    let (team, lead, done) =
+                        (team.upgrade().unwrap(), lead.clone(), finished.clone());
+                    let handle = std::thread::spawn(move || {
+                        team.pending_discard(&lead).unwrap();
+                        done.store(true, Ordering::SeqCst);
+                    });
+                    std::thread::sleep(Duration::from_millis(300));
+                    *seen.lock().unwrap() = Some((handle, finished.load(Ordering::SeqCst)));
+                }
+            });
+        }
+        assert_eq!(r.core.terminal.test_write_worker(&worker.id, true), ["\r"]);
+        let (handle, early) = seen.lock().unwrap().take().expect("no acknowledgement");
+        handle.join().unwrap();
+        assert!(
+            !early,
+            "the discard ran between the Enter and its acknowledgement"
+        );
+        assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+    }
+
+    // S-UB-5: the PTY has ended but its exit callback has not removed the tracker yet: the hand-off is refused, so the
+    // task keeps its RAM place for the next admission and its claim is released.
+    #[test]
+    fn team_restore_dead_pty_with_tracker_keeps_ram_for_readmission() {
+        let r = pending_rig();
+        let worker = terminal_linked_job(&r);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        r.core
+            .pty
+            .open(
+                &worker.id,
+                crate::pty::PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: r._data.path().to_path_buf(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                crate::pty::PtyHooks::none(),
+            )
+            .unwrap();
+        r.core
+            .terminal
+            .test_terminal_worker(&worker.id, worker.agent, false);
+        let pty = r.core.pty.clone();
+        let key = worker.id.clone();
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "terminal_deliver" {
+                pty.kill(&key).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while pty.is_alive(&key) {
+                    assert!(Instant::now() < deadline, "PTY did not end");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        });
+        r.core.team.drain_for(Some(&r.lead.id)).unwrap();
+        let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
+        assert!(
+            r.core
+                .team
+                .lock()
+                .queue
+                .iter()
+                .any(|q| q.queue_id == id && !q.starting),
+            "the terminal had ended: the RAM task must remain for the next admission"
+        );
+        assert!(r.core.team.claim(&id).unwrap().is_some());
+        r.core.pty.kill_all();
     }
 
     // S-UB-5
@@ -7166,11 +7352,10 @@ enabled = false
                         );
                     }
                     if delivery == "discard_before_enter" {
+                        // The paste was the hand-off: the discard leaves the task, and the Enter completes it.
                         core.team.pending_discard(&lead.id).unwrap();
-                        assert!(
-                            core.terminal.test_write_worker(&worker.id, true).is_empty(),
-                            "revoked task must not submit"
-                        );
+                        assert_eq!(core.terminal.test_write_worker(&worker.id, true), ["\r"]);
+                        assert!(pending(&core, &lead.id, "worker").is_empty());
                         return;
                     }
                     if delivery == "enter_error" || delivery == "success" {
@@ -7192,9 +7377,9 @@ enabled = false
                         "{delivery}"
                     );
                     if delivery == "exit_after_paste" {
-                        // A paste alone submits nothing: the next restore or drain may take the task again.
+                        // The paste was the hand-off: uncertain, never handed off again by itself.
                         let id = pending(&core, &lead.id, "worker")[0].0.clone();
-                        assert!(core.team.claim(&id).unwrap().is_some(), "{delivery}");
+                        assert!(core.team.claim(&id).unwrap().is_none(), "{delivery}");
                     }
                 }
             }

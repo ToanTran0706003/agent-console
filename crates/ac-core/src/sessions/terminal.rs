@@ -1045,6 +1045,15 @@ impl TerminalRuntime {
         self.team.get().and_then(Weak::upgrade)
     }
 
+    fn pty_alive(&self, id: &str) -> bool {
+        // Test seams make worker trackers with no PTY at all: those count as running.
+        #[cfg(test)]
+        if !self.pty.has(id) {
+            return true;
+        }
+        self.pty.is_alive(id)
+    }
+
     pub(crate) fn queue_team_task(
         &self,
         id: &str,
@@ -1053,8 +1062,10 @@ impl TerminalRuntime {
     ) -> Result<()> {
         validate_team_task(task)?;
         let mut trackers = self.trackers.lock().unwrap();
+        // A PTY that ended keeps its tracker until its exit callback runs: it takes no task either.
         let startup = trackers
             .get_mut(id)
+            .filter(|_| self.pty_alive(id))
             .and_then(|t| t.worker.as_mut())
             .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
         startup.task = Some(task.into());
@@ -1114,24 +1125,41 @@ impl TerminalRuntime {
             }
         }
         let claim = startup.queue_id.clone();
-        match startup.advance(Instant::now(), ready, |text| {
-            // Kept until the write is over: a discard of the saved work waits for an Enter that is going out.
-            let mut entering = None;
+        // Taken at the gate of a task write and kept until its outcome is saved (below): a discard sees the task before
+        // its paste, or its saved outcome. Only the database is taken under it.
+        let mut entering = None;
+        let advanced = startup.advance(Instant::now(), ready, |text| {
+            let Some((queue_id, owner)) = &claim else {
+                return write(text, &mut || Ok(()));
+            };
+            let mut marked = false;
             let result = write(text, &mut || {
-                if let Some((queue_id, owner)) = &claim {
-                    if text.starts_with("\x1b[200~") {
-                        // A paste alone submits nothing: the task stays retryable until the Enter.
-                        team.terminal_paste(queue_id, owner)?;
-                    } else if text == "\r" {
-                        entering = Some(team.enter_lock());
-                        team.terminal_handoff(queue_id, owner, id)?;
-                    }
+                if entering.is_none() {
+                    entering = Some(team.enter_lock());
+                }
+                if text.starts_with("\x1b[200~") {
+                    // At most once (CEO ruling 22/11): the first byte of the task may reach the agent from here on.
+                    team.terminal_handoff(queue_id, owner, id)?;
+                    marked = true;
+                } else if text == "\r" {
+                    team.terminal_enter(queue_id, owner)?;
                 }
                 Ok(())
             });
-            drop(entering);
+            if marked && result.as_ref().is_err_and(crate::agents::is_unsent) {
+                team.terminal_unsent(queue_id, owner);
+            }
             result
-        }) {
+        });
+        // The Enter went out: the task is delivered. A paste or an Enter that failed after the gate leaves it marked
+        // (uncertain, never sent again by itself); one that put no byte out was unmarked above.
+        if startup.submitted.is_some() {
+            if let Some((queue_id, owner)) = startup.queue_id.take() {
+                team.acknowledge_worker(&queue_id, &owner);
+            }
+        }
+        drop(entering);
+        match advanced {
             // Claude's dialog is the folder's trust; whatever Codex shows (its trust prompt, an update, a panel) is the user's
             Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
             Ok(true) => team.terminal_trust_wait(id),
@@ -1149,13 +1177,6 @@ impl TerminalRuntime {
                 }
                 let _ = self.pty.kill(id);
                 team.terminal_delivered(id);
-            }
-        }
-        // Only the Enter write submits the task, and its gate marks the hand-off. A paste alone or an early exit leaves
-        // the durable task claimable; an Enter that failed leaves it marked (uncertain) for recovery.
-        if startup.submitted.is_some() {
-            if let Some((queue_id, owner)) = startup.queue_id.take() {
-                team.acknowledge_worker(&queue_id, &owner);
             }
         }
         // The task counts as taken up when Claude's UserPromptSubmit hook arrives or, for Codex, at its first `working`
