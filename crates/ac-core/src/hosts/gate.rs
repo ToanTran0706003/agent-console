@@ -67,6 +67,16 @@ impl HostGate {
         GATE.get_or_init(Self::default)
     }
 
+    /// Test seam: user-priority requests waiting for admission on `host_id`.
+    #[cfg(test)]
+    pub(crate) fn users(&self, host_id: &str) -> usize {
+        self.slots
+            .lock()
+            .unwrap()
+            .get(host_id)
+            .map_or(0, |slot| slot.users)
+    }
+
     pub fn run(
         &self,
         host_id: &str,

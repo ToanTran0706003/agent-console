@@ -35,12 +35,26 @@ fn retry_allowed(attached: bool, enabled: bool, shutting_down: bool) -> bool {
     attached && enabled && !shutting_down
 }
 
+/// The identity of one auto-reconnect episode. The check right before the PTY spawn reads only this: an atomic flag and
+/// a deadline fixed at creation — no lock, no lookup, no wait.
+struct RetryToken {
+    /// Set when the episode leaves `retries` (Stop, auto-reconnect off, expiry, shutdown): see `Drop for Retry`.
+    cancelled: std::sync::atomic::AtomicBool,
+    deadline: Instant,
+}
+
+impl RetryToken {
+    fn live(&self, now: Instant) -> bool {
+        !self.cancelled.load(std::sync::atomic::Ordering::Acquire) && now < self.deadline
+    }
+}
+
 struct Retry {
     dropped: Instant,
     due: Instant,
     attempt: u32,
     busy: bool,
-    token: Arc<()>,
+    token: Arc<RetryToken>,
     confirmed: Arc<std::sync::atomic::AtomicBool>,
     shown: Option<crate::model::ReconnectPlan>,
     opened: Option<Instant>,
@@ -53,7 +67,10 @@ impl Retry {
             due: now + Duration::from_secs(5),
             attempt: 0,
             busy: false,
-            token: Arc::new(()),
+            token: Arc::new(RetryToken {
+                cancelled: std::sync::atomic::AtomicBool::new(false),
+                deadline: now + Duration::from_secs(30 * 60),
+            }),
             confirmed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             shown: None,
             opened: None,
@@ -65,6 +82,15 @@ impl Retry {
             attempt: self.attempt,
             next_in_s: self.due.saturating_duration_since(now).as_secs_f64().ceil() as u32,
         }
+    }
+}
+
+/// Every way an episode leaves `retries` (remove, retain, drain, clear) cancels its token.
+impl Drop for Retry {
+    fn drop(&mut self) {
+        self.token
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -113,18 +139,29 @@ trait RetryIo {
         crate::hosts::health::read_via(
             host,
             allowed,
-            crate::monitor::remote::read_wsl_running,
+            || self.wsl_list(),
             |command, ready| {
-                crate::hosts::gate::HostGate::global().run_if(
+                self.gate().run_if(
                     &host.id,
                     crate::hosts::gate::Priority::User,
                     None,
                     ready,
-                    command,
+                    self.health_command(command),
                     Duration::from_secs(20),
                 )
             },
         )
+    }
+    fn gate(&self) -> &crate::hosts::gate::HostGate {
+        crate::hosts::gate::HostGate::global()
+    }
+    /// The running WSL distros, as the health read checks them after admission.
+    fn wsl_list(&self) -> Option<Vec<String>> {
+        crate::monitor::remote::read_wsl_running()
+    }
+    /// The command a health read runs (tests swap it for a harmless one).
+    fn health_command(&self, command: std::process::Command) -> std::process::Command {
+        command
     }
     fn capture(
         &self,
@@ -950,7 +987,7 @@ const OSC_7501_LIMIT: usize = 256;
 
 pub struct ActivityTracker {
     run: Arc<()>,
-    retry_episode: Option<(Arc<()>, Arc<std::sync::atomic::AtomicBool>)>,
+    retry_episode: Option<(Arc<RetryToken>, Arc<std::sync::atomic::AtomicBool>)>,
     idle_after: Duration,
     last_bytes: Option<Instant>,
     busy: bool,
@@ -1165,6 +1202,9 @@ pub struct TerminalRuntime {
     /// Test seam: runs in the attach-exit callback right after it read `auto_reconnect`.
     #[cfg(test)]
     after_reconnect_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Test seam: seconds added to the clock the retry episode checks read.
+    #[cfg(test)]
+    clock_skew_s: std::sync::atomic::AtomicU64,
 }
 
 impl TerminalRuntime {
@@ -1184,6 +1224,8 @@ impl TerminalRuntime {
             lookup_hook: Mutex::new(None),
             #[cfg(test)]
             after_reconnect_read: Mutex::new(None),
+            #[cfg(test)]
+            clock_skew_s: std::sync::atomic::AtomicU64::new(0),
             trackers: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
             exited: Condvar::new(),
@@ -1208,6 +1250,16 @@ impl TerminalRuntime {
             }
         });
         runtime
+    }
+
+    /// The clock of the retry episode checks: an atomic read, never a wait.
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        let skew =
+            Duration::from_secs(self.clock_skew_s.load(std::sync::atomic::Ordering::Acquire));
+        #[cfg(not(test))]
+        let skew = Duration::ZERO;
+        Instant::now() + skew
     }
 
     pub fn set_reporter(&self, r: Arc<dyn RuntimeReporter>) {
@@ -1307,11 +1359,11 @@ impl TerminalRuntime {
         }
     }
 
-    fn retry_one(&self, id: &str, token: &Arc<()>) {
+    fn retry_one(&self, id: &str, token: &Arc<RetryToken>) {
         self.retry_one_with(id, token, &SystemRetryTransport(SystemRetryIo));
     }
 
-    fn retry_valid(&self, id: &str, token: &Arc<()>) -> Result<()> {
+    fn retry_valid(&self, id: &str, token: &Arc<RetryToken>) -> Result<()> {
         if !self.settings.get()?.hosts_ops.auto_reconnect
             || self
                 .shutting_down
@@ -1326,14 +1378,18 @@ impl TerminalRuntime {
         Ok(())
     }
 
-    /// The episode `token` is still the one of `id` and under 30 minutes old. Memory only: no lookup, no wait.
-    fn episode_live(&self, id: &str, token: &Arc<()>) -> bool {
-        self.retries.lock().unwrap().get(id).is_some_and(|r| {
-            Arc::ptr_eq(&r.token, token) && r.dropped.elapsed() < Duration::from_secs(1800)
-        })
+    /// The episode `token` is still the one of `id` and before its deadline. Takes `retries` (it waits while another
+    /// callback holds it): a lookup, so it runs before the WSL read; the check after that read is `RetryToken::live`.
+    fn episode_live(&self, id: &str, token: &Arc<RetryToken>) -> bool {
+        self.retries
+            .lock()
+            .unwrap()
+            .get(id)
+            .is_some_and(|r| Arc::ptr_eq(&r.token, token))
+            && token.live(self.now())
     }
 
-    fn retry_one_with(&self, id: &str, token: &Arc<()>, transport: &impl RetryTransport) {
+    fn retry_one_with(&self, id: &str, token: &Arc<RetryToken>, transport: &impl RetryTransport) {
         let operation = self.operation(id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         let remaining = self
@@ -1342,10 +1398,7 @@ impl TerminalRuntime {
             .unwrap()
             .get(id)
             .filter(|r| Arc::ptr_eq(&r.token, token))
-            .map(|r| {
-                Duration::from_secs(1800)
-                    .saturating_sub(Instant::now().saturating_duration_since(r.dropped))
-            });
+            .map(|r| r.token.deadline.saturating_duration_since(self.now()));
         let Some(remaining) = remaining else {
             return;
         };
@@ -1796,12 +1849,11 @@ impl TerminalRuntime {
         drop(trackers);
         let mut retries = self.retries.lock().unwrap();
         if let Some((token, confirmed)) = &episode {
-            if !confirmed.load(std::sync::atomic::Ordering::Acquire)
-                && !retries.get(id).is_some_and(|retry| {
-                    Arc::ptr_eq(&retry.token, token)
-                        && retry.dropped.elapsed() < Duration::from_secs(1800)
-                })
-            {
+            let current = retries
+                .get(id)
+                .is_some_and(|retry| Arc::ptr_eq(&retry.token, token))
+                && token.live(self.now());
+            if !confirmed.load(std::sync::atomic::Ordering::Acquire) && !current {
                 return;
             }
         }
@@ -2231,14 +2283,15 @@ impl TerminalRuntime {
             trackers = self.exited.wait_timeout(trackers, budget).unwrap().0;
         }
         drop(trackers);
+        // Every wait first: the host row (SQLite), then the retry's setting (SQLite) and `retries` lock.
         let validate = || -> Result<()> {
+            let fresh = self.remote_context(session)?.ok_or_else(remote_refused)?;
             if let Some(valid) = retry_valid {
                 valid()?;
             }
             if crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero() {
                 return Err(remote_refused());
             }
-            let fresh = self.remote_context(session)?.ok_or_else(remote_refused)?;
             if fresh.host != context.host
                 || fresh.repo != context.repo
                 || self
@@ -2357,24 +2410,27 @@ impl TerminalRuntime {
             .retry_episode
             .as_ref()
             .map(|(token, _)| token.clone());
-        // What cannot wait (memory only, no lookup): Stop, expiry, the command budget and shutdown. Asked last.
-        let still_wanted = || {
-            !self
-                .shutting_down
-                .load(std::sync::atomic::Ordering::Acquire)
-                && !crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero()
-                && (retry_valid.is_none()
-                    || episode
-                        .as_ref()
-                        .is_some_and(|token| self.episode_live(&session.id, token)))
+        // Asked last, cannot wait: no lock, no lookup. A retry reads only its token (Stop, auto-reconnect off, removal and
+        // shutdown cancel it; the deadline is fixed); other attaches read shutdown and the command budget.
+        let still_wanted = || match (retry_valid, &episode) {
+            (Some(_), Some(token)) => token.live(self.now()),
+            (Some(_), None) => false,
+            (None, _) => {
+                !self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    && !crate::hosts::gate::remaining(Duration::from_secs(60)).is_zero()
+            }
         };
         let mut trackers = self.trackers.lock().unwrap();
         validate()?;
         let spawn_valid = || {
-            // Order: what can wait first (the setting, the host row), then the WSL list, then only `still_wanted`
+            // Order: every wait first (host row, setting, `retries`), then the WSL list, then only `still_wanted`
             // before the spawn: nothing that can wait sits between the list read and the spawn.
             validate()?;
             let running = io.running(&context.host);
+            // ponytail: the instant between this read and the spawn stays open — no design can close it (a distro may
+            // stop right after any read); accepted by CEO ruling 22/11.
             if !still_wanted() {
                 return Err(remote_refused());
             }
@@ -3173,37 +3229,53 @@ mod tests {
         commands: Mutex<Vec<Vec<String>>>,
         stopped: Arc<std::sync::atomic::AtomicBool>,
         stop_on_capture: bool,
-        /// Runs when the gate would admit the health read, before it asks `allowed`.
-        on_health: Option<Box<dyn Fn() + Send + Sync>>,
-        health_reads: std::sync::atomic::AtomicUsize,
+        /// The health read goes through the real `read_via` + `HostGate::run_if` on this gate; only its command is
+        /// replaced: one that writes `marker` (when set), so a health read that ran is a file that exists; without a
+        /// marker it prints the recorded Ubuntu 24.04 health reply.
+        gate: crate::hosts::gate::HostGate,
+        marker: Option<PathBuf>,
     }
     impl RetryIo for CommandRetryIo {
         fn running(&self, host: &Host) -> Option<bool> {
-            Some(wsl_ready(host, || {
-                Some(if self.stopped.load(std::sync::atomic::Ordering::Acquire) {
-                    vec![]
-                } else {
-                    vec![host.distro.clone().unwrap()]
-                })
-            }))
+            Some(wsl_ready(host, || self.wsl_list()))
         }
-        fn health(
-            &self,
-            _: &Host,
-            allowed: &dyn Fn() -> bool,
-        ) -> Result<Option<crate::hosts::health::HostHealth>> {
-            if let Some(admitted) = &self.on_health {
-                admitted();
-            }
-            // The gate asks right after admission: a read nobody wants any more runs nothing.
-            if !allowed() {
-                return Ok(None);
-            }
-            self.health_reads
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(crate::hosts::health::parse_health(include_str!(
-                "../../../../fixtures/protocol/ubuntu/health-2404.txt"
-            )))
+        fn wsl_list(&self) -> Option<Vec<String>> {
+            Some(if self.stopped.load(std::sync::atomic::Ordering::Acquire) {
+                vec![]
+            } else {
+                vec!["ac-test-retry".into()]
+            })
+        }
+        fn gate(&self) -> &crate::hosts::gate::HostGate {
+            &self.gate
+        }
+        fn health_command(&self, _: std::process::Command) -> std::process::Command {
+            let (program, args) = match &self.marker {
+                Some(marker) => marker_command(marker),
+                None => (
+                    PathBuf::from("cmd.exe"),
+                    vec![
+                        "/D".into(),
+                        "/C".into(),
+                        "type".into(),
+                        // `type` reads a `/` as a switch: join by components.
+                        [
+                            "..",
+                            "..",
+                            "fixtures",
+                            "protocol",
+                            "ubuntu",
+                            "health-2404.txt",
+                        ]
+                        .iter()
+                        .fold(PathBuf::from(env!("CARGO_MANIFEST_DIR")), |p, c| p.join(c))
+                        .into(),
+                    ],
+                ),
+            };
+            let mut command = crate::proc::cmd(program);
+            command.args(args);
+            command
         }
         fn capture(
             &self,
@@ -3330,26 +3402,22 @@ mod tests {
     #[derive(Clone, Copy, Debug)]
     enum Land {
         Stop,
+        /// The clock of the episode checks passes the 30-minute deadline while the token stays in place.
         Expire,
-        DistroStops,
-    }
-    /// When it lands: when the n-th `remote_context` lookup returns (1-based), or when the gate admits the health read.
-    #[derive(Clone, Copy)]
-    enum When {
-        Never,
-        Lookup(usize),
-        Health,
+        /// Another callback holds `retries`, and the distro stops while it holds it.
+        DistroStopsUnderRetries,
     }
     struct RetryRun {
         spawned: bool,
-        health_reads: usize,
-        /// `remote_context` lookups made until the health read, that is until the PTY was open.
+        health_ran: bool,
+        /// `remote_context` lookups the retry made.
         lookups: usize,
     }
 
-    /// One retry of a dropped attach through the real command path (`start_remote_with_io`, the PTY manager), with `land`
-    /// landing at `when`: the sync point of the wait a lookup, the WSL read or the health read can add.
-    fn retry_run(wsl: bool, land: Land, when: When) -> RetryRun {
+    /// One retry of a dropped attach through the real command path (`start_remote_with_io`, the PTY manager, the health
+    /// read through `read_via` + `HostGate::run_if`), with `land` landing when the `at`-th `remote_context` lookup returns
+    /// (1-based; 0 never): the sync point of the wait a lookup can add.
+    fn retry_run(wsl: bool, land: Land, at: usize) -> RetryRun {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let f = restore_fixture();
         f.db.conn()
@@ -3359,43 +3427,42 @@ mod tests {
             f.db.conn().execute_batch("UPDATE hosts SET kind='wsl', distro='ac-test-retry', target=NULL WHERE id='ssh:demo'").unwrap();
         }
         drop_attach(&f);
-        let (token, dropped) = {
-            let retries = f.runtime.retries.lock().unwrap();
-            (retries[&f.id].token.clone(), retries[&f.id].dropped)
+        let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+        let marker_dir = tempfile::TempDir::new().unwrap();
+        let marker = marker_dir.path().join("health-ran");
+        let io = CommandRetryIo {
+            marker: Some(marker.clone()),
+            ..Default::default()
         };
-        let mut io = CommandRetryIo::default();
         let stopped = io.stopped.clone();
         let lookups = Arc::new(AtomicUsize::new(0));
-        let lookups_at_health = Arc::new(AtomicUsize::new(0));
         // A weak handle: a hook that kept the runtime alive would keep its tick thread running after the test.
         let runtime = f.runtime.weak_self.clone();
         let id = f.id.clone();
-        let landing: Arc<dyn Fn() + Send + Sync> = Arc::new(move || match land {
-            Land::Stop => runtime
-                .upgrade()
-                .unwrap()
-                .session_reconnect_stop(id.clone())
-                .unwrap(),
-            Land::Expire => runtime
-                .upgrade()
-                .unwrap()
-                .retry_tick(dropped + Duration::from_secs(1800)),
-            Land::DistroStops => stopped.store(true, Ordering::Release),
-        });
         let counted = lookups.clone();
-        let land_here = landing.clone();
         *f.runtime.lookup_hook.lock().unwrap() = Some(Arc::new(move || {
-            let n = counted.fetch_add(1, Ordering::SeqCst) + 1;
-            if matches!(when, When::Lookup(at) if at == n) {
-                land_here();
+            if counted.fetch_add(1, Ordering::SeqCst) + 1 != at {
+                return;
             }
-        }));
-        let counted = lookups.clone();
-        let seen = lookups_at_health.clone();
-        io.on_health = Some(Box::new(move || {
-            seen.store(counted.load(Ordering::SeqCst), Ordering::SeqCst);
-            if matches!(when, When::Health) {
-                landing();
+            let runtime = runtime.upgrade().unwrap();
+            match land {
+                Land::Stop => runtime.session_reconnect_stop(id.clone()).unwrap(),
+                Land::Expire => runtime.clock_skew_s.store(1801, Ordering::Release),
+                Land::DistroStopsUnderRetries => {
+                    let (held, wait_held) = std::sync::mpsc::channel();
+                    let stopped = stopped.clone();
+                    std::thread::spawn(move || {
+                        let retries = runtime.retries.lock().unwrap();
+                        held.send(()).unwrap();
+                        // Long enough for a retry that reads the list before it waits for `retries` to read it first.
+                        std::thread::sleep(Duration::from_millis(300));
+                        stopped.store(true, Ordering::Release);
+                        drop(retries);
+                    });
+                    wait_held
+                        .recv_timeout(Duration::from_secs(10))
+                        .expect("the other callback never took `retries`");
+                }
             }
         }));
         let transport = SystemRetryTransport(io);
@@ -3403,8 +3470,8 @@ mod tests {
         let spawned = f.runtime.pty.is_alive(&f.id);
         let run = RetryRun {
             spawned,
-            health_reads: transport.0.health_reads.load(Ordering::SeqCst),
-            lookups: lookups_at_health.load(Ordering::SeqCst),
+            health_ran: marker.exists(),
+            lookups: lookups.load(Ordering::SeqCst),
         };
         f.runtime.begin_shutdown();
         if spawned {
@@ -3413,12 +3480,12 @@ mod tests {
         run
     }
 
-    /// The lookups an undisturbed retry makes until its PTY is open: the last one is the wait right before the spawn.
+    /// The lookups an undisturbed retry makes: the last one is the wait right before the spawn.
     fn lookups_before_open(wsl: bool) -> usize {
-        let run = retry_run(wsl, Land::Stop, When::Never);
+        let run = retry_run(wsl, Land::Stop, 0);
         assert!(
-            run.spawned && run.health_reads == 1,
-            "an undisturbed retry attaches and reads the health once"
+            run.spawned && run.health_ran,
+            "an undisturbed retry attaches and reads the health"
         );
         run.lookups
     }
@@ -3428,38 +3495,98 @@ mod tests {
     fn retry_stop_or_expiry_in_last_lookup_never_spawns() {
         let last = lookups_before_open(false);
         for land in [Land::Stop, Land::Expire] {
-            let run = retry_run(false, land, When::Lookup(last));
+            let run = retry_run(false, land, last);
             assert!(
                 !run.spawned,
                 "PTY spawned although {land:?} landed while the last lookup before it waited"
             );
-            assert_eq!(run.health_reads, 0, "health read after {land:?}");
+            assert!(!run.health_ran, "health read after {land:?}");
         }
     }
 
     // S-UB-13
     #[test]
-    fn retry_health_read_rechecks_episode_at_admission() {
-        for land in [Land::Stop, Land::Expire] {
-            let run = retry_run(false, land, When::Health);
-            assert!(run.spawned, "the PTY was open before {land:?} landed");
-            assert_eq!(
-                run.health_reads, 0,
-                "health read ran although {land:?} landed before the gate admitted it"
-            );
-        }
-    }
-
-    // S-UB-13
-    #[test]
-    fn retry_distro_stopped_in_last_lookup_never_spawns() {
+    fn retry_distro_stopped_while_another_callback_holds_retries_never_spawns() {
         let last = lookups_before_open(true);
-        let run = retry_run(true, Land::DistroStops, When::Lookup(last));
+        let run = retry_run(true, Land::DistroStopsUnderRetries, last);
         assert!(
             !run.spawned,
-            "PTY spawned although the distro stopped during the last lookup before it"
+            "PTY spawned on a WSL read taken before the wait for `retries`, after the distro was reported stopped"
         );
-        assert_eq!(run.health_reads, 0);
+        assert!(!run.health_ran);
+    }
+
+    // S-UB-13
+    #[test]
+    fn retry_health_read_rechecks_episode_when_the_gate_admits_it() {
+        use crate::hosts::gate::Priority;
+        use std::sync::mpsc;
+        for land in [Land::Stop, Land::Expire] {
+            let f = restore_fixture();
+            f.db.conn()
+                .execute("UPDATE sessions SET lost_reason=NULL WHERE id=?1", [&f.id])
+                .unwrap();
+            drop_attach(&f);
+            let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+            let marker_dir = tempfile::TempDir::new().unwrap();
+            let marker = marker_dir.path().join("health-ran");
+            let transport = SystemRetryTransport(CommandRetryIo {
+                marker: Some(marker.clone()),
+                ..Default::default()
+            });
+            let gate = &transport.0.gate;
+            std::thread::scope(|scope| {
+                // Four running commands fill the host: the health read waits for admission. The releases are dropped
+                // on any panic, so the scope never hangs.
+                let (started, all_started) = mpsc::channel();
+                let mut releases = Vec::new();
+                for _ in 0..4 {
+                    let (release, wait) = mpsc::channel::<()>();
+                    releases.push(release);
+                    let started = started.clone();
+                    scope.spawn(move || {
+                        gate.run_with("ssh:demo", Priority::User, None, || {
+                            started.send(()).unwrap();
+                            let _ = wait.recv();
+                        })
+                    });
+                }
+                for _ in 0..4 {
+                    all_started.recv_timeout(Duration::from_secs(10)).unwrap();
+                }
+                let retry = scope.spawn(|| f.runtime.retry_one_with(&f.id, &token, &transport));
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while gate.users("ssh:demo") == 0 {
+                    assert!(
+                        Instant::now() < deadline,
+                        "the health read never queued at the gate"
+                    );
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                match land {
+                    Land::Stop => f.runtime.session_reconnect_stop(f.id.clone()).unwrap(),
+                    Land::Expire => f
+                        .runtime
+                        .clock_skew_s
+                        .store(1801, std::sync::atomic::Ordering::Release),
+                    Land::DistroStopsUnderRetries => unreachable!(),
+                }
+                // The four finish: the gate admits the waiting health read.
+                drop(releases);
+                retry.join().unwrap();
+            });
+            let spawned = f.runtime.pty.is_alive(&f.id);
+            let ran = marker.exists();
+            f.runtime.begin_shutdown();
+            if spawned {
+                f.runtime.pty.kill(&f.id).unwrap();
+            }
+            assert!(spawned, "the PTY was open before {land:?} landed");
+            assert!(
+                !ran,
+                "health command ran although {land:?} landed before the gate admitted it"
+            );
+        }
     }
 
     // S-UB-13
@@ -3480,13 +3607,27 @@ mod tests {
             .unwrap()
             .insert(f.id.clone(), (HostKind::Ssh, session));
         let (read, callback_read) = std::sync::mpsc::channel();
-        let settings = f.runtime.settings.clone();
+        let failure = Arc::new(Mutex::new(None::<&str>));
+        let seen = failure.clone();
+        let runtime = f.runtime.weak_self.clone();
         // The callback stops right after it read `true` and goes on only once the saved setting is off.
         *f.runtime.after_reconnect_read.lock().unwrap() = Some(Box::new(move || {
             read.send(()).unwrap();
-            for _ in 0..1000 {
-                if !settings.get().unwrap().hosts_ops.auto_reconnect {
-                    break;
+            let runtime = runtime.upgrade().unwrap();
+            // Read under the lock "setting off" takes to clear the episodes, or a stale `true` outlives the clear.
+            if !matches!(
+                runtime.retries.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ) {
+                *seen.lock().unwrap() = Some("auto_reconnect was read without holding `retries`");
+                return;
+            }
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while runtime.settings.get().unwrap().hosts_ops.auto_reconnect {
+                if Instant::now() >= deadline {
+                    *seen.lock().unwrap() =
+                        Some("the saved auto_reconnect=false was never observed within 10 s");
+                    return;
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -3510,6 +3651,9 @@ mod tests {
         save.join().unwrap();
         let plan = f.runtime.reconnect_plan(&f.id);
         f.runtime.begin_shutdown();
+        if let Some(failure) = *failure.lock().unwrap() {
+            panic!("{failure}");
+        }
         assert!(
             plan.is_none(),
             "the exit callback made an episode from a stale auto_reconnect=true"
