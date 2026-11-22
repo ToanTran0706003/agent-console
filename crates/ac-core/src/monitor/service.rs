@@ -123,6 +123,7 @@ struct RemoteEntry {
 
 #[derive(Default)]
 struct State {
+    reopen: std::collections::BTreeSet<String>,
     ring: Ring,
     latest: Option<HostSnapshot>,
     leases: WatchLeases,
@@ -302,6 +303,7 @@ impl Env {
 
 /// A probe process and the thread that reads its blocks.
 struct Running {
+    health: Arc<Mutex<ProbeHealth>>,
     reader: JoinHandle<()>,
     child: ProbeChild,
     /// Set when the probe is ended: a reader that could not be joined in time (and so outlives it) publishes nothing
@@ -309,6 +311,50 @@ struct Running {
     ended: Arc<AtomicBool>,
     /// Set by the reader at the first block: the connection worked.
     seen: Arc<AtomicBool>,
+}
+
+struct ProbeHealth {
+    last_block: Instant,
+    bad: u8,
+}
+
+impl ProbeHealth {
+    fn new(now: Instant) -> Self {
+        Self {
+            last_block: now,
+            bad: 0,
+        }
+    }
+    fn block(&mut self, now: Instant, readable: bool) {
+        self.last_block = now;
+        self.bad = if readable {
+            0
+        } else {
+            self.bad.saturating_add(1)
+        };
+    }
+    fn no_data(&self, now: Instant) -> bool {
+        self.bad >= 2 || now.saturating_duration_since(self.last_block) >= Duration::from_secs(30)
+    }
+}
+
+fn publish_timeout(state: &Mutex<State>, health: &Mutex<ProbeHealth>, id: &str, now: Instant) {
+    publish_timeout_with(state, health, id, now, || {});
+}
+
+fn publish_timeout_with(
+    state: &Mutex<State>,
+    health: &Mutex<ProbeHealth>,
+    id: &str,
+    now: Instant,
+    boundary: impl FnOnce(),
+) {
+    let mut state = lock(state);
+    let no_data = health.lock().unwrap().no_data(now);
+    boundary();
+    if no_data {
+        state.set_remote_state(id, HostState::NoData);
+    }
 }
 
 impl Running {
@@ -477,6 +523,10 @@ fn start_probe(state: &Arc<Mutex<State>>, env: &mut Env, host: &HostRow) -> io::
         .take_stdout()
         .ok_or_else(|| io::Error::other("the probe has no stdout"))?;
     let (shared, id, now_ms) = (Arc::clone(state), host.id.clone(), env.now_ms);
+    let health = Arc::new(Mutex::new(ProbeHealth::new((env.clock)())));
+    let observed_health = health.clone();
+    let observed_state = shared.clone();
+    let observed_id = id.clone();
     let (ended, seen) = (
         Arc::new(AtomicBool::new(false)),
         Arc::new(AtomicBool::new(false)),
@@ -489,7 +539,7 @@ fn start_probe(state: &Arc<Mutex<State>>, env: &mut Env, host: &HostRow) -> io::
     let reader = thread::Builder::new()
         .name(format!("ac-probe-{}", host.id))
         .spawn(move || {
-            remote::read_probe(
+            remote::read_probe_observed(
                 stdout,
                 || clock(),
                 now_ms,
@@ -502,9 +552,20 @@ fn start_probe(state: &Arc<Mutex<State>>, env: &mut Env, host: &HostRow) -> io::
                         state.publish_remote(&id, reading);
                     }
                 },
+                |now, readable| {
+                    let mut state = lock(&observed_state);
+                    if !flag.load(Ordering::SeqCst) {
+                        let mut health = observed_health.lock().unwrap();
+                        health.block(now, readable);
+                        if health.no_data(now) {
+                            state.set_remote_state(&observed_id, HostState::NoData);
+                        }
+                    }
+                },
             );
         })?;
     Ok(Running {
+        health,
         reader,
         child,
         ended,
@@ -567,6 +628,16 @@ impl RemoteProbes {
     ///   [`Host::retry_later`] says, also after the lease ended and the host is watched again (for [`WAIT_KEPT`]), and
     ///   `wsl.exe` is not read when only SSH hosts are watched.
     fn pass(&mut self, now: Instant, wanted: &[HostRow]) {
+        let reopen = std::mem::take(&mut lock(&self.state).reopen);
+        for id in reopen {
+            if let Some(host) = self.hosts.get_mut(&id) {
+                host.end_probe(self.reads, self.join_limit);
+                host.backoff = Backoff::default();
+                self.force_read |= host.row.kind == HostKind::Wsl;
+                lock(&self.state).clear_remote(&id);
+            }
+            self.waits.remove(&id);
+        }
         self.waits
             .retain(|_, (_, since)| now.saturating_duration_since(*since) < WAIT_KEPT);
         let gone: Vec<String> = self
@@ -600,6 +671,9 @@ impl RemoteProbes {
         let reads = self.reads;
         let join_limit = self.join_limit;
         for host in self.hosts.values_mut() {
+            if let Some(probe) = &host.probe {
+                publish_timeout(&self.state, &probe.health, &host.row.id, now);
+            }
             if host.probe.as_ref().is_some_and(|p| p.reader.is_finished()) {
                 if host.row.kind == HostKind::Ssh {
                     host.ssh_ended(now, &self.state, join_limit);
@@ -747,6 +821,11 @@ pub struct MonitorService {
 }
 
 impl MonitorService {
+    pub fn monitor_reopen(&self, host_id: String) {
+        let mut state = lock(&self.state);
+        state.leases.watch(&host_id, Instant::now());
+        state.reopen.insert(host_id);
+    }
     /// `deps` supplies current Team settings and the worktree-root drive mount (e.g. `C:`),
     /// or `None` when the drive is unknown. It runs once per tick on the sampler thread.
     /// `hosts` lists the rows that may be probed (see [`probe_candidates`]); it runs on the same thread, and only
@@ -880,6 +959,140 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 mod tests {
     use super::super::HostState;
     use super::*;
+
+    // S-UB-13
+    #[test]
+    fn no_data_timeout_does_not_overwrite_concurrent_block() {
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let now = Instant::now();
+        pass_at(&state, &mut probes, now, 0, &["ssh:box"]);
+        let health = probes.hosts["ssh:box"]
+            .probe
+            .as_ref()
+            .unwrap()
+            .health
+            .clone();
+        let published = std::sync::atomic::AtomicBool::new(false);
+        // Try the reader precisely after the timeout's health read, before publishing.
+        // With the old health -> state order it publishes a valid block here,
+        // then the stale timeout overwrites that block with NoData.
+        publish_timeout_with(
+            &state,
+            &health,
+            "ssh:box",
+            now + Duration::from_secs(30),
+            || {
+                thread::scope(|scope| {
+                    scope
+                        .spawn(|| {
+                            if let Ok(mut reading) = state.try_lock() {
+                                health
+                                    .lock()
+                                    .unwrap()
+                                    .block(now + Duration::from_secs(30), true);
+                                reading.set_remote_state("ssh:box", HostState::Running);
+                                published.store(true, Ordering::SeqCst);
+                            }
+                        })
+                        .join()
+                        .unwrap();
+                });
+            },
+        );
+        if published.load(Ordering::SeqCst) {
+            assert_eq!(remote(&state, "ssh:box").unwrap().state, HostState::Running);
+        } else {
+            let mut reading = lock(&state);
+            health
+                .lock()
+                .unwrap()
+                .block(now + Duration::from_secs(30), true);
+            reading.set_remote_state("ssh:box", HostState::Running);
+        }
+        assert_eq!(remote(&state, "ssh:box").unwrap().state, HostState::Running);
+        drop(probes);
+    }
+
+    // S-UB-13
+    #[test]
+    fn no_data_after_30s_or_two_bad_blocks() {
+        let now = Instant::now();
+        let mut health = ProbeHealth::new(now);
+        assert!(!health.no_data(now + Duration::from_secs(29)));
+        assert!(health.no_data(now + Duration::from_secs(30)));
+        health.block(now + Duration::from_secs(30), true);
+        assert!(!health.no_data(now + Duration::from_secs(31)));
+        health.block(now + Duration::from_secs(31), false);
+        assert!(!health.no_data(now + Duration::from_secs(31)));
+        health.block(now + Duration::from_secs(32), false);
+        assert!(health.no_data(now + Duration::from_secs(32)));
+        health.block(now + Duration::from_secs(33), true);
+        assert!(!health.no_data(now + Duration::from_secs(33)));
+
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let clock = Arc::new(Mutex::new(now));
+        let reader_clock = clock.clone();
+        probes.env.clock = Arc::new(move || *reader_clock.lock().unwrap());
+        pass_at(&state, &mut probes, now, 0, &["ssh:box"]);
+        pass_at(&state, &mut probes, now, 29, &["ssh:box"]);
+        assert!(remote(&state, "ssh:box").is_none());
+        pass_at(&state, &mut probes, now, 30, &["ssh:box"]);
+        assert_eq!(remote(&state, "ssh:box").unwrap().state, HostState::NoData);
+        *clock.lock().unwrap() = now + Duration::from_secs(30);
+        fake.print(0, &block(1));
+        wait_for("a valid block clears NoData", || {
+            remote(&state, "ssh:box").filter(|s| s.state == HostState::Running)
+        });
+        *clock.lock().unwrap() = now + Duration::from_secs(31);
+        fake.print(0, "@@begin 1\n@@end\n");
+        wait_for("one unreadable block", || {
+            (probes.hosts["ssh:box"]
+                .probe
+                .as_ref()
+                .unwrap()
+                .health
+                .lock()
+                .unwrap()
+                .bad
+                == 1)
+                .then_some(())
+        });
+        assert_eq!(remote(&state, "ssh:box").unwrap().state, HostState::Running);
+        *clock.lock().unwrap() = now + Duration::from_secs(32);
+        fake.print(0, "@@begin bad\n@@end\n");
+        wait_for("two unreadable blocks", || {
+            remote(&state, "ssh:box").filter(|s| s.state == HostState::NoData)
+        });
+        *clock.lock().unwrap() = now + Duration::from_secs(33);
+        fake.print(0, &block(2));
+        wait_for("good data recovers", || {
+            remote(&state, "ssh:box").filter(|s| s.state == HostState::Running)
+        });
+    }
+
+    // S-UB-13
+    #[test]
+    fn reopen_replaces_probe_process() {
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let now = Instant::now();
+        pass_at(&state, &mut probes, now, 0, &["ssh:box"]);
+        assert_eq!(fake.spawned(), ["box"]);
+        lock(&state).reopen.insert("ssh:box".into());
+        pass_at(&state, &mut probes, now, 1, &["ssh:box"]);
+        assert!(fake.pipes.lock().unwrap()[0].is_none());
+        assert_eq!(fake.spawned(), ["box", "box"]);
+        assert_eq!(fake.readers.load(SeqCst), 1);
+        fake.print(1, &block(1));
+        assert_eq!(
+            wait_for("fresh probe", || remote(&state, "ssh:box")).state,
+            HostState::Running
+        );
+        drop(probes);
+        assert_eq!(fake.readers.load(SeqCst), 0);
+    }
 
     fn sample(at_ms: u64, cpu_pct: f32) -> Sample {
         Sample {
@@ -1758,9 +1971,10 @@ mod tests {
             fake.pipes.lock().unwrap()[0].is_some(),
             "the SSH probe lives on"
         );
-        assert!(
-            remote(&state, "ssh:box").is_none(),
-            "no block yet: nothing to show, and nothing is called stopped"
+        assert_eq!(
+            remote(&state, "ssh:box").unwrap().state,
+            HostState::NoData,
+            "after 30 s without a block the live SSH probe has no data"
         );
         assert_eq!(fake.spawned().len(), 2);
     }

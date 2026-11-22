@@ -176,6 +176,8 @@ fn main() {
             commands::ubuntu::reboot_check,
             commands::ubuntu::session_scroll,
             commands::ubuntu::session_clear_history,
+            commands::ubuntu::monitor_reopen,
+            commands::ubuntu::session_reconnect_stop,
             commands::ubuntu::lost_dismiss,
             commands::ubuntu::lost_restore,
             commands::sessions::sessions_list,
