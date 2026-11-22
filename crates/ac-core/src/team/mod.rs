@@ -1491,7 +1491,17 @@ impl TeamService {
     fn drain(&self) -> Result<()> {
         while let Some((job, reservation)) = self.pick()? {
             let lead_id = job.lead_id.clone();
-            let result = self.start_job(&job, reservation);
+            let admission = self
+                .sessions
+                .get(&lead_id)
+                .and_then(|lead| crate::hosts::maintenance::permit(&lead.host_id));
+            let (_permit, result) = match admission {
+                Ok(permit) => (Some(permit), self.start_job(&job, reservation)),
+                Err(error) => {
+                    drop(reservation);
+                    (None, Err(error))
+                }
+            };
             if matches!(&result, Err(CoreError::Conflict(key)) if key == "host_maintenance") {
                 // A hold may start after pick. Keep the exact job instead of
                 // treating this temporary refusal as a failed worker start.
@@ -1501,6 +1511,10 @@ impl TeamService {
                     saved.starting = false;
                     self.save_pending_job(&saved)?;
                     queued.starting = false;
+                }
+                drop(state);
+                if let Ok(lead) = self.sessions.get(&lead_id) {
+                    self.retry_after_release(&lead.host_id);
                 }
                 return Ok(());
             }
@@ -1522,6 +1536,18 @@ impl TeamService {
             self.emit_changed(&lead_id);
         }
         Ok(())
+    }
+
+    fn retry_after_release(&self, host_id: &str) {
+        let weak = self.weak_self.clone();
+        crate::hosts::maintenance::on_release(host_id, move || {
+            if let Some(team) = weak.upgrade() {
+                let retry = team.clone();
+                team.rt.spawn_blocking(move || {
+                    let _ = retry.drain();
+                });
+            }
+        });
     }
 
     pub(crate) fn acknowledge_worker(&self, queue_id: &str) {
@@ -2259,7 +2285,9 @@ impl TeamService {
         // with `session_limit` here and does not hold up the entries of other leads. (`admit::next_admissible` is the
         // same rule without the reasons; it stays T12's API, unused here.)
         for (queue_id, lead_id) in &waiting {
-            if crate::hosts::maintenance::held(&self.sessions.get(lead_id)?.host_id) {
+            let host_id = self.sessions.get(lead_id)?.host_id;
+            if crate::hosts::maintenance::held(&host_id) {
+                self.retry_after_release(&host_id);
                 continue;
             }
             if paused.contains(lead_id.as_str()) {
@@ -2356,6 +2384,7 @@ impl TeamService {
         } else {
             self.live_lead(&job.lead_id)?
         };
+        let _permit = crate::hosts::maintenance::permit(&lead.host_id)?;
         // The team was stopped, or its lead's agent was replaced, after the call that asked for this worker began.
         if !self.still_wanted(job) {
             return Err(CoreError::Conflict(STOPPED.into()));
@@ -2519,7 +2548,7 @@ impl TeamService {
         generation: u64,
         user: bool,
     ) -> Result<Value> {
-        crate::hosts::maintenance::check(&lead.host_id)?;
+        let _permit = crate::hosts::maintenance::permit(&lead.host_id)?;
         let settings = self.settings.get()?;
         let n = self.pick_number(lead, repo_of(project, lead))?;
         let job = Queued {
@@ -3884,6 +3913,119 @@ enabled = false
         pending_terminal_scenario(SessionMode::Terminal, "success");
     }
 
+    // S-UB-8
+    #[test]
+    fn terminal_task_delivery_pauses_on_both_hosts() {
+        pending_terminal_scenario(SessionMode::Terminal, "hold");
+    }
+
+    // S-UB-8
+    #[test]
+    fn cancel_preserves_fifo_after_turn_completes() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        let host = r.core.hosts.add_ssh("maintenance-fifo").unwrap();
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                [&host.id, &r.lead.id],
+            )
+            .unwrap();
+        let received = r.core.chat.test_successful_handle(&worker.id);
+        let hold = crate::hosts::maintenance::hold_for_op(&host.id);
+        r.core.chat.send(&worker.id, "old", vec![], false).unwrap();
+        r.core.chat.test_turn_completed(&worker.id);
+        drop(hold);
+        r.core.chat.send(&worker.id, "new", vec![], false).unwrap();
+        for _ in 0..100 {
+            if !received.lock().unwrap().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(*received.lock().unwrap(), ["old"]);
+        assert_eq!(r.core.queue.list(&worker.id).unwrap()[0].text, "new");
+        r.core.chat.test_turn_completed(&worker.id);
+        for _ in 0..100 {
+            if received.lock().unwrap().len() == 2 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(*received.lock().unwrap(), ["old", "new"]);
+    }
+
+    // S-UB-8
+    #[test]
+    fn cancel_releases_everything_as_before() {
+        use crate::hosts::maintenance::{
+            hold_for_op, step, MaintEffect, MaintInput, Maintenance, WaitMode,
+        };
+        let r = pending_rig();
+        queue_job(&r, "first task").unwrap();
+        queue_job(&r, "second task").unwrap();
+        let a = message_worker_n(&r, 1);
+        let b = message_worker_n(&r, 2);
+        for (worker, text) in [
+            (&a, "a first"),
+            (&b, "b first"),
+            (&a, "a second"),
+            (&b, "b second"),
+        ] {
+            r.core.queue.push(&worker.id, text, &[]).unwrap();
+        }
+        let host = r.core.hosts.add_ssh("maintenance-cancel-snapshot").unwrap();
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                [&host.id, &r.lead.id],
+            )
+            .unwrap();
+        let snapshot = || {
+            let rows = {
+                let conn = r.core.db.conn();
+                let mut stmt = conn.prepare("SELECT id,lead_id,kind,worker_id,ord,payload,created_at FROM team_pending ORDER BY ord,id").unwrap();
+                stmt.query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, String>(6)?,
+                    ))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+            };
+            (
+                serde_json::to_value(&r.core.team.lock().queue).unwrap(),
+                rows,
+                r.core.sessions.list().unwrap(),
+                r.core.queue.list(&a.id).unwrap(),
+                r.core.queue.list(&b.id).unwrap(),
+            )
+        };
+        let before = snapshot();
+        let hold = hold_for_op(&host.id);
+        let t = Instant::now();
+        let m = Maintenance::new(host.id, WaitMode::default(), vec![], t);
+        let (_, effects) = step(&m, MaintInput::Cancel, t);
+        assert_eq!(effects, [MaintEffect::Release]);
+        drop(hold);
+        assert_eq!(
+            snapshot(),
+            before,
+            "Cancel changes no queue, durable row or session before any pick/send"
+        );
+    }
+
     // S-UB-5
     #[test]
     fn pending_terminal_user_stop_before_first_write_removes_row() {
@@ -3998,6 +4140,38 @@ enabled = false
                 .find(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
                 .unwrap();
             if mode == SessionMode::Terminal {
+                if delivery == "hold" {
+                    for id in [&lead.id, &worker.id] {
+                        let host = core.hosts.add_ssh(&format!("held-{id}")).unwrap();
+                        core.db
+                            .conn()
+                            .execute("UPDATE sessions SET host_id=?1 WHERE id=?2", [&host.id, id])
+                            .unwrap();
+                        let hold = crate::hosts::maintenance::hold_for_op(&host.id);
+                        assert!(core.terminal.test_write_worker(&worker.id, true).is_empty());
+                        assert_eq!(pending(&core, &lead.id, "worker").len(), 1);
+                        drop(hold);
+                    }
+                    assert_eq!(core.terminal.test_write_worker(&worker.id, true).len(), 1);
+                    let host = core.sessions.get(&lead.id).unwrap().host_id;
+                    let hold = crate::hosts::maintenance::hold_for_op(&host);
+                    assert!(core.terminal.test_write_worker(&worker.id, true).is_empty());
+                    assert_eq!(pending(&core, &lead.id, "worker").len(), 1);
+                    drop(hold);
+                    assert_eq!(core.terminal.test_write_worker(&worker.id, true), ["\r"]);
+                    assert!(pending(&core, &lead.id, "worker").is_empty());
+                    core.terminal.test_prepare_reenter(&worker.id);
+                    for id in [&lead.id, &worker.id] {
+                        let host = core.sessions.get(id).unwrap().host_id;
+                        let hold = crate::hosts::maintenance::hold_for_op(&host);
+                        assert!(core.terminal.test_write_worker(&worker.id, true).is_empty());
+                        drop(hold);
+                    }
+                    assert_eq!(core.terminal.test_write_worker(&worker.id, true), ["\r"]);
+                    assert!(core.terminal.test_write_worker(&worker.id, true).is_empty());
+                    core.shutdown();
+                    return;
+                }
                 if delivery == "user_stop" {
                     core.team.stop(&lead.id, "w1").unwrap();
                     assert!(pending(&core, &lead.id, "worker").is_empty());
@@ -4281,7 +4455,16 @@ enabled = false
         assert_eq!(messages[0], before_messages[0]);
         assert_eq!(messages[1].2["text"], "new held message");
         drop(hold);
-        assert!(r.core.team.pick().unwrap().is_some());
+        for _ in 0..100 {
+            if r.core.team.lock().queue.iter().all(|job| job.starting) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            r.core.team.lock().queue.iter().all(|job| job.starting),
+            "release retries held workers without a manual pick"
+        );
         r.core.chat.queue_send_now(&worker.id, &message.id).unwrap();
         assert_eq!(*received.lock().unwrap(), ["existing message"]);
     }

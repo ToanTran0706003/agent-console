@@ -265,9 +265,10 @@ impl SessionService {
         mode: PermissionMode,
         may_start: &dyn Fn() -> bool,
     ) -> Result<Session> {
-        if let Ok(lead) = self.get(lead_id) {
-            crate::hosts::maintenance::check(&lead.host_id)?;
-        }
+        let _lead_permit = match self.get(lead_id) {
+            Ok(lead) => Some(crate::hosts::maintenance::permit(&lead.host_id)?),
+            Err(_) => None, // Preserve create_inner's validation/error contract.
+        };
         if mode == PermissionMode::Bypass {
             return Err(CoreError::Invalid(
                 "a team worker never runs in bypass".into(),
@@ -290,7 +291,8 @@ impl SessionService {
         worker_mode: Option<PermissionMode>,
         may_start: &dyn Fn() -> bool,
     ) -> Result<Session> {
-        crate::hosts::maintenance::check(input.host_id.as_deref().unwrap_or("local"))?;
+        let _host_permit =
+            crate::hosts::maintenance::permit(input.host_id.as_deref().unwrap_or("local"))?;
         let mut project = self.projects.get(&input.project_id)?;
         project.config.workflow = project.config.workflow.normalized()?;
         let settings = self.settings.get()?;

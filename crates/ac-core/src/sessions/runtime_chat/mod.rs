@@ -47,6 +47,12 @@ pub enum Delivery {
     Wake,
 }
 
+#[derive(Clone, Copy)]
+enum QueueDelivery<'a> {
+    Turn(&'a str),
+    Released,
+}
+
 #[derive(Default)]
 struct RunningAgent {
     // Outbound operations are serialized per session. Readers never acquire
@@ -562,9 +568,13 @@ impl ChatRuntime {
         text: &str,
         attachments: Vec<String>,
         steer: bool,
-        drain_generation: Option<&str>,
+        queue_delivery: Option<QueueDelivery<'_>>,
         gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
+        let drain_generation = match queue_delivery {
+            Some(QueueDelivery::Turn(generation)) => Some(generation),
+            _ => None,
+        };
         if text.trim().is_empty() && attachments.is_empty() {
             return Err(CoreError::Invalid("empty message".into()));
         }
@@ -573,16 +583,41 @@ impl ChatRuntime {
         }
         let sessions = self.sessions()?;
         let session = sessions.get(id)?;
-        let lead_held = match &session.team {
+        if session.agent == AgentKind::Blank {
+            return Err(CoreError::Invalid("blank sessions have no agent".into()));
+        }
+        let lead = match &session.team {
             Some(crate::model::TeamRole::Worker { lead_id }) => match sessions.get(lead_id) {
-                Ok(lead) => crate::hosts::maintenance::held(&lead.host_id),
-                Err(CoreError::NotFound(_)) => false,
+                Ok(lead) => Some(lead),
+                Err(CoreError::NotFound(_)) => None,
                 Err(error) => return Err(error),
             },
-            _ => false,
+            _ => None,
         };
-        if lead_held || crate::hosts::maintenance::held(&session.host_id) {
-            if steer || drain_generation.is_some() {
+        let mut permits = Vec::new();
+        let mut blocked_host = None;
+        for host in std::iter::once(&session.host_id).chain(lead.as_ref().map(|lead| &lead.host_id))
+        {
+            match crate::hosts::maintenance::permit(host) {
+                Ok(permit) => permits.push(permit),
+                Err(_) => {
+                    blocked_host = Some(host);
+                    break;
+                }
+            }
+        }
+        if let Some(host) = blocked_host {
+            drop(permits);
+            let runtime = self.weak_self.clone();
+            let retry_id = id.to_owned();
+            // Retry the host that refused admission, even if its hold was
+            // released between refusal and registration.
+            crate::hosts::maintenance::on_release(host, move || {
+                if let Some(runtime) = runtime.upgrade() {
+                    runtime.retry_held(&retry_id);
+                }
+            });
+            if steer || queue_delivery.is_some() {
                 return Err(CoreError::Conflict("host_maintenance".into()));
             }
             gate(Delivery::Queue(self.queue.list(id)?.len()))?;
@@ -590,8 +625,16 @@ impl ChatRuntime {
             self.emit_queue(id)?;
             return Ok(SendOutcome::Queued { queued });
         }
-        if sessions.get(id)?.agent == AgentKind::Blank {
-            return Err(CoreError::Invalid("blank sessions have no agent".into()));
+        let _permits = permits;
+        // A new send cannot bypass an older message whose drain was paused.
+        if !steer && queue_delivery.is_none() && !self.queue.list(id)?.is_empty() {
+            gate(Delivery::Queue(self.queue.list(id)?.len()))?;
+            let queued = self.queue.push(id, text, &attachments)?;
+            self.emit_queue(id)?;
+            if let Some(runtime) = self.weak_self.upgrade() {
+                runtime.retry_held(id);
+            }
+            return Ok(SendOutcome::Queued { queued });
         }
         sessions.rename_from_first_message(id, text)?;
         let agent = self.agent(id);
@@ -611,6 +654,9 @@ impl ChatRuntime {
                     SessionState::Working | SessionState::NeedsPermission
                 )
             {
+                if queue_delivery.is_some() {
+                    return Err(CoreError::Conflict("queued turn is no longer ready".into()));
+                }
                 gate(Delivery::Queue(self.queue.list(id)?.len()))?;
                 let queued = self.queue.push(id, text, &attachments)?;
                 self.emit_queue(id)?;
@@ -813,11 +859,14 @@ impl ChatRuntime {
     }
 
     fn drain(self: &Arc<Self>, id: &str, generation: &str) {
+        self.drain_queued(id, Some(generation.to_owned()));
+    }
+
+    fn drain_queued(self: &Arc<Self>, id: &str, generation: Option<String>) {
         // Never write from the stdout reader. A full stdin pipe must leave that
         // reader free to consume output while the outbound worker is blocked.
         let runtime = Arc::downgrade(self);
         let id = id.to_owned();
-        let generation = generation.to_owned();
         self.rt.spawn_blocking(move || {
             let Some(runtime) = runtime.upgrade() else {
                 return;
@@ -836,7 +885,10 @@ impl ChatRuntime {
                         &message.text,
                         message.attachments,
                         false,
-                        Some(&generation),
+                        Some(match generation.as_deref() {
+                            Some(generation) => QueueDelivery::Turn(generation),
+                            None => QueueDelivery::Released,
+                        }),
                         &mut |_| Ok(()),
                     )? == SendOutcome::Sent
                     {
@@ -850,6 +902,10 @@ impl ChatRuntime {
                 tracing::debug!(%id, %error, "queued message retained");
             }
         });
+    }
+
+    fn retry_held(self: &Arc<Self>, id: &str) {
+        self.drain_queued(id, None);
     }
 
     fn release_handle(self: &Arc<Self>, id: &str, generation: &str) {
@@ -1184,7 +1240,13 @@ impl ChatRuntime {
     }
 
     pub fn wake(&self, id: &str) -> Result<Session> {
-        self.sessions()?.get(id)?;
+        let sessions = self.sessions()?;
+        let session = sessions.get(id)?;
+        let lead = match &session.team {
+            Some(crate::model::TeamRole::Worker { lead_id }) => Some(sessions.get(lead_id)?),
+            _ => None,
+        };
+        let _permits = crate::hosts::maintenance::session_permits(&session, lead.as_ref())?;
         let agent = self.agent(id);
         let _operation = agent
             .operation
@@ -1669,6 +1731,19 @@ mod tests {
         messages: Arc<Mutex<Vec<String>>>,
     }
     impl ChatRuntime {
+        pub(crate) fn test_turn_completed(self: &Arc<Self>, id: &str) {
+            self.on_inbound(
+                id,
+                Inbound::Event(AgentEvent::TurnCompleted {
+                    duration_ms: None,
+                    input_tokens: None,
+                    output_tokens: None,
+                    cost_usd: None,
+                }),
+                None,
+            );
+            self.retry_held(id);
+        }
         pub(crate) fn test_successful_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
             let messages = Arc::new(Mutex::new(Vec::new()));
             let agent = self.agent(id);

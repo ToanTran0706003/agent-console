@@ -1089,6 +1089,9 @@ impl TerminalRuntime {
         ready: bool,
         write: impl FnMut(&str) -> Result<()>,
     ) {
+        let Ok(_permits) = self.maintenance_permits_for_id(id) else {
+            return;
+        };
         let Some(startup) = tracker.worker.as_mut() else {
             return;
         };
@@ -1301,6 +1304,15 @@ impl TerminalRuntime {
             Ok(())
         });
         writes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_prepare_reenter(&self, id: &str) {
+        let mut trackers = self.trackers.lock().unwrap();
+        let worker = trackers.get_mut(id).unwrap().worker.as_mut().unwrap();
+        worker.agent = AgentKind::Codex;
+        worker.state = Some(CodexOsc::Idle);
+        worker.timing.submit_retry = Duration::ZERO;
     }
 
     #[cfg(test)]
@@ -1665,6 +1677,7 @@ impl TerminalRuntime {
     }
 
     pub fn restart_remote(&self, session: &Session) -> Result<()> {
+        let _permits = self.maintenance_permits(session)?;
         if self.remote_context(session)?.is_some() {
             if !matches!(session.state, SessionState::Exited | SessionState::Error) {
                 return Err(remote_refused());
@@ -1682,6 +1695,7 @@ impl TerminalRuntime {
         resume: Option<&str>,
         reservation: Option<crate::pty::Reservation<'_>>,
     ) -> Result<()> {
+        let _permits = self.maintenance_permits(session)?;
         let restoring = reservation.is_some();
         let _ = guarded_remote_argv(
             context,
@@ -1895,7 +1909,7 @@ impl TerminalRuntime {
         rows: u16,
         on_data: Box<dyn Fn(String) + Send>,
     ) -> Result<String> {
-        crate::hosts::maintenance::check(&host.id)?;
+        let _host_permit = crate::hosts::maintenance::permit(&host.id)?;
         let host_operation = self
             .reporter()
             .ok_or_else(remote_refused)?
@@ -1904,7 +1918,6 @@ impl TerminalRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let validate = || -> Result<()> {
-            crate::hosts::maintenance::check(&host.id)?;
             let fresh = self
                 .reporter()
                 .ok_or_else(remote_refused)?
@@ -2002,7 +2015,7 @@ impl TerminalRuntime {
             .get(key)
             .cloned()
             .ok_or_else(remote_refused)?;
-        crate::hosts::maintenance::check(&host)?;
+        let _host_permit = crate::hosts::maintenance::permit(&host)?;
         self.pty.write(key, data)
     }
     pub fn quick_resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
@@ -2270,8 +2283,37 @@ impl TerminalRuntime {
 
     /// Keystrokes and pastes from the Terminal tab: to the session's own PTY (`terminal_key`).
     pub fn write(&self, session: &Session, data: &str) -> Result<()> {
-        crate::hosts::maintenance::check(&session.host_id)?;
+        let _permits = self.maintenance_permits(session)?;
         self.pty.write(&terminal_key(session), data)
+    }
+
+    fn maintenance_permits_for_id(
+        &self,
+        id: &str,
+    ) -> Result<Vec<crate::hosts::maintenance::OperationPermit>> {
+        let session = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_session(id)?;
+        match session {
+            Some(session) => self.maintenance_permits(&session),
+            None => Ok(vec![]),
+        }
+    }
+
+    fn maintenance_permits(
+        &self,
+        session: &Session,
+    ) -> Result<Vec<crate::hosts::maintenance::OperationPermit>> {
+        let lead = match &session.team {
+            Some(TeamRole::Worker { lead_id }) => self
+                .reporter()
+                .map(|reporter| reporter.terminal_session(lead_id))
+                .transpose()?
+                .flatten(),
+            _ => None,
+        };
+        crate::hosts::maintenance::session_permits(session, lead.as_ref())
     }
 
     pub fn resize(&self, session: &Session, cols: u16, rows: u16) -> Result<()> {
@@ -2305,6 +2347,7 @@ impl SessionRuntime for TerminalRuntime {
     }
 
     fn start(&self, session: &Session) -> Result<()> {
+        let _permits = self.maintenance_permits(session)?;
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(context) = self.remote_context(session)? {

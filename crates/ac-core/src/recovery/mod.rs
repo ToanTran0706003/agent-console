@@ -132,7 +132,17 @@ impl RecoveryService {
                 ).optional()?;
                 let Some((host_id, lost, restored, lost_boot)) = row else { return Ok(RestoreOutcome::Failed { reason: "session_not_found".into() }); };
                 host = host_id;
-                if crate::hosts::maintenance::held(&host) { return Ok(RestoreOutcome::Failed { reason: "host_maintenance".into() }); }
+                let lead_host: Option<String> = self.db.conn().query_row(
+                    "SELECT lead.host_id FROM sessions s JOIN sessions lead ON lead.id=s.team_lead_id WHERE s.id=?1", [id], |r| r.get(0)
+                ).optional()?;
+                let permits = (|| -> Result<_> {
+                    let mut permits = vec![crate::hosts::maintenance::permit(&host)?];
+                    if let Some(lead_host) = lead_host.filter(|lead_host| lead_host != &host) {
+                        permits.push(crate::hosts::maintenance::permit(&lead_host)?);
+                    }
+                    Ok(permits)
+                })();
+                let Ok(_permits) = permits else { return Ok(RestoreOutcome::Failed { reason: "host_maintenance".into() }); };
                 if restored || state.active.contains(id) {
                     return Ok(RestoreOutcome::AlreadyRunning);
                 }
@@ -144,9 +154,7 @@ impl RecoveryService {
                 *state.hosts.entry(host.clone()).or_default() += 1;
                 drop(state);
                 // Keep admission until the result is durable: another item must not race the ledger write.
-                let mut outcome = if crate::hosts::maintenance::held(&host) {
-                    RestoreOutcome::Failed { reason: "host_maintenance".into() }
-                } else { run(id, fresh) };
+                let mut outcome = run(id, fresh);
                 if matches!(outcome, RestoreOutcome::Restored | RestoreOutcome::AlreadyRunning) {
                     let save = (|| -> Result<()> {
                         let mut conn = self.db.conn();

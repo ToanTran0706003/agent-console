@@ -41,6 +41,8 @@ pub struct Maintenance {
     quiet_since: Option<Instant>,
     sent_at: Option<Instant>,
     asked_again: bool,
+    started: bool,
+    observed_at: Instant,
 }
 
 impl Maintenance {
@@ -59,26 +61,35 @@ impl Maintenance {
             started_at: now,
             sent_at: None,
             asked_again: false,
+            started: false,
+            observed_at: now,
         }
     }
 }
 
 #[derive(Clone, Debug)]
 pub enum MaintInput {
-    Start,
+    Start(WorkSnapshot),
     /// A complete, fresh host snapshot before Start/Tick: include Starting
     /// agents in working, and frozen turns in frozen. IDs are counted once.
     Observe {
         working: Vec<String>,
         frozen: Vec<String>,
     },
-    Tick,
+    Tick(WorkSnapshot),
     Cancel,
     Sent,
     Back,
     NotRebooted,
     NotBack,
     Failed(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct WorkSnapshot {
+    pub working: Vec<String>,
+    pub frozen: Vec<String>,
+    pub read_at: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,45 +100,136 @@ pub enum MaintEffect {
     AskAgain,
 }
 
-fn holds() -> &'static std::sync::Mutex<std::collections::HashMap<String, usize>> {
-    static HOLDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
-        std::sync::OnceLock::new();
+#[derive(Default)]
+struct Admission {
+    holds: usize,
+    active: usize,
+    release: Vec<Box<dyn FnOnce() + Send>>,
+}
+#[derive(Default)]
+struct HostAdmission {
+    state: std::sync::Mutex<Admission>,
+    changed: std::sync::Condvar,
+}
+fn holds(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<HostAdmission>>> {
+    static HOLDS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<HostAdmission>>>,
+    > = std::sync::OnceLock::new();
     HOLDS.get_or_init(Default::default)
+}
+fn admission(host_id: &str) -> std::sync::Arc<HostAdmission> {
+    holds()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .entry(host_id.into())
+        .or_default()
+        .clone()
+}
+
+/// Admission is atomic with setting a hold. Keep this alive through the effect.
+pub struct OperationPermit(std::sync::Arc<HostAdmission>);
+impl Drop for OperationPermit {
+    fn drop(&mut self) {
+        let mut state = self
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.active -= 1;
+        self.0.changed.notify_all();
+    }
+}
+pub fn permit(host_id: &str) -> crate::Result<OperationPermit> {
+    let host = admission(host_id);
+    let mut state = host
+        .state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if state.holds != 0 {
+        return Err(crate::CoreError::Conflict("host_maintenance".into()));
+    }
+    state.active += 1;
+    drop(state);
+    Ok(OperationPermit(host))
+}
+
+/// Registers a retry atomically with release. No service is called under a lock.
+pub fn on_release(host_id: &str, retry: impl FnOnce() + Send + 'static) {
+    let host = admission(host_id);
+    let mut state = host
+        .state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if state.holds != 0 {
+        state.release.push(Box::new(retry));
+    } else {
+        drop(state);
+        retry();
+    }
+}
+
+pub(crate) fn session_permits(
+    session: &crate::model::Session,
+    lead: Option<&crate::model::Session>,
+) -> crate::Result<Vec<OperationPermit>> {
+    let mut permits = vec![permit(&session.host_id)?];
+    if let Some(lead) = lead {
+        if lead.host_id != session.host_id {
+            permits.push(permit(&lead.host_id)?);
+        }
+    }
+    Ok(permits)
 }
 
 /// The runner keeps one guard through Waiting, Sending and Following. Release
 /// effects drop that guard; the pure machine never mutates the registry.
 pub struct HoldGuard {
-    host_id: String,
+    host: std::sync::Arc<HostAdmission>,
 }
 impl Drop for HoldGuard {
     fn drop(&mut self) {
-        let mut holds = holds()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(count) = holds.get_mut(&self.host_id) {
-            *count -= 1;
-            if *count == 0 {
-                holds.remove(&self.host_id);
+        let callbacks = {
+            let mut state = self
+                .host
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.holds -= 1;
+            if state.holds == 0 {
+                std::mem::take(&mut state.release)
+            } else {
+                vec![]
             }
+        };
+        for retry in callbacks {
+            retry();
         }
     }
 }
 pub fn hold_for_op(host_id: &str) -> HoldGuard {
-    *holds()
+    let host = admission(host_id);
+    let mut state = host
+        .state
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .entry(host_id.into())
-        .or_default() += 1;
-    HoldGuard {
-        host_id: host_id.into(),
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    state.holds += 1;
+    while state.active != 0 {
+        state = host
+            .changed
+            .wait(state)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
     }
+    drop(state);
+    HoldGuard { host }
 }
 pub fn held(host_id: &str) -> bool {
-    holds()
+    admission(host_id)
+        .state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .contains_key(host_id)
+        .holds
+        != 0
 }
 pub fn check(host_id: &str) -> crate::Result<()> {
     if held(host_id) {
@@ -143,6 +245,35 @@ pub fn step(m: &Maintenance, input: MaintInput, now: Instant) -> (Maintenance, V
     }
     let mut next = m.clone();
     let mut effects = vec![];
+    if let MaintInput::Start(snapshot) | MaintInput::Tick(snapshot) = &input {
+        // The runner uses the capture instant as decision time. In particular,
+        // the first Tick is captured after the Hold effect has drained permits.
+        if snapshot.read_at != now || snapshot.read_at < m.observed_at {
+            return (m.clone(), vec![]);
+        }
+        if matches!(input, MaintInput::Tick(_)) && !m.started {
+            return (m.clone(), vec![]);
+        }
+        if matches!(input, MaintInput::Start(_)) && m.started {
+            return (m.clone(), vec![]);
+        }
+        if m.phase == Phase::Waiting {
+            next.working = snapshot
+                .working
+                .iter()
+                .chain(&snapshot.frozen)
+                .cloned()
+                .collect();
+            next.working.sort();
+            next.working.dedup();
+            next.observed_at = snapshot.read_at;
+            if next.working.is_empty() {
+                next.quiet_since.get_or_insert(now);
+            } else {
+                next.quiet_since = None;
+            }
+        }
+    }
     match input {
         MaintInput::Cancel => {
             next.phase = Phase::Cancelled;
@@ -178,18 +309,19 @@ pub fn step(m: &Maintenance, input: MaintInput, now: Instant) -> (Maintenance, V
                 next.quiet_since = None;
             }
         }
-        MaintInput::Start if m.phase == Phase::Waiting => match m.mode {
+        MaintInput::Start(_) if m.phase == Phase::Waiting && !m.started => match m.mode {
             WaitMode::Now { confirmed_cut } => {
-                if confirmed_cut != m.working.len() as u32 {
+                if confirmed_cut != next.working.len() as u32 {
                     return (m.clone(), vec![]);
                 }
-                next.phase = Phase::Sending;
-                effects.extend([MaintEffect::Hold, MaintEffect::Send]);
+                next.started = true;
+                effects.push(MaintEffect::Hold);
             }
             WaitMode::AfterTurns { max_wait_min } => {
                 if !(1..=240).contains(&max_wait_min) {
                     return (m.clone(), vec![]);
                 }
+                next.started = true;
                 next.started_at = now;
                 next.waited_s = 0;
                 next.asked_again = false;
@@ -197,7 +329,7 @@ pub fn step(m: &Maintenance, input: MaintInput, now: Instant) -> (Maintenance, V
                 effects.push(MaintEffect::Hold);
             }
         },
-        MaintInput::Tick if m.phase == Phase::Waiting => {
+        MaintInput::Tick(_) if m.phase == Phase::Waiting => {
             next.waited_s = now
                 .saturating_duration_since(m.started_at)
                 .as_secs()
@@ -209,17 +341,22 @@ pub fn step(m: &Maintenance, input: MaintInput, now: Instant) -> (Maintenance, V
                 if next.waited_s >= max_wait_min * 60 {
                     next.asked_again = true;
                     effects.push(MaintEffect::AskAgain);
-                } else if m.working.is_empty()
-                    && m.quiet_since.is_some_and(|since| {
+                } else if next.working.is_empty()
+                    && next.quiet_since.is_some_and(|since| {
                         now.saturating_duration_since(since) >= Duration::from_secs(15)
                     })
                 {
                     next.phase = Phase::Sending;
                     effects.push(MaintEffect::Send);
                 }
+            } else if let WaitMode::Now { confirmed_cut } = m.mode {
+                if confirmed_cut == next.working.len() as u32 {
+                    next.phase = Phase::Sending;
+                    effects.push(MaintEffect::Send);
+                }
             }
         }
-        MaintInput::Tick if m.phase == Phase::Following => {
+        MaintInput::Tick(_) if m.phase == Phase::Following => {
             next.since_send_s = m.sent_at.map(|sent| {
                 now.saturating_duration_since(sent)
                     .as_secs()
@@ -242,6 +379,178 @@ mod tests {
         Core,
     };
     use std::sync::Arc;
+    // S-UB-8
+    #[test]
+    fn tick_before_start_never_sends() {
+        let t = Instant::now();
+        let m = Maintenance::new("unstarted".into(), WaitMode::default(), vec![], t);
+        let now = t + Duration::from_secs(16);
+        assert_eq!(
+            step(&m, MaintInput::Tick(snapshot(&[], now)), now),
+            (m, vec![])
+        );
+    }
+
+    // S-UB-8
+    #[test]
+    fn wake_and_blank_send_refused_while_held() {
+        let (_dir, core, s, host) = rig("maintenance-wake");
+        let _hold = hold_for_op(&host.id);
+        assert!(
+            matches!(core.wake_session(&s.id), Err(crate::CoreError::Conflict(ref k)) if k == "host_maintenance")
+        );
+        core.db
+            .conn()
+            .execute("UPDATE sessions SET agent='blank' WHERE id=?1", [&s.id])
+            .unwrap();
+        assert!(matches!(
+            core.chat.send(&s.id, "message", vec![], false),
+            Err(crate::CoreError::Invalid(_))
+        ));
+        assert!(core.queue.list(&s.id).unwrap().is_empty());
+    }
+
+    // S-UB-8
+    #[test]
+    fn worker_wake_and_restart_check_both_hosts() {
+        let (_dir, core, lead, lead_host) = rig("maintenance-wake-lead");
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET team_role='lead' WHERE id=?1",
+                [&lead.id],
+            )
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: lead.project_id,
+                    ..Default::default()
+                },
+                &lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        let worker_host = core.hosts.add_ssh("maintenance-wake-worker").unwrap();
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?1,state='sleeping' WHERE id=?2",
+                [&worker_host.id, &worker.id],
+            )
+            .unwrap();
+        for host in [lead_host.id, worker_host.id] {
+            let hold = hold_for_op(&host);
+            let before = core.sessions.get(&worker.id).unwrap();
+            assert!(
+                matches!(core.wake_session(&worker.id), Err(crate::CoreError::Conflict(ref key)) if key == "host_maintenance")
+            );
+            assert!(
+                matches!(core.chat.wake(&worker.id), Err(crate::CoreError::Conflict(ref key)) if key == "host_maintenance")
+            );
+            let mut terminal = before.clone();
+            terminal.mode = crate::model::SessionMode::Terminal;
+            terminal.state = crate::model::SessionState::Exited;
+            assert!(
+                matches!(core.terminal.restart_remote(&terminal), Err(crate::CoreError::Conflict(ref key)) if key == "host_maintenance")
+            );
+            use crate::sessions::runtime::SessionRuntime;
+            assert!(
+                matches!(core.terminal.start(&terminal), Err(crate::CoreError::Conflict(ref key)) if key == "host_maintenance")
+            );
+            assert_eq!(core.sessions.get(&worker.id).unwrap(), before);
+            drop(hold);
+        }
+    }
+
+    // S-UB-8
+    #[test]
+    fn hold_waits_for_inflight_create() {
+        use std::sync::{mpsc, Mutex};
+        struct Runtime(std::sync::atomic::AtomicBool);
+        impl crate::sessions::runtime::SessionRuntime for Runtime {
+            fn start(&self, session: &crate::model::Session) -> crate::Result<()> {
+                if !matches!(session.team, Some(crate::model::TeamRole::Worker { .. })) {
+                    return Ok(());
+                }
+                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+            fn stop(&self, _: &str) -> crate::Result<()> {
+                Ok(())
+            }
+            fn is_running(&self, _: &str) -> bool {
+                false
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (finish_tx, finish_rx) = mpsc::channel();
+        let runtime = Arc::new(Runtime(std::sync::atomic::AtomicBool::new(false)));
+        let core =
+            Core::open_with_runtime(dir.path(), RecordingSink::new(), runtime.clone()).unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: dir.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let host = core.hosts.add_ssh("maintenance-inflight-create").unwrap();
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                [&host.id, &lead.id],
+            )
+            .unwrap();
+        let finish_rx = Mutex::new(finish_rx);
+        std::thread::scope(|scope| {
+            let create = scope.spawn(|| {
+                core.sessions.create_worker_if(
+                    CreateSessionInput {
+                        project_id: project.id,
+                        ..Default::default()
+                    },
+                    &lead.id,
+                    crate::model::PermissionMode::Ask,
+                    &|| {
+                        entered_tx.send(()).unwrap();
+                        finish_rx.lock().unwrap().recv().unwrap();
+                        true
+                    },
+                )
+            });
+            entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (held_tx, held_rx) = mpsc::channel();
+            let holding = scope.spawn(move || {
+                let guard = hold_for_op(&host.id);
+                held_tx.send(()).unwrap();
+                guard
+            });
+            let returned_early = held_rx.recv_timeout(Duration::from_millis(100)).is_ok();
+            assert!(!runtime.0.load(std::sync::atomic::Ordering::SeqCst));
+            finish_tx.send(()).unwrap();
+            create.join().unwrap().unwrap();
+            let guard = holding.join().unwrap();
+            drop(guard);
+            assert!(runtime.0.load(std::sync::atomic::Ordering::SeqCst));
+            assert!(
+                !returned_early,
+                "hold returned before runtime start finished"
+            );
+        });
+    }
     fn rig(
         alias: &str,
     ) -> (
@@ -313,7 +622,7 @@ mod tests {
         );
     }
     #[test]
-    fn cancel_releases_everything_as_before() {
+    fn cancel_releases_hold_and_session() {
         let (_dir, core, s, host) = rig("maintenance-cancel");
         let before = core.sessions.get(&s.id).unwrap();
         let h = hold_for_op(&host.id);
@@ -338,38 +647,55 @@ mod tests {
             now,
         )
     }
+    fn snapshot(ids: &[&str], now: Instant) -> WorkSnapshot {
+        WorkSnapshot {
+            working: ids.iter().map(|s| (*s).into()).collect(),
+            frozen: vec![],
+            read_at: now,
+        }
+    }
     fn observe(m: &Maintenance, ids: &[&str], now: Instant) -> Maintenance {
+        step(m, MaintInput::Tick(snapshot(ids, now)), now).0
+    }
+    fn tick(m: &Maintenance, now: Instant) -> (Maintenance, Vec<MaintEffect>) {
         step(
             m,
-            MaintInput::Observe {
-                working: ids.iter().map(|s| (*s).into()).collect(),
+            MaintInput::Tick(WorkSnapshot {
+                working: m.working.clone(),
                 frozen: vec![],
-            },
+                read_at: now,
+            }),
             now,
         )
-        .0
+    }
+    fn start(m: &Maintenance, now: Instant) -> (Maintenance, Vec<MaintEffect>) {
+        step(
+            m,
+            MaintInput::Start(WorkSnapshot {
+                working: m.working.clone(),
+                frozen: vec![],
+                read_at: now,
+            }),
+            now,
+        )
     }
     #[test]
     fn waits_for_15s_quiet_of_every_agent() {
         let t = Instant::now();
-        let m = waiting(t);
+        let m = start(&waiting(t), t).0;
         let m = observe(&m, &["b"], t + Duration::from_secs(20));
         assert_eq!(
-            step(&m, MaintInput::Tick, t + Duration::from_secs(40))
-                .0
-                .phase,
+            tick(&m, t + Duration::from_secs(40)).0.phase,
             Phase::Waiting
         );
         let m = observe(&m, &[], t + Duration::from_secs(41));
         assert_eq!(
-            step(&m, MaintInput::Tick, t + Duration::from_secs(55))
-                .0
-                .phase,
+            tick(&m, t + Duration::from_secs(55)).0.phase,
             Phase::Waiting
         );
         let m = observe(&m, &["a"], t + Duration::from_secs(55));
         let m = observe(&m, &[], t + Duration::from_secs(56));
-        let (m, effects) = step(&m, MaintInput::Tick, t + Duration::from_secs(71));
+        let (m, effects) = tick(&m, t + Duration::from_secs(71));
         assert_eq!(m.phase, Phase::Sending);
         assert_eq!(effects, vec![MaintEffect::Send]);
     }
@@ -378,14 +704,13 @@ mod tests {
         let t = Instant::now();
         let mut m = waiting(t);
         m.mode = WaitMode::AfterTurns { max_wait_min: 1 };
-        let (m, effects) = step(&m, MaintInput::Tick, t + Duration::from_secs(60));
+        let m = start(&m, t).0;
+        let (m, effects) = tick(&m, t + Duration::from_secs(60));
         assert_eq!(m.phase, Phase::Waiting);
         assert_eq!(effects, vec![MaintEffect::AskAgain]);
         let m = observe(&m, &[], t + Duration::from_secs(61));
         assert_eq!(
-            step(&m, MaintInput::Tick, t + Duration::from_secs(100))
-                .0
-                .phase,
+            tick(&m, t + Duration::from_secs(100)).0.phase,
             Phase::Waiting
         );
         for invalid in [0, 241] {
@@ -393,7 +718,7 @@ mod tests {
             m.mode = WaitMode::AfterTurns {
                 max_wait_min: invalid,
             };
-            assert_eq!(step(&m, MaintInput::Start, t), (m, vec![]));
+            assert_eq!(start(&m, t), (m, vec![]));
         }
     }
     #[test]
@@ -404,12 +729,30 @@ mod tests {
             m.mode = WaitMode::Now {
                 confirmed_cut: count,
             };
-            assert_eq!(step(&m, MaintInput::Start, t), (m.clone(), vec![]));
+            assert_eq!(start(&m, t), (m.clone(), vec![]));
         }
         m.mode = WaitMode::Now { confirmed_cut: 2 };
-        let (m, e) = step(&m, MaintInput::Start, t);
+        let (m, e) = start(&m, t);
+        assert_eq!(m.phase, Phase::Waiting);
+        assert_eq!(e, vec![MaintEffect::Hold]);
+        let later = t + Duration::from_secs(1);
+        assert_eq!(
+            step(
+                &m,
+                MaintInput::Tick(snapshot(&["a", "b", "new"], later)),
+                later
+            )
+            .0
+            .phase,
+            Phase::Waiting
+        );
+        assert_eq!(
+            step(&m, MaintInput::Tick(snapshot(&["a", "b"], t)), later),
+            (m.clone(), vec![])
+        );
+        let (m, e) = tick(&m, later);
         assert_eq!(m.phase, Phase::Sending);
-        assert_eq!(e, vec![MaintEffect::Hold, MaintEffect::Send]);
+        assert_eq!(e, vec![MaintEffect::Send]);
     }
     #[test]
     fn frozen_session_counts_as_cut() {
@@ -425,9 +768,9 @@ mod tests {
         );
         assert_eq!(m.working, ["a", "frozen"]);
         m.mode = WaitMode::Now { confirmed_cut: 1 };
-        assert_eq!(step(&m, MaintInput::Start, t), (m.clone(), vec![]));
+        assert_eq!(start(&m, t), (m.clone(), vec![]));
         m.mode = WaitMode::Now { confirmed_cut: 2 };
-        assert_eq!(step(&m, MaintInput::Start, t).0.phase, Phase::Sending);
+        assert_eq!(tick(&start(&m, t).0, t).0.phase, Phase::Sending);
     }
     #[test]
     fn machine_table() {
@@ -442,37 +785,144 @@ mod tests {
             Phase::Cancelled,
             Phase::Failed,
         ] {
-            for input in [
-                MaintInput::Start,
-                MaintInput::Observe {
-                    working: vec!["c".into()],
-                    frozen: vec![],
-                },
-                MaintInput::Tick,
-                MaintInput::Cancel,
-                MaintInput::Sent,
-                MaintInput::Back,
-                MaintInput::NotRebooted,
-                MaintInput::NotBack,
-                MaintInput::Failed("failure".into()),
-            ] {
-                let mut m = waiting(t);
-                m.phase = phase;
-                let (next, effects) = step(&m, input.clone(), t);
-                let active = matches!(phase, Phase::Waiting | Phase::Sending | Phase::Following);
-                let expected = match (&input, phase) {
-                    (MaintInput::Cancel, _) if active => Phase::Cancelled,
-                    (MaintInput::Failed(_), _) if active => Phase::Failed,
-                    (MaintInput::Sent, Phase::Sending) => Phase::Following,
-                    (MaintInput::Back, Phase::Following) => Phase::Back,
-                    (MaintInput::NotBack, Phase::Following) => Phase::NotBack,
-                    (MaintInput::NotRebooted, Phase::Following) => Phase::NotRebooted,
-                    _ => phase,
-                };
-                assert_eq!(next.phase, expected, "{phase:?} {input:?}");
-                if !active {
-                    assert_eq!(next, m);
-                    assert!(effects.is_empty());
+            for scenario in 0..10 {
+                let now = t + Duration::from_secs(if scenario == 3 || scenario == 4 {
+                    75
+                } else {
+                    20
+                });
+                for input in [
+                    MaintInput::Start(snapshot(&["a", "b"], now)),
+                    MaintInput::Start(snapshot(&[], now)),
+                    MaintInput::Start(snapshot(&["a", "b"], t)),
+                    MaintInput::Observe {
+                        working: vec!["c".into()],
+                        frozen: vec![],
+                    },
+                    MaintInput::Tick(snapshot(&["a", "b"], now)),
+                    MaintInput::Tick(snapshot(&[], now)),
+                    MaintInput::Tick(snapshot(&["a", "b"], t)),
+                    MaintInput::Cancel,
+                    MaintInput::Sent,
+                    MaintInput::Back,
+                    MaintInput::NotRebooted,
+                    MaintInput::NotBack,
+                    MaintInput::Failed("failure".into()),
+                ] {
+                    let mut m = waiting(t);
+                    m.phase = phase;
+                    m.started = !matches!(scenario, 0 | 7 | 8 | 9);
+                    match scenario {
+                        2 => {
+                            m.working.clear();
+                            m.quiet_since = Some(t + Duration::from_secs(2));
+                        }
+                        3 | 4 => m.mode = WaitMode::AfterTurns { max_wait_min: 1 },
+                        5 | 8 => m.mode = WaitMode::Now { confirmed_cut: 2 },
+                        6 | 9 => m.mode = WaitMode::Now { confirmed_cut: 1 },
+                        7 => m.mode = WaitMode::AfterTurns { max_wait_min: 0 },
+                        _ => {}
+                    }
+                    m.asked_again = scenario == 4;
+                    m.waited_s = 7;
+                    m.sent_at = Some(t + Duration::from_secs(3));
+                    m.since_send_s = Some(2);
+                    let (next, effects) = step(&m, input.clone(), now);
+                    let active =
+                        matches!(phase, Phase::Waiting | Phase::Sending | Phase::Following);
+                    let mut expected = m.clone();
+                    let mut expected_effects = vec![];
+                    expected.phase = match (&input, phase) {
+                        (MaintInput::Cancel, _) if active => Phase::Cancelled,
+                        (MaintInput::Failed(_), _) if active => Phase::Failed,
+                        (MaintInput::Sent, Phase::Sending) => Phase::Following,
+                        (MaintInput::Back, Phase::Following) => Phase::Back,
+                        (MaintInput::NotBack, Phase::Following) => Phase::NotBack,
+                        (MaintInput::NotRebooted, Phase::Following) => Phase::NotRebooted,
+                        _ => phase,
+                    };
+                    if active {
+                        match (&input, phase) {
+                            (MaintInput::Cancel | MaintInput::Failed(_), _) => {
+                                expected_effects.push(MaintEffect::Release)
+                            }
+                            (
+                                MaintInput::Back | MaintInput::NotBack | MaintInput::NotRebooted,
+                                Phase::Following,
+                            ) => expected_effects.push(MaintEffect::Release),
+                            (MaintInput::Sent, Phase::Sending) => {
+                                expected.sent_at = Some(now);
+                                expected.since_send_s = Some(0);
+                            }
+                            (MaintInput::Observe { .. }, Phase::Waiting) => {
+                                expected.working = vec!["c".into()];
+                                expected.quiet_since = None;
+                            }
+                            (MaintInput::Start(s), Phase::Waiting)
+                                if !m.started && s.read_at == now =>
+                            {
+                                let valid = match m.mode {
+                                    WaitMode::Now { confirmed_cut } => {
+                                        confirmed_cut == s.working.len() as u32
+                                    }
+                                    WaitMode::AfterTurns { max_wait_min } => {
+                                        (1..=240).contains(&max_wait_min)
+                                    }
+                                };
+                                if valid {
+                                    expected.working = s.working.clone();
+                                    expected.observed_at = now;
+                                    expected.quiet_since = s.working.is_empty().then_some(now);
+                                    expected.started = true;
+                                    if matches!(m.mode, WaitMode::AfterTurns { .. }) {
+                                        expected.started_at = now;
+                                        expected.waited_s = 0;
+                                        expected.asked_again = false;
+                                    }
+                                    expected_effects.push(MaintEffect::Hold);
+                                }
+                            }
+                            (MaintInput::Tick(s), Phase::Waiting)
+                                if m.started && s.read_at == now && !m.asked_again =>
+                            {
+                                expected.observed_at = now;
+                                expected.working = s.working.clone();
+                                expected.quiet_since = if s.working.is_empty() {
+                                    m.quiet_since.or(Some(now))
+                                } else {
+                                    None
+                                };
+                                expected.waited_s = if scenario == 3 { 75 } else { 20 };
+                                if scenario == 3 {
+                                    expected.asked_again = true;
+                                    expected_effects.push(MaintEffect::AskAgain);
+                                } else if (scenario == 2 && s.working.is_empty())
+                                    || (scenario == 5 && s.working.len() == 2)
+                                {
+                                    expected.phase = Phase::Sending;
+                                    expected_effects.push(MaintEffect::Send);
+                                }
+                            }
+                            (MaintInput::Tick(s), Phase::Following)
+                                if m.started && s.read_at == now =>
+                            {
+                                expected.since_send_s = Some(if scenario == 3 || scenario == 4 {
+                                    72
+                                } else {
+                                    17
+                                })
+                            }
+                            _ => {}
+                        }
+                        if let MaintInput::Failed(error) = &input {
+                            expected.error = Some(error.clone());
+                        }
+                    }
+                    assert_eq!(
+                        (next, effects),
+                        (expected, expected_effects),
+                        "{phase:?} scenario={scenario} {input:?}"
+                    );
                 }
             }
         }
