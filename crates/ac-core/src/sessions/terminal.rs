@@ -1115,18 +1115,22 @@ impl TerminalRuntime {
         }
         let claim = startup.queue_id.clone();
         match startup.advance(Instant::now(), ready, |text| {
-            write(text, &mut || {
-                if text.starts_with("\x1b[200~") {
-                    if let Some((queue_id, owner)) = &claim {
+            // Kept until the write is over: a discard of the saved work waits for an Enter that is going out.
+            let mut entering = None;
+            let result = write(text, &mut || {
+                if let Some((queue_id, owner)) = &claim {
+                    if text.starts_with("\x1b[200~") {
+                        // A paste alone submits nothing: the task stays retryable until the Enter.
+                        team.terminal_paste(queue_id, owner)?;
+                    } else if text == "\r" {
+                        entering = Some(team.enter_lock());
                         team.terminal_handoff(queue_id, owner, id)?;
-                    }
-                } else if text == "\r" {
-                    if let Some((queue_id, owner)) = &claim {
-                        team.terminal_submit(queue_id, owner)?;
                     }
                 }
                 Ok(())
-            })
+            });
+            drop(entering);
+            result
         }) {
             // Claude's dialog is the folder's trust; whatever Codex shows (its trust prompt, an update, a panel) is the user's
             Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
@@ -1147,8 +1151,8 @@ impl TerminalRuntime {
                 team.terminal_delivered(id);
             }
         }
-        // Only the successful Enter write submits the task. A paste alone, an
-        // early exit or a failed write leaves the durable task for recovery.
+        // Only the Enter write submits the task, and its gate marks the hand-off. A paste alone or an early exit leaves
+        // the durable task claimable; an Enter that failed leaves it marked (uncertain) for recovery.
         if startup.submitted.is_some() {
             if let Some((queue_id, owner)) = startup.queue_id.take() {
                 team.acknowledge_worker(&queue_id, &owner);
@@ -1310,6 +1314,26 @@ impl TerminalRuntime {
 
     #[cfg(test)]
     pub(crate) fn test_write_worker(&self, id: &str, succeeds: bool) -> Vec<String> {
+        let mut writes = Vec::new();
+        self.test_advance_worker(id, |text, gate| {
+            gate()?;
+            if !succeeds {
+                return Err(CoreError::Process("pretend PTY closed".into()));
+            }
+            writes.push(text.to_owned());
+            Ok(())
+        });
+        writes
+    }
+
+    /// Test seam: one look of the tick thread at a ready tracker (no gap between the paste and the Enter), whose PTY writer
+    /// is `write`: it runs the gate it is given, then writes, as the PTY's writer does.
+    #[cfg(test)]
+    pub(crate) fn test_advance_worker(
+        &self,
+        id: &str,
+        write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
+    ) {
         let mut trackers = self.trackers.lock().unwrap();
         trackers
             .get_mut(id)
@@ -1319,16 +1343,7 @@ impl TerminalRuntime {
             .unwrap()
             .timing
             .paste_gap = Duration::ZERO;
-        let mut writes = Vec::new();
-        self.advance_worker_with(id, trackers.get_mut(id).unwrap(), true, |text, gate| {
-            gate()?;
-            if !succeeds {
-                return Err(CoreError::Process("pretend PTY closed".into()));
-            }
-            writes.push(text.to_owned());
-            Ok(())
-        });
-        writes
+        self.advance_worker_with(id, trackers.get_mut(id).unwrap(), true, write);
     }
 
     #[cfg(test)]

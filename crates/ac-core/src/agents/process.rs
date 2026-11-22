@@ -2,14 +2,132 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
     process::{Child, Stdio},
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::Duration,
 };
 
+use super::UNSENT;
 use crate::{proc, CoreError, Result};
 
 const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
+
+/// How long a caller waits to hear what became of a line it gave the writer thread (a pipe nobody reads blocks it).
+const WRITE_WAIT: Duration = Duration::from_secs(30);
+
+/// A line for the writer thread, and the way back to the caller that may wait for the result.
+struct Job {
+    line: String,
+    /// Taken by whoever gets to the line first: the writer, which then writes it, or the caller that gave up waiting.
+    taken: Arc<AtomicBool>,
+    reply: mpsc::Sender<Result<()>>,
+}
+
+/// The writer thread of an agent's stdin, and the way to it.
+pub(crate) struct LineWriter {
+    tx: mpsc::Sender<Job>,
+    wait: Duration,
+}
+
+/// A line on its way to the pipe: [`Pending::wait`] says what became of it.
+pub(crate) struct Pending {
+    rx: mpsc::Receiver<Result<()>>,
+    taken: Arc<AtomicBool>,
+    wait: Duration,
+}
+
+impl LineWriter {
+    fn spawn(mut sink: impl Write + Send + 'static) -> Self {
+        // The queue is unbounded; its size is bounded by what the user sends.
+        let (tx, rx) = mpsc::channel::<Job>();
+        // Detached: shutdown kills the process to break a blocked pipe write,
+        // and must never wait for this thread.
+        thread::spawn(move || {
+            for job in rx {
+                if job.taken.swap(true, Ordering::AcqRel) {
+                    // its caller gave up: nothing of it is written
+                    continue;
+                }
+                // A line cut short is no request: only a failure after the whole line went out may have delivered it.
+                let result = match sink.write_all(job.line.as_bytes()) {
+                    Err(e) => Err(CoreError::Process(format!("{UNSENT}: {e}"))),
+                    Ok(()) => sink
+                        .write_all(b"\n")
+                        .and_then(|_| sink.flush())
+                        .map_err(|e| {
+                            CoreError::Process(format!("agent input write was cut short: {e}"))
+                        }),
+                };
+                let failed = result.is_err();
+                if let Err(e) = &result {
+                    tracing::debug!(%e, "agent pipe write failed");
+                }
+                let _ = job.reply.send(result);
+                if failed {
+                    break;
+                }
+            }
+        });
+        Self {
+            tx,
+            wait: WRITE_WAIT,
+        }
+    }
+
+    /// Queues a line. `Err` only when the writer is gone: the line was not queued.
+    fn submit(&self, line: &str) -> Result<Pending> {
+        let (reply, rx) = mpsc::channel();
+        let taken = Arc::new(AtomicBool::new(false));
+        self.tx
+            .send(Job {
+                line: line.to_owned(),
+                taken: taken.clone(),
+                reply,
+            })
+            .map_err(|_| CoreError::Process(UNSENT.into()))?;
+        Ok(Pending {
+            rx,
+            taken,
+            wait: self.wait,
+        })
+    }
+
+    /// A writer whose thread never runs: the queue takes lines and nobody reads them.
+    #[cfg(test)]
+    fn unserviced(wait: Duration) -> (Self, mpsc::Receiver<Job>) {
+        let (tx, rx) = mpsc::channel();
+        (Self { tx, wait }, rx)
+    }
+
+    #[cfg(test)]
+    fn with_sink(sink: impl Write + Send + 'static, wait: Duration) -> Self {
+        Self {
+            wait,
+            ..Self::spawn(sink)
+        }
+    }
+}
+
+impl Pending {
+    /// What became of the line. `Err` that [`super::is_unsent`] knows: nothing of it went out (the writer was gone, a
+    /// write of its text failed, or the writer never took it, and now never will). Any other `Err` may follow a
+    /// partial delivery.
+    pub(crate) fn wait(self) -> Result<()> {
+        match self.rx.recv_timeout(self.wait) {
+            Ok(result) => result,
+            // No word from the writer: a line nobody took is a line nobody will write.
+            Err(_) if !self.taken.swap(true, Ordering::AcqRel) => {
+                Err(CoreError::Process(UNSENT.into()))
+            }
+            Err(_) => Err(CoreError::Process(
+                "agent input write did not finish".into(),
+            )),
+        }
+    }
+}
 
 fn read_lines(mut reader: impl BufRead, cap: usize, mut on_line: impl FnMut(String)) {
     let mut bytes = Vec::new();
@@ -60,7 +178,7 @@ fn read_lines(mut reader: impl BufRead, cap: usize, mut on_line: impl FnMut(Stri
 pub struct LineProcess {
     child: Arc<Mutex<Child>>,
     job: proc::JobGuard,
-    stdin: mpsc::Sender<String>,
+    stdin: LineWriter,
     pid: u32,
 }
 
@@ -85,23 +203,7 @@ impl LineProcess {
             .spawn()?;
         let pid = child.id();
         let job = proc::JobGuard::new(&child);
-        let mut stdin = child.stdin.take().expect("piped stdin");
-        // The queue is unbounded; its size is bounded by what the user sends.
-        let (input_tx, input_rx) = mpsc::channel::<String>();
-        // Detached: shutdown kills the process to break a blocked pipe write,
-        // and must never wait for this thread.
-        thread::spawn(move || {
-            for line in input_rx {
-                if let Err(e) = stdin
-                    .write_all(line.as_bytes())
-                    .and_then(|_| stdin.write_all(b"\n"))
-                    .and_then(|_| stdin.flush())
-                {
-                    tracing::debug!(%e, "agent pipe write failed");
-                    break;
-                }
-            }
-        });
+        let stdin = LineWriter::spawn(child.stdin.take().expect("piped stdin"));
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
         let child = Arc::new(Mutex::new(child));
@@ -133,15 +235,20 @@ impl LineProcess {
         Ok(Self {
             child,
             job,
-            stdin: input_tx,
+            stdin,
             pid,
         })
     }
 
+    /// Queues a line for the writer thread and does not wait for it: what became of it is never known.
     pub fn write_line(&self, line: &str) -> Result<()> {
-        self.stdin
-            .send(line.to_owned())
-            .map_err(|_| CoreError::Process("agent input is closed".into()))
+        self.stdin.submit(line).map(drop)
+    }
+
+    /// Queues a line for the writer thread; the caller waits for what became of it with [`Pending::wait`], after it has
+    /// let go of every lock the reader of the agent's output may need.
+    pub(crate) fn submit(&self, line: &str) -> Result<Pending> {
+        self.stdin.submit(line)
     }
 
     pub fn pid(&self) -> u32 {
@@ -277,6 +384,93 @@ mod tests {
             let value = std::env::var("NoDefaultCurrentDirectoryInExePath").unwrap_or_default();
             println!("\nno-cwd-search={value}");
         }
+    }
+
+    /// A pipe that refuses its `fail_at`-th write call (`write_all` of one piece is one call).
+    struct FailingSink {
+        calls: usize,
+        fail_at: usize,
+        wrote: Arc<Mutex<Vec<u8>>>,
+    }
+    impl Write for FailingSink {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.calls += 1;
+            if self.calls == self.fail_at {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "pretend pipe closed",
+                ));
+            }
+            self.wrote.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    fn writer_failing_at(fail_at: usize) -> (LineWriter, Arc<Mutex<Vec<u8>>>) {
+        let wrote = Arc::new(Mutex::new(Vec::new()));
+        let sink = FailingSink {
+            calls: 0,
+            fail_at,
+            wrote: wrote.clone(),
+        };
+        (LineWriter::with_sink(sink, Duration::from_secs(10)), wrote)
+    }
+
+    // S-UB-5: the reply of the writer thread is the real result of the write.
+    #[test]
+    fn a_line_the_writer_wrote_is_reported_written() {
+        let (writer, wrote) = writer_failing_at(0);
+        writer.submit("task").unwrap().wait().unwrap();
+        assert_eq!(*wrote.lock().unwrap(), b"task\n");
+    }
+
+    // S-UB-5: an injected writer that fails: the caller is told, and it is told that nothing went out.
+    #[test]
+    fn a_line_the_pipe_refuses_is_reported_unsent() {
+        let (writer, wrote) = writer_failing_at(1);
+        let error = writer.submit("task").unwrap().wait().unwrap_err();
+        assert!(super::super::is_unsent(&error), "{error}");
+        assert!(wrote.lock().unwrap().is_empty());
+        // the writer ended with the failed write: the next line is refused at the door, with the closed-input text
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            match writer.submit("again") {
+                Err(CoreError::Process(text)) => {
+                    assert_eq!(text, UNSENT);
+                    break;
+                }
+                Err(error) => panic!("{error}"),
+                Ok(_) => {
+                    assert!(std::time::Instant::now() < deadline, "writer did not end");
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    }
+
+    // S-UB-5: a failure after the whole line went out may have delivered it: that stays uncertain.
+    #[test]
+    fn a_line_cut_after_its_text_is_not_reported_unsent() {
+        let (writer, wrote) = writer_failing_at(2);
+        let error = writer.submit("task").unwrap().wait().unwrap_err();
+        assert!(!super::super::is_unsent(&error), "{error}");
+        assert_eq!(*wrote.lock().unwrap(), b"task");
+    }
+
+    // S-UB-5: an injected writer that never runs: the wait ends, the line is reported unsent, and a writer that wakes up
+    // later does not write it.
+    #[test]
+    fn a_line_the_writer_never_takes_is_unsent_and_never_written() {
+        let (writer, queue) = LineWriter::unserviced(Duration::from_millis(50));
+        let error = writer.submit("task").unwrap().wait().unwrap_err();
+        assert!(super::super::is_unsent(&error), "{error}");
+        let late = queue.recv().unwrap();
+        assert!(
+            late.taken.load(Ordering::Acquire),
+            "a late writer would still write the line the caller gave up"
+        );
     }
 
     // S-CH-2: discard an oversized line and resume at the next complete line.

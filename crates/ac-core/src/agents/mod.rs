@@ -15,10 +15,21 @@ use std::sync::Arc;
 
 pub type InboundFn = Arc<dyn Fn(Inbound) + Send + Sync>;
 
+/// What the text of a `CoreError::Process` starts with when the adapter is sure that nothing of a message reached the
+/// agent (the input pipe was closed, or the writer never took the line): [`is_unsent`].
+pub const UNSENT: &str = "agent input is closed";
+
+/// Whether `error`, returned by `AgentHandle::send_gated` after its gate had agreed, says that no byte of the message
+/// reached the agent. Any other error may follow a partial delivery.
+pub fn is_unsent(error: &CoreError) -> bool {
+    matches!(error, CoreError::Process(text) if text.starts_with(UNSENT))
+}
+
 pub trait AgentHandle: Send {
     fn send(&mut self, text: &str, attachments: &[String]) -> Result<()>;
     fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()>;
-    /// Ask permission immediately before the first task write, after fallible preparation.
+    /// Ask permission immediately before the first task write, after fallible preparation. An `Err` after the gate agreed
+    /// means the message may have reached the agent, unless [`is_unsent`] says it did not.
     fn send_gated(
         &mut self,
         text: &str,

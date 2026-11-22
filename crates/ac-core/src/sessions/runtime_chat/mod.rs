@@ -714,6 +714,15 @@ impl ChatRuntime {
             if let Some(prefix) = prefix {
                 sessions.set_first_message_prefix(id, prefix);
             }
+            // The agent's pipe took no byte of the message: it is not uncertain, and the next restore may send it.
+            if let (Some(queued_id), true) = (queued_id, crate::agents::is_unsent(&error)) {
+                if let Err(clear) = sessions.db.conn().execute(
+                    "DELETE FROM settings WHERE key='team.sending:' || ?1",
+                    [queued_id],
+                ) {
+                    tracing::warn!(%id, %clear, "cannot take back the sending marker");
+                }
+            }
             let event = AgentEvent::Error {
                 message: error.to_string(),
             };
@@ -1830,6 +1839,8 @@ mod tests {
 
     struct FailingHandle {
         failed: bool,
+        /// The write is refused before any byte of it: the adapter says so (`agents::UNSENT`).
+        unsent: bool,
         messages: Arc<Mutex<Vec<String>>>,
     }
     impl ChatRuntime {
@@ -1854,6 +1865,31 @@ mod tests {
             agent.state.lock().unwrap().active = true;
             *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
                 failed: true,
+                unsent: false,
+                messages: messages.clone(),
+            }));
+            messages
+        }
+        /// A running agent whose input pipe takes nothing: every write is refused before a byte of it goes out.
+        pub(crate) fn test_unsent_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            let agent = self.agent(id);
+            agent.state.lock().unwrap().active = true;
+            *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+                failed: true,
+                unsent: true,
+                messages: messages.clone(),
+            }));
+            messages
+        }
+        /// A running agent whose first write fails after the text may have gone out (`write failed`).
+        pub(crate) fn test_partial_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            let agent = self.agent(id);
+            agent.state.lock().unwrap().active = true;
+            *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+                failed: false,
+                unsent: false,
                 messages: messages.clone(),
             }));
             messages
@@ -1868,6 +1904,9 @@ mod tests {
     }
     impl AgentHandle for FailingHandle {
         fn send(&mut self, text: &str, _: &[String]) -> Result<()> {
+            if self.unsent {
+                return Err(CoreError::Process(crate::agents::UNSENT.into()));
+            }
             self.messages.lock().unwrap().push(text.into());
             if !self.failed {
                 self.failed = true;
@@ -1945,6 +1984,58 @@ mod tests {
         assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);
     }
 
+    // S-UB-5: a write the agent's pipe refused before any byte of it left nothing uncertain behind: the saved message
+    // stays in the queue, claimable again by the next restore.
+    #[test]
+    fn team_restore_unsent_write_keeps_message_claimable() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let writes = core.chat.test_unsent_handle(&worker.id);
+        let message = core.queue.push(&worker.id, "saved", &[]).unwrap();
+        assert!(core
+            .chat
+            .restore_queue_send_now(&worker.id, &message.id)
+            .is_err());
+        assert!(writes.lock().unwrap().is_empty());
+        assert!(
+            !core.queue.is_sending(&message.id).unwrap(),
+            "nothing was written: the marker must not block the retry"
+        );
+        assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);
+    }
+
     // S-CH-6, S-LG-2: failed sends and steering must restore state and the first-message context.
     // S-UB-5
     #[test]
@@ -1988,6 +2079,7 @@ mod tests {
         let messages = Arc::new(Mutex::new(Vec::new()));
         *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
             failed: false,
+            unsent: false,
             messages: messages.clone(),
         }));
         let message = core.queue.push(&worker.id, "Next task.", &[]).unwrap();
@@ -2070,6 +2162,7 @@ mod tests {
             let messages = Arc::new(Mutex::new(Vec::new()));
             *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
                 failed: false,
+                unsent: false,
                 messages: messages.clone(),
             }));
             core.sessions
