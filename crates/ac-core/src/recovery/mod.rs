@@ -291,6 +291,38 @@ impl RecoveryService {
         Ok(())
     }
 
+    /// Record the verdict for the one target whose has-session returned not found.
+    pub(crate) fn record_missing(
+        &self,
+        id: &str,
+        host: &Host,
+        now: &BootId,
+        stopped: bool,
+    ) -> Result<()> {
+        let stored: Option<String> = self.db.conn().query_row(
+            "SELECT boot_id FROM sessions WHERE id=?1 AND host_id=?2",
+            rusqlite::params![id, host.id],
+            |r| r.get(0),
+        )?;
+        let recorded = stored
+            .as_deref()
+            .map(BootId::parse_stored)
+            .unwrap_or_default();
+        let stopped = host.kind == HostKind::Wsl && stopped;
+        let judgement = if stopped {
+            BootVerdict::Same
+        } else {
+            verdict(host.kind, &recorded, now)
+        };
+        if let Some(mut reason) = is_lost(Some(false), judgement, stopped) {
+            if !stopped && host.kind == HostKind::Wsl && recorded.windows == now.windows {
+                reason = LostReason::WslRestarted;
+            }
+            self.record(id, &now.to_string(), reason)?;
+        }
+        Ok(())
+    }
+
     fn read_boot(&self, host: &Host, running: Option<bool>, user: bool) -> Result<BootId> {
         if running == Some(true) {
             let health = if user {
