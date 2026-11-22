@@ -41,6 +41,7 @@ struct Retry {
     attempt: u32,
     busy: bool,
     token: Arc<()>,
+    confirmed: Arc<std::sync::atomic::AtomicBool>,
     shown: Option<crate::model::ReconnectPlan>,
     opened: Option<Instant>,
 }
@@ -53,6 +54,7 @@ impl Retry {
             attempt: 0,
             busy: false,
             token: Arc::new(()),
+            confirmed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             shown: None,
             opened: None,
         }
@@ -67,6 +69,9 @@ impl Retry {
 }
 
 trait RetryTransport {
+    fn running(&self, host: &Host) -> Option<bool> {
+        crate::recovery::running(host)
+    }
     fn missing_boot(&self, host: &Host) -> (crate::hosts::boot::BootId, bool) {
         let stopped = host.kind == HostKind::Wsl && crate::recovery::running(host) == Some(false);
         let health = if stopped {
@@ -94,8 +99,49 @@ trait RetryTransport {
     ) -> Result<()>;
 }
 
-struct SystemRetryTransport;
-impl RetryTransport for SystemRetryTransport {
+trait RetryIo {
+    fn running(&self, host: &Host) -> Option<bool> {
+        crate::recovery::running(host)
+    }
+    fn health(&self, host: &Host) -> Result<Option<crate::hosts::health::HostHealth>> {
+        crate::hosts::health::read_now(host)
+    }
+    fn capture(
+        &self,
+        host: &Host,
+        program: &Path,
+        args: &[OsString],
+        valid: &dyn Fn() -> Result<()>,
+    ) -> Result<(crate::proc::Captured, Option<i32>)> {
+        tmux_capture_checked_on(
+            crate::hosts::gate::HostGate::global(),
+            host,
+            program,
+            args,
+            crate::monitor::remote::read_wsl_running,
+            valid,
+        )
+    }
+    fn open(
+        &self,
+        pty: &PtyManager,
+        id: &str,
+        spec: PtySpec,
+        hooks: PtyHooks,
+        reservation: Option<crate::pty::Reservation<'_>>,
+        valid: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        pty.open_checked(id, spec, hooks, reservation, valid)
+    }
+}
+struct SystemRetryIo;
+impl RetryIo for SystemRetryIo {}
+
+struct SystemRetryTransport<I = SystemRetryIo>(I);
+impl<I: RetryIo> RetryTransport for SystemRetryTransport<I> {
+    fn running(&self, host: &Host) -> Option<bool> {
+        self.0.running(host)
+    }
     fn has(
         &self,
         context: &RemoteTerminalContext,
@@ -103,14 +149,7 @@ impl RetryTransport for SystemRetryTransport {
         valid: &dyn Fn() -> Result<()>,
     ) -> Result<bool> {
         let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::Has)?;
-        let (output, code) = tmux_capture_checked_on(
-            crate::hosts::gate::HostGate::global(),
-            &context.host,
-            &program,
-            &args,
-            crate::monitor::remote::read_wsl_running,
-            valid,
-        )?;
+        let (output, code) = self.0.capture(&context.host, &program, &args, valid)?;
         valid()?;
         remote_has_result(output, code, &|| Ok(()))
     }
@@ -121,7 +160,7 @@ impl RetryTransport for SystemRetryTransport {
         session: &Session,
         valid: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
-        runtime.start_remote_checked(session, context, false, None, None, Some(valid))
+        runtime.start_remote_with_io(session, context, false, None, None, Some(valid), &self.0)
     }
 }
 
@@ -413,6 +452,11 @@ fn remote_terminal_exit_state(host: HostKind, code: Option<i32>) -> SessionState
     } else {
         SessionState::Exited
     }
+}
+
+fn transport_dropped(host: HostKind, code: Option<i32>) -> bool {
+    (host == HostKind::Ssh && code == Some(255))
+        || (host == HostKind::Wsl && code.is_some_and(|code| code != 0))
 }
 
 /// [`remote_capture`] for a command on the tmux of `context`'s host. The WSL distro is checked again right after the
@@ -886,6 +930,7 @@ const OSC_7501_LIMIT: usize = 256;
 
 pub struct ActivityTracker {
     run: Arc<()>,
+    retry_episode: Option<(Arc<()>, Arc<std::sync::atomic::AtomicBool>)>,
     idle_after: Duration,
     last_bytes: Option<Instant>,
     busy: bool,
@@ -906,6 +951,7 @@ impl ActivityTracker {
     pub fn new(idle_after: Duration) -> Self {
         Self {
             run: Arc::new(()),
+            retry_episode: None,
             idle_after,
             last_bytes: None,
             busy: false,
@@ -1196,6 +1242,9 @@ impl TerminalRuntime {
                     if self.pty.is_alive(id)
                         && now.saturating_duration_since(opened) >= Duration::from_secs(2)
                     {
+                        retry
+                            .confirmed
+                            .store(true, std::sync::atomic::Ordering::Release);
                         changed.push(id.clone());
                         return false;
                     }
@@ -1229,7 +1278,7 @@ impl TerminalRuntime {
     }
 
     fn retry_one(&self, id: &str, token: &Arc<()>) {
-        self.retry_one_with(id, token, &SystemRetryTransport);
+        self.retry_one_with(id, token, &SystemRetryTransport(SystemRetryIo));
     }
 
     fn retry_valid(&self, id: &str, token: &Arc<()>) -> Result<()> {
@@ -1293,7 +1342,31 @@ impl TerminalRuntime {
             }
             let context = self.remote_context(&session)?.ok_or_else(remote_refused)?;
             let valid = || self.retry_valid(id, token);
-            let has = transport.has(&context, &session, &valid)?;
+            let running = transport.running(&context.host);
+            valid()?;
+            match running {
+                Some(true) => {}
+                Some(false) => {
+                    reporter.remote_missing(id, &context.host, &Default::default(), true)?;
+                    self.clear_retry(id);
+                    return Ok(());
+                }
+                None => return Err(remote_refused()),
+            }
+            let has = transport.has(&context, &session, &valid);
+            if has.is_err() {
+                // Admission may have waited while WSL stopped. A failed running
+                // list remains transient; only a definite stopped result is lost.
+                valid()?;
+                let running = transport.running(&context.host);
+                valid()?;
+                if running == Some(false) {
+                    reporter.remote_missing(id, &context.host, &Default::default(), true)?;
+                    self.clear_retry(id);
+                    return Ok(());
+                }
+            }
+            let has = has?;
             valid()?;
             if !has {
                 let (boot, stopped) = transport.missing_boot(&context.host);
@@ -1668,7 +1741,9 @@ impl TerminalRuntime {
         {
             return;
         }
-        trackers.remove(id);
+        let episode = trackers
+            .remove(id)
+            .and_then(|tracker| tracker.retry_episode);
         self.remote_runs.lock().unwrap().remove(id);
         if team_session {
             if let Some(team) = self.team() {
@@ -1684,28 +1759,39 @@ impl TerminalRuntime {
         }
         self.exited.notify_all();
         drop(trackers);
-        if retry_allowed(
-            remote.as_ref().is_some_and(|(kind, _)| {
-                code.is_some()
-                    && remote_terminal_exit_state(*kind, code) == SessionState::Disconnected
-            }) && remote_state == Some(SessionState::Disconnected),
+        let retry_drop = retry_allowed(
+            remote
+                .as_ref()
+                .is_some_and(|(kind, _)| transport_dropped(*kind, code))
+                && remote_state == Some(SessionState::Disconnected),
             self.settings
                 .get()
                 .is_ok_and(|s| s.hosts_ops.auto_reconnect),
             self.shutting_down
                 .load(std::sync::atomic::Ordering::Acquire),
-        ) {
-            self.retries
-                .lock()
-                .unwrap()
+        );
+        let mut retries = self.retries.lock().unwrap();
+        if let Some((token, confirmed)) = &episode {
+            if !confirmed.load(std::sync::atomic::Ordering::Acquire)
+                && !retries.get(id).is_some_and(|retry| {
+                    Arc::ptr_eq(&retry.token, token)
+                        && retry.dropped.elapsed() < Duration::from_secs(1800)
+                })
+            {
+                return;
+            }
+        }
+        if retry_drop {
+            retries
                 .entry(id.into())
                 .and_modify(|retry| retry.opened = None)
                 .or_insert_with(|| Retry::new(Instant::now()));
-            if let Some(r) = self.reporter() {
-                r.reconnect_changed(id);
-            }
         } else {
-            self.clear_retry(id);
+            retries.remove(id);
+        }
+        drop(retries);
+        if let Some(r) = self.reporter() {
+            r.reconnect_changed(id);
         }
     }
 
@@ -2042,6 +2128,28 @@ impl TerminalRuntime {
         reservation: Option<crate::pty::Reservation<'_>>,
         retry_valid: Option<&dyn Fn() -> Result<()>>,
     ) -> Result<()> {
+        self.start_remote_with_io(
+            session,
+            context,
+            create,
+            resume,
+            reservation,
+            retry_valid,
+            &SystemRetryIo,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_remote_with_io(
+        &self,
+        session: &Session,
+        context: &RemoteTerminalContext,
+        create: bool,
+        resume: Option<&str>,
+        reservation: Option<crate::pty::Reservation<'_>>,
+        retry_valid: Option<&dyn Fn() -> Result<()>>,
+        io: &impl RetryIo,
+    ) -> Result<()> {
         let restoring = reservation.is_some();
         let _ = guarded_remote_argv(
             context,
@@ -2177,7 +2285,15 @@ impl TerminalRuntime {
             cols: 80,
             rows: 24,
         };
-        let tracker = ActivityTracker::for_session(session.agent, None);
+        let mut tracker = ActivityTracker::for_session(session.agent, None);
+        if retry_valid.is_some() {
+            tracker.retry_episode = self
+                .retries
+                .lock()
+                .unwrap()
+                .get(&session.id)
+                .map(|retry| (retry.token.clone(), retry.confirmed.clone()));
+        }
         let run = tracker.run.clone();
         let bytes_run = run.clone();
         let bytes_runtime = self.weak_self.clone();
@@ -2186,10 +2302,30 @@ impl TerminalRuntime {
         let exit_id = session.id.clone();
         let mut trackers = self.trackers.lock().unwrap();
         validate()?;
-        if !wsl_ready(&context.host, crate::monitor::remote::read_wsl_running) {
-            return Err(remote_refused());
-        }
-        validate()?;
+        let spawn_valid = || {
+            validate()?;
+            let running = io.running(&context.host);
+            validate()?;
+            match running {
+                Some(true) => Ok(()),
+                Some(false) => {
+                    if retry_valid.is_some() {
+                        if let Some(reporter) = self.reporter() {
+                            reporter.remote_missing(
+                                &session.id,
+                                &context.host,
+                                &Default::default(),
+                                true,
+                            )?;
+                        }
+                        self.clear_retry(&session.id);
+                    }
+                    Err(remote_refused())
+                }
+                None => Err(remote_refused()),
+            }
+        };
+        spawn_valid()?;
         trackers.insert(session.id.clone(), tracker);
         self.remote_runs
             .lock()
@@ -2212,13 +2348,16 @@ impl TerminalRuntime {
                 }
             }),
         };
-        let result = match reservation {
-            Some(reservation) => self
-                .pty
-                .open_reserved(&session.id, spec, hooks, reservation),
-            None => self.pty.open(&session.id, spec, hooks),
-        }
-        .map_err(remote_pty_error);
+        let result = io
+            .open(
+                &self.pty,
+                &session.id,
+                spec,
+                hooks,
+                reservation,
+                &spawn_valid,
+            )
+            .map_err(remote_pty_error);
         if result.is_err() {
             trackers.remove(&session.id);
             self.remote_runs.lock().unwrap().remove(&session.id);
@@ -2241,7 +2380,12 @@ impl TerminalRuntime {
                 );
             }
         } else if let Some(r) = self.reporter() {
-            self.record_remote_boot(session, context)?;
+            if retry_valid.is_some() {
+                let health = io.health(&context.host).ok().flatten();
+                r.record_retry_boot(&session.id, &context.host, health.as_ref())?;
+            } else {
+                record_remote_seen(r.as_ref(), session, &context.host, |host| io.health(host))?;
+            }
             r.report(&session.id, StateInput::Spawned);
         }
         result
@@ -2950,6 +3094,303 @@ pub(crate) use tests::{
 #[cfg(test)]
 mod tests {
     #[derive(Default)]
+    struct CommandRetryIo {
+        commands: Mutex<Vec<Vec<String>>>,
+        stopped: Arc<std::sync::atomic::AtomicBool>,
+        stop_on_capture: bool,
+    }
+    impl RetryIo for CommandRetryIo {
+        fn running(&self, host: &Host) -> Option<bool> {
+            Some(wsl_ready(host, || {
+                Some(if self.stopped.load(std::sync::atomic::Ordering::Acquire) {
+                    vec![]
+                } else {
+                    vec![host.distro.clone().unwrap()]
+                })
+            }))
+        }
+        fn health(&self, _: &Host) -> Result<Option<crate::hosts::health::HostHealth>> {
+            Ok(crate::hosts::health::parse_health(include_str!(
+                "../../../../fixtures/protocol/ubuntu/health-2404.txt"
+            )))
+        }
+        fn capture(
+            &self,
+            _: &Host,
+            _: &Path,
+            args: &[OsString],
+            valid: &dyn Fn() -> Result<()>,
+        ) -> Result<(crate::proc::Captured, Option<i32>)> {
+            valid()?;
+            if self.stop_on_capture {
+                self.stopped
+                    .store(true, std::sync::atomic::Ordering::Release);
+                return Err(remote_refused());
+            }
+            self.commands.lock().unwrap().push(
+                args.iter()
+                    .map(|a| a.to_str().unwrap().to_owned())
+                    .collect(),
+            );
+            Ok((
+                crate::proc::Captured {
+                    success: true,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                },
+                Some(0),
+            ))
+        }
+        fn open(
+            &self,
+            pty: &PtyManager,
+            id: &str,
+            mut spec: PtySpec,
+            hooks: PtyHooks,
+            reservation: Option<crate::pty::Reservation<'_>>,
+            valid: &dyn Fn() -> Result<()>,
+        ) -> Result<()> {
+            self.commands.lock().unwrap().push(spec.args.clone());
+            spec.program =
+                crate::proc::resolve_program(if cfg!(windows) { "cmd.exe" } else { "sh" })
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+            spec.args = if cfg!(windows) {
+                vec!["/d".into(), "/q".into()]
+            } else {
+                vec![]
+            };
+            SystemRetryIo.open(pty, id, spec, hooks, reservation, valid)
+        }
+    }
+
+    // S-UB-13
+    #[test]
+    fn retry_checks_stop_at_spawn_dispatch() {
+        check_retry_spawn_dispatch(false);
+    }
+    // S-UB-13
+    #[test]
+    fn retry_checks_wsl_at_spawn_dispatch() {
+        check_retry_spawn_dispatch(true);
+    }
+    // S-UB-13
+    #[test]
+    fn retry_wsl_stopped_at_has_gate_ends_episode() {
+        let f = restore_fixture();
+        f.db.conn().execute_batch("UPDATE hosts SET kind='wsl', distro='ac-test-retry', target=NULL WHERE id='ssh:demo'; UPDATE sessions SET lost_reason=NULL;").unwrap();
+        drop_attach(&f);
+        let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+        let transport = SystemRetryTransport(CommandRetryIo {
+            stop_on_capture: true,
+            ..Default::default()
+        });
+        f.runtime.retry_one_with(&f.id, &token, &transport);
+        let plan = f.runtime.reconnect_plan(&f.id);
+        let reason: Option<String> =
+            f.db.conn()
+                .query_row(
+                    "SELECT lost_reason FROM sessions WHERE id=?1",
+                    [&f.id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+        f.runtime.begin_shutdown();
+        assert!(transport.0.commands.lock().unwrap().is_empty());
+        assert_eq!(reason.as_deref(), Some("wsl_stopped"));
+        assert!(plan.is_none());
+    }
+    fn check_retry_spawn_dispatch(stop_wsl: bool) {
+        let f = restore_fixture();
+        f.db.conn()
+            .execute("UPDATE sessions SET lost_reason=NULL WHERE id=?1", [&f.id])
+            .unwrap();
+        if stop_wsl {
+            f.db.conn().execute_batch("UPDATE hosts SET kind='wsl', distro='ac-test-retry', target=NULL WHERE id='ssh:demo'").unwrap();
+        }
+        drop_attach(&f);
+        let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+        let io = CommandRetryIo::default();
+        let stopped = io.stopped.clone();
+        let runtime = f.runtime.clone();
+        let id = f.id.clone();
+        *f.runtime.pty.before_spawn.lock().unwrap() = Some(Box::new(move |_| {
+            if stop_wsl {
+                stopped.store(true, std::sync::atomic::Ordering::Release);
+            } else {
+                runtime.session_reconnect_stop(id).unwrap();
+            }
+        }));
+        f.runtime
+            .retry_one_with(&f.id, &token, &SystemRetryTransport(io));
+        let spawned = f.runtime.pty.is_alive(&f.id);
+        f.runtime.begin_shutdown();
+        if spawned {
+            f.runtime.pty.kill(&f.id).unwrap();
+        }
+        assert!(
+            !spawned,
+            "PTY spawned after Stop or a stopped WSL running-list read"
+        );
+    }
+
+    // S-UB-13
+    #[test]
+    fn retry_stopped_wsl_is_lost_and_unreadable_list_is_transient() {
+        for list in [Some(vec!["other".into()]), None] {
+            let f = restore_fixture();
+            f.db.conn().execute_batch("UPDATE hosts SET kind='wsl', distro='ac-test-retry', target=NULL WHERE id='ssh:demo'; UPDATE sessions SET lost_reason=NULL;").unwrap();
+            drop_attach(&f);
+            let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+            let transport = PretendRetry {
+                running_list: Some(list.clone()),
+                ..Default::default()
+            };
+            f.runtime.retry_one_with(&f.id, &token, &transport);
+            let plan = f.runtime.reconnect_plan(&f.id);
+            let reason: Option<String> =
+                f.db.conn()
+                    .query_row(
+                        "SELECT lost_reason FROM sessions WHERE id=?1",
+                        [&f.id],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+            f.runtime.begin_shutdown();
+            assert!(
+                transport.calls.lock().unwrap().is_empty(),
+                "stopped or unreadable WSL list must run no command"
+            );
+            assert_eq!(reason.as_deref(), list.as_ref().map(|_| "wsl_stopped"));
+            assert_eq!(plan.is_some(), list.is_none());
+        }
+    }
+
+    // S-UB-13
+    #[test]
+    fn retry_records_only_its_session_boot() {
+        let f = restore_fixture();
+        let health = crate::hosts::health::parse_health(include_str!(
+            "../../../../fixtures/protocol/ubuntu/health-2404.txt"
+        ))
+        .unwrap();
+        let expected = format!("-/{}", health.boot_id.unwrap());
+        // The same previously observed host boot avoids real loss-detection I/O
+        // even when the old, host-wide save path is used in the regression run.
+        f.db.conn()
+            .execute(
+                "INSERT INTO host_boots(host_id, boot_id, read_at) VALUES('ssh:demo', ?1, '42')",
+                [&expected],
+            )
+            .unwrap();
+        f.db.conn()
+            .execute("UPDATE sessions SET lost_reason=NULL WHERE id=?1", [&f.id])
+            .unwrap();
+        drop_attach(&f);
+        let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+        f.runtime.retry_one_with(
+            &f.id,
+            &token,
+            &SystemRetryTransport(CommandRetryIo::default()),
+        );
+        let host_read_at: String =
+            f.db.conn()
+                .query_row(
+                    "SELECT read_at FROM host_boots WHERE host_id='ssh:demo'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+        let boot: Option<String> =
+            f.db.conn()
+                .query_row("SELECT boot_id FROM sessions WHERE id=?1", [&f.id], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+        f.runtime.begin_shutdown();
+        f.runtime.pty.kill(&f.id).unwrap();
+        assert_eq!(boot, Some(expected));
+        assert_eq!(
+            host_read_at, "42",
+            "an attach must not publish a host-wide health read"
+        );
+    }
+
+    // S-UB-13
+    #[test]
+    fn retry_exit_after_stop_does_not_start_episode() {
+        unconfirmed_exit_after_episode_ends(false);
+    }
+
+    // S-UB-13
+    #[test]
+    fn retry_exit_after_expiry_does_not_restart_deadline() {
+        unconfirmed_exit_after_episode_ends(true);
+    }
+
+    fn unconfirmed_exit_after_episode_ends(expire: bool) {
+        let f = restore_fixture();
+        f.db.conn()
+            .execute("UPDATE sessions SET lost_reason=NULL WHERE id=?1", [&f.id])
+            .unwrap();
+        drop_attach(&f);
+        let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+        f.runtime.retry_one_with(
+            &f.id,
+            &token,
+            &PretendRetry {
+                keep_open: true,
+                ..Default::default()
+            },
+        );
+        let run = f.runtime.trackers.lock().unwrap()[&f.id].run.clone();
+        if expire {
+            let dropped = f.runtime.retries.lock().unwrap()[&f.id].dropped;
+            f.runtime.retry_tick(dropped + Duration::from_secs(1800));
+        } else {
+            f.runtime.session_reconnect_stop(f.id.clone()).unwrap();
+        }
+        f.runtime.process_exited(&f.id, &run, false, Some(255));
+        let restarted = f.runtime.reconnect_plan(&f.id).is_some();
+        f.runtime.begin_shutdown();
+        f.runtime.pty.kill(&f.id).unwrap();
+        assert!(!restarted, "dead retry callback created another episode");
+    }
+
+    // S-UB-13
+    #[test]
+    fn auto_reconnect_transport_drop_table() {
+        for kind in [HostKind::Ssh, HostKind::Wsl, HostKind::Docker] {
+            for code in [None, Some(0), Some(1), Some(255)] {
+                let f = restore_fixture();
+                let session = f.sessions.get(&f.id).unwrap();
+                let tracker = ActivityTracker::for_session(session.agent, None);
+                let run = tracker.run.clone();
+                f.runtime
+                    .trackers
+                    .lock()
+                    .unwrap()
+                    .insert(f.id.clone(), tracker);
+                f.runtime
+                    .remote_runs
+                    .lock()
+                    .unwrap()
+                    .insert(f.id.clone(), (kind, session));
+                f.db.conn()
+                    .execute("UPDATE hosts SET enabled=0 WHERE id='ssh:demo'", [])
+                    .unwrap();
+                f.runtime.process_exited(&f.id, &run, false, code);
+                let actual = f.runtime.reconnect_plan(&f.id).is_some();
+                f.runtime.begin_shutdown();
+                let expected = (kind == HostKind::Ssh && code == Some(255))
+                    || (kind == HostKind::Wsl && code.is_some_and(|c| c != 0));
+                assert_eq!(actual, expected, "kind={kind:?}, code={code:?}");
+            }
+        }
+    }
+
+    #[derive(Default)]
     struct PretendRetry {
         calls: Mutex<Vec<&'static str>>,
         targets: Mutex<Vec<String>>,
@@ -2957,8 +3398,17 @@ mod tests {
         instant_exit: bool,
         keep_open: bool,
         boot: crate::hosts::boot::BootId,
+        running_list: Option<Option<Vec<String>>>,
     }
     impl RetryTransport for PretendRetry {
+        fn running(&self, host: &Host) -> Option<bool> {
+            match &self.running_list {
+                Some(names) => names.as_ref().map(|names| {
+                    crate::monitor::remote::may_probe(host.distro.as_deref().unwrap(), names)
+                }),
+                None => Some(true),
+            }
+        }
         fn missing_boot(&self, _: &Host) -> (crate::hosts::boot::BootId, bool) {
             (self.boot.clone(), false)
         }
@@ -3004,7 +3454,13 @@ mod tests {
                 .push(words.last().unwrap().clone());
             self.calls.lock().unwrap().push("attach-session");
             if self.instant_exit || self.keep_open {
-                let tracker = ActivityTracker::for_session(session.agent, None);
+                let mut tracker = ActivityTracker::for_session(session.agent, None);
+                tracker.retry_episode = runtime
+                    .retries
+                    .lock()
+                    .unwrap()
+                    .get(&session.id)
+                    .map(|retry| (retry.token.clone(), retry.confirmed.clone()));
                 let run = tracker.run.clone();
                 runtime
                     .trackers
@@ -3253,17 +3709,25 @@ mod tests {
             .execute("UPDATE sessions SET lost_reason=NULL WHERE id=?1", [&f.id])
             .unwrap();
         let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
-        let transport = PretendRetry::default();
+        let transport = SystemRetryTransport(CommandRetryIo::default());
         f.runtime.retry_one_with(&f.id, &token, &transport);
-        assert_eq!(
-            *transport.calls.lock().unwrap(),
-            ["has-session", "attach-session"]
-        );
-        assert_eq!(
-            *transport.targets.lock().unwrap(),
-            ["=ac-00000001", "=ac-00000001"]
-        );
+        let commands = transport.0.commands.lock().unwrap();
+        assert_eq!(commands.len(), 2, "exactly has-session then attach-session");
+        for (args, verb) in commands.iter().zip(["has-session", "attach-session"]) {
+            let text = args.last().unwrap();
+            let expected = format!("'tmux' '-L' 'ac-{}' '{verb}' '-t' '=ac-00000001'", f.id);
+            assert!(
+                text.contains(&expected),
+                "isolated socket, exact target and retry verb"
+            );
+            assert!(
+                !text.contains("new-session"),
+                "retry must never create a session"
+            );
+        }
+        drop(commands);
         f.runtime.begin_shutdown();
+        f.runtime.pty.kill(&f.id).unwrap();
 
         let f = restore_fixture();
         f.db.conn()

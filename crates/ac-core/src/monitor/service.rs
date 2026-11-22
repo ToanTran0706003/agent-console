@@ -339,8 +339,20 @@ impl ProbeHealth {
 }
 
 fn publish_timeout(state: &Mutex<State>, health: &Mutex<ProbeHealth>, id: &str, now: Instant) {
+    publish_timeout_with(state, health, id, now, || {});
+}
+
+fn publish_timeout_with(
+    state: &Mutex<State>,
+    health: &Mutex<ProbeHealth>,
+    id: &str,
+    now: Instant,
+    boundary: impl FnOnce(),
+) {
     let mut state = lock(state);
-    if health.lock().unwrap().no_data(now) {
+    let no_data = health.lock().unwrap().no_data(now);
+    boundary();
+    if no_data {
         state.set_remote_state(id, HostState::NoData);
     }
 }
@@ -961,29 +973,43 @@ mod tests {
             .unwrap()
             .health
             .clone();
-        // The reader owns state first, then updates health and publishes its valid block.
-        let mut reading = lock(&state);
-        let (started, ready) = std::sync::mpsc::channel();
-        let tick_state = state.clone();
-        let tick_health = health.clone();
-        let tick = thread::spawn(move || {
-            started.send(()).unwrap();
-            publish_timeout(
-                &tick_state,
-                &tick_health,
-                "ssh:box",
-                now + Duration::from_secs(30),
-            );
-        });
-        ready.recv().unwrap();
-        thread::sleep(Duration::from_millis(100));
-        health
-            .lock()
-            .unwrap()
-            .block(now + Duration::from_secs(30), true);
-        reading.set_remote_state("ssh:box", HostState::Running);
-        drop(reading);
-        tick.join().unwrap();
+        let published = std::sync::atomic::AtomicBool::new(false);
+        // Try the reader precisely after the timeout's health read, before publishing.
+        // With the old health -> state order it publishes a valid block here,
+        // then the stale timeout overwrites that block with NoData.
+        publish_timeout_with(
+            &state,
+            &health,
+            "ssh:box",
+            now + Duration::from_secs(30),
+            || {
+                thread::scope(|scope| {
+                    scope
+                        .spawn(|| {
+                            if let Ok(mut reading) = state.try_lock() {
+                                health
+                                    .lock()
+                                    .unwrap()
+                                    .block(now + Duration::from_secs(30), true);
+                                reading.set_remote_state("ssh:box", HostState::Running);
+                                published.store(true, Ordering::SeqCst);
+                            }
+                        })
+                        .join()
+                        .unwrap();
+                });
+            },
+        );
+        if published.load(Ordering::SeqCst) {
+            assert_eq!(remote(&state, "ssh:box").unwrap().state, HostState::Running);
+        } else {
+            let mut reading = lock(&state);
+            health
+                .lock()
+                .unwrap()
+                .block(now + Duration::from_secs(30), true);
+            reading.set_remote_state("ssh:box", HostState::Running);
+        }
         assert_eq!(remote(&state, "ssh:box").unwrap().state, HostState::Running);
         drop(probes);
     }

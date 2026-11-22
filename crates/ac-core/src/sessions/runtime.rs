@@ -34,6 +34,14 @@ pub trait RuntimeReporter: Send + Sync {
     ) -> Result<()> {
         Ok(())
     }
+    fn record_retry_boot(
+        &self,
+        id: &str,
+        host: &Host,
+        health: Option<&crate::hosts::health::HostHealth>,
+    ) -> Result<()> {
+        self.record_remote_boot(id, host, health)
+    }
     fn terminal_host_operation(&self, _id: &str) -> Result<std::sync::Arc<std::sync::Mutex<()>>> {
         Err(crate::CoreError::Invalid(
             "Remote terminal operation refused".into(),

@@ -82,6 +82,16 @@ impl RuntimeReporter for SessionService {
         if let Some(health) = health {
             crate::hosts::health::save_read(&self.db, host, health)?;
         }
+        self.record_retry_boot(id, host, health)
+    }
+    fn record_retry_boot(
+        &self,
+        id: &str,
+        host: &crate::model::Host,
+        health: Option<&crate::hosts::health::HostHealth>,
+    ) -> Result<()> {
+        // A successful attach proves only this session exists. Host-wide loss
+        // detection belongs to the monitor's health read, not a session retry.
         let boot = crate::hosts::boot::BootId::from_health(host.kind, health);
         // An unreadable part never overwrites a good recording: Unknown would hide a later reboot.
         let complete = boot.linux.is_some()
