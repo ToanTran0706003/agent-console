@@ -856,7 +856,7 @@ reboot_check(host_id: String) -> RebootCheck;
 - Git runs through `git::Runner::Host`: `status --porcelain=v2`; `rev-list --count HEAD --not --remotes`.
 - The check never sends a reboot.
 
-- [ ] **Failing tests** (`// S-UB-7`):
+- [x] **Failing tests** (`// S-UB-7`):
   - `reboot_refuses_local_wsl_docker`;
   - `parse_sudo_l_table` (root, NOPASSWD, password needed, not allowed, garbage → Unknown);
   - `root_needs_no_sudo`;
@@ -865,7 +865,7 @@ reboot_check(host_id: String) -> RebootCheck;
   - `check_never_sends_reboot`;
   - `reboot_argv_table` (check words only; no user text);
   - `fake_reboot_check_shape`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::reboot`; `npm --prefix ui test -- src/ipc/fake.reboot.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::reboot`; `npm --prefix ui test -- src/ipc/fake.reboot.test.ts`;
   `npm run check`.
 
 ### Task M13-T14 (R): Agent-aware maintenance: state machine and holds
