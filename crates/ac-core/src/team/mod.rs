@@ -630,9 +630,6 @@ pub type LeadLaunch = (Vec<String>, Vec<(String, String)>);
 pub struct TeamService {
     run_id: String,
     restore_gate: Mutex<()>,
-    /// Held from the gate of a terminal worker's task write (paste or Enter) until its outcome is saved (`enter_lock`), and
-    /// by a discard while it deletes the saved work: a discard sees a task before its paste, or its saved outcome.
-    enter_gate: Mutex<()>,
     terminal: OnceLock<Weak<crate::sessions::terminal::TerminalRuntime>>,
     terminal_sessions: Mutex<HashSet<String>>,
     data_dir: PathBuf,
@@ -1348,15 +1345,15 @@ impl TeamService {
             .unwrap_or_else(PoisonError::into_inner);
         let lead = self.lead_session(lead_id)?;
         let mut state = self.lock();
-        // A terminal task write that is going out is saved first; a paste that comes after finds its row gone.
-        let entering = self.enter_lock();
         let mut conn = self.sessions.db.conn();
         let tx = conn.transaction()?;
         // Remove only messages represented by this lead's durable pending rows.
         tx.execute("DELETE FROM settings WHERE key IN (SELECT 'team.sending:' || id FROM team_pending WHERE lead_id=?1 AND kind='message')", [lead_id])?;
         tx.execute("DELETE FROM queued_messages WHERE id IN (SELECT id FROM team_pending WHERE lead_id=?1 AND kind='message')", [lead_id])?;
         // At most once: a task this run is handing off right now may already be with its worker. It stays, marked; its
-        // delivery then deletes it (sent), deletes it for the discard (no byte went out), or leaves it uncertain.
+        // delivery then deletes it (sent), deletes it for the discard (no byte went out), or leaves it uncertain. The
+        // database mutex orders this against the hand-off's mark, acknowledgement and take-back: no lock is held across
+        // a write to an agent.
         let in_flight = "kind='worker' AND owner IS NOT NULL AND substr(owner,1,length(?2))=?2 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0";
         let run = format!("{}/", self.run_id);
         tx.execute(&format!("UPDATE team_pending SET payload=json_set(payload,'$.discarded',json('true')) WHERE lead_id=?1 AND {in_flight}"), rusqlite::params![lead_id, run])?;
@@ -1365,7 +1362,6 @@ impl TeamService {
             rusqlite::params![lead_id, run],
         )?;
         tx.commit()?;
-        drop(entering);
         state.queue.retain(|q| q.lead_id != lead_id);
         drop(conn);
         drop(state);
@@ -1526,7 +1522,6 @@ impl TeamService {
         Arc::new_cyclic(|weak| TeamService {
             run_id: new_id(),
             restore_gate: Mutex::new(()),
-            enter_gate: Mutex::new(()),
             terminal: OnceLock::new(),
             terminal_sessions: Mutex::new(HashSet::new()),
             data_dir,
@@ -2433,8 +2428,8 @@ impl TeamService {
         });
     }
 
-    /// The gate of a task's paste, under `enter_lock`: the first byte of the task may reach the agent from here on, so it
-    /// is marked (at most once).
+    /// The gate of a task's paste: the first byte of the task may reach the agent from here on, so it is marked (at most
+    /// once), in one conditional update.
     pub(crate) fn terminal_handoff(
         &self,
         queue_id: &str,
@@ -2452,13 +2447,6 @@ impl TeamService {
             return Err(CoreError::Conflict(STOPPED.into()));
         }
         Ok(())
-    }
-
-    /// Never held while taking `State`, a tracker lock or the PTY's writer: only the database is taken under it.
-    pub(crate) fn enter_lock(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.enter_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A paste that put no byte in the terminal: the task was not handed off (`Claim::unmark_handoff`).
@@ -6881,9 +6869,10 @@ enabled = false
         );
     }
 
-    // S-UB-5: the Enter's lock is held until the hand-off is acknowledged in the database: a discard waits for it.
+    // S-UB-5: a discard between the Enter and its acknowledgement does not wait for it and does not delete the task
+    // (the hand-off is under way); the acknowledgement then removes it.
     #[test]
-    fn team_restore_discard_waits_for_the_terminal_acknowledgement() {
+    fn team_restore_discard_at_the_terminal_acknowledgement_keeps_the_task_until_acked() {
         let r = pending_rig();
         let worker = terminal_linked_job(&r);
         terminal_task_handed_to_tracker(&r, &worker);
@@ -6895,26 +6884,74 @@ enabled = false
             let seen = seen.clone();
             r.core.team.set_test_point(move |phase, _| {
                 if phase == "acknowledging" {
-                    let finished = Arc::new(AtomicBool::new(false));
-                    let (team, lead, done) =
-                        (team.upgrade().unwrap(), lead.clone(), finished.clone());
-                    let handle = std::thread::spawn(move || {
+                    let (team, lead) = (team.upgrade().unwrap(), lead.clone());
+                    let (done, wait) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
                         team.pending_discard(&lead).unwrap();
-                        done.store(true, Ordering::SeqCst);
+                        let kept = team.sessions.db.conn().query_row("SELECT COUNT(*) FROM team_pending WHERE lead_id=?1 AND json_extract(payload,'$.handoff_started')=1", [&lead], |r| r.get::<_, i64>(0)).unwrap();
+                        let _ = done.send(kept);
                     });
-                    std::thread::sleep(Duration::from_millis(300));
-                    *seen.lock().unwrap() = Some((handle, finished.load(Ordering::SeqCst)));
+                    *seen.lock().unwrap() = Some(wait.recv_timeout(Duration::from_secs(5)));
                 }
             });
         }
         assert_eq!(r.core.terminal.test_write_worker(&worker.id, true), ["\r"]);
-        let (handle, early) = seen.lock().unwrap().take().expect("no acknowledgement");
-        handle.join().unwrap();
-        assert!(
-            !early,
-            "the discard ran between the Enter and its acknowledgement"
+        let kept = seen.lock().unwrap().take().expect("no acknowledgement");
+        assert_eq!(
+            kept,
+            Ok(1),
+            "the discard must finish at once and keep the task whose hand-off is under way"
         );
         assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+    }
+
+    // S-UB-5: a PTY write that blocks (ConPTY back-pressure, up to 20k characters) holds no team lock and no tracker
+    // lock: a discard returns at once and the team state and the trackers stay usable.
+    #[test]
+    fn team_restore_blocked_terminal_write_leaves_discard_and_state_free() {
+        let r = pending_rig();
+        let worker = terminal_linked_job(&r);
+        terminal_task_handed_to_tracker(&r, &worker);
+        let mut free = None;
+        r.core.terminal.test_advance_worker(&worker.id, |_, gate| {
+            gate()?;
+            let (team, terminal) = (r.core.team.clone(), r.core.terminal.clone());
+            let (lead, id) = (r.lead.id.clone(), worker.id.clone());
+            let (done, wait) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                team.pending_discard(&lead).unwrap();
+                drop(team.lock());
+                terminal.notified(&id);
+                let _ = done.send(());
+            });
+            free = Some(wait.recv_timeout(Duration::from_secs(5)).is_ok());
+            Ok(())
+        });
+        assert_eq!(
+            free,
+            Some(true),
+            "a blocked PTY write froze the discard, the team state or the trackers"
+        );
+    }
+
+    // S-UB-5: a terminal worker between the paste and the Enter of a task takes no second task.
+    #[test]
+    fn team_restore_terminal_worker_takes_no_second_task_mid_handoff() {
+        let r = pending_rig();
+        let worker = terminal_linked_job(&r);
+        let (id, _) = terminal_task_handed_to_tracker(&r, &worker);
+        assert_eq!(r.core.terminal.test_write_worker(&worker.id, true).len(), 1);
+        assert!(
+            r.core
+                .terminal
+                .queue_team_task(&worker.id, "another task", Some(("other", "someone")))
+                .is_err(),
+            "a second task was taken while the first one's hand-off was under way"
+        );
+        assert_eq!(r.core.terminal.test_write_worker(&worker.id, true), ["\r"]);
+        assert!(pending(&r.core, &r.lead.id, "worker")
+            .iter()
+            .all(|row| row.0 != id));
     }
 
     // S-UB-5: the PTY has ended but its exit callback has not removed the tracker yet: the hand-off is refused, so the

@@ -594,6 +594,13 @@ struct WorkerStartup {
     timing: TeamTerminalTiming,
 }
 
+/// What one look at a worker's startup writes (`TerminalRuntime::plan_worker`).
+struct WorkerStep {
+    claim: Option<(String, String)>,
+    writes: Vec<String>,
+    advanced: Result<bool>,
+}
+
 impl Drop for WorkerStartup {
     fn drop(&mut self) {
         if let (Some((id, owner)), Some(team)) = (&self.queue_id, self.claim_team.upgrade()) {
@@ -1009,13 +1016,22 @@ impl TerminalRuntime {
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(500));
             let Some(runtime) = weak.upgrade() else { break };
-            let mut trackers = runtime.trackers.lock().unwrap();
-            for (id, tracker) in trackers.iter_mut() {
-                if runtime.pty.is_alive(id) {
-                    runtime.advance_worker(id, tracker);
+            let ids: Vec<String> = runtime.trackers.lock().unwrap().keys().cloned().collect();
+            for id in ids {
+                if !runtime.pty.is_alive(&id) {
+                    continue;
+                }
+                let ready = runtime
+                    .team()
+                    .is_some_and(|team| crate::team::hooks::is_ready(&team, &id));
+                runtime.tick_worker(&id, ready, |text, gate| {
+                    runtime.pty.write_gated(&id, text, gate)
+                });
+                let mut trackers = runtime.trackers.lock().unwrap();
+                if let Some(tracker) = trackers.get_mut(&id) {
                     if let Some(activity) = tracker.tick(Instant::now()) {
                         if tracker.worker.is_none() {
-                            runtime.report_activity(id, activity);
+                            runtime.report_activity(&id, activity);
                         }
                     }
                 }
@@ -1068,6 +1084,12 @@ impl TerminalRuntime {
             .filter(|_| self.pty_alive(id))
             .and_then(|t| t.worker.as_mut())
             .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
+        // A task whose hand-off is under way (waiting, pasted, or not yet acknowledged) keeps the worker.
+        if startup.task.is_some() || startup.pasted.is_some() || startup.queue_id.is_some() {
+            return Err(CoreError::Process(
+                "terminal worker is busy with a task".into(),
+            ));
+        }
         startup.task = Some(task.into());
         startup.queue_id = queue_id.map(|(id, owner)| (id.into(), owner.into()));
         startup.claim_team = self.team.get().cloned().unwrap_or_default();
@@ -1097,6 +1119,36 @@ impl TerminalRuntime {
         }
     }
 
+    /// One look of the tick thread at a worker's tracker. The tracker lock is let go while the PTY is written: its reader
+    /// needs the lock for every read, and a reader that waits lets ConPTY stop taking input (a write that never ends).
+    fn tick_worker(
+        &self,
+        id: &str,
+        ready: bool,
+        write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
+    ) {
+        let (run, team, step) = {
+            let mut trackers = self.trackers.lock().unwrap();
+            let Some(tracker) = trackers.get_mut(id) else {
+                return;
+            };
+            let Some((team, step)) = self.plan_worker(id, tracker, ready) else {
+                return;
+            };
+            (tracker.run.clone(), team, step)
+        };
+        let result = self.write_worker(&team, id, step, write);
+        let mut trackers = self.trackers.lock().unwrap();
+        // A tracker that ended (or a new run) meanwhile: its claim was released when it was dropped.
+        if let Some(tracker) = trackers
+            .get_mut(id)
+            .filter(|tracker| Arc::ptr_eq(&tracker.run, &run))
+        {
+            self.settle_worker(&team, id, tracker, result);
+        }
+    }
+
+    #[cfg(test)]
     fn advance_worker(&self, id: &str, tracker: &mut ActivityTracker) {
         let ready = self
             .team()
@@ -1106,39 +1158,71 @@ impl TerminalRuntime {
         });
     }
 
+    /// [`Self::tick_worker`] on a tracker the caller holds (tests with a tracker of their own).
+    #[cfg(test)]
     fn advance_worker_with(
         &self,
         id: &str,
         tracker: &mut ActivityTracker,
         ready: bool,
-        mut write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
+        write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) {
-        let Some(startup) = tracker.worker.as_mut() else {
-            return;
-        };
-        let Some(team) = self.team() else {
-            return;
-        };
+        if let Some((team, step)) = self.plan_worker(id, tracker, ready) {
+            let result = self.write_worker(&team, id, step, write);
+            self.settle_worker(&team, id, tracker, result);
+        }
+    }
+
+    /// Under the tracker lock: what the worker's startup writes now. Its state moves on as if the writes succeed;
+    /// [`Self::settle_worker`] takes that back for a write that fails.
+    fn plan_worker(
+        &self,
+        id: &str,
+        tracker: &mut ActivityTracker,
+        ready: bool,
+    ) -> Option<(Arc<TeamService>, WorkerStep)> {
+        let startup = tracker.worker.as_mut()?;
+        let team = self.team()?;
         if ready && !startup.ready && startup.warned {
             if let Some(reporter) = self.reporter() {
                 reporter.report(id, StateInput::UserStopped);
             }
         }
-        let claim = startup.queue_id.clone();
-        // Taken at the gate of a task write and kept until its outcome is saved (below): a discard sees the task before
-        // its paste, or its saved outcome. Only the database is taken under it.
-        let mut entering = None;
+        let mut writes = Vec::new();
         let advanced = startup.advance(Instant::now(), ready, |text| {
-            let Some((queue_id, owner)) = &claim else {
-                return write(text, &mut || Ok(()));
+            writes.push(text.to_owned());
+            Ok(())
+        });
+        let claim = startup.queue_id.clone();
+        Some((
+            team,
+            WorkerStep {
+                claim,
+                writes,
+                advanced,
+            },
+        ))
+    }
+
+    /// With no lock held: the writes, each behind its gate. At most once (CEO ruling 22/11): the paste's gate marks the
+    /// hand-off (one conditional update), since the first byte of the task may reach the agent from there on; a paste
+    /// that put no byte in the terminal takes the mark back.
+    fn write_worker(
+        &self,
+        team: &TeamService,
+        id: &str,
+        step: WorkerStep,
+        mut write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
+    ) -> Result<bool> {
+        let warn = step.advanced?;
+        for text in &step.writes {
+            let Some((queue_id, owner)) = &step.claim else {
+                write(text, &mut || Ok(()))?;
+                continue;
             };
             let mut marked = false;
             let result = write(text, &mut || {
-                if entering.is_none() {
-                    entering = Some(team.enter_lock());
-                }
                 if text.starts_with("\x1b[200~") {
-                    // At most once (CEO ruling 22/11): the first byte of the task may reach the agent from here on.
                     team.terminal_handoff(queue_id, owner, id)?;
                     marked = true;
                 } else if text == "\r" {
@@ -1149,17 +1233,23 @@ impl TerminalRuntime {
             if marked && result.as_ref().is_err_and(crate::agents::is_unsent) {
                 team.terminal_unsent(queue_id, owner);
             }
-            result
-        });
-        // The Enter went out: the task is delivered. A paste or an Enter that failed after the gate leaves it marked
-        // (uncertain, never sent again by itself); one that put no byte out was unmarked above.
-        if startup.submitted.is_some() {
-            if let Some((queue_id, owner)) = startup.queue_id.take() {
-                team.acknowledge_worker(&queue_id, &owner);
-            }
+            result?;
         }
-        drop(entering);
-        match advanced {
+        Ok(warn)
+    }
+
+    /// Under the tracker lock again: what the writes came to.
+    fn settle_worker(
+        &self,
+        team: &TeamService,
+        id: &str,
+        tracker: &mut ActivityTracker,
+        result: Result<bool>,
+    ) {
+        let Some(startup) = tracker.worker.as_mut() else {
+            return;
+        };
+        match result {
             // Claude's dialog is the folder's trust; whatever Codex shows (its trust prompt, an update, a panel) is the user's
             Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
             Ok(true) => team.terminal_trust_wait(id),
@@ -1167,6 +1257,8 @@ impl TerminalRuntime {
             Err(_) => {
                 startup.task = None;
                 startup.pasted = None;
+                // An Enter that failed submitted nothing for sure: the task stays marked (uncertain), never acknowledged.
+                startup.submitted = None;
                 if let Some(reporter) = self.reporter() {
                     reporter.report(
                         id,
@@ -1177,6 +1269,13 @@ impl TerminalRuntime {
                 }
                 let _ = self.pty.kill(id);
                 team.terminal_delivered(id);
+            }
+        }
+        // The Enter went out: the task is delivered. A paste or an Enter that failed after its gate leaves it marked
+        // (uncertain, never sent again by itself); one that put no byte out was unmarked in `write_worker`.
+        if startup.submitted.is_some() {
+            if let Some((queue_id, owner)) = startup.queue_id.take() {
+                team.acknowledge_worker(&queue_id, &owner);
             }
         }
         // The task counts as taken up when Claude's UserPromptSubmit hook arrives or, for Codex, at its first `working`
@@ -1329,8 +1428,10 @@ impl TerminalRuntime {
     /// Test seam: one look of the tick thread at a tracker `test_terminal_worker` made (it skips the live-PTY check).
     #[cfg(test)]
     pub(crate) fn test_tick(&self, id: &str) {
-        let mut trackers = self.trackers.lock().unwrap();
-        self.advance_worker(id, trackers.get_mut(id).unwrap());
+        let ready = self
+            .team()
+            .is_some_and(|team| crate::team::hooks::is_ready(&team, id));
+        self.tick_worker(id, ready, |text, gate| self.pty.write_gated(id, text, gate));
     }
 
     #[cfg(test)]
@@ -1355,8 +1456,9 @@ impl TerminalRuntime {
         id: &str,
         write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) {
-        let mut trackers = self.trackers.lock().unwrap();
-        trackers
+        self.trackers
+            .lock()
+            .unwrap()
             .get_mut(id)
             .unwrap()
             .worker
@@ -1364,7 +1466,7 @@ impl TerminalRuntime {
             .unwrap()
             .timing
             .paste_gap = Duration::ZERO;
-        self.advance_worker_with(id, trackers.get_mut(id).unwrap(), true, write);
+        self.tick_worker(id, true, write);
     }
 
     #[cfg(test)]
