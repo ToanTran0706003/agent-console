@@ -99,43 +99,37 @@ fn probe_sections(stdout: &str) -> Option<(u32, &str, &str, i32)> {
     Some((uid.parse().ok()?, user, sudo.trim(), code))
 }
 
-/// A failed/truncated transport never grants permission. sudo's command-only listing is
-/// accepted only with exit zero; a NOPASSWD rule must be the entire listing.
+/// A complete probe frame and a successful transport are required for permission.
+/// A NOPASSWD rule must be the entire sudo listing.
 pub fn parse_sudo_l(stdout: &str, code: Option<i32>) -> RebootPermission {
-    let (text, code) = if stdout.starts_with("@@uid") {
-        if code != Some(0) {
-            return RebootPermission::Unknown;
-        }
-        let Some((uid, _, sudo, sudo_code)) = probe_sections(stdout) else {
-            return RebootPermission::Unknown;
-        };
-        if uid == 0 {
-            return if sudo.is_empty() && sudo_code == 0 {
-                RebootPermission::Root
-            } else {
-                RebootPermission::Unknown
-            };
-        }
-        (sudo, Some(sudo_code))
-    } else {
-        (stdout.trim(), code)
+    if code != Some(0) {
+        return RebootPermission::Unknown;
+    }
+    let Some((uid, _, text, sudo_code)) = probe_sections(stdout) else {
+        return RebootPermission::Unknown;
     };
-    match code {
-        Some(0) if REBOOT_PATHS.contains(&text) => RebootPermission::Sudo,
-        Some(0)
-            if {
-                ["(root) NOPASSWD: ", "(ALL) NOPASSWD: "]
-                    .iter()
-                    .any(|prefix| {
-                        text.strip_prefix(prefix)
-                            .is_some_and(|path| REBOOT_PATHS.contains(&path))
-                    })
-            } =>
+    if uid == 0 {
+        return if text.is_empty() && sudo_code == 0 {
+            RebootPermission::Root
+        } else {
+            RebootPermission::Unknown
+        };
+    }
+    match sudo_code {
+        0 if REBOOT_PATHS.contains(&text) => RebootPermission::Sudo,
+        0 if {
+            ["(root) NOPASSWD: ", "(ALL) NOPASSWD: "]
+                .iter()
+                .any(|prefix| {
+                    text.strip_prefix(prefix)
+                        .is_some_and(|path| REBOOT_PATHS.contains(&path))
+                })
+        } =>
         {
             RebootPermission::Sudo
         }
-        Some(1) if text == PASSWORD_REQUIRED => RebootPermission::SudoNeedsPassword,
-        Some(1) if denied_listing(text) => RebootPermission::Denied,
+        1 if text == PASSWORD_REQUIRED => RebootPermission::SudoNeedsPassword,
+        1 if denied_listing(text) => RebootPermission::Denied,
         _ => RebootPermission::Unknown,
     }
 }
@@ -307,8 +301,15 @@ fn reboot_check_with(
             _ => (String::new(), None),
         },
         |path, args| {
+            // Only reboot preflight suppresses optional index writes and hooks;
+            // the shared builder still supplies core.fsmonitor=false.
+            let args = [
+                ["--no-optional-locks", "-c", "core.hooksPath=/dev/null"].as_slice(),
+                args,
+            ]
+            .concat();
             let argv = crate::git::Runner::Host(host.clone())
-                .git_argv(Path::new(path), args)
+                .git_argv(Path::new(path), &args)
                 .map_err(crate::CoreError::from);
             run(argv)
                 .filter(|(_, code)| *code == Some(0))
@@ -361,6 +362,115 @@ impl crate::Core {
 mod tests {
     use super::*;
     use crate::model::{HostKind, SessionState};
+
+    // Independent security expectations: do not derive these from production constants.
+    const EXPECTED_PROBE: &str = "export LC_ALL=C\nuid=$(id -u) || exit 97\nuser=$(id -un) || exit 97\necho @@uid; echo \"$uid\"\necho @@user; echo \"$user\"\necho @@sudo\nif [ \"$uid\" = 0 ]; then code=0; else sudo -n -l reboot 2>&1; code=$?; fi\necho; echo @@code; echo \"$code\"; echo @@end\n";
+    const EXPECTED_STATUS: &str = "export LC_ALL=C\necho @@boot; echo @@os; echo @@reboot\nif [ -r /var/run/reboot-required ]; then echo 1; else echo 0; fi\necho; echo @@updates\nif [ -r /var/lib/update-notifier/updates-available ]; then cat /var/lib/update-notifier/updates-available; else echo @@missing; fi\necho; echo @@failed; echo @@df; echo @@end\n";
+
+    // Decode the single-quoted POSIX words, including escaped apostrophes.
+    fn decoded_words(line: &str) -> Vec<String> {
+        let (mut words, mut word, mut started, mut quoted) =
+            (Vec::new(), String::new(), false, false);
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            match (quoted, c) {
+                (true, '\'') => quoted = false,
+                (true, c) => word.push(c),
+                (false, '\'') => (quoted, started) = (true, true),
+                (false, '\\') => {
+                    assert!(chars.next() == Some('\''), "invalid shell escape");
+                    word.push('\'');
+                    started = true;
+                }
+                (false, ' ') if started => {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+                (false, ' ') => {}
+                _ => panic!("unexpected unquoted shell word"),
+            }
+        }
+        assert!(!quoted, "unclosed shell quote");
+        if started {
+            words.push(word);
+        }
+        words
+    }
+
+    fn read_only_script(text: &str) -> bool {
+        let text = text.replacen("sudo -n -l reboot", "permission-list", 1);
+        !text
+            .split(|c: char| c.is_whitespace() || "'\";&|()<>`$/".contains(c))
+            .any(|word| {
+                [
+                    "sudo",
+                    "reboot",
+                    "shutdown",
+                    "systemctl",
+                    "poweroff",
+                    "halt",
+                ]
+                .contains(&word)
+            })
+    }
+
+    // S-UB-7
+    #[test]
+    fn forbidden_word_scan_rejects_shell_operators_and_extra_sudo() {
+        assert!(read_only_script(EXPECTED_PROBE));
+        assert!(read_only_script(EXPECTED_STATUS));
+        for script in [
+            "true&reboot|true",
+            "true|reboot&true",
+            "sudo -n -l reboot; sudo -n true",
+        ] {
+            assert!(!read_only_script(script), "unsafe script accepted");
+        }
+        for operator in [";", "&", "|", "(", ")", "<", ">", "`", "$(", "\n", "\t"] {
+            assert!(!read_only_script(&format!(
+                "true{operator}reboot{operator}true"
+            )));
+        }
+    }
+
+    // S-UB-7
+    #[test]
+    fn production_refuses_incomplete_probe_and_failed_outer_exit() {
+        let framed = include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-nopasswd.txt");
+        let root = include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-root.txt");
+        for (stdout, code) in [
+            ("/usr/sbin/reboot", Some(0)),
+            ("(root) NOPASSWD: /usr/sbin/reboot", Some(0)),
+            ("@@uid\n0\n@@user\nroot", Some(0)),
+            (framed.trim_end().trim_end_matches("@@end"), Some(0)),
+            (framed, Some(1)),
+            (framed, None),
+            (root, Some(1)),
+            (root, None),
+        ] {
+            let mut sent = 0;
+            let check = reboot_check_with(&host(HostKind::Ssh), &[], |_, _| {
+                sent += 1;
+                Ok(Some((
+                    crate::proc::Captured {
+                        success: code == Some(0),
+                        stdout: if sent == 1 {
+                            stdout.into()
+                        } else {
+                            String::new()
+                        },
+                        stderr: String::new(),
+                    },
+                    code,
+                )))
+            });
+            assert!(
+                check.permission == RebootPermission::Unknown,
+                "incomplete or failed probe granted permission"
+            );
+            assert!(!check.allowed);
+        }
+    }
 
     fn host(kind: HostKind) -> Host {
         Host {
@@ -463,17 +573,17 @@ mod tests {
             ("Sorry, user demo is not allowed to execute '/usr/sbin/reboot' as root on demo-box. junk", Some(1), RebootPermission::Unknown),
             ("@@uid\n0\n@@user\njunk\nroot\n@@sudo\n\n@@code\n0\n@@end", Some(0), RebootPermission::Unknown),
             ("/usr/sbin/reboot", None, RebootPermission::Unknown),
-            ("/usr/sbin/reboot", Some(0), RebootPermission::Sudo),
+            ("/usr/sbin/reboot", Some(0), RebootPermission::Unknown),
             ("/usr/sbin/reboot", Some(1), RebootPermission::Unknown),
             (
                 "sudo: a password is required",
                 Some(1),
-                RebootPermission::SudoNeedsPassword,
+                RebootPermission::Unknown,
             ),
             (
                 "(root) NOPASSWD: /usr/sbin/reboot",
                 Some(0),
-                RebootPermission::Sudo,
+                RebootPermission::Unknown,
             ),
             (
                 "(root) NOPASSWD: /usr/sbin/reboot other",
@@ -493,11 +603,6 @@ mod tests {
         assert!(c.allowed);
         assert_eq!(c.permission, RebootPermission::Root);
         assert_eq!(c.sudoers_hint, None);
-        assert!(REBOOT_CHECK_SCRIPT.contains("if [ \"$uid\" = 0 ]"));
-        assert!(
-            REBOOT_CHECK_SCRIPT.find("else").unwrap()
-                < REBOOT_CHECK_SCRIPT.find("sudo -n -l reboot").unwrap()
-        );
     }
 
     // S-UB-7
@@ -668,9 +773,100 @@ mod tests {
 
     // S-UB-7
     #[test]
+    fn reboot_git_status_never_runs_post_index_change_hook() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // Isolate the disposable repo from injected Git configuration (the agent
+        // environment may disable hooks globally). Never print process argv.
+        let run = |args: &[&str]| {
+            let output = crate::proc::cmd("git")
+                .current_dir(dir.path())
+                .env_remove("GIT_CONFIG_COUNT")
+                .env_remove("GIT_CONFIG_PARAMETERS")
+                .args(args)
+                .output()
+                .expect("local Git could not start");
+            assert!(output.status.success(), "local Git failed");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        run(&["init", "--initial-branch=main"]);
+        std::fs::write(dir.path().join("tracked"), "initial\n").unwrap();
+        run(&["add", "tracked"]);
+        run(&[
+            "-c",
+            "user.name=Demo",
+            "-c",
+            "user.email=demo@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-m",
+            "initial",
+        ]);
+        let hook = dir.path().join(".git/hooks/post-index-change");
+        let marker = dir.path().join("hook-marker");
+        let hooks_path = hook.parent().unwrap().to_str().unwrap().replace('\\', "/");
+        run(&["config", "core.hooksPath", &hooks_path]);
+        let marker_path = marker.to_str().unwrap().replace('\\', "/");
+        std::fs::write(
+            &hook,
+            format!(
+                "#!/bin/sh\necho touched > {}\n",
+                super::super::exec::sh_quote(&marker_path)
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(dir.path().join("tracked"), "initial\n").unwrap();
+        let mut git_calls = 0;
+        reboot_check_with(
+            &host(HostKind::Ssh),
+            &[session("a", "/srv/work/a")],
+            |command, _| {
+                let args = command.get_args().last().unwrap().to_str().unwrap();
+                let words = decoded_words(args);
+                let stdout = if words.get(5).is_some_and(|w| w == "git") {
+                    git_calls += 1;
+                    let git_args: Vec<_> = words[6..].iter().map(String::as_str).collect();
+                    assert!(
+                        git_args.contains(&"--no-optional-locks"),
+                        "reboot Git permits optional index writes"
+                    );
+                    assert!(
+                        git_args
+                            .windows(2)
+                            .any(|pair| pair == ["-c", "core.hooksPath=/dev/null"]),
+                        "reboot Git permits hooks"
+                    );
+                    let output = run(&git_args);
+                    assert!(
+                        !marker.exists(),
+                        "reboot git argv executed post-index-change hook"
+                    );
+                    output
+                } else {
+                    include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-root.txt").into()
+                };
+                Ok(Some((
+                    crate::proc::Captured {
+                        success: true,
+                        stdout,
+                        stderr: String::new(),
+                    },
+                    Some(0),
+                )))
+            },
+        );
+        assert_eq!(git_calls, 2);
+        assert!(!marker.exists());
+    }
+
+    // S-UB-7
+    #[test]
     fn reboot_argv_table() {
-        assert!(REBOOT_CHECK_SCRIPT.contains("id -u"));
-        assert!(REBOOT_CHECK_SCRIPT.contains("id -un"));
         for target in ["demo", "user@demo", "demo-box.lan"] {
             let mut h = host(HostKind::Ssh);
             h.target = Some(target.into());
@@ -681,17 +877,10 @@ mod tests {
     }
 
     fn inspect_preflight(host: &Host, path: &str, root: bool) -> RebootCheck {
-        use super::super::exec::sh_quote;
         let id = "019a9c20-1234-7000-8000-12345678abcd";
-        let quote = |words: &[&str]| {
-            words
-                .iter()
-                .map(|w| sh_quote(w))
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
+        let quote = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
         let expected = [
-            quote(&["sh", "-c", REBOOT_CHECK_SCRIPT, "sh"]),
+            quote(&["sh", "-c", EXPECTED_PROBE, "sh"]),
             quote(&[
                 "tmux",
                 "-L",
@@ -709,6 +898,9 @@ mod tests {
                 "git",
                 "-c",
                 "core.fsmonitor=false",
+                "--no-optional-locks",
+                "-c",
+                "core.hooksPath=/dev/null",
                 "status",
                 "--porcelain=v2",
             ]),
@@ -721,13 +913,16 @@ mod tests {
                 "git",
                 "-c",
                 "core.fsmonitor=false",
+                "--no-optional-locks",
+                "-c",
+                "core.hooksPath=/dev/null",
                 "rev-list",
                 "--count",
                 "HEAD",
                 "--not",
                 "--remotes",
             ]),
-            quote(&["sh", "-c", REBOOT_STATUS_SCRIPT, "sh"]),
+            quote(&["sh", "-c", EXPECTED_STATUS, "sh"]),
         ];
         let mut sent = 0;
         let c = reboot_check_with(host, &[session(id, path)], |command, priority| {
@@ -755,29 +950,23 @@ mod tests {
                 .iter()
                 .copied()
                 .eq(prefix.iter().map(std::ffi::OsStr::new)));
-            assert!(
-                args.last().unwrap() == &std::ffi::OsStr::new(&expected[sent]),
-                "unexpected preflight argv"
-            );
-            // Check executable words, not the reboot-required filename/section markers.
-            for arg in &args {
-                let text = arg
-                    .to_string_lossy()
-                    .replace("sudo -n -l reboot", "permission-list");
-                for word in text.split(|c: char| {
-                    c.is_whitespace() || matches!(c, '\'' | '"' | ';' | '(' | ')' | '/')
-                }) {
-                    assert!(
-                        !["reboot", "shutdown", "systemctl", "poweroff", "halt"].contains(&word),
-                        "forbidden command in preflight"
-                    );
-                }
+            let words = decoded_words(args.last().unwrap().to_str().unwrap());
+            assert!(words == expected[sent], "unexpected preflight argv");
+            assert!(!words.iter().any(|word| word == "sudo"), "sudo argv sent");
+            if words[0] == "sh" {
+                assert!(
+                    read_only_script(&words[2]),
+                    "forbidden command in preflight"
+                );
             }
             let stdout = match sent {
                 0 if root => {
                     // Inspect the complete root branch of the script actually sent.
-                    assert!(args.last().unwrap().to_string_lossy().contains("if [ \"$uid\" = 0 ]; then code=0; else sudo -n -l reboot 2>&1; code=$?; fi"));
-                    assert_eq!(REBOOT_CHECK_SCRIPT.matches("sudo ").count(), 1);
+                    let (_, branch) = words[2].split_once("if [ \"$uid\" = 0 ]; then ").unwrap();
+                    let (root_branch, _) = branch.split_once("else ").unwrap();
+                    assert!(read_only_script(root_branch));
+                    assert!(!root_branch.contains("sudo"));
+                    assert_eq!(words[2].matches("sudo ").count(), 1);
                     include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-root.txt").into()
                 }
                 0 => include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-nopasswd.txt").into(),
