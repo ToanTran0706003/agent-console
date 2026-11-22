@@ -6,6 +6,7 @@ pub mod health;
 pub mod ports;
 pub mod preflight;
 pub mod reboot;
+pub mod sshkey;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -165,6 +166,85 @@ fn read_ssh_aliases(path: &Path) -> Vec<String> {
             Vec::new()
         }
     }
+}
+
+/// Uses precisely the same bounded config file as the alias picker; never follows Include or opens identities.
+pub(crate) fn ssh_aliases_using_key(config: &Path, key: &Path) -> Vec<String> {
+    let mut bytes = Vec::new();
+    if std::fs::File::open(config)
+        .and_then(|file| file.take(SSH_CONFIG_LIMIT).read_to_end(&mut bytes))
+        .is_err()
+    {
+        return vec![];
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let home = config
+        .parent()
+        .and_then(Path::parent)
+        .unwrap_or(Path::new(""));
+    let Ok(key) = key.canonicalize() else {
+        return vec![];
+    };
+    let aliases = parse_ssh_config(&text);
+    aliases
+        .into_iter()
+        .filter(|alias| {
+            let mut applies = true;
+            for line in text.lines() {
+                let line = line.trim();
+                let Some(end) = line.find([' ', '\t', '=']) else {
+                    continue;
+                };
+                let keyword = &line[..end];
+                let value = line[end..].trim_start_matches([' ', '\t', '=']);
+                if keyword.eq_ignore_ascii_case("Host") {
+                    let mut matched = false;
+                    let mut excluded = false;
+                    for pattern in value
+                        .split_whitespace()
+                        .take_while(|word| !word.starts_with('#'))
+                    {
+                        let (negated, pattern) = pattern
+                            .strip_prefix('!')
+                            .map_or((false, pattern), |s| (true, s));
+                        let pattern = regex::escape(pattern)
+                            .replace("\\*", ".*")
+                            .replace("\\?", ".");
+                        let yes = regex::Regex::new(&format!("(?i)^{pattern}$"))
+                            .is_ok_and(|p| p.is_match(alias));
+                        matched |= yes && !negated;
+                        excluded |= yes && negated;
+                    }
+                    applies = matched && !excluded;
+                } else if keyword.eq_ignore_ascii_case("Match") {
+                    applies = false;
+                } else if applies && keyword.eq_ignore_ascii_case("IdentityFile") {
+                    let value = if let Some(quoted) = value.strip_prefix('"') {
+                        quoted.split('"').next().unwrap_or("")
+                    } else {
+                        value.split_whitespace().next().unwrap_or("")
+                    };
+                    let path = if let Some(tail) = value
+                        .strip_prefix("~/")
+                        .or_else(|| value.strip_prefix("~\\"))
+                    {
+                        home.join(tail)
+                    } else {
+                        let path = PathBuf::from(value);
+                        if path.is_absolute() {
+                            path
+                        } else {
+                            home.join(path)
+                        }
+                    };
+                    if !value.contains('%') && path.canonicalize().is_ok_and(|p| p == key) {
+                        return true;
+                    }
+                }
+            }
+            false
+        })
+        .collect()
 }
 
 /// The `Host` aliases of `~/.ssh/config`, for the "add an SSH host" picker (S-VM-8). Reads that one file only.

@@ -1989,6 +1989,91 @@ impl TerminalRuntime {
         Ok(id)
     }
 
+    /// Password-only key installation is an ephemeral PTY, so typed bytes use quick_write directly and never
+    /// enter session tracking or operation logs. PtyManager owns the transport's Windows JobGuard.
+    pub fn ssh_key_install_terminal(
+        &self,
+        target: String,
+        public_key: String,
+        cols: u16,
+        rows: u16,
+        on_data: Box<dyn Fn(String) + Send>,
+    ) -> Result<String> {
+        let args = crate::hosts::sshkey::install_argv(&target, &public_key)?;
+        let program = crate::proc::resolve_program("ssh.exe").ok_or_else(remote_refused)?;
+        self.open_key_install_pty(
+            PtySpec {
+                program: program.to_string_lossy().into_owned(),
+                args,
+                cwd: std::env::temp_dir(),
+                env: vec![],
+                cols,
+                rows,
+            },
+            on_data,
+        )
+    }
+
+    fn open_key_install_pty(
+        &self,
+        spec: PtySpec,
+        on_data: Box<dyn Fn(String) + Send>,
+    ) -> Result<String> {
+        let id = format!("ssh-key-install:{}", uuid::Uuid::new_v4());
+        {
+            let mut quick = self.quick.lock().unwrap();
+            if self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            let runtime = self.weak_self.clone();
+            let exit_id = id.clone();
+            self.pty
+                .open(
+                    &id,
+                    spec,
+                    PtyHooks {
+                        on_bytes: Box::new(|_| {}),
+                        on_exit: Box::new(move |_| {
+                            if let Some(runtime) = runtime.upgrade() {
+                                runtime.quick.lock().unwrap().remove(&exit_id);
+                                let _ = runtime.pty.forget(&exit_id);
+                            }
+                        }),
+                    },
+                )
+                .map_err(|_| remote_refused())?;
+            quick.insert(id.clone());
+        }
+        if self.pty.watch(&id, on_data).is_err() {
+            self.quick.lock().unwrap().remove(&id);
+            let _ = self.pty.forget(&id);
+            return Err(remote_refused());
+        }
+        Ok(id)
+    }
+
+    #[cfg(test)]
+    fn pretend_key_install(&self, cols: u16, rows: u16) -> Result<String> {
+        self.open_key_install_pty(
+            PtySpec {
+                program: std::env::current_exe()?.to_string_lossy().into_owned(),
+                args: vec![
+                    "--exact".into(),
+                    "sessions::terminal::sshkey_install_tests::password_fixture".into(),
+                    "--nocapture".into(),
+                ],
+                cwd: std::env::temp_dir(),
+                env: vec![("AC_SSHKEY_INPUT_FIXTURE".into(), "1".into())],
+                cols,
+                rows,
+            },
+            Box::new(|_| {}),
+        )
+    }
+
     pub fn owns_quick(&self, key: &str) -> bool {
         self.quick.lock().unwrap().contains(key)
     }
@@ -5277,5 +5362,37 @@ echo "$T_ALT $T_MODE"
     fn terminal_key_by_mode() {
         assert_eq!(terminal_key(&mk_session("s", SessionMode::Terminal)), "s");
         assert_eq!(terminal_key(&mk_session("s", SessionMode::Chat)), "s:shell");
+    }
+}
+
+#[cfg(test)]
+mod sshkey_install_tests {
+    // S-UB-14
+    #[test]
+    fn password_never_logged() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        let events = crate::hosts::gate::log_capture::capture(|| {
+            crate::hosts::gate::ops_log("local", None, "pretend_key_install", "started");
+            let id = core.terminal.pretend_key_install(80, 24).unwrap();
+            core.terminal
+                .quick_write(&id, "test-secret-password\r")
+                .unwrap();
+            core.terminal.quick_resize(&id, 100, 30).unwrap();
+            core.terminal.kill(&id).unwrap();
+        });
+        assert!(!events.is_empty());
+        let logged = format!("{events:?}");
+        assert!(!logged.contains("test-secret-password"));
+        assert!(!logged.contains("ssh-ed25519"));
+        core.pty.kill_all();
+    }
+
+    #[test]
+    fn password_fixture() {
+        if std::env::var_os("AC_SSHKEY_INPUT_FIXTURE").is_some() {
+            let mut typed = String::new();
+            let _ = std::io::stdin().read_line(&mut typed);
+        }
     }
 }
