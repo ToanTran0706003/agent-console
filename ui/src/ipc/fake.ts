@@ -333,6 +333,26 @@ export class FakeApi implements Api {
       a.hostId.localeCompare(b.hostId) || a.foundAt.localeCompare(b.foundAt));
   }
 
+  async rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
+    this.log("rebootCheck", hostId);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host) throw new Error("Host not found");
+    const refused = host.kind !== "ssh" ? "ssh_only" : !host.enabled ? "host_disabled" : null;
+    const base: import("../bindings/RebootCheck").RebootCheck = {
+      hostId, allowed: false, reason: refused, permission: "unknown", sudoersHint: null,
+      sessions: [], working: [], liveTmux: 0, dirty: [], rebootRequired: null,
+      updates: null, securityUpdates: null, checkedAtMs: Math.floor(performance.now()),
+    };
+    if (refused) return base;
+    const sessions = this.sessions.filter(s => s.host_id === hostId);
+    const details = structuredClone(this.seed.rebootCheck);
+    const reason = details.permission === "root" || details.permission === "sudo" ? null
+      : details.permission === "sudo_needs_password" ? "sudo_needs_password"
+      : details.permission === "denied" ? "permission_denied" : "permission_unknown";
+    return { ...base, ...details, allowed: reason === null, reason,
+      sessions: sessions.map(s => s.id), working: sessions.filter(s => s.state === "working").map(s => s.id) };
+  }
+
   async lostDismiss(sessionIds: string[]): Promise<void> {
     this.log("lostDismiss", sessionIds);
     for (const id of sessionIds) {

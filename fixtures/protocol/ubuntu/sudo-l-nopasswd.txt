@@ -1,0 +1,9 @@
+@@uid
+1000
+@@user
+demo
+@@sudo
+/usr/sbin/reboot
+@@code
+0
+@@end

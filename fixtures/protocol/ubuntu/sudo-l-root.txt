@@ -1,0 +1,8 @@
+@@uid
+0
+@@user
+root
+@@sudo
+@@code
+0
+@@end
