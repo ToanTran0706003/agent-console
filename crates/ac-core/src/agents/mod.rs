@@ -18,6 +18,21 @@ pub type InboundFn = Arc<dyn Fn(Inbound) + Send + Sync>;
 pub trait AgentHandle: Send {
     fn send(&mut self, text: &str, attachments: &[String]) -> Result<()>;
     fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()>;
+    /// Ask permission immediately before the first task write, after fallible preparation.
+    fn send_gated(
+        &mut self,
+        text: &str,
+        attachments: &[String],
+        steer: bool,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
+        gate()?;
+        if steer {
+            self.steer(text, attachments)
+        } else {
+            self.send(text, attachments)
+        }
+    }
     fn interrupt(&mut self) -> Result<()>;
     fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()>;
     /// Answers a question the agent asked (`Inbound::QuestionAsk`): per question the labels picked or the text typed,

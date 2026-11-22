@@ -97,6 +97,7 @@ const PAUSED: &str = "team paused: budget reached";
 const CONTINUE: &str = "Continue the task where you stopped.";
 /// The tool error of a worker that was admitted before the team was stopped (or its lead's agent ended): it never starts.
 const STOPPED: &str = "the team was stopped";
+const RUNTIME_GONE: &str = "worker_runtime_vanished";
 pub(crate) const USER_STOPPED: &str = "worker_stopped_by_user";
 /// `team_wait` calls of one lead that may block at the same time. A call holds a thread of the app until its wait ends,
 /// whether its client is still there or not.
@@ -2334,7 +2335,7 @@ impl TeamService {
             // The slot-free path only hands off to the runtime it observed. A new
             // pick must pass admission if that runtime disappeared meanwhile.
             if claim.handoff_only
-                && matches!(&result, Err(CoreError::Conflict(text)) if text == STOPPED)
+                && matches!(&result, Err(CoreError::Conflict(text)) if text == RUNTIME_GONE)
                 && claim.owns()
                 && self.still_wanted(&job)
             {
@@ -2404,6 +2405,20 @@ impl TeamService {
             handoff_only: false,
         };
         if !claim.mark_handoff(worker_id)? {
+            return Err(CoreError::Conflict(STOPPED.into()));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn terminal_submit(&self, queue_id: &str, owner: &str) -> Result<()> {
+        let claim = Claim {
+            team: self,
+            id: queue_id.into(),
+            owner: owner.into(),
+            done: true,
+            handoff_only: false,
+        };
+        if !claim.owns() {
             return Err(CoreError::Conflict(STOPPED.into()));
         }
         Ok(())
@@ -3249,8 +3264,11 @@ impl TeamService {
             }
             let lost = self.lost_identity(id)?;
             if !self.restore_running(&worker) {
-                if claim.handoff_only || !claim.owns() {
+                if !claim.owns() {
                     return Err(CoreError::Conflict(STOPPED.into()));
+                }
+                if claim.handoff_only {
+                    return Err(CoreError::Conflict(RUNTIME_GONE.into()));
                 }
                 self.tokens.revoke(id);
                 self.restore_member(&worker, &|session| {
@@ -3271,7 +3289,20 @@ impl TeamService {
                             return Err(CoreError::Conflict(STOPPED.into()));
                         }
                         drop(_state);
-                        self.restore_start(session)
+                        self.point("terminal_start", &session.id);
+                        self.terminal()?
+                            .start_if(session, &mut || {
+                                let state = self.lock();
+                                if state.generation(&job.lead_id) != job.generation || !claim.owns()
+                                {
+                                    return Err(CoreError::Conflict(STOPPED.into()));
+                                }
+                                if is_user_stopped(&self.sessions.db.conn(), &session.id)? {
+                                    return Err(CoreError::Conflict(USER_STOPPED.into()));
+                                }
+                                Ok(true)
+                            })
+                            .map(|_| ())
                     }
                 })?;
             } else {
@@ -3310,7 +3341,16 @@ impl TeamService {
         });
         drop(reservation);
         let worker = created?;
+        self.point("created", &worker.id);
+        if !self.still_wanted(job) {
+            self.stop_unwanted_worker(&worker);
+            return Err(CoreError::Conflict(STOPPED.into()));
+        }
         if !claim.link(&worker.id)? {
+            if !self.still_wanted(job) {
+                self.stop_unwanted_worker(&worker);
+                return Err(CoreError::Conflict(STOPPED.into()));
+            }
             if worker.mode == SessionMode::Chat {
                 self.chat.sleep(&worker.id)?;
             } else {
@@ -3318,15 +3358,10 @@ impl TeamService {
             }
             return Err(CoreError::Conflict(USER_STOPPED.into()));
         }
+        self.point("linked", &worker.id);
         if !self.still_wanted(job) {
             // The agent did not start, or the team was stopped in the very moment it did: nothing of it may run.
-            if self.sessions.is_running(&worker.id) {
-                if worker.mode == SessionMode::Terminal {
-                    let _ = self.terminal()?.sleep(&worker.id);
-                } else {
-                    let _ = self.chat.sleep(&worker.id);
-                }
-            }
+            self.stop_unwanted_worker(&worker);
             return Err(CoreError::Conflict(STOPPED.into()));
         }
         {
@@ -3346,6 +3381,18 @@ impl TeamService {
             return Err(CoreError::Conflict(STOPPED.into()));
         }
         delivered.map(|()| worker.mode == SessionMode::Chat)
+    }
+
+    fn stop_unwanted_worker(&self, worker: &Session) {
+        if self.sessions.is_running(&worker.id) {
+            if worker.mode == SessionMode::Terminal {
+                if let Ok(terminal) = self.terminal() {
+                    let _ = terminal.sleep_automatically(&worker.id);
+                }
+            } else {
+                let _ = self.chat.sleep(&worker.id);
+            }
+        }
     }
 
     /// Whether the worker of this job is still wanted: the app runs, the lead's agent is the one that asked for it (a
@@ -3395,6 +3442,7 @@ impl TeamService {
             );
         }
         let mut not_running = false;
+        let mut handed_off = false;
         let sent = self.chat.send_claimed(
             worker_id,
             &job.task,
@@ -3402,10 +3450,7 @@ impl TeamService {
             &mut |delivery| match delivery {
                 Delivery::Wake => {
                     not_running = true;
-                    Err(CoreError::Process(format!(
-                        "worker {} could not start: see its session",
-                        job.handle()
-                    )))
+                    Err(CoreError::Conflict(RUNTIME_GONE.into()))
                 }
                 Delivery::Queue(_) | Delivery::Send => {
                     let state = self.lock();
@@ -3417,13 +3462,19 @@ impl TeamService {
                     {
                         return Err(CoreError::Conflict(STOPPED.into()));
                     }
+                    handed_off = delivery == Delivery::Send;
                     Ok(())
                 }
             },
         );
         match sent {
             Ok(_) => Ok(()),
-            Err(error) if not_running => Err(error),
+            Err(_)
+                if not_running
+                    || (claim.handoff_only && !handed_off && !self.chat.is_running(worker_id)) =>
+            {
+                Err(CoreError::Conflict(RUNTIME_GONE.into()))
+            }
             Err(error) => {
                 // A worker that never got its task would hold a slot for nothing.
                 let _ = self.chat.sleep(worker_id);
@@ -6498,6 +6549,131 @@ enabled = false
         assert!(current.owns());
     }
 
+    // S-UB-5
+    #[test]
+    fn team_restore_lead_exit_before_terminal_delivery_keeps_claim() {
+        pending_terminal_scenario(SessionMode::Terminal, "lead_exit");
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_terminal_discard_between_paste_and_enter_never_submits() {
+        pending_terminal_scenario(SessionMode::Terminal, "discard_before_enter");
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_exit_at_handoff_keeps_ram_for_readmission() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        linked_job(&r, &worker, false);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        r.core.chat.test_successful_handle(&worker.id);
+        let weak = Arc::downgrade(&r.core.chat);
+        r.core
+            .chat
+            .set_before_handoff(move |id| weak.upgrade().unwrap().test_exit(id));
+        r.core.team.drain_for(Some(&r.lead.id)).unwrap();
+        let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
+        assert!(
+            r.core
+                .team
+                .lock()
+                .queue
+                .iter()
+                .any(|q| q.queue_id == id && !q.starting),
+            "runtime vanished: RAM task must remain"
+        );
+        assert!(r.core.team.claim(&id).unwrap().is_some());
+        r.core.team.lock().starting.insert(r.lead.id.clone(), 1);
+        r.core.team.drain_for(Some(&r.lead.id)).unwrap();
+        assert!(r.core.team.lock().queue.iter().any(|q| q.queue_id == id));
+        r.core.team.lock().starting.clear();
+        let (_, _, claim) = r.core.team.pick_for(Some(&r.lead.id)).unwrap().unwrap();
+        assert!(!claim.handoff_only);
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_codex_thread_wait_failure_keeps_task_claimable() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        linked_job(&r, &worker, false);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        r.core.chat.test_codex_without_thread(&worker.id);
+        let (job, reservation, claim) = r.core.team.pick_for(Some(&r.lead.id)).unwrap().unwrap();
+        let result = r.core.team.start_job(&job, reservation, &claim);
+        assert!(
+            matches!(result, Err(CoreError::Invalid(ref text)) if text == "Codex did not start a thread"),
+            "{result:?}"
+        );
+        drop(claim);
+        assert!(
+            r.core.team.claim(&job.queue_id).unwrap().is_some(),
+            "no task write occurred: row must remain claimable"
+        );
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_stop_all_before_link_reports_team_stopped() {
+        let (r, _) = counted_rig();
+        let team = Arc::downgrade(&r.core.team);
+        let lead = r.lead.id.clone();
+        r.core.team.set_before_spawn(move || {
+            team.upgrade().unwrap().stop_all(&lead).unwrap();
+        });
+        let result = queue_job(&r, "cancelled");
+        assert!(
+            matches!(result, Err(CoreError::Conflict(ref text)) if text == STOPPED),
+            "{result:?}"
+        );
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_terminal_discard_after_precheck_never_starts() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        linked_job(&r, &worker, true);
+        r.core.db.conn().execute("UPDATE sessions SET mode='terminal',state='sleeping',lost_reason='app_stopped' WHERE id=?1", [&worker.id]).unwrap();
+        r.core
+            .settings
+            .set(crate::model::SettingsPatch {
+                claude_path: Some(Some("missing-team-test-program.exe".into())),
+                ..Default::default()
+            })
+            .unwrap();
+        let team = Arc::downgrade(&r.core.team);
+        let lead = r.lead.id.clone();
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "terminal_start" {
+                team.upgrade().unwrap().pending_discard(&lead).unwrap();
+            }
+        });
+        r.core.team.drain_for(Some(&r.lead.id)).unwrap();
+        assert_eq!(
+            r.core.sessions.get(&worker.id).unwrap().state,
+            SessionState::Sleeping,
+            "discard must prevent the start transition"
+        );
+        assert!(!is_user_stopped(&r.core.db.conn(), &worker.id).unwrap());
+    }
+
     fn pending_terminal_scenario(mode: SessionMode, delivery: &str) {
         use crate::sessions::{
             runtime::SessionRuntime, runtime_chat::ChatRuntime, terminal::TerminalRuntime,
@@ -6506,10 +6682,12 @@ enabled = false
         struct PretendRuntime {
             terminal: OnceLock<std::sync::Weak<TerminalRuntime>>,
             chat: OnceLock<std::sync::Weak<ChatRuntime>>,
+            running: Mutex<HashSet<String>>,
         }
         impl SessionRuntime for PretendRuntime {
             fn start(&self, session: &Session) -> Result<()> {
                 if matches!(session.team, Some(TeamRole::Worker { .. })) {
+                    self.running.lock().unwrap().insert(session.id.clone());
                     if session.mode == SessionMode::Terminal {
                         self.terminal
                             .get()
@@ -6528,11 +6706,12 @@ enabled = false
                 }
                 Ok(())
             }
-            fn stop(&self, _: &str) -> Result<()> {
+            fn stop(&self, id: &str) -> Result<()> {
+                self.running.lock().unwrap().remove(id);
                 Ok(())
             }
-            fn is_running(&self, _: &str) -> bool {
-                false
+            fn is_running(&self, id: &str) -> bool {
+                self.running.lock().unwrap().contains(id)
             }
         }
         {
@@ -6578,11 +6757,34 @@ enabled = false
             core.team
                 .spawn(&lead, &project, args_of("Do this work."), 0, false)
                 .unwrap();
+            if delivery == "lead_exit" {
+                let team = Arc::downgrade(&core.team);
+                let lead_id = lead.id.clone();
+                core.team.set_test_point(move |phase, _| {
+                    if phase == "linked" {
+                        team.upgrade().unwrap().lead_exited(&lead_id);
+                    }
+                });
+            }
             if mode == SessionMode::Chat {
                 core.db.conn().execute_batch("CREATE TRIGGER reject_worker_ack BEFORE DELETE ON team_pending WHEN OLD.kind='worker' BEGIN SELECT RAISE(ABORT,'reject ack'); END;").unwrap();
             }
             core.team.lock().starting.clear();
             core.team.drain().unwrap();
+            if delivery == "lead_exit" {
+                let rows = pending(&core, &lead.id, "worker");
+                assert_eq!(rows.len(), 1, "unsent task must survive lead exit");
+                let worker = core
+                    .sessions
+                    .list()
+                    .unwrap()
+                    .into_iter()
+                    .find(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
+                    .unwrap();
+                assert!(!is_user_stopped(&core.db.conn(), &worker.id).unwrap());
+                assert!(core.team.claim(&rows[0].0).unwrap().is_some());
+                return;
+            }
             assert!(
                 core.team.view(&lead.id).unwrap().queued.is_empty(),
                 "successful admission must leave the live queue even if ack fails"
@@ -6653,6 +6855,14 @@ enabled = false
                             1,
                             "paste must not acknowledge a task before Enter"
                         );
+                    }
+                    if delivery == "discard_before_enter" {
+                        core.team.pending_discard(&lead.id).unwrap();
+                        assert!(
+                            core.terminal.test_write_worker(&worker.id, true).is_empty(),
+                            "revoked task must not submit"
+                        );
+                        return;
                     }
                     if delivery == "enter_error" || delivery == "success" {
                         let succeeds = delivery == "success";

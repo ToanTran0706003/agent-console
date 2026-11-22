@@ -517,6 +517,17 @@ pub struct CodexHandle {
 }
 
 impl CodexHandle {
+    #[cfg(test)]
+    pub(crate) fn test_without_thread() -> Self {
+        Self {
+            process: Arc::new(Mutex::new(None)),
+            state: Arc::new(Mutex::new(CodexParseState::default())),
+            next_id: AtomicU64::new(1),
+            model: None,
+            effort: None,
+            mode: PermissionMode::Ask,
+        }
+    }
     pub fn spawn(opts: SpawnOptions, on_inbound: InboundFn) -> Result<CodexHandle> {
         Self::spawn_with_args(opts, on_inbound, Vec::new())
     }
@@ -674,6 +685,16 @@ impl CodexHandle {
     }
 
     fn turn(&self, text: &str, attachments: &[String], steer: bool) -> Result<()> {
+        self.turn_gated(text, attachments, steer, &mut || Ok(()))
+    }
+
+    fn turn_gated(
+        &self,
+        text: &str,
+        attachments: &[String],
+        steer: bool,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
         let thread_id = self.thread_id()?;
         let active_turn = self
             .state
@@ -702,11 +723,21 @@ impl CodexHandle {
             }
             "turn/start"
         };
+        gate()?;
         self.request(method, params)
     }
 }
 
 impl AgentHandle for CodexHandle {
+    fn send_gated(
+        &mut self,
+        text: &str,
+        attachments: &[String],
+        steer: bool,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
+        self.turn_gated(text, attachments, steer, gate)
+    }
     fn send(&mut self, text: &str, attachments: &[String]) -> Result<()> {
         self.turn(text, attachments, false)
     }
@@ -784,6 +815,10 @@ impl AgentHandle for CodexHandle {
     }
 
     fn shutdown(&mut self) {
+        #[cfg(test)]
+        if self.process.lock().unwrap().is_none() {
+            return;
+        }
         self.process
             .lock()
             .unwrap()

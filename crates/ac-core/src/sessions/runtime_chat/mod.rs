@@ -695,7 +695,7 @@ impl ChatRuntime {
             .as_ref()
             .map(|prefix| format!("{prefix}\n\n---\n\n{text}"));
         let text = prefixed.as_deref().unwrap_or(text);
-        {
+        let result = handle.send_gated(text, &attachments, steer, &mut || {
             let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             if !state.active || state.generation != captured {
                 return Err(CoreError::Process("agent exited".into()));
@@ -708,12 +708,8 @@ impl ChatRuntime {
                     return Err(CoreError::Conflict("delivery_uncertain".into()));
                 }
             }
-        }
-        let result = if steer {
-            handle.steer(text, &attachments)
-        } else {
-            handle.send(text, &attachments)
-        };
+            Ok(())
+        });
         if let Err(error) = result {
             if let Some(prefix) = prefix {
                 sessions.set_first_message_prefix(id, prefix);
@@ -1861,6 +1857,13 @@ mod tests {
                 messages: messages.clone(),
             }));
             messages
+        }
+        pub(crate) fn test_codex_without_thread(&self, id: &str) {
+            let agent = self.agent(id);
+            agent.state.lock().unwrap().active = true;
+            *agent.handle.lock().unwrap() = Some(Box::new(
+                crate::agents::codex::CodexHandle::test_without_thread(),
+            ));
         }
     }
     impl AgentHandle for FailingHandle {

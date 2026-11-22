@@ -1120,6 +1120,10 @@ impl TerminalRuntime {
                     if let Some((queue_id, owner)) = &claim {
                         team.terminal_handoff(queue_id, owner, id)?;
                     }
+                } else if text == "\r" {
+                    if let Some((queue_id, owner)) = &claim {
+                        team.terminal_submit(queue_id, owner)?;
+                    }
                 }
                 Ok(())
             })
@@ -2303,39 +2307,7 @@ impl TerminalRuntime {
         self.pty.write(&terminal_key(session), data)
     }
 
-    pub fn resize(&self, session: &Session, cols: u16, rows: u16) -> Result<()> {
-        self.pty.resize(&terminal_key(session), cols, rows)
-    }
-}
-
-impl SessionRuntime for TerminalRuntime {
-    fn supports_remote_terminal(&self) -> bool {
-        true
-    }
-    fn sleep_if(&self, id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
-        let operation = self.operation(id);
-        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-        if prepare()? {
-            self.stop_locked(id)?;
-        }
-        Ok(())
-    }
-
-    fn forget(&self, session_id: &str) -> Result<()> {
-        let operation = self.operation(session_id);
-        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(team) = self.team() {
-            if team.terminal_registered(session_id) {
-                team.terminal_exited(session_id);
-            }
-        }
-        self.pty.forget(session_id)?;
-        self.pty.forget(&format!("{session_id}:shell"))
-    }
-
-    fn start(&self, session: &Session) -> Result<()> {
-        let operation = self.operation(&session.id);
-        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+    fn start_locked(&self, session: &Session) -> Result<()> {
         if let Some(context) = self.remote_context(session)? {
             if session.state == SessionState::Disconnected {
                 return Err(remote_refused());
@@ -2467,6 +2439,49 @@ impl SessionRuntime for TerminalRuntime {
             // SessionService::create appends Error with the returned spawn error.
         }
         result
+    }
+
+    pub fn resize(&self, session: &Session, cols: u16, rows: u16) -> Result<()> {
+        self.pty.resize(&terminal_key(session), cols, rows)
+    }
+}
+
+impl SessionRuntime for TerminalRuntime {
+    fn supports_remote_terminal(&self) -> bool {
+        true
+    }
+    fn sleep_if(&self, id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {
+        let operation = self.operation(id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if prepare()? {
+            self.stop_locked(id)?;
+        }
+        Ok(())
+    }
+
+    fn forget(&self, session_id: &str) -> Result<()> {
+        let operation = self.operation(session_id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(team) = self.team() {
+            if team.terminal_registered(session_id) {
+                team.terminal_exited(session_id);
+            }
+        }
+        self.pty.forget(session_id)?;
+        self.pty.forget(&format!("{session_id}:shell"))
+    }
+
+    fn start(&self, session: &Session) -> Result<()> {
+        self.start_if(session, &mut || Ok(true)).map(|_| ())
+    }
+
+    fn start_if(&self, session: &Session, allow: &mut dyn FnMut() -> Result<bool>) -> Result<bool> {
+        let operation = self.operation(&session.id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if !allow()? {
+            return Ok(false);
+        }
+        self.start_locked(session).map(|_| true)
     }
 
     fn stop(&self, session_id: &str) -> Result<()> {
@@ -4048,6 +4063,33 @@ echo "$T_ALT $T_MODE"
         runtime
             .queue_team_task("worker", &format!("{}\n\r\t", "😀".repeat(19997)), None)
             .unwrap();
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_terminal_start_gate_checks_owner_under_operation_lock() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let runtime = core.terminal.clone();
+        let session = mk_session("resume-worker", SessionMode::Terminal);
+        let operation = runtime.operation(&session.id);
+        let held = operation.lock().unwrap();
+        let (entered, receive) = std::sync::mpsc::channel();
+        let start = std::thread::spawn(move || {
+            runtime.start_if(&session, &mut || {
+                entered.send(()).unwrap();
+                Ok(false)
+            })
+        });
+        let premature = receive.recv_timeout(Duration::from_millis(200)).is_ok();
+        drop(held);
+        assert!(!start.join().unwrap().unwrap());
+        assert!(!premature, "owner gate ran before the operation lock");
     }
 
     #[test]
