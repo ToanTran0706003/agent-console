@@ -218,7 +218,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-OPS-3 | **ACCEPTED GAP**: Accepted gap: planned in M14-T05 |
 | S-OPS-4 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
 | S-OPS-5 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
-| S-OPS-6 | **ACCEPTED GAP**: Accepted gap: planned in M14-T04 |
+| S-OPS-6 | crates/ac-core/tests/db_m14.rs::migration_m14_keeps_rows<br>crates/ac-core/tests/db_m14.rs::backup_survives_host_removal<br>crates/ac-core/tests/db_m14.rs::backup_kind_and_reason_checked |
 | S-OPS-7 | **ACCEPTED GAP**: Accepted gap: planned in M14-T04 |
 | S-OPS-8 | **ACCEPTED GAP**: Accepted gap: planned in M14-T03 |
 | S-OPS-9 | **ACCEPTED GAP**: Accepted gap: planned in M14-T08 |

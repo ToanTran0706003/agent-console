@@ -307,8 +307,8 @@ another process is read, and the fixtures use demo names. Measure and record:
 ### Task M14-T02 (R): Migration for M14
 
 **Files:**
-- `crates/ac-core/src/db/migrations/00NN_host_ops.sql` (new; **NN = the next free number when T02 runs**, after 0022 and
-  any M12 migration);
+- `crates/ac-core/src/db/migrations/0024_host_ops.sql` (new; 0023 is taken by M13-T10, which merges first; the vec
+  position decides the schema version);
 - `crates/ac-core/src/db/mod.rs` (registers it);
 - `crates/ac-core/tests/db_m14.rs` (new).
 
@@ -323,11 +323,11 @@ CREATE TABLE backups (id TEXT PRIMARY KEY, host_id TEXT REFERENCES hosts(id) ON 
   created_at TEXT NOT NULL, manifest TEXT NOT NULL DEFAULT '[]');   -- S-OPS-6
 ```
 
-- [ ] **Failing tests** (`crates/ac-core/tests/db_m14.rs`):
+- [x] **Failing tests** (`crates/ac-core/tests/db_m14.rs`):
   - `migration_m14_keeps_rows` (a database with hosts and sessions migrates; the old values are unchanged);
   - `backup_survives_host_removal` (`host_id` becomes NULL, `host_name` stays);
   - `backup_kind_and_reason_checked`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test db_m14`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test db_m14`; `npm run check`.
 
 **Review:** migration on a database that has rows; the number is free on `main` at merge time.
 
@@ -372,6 +372,8 @@ ops_job_cancel(id: String) -> ();  // kills the job's process tree; the job's ow
 
 **Review:** security: no process of `ops/` starts outside the runner; a hold can never leak (RAII, panic).
 
+> BLOCKED: waits M13-T14 (`hold_for_op`, `working_on` in `hosts/maintenance.rs`). Every later R and U task waits T03.
+
 ### Task M14-T04 (R): Work backup and the backup-before rule
 
 **Files:** `crates/ac-core/src/ops/backup.rs` (new), `crates/ac-core/src/ops/mod.rs`, `src-tauri/src/commands/ops.rs`,
@@ -413,6 +415,8 @@ backup_delete(id: String) -> ();
 
 **Review:** data loss: a backup is never shown complete unless every part was written; delete cannot leave the backups
 root.
+
+> BLOCKED: waits M14-T03 and M13-T13 (dirty and unpushed count per worktree).
 
 ---
 
@@ -617,6 +621,8 @@ dev_servers(host_id: String) -> Vec<DevServer>;   // "local" or a WSL/SSH host; 
 
 - [ ] **Failing tests** (`// S-OPS-11`): `owner_by_session_tree_only`; `stale_scan_gives_no_owner`.
 - [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::devservers`; `npm run check`.
+
+> BLOCKED: waits M13-T16 (`owner_of`, the watchdog scan) and M14-T10.
 
 ---
 
