@@ -9,6 +9,10 @@ pub struct RemoteTerminalContext {
 }
 
 pub trait RuntimeReporter: Send + Sync {
+    fn reconnect_changed(&self, _id: &str) {}
+    fn remote_is_lost(&self, _id: &str) -> Result<bool> {
+        Ok(false)
+    }
     fn detect_remote_loss(&self, _host: &Host) -> Result<()> {
         Ok(())
     }
@@ -56,6 +60,9 @@ pub trait RuntimeReporter: Send + Sync {
 
 /// Process lifecycle seam; session persistence and worktrees belong to `SessionService`.
 pub trait SessionRuntime: Send + Sync {
+    fn reconnect_plan(&self, _id: &str) -> Option<crate::model::ReconnectPlan> {
+        None
+    }
     fn supports_remote_terminal(&self) -> bool {
         false
     }

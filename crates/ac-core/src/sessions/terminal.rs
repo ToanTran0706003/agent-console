@@ -20,6 +20,50 @@ use super::state::StateInput;
 
 pub const IDLE_AFTER: Duration = Duration::from_secs(2);
 
+pub fn next_delay(attempt: u32, since_drop: Duration) -> Option<Duration> {
+    (since_drop < Duration::from_secs(30 * 60)).then(|| {
+        Duration::from_secs(match attempt {
+            0 => 5,
+            1 => 15,
+            2 => 30,
+            _ => 60,
+        })
+    })
+}
+
+fn retry_allowed(attached: bool, enabled: bool, shutting_down: bool) -> bool {
+    attached && enabled && !shutting_down
+}
+
+struct Retry {
+    dropped: Instant,
+    due: Instant,
+    attempt: u32,
+    busy: bool,
+    token: Arc<()>,
+    shown: Option<crate::model::ReconnectPlan>,
+}
+
+impl Retry {
+    fn new(now: Instant) -> Self {
+        Self {
+            dropped: now,
+            due: now + Duration::from_secs(5),
+            attempt: 0,
+            busy: false,
+            token: Arc::new(()),
+            shown: None,
+        }
+    }
+
+    fn plan(&self, now: Instant) -> crate::model::ReconnectPlan {
+        crate::model::ReconnectPlan {
+            attempt: self.attempt,
+            next_in_s: self.due.saturating_duration_since(now).as_secs_f64().ceil() as u32,
+        }
+    }
+}
+
 /// Only I/O is replaceable; ownership, conversation validation and slot admission stay in the restore path.
 trait RestoreTransport {
     fn read_boot(&self, host: &Host) -> Result<crate::hosts::boot::BootId> {
@@ -961,6 +1005,7 @@ pub fn terminal_env(agent: AgentKind, account: Option<&Account>) -> Vec<(String,
 }
 
 pub struct TerminalRuntime {
+    retries: Mutex<HashMap<String, Retry>>,
     pty: Arc<PtyManager>,
     settings: Arc<SettingsService>,
     accounts: OnceLock<Arc<AccountService>>,
@@ -981,6 +1026,7 @@ pub struct TerminalRuntime {
 impl TerminalRuntime {
     pub fn new(pty: Arc<PtyManager>, settings: Arc<SettingsService>) -> Arc<TerminalRuntime> {
         let runtime = Arc::new_cyclic(|weak| Self {
+            retries: Mutex::new(HashMap::new()),
             pty,
             settings,
             accounts: OnceLock::new(),
@@ -999,6 +1045,7 @@ impl TerminalRuntime {
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(500));
             let Some(runtime) = weak.upgrade() else { break };
+            runtime.retry_tick(Instant::now());
             let mut trackers = runtime.trackers.lock().unwrap();
             for (id, tracker) in trackers.iter_mut() {
                 if runtime.pty.is_alive(id) {
@@ -1016,6 +1063,131 @@ impl TerminalRuntime {
 
     pub fn set_reporter(&self, r: Arc<dyn RuntimeReporter>) {
         let _ = self.reporter.set(Arc::downgrade(&r));
+    }
+
+    /// Cancellation shares the session operation fence with attach, stop and delete.
+    pub fn session_reconnect_stop(&self, id: String) -> Result<()> {
+        let operation = self.operation(&id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        self.reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_session(&id)?
+            .ok_or_else(remote_refused)?;
+        self.clear_retry(&id);
+        Ok(())
+    }
+
+    fn clear_retry(&self, id: &str) {
+        let removed = self.retries.lock().unwrap().remove(id).is_some();
+        if removed {
+            if let Some(r) = self.reporter() {
+                r.reconnect_changed(id);
+            }
+        }
+    }
+
+    fn retry_tick(&self, now: Instant) {
+        let enabled = self
+            .settings
+            .get()
+            .is_ok_and(|s| s.hosts_ops.auto_reconnect)
+            && !self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire);
+        let (mut changed, mut jobs) = (Vec::new(), Vec::new());
+        {
+            let mut retries = self.retries.lock().unwrap();
+            retries.retain(|id, retry| {
+                if !enabled
+                    || next_delay(retry.attempt, now.saturating_duration_since(retry.dropped))
+                        .is_none()
+                {
+                    changed.push(id.clone());
+                    return false;
+                }
+                let plan = retry.plan(now);
+                if retry.shown.as_ref() != Some(&plan) {
+                    retry.shown = Some(plan);
+                    changed.push(id.clone());
+                }
+                if !retry.busy && now >= retry.due {
+                    retry.busy = true;
+                    jobs.push((id.clone(), retry.token.clone()));
+                }
+                true
+            });
+        }
+        if let Some(r) = self.reporter() {
+            for id in changed {
+                r.reconnect_changed(&id);
+            }
+        }
+        for (id, token) in jobs {
+            let weak = self.weak_self.clone();
+            std::thread::spawn(move || {
+                if let Some(runtime) = weak.upgrade() {
+                    runtime.retry_one(&id, &token);
+                }
+            });
+        }
+    }
+
+    fn retry_one(&self, id: &str, token: &Arc<()>) {
+        let operation = self.operation(id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        let remaining = self
+            .retries
+            .lock()
+            .unwrap()
+            .get(id)
+            .filter(|r| Arc::ptr_eq(&r.token, token))
+            .map(|r| {
+                Duration::from_secs(1800)
+                    .saturating_sub(Instant::now().saturating_duration_since(r.dropped))
+            });
+        let Some(remaining) = remaining else {
+            return;
+        };
+        if remaining.is_zero() {
+            self.clear_retry(id);
+            return;
+        }
+        let _deadline = crate::hosts::gate::CommandDeadline::new(remaining);
+        let result = (|| {
+            let session = self
+                .reporter()
+                .ok_or_else(remote_refused)?
+                .terminal_session(id)?
+                .ok_or_else(remote_refused)?;
+            if !self.settings.get()?.hosts_ops.auto_reconnect
+                || self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+                || session.state != SessionState::Disconnected
+            {
+                self.clear_retry(id);
+                return Ok(());
+            }
+            self.reconnect_locked(&session)
+        })();
+        let now = Instant::now();
+        {
+            let mut retries = self.retries.lock().unwrap();
+            if let Some(retry) = retries.get_mut(id).filter(|r| Arc::ptr_eq(&r.token, token)) {
+                if result.is_ok() {
+                    retries.remove(id);
+                } else {
+                    retry.attempt = retry.attempt.saturating_add(1);
+                    retry.busy = false;
+                    retry.due = now
+                        + next_delay(retry.attempt, now.saturating_duration_since(retry.dropped))
+                            .unwrap_or_default();
+                }
+            }
+        }
+        if let Some(r) = self.reporter() {
+            r.reconnect_changed(id);
+        }
     }
 
     pub fn set_accounts(&self, a: Arc<AccountService>) {
@@ -1378,6 +1550,23 @@ impl TerminalRuntime {
             }
         }
         self.exited.notify_all();
+        drop(trackers);
+        if retry_allowed(
+            remote.is_some() && remote_state == Some(SessionState::Disconnected),
+            self.settings
+                .get()
+                .is_ok_and(|s| s.hosts_ops.auto_reconnect),
+            self.shutting_down
+                .load(std::sync::atomic::Ordering::Acquire),
+        ) {
+            self.retries
+                .lock()
+                .unwrap()
+                .insert(id.into(), Retry::new(Instant::now()));
+            if let Some(r) = self.reporter() {
+                r.reconnect_changed(id);
+            }
+        }
     }
 
     fn operation(&self, id: &str) -> Arc<Mutex<()>> {
@@ -1436,6 +1625,7 @@ impl TerminalRuntime {
         let _quick = self.quick.lock().unwrap();
         self.shutting_down
             .store(true, std::sync::atomic::Ordering::Release);
+        self.retries.lock().unwrap().clear();
     }
 
     fn tmux_context(&self, session: &Session) -> Result<RemoteTerminalContext> {
@@ -1652,6 +1842,11 @@ impl TerminalRuntime {
     pub fn reconnect(&self, session: &Session) -> Result<()> {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        self.clear_retry(&session.id);
+        self.reconnect_locked(session)
+    }
+
+    fn reconnect_locked(&self, session: &Session) -> Result<()> {
         let reporter = self.reporter().ok_or_else(remote_refused)?;
         let session = reporter
             .terminal_session(&session.id)?
@@ -1660,7 +1855,20 @@ impl TerminalRuntime {
             return Err(remote_refused());
         }
         let context = self.remote_context(&session)?.ok_or_else(remote_refused)?;
-        reporter.detect_remote_loss(&context.host)?;
+        if reporter.remote_is_lost(&session.id)? {
+            return Ok(());
+        }
+        let detected = reporter.detect_remote_loss(&context.host);
+        if reporter.remote_is_lost(&session.id)? {
+            return Ok(());
+        }
+        detected?;
+        let session = reporter
+            .terminal_session(&session.id)?
+            .ok_or_else(remote_refused)?;
+        if session.state != SessionState::Disconnected {
+            return Ok(());
+        }
         self.start_remote_locked(&session, &context, false, None, None)
     }
 
@@ -1781,10 +1989,6 @@ impl TerminalRuntime {
         })? {
             // It disappeared between restore's probe and attach. Keep the lost entry for a retry.
             if restoring {
-                return Err(remote_refused());
-            }
-            validate()?;
-            if !remote_server_empty(context, session)? {
                 return Err(remote_refused());
             }
             validate()?;
@@ -2191,6 +2395,7 @@ impl TerminalRuntime {
     }
 
     fn stop_locked(&self, session_id: &str) -> Result<()> {
+        self.clear_retry(session_id);
         if let Some(reporter) = self.reporter() {
             if let Some(session) = reporter.terminal_session(session_id)? {
                 if let Some(context) = self.remote_context(&session)? {
@@ -2272,6 +2477,13 @@ impl TerminalRuntime {
 }
 
 impl SessionRuntime for TerminalRuntime {
+    fn reconnect_plan(&self, id: &str) -> Option<crate::model::ReconnectPlan> {
+        self.retries
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|r| r.plan(Instant::now()))
+    }
     fn supports_remote_terminal(&self) -> bool {
         true
     }
@@ -2579,6 +2791,141 @@ pub(crate) use tests::{
 
 #[cfg(test)]
 mod tests {
+    // S-UB-13
+    #[test]
+    fn backoff_5_15_30_60_then_60_until_30min() {
+        for (attempt, seconds) in [5, 15, 30, 60, 60, 60].into_iter().enumerate() {
+            assert_eq!(
+                next_delay(attempt as u32, Duration::ZERO),
+                Some(Duration::from_secs(seconds))
+            );
+        }
+        assert_eq!(
+            next_delay(u32::MAX, Duration::from_secs(1799)),
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(next_delay(0, Duration::from_secs(1800)), None);
+    }
+
+    // S-UB-13
+    #[test]
+    fn auto_reconnect_attach_only() {
+        let f = restore_fixture();
+        // A durable disconnected row (or an uncertain create) never starts a retry.
+        f.runtime.retry_tick(Instant::now());
+        assert!(f.runtime.reconnect_plan(&f.id).is_none());
+        drop_attach(&f);
+        assert_eq!(f.runtime.reconnect_plan(&f.id).unwrap().attempt, 0);
+        let session = f.sessions.get(&f.id).unwrap();
+        let context = f.runtime.remote_context(&session).unwrap().unwrap();
+        let has = remote_words(&context.host, &session, RemoteTerminalAction::Has, None).unwrap();
+        let attach =
+            remote_words(&context.host, &session, RemoteTerminalAction::Attach, None).unwrap();
+        assert!(has.contains(&"has-session".into()));
+        assert!(attach.contains(&"attach-session".into()));
+        assert_eq!(has.last(), attach.last());
+        assert_eq!(has[1], format!("ac-{}", session.id));
+        assert_eq!(has.last().unwrap(), "=ac-00000001");
+        f.runtime.begin_shutdown();
+    }
+
+    // S-UB-13
+    #[test]
+    fn stops_when_tmux_gone_or_user_stops() {
+        let f = restore_fixture();
+        drop_attach(&f);
+        let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+        f.runtime.session_reconnect_stop(f.id.clone()).unwrap();
+        f.runtime.retry_one(&f.id, &token);
+        assert!(f.runtime.reconnect_plan(&f.id).is_none());
+        assert!(!f.runtime.pty.is_alive(&f.id));
+        drop_attach(&f);
+        let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+        // T06's ledger proves tmux was lost; no restore or further attach is allowed.
+        f.runtime.retry_one(&f.id, &token);
+        assert!(f.runtime.reconnect_plan(&f.id).is_none());
+        assert!(!f.runtime.pty.is_alive(&f.id));
+        // A same-boot missing target was ended by the attach path.
+        drop_attach(&f);
+        let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
+        f.sessions.remote_ended(&f.id, SessionState::Exited);
+        f.runtime.retry_one(&f.id, &token);
+        assert!(f.runtime.reconnect_plan(&f.id).is_none());
+        f.runtime.begin_shutdown();
+    }
+
+    // S-UB-13
+    #[test]
+    fn never_after_restart() {
+        let f = restore_fixture();
+        drop_attach(&f);
+        assert!(f.runtime.reconnect_plan(&f.id).is_some());
+        let stored = crate::db::sessions::get(&f.db.conn(), &f.id).unwrap();
+        assert!(stored.reconnect.is_none());
+        f.runtime.begin_shutdown();
+        let restarted = TerminalRuntime::new(f.runtime.pty.clone(), f.runtime.settings.clone());
+        restarted.set_reporter(f.sessions.clone());
+        restarted.retry_tick(Instant::now());
+        assert!(restarted.reconnect_plan(&f.id).is_none());
+        assert_eq!(
+            f.sessions.get(&f.id).unwrap().state,
+            SessionState::Disconnected
+        );
+        restarted.begin_shutdown();
+    }
+
+    // S-UB-13
+    #[test]
+    fn setting_off_no_retry() {
+        let f = restore_fixture();
+        let defaults = f.runtime.settings.get().unwrap();
+        assert!(defaults.hosts_ops.auto_reconnect && defaults.terminal.select_without_shift);
+        f.runtime
+            .settings
+            .set(crate::model::SettingsPatch {
+                hosts_ops: Some(crate::settings_blocks::HostsOpsSettings {
+                    auto_reconnect: false,
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        drop_attach(&f);
+        assert!(f.runtime.reconnect_plan(&f.id).is_none());
+        // Disabling the block also cancels a retry already waiting.
+        f.runtime
+            .retries
+            .lock()
+            .unwrap()
+            .insert(f.id.clone(), Retry::new(Instant::now()));
+        f.runtime.retry_tick(Instant::now());
+        assert!(f.runtime.reconnect_plan(&f.id).is_none());
+        assert!(
+            !SettingsService::new(f.db.clone(), crate::events::RecordingSink::new())
+                .get()
+                .unwrap()
+                .hosts_ops
+                .auto_reconnect
+        );
+        f.runtime.begin_shutdown();
+    }
+
+    fn drop_attach(f: &RestoreFixture) {
+        let session = f.sessions.get(&f.id).unwrap();
+        let tracker = ActivityTracker::for_session(session.agent, None);
+        let run = tracker.run.clone();
+        f.runtime
+            .trackers
+            .lock()
+            .unwrap()
+            .insert(f.id.clone(), tracker);
+        f.runtime
+            .remote_runs
+            .lock()
+            .unwrap()
+            .insert(f.id.clone(), (HostKind::Ssh, session));
+        f.runtime.process_exited(&f.id, &run, false, Some(255));
+    }
+
     use super::*;
     use crate::model::{SessionState, WorkStatus};
 
@@ -4748,6 +5095,7 @@ echo "$T_ALT $T_MODE"
 
     fn mk_session(id: &str, mode: SessionMode) -> Session {
         Session {
+            reconnect: None,
             id: id.into(),
             project_id: "p".into(),
             worktree: None,

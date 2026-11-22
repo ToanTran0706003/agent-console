@@ -3,6 +3,22 @@ import type { Session } from "../bindings/Session";
 import { FakeApi } from "./fake";
 import { defaultSeed } from "./seed";
 
+// S-UB-13
+test("fake_monitor_reopen_and_reconnect_stop", async () => {
+  const seed = defaultSeed();
+  const session = seed.sessions[0]!;
+  Object.assign(session, { state: "disconnected", reconnect: { attempt: 2, next_in_s: 30 } });
+  const api = new FakeApi(seed);
+  const changed = vi.fn();
+  api.on("session-changed", changed);
+  await api.sessionReconnectStop(session.id);
+  expect(api.sessions.find(s => s.id === session.id)?.reconnect).toBeNull();
+  expect(changed).toHaveBeenCalledWith(expect.objectContaining({ id: session.id, reconnect: null }));
+  await api.monitorReopen("local");
+  expect(api.calls).toContainEqual({ name: "monitorReopen", args: ["local"] });
+  await expect(api.sessionReconnectStop("missing")).rejects.toThrow();
+});
+
 // S-VM-11: listing/viewing an offline terminal is separate from explicit reconnect.
 test("fake_session_reconnect", async () => {
   const seed = defaultSeed();

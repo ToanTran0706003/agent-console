@@ -61,6 +61,18 @@ fn pick_repo<'a>(project: &'a Project, repo_id: Option<&str>) -> Result<Option<&
 }
 
 impl RuntimeReporter for SessionService {
+    fn remote_is_lost(&self, id: &str) -> Result<bool> {
+        Ok(self.db.conn().query_row(
+            "SELECT lost_reason IS NOT NULL FROM sessions WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+    fn reconnect_changed(&self, id: &str) {
+        if let Ok(session) = self.get(id) {
+            self.sink.emit(CoreEvent::SessionChanged(session));
+        }
+    }
     fn record_remote_boot(
         &self,
         id: &str,
@@ -527,6 +539,7 @@ impl SessionService {
             });
         let now = now_rfc3339();
         let session = Session {
+            reconnect: None,
             team,
             id: new_id(),
             project_id: project.id.clone(),
@@ -691,7 +704,11 @@ impl SessionService {
     }
 
     pub fn list(&self) -> Result<Vec<Session>> {
-        queries::list(&self.db.conn())
+        let mut sessions = queries::list(&self.db.conn())?;
+        for session in &mut sessions {
+            session.reconnect = self.runtime.reconnect_plan(&session.id);
+        }
+        Ok(sessions)
     }
 
     pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
@@ -759,7 +776,9 @@ impl SessionService {
     }
 
     pub fn get(&self, id: &str) -> Result<Session> {
-        queries::get(&self.db.conn(), id)
+        let mut session = queries::get(&self.db.conn(), id)?;
+        session.reconnect = self.runtime.reconnect_plan(id);
+        Ok(session)
     }
 
     /// Whether the transcript holds the notice `text` already: for a notice that is raised once per session.

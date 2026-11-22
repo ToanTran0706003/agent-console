@@ -161,6 +161,9 @@ impl SettingsService {
         if let Some(block) = &patch.terminal {
             self.validate_block("terminal", block.validate())?;
         }
+        if let Some(block) = &patch.hosts_ops {
+            self.validate_block("hosts_ops", block.validate())?;
+        }
         if let Some(block) = &patch.network {
             self.validate_block("network", block.validate())?;
         }
@@ -747,7 +750,8 @@ mod tests {
         }
     }
 
-    const BLOCKS: [&str; 16] = [
+    const BLOCKS: [&str; 17] = [
+        "hosts_ops",
         "team",
         "background",
         "terminal",

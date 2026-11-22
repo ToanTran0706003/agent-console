@@ -37,6 +37,9 @@ impl RuntimeRouter {
 }
 
 impl SessionRuntime for RuntimeRouter {
+    fn reconnect_plan(&self, id: &str) -> Option<crate::model::ReconnectPlan> {
+        self.terminal.reconnect_plan(id)
+    }
     fn supports_remote_terminal(&self) -> bool {
         self.terminal.supports_remote_terminal()
     }
