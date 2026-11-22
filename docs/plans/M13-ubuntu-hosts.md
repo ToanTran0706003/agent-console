@@ -78,7 +78,7 @@ code. The extensions A, B and C come from the CEO message of 21/11/2026; they go
   - items 9 (a file dropped into a remote terminal) and 10 (encrypted chat backup);
   - VM lifecycle (create, start, stop or snapshot a VM, WSL distro or container); TermNest has none either;
   - applying apt updates: M13 only shows pending updates and gates the reboot (S-UB-6, S-UB-8).
-- **M14 – Vận hành máy Ubuntu (proposed, not approved):** one-click Ubuntu host provisioning; WSL distro
+- **M14 – Vận hành máy Ubuntu (approved by the user 22/11/2026; plan `docs/plans/M14-ubuntu-ops.md`, SPEC §22):** one-click Ubuntu host provisioning; WSL distro
   export/import/clone/start/stop; backups before a risky action; worker placement by load; detecting dev servers by
   themselves; disk cleanup on a host.
 - **Migration number:** T02 takes the next free number when it runs. 0021 is the highest on `main` at the time of T00, and M12

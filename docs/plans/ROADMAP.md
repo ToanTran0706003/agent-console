@@ -21,6 +21,8 @@ Chữ E: M12 song song với M11, chỉ ở các task đánh dấu ∥M11 trong 
 
 Chữ F: M13 song song với M12, chỉ ở các task đánh dấu ∥M12 trong plan (không chung file, không chờ task M12 nào đang mở).
 
+Chữ G: M14 song song với M13, chỉ ở các task đánh dấu ∥M13 trong plan (không chung file, không chờ task M13 nào đang mở).
+
 | Milestone | Nội dung | Phụ thuộc | Song song | Plan |
 |---|---|---|---|---|
 | M0 | Nền móng: workspace, Tauri + React, DB, IPC giả, i18n, theme, khung cửa sổ, menu/modal/phím tắt | – | – | [M0-foundation.md](M0-foundation.md) |
@@ -37,6 +39,7 @@ Chữ F: M13 song song với M12, chỉ ở các task đánh dấu ∥M12 trong 
 | M11 | Máy ảo & tài nguyên: đo CPU/RAM/đĩa/mạng máy này, host, từng phiên; thông tin VM; phiên Terminal trên WSL/SSH/Docker, tmux, port, VS Code Remote | M10 (T05, T23); phần đo (T01–T04, T06) song song M10; phần máy từ xa sau M10 | D | [M11-vm-resources.md](M11-vm-resources.md) |
 | M12 | Phòng họp AI: Claude và Codex phân tích một vấn đề như hai bên ngang hàng, chỉ đọc; vòng 1 mù, phản biện, chen lời @Claude/@Codex, biên bản do một bên viết, xuất Markdown, chuyển cho nhóm agent | M10 (đã xong); song song M11 ở các task ∥M11 | E | [M12-ai-meeting.md](M12-ai-meeting.md) |
 | M13 | Máy Ubuntu: khôi phục & an toàn: mã boot, sổ phiên đã mất + khôi phục đúng hội thoại, khôi phục cả nhóm agent, sức khoẻ Ubuntu, khởi động lại máy SSH an toàn (chờ lượt agent xong), watchdog theo host và theo phiên, giới hạn chỉ cảnh báo, tinh chỉnh terminal tmux, tự nối lại SSH, trợ giúp khoá SSH | M11 (T06, T09, T15–T19, T22; khôi phục nhóm trên máy từ xa chờ M11-T23); song song M12 ở các task ∥M12 | F | [M13-ubuntu-hosts.md](M13-ubuntu-hosts.md) |
+| M14 | Vận hành máy Ubuntu: chuẩn bị máy một lần bấm, quản lý distro WSL (khởi động/dừng/xuất/nhập/nhân bản), sao lưu công việc trước thao tác rủi ro, gợi ý máy và giữ worker theo tải, tự nhận dev server, dọn đĩa có xác nhận | M13 (T13, T14, T16, T22), M11 (T04, T05, T16, T18, T19); worker trên máy từ xa chờ M11-T23; song song M13 ở các task ∥M13 | G | [M14-ubuntu-ops.md](M14-ubuntu-ops.md) |
 
 ## TODO theo task
 
@@ -248,6 +251,32 @@ Song song với M12 (∥M12, không chung file và không chờ task M12 nào đ
 - [ ] M13-T25 UI Cài đặt › Máy chủ › Khoá SSH
 - [ ] M13-T26 Test chạy thật (AC_LIVE) trên máy dùng một lần; khởi động lại cần opt-in riêng
 - [ ] M13-T27 Đóng milestone
+
+### M14 — Vận hành máy Ubuntu
+
+Song song với M13 (∥M13, không chung file và không chờ task M13 nào đang mở): T01, T02, T09, T11. T03 chờ M13-T14 (cơ chế giữ máy khi bảo trì); T11 chờ M13-T16; bước sao lưu trong hộp thoại khởi động lại chờ M13-T22. Migration của T02 lấy số trống kế tiếp lúc gộp. Mọi lệnh đi qua runner tiêm vào, test không bao giờ chạm distro WSL hay `~/.ssh` của người dùng; test chạy thật chỉ trên máy dùng một lần ghi trong `AC_LIVE_OPS_HOST` (alias SSH hoặc distro `ac-test-*`), phần phá huỷ cần thêm `AC_LIVE_OPS_DESTRUCTIVE`. Câu hỏi Q1–Q11 chờ CEO, plan viết theo mặc định đề xuất.
+
+- [x] M14-T00 Docs: SPEC §22 S-OPS, ARCHITECTURE §16, plan (Q1–Q11 chờ CEO), roadmap, accepted gaps
+- [ ] M14-T01 Spike S5 trên máy dùng một lần: `wsl --export/--import/--terminate`, `ss -ltnp`, `du`, git bundle ra stdout, sudo trong PTY. BLOCKED: chưa có máy dùng một lần
+- [ ] M14-T02 Migration (số trống kế tiếp): bảng `backups`
+- [ ] M14-T03 `OpsService`, runner tiêm vào, chặn khi agent đang chạy, giữ máy, job, `ops_jobs`, `ops_job_cancel` (review bảo mật)
+- [ ] M14-T04 Sao lưu công việc (patch, file chưa theo dõi, bundle), luật sao lưu trước thao tác rủi ro, danh sách, xoá, dọn bản dở (mất dữ liệu)
+- [ ] M14-T05 Distro WSL: danh sách, khởi động, dừng có xác nhận số phiên (review bảo mật, mất dữ liệu)
+- [ ] M14-T06 Xuất, nhập, nhân bản distro: không ghi đè, không thay thế, huỷ không để lại gì (review bảo mật, mất dữ liệu)
+- [ ] M14-T07 Chuẩn bị máy: script kiểm tra chỉ đọc, terminal cài tmux/git/thư mục làm việc, sudo do người dùng gõ (review bảo mật)
+- [ ] M14-T08 Gợi ý máy khi tạo worktree; worker chờ khi máy của phiên chính bận CPU (máy này)
+- [ ] M14-T09 Worker chờ khi máy từ xa của phiên chính bận CPU. BLOCKED: chờ M11-T23
+- [ ] M14-T10 Dev server: đọc `netstat`/`ss -ltnp`, gắn cổng với phiên trên máy này, `dev_servers` (review bảo mật)
+- [ ] M14-T11 Dev server trên máy từ xa: gắn cổng với phiên qua cây tiến trình của watchdog (review bảo mật)
+- [ ] M14-T12 Quét đĩa: script chỉ đọc, 50 thư mục lớn nhất, mục dọn được (review bảo mật)
+- [ ] M14-T13 Dọn đĩa: chỉ mục trong danh sách cho phép, kiểm tra lại trên máy, xác nhận tổng dung lượng (review bảo mật, mất dữ liệu)
+- [ ] M14-T14 UI Chuẩn bị máy trong bảng máy chủ
+- [ ] M14-T15 UI Cài đặt › Máy chủ › WSL: danh sách, dừng, xuất, nhập, nhân bản, tiến độ job
+- [ ] M14-T16 UI Sao lưu và bước sao lưu trong hộp thoại dừng, dọn đĩa, khởi động lại
+- [ ] M14-T17 UI gợi ý máy khi tạo worktree, chip dev server trên thẻ phiên, Chi tiết, bảng máy chủ
+- [ ] M14-T18 UI tab Đĩa: quét, mục lớn, hộp thoại dọn, báo cáo
+- [ ] M14-T19 Test chạy thật (AC_LIVE) trên máy dùng một lần; phần phá huỷ cần opt-in riêng. BLOCKED: chưa có máy dùng một lần
+- [ ] M14-T20 Đóng milestone
 
 ## Sau v1 (chưa lập plan)
 
