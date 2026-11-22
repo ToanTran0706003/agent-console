@@ -657,7 +657,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "files.zoomIn": "Phóng to",
   "files.zoomOut": "Thu nhỏ",
   "files.zoomLevel": "Mức thu phóng",
-  "files.zoomActual": "100%",
+  "files.zoomActual": "Kích thước thật",
   "files.zoomFit": "Vừa khung",
   "files.imageInfo": "{w} × {h} px · {size}",
   "files.imageSize": "{size}",

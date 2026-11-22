@@ -81,7 +81,7 @@ test("it fits the window first, shows its size in pixels and bytes once it is de
   decoded(img, 64, 40);
   expect(screen.getByText("64 × 40 px · 181 B")).toBeInTheDocument();
   expect(img.style.width).toBe(""); // fitted: the style sheet limits it to the window
-  expect(screen.getByRole("button", { name: "100%" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Kích thước thật" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Vừa khung" })).toBeNull();
 });
 
@@ -101,7 +101,7 @@ test("the buttons zoom in and out around the picture's own size, and the toggle 
   expect(img.style.width).toBe("51.2px");
   await user.click(screen.getByRole("button", { name: "Vừa khung" }));
   expect(img.style.width).toBe("");
-  await user.click(screen.getByRole("button", { name: "100%" }));
+  await user.click(screen.getByRole("button", { name: "Kích thước thật" }));
   expect(level()).toBe("100%");
   expect(img.style.width).toBe("64px");
 });
@@ -149,7 +149,7 @@ test("Ctrl + and Ctrl - zoom, and Ctrl 0 goes back to the fit", async () => {
   expect(level()).toBe("125%");
   fireEvent.keyDown(document.body, { key: "0", code: "Digit0", ctrlKey: true });
   expect(img.style.width).toBe("");
-  expect(screen.getByRole("button", { name: "100%" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Kích thước thật" })).toBeInTheDocument();
 });
 
 // S-DT-9
@@ -211,7 +211,7 @@ test("another picture starts fitted again, and the picture's own size is not the
   act(() => useUi.getState().openViewer({ kind: "file", sessionId: SID, path: "assets/other.png" }));
   const other = await screen.findByRole("img", { name: "other.png" });
   expect(other.style.width).toBe("");
-  expect(screen.getByRole("button", { name: "100%" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Kích thước thật" })).toBeInTheDocument();
   expect(screen.queryByText(/64 × 40/)).toBeNull();
 });
 

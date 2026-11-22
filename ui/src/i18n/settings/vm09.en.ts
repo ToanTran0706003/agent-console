@@ -4,7 +4,7 @@ export default {
   "vm09.noData": "no data", "vm09.kernel": "Kernel",
   "vm09.wslMemory": ".wslconfig memory", "vm09.wslProcessors": ".wslconfig processors", "vm09.wslSwap": ".wslconfig swap",
   "vm09.dockerCpus": "Docker engine CPU", "vm09.dockerMemory": "Docker engine memory",
-  "vm09.details": "Details", "vm09.close": "Close", "vm09.infoButton": "Host info for {name}",
+  "vm09.details": "Details", "vm09.close": "Close", "vm09.infoButton": "Host info for {name}", "vm09.infoButtonLocal": "Info for this computer",
   "vm09.stopped": "stopped", "vm09.unknown": "—", "vm09.row": "CPU {cpu}% · RAM {ram}%",
   "vm09.cpu": "CPU", "vm09.core": "Core {n}", "vm09.percent": "{value}%", "vm09.ram": "RAM",
   "vm09.swap": "Swap / page file", "vm09.memory": "{used}/{total} GB", "vm09.totalMemory": "{total} GB",
