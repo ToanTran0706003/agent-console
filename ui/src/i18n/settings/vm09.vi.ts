@@ -4,7 +4,7 @@ export default {
   "vm09.noData": "không có số liệu", "vm09.kernel": "Kernel",
   "vm09.wslMemory": "Bộ nhớ .wslconfig", "vm09.wslProcessors": "Bộ xử lý .wslconfig", "vm09.wslSwap": "Swap .wslconfig",
   "vm09.dockerCpus": "CPU Docker engine", "vm09.dockerMemory": "Bộ nhớ Docker engine",
-  "vm09.details": "Chi tiết", "vm09.close": "Đóng", "vm09.infoButton": "Thông tin máy {name}",
+  "vm09.details": "Chi tiết", "vm09.close": "Đóng", "vm09.infoButton": "Thông tin máy {name}", "vm09.infoButtonLocal": "Thông tin máy này",
   "vm09.stopped": "đã dừng", "vm09.unknown": "—", "vm09.row": "CPU {cpu}% · RAM {ram}%",
   "vm09.cpu": "CPU", "vm09.core": "Lõi {n}", "vm09.percent": "{value}%", "vm09.ram": "RAM",
   "vm09.swap": "Swap / tệp hoán trang", "vm09.memory": "{used}/{total} GB", "vm09.totalMemory": "{total} GB",

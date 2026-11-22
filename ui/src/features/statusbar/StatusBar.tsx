@@ -68,9 +68,10 @@ export function StatusBar() {
           const percent = chip && (statusbar.usage_display === "remaining" ? 100 - chip.percent : chip.percent);
           const name = t(`status.provider.${provider}`);
           const label = t("accounts.chipAria", { provider: name });
-          const description = `${label}, ${chip ? `${percent}%, ${t(`status.p8.level.${chip.level}`)}` : t("status.p8.noUsage", { provider: name })}`;
+          const state = chip ? `${percent}%, ${t(`status.p8.level.${chip.level}`)}` : t("status.p8.noUsage", { provider: name });
+          const description = `${label}, ${state}`;
           return (
-            <Tooltip key={provider} content={description} side="top">
+            <Tooltip key={provider} content={state} side="top">
               <button
                 type="button"
                 className={`btn btn-ghost btn-xs sbi sbi-provider ${chip?.level ?? "no-data"}`}

@@ -47,7 +47,7 @@ test("one enabled host still shows the Máy chủ section: heading, its row with
   await act(async () => { useHosts.setState({ hosts: [LOCAL] }); });
   expect(screen.getByText("Máy chủ")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Máy này.*phiên/ })).toHaveTextContent(/CPU \d+% · RAM \d+%/);
-  fireEvent.click(screen.getByRole("button", { name: "Thông tin máy Desktop" }));
+  fireEvent.click(screen.getByRole("button", { name: "Thông tin máy này" }));
   expect(screen.getByRole("dialog", { name: "Desktop" })).toBeInTheDocument();
   expect(view.container.querySelector(".host-chip")).toBeNull();
   await act(async () => { await Promise.resolve(); });

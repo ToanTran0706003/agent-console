@@ -675,7 +675,7 @@ export const en = {
   "files.zoomIn": "Zoom in",
   "files.zoomOut": "Zoom out",
   "files.zoomLevel": "Zoom level",
-  "files.zoomActual": "100%",
+  "files.zoomActual": "Actual size",
   "files.zoomFit": "Fit to window",
   "files.imageInfo": "{w} × {h} px · {size}",
   "files.imageSize": "{size}",
