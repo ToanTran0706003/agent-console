@@ -213,6 +213,20 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-UB-13 | crates/ac-core/src/hosts/gate.rs::gate_caps_four_per_host<br>crates/ac-core/src/hosts/gate.rs::user_action_jumps_background<br>crates/ac-core/src/hosts/gate.rs::stale_background_is_skipped<br>crates/ac-core/src/hosts/gate.rs::ready_is_rechecked_after_admission_and_a_refused_command_never_starts<br>crates/ac-core/src/hosts/gate.rs::hosts_are_independent<br>crates/ac-core/src/hosts/gate.rs::attach_not_counted<br>crates/ac-core/src/hosts/gate.rs::gate_scanner_catches_a_file_without_host_argv<br>crates/ac-core/src/hosts/gate.rs::gate_scanner_catches_extra_calls_in_an_allowed_function<br>crates/ac-core/src/hosts/gate.rs::every_remote_one_shot_goes_through_the_gate<br>crates/ac-core/src/sessions/terminal.rs::wsl_must_be_running_to_run_a_tmux_command<br>crates/ac-core/src/sessions/terminal.rs::tmux_command_not_started_when_not_ready_after_admission<br>crates/ac-core/src/sessions/terminal.rs::scroll_and_clear_history_recheck_wsl_after_admission<br>crates/ac-core/src/sessions/terminal.rs::tmux_capture_refuses_a_stopped_distro<br>crates/ac-core/src/sessions/terminal.rs::remote_capture_gate_error_is_refused |
 | S-UB-14 | **ACCEPTED GAP**: Accepted gap: planned in M13-T19 |
 | S-UB-15 | crates/ac-core/src/hosts/gate.rs::ops_log_has_no_free_text |
+| S-OPS-1 | **ACCEPTED GAP**: Accepted gap: planned in M14-T07 |
+| S-OPS-2 | **ACCEPTED GAP**: Accepted gap: planned in M14-T07 |
+| S-OPS-3 | **ACCEPTED GAP**: Accepted gap: planned in M14-T05 |
+| S-OPS-4 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
+| S-OPS-5 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
+| S-OPS-6 | **ACCEPTED GAP**: Accepted gap: planned in M14-T04 |
+| S-OPS-7 | **ACCEPTED GAP**: Accepted gap: planned in M14-T04 |
+| S-OPS-8 | **ACCEPTED GAP**: Accepted gap: planned in M14-T03 |
+| S-OPS-9 | **ACCEPTED GAP**: Accepted gap: planned in M14-T08 |
+| S-OPS-10 | **ACCEPTED GAP**: Accepted gap: planned in M14-T08 |
+| S-OPS-11 | **ACCEPTED GAP**: Accepted gap: planned in M14-T10 |
+| S-OPS-12 | **ACCEPTED GAP**: Accepted gap: planned in M14-T12 |
+| S-OPS-13 | **ACCEPTED GAP**: Accepted gap: planned in M14-T13 |
+| S-OPS-14 | **ACCEPTED GAP**: Accepted gap: planned in M14-T19 |
 
 ## Accepted gaps
 
@@ -259,6 +273,20 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UB-10: Accepted gap: planned in M13-T18
 - S-UB-11: Accepted gap: planned in M13-T17
 - S-UB-14: Accepted gap: planned in M13-T19
+- S-OPS-1: Accepted gap: planned in M14-T07
+- S-OPS-2: Accepted gap: planned in M14-T07
+- S-OPS-3: Accepted gap: planned in M14-T05
+- S-OPS-4: Accepted gap: planned in M14-T06
+- S-OPS-5: Accepted gap: planned in M14-T06
+- S-OPS-6: Accepted gap: planned in M14-T04
+- S-OPS-7: Accepted gap: planned in M14-T04
+- S-OPS-8: Accepted gap: planned in M14-T03
+- S-OPS-9: Accepted gap: planned in M14-T08
+- S-OPS-10: Accepted gap: planned in M14-T08
+- S-OPS-11: Accepted gap: planned in M14-T10
+- S-OPS-12: Accepted gap: planned in M14-T12
+- S-OPS-13: Accepted gap: planned in M14-T13
+- S-OPS-14: Accepted gap: planned in M14-T19
 
 ## Checked by hand
 
