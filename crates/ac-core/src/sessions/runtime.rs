@@ -9,6 +9,16 @@ pub struct RemoteTerminalContext {
 }
 
 pub trait RuntimeReporter: Send + Sync {
+    fn remote_missing(
+        &self,
+        id: &str,
+        _host: &Host,
+        _boot: &crate::hosts::boot::BootId,
+        _stopped: bool,
+    ) -> Result<()> {
+        self.remote_ended(id, SessionState::Exited);
+        Ok(())
+    }
     fn reconnect_changed(&self, _id: &str) {}
     fn remote_is_lost(&self, _id: &str) -> Result<bool> {
         Ok(false)

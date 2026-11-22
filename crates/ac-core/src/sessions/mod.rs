@@ -94,6 +94,20 @@ impl RuntimeReporter for SessionService {
     fn detect_remote_loss(&self, host: &crate::model::Host) -> Result<()> {
         crate::recovery::RecoveryService::new(self.db.clone()).reconnect(host)
     }
+    fn remote_missing(
+        &self,
+        id: &str,
+        host: &crate::model::Host,
+        boot: &crate::hosts::boot::BootId,
+        stopped: bool,
+    ) -> Result<()> {
+        crate::recovery::RecoveryService::new(self.db.clone())
+            .record_missing(id, host, boot, stopped)?;
+        if !self.remote_is_lost(id)? {
+            self.remote_ended(id, SessionState::Exited);
+        }
+        Ok(())
+    }
     fn terminal_host_operation(&self, id: &str) -> Result<Arc<std::sync::Mutex<()>>> {
         Ok(self.db.host_operation(id))
     }

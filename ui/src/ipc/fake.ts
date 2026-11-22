@@ -371,8 +371,7 @@ export class FakeApi implements Api {
     this.log("monitorReopen", hostId);
     if (!this.seed.hosts.some(h => h.id === hostId)) throw new Error("Host not found");
     this.monitorLeases.set(hostId, Date.now() + 30_000);
-    const snapshot = this.seed.monitorSnapshots.find(s => s.host_id === hostId);
-    if (snapshot?.state === "no_data") snapshot.state = "unknown";
+    this.seed.monitorSnapshots = this.seed.monitorSnapshots.filter(s => s.host_id !== hostId);
   }
 
   async sessionReconnectStop(id: string): Promise<void> {

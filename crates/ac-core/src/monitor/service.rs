@@ -338,6 +338,13 @@ impl ProbeHealth {
     }
 }
 
+fn publish_timeout(state: &Mutex<State>, health: &Mutex<ProbeHealth>, id: &str, now: Instant) {
+    let mut state = lock(state);
+    if health.lock().unwrap().no_data(now) {
+        state.set_remote_state(id, HostState::NoData);
+    }
+}
+
 impl Running {
     /// Ends the process (and what it started) and waits for the reader to see the end of its pipe.
     fn stop(self, limit: Duration) {
@@ -652,12 +659,8 @@ impl RemoteProbes {
         let reads = self.reads;
         let join_limit = self.join_limit;
         for host in self.hosts.values_mut() {
-            if host
-                .probe
-                .as_ref()
-                .is_some_and(|p| p.health.lock().unwrap().no_data(now))
-            {
-                lock(&self.state).set_remote_state(&host.row.id, HostState::NoData);
+            if let Some(probe) = &host.probe {
+                publish_timeout(&self.state, &probe.health, &host.row.id, now);
             }
             if host.probe.as_ref().is_some_and(|p| p.reader.is_finished()) {
                 if host.row.kind == HostKind::Ssh {
@@ -944,6 +947,46 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 mod tests {
     use super::super::HostState;
     use super::*;
+
+    // S-UB-13
+    #[test]
+    fn no_data_timeout_does_not_overwrite_concurrent_block() {
+        let fake = Fake::new(&[]);
+        let (state, mut probes) = new_probes(&fake);
+        let now = Instant::now();
+        pass_at(&state, &mut probes, now, 0, &["ssh:box"]);
+        let health = probes.hosts["ssh:box"]
+            .probe
+            .as_ref()
+            .unwrap()
+            .health
+            .clone();
+        // The reader owns state first, then updates health and publishes its valid block.
+        let mut reading = lock(&state);
+        let (started, ready) = std::sync::mpsc::channel();
+        let tick_state = state.clone();
+        let tick_health = health.clone();
+        let tick = thread::spawn(move || {
+            started.send(()).unwrap();
+            publish_timeout(
+                &tick_state,
+                &tick_health,
+                "ssh:box",
+                now + Duration::from_secs(30),
+            );
+        });
+        ready.recv().unwrap();
+        thread::sleep(Duration::from_millis(100));
+        health
+            .lock()
+            .unwrap()
+            .block(now + Duration::from_secs(30), true);
+        reading.set_remote_state("ssh:box", HostState::Running);
+        drop(reading);
+        tick.join().unwrap();
+        assert_eq!(remote(&state, "ssh:box").unwrap().state, HostState::Running);
+        drop(probes);
+    }
 
     // S-UB-13
     #[test]

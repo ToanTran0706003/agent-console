@@ -14,8 +14,12 @@ test("fake_monitor_reopen_and_reconnect_stop", async () => {
   await api.sessionReconnectStop(session.id);
   expect(api.sessions.find(s => s.id === session.id)?.reconnect).toBeNull();
   expect(changed).toHaveBeenCalledWith(expect.objectContaining({ id: session.id, reconnect: null }));
-  await api.monitorReopen("local");
-  expect(api.calls).toContainEqual({ name: "monitorReopen", args: ["local"] });
+  const remote = seed.hosts.find(h => h.kind !== "local")!;
+  seed.monitorSnapshots.push({ ...seed.monitorSnapshots[0]!, host_id: remote.id, state: "no_data" });
+  const remoteApi = new FakeApi(seed);
+  await remoteApi.monitorReopen(remote.id);
+  expect((await remoteApi.monitorSnapshot()).some(s => s.host_id === remote.id)).toBe(false);
+  expect(remoteApi.calls).toContainEqual({ name: "monitorReopen", args: [remote.id] });
   await expect(api.sessionReconnectStop("missing")).rejects.toThrow();
 });
 
