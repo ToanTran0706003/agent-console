@@ -1492,6 +1492,18 @@ impl TeamService {
         while let Some((job, reservation)) = self.pick()? {
             let lead_id = job.lead_id.clone();
             let result = self.start_job(&job, reservation);
+            if matches!(&result, Err(CoreError::Conflict(key)) if key == "host_maintenance") {
+                // A hold may start after pick. Keep the exact job instead of
+                // treating this temporary refusal as a failed worker start.
+                let mut state = self.lock();
+                if let Some(queued) = state.queue.iter_mut().find(|q| q.queue_id == job.queue_id) {
+                    let mut saved = queued.clone();
+                    saved.starting = false;
+                    self.save_pending_job(&saved)?;
+                    queued.starting = false;
+                }
+                return Ok(());
+            }
             {
                 let mut state = self.lock();
                 // Keep the recovery row on every failed start, including shutdown
@@ -2247,6 +2259,9 @@ impl TeamService {
         // with `session_limit` here and does not hold up the entries of other leads. (`admit::next_admissible` is the
         // same rule without the reasons; it stays T12's API, unused here.)
         for (queue_id, lead_id) in &waiting {
+            if crate::hosts::maintenance::held(&self.sessions.get(lead_id)?.host_id) {
+                continue;
+            }
             if paused.contains(lead_id.as_str()) {
                 continue;
             }
@@ -2504,6 +2519,7 @@ impl TeamService {
         generation: u64,
         user: bool,
     ) -> Result<Value> {
+        crate::hosts::maintenance::check(&lead.host_id)?;
         let settings = self.settings.get()?;
         let n = self.pick_number(lead, repo_of(project, lead))?;
         let job = Queued {
@@ -4218,6 +4234,56 @@ enabled = false
             .push(&worker.id, "Cannot persist.", &[])
             .is_err());
         assert!(r.core.queue.list(&worker.id).unwrap().is_empty());
+    }
+
+    // S-UB-8
+    #[test]
+    fn team_queue_paused_messages_kept() {
+        let r = pending_rig();
+        queue_job(&r, "queued task").unwrap();
+        let worker = message_worker(&r);
+        r.core
+            .team
+            .send(&r.lead.id, "w1", "existing message")
+            .unwrap();
+        let host = r.core.hosts.add_ssh("maintenance-team").unwrap();
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                [&host.id, &r.lead.id],
+            )
+            .unwrap();
+        let before_workers = pending(&r.core, &r.lead.id, "worker");
+        let before_messages = pending(&r.core, &r.lead.id, "message");
+        let hold = crate::hosts::maintenance::hold_for_op(&host.id);
+        r.core.team.lock().starting.clear();
+        assert!(r.core.team.pick().unwrap().is_none());
+        let received = r.core.chat.test_successful_handle(&worker.id);
+        let message = r.core.queue.list(&worker.id).unwrap().remove(0);
+        assert!(
+            matches!(r.core.chat.queue_send_now(&worker.id, &message.id), Err(CoreError::Conflict(ref key)) if key == "host_maintenance")
+        );
+        assert!(received.lock().unwrap().is_empty());
+        assert_eq!(pending(&r.core, &r.lead.id, "worker"), before_workers);
+        assert_eq!(pending(&r.core, &r.lead.id, "message"), before_messages);
+        assert_eq!(
+            r.core
+                .team
+                .send(&r.lead.id, "w1", "new held message")
+                .unwrap()["status"],
+            "queued"
+        );
+        assert!(received.lock().unwrap().is_empty());
+        let messages = pending(&r.core, &r.lead.id, "message");
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0], before_messages[0]);
+        assert_eq!(messages[1].2["text"], "new held message");
+        drop(hold);
+        assert!(r.core.team.pick().unwrap().is_some());
+        r.core.chat.queue_send_now(&worker.id, &message.id).unwrap();
+        assert_eq!(*received.lock().unwrap(), ["existing message"]);
     }
 
     // S-UB-5

@@ -572,6 +572,24 @@ impl ChatRuntime {
             Attachment::from_path(path)?;
         }
         let sessions = self.sessions()?;
+        let session = sessions.get(id)?;
+        let lead_held = match &session.team {
+            Some(crate::model::TeamRole::Worker { lead_id }) => match sessions.get(lead_id) {
+                Ok(lead) => crate::hosts::maintenance::held(&lead.host_id),
+                Err(CoreError::NotFound(_)) => false,
+                Err(error) => return Err(error),
+            },
+            _ => false,
+        };
+        if lead_held || crate::hosts::maintenance::held(&session.host_id) {
+            if steer || drain_generation.is_some() {
+                return Err(CoreError::Conflict("host_maintenance".into()));
+            }
+            gate(Delivery::Queue(self.queue.list(id)?.len()))?;
+            let queued = self.queue.push(id, text, &attachments)?;
+            self.emit_queue(id)?;
+            return Ok(SendOutcome::Queued { queued });
+        }
         if sessions.get(id)?.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("blank sessions have no agent".into()));
         }

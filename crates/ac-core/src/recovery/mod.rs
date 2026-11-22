@@ -132,6 +132,7 @@ impl RecoveryService {
                 ).optional()?;
                 let Some((host_id, lost, restored, lost_boot)) = row else { return Ok(RestoreOutcome::Failed { reason: "session_not_found".into() }); };
                 host = host_id;
+                if crate::hosts::maintenance::held(&host) { return Ok(RestoreOutcome::Failed { reason: "host_maintenance".into() }); }
                 if restored || state.active.contains(id) {
                     return Ok(RestoreOutcome::AlreadyRunning);
                 }
@@ -143,7 +144,9 @@ impl RecoveryService {
                 *state.hosts.entry(host.clone()).or_default() += 1;
                 drop(state);
                 // Keep admission until the result is durable: another item must not race the ledger write.
-                let mut outcome = run(id, fresh);
+                let mut outcome = if crate::hosts::maintenance::held(&host) {
+                    RestoreOutcome::Failed { reason: "host_maintenance".into() }
+                } else { run(id, fresh) };
                 if matches!(outcome, RestoreOutcome::Restored | RestoreOutcome::AlreadyRunning) {
                     let save = (|| -> Result<()> {
                         let mut conn = self.db.conn();

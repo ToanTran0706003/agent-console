@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
@@ -974,7 +974,7 @@ pub struct TerminalRuntime {
     exited: Condvar,
     weak_self: Weak<TerminalRuntime>,
     remote_runs: Mutex<HashMap<String, (HostKind, Session)>>,
-    quick: Mutex<HashSet<String>>,
+    quick: Mutex<HashMap<String, String>>,
     shutting_down: std::sync::atomic::AtomicBool,
 }
 
@@ -988,7 +988,7 @@ impl TerminalRuntime {
             team_timing: Mutex::new(TeamTerminalTiming::default()),
             reporter: OnceLock::new(),
             remote_runs: Mutex::new(HashMap::new()),
-            quick: Mutex::new(HashSet::new()),
+            quick: Mutex::new(HashMap::new()),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             trackers: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
@@ -1895,6 +1895,7 @@ impl TerminalRuntime {
         rows: u16,
         on_data: Box<dyn Fn(String) + Send>,
     ) -> Result<String> {
+        crate::hosts::maintenance::check(&host.id)?;
         let host_operation = self
             .reporter()
             .ok_or_else(remote_refused)?
@@ -1903,6 +1904,7 @@ impl TerminalRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let validate = || -> Result<()> {
+            crate::hosts::maintenance::check(&host.id)?;
             let fresh = self
                 .reporter()
                 .ok_or_else(remote_refused)?
@@ -1979,7 +1981,7 @@ impl TerminalRuntime {
                     },
                 )
                 .map_err(remote_pty_error)?;
-            quick.insert(id.clone());
+            quick.insert(id.clone(), host.id.clone());
         }
         if let Err(error) = self.pty.watch(&id, on_data) {
             self.quick.lock().unwrap().remove(&id);
@@ -1990,12 +1992,17 @@ impl TerminalRuntime {
     }
 
     pub fn owns_quick(&self, key: &str) -> bool {
-        self.quick.lock().unwrap().contains(key)
+        self.quick.lock().unwrap().contains_key(key)
     }
     pub fn quick_write(&self, key: &str, data: &str) -> Result<()> {
-        if !self.owns_quick(key) {
-            return Err(remote_refused());
-        }
+        let host = self
+            .quick
+            .lock()
+            .unwrap()
+            .get(key)
+            .cloned()
+            .ok_or_else(remote_refused)?;
+        crate::hosts::maintenance::check(&host)?;
         self.pty.write(key, data)
     }
     pub fn quick_resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
@@ -2101,7 +2108,7 @@ impl TerminalRuntime {
         for entry in entries {
             let operation = self.operation(&entry.id);
             let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-            if self.quick.lock().unwrap().remove(&entry.id) {
+            if self.quick.lock().unwrap().remove(&entry.id).is_some() {
                 match self.pty.forget(&entry.id) {
                     Ok(()) => ended += 1,
                     Err(failure) => {
@@ -2263,6 +2270,7 @@ impl TerminalRuntime {
 
     /// Keystrokes and pastes from the Terminal tab: to the session's own PTY (`terminal_key`).
     pub fn write(&self, session: &Session, data: &str) -> Result<()> {
+        crate::hosts::maintenance::check(&session.host_id)?;
         self.pty.write(&terminal_key(session), data)
     }
 
@@ -2581,6 +2589,31 @@ pub(crate) use tests::{
 mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    // S-UB-8
+    #[test]
+    fn quick_input_refused_for_held_host() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let host = "ssh:maintenance-quick-input";
+        let key = "host-quick:synthetic-input";
+        core.terminal
+            .quick
+            .lock()
+            .unwrap()
+            .insert(key.into(), host.into());
+        let hold = crate::hosts::maintenance::hold_for_op(host);
+        assert!(
+            matches!(core.terminal.quick_write(key, "private input"), Err(CoreError::Conflict(ref key)) if key == "host_maintenance")
+        );
+        drop(hold);
+        assert!(core.terminal.owns_quick(key));
+    }
 
     // S-UB-12
     #[test]
