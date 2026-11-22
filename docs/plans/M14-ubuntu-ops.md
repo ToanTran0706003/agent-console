@@ -58,9 +58,19 @@ dev server detection, disk cleanup.
 
 ## CEO rulings
 
-> PLACEHOLDER: the CEO rules on Q1–Q11 (bottom of this file). Until then this plan is written to the recommended defaults,
-> and every task that depends on a question names it. A ruling that differs from a default is written here first, then into
-> SPEC §22, ARCHITECTURE §16 and the tasks it touches, before any of those tasks starts.
+The user approved M14 on 22/11/2026 ("duyệt hết"). The CEO took every recommended default for Q1–Q11 (bottom of this
+file); each is binding:
+
+- Q1 no delete and no import over an existing distro in M14; import and clone go to a new name only.
+- Q2 plain `.tar`. Q3 exports under the app data `backups\wsl\`, imported distros under `wsl\<name>\`, each with an optional folder picker.
+- Q4 provisioning installs only tmux, git (`apt-get install --no-upgrade`) and the work folder, in an app terminal where the user types the
+  sudo password; never `wsl -u root`; Claude, Codex, sign-in and git identity are copy-only commands.
+- Q5 cleanup deletes only the allowlist (git-ignored `target/` and `node_modules/` in app worktrees with no live process, `~/.cache`, the npm
+  cache, the Cargo registry cache, the Trash, the user's own `/tmp` entries older than 7 days); no sudo, no `apt clean`, no `docker prune`.
+- Q6 no WSL disk compaction, a note only. Q7 workers wait while the lead's host is CPU-bound, using the existing ≥ 90 % over 60 s warning;
+  unknown CPU never holds a worker. Q8 suggest a host only ("Dùng máy này"), never pre-select.
+- Q9 dev servers on this computer through `netstat.exe -ano`. Q10 work backup ≤ 2 GB, untracked files over 100 MB skipped and named, kept
+  until the user deletes them. Q11 stopping a distro: two presses plus the count of sessions that will be lost.
 
 ## Global Constraints
 
