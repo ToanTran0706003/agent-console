@@ -110,7 +110,10 @@ test.each([["vi", /Chưa có số liệu mức dùng của Codex/], ["en", /No C
   expect(chip.querySelector(".usage-dot")).toBeNull();
   expect(chip).toHaveAccessibleName(reason);
   act(() => chip.focus());
-  expect(await screen.findByRole("tooltip")).toHaveTextContent(reason);
+  const tip = await screen.findByRole("tooltip");
+  expect(tip).toHaveTextContent(reason);
+  // the tooltip says only the state; the action words stay in the accessible name
+  expect(tip).not.toHaveTextContent(language === "vi" ? /Mở chi tiết/ : /Open Codex details/);
   act(() => api.emit("usage-changed", codex(16)));
   expect(chip).toHaveTextContent(/^Codex16%$/);
   expect(chip.querySelector(".usage-dot")).toHaveClass("ok");

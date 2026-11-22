@@ -44,6 +44,7 @@ function HostRow({ h }: { h: Host }) {
   const on = filter === h.id;
   const open = Object.values(sessions).filter(s => s.host_id === h.id && s.state !== "done").length;
   const label = [h.kind === "local" ? t("host.local") : h.name, t("host.sessions", { n: open }), ...(snapshot?.state === "running" ? [t("host.running")] : []), sample || snapshot?.state === "stopped" ? usage : t("vm09.noData")].join(" · ");
+  const infoLabel = h.kind === "local" ? t("vm09.infoButtonLocal") : t("vm09.infoButton", { name: h.name });
   const rowClass = `nv nh${collapsed ? " btn btn-ghost btn-icon" : ""}`;
   return <>
     <div className="host-row" ref={row}>
@@ -63,8 +64,8 @@ function HostRow({ h }: { h: Host }) {
           </span>
         </button>
       </Tooltip>
-      <Tooltip content={t("vm09.infoButton", { name: h.name })}>
-        <button type="button" className="btn btn-ghost btn-icon-xs host-info-button" aria-label={t("vm09.infoButton", { name: h.name })} onClick={() => setPanel(true)}><Icon name="info" size={12} /></button>
+      <Tooltip content={infoLabel}>
+        <button type="button" className="btn btn-ghost btn-icon-xs host-info-button" aria-label={infoLabel} onClick={() => setPanel(true)}><Icon name="info" size={12} /></button>
       </Tooltip>
     </div>
     {panel && <HostPanel hostId={hostId} name={h.name} onClose={() => setPanel(false)} />}
