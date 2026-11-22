@@ -162,7 +162,11 @@ fn nopasswd_covers_reboot(listing: &str) -> bool {
             .split(',')
             .map(str::trim)
             .collect();
-        if users.contains(&"!root") || !(users.contains(&"root") || users.contains(&"ALL")) {
+        // A negated user list is not read: no grant.
+        if runas.contains('!') {
+            return false;
+        }
+        if !(users.contains(&"root") || users.contains(&"ALL")) {
             continue;
         }
         let mut nopasswd = false;
@@ -180,22 +184,33 @@ fn nopasswd_covers_reboot(listing: &str) -> bool {
             let (negated, command) = command
                 .strip_prefix('!')
                 .map_or((false, command), |c| (true, c));
-            // ponytail: no sudoers glob matching; any pattern ends in "needs password".
-            if command.is_empty() || command.contains(['*', '?', '[', ']', '\\']) {
-                return false;
-            }
             if command == "ALL" || REBOOT_PATHS.contains(&command) {
                 granted = nopasswd && !negated;
+            } else if !plain_other_command(command) {
+                return false;
             }
         }
     }
     granted
 }
 
+/// True only for a command the parser can prove does not cover a bare `reboot`: one absolute path
+/// to a file (not a folder, no `//` or `/.`, no digest, quote or pattern) whose name is not
+/// `reboot`, with or without arguments. ponytail: no sudoers matching; the rest means "needs password".
+fn plain_other_command(command: &str) -> bool {
+    let path = command.split(' ').next().unwrap_or("");
+    path.starts_with('/')
+        && !path.ends_with('/')
+        && !path.contains("//")
+        && !path.contains("/.")
+        && !command.contains(['*', '?', '[', ']', '\\', '"', '\'', ':', '(', ')'])
+        && path.rsplit('/').next() != Some("reboot")
+}
+
 /// True when the query output lists anything but our own `-c core.fsmonitor=false`, which the
 /// builder passes exactly once. Output that cannot be told apart from a configured filter counts as one.
 fn unsafe_git_config(config: &str) -> bool {
-    let lines: Vec<_> = config.lines().filter(|line| !line.is_empty()).collect();
+    let lines: Vec<_> = config.lines().collect();
     lines.len() > 1 || lines.iter().any(|line| *line != OWN_FSMONITOR_FLAG)
 }
 
@@ -771,6 +786,40 @@ mod tests {
                 "    (root) NOPASSWD: ALL\n    (root) PASSWD: /usr/sbin/reboo[t]",
                 SudoNeedsPassword,
             ),
+            // A folder, another spelling of the path, a digest, an inline runas: not read, no grant.
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD: /usr/sbin/",
+                SudoNeedsPassword,
+            ),
+            ("    (root) NOPASSWD: ALL, !/usr/sbin/", SudoNeedsPassword),
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD: /usr//sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD: /bin/../sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD: /usr/sbin/reboot \"\"",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD: sha256:abc /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (ALL : ALL) NOPASSWD: ALL, (root) PASSWD: /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (!root, ALL) PASSWD: /usr/sbin/reboot\n    (root) NOPASSWD: /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD: /opt/bin/reboot",
+                SudoNeedsPassword,
+            ),
         ] {
             assert_eq!(
                 parse_sudo_l(&framed_listing(rules), Some(0)),
@@ -1195,6 +1244,7 @@ mod tests {
             "worktree\tcore.fsmonitor /srv/hook\ncommand\tcore.fsmonitor false\n",
             // The builder passes our flag once: a second identical entry is not ours.
             "command\tcore.fsmonitor false\ncommand\tcore.fsmonitor false\n",
+            "\ncommand\tcore.fsmonitor false\n",
         ]);
     }
 
