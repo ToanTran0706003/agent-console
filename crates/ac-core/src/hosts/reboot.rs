@@ -137,18 +137,23 @@ pub fn parse_sudo_l(stdout: &str, code: Option<i32>) -> RebootPermission {
 
 /// Reads the rule lines of `sudo -l`: `(runas) [TAG: ]command[, [TAG: ]command]...`, after the
 /// "User .. may run the following commands on .." line. As in sudoers, a tag holds for the
-/// commands after it and the last rule naming the command (or ALL) decides.
+/// commands after it and the last rule naming the command (or ALL) decides. Anything it cannot read
+/// whole (a line that is not a full rule, a wildcard pattern) could override a grant, so it means "a
+/// password is needed"; sudo itself still enforces the real rule when the reboot runs.
 fn nopasswd_covers_reboot(listing: &str) -> bool {
     let is_header =
         |l: &&str| l.starts_with("User ") && l.contains(" may run the following commands on ");
     let mut granted = false;
     for rule in listing.lines().skip_while(|l| !is_header(l)).skip(1) {
+        if rule.trim().is_empty() {
+            continue;
+        }
         let Some((runas, commands)) = rule
             .trim_start()
             .strip_prefix('(')
             .and_then(|r| r.split_once(") "))
         else {
-            continue;
+            return false;
         };
         let users: Vec<_> = runas
             .split(':')
@@ -175,6 +180,10 @@ fn nopasswd_covers_reboot(listing: &str) -> bool {
             let (negated, command) = command
                 .strip_prefix('!')
                 .map_or((false, command), |c| (true, c));
+            // ponytail: no sudoers glob matching; any pattern ends in "needs password".
+            if command.is_empty() || command.contains(['*', '?', '[', ']', '\\']) {
+                return false;
+            }
             if command == "ALL" || REBOOT_PATHS.contains(&command) {
                 granted = nopasswd && !negated;
             }
@@ -183,12 +192,11 @@ fn nopasswd_covers_reboot(listing: &str) -> bool {
     granted
 }
 
-/// True when the query output lists anything but our own `-c core.fsmonitor=false`. Output that
-/// cannot be told apart from a configured filter counts as one.
+/// True when the query output lists anything but our own `-c core.fsmonitor=false`, which the
+/// builder passes exactly once. Output that cannot be told apart from a configured filter counts as one.
 fn unsafe_git_config(config: &str) -> bool {
-    config
-        .lines()
-        .any(|line| !line.is_empty() && line != OWN_FSMONITOR_FLAG)
+    let lines: Vec<_> = config.lines().filter(|line| !line.is_empty()).collect();
+    lines.len() > 1 || lines.iter().any(|line| *line != OWN_FSMONITOR_FLAG)
 }
 
 fn denied_listing(text: &str) -> bool {
@@ -295,6 +303,10 @@ fn check_with(
         }
         // Status can run a configured filter or fsmonitor program on the host: never run it
         // when one is configured, or when the query itself failed.
+        // ponytail: query and status are two git calls. A filter written to the repo's config in
+        // between needs write access to it as the same user, who can already run any program
+        // there, so the window is accepted (CEO ruling 22/11); one call would need git ≥ 2.40
+        // `--attr-source`, newer than Ubuntu 22.04's git.
         let config = git(
             &worktree.path,
             &["config", "--show-scope", "--get-regexp", UNSAFE_GIT_CONFIG],
@@ -733,6 +745,32 @@ mod tests {
             ("/usr/sbin/reboot", SudoNeedsPassword),
             ("    (root NOPASSWD: /usr/sbin/reboot", SudoNeedsPassword),
             ("    NOPASSWD: /usr/sbin/reboot", SudoNeedsPassword),
+            // A line after a grant that is not a whole rule (wrapped, or malformed) could override it: no grant.
+            (
+                "    (root) NOPASSWD: /usr/sbin/reboot\n        /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD:\n        /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            // A later pattern may cover reboot and the parser does not match patterns: no grant.
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD: /usr/sbin/reb*",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL, PASSWD: /usr/sbin/*",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL\n    (root) /usr/sbin/reboot *",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL\n    (root) PASSWD: /usr/sbin/reboo[t]",
+                SudoNeedsPassword,
+            ),
         ] {
             assert_eq!(
                 parse_sudo_l(&framed_listing(rules), Some(0)),
@@ -1155,6 +1193,8 @@ mod tests {
             "local\tcore.fsmonitor true\n",
             "local\tcore.fsmonitor false\n",
             "worktree\tcore.fsmonitor /srv/hook\ncommand\tcore.fsmonitor false\n",
+            // The builder passes our flag once: a second identical entry is not ours.
+            "command\tcore.fsmonitor false\ncommand\tcore.fsmonitor false\n",
         ]);
     }
 
