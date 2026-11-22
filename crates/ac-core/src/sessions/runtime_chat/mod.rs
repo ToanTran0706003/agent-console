@@ -538,7 +538,9 @@ impl ChatRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         super::hooks::lifecycle::clear_user_stopped(&self.sessions()?.db.conn(), id)?;
-        self.send_locked(id, text, attachments, steer, None, None, &mut |_| Ok(()))
+        self.send_locked(id, text, attachments, steer, None, None, None, &mut |_| {
+            Ok(())
+        })
     }
 
     /// A message for the session, once `gate` has agreed to what it is about to do (queue behind the turn, or start a
@@ -561,7 +563,23 @@ impl ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.send_locked(id, text, Vec::new(), false, None, None, gate)
+        self.send_locked(id, text, Vec::new(), false, None, None, None, gate)
+    }
+
+    pub(crate) fn send_claimed(
+        &self,
+        id: &str,
+        text: &str,
+        claim: (&str, &str),
+        gate: &mut dyn FnMut(Delivery) -> Result<()>,
+    ) -> Result<SendOutcome> {
+        self.sessions()?.get(id)?;
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.send_locked(id, text, Vec::new(), false, None, None, Some(claim), gate)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -573,6 +591,7 @@ impl ChatRuntime {
         steer: bool,
         drain_generation: Option<&str>,
         queued_id: Option<&str>,
+        claim: Option<(&str, &str)>,
         gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
         if text.trim().is_empty() && attachments.is_empty() {
@@ -604,13 +623,14 @@ impl ChatRuntime {
                 )
             {
                 gate(Delivery::Queue(self.queue.list(id)?.len()))?;
-                let queued = self.queue.push(id, text, &attachments)?;
+                let queued = self.queue.push_claimed(id, text, &attachments, claim)?;
                 self.emit_queue(id)?;
                 return Ok(SendOutcome::Queued { queued });
             }
             state.generation.clone()
         };
-        if !self.is_running(id) {
+        let woke = !self.is_running(id);
+        if woke {
             if drain_generation.is_some() {
                 return Err(CoreError::Conflict("agent exited".into()));
             }
@@ -640,7 +660,6 @@ impl ChatRuntime {
             if !state.active || state.generation != captured {
                 return Err(CoreError::Process("agent exited".into()));
             }
-            gate(Delivery::Send)?;
             if steer && sessions.get(id)?.state == SessionState::Working {
                 sessions.append_event(
                     id,
@@ -660,11 +679,6 @@ impl ChatRuntime {
             // Publish Working before writing: the reader may deliver a permission
             // or complete the whole turn before the stdin write returns.
             sessions.set_state_input(id, StateInput::UserSent)?;
-            if let Some(queued_id) = queued_id {
-                if !self.queue.mark_sending(queued_id)? {
-                    return Err(CoreError::Conflict("delivery_uncertain".into()));
-                }
-            }
         }
         let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(handle) = handle.as_mut() else {
@@ -681,6 +695,20 @@ impl ChatRuntime {
             .as_ref()
             .map(|prefix| format!("{prefix}\n\n---\n\n{text}"));
         let text = prefixed.as_deref().unwrap_or(text);
+        {
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if !state.active || state.generation != captured {
+                return Err(CoreError::Process("agent exited".into()));
+            }
+            if !woke {
+                gate(Delivery::Send)?;
+            }
+            if let Some(queued_id) = queued_id {
+                if !self.queue.mark_sending(queued_id)? {
+                    return Err(CoreError::Conflict("delivery_uncertain".into()));
+                }
+            }
+        }
         let result = if steer {
             handle.steer(text, &attachments)
         } else {
@@ -769,6 +797,7 @@ impl ChatRuntime {
             true,
             None,
             saved_team_message.then_some(queued_id),
+            None,
             &mut |delivery| {
                 if restoring && delivery == Delivery::Wake {
                     Err(CoreError::Conflict("worker_not_running".into()))
@@ -916,6 +945,7 @@ impl ChatRuntime {
                         false,
                         Some(&generation),
                         saved_team_message.then_some(message.id.as_str()),
+                        None,
                         &mut |_| Ok(()),
                     )? == SendOutcome::Sent
                     {
@@ -1242,6 +1272,16 @@ impl ChatRuntime {
     }
 
     pub(crate) fn wake_for_team(&self, id: &str) -> Result<Session> {
+        self.wake_for_team_if(id, &mut || {
+            self.sessions()?.set_state_input(id, StateInput::Woke)
+        })
+    }
+
+    pub(crate) fn wake_for_team_if(
+        &self,
+        id: &str,
+        wake: &mut dyn FnMut() -> Result<Session>,
+    ) -> Result<Session> {
         let agent = self.agent(id);
         let _operation = agent
             .operation
@@ -1251,7 +1291,7 @@ impl ChatRuntime {
         if super::hooks::lifecycle::is_user_stopped(&sessions.db.conn(), id)? {
             return Err(CoreError::Conflict(crate::team::USER_STOPPED.into()));
         }
-        let session = sessions.set_state_input(id, StateInput::Woke)?;
+        let session = wake()?;
         self.start_locked(&session)?;
         sessions.get(id)
     }
@@ -1444,6 +1484,10 @@ impl ChatRuntime {
 
 impl SessionRuntime for ChatRuntime {
     fn start_if(&self, s: &Session, allow: &mut dyn FnMut() -> Result<bool>) -> Result<bool> {
+        // The first pass may call stop/sleep; the second is a pure validation.
+        if !allow()? {
+            return Ok(false);
+        }
         let agent = self.agent(&s.id);
         let _operation = agent
             .operation
@@ -1793,6 +1837,9 @@ mod tests {
         messages: Arc<Mutex<Vec<String>>>,
     }
     impl ChatRuntime {
+        pub(crate) fn test_remove_handle(&self, id: &str) {
+            *self.agent(id).handle.lock().unwrap() = None;
+        }
         pub(crate) fn test_exit(self: &Arc<Self>, id: &str) {
             let agent = self.agent(id);
             self.on_agent_callback(
@@ -1964,6 +2011,7 @@ mod tests {
                     false,
                     Some("stale-generation"),
                     Some(&message.id),
+                    None,
                     &mut |_| Ok(())
                 )
                 .is_err());

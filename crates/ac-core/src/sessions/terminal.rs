@@ -577,7 +577,8 @@ struct WorkerStartup {
     ready: bool,
     warned: bool,
     task: Option<String>,
-    queue_id: Option<String>,
+    queue_id: Option<(String, String)>,
+    claim_team: Weak<TeamService>,
     pasted: Option<Instant>,
     /// When the task's CR went out and nothing has said yet that the agent took it up.
     submitted: Option<Instant>,
@@ -593,6 +594,14 @@ struct WorkerStartup {
     timing: TeamTerminalTiming,
 }
 
+impl Drop for WorkerStartup {
+    fn drop(&mut self) {
+        if let (Some((id, owner)), Some(team)) = (&self.queue_id, self.claim_team.upgrade()) {
+            team.release_worker(id, owner);
+        }
+    }
+}
+
 impl WorkerStartup {
     fn new(agent: AgentKind, now: Instant, timing: TeamTerminalTiming) -> Self {
         Self {
@@ -604,6 +613,7 @@ impl WorkerStartup {
             warned: false,
             task: None,
             queue_id: None,
+            claim_team: Weak::new(),
             pasted: None,
             submitted: None,
             retried: false,
@@ -1039,7 +1049,7 @@ impl TerminalRuntime {
         &self,
         id: &str,
         task: &str,
-        queue_id: Option<&str>,
+        queue_id: Option<(&str, &str)>,
     ) -> Result<()> {
         validate_team_task(task)?;
         let mut trackers = self.trackers.lock().unwrap();
@@ -1048,7 +1058,8 @@ impl TerminalRuntime {
             .and_then(|t| t.worker.as_mut())
             .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
         startup.task = Some(task.into());
-        startup.queue_id = queue_id.map(str::to_owned);
+        startup.queue_id = queue_id.map(|(id, owner)| (id.into(), owner.into()));
+        startup.claim_team = self.team.get().cloned().unwrap_or_default();
         startup.submitted = None;
         startup.taken = false;
         startup.ended = None;
@@ -1079,7 +1090,9 @@ impl TerminalRuntime {
         let ready = self
             .team()
             .is_some_and(|team| crate::team::hooks::is_ready(&team, id));
-        self.advance_worker_with(id, tracker, ready, |text| self.pty.write(id, text));
+        self.advance_worker_with(id, tracker, ready, |text, gate| {
+            self.pty.write_gated(id, text, gate)
+        });
     }
 
     fn advance_worker_with(
@@ -1087,7 +1100,7 @@ impl TerminalRuntime {
         id: &str,
         tracker: &mut ActivityTracker,
         ready: bool,
-        write: impl FnMut(&str) -> Result<()>,
+        mut write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) {
         let Some(startup) = tracker.worker.as_mut() else {
             return;
@@ -1100,7 +1113,17 @@ impl TerminalRuntime {
                 reporter.report(id, StateInput::UserStopped);
             }
         }
-        match startup.advance(Instant::now(), ready, write) {
+        let claim = startup.queue_id.clone();
+        match startup.advance(Instant::now(), ready, |text| {
+            write(text, &mut || {
+                if text.starts_with("\x1b[200~") {
+                    if let Some((queue_id, owner)) = &claim {
+                        team.terminal_handoff(queue_id, owner, id)?;
+                    }
+                }
+                Ok(())
+            })
+        }) {
             // Claude's dialog is the folder's trust; whatever Codex shows (its trust prompt, an update, a panel) is the user's
             Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
             Ok(true) => team.terminal_trust_wait(id),
@@ -1123,8 +1146,8 @@ impl TerminalRuntime {
         // Only the successful Enter write submits the task. A paste alone, an
         // early exit or a failed write leaves the durable task for recovery.
         if startup.submitted.is_some() {
-            if let Some(queue_id) = startup.queue_id.take() {
-                team.acknowledge_worker(&queue_id);
+            if let Some((queue_id, owner)) = startup.queue_id.take() {
+                team.acknowledge_worker(&queue_id, &owner);
             }
         }
         // The task counts as taken up when Claude's UserPromptSubmit hook arrives or, for Codex, at its first `working`
@@ -1293,7 +1316,8 @@ impl TerminalRuntime {
             .timing
             .paste_gap = Duration::ZERO;
         let mut writes = Vec::new();
-        self.advance_worker_with(id, trackers.get_mut(id).unwrap(), true, |text| {
+        self.advance_worker_with(id, trackers.get_mut(id).unwrap(), true, |text, gate| {
+            gate()?;
             if !succeeds {
                 return Err(CoreError::Process("pretend PTY closed".into()));
             }
@@ -2061,6 +2085,12 @@ impl TerminalRuntime {
         self.sleep_locked(session_id)
     }
 
+    pub(crate) fn sleep_automatically(&self, session_id: &str) -> Result<()> {
+        let operation = self.operation(session_id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        self.sleep_inner(session_id, false)
+    }
+
     /// "Dừng" in Settings › Terminal: a PTY that runs a terminal session is put to sleep (a user stop, so no error
     /// state and no toast, S-NT-2); any other PTY (a chat session's shell, a sign-in) is just killed.
     pub fn kill(&self, key: &str) -> Result<()> {
@@ -2147,18 +2177,25 @@ impl TerminalRuntime {
     }
 
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
+        self.sleep_inner(session_id, true)
+    }
+
+    fn sleep_inner(&self, session_id: &str, deliberate: bool) -> Result<()> {
         if let Some(team) = self.team() {
-            team.user_stopped_lead(session_id)?;
-            if !self
-                .shutting_down
-                .load(std::sync::atomic::Ordering::Acquire)
+            if deliberate
+                && !self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
             {
-                let mut trackers = self.trackers.lock().unwrap();
-                if let Some(worker) = trackers.get_mut(session_id).and_then(|t| t.worker.as_mut()) {
-                    if let Some(queue_id) = worker.queue_id.as_ref() {
-                        team.cancel_pending_worker(queue_id)?;
-                        worker.queue_id = None;
-                    }
+                team.user_stopped_lead(session_id)?;
+                if self
+                    .reporter()
+                    .map(|r| r.terminal_session(session_id))
+                    .transpose()?
+                    .flatten()
+                    .is_some_and(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
+                {
+                    team.stop_terminal_worker(session_id)?;
                 }
             }
         }

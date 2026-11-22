@@ -502,9 +502,22 @@ struct Claim<'a> {
     id: String,
     owner: String,
     done: bool,
+    handoff_only: bool,
 }
 
 impl Claim<'_> {
+    fn owns(&self) -> bool {
+        self.team
+            .sessions
+            .db
+            .conn()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM team_pending WHERE id=?1 AND owner=?2)",
+                rusqlite::params![self.id, self.owner],
+                |r| r.get(0),
+            )
+            .unwrap_or(false)
+    }
     fn link(&self, worker_id: &str) -> Result<bool> {
         let mut conn = self.team.sessions.db.conn();
         let tx = conn.transaction()?;
@@ -633,6 +646,7 @@ impl TeamService {
             id: queue_id.into(),
             owner,
             done: false,
+            handoff_only: false,
         }))
     }
 
@@ -644,6 +658,7 @@ impl TeamService {
             id: job.queue_id.clone(),
             owner,
             done: false,
+            handoff_only: false,
         })
     }
 
@@ -1419,7 +1434,6 @@ impl TeamService {
     }
 
     pub(crate) fn terminal_exited(&self, session_id: &str) {
-        let _ = self.sessions.db.conn().execute("UPDATE team_pending SET owner=NULL,claimed_at=NULL WHERE kind='worker' AND worker_id=?1", [session_id]);
         // A worker has its own hook-only token: never revoke its lead's token here.
         self.tokens.revoke(session_id);
         hooks::forget(self, session_id);
@@ -1999,7 +2013,7 @@ impl TeamService {
         let generation = self.lock().generation(&lead.id);
         // The old worker stays, asleep and stopped on purpose (a message of the lead does not wake it); its place is free
         // for the new one.
-        self.chat.sleep(&old.id)?;
+        self.stop_session(&lead.id, &old.id)?;
         if let Some(handle) = &handle {
             // The lead asking for the same job again is a new job.
             self.lock().forget_attempts(&lead.id, handle);
@@ -2081,7 +2095,11 @@ impl TeamService {
                 let terminal = self.terminal()?;
                 let running = terminal.is_running(&worker.id);
                 if running || on_purpose {
-                    terminal.sleep(&worker.id).map(|_| running)
+                    if on_purpose {
+                        terminal.sleep(&worker.id).map(|_| running)
+                    } else {
+                        terminal.sleep_automatically(&worker.id).map(|_| running)
+                    }
                 } else {
                     Ok(false)
                 }
@@ -2313,6 +2331,24 @@ impl TeamService {
             self.point("picked", &job.queue_id);
             let lead_id = job.lead_id.clone();
             let result = self.start_job(&job, reservation, &claim);
+            // The slot-free path only hands off to the runtime it observed. A new
+            // pick must pass admission if that runtime disappeared meanwhile.
+            if claim.handoff_only
+                && matches!(&result, Err(CoreError::Conflict(text)) if text == STOPPED)
+                && claim.owns()
+                && self.still_wanted(&job)
+            {
+                if let Some(queued) = self
+                    .lock()
+                    .queue
+                    .iter_mut()
+                    .find(|q| q.queue_id == job.queue_id)
+                {
+                    queued.starting = false;
+                }
+                drop(claim);
+                break;
+            }
             if matches!(result, Ok(true)) {
                 self.point("handed_off", &job.queue_id);
             }
@@ -2333,40 +2369,60 @@ impl TeamService {
         Ok(results)
     }
 
-    pub(crate) fn acknowledge_worker(&self, queue_id: &str) {
-        use rusqlite::OptionalExtension;
-        let owner = self
-            .sessions
-            .db
-            .conn()
-            .query_row(
-                "SELECT owner FROM team_pending WHERE id=?1 AND kind='worker'",
-                [queue_id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional();
-        if let Ok(Some(Some(owner))) = owner {
-            if owner.starts_with(&format!("{}/", self.run_id)) {
-                Claim {
-                    team: self,
-                    id: queue_id.into(),
-                    owner,
-                    done: false,
-                }
-                .finish();
-            }
+    pub(crate) fn acknowledge_worker(&self, queue_id: &str, owner: &str) {
+        Claim {
+            team: self,
+            id: queue_id.into(),
+            owner: owner.into(),
+            done: false,
+            handoff_only: false,
         }
+        .finish();
     }
 
-    /// An explicit user stop cancels an admitted terminal's still-undelivered task.
-    pub(crate) fn cancel_pending_worker(&self, queue_id: &str) -> Result<()> {
-        if self.is_stopped() {
-            return Ok(());
+    pub(crate) fn release_worker(&self, queue_id: &str, owner: &str) {
+        drop(Claim {
+            team: self,
+            id: queue_id.into(),
+            owner: owner.into(),
+            done: false,
+            handoff_only: false,
+        });
+    }
+
+    pub(crate) fn terminal_handoff(
+        &self,
+        queue_id: &str,
+        owner: &str,
+        worker_id: &str,
+    ) -> Result<()> {
+        let claim = Claim {
+            team: self,
+            id: queue_id.into(),
+            owner: owner.into(),
+            done: true,
+            handoff_only: false,
+        };
+        if !claim.mark_handoff(worker_id)? {
+            return Err(CoreError::Conflict(STOPPED.into()));
         }
-        self.sessions.db.conn().execute(
-            "DELETE FROM team_pending WHERE kind='worker' AND id=?1",
-            [queue_id],
+        Ok(())
+    }
+
+    pub(crate) fn stop_terminal_worker(&self, id: &str) -> Result<()> {
+        let mut state = self.lock();
+        let mut conn = self.sessions.db.conn();
+        let tx = conn.transaction()?;
+        mark_user_stopped(&tx, id)?;
+        tx.execute("DELETE FROM team_pending WHERE kind='worker' AND (worker_id=?1 OR json_extract(payload,'$.restore_session')=?1)", [id])?;
+        tx.execute(
+            "UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1",
+            [id],
         )?;
+        tx.commit()?;
+        state
+            .queue
+            .retain(|q| q.restore_session.as_deref() != Some(id));
         Ok(())
     }
 
@@ -3117,7 +3173,8 @@ impl TeamService {
                     }
                 }
                 Admission::Start => {
-                    if let Some(claim) = self.claim(&job.queue_id)? {
+                    if let Some(mut claim) = self.claim(&job.queue_id)? {
+                        claim.handoff_only = running;
                         job.starting = true;
                         picked = Some((job.clone(), claim));
                         break;
@@ -3192,8 +3249,31 @@ impl TeamService {
             }
             let lost = self.lost_identity(id)?;
             if !self.restore_running(&worker) {
+                if claim.handoff_only || !claim.owns() {
+                    return Err(CoreError::Conflict(STOPPED.into()));
+                }
                 self.tokens.revoke(id);
-                self.restore_member(&worker, &|session| self.restore_start(session))?;
+                self.restore_member(&worker, &|session| {
+                    if session.mode == SessionMode::Chat {
+                        self.chat
+                            .wake_for_team_if(&session.id, &mut || {
+                                let state = self.lock();
+                                if state.generation(&job.lead_id) != job.generation || !claim.owns()
+                                {
+                                    return Err(CoreError::Conflict(STOPPED.into()));
+                                }
+                                self.sessions.set_state_input(&session.id, StateInput::Woke)
+                            })
+                            .map(|_| ())
+                    } else {
+                        let _state = self.lock();
+                        if !claim.owns() {
+                            return Err(CoreError::Conflict(STOPPED.into()));
+                        }
+                        drop(_state);
+                        self.restore_start(session)
+                    }
+                })?;
             } else {
                 self.restored_member(&worker, &lost)?;
             }
@@ -3221,9 +3301,13 @@ impl TeamService {
         let mode = launch::worker_mode(lead.permission_mode, lead.agent, job.agent, job.edit);
         // The last look is the session service's, right before the agent would start: the user may stop the team any
         // time until then.
-        let created = self
-            .sessions
-            .create_worker_if(input, &lead.id, mode, &|s| self.may_start(job, s));
+        let first_check = std::cell::Cell::new(true);
+        let created = self.sessions.create_worker_if(input, &lead.id, mode, &|s| {
+            if first_check.replace(false) {
+                self.before_start();
+            }
+            self.may_start(job, s) && claim.owns()
+        });
         drop(reservation);
         let worker = created?;
         if !claim.link(&worker.id)? {
@@ -3277,6 +3361,11 @@ impl TeamService {
 
     /// The session service asks this in the last moment before it starts the agent of a new worker.
     fn may_start(&self, job: &Queued, session: &Session) -> bool {
+        self.still_wanted(job)
+            && is_user_stopped(&self.sessions.db.conn(), &session.id).is_ok_and(|stopped| !stopped)
+    }
+
+    fn before_start(&self) {
         #[cfg(any(test, feature = "testing"))]
         {
             let hook = self
@@ -3288,27 +3377,29 @@ impl TeamService {
                 hook();
             }
         }
-        self.still_wanted(job)
-            && is_user_stopped(&self.sessions.db.conn(), &session.id).is_ok_and(|stopped| !stopped)
     }
 
     /// Hands a new worker its task. The task never starts an agent: a worker that does not run is not delivered to.
     fn deliver(&self, worker_id: &str, job: &Queued, claim: &Claim<'_>) -> Result<()> {
         if self.sessions.get(worker_id)?.mode == SessionMode::Terminal {
             let state = self.lock();
-            if state.generation(&job.lead_id) != job.generation || !claim.mark_handoff(worker_id)? {
+            if state.generation(&job.lead_id) != job.generation || !claim.owns() {
                 return Err(CoreError::Conflict(STOPPED.into()));
             }
             drop(state);
             self.lock().delivering.insert(worker_id.into());
-            return self
-                .terminal()?
-                .queue_team_task(worker_id, &job.task, Some(&job.queue_id));
+            return self.terminal()?.queue_team_task(
+                worker_id,
+                &job.task,
+                Some((&claim.id, &claim.owner)),
+            );
         }
         let mut not_running = false;
-        let sent = self
-            .chat
-            .send_gated(worker_id, &job.task, &mut |delivery| match delivery {
+        let sent = self.chat.send_claimed(
+            worker_id,
+            &job.task,
+            (&claim.id, &claim.owner),
+            &mut |delivery| match delivery {
                 Delivery::Wake => {
                     not_running = true;
                     Err(CoreError::Process(format!(
@@ -3321,12 +3412,15 @@ impl TeamService {
                     if state.generation(&job.lead_id) != job.generation {
                         return Err(CoreError::Conflict(STOPPED.into()));
                     }
-                    if !claim.mark_handoff(worker_id)? {
+                    if !claim.owns()
+                        || (delivery == Delivery::Send && !claim.mark_handoff(worker_id)?)
+                    {
                         return Err(CoreError::Conflict(STOPPED.into()));
                     }
                     Ok(())
                 }
-            });
+            },
+        );
         match sent {
             Ok(_) => Ok(()),
             Err(error) if not_running => Err(error),
@@ -5850,7 +5944,45 @@ enabled = false
     // S-UB-5
     #[test]
     fn team_restore_sleep_before_task_link_never_starts() {
-        let (r, counted) = counted_rig();
+        let data = tempfile::tempdir().unwrap();
+        let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+        core.chat.set_test_program(
+            AgentKind::Claude,
+            "missing-team-test-program.exe".into(),
+            vec![],
+        );
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        core.team.lock().live.insert(lead.id.clone());
+        let mut settings = core.settings.get().unwrap().team;
+        settings.min_free_ram_mb = 0;
+        settings.min_free_disk_gb = 0;
+        core.settings
+            .set(crate::model::SettingsPatch {
+                team: Some(settings),
+                ..Default::default()
+            })
+            .unwrap();
+        let r = Rig {
+            core,
+            lead,
+            _data: data,
+            _repo: TestRepo::new(),
+        };
         let weak = Arc::downgrade(&r.core.team);
         let lead = r.lead.id.clone();
         r.core.team.set_before_spawn(move || {
@@ -5860,7 +5992,18 @@ enabled = false
         });
         let _ = queue_job(&r, "saved");
         let worker = r.core.team.workers_of(&r.lead.id).unwrap().remove(0);
-        assert!(!counted.1.lock().unwrap().contains(&worker.id));
+        assert!(!r.core.chat.is_running(&worker.id));
+        assert_eq!(
+            r.core.sessions.get(&worker.id).unwrap().state,
+            SessionState::Sleeping
+        );
+        assert!(!r
+            .core
+            .sessions
+            .transcript_tail(&worker.id, 100)
+            .unwrap()
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::Error { .. })));
         assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
         assert!(restore_ok(&r)
             .members
@@ -5876,7 +6019,26 @@ enabled = false
         r.core.chat.test_successful_handle(&worker.id);
         r.core.queue.push(&worker.id, "saved message", &[]).unwrap();
         r.core.chat.test_exit(&worker.id);
-        let report = restore_ok(&r);
+        let writes = Mutex::new(None);
+        let report = r
+            .core
+            .team
+            .restore_with(
+                &r.lead.id,
+                &|s| {
+                    let handle = r.core.chat.test_successful_handle(&s.id);
+                    if s.id == worker.id {
+                        *writes.lock().unwrap() = Some(handle);
+                    }
+                    Ok(())
+                },
+                &|id, msg| r.core.chat.restore_queue_send_now(id, msg).map(|_| ()),
+            )
+            .unwrap();
+        assert_eq!(
+            *writes.lock().unwrap().as_ref().unwrap().lock().unwrap(),
+            ["saved message"]
+        );
         assert!(report
             .members
             .contains(&(worker.id, crate::recovery::MemberOutcome::Restored)));
@@ -5892,7 +6054,8 @@ enabled = false
         r.core.sessions.record_team_stop(&worker.id).unwrap();
         r.core.db.conn().execute_batch("CREATE TRIGGER reject_news BEFORE INSERT ON settings WHEN NEW.key LIKE 'team.restore.news:%' BEGIN SELECT RAISE(ABORT,'news failed'); END;").unwrap();
         let writes = Mutex::new(None);
-        r.core
+        let first = r
+            .core
             .team
             .restore_with(
                 &r.lead.id,
@@ -5907,6 +6070,13 @@ enabled = false
                 &|_, _| Ok(()),
             )
             .unwrap();
+        assert!(first.members.contains(&(
+            worker.id.clone(),
+            crate::recovery::MemberOutcome::NotRestored {
+                reason: "worker_restore_failed".into()
+            }
+        )));
+        assert!(r.core.chat.is_running(&worker.id));
         r.core.team.lock().queue.clear();
         r.core.team.lock().starting.insert(r.lead.id.clone(), 1);
         linked_job(&r, &worker, false);
@@ -5961,7 +6131,29 @@ enabled = false
             .unwrap();
         r.core.sessions.record_team_stop(&r.lead.id).unwrap();
         r.core.db.conn().execute_batch(&format!("CREATE TRIGGER reject_news BEFORE INSERT ON settings WHEN NEW.key LIKE 'team.restore.news:{0}:{0}:%' BEGIN SELECT RAISE(ABORT,'news failed'); END;",r.lead.id)).unwrap();
-        let first = restore_ok(&r);
+        let issued = Mutex::new(None);
+        let first = r
+            .core
+            .team
+            .restore_with(
+                &r.lead.id,
+                &|s| {
+                    if s.id == r.lead.id {
+                        *issued.lock().unwrap() =
+                            Some(format!("Bearer {}", r.core.team.tokens.issue(&s.id, true)));
+                        r.core.team.lock().live.insert(s.id.clone());
+                    }
+                    r.core.chat.test_successful_handle(&s.id);
+                    Ok(())
+                },
+                &|_, _| Ok(()),
+            )
+            .unwrap();
+        let header = issued.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            r.core.team.tokens.resolve(Some(&header)),
+            Some((r.lead.id.clone(), true))
+        );
         assert!(first.members.contains(&(
             r.lead.id.clone(),
             crate::recovery::MemberOutcome::NotRestored {
@@ -5990,6 +6182,205 @@ enabled = false
             .contains("notice.team_restored_cut"));
         assert_eq!(writes.lock().unwrap().len(), 1);
         assert_eq!(report.queue_restored, 1);
+        assert_eq!(
+            r.core.team.tokens.resolve(Some(&header)),
+            Some((r.lead.id.clone(), true))
+        );
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_replace_deliberately_stops_old_worker() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        linked_job(&r, &worker, false);
+        r.core.chat.test_successful_handle(&worker.id);
+        r.core
+            .sessions
+            .append_event(
+                &worker.id,
+                AgentEvent::UserMessage {
+                    text: "old task".into(),
+                    attachments: vec![],
+                    steered: false,
+                },
+            )
+            .unwrap();
+        let _ = r.core.team.replace(&r.lead, &worker, AgentKind::Codex);
+        assert!(is_user_stopped(&r.core.db.conn(), &worker.id).unwrap());
+        assert!(!r.core.chat.is_running(&worker.id));
+        assert!(!r
+            .core
+            .db
+            .conn()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM team_pending WHERE kind='worker' AND worker_id=?1)",
+                [&worker.id],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap());
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_terminal_user_sleep_cancels_saved_row() {
+        let (core, _data, lead, worker) = terminal_worker_rig();
+        core.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at) VALUES ('saved',?1,'worker',?2,0,'{}','now')", rusqlite::params![lead.id,worker.id]).unwrap();
+        core.sleep_session(&worker.id).unwrap();
+        assert!(is_user_stopped(&core.db.conn(), &worker.id).unwrap());
+        assert!(pending(&core, &lead.id, "worker").is_empty());
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_refusals_before_send_remain_claimable() {
+        for refusal in ["transcript", "state", "queue", "handle", "tracker"] {
+            let r = pending_rig();
+            let worker = message_worker(&r);
+            linked_job(&r, &worker, false);
+            let writes = r.core.chat.test_successful_handle(&worker.id);
+            r.core
+                .db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET state=?2 WHERE id=?1",
+                    rusqlite::params![
+                        worker.id,
+                        if refusal == "queue" {
+                            "working"
+                        } else {
+                            "waiting_input"
+                        }
+                    ],
+                )
+                .unwrap();
+            let (job, reservation, claim) =
+                r.core.team.pick_for(Some(&r.lead.id)).unwrap().unwrap();
+            match refusal {
+                "transcript" => r.core.db.conn().execute_batch("CREATE TRIGGER refuse BEFORE INSERT ON transcript BEGIN SELECT RAISE(ABORT,'refused transcript'); END;").unwrap(),
+                "state" => r.core.db.conn().execute_batch("CREATE TRIGGER refuse BEFORE UPDATE OF state ON sessions BEGIN SELECT RAISE(ABORT,'refused state'); END;").unwrap(),
+                "queue" => r.core.db.conn().execute_batch("CREATE TRIGGER refuse BEFORE INSERT ON queued_messages BEGIN SELECT RAISE(ABORT,'refused queue'); END;").unwrap(),
+                "handle" => r.core.chat.test_remove_handle(&worker.id),
+                _ => { r.core.db.conn().execute("UPDATE sessions SET mode='terminal' WHERE id=?1", [&worker.id]).unwrap(); },
+            }
+            assert!(r.core.team.start_job(&job, reservation, &claim).is_err());
+            drop(claim);
+            assert!(writes.lock().unwrap().is_empty(), "{refusal}");
+            assert!(
+                r.core.team.claim(&job.queue_id).unwrap().is_some(),
+                "{refusal} left an uncertain marker"
+            );
+        }
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_queue_commit_is_restart_safe() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        linked_job(&r, &worker, false);
+        r.core.chat.test_successful_handle(&worker.id);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='working' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        let (job, reservation, claim) = r.core.team.pick_for(Some(&r.lead.id)).unwrap().unwrap();
+        assert!(r.core.team.start_job(&job, reservation, &claim).unwrap());
+        // Crash boundary: the hand-off committed, but drain has not ACKed.
+        drop(claim);
+        assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
+        assert_eq!(pending(&r.core, &r.lead.id, "message").len(), 1);
+        r.core.shutdown();
+        let reopened =
+            Core::open_with_runtime(r._data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        let writes = reopened.chat.test_successful_handle(&worker.id);
+        reopened
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        for _ in 0..2 {
+            let report = reopened
+                .team
+                .restore_with(
+                    &r.lead.id,
+                    &|s| {
+                        reopened.chat.test_successful_handle(&s.id);
+                        Ok(())
+                    },
+                    &|id, msg| reopened.chat.restore_queue_send_now(id, msg).map(|_| ()),
+                )
+                .unwrap();
+            assert!(!report.members.iter().any(|(_, outcome)| matches!(outcome, crate::recovery::MemberOutcome::NotRestored { reason } if reason == "delivery_uncertain")));
+        }
+        assert_eq!(*writes.lock().unwrap(), [job.task]);
+        assert!(pending(&reopened, &r.lead.id, "message").is_empty());
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_exit_after_pick_does_not_bypass_admission() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        linked_job(&r, &worker, false);
+        r.core.chat.test_successful_handle(&worker.id);
+        let (job, reservation, claim) = r.core.team.pick_for(Some(&r.lead.id)).unwrap().unwrap();
+        r.core.chat.test_exit(&worker.id);
+        r.core.chat.set_test_program(
+            AgentKind::Claude,
+            "missing-team-test-program.exe".into(),
+            vec![],
+        );
+        let result = r.core.team.start_job(&job, reservation, &claim);
+        assert!(matches!(result, Err(CoreError::Conflict(_))), "{result:?}");
+        assert!(!r
+            .core
+            .sessions
+            .transcript_tail(&worker.id, 100)
+            .unwrap()
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::Error { .. })));
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_discard_during_resume_drain_never_wakes() {
+        let r = pending_rig();
+        let worker = message_worker(&r);
+        linked_job(&r, &worker, true);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='sleeping',lost_reason='app_stopped' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        r.core.chat.set_test_program(
+            AgentKind::Claude,
+            "missing-team-test-program.exe".into(),
+            vec![],
+        );
+        let (picked, release) = pause_at(&r.core.team, "picked");
+        let team = r.core.team.clone();
+        let lead = r.lead.id.clone();
+        let drain = std::thread::spawn(move || team.drain_for(Some(&lead)));
+        picked.recv_timeout(Duration::from_secs(10)).unwrap();
+        r.core.team.pending_discard(&r.lead.id).unwrap();
+        release.wait();
+        drain.join().unwrap().unwrap();
+        assert_eq!(
+            r.core.sessions.get(&worker.id).unwrap().state,
+            SessionState::Sleeping
+        );
     }
 
     fn queue_job(r: &Rig, task: &str) -> Result<Value> {
@@ -6078,6 +6469,33 @@ enabled = false
     #[test]
     fn pending_terminal_app_close_before_first_write_keeps_row() {
         pending_terminal_scenario(SessionMode::Terminal, "app_close");
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_automatic_terminal_sleep_preserves_unsent_task() {
+        pending_terminal_scenario(SessionMode::Terminal, "automatic_sleep");
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_missing_terminal_writer_leaves_task_claimable() {
+        pending_terminal_scenario(SessionMode::Terminal, "missing_writer");
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_stale_terminal_callbacks_cannot_ack_or_release_new_owner() {
+        let r = pending_rig();
+        queue_job(&r, "saved").unwrap();
+        let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
+        let old = r.core.team.claim(&id).unwrap().unwrap();
+        let old_owner = old.owner.clone();
+        drop(old);
+        let current = r.core.team.claim(&id).unwrap().unwrap();
+        r.core.team.release_worker(&id, &old_owner);
+        r.core.team.acknowledge_worker(&id, &old_owner);
+        assert!(current.owns());
     }
 
     fn pending_terminal_scenario(mode: SessionMode, delivery: &str) {
@@ -6182,7 +6600,41 @@ enabled = false
                 .find(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
                 .unwrap();
             if mode == SessionMode::Terminal {
-                if delivery == "user_stop" {
+                if delivery == "automatic_sleep" || delivery == "missing_writer" {
+                    let id = pending(&core, &lead.id, "worker")[0].0.clone();
+                    if delivery == "automatic_sleep" {
+                        core.pty
+                            .open(
+                                &worker.id,
+                                crate::pty::PtySpec {
+                                    program: "cmd.exe".into(),
+                                    args: vec!["/D".into(), "/Q".into()],
+                                    cwd: data.path().to_path_buf(),
+                                    env: vec![],
+                                    cols: 80,
+                                    rows: 24,
+                                },
+                                crate::pty::PtyHooks::none(),
+                            )
+                            .unwrap();
+                        assert_eq!(core.team.sleep_workers(&lead.id, false).unwrap(), 1);
+                    } else {
+                        // A ready tracker whose actual PTY writer has disappeared.
+                        core.terminal
+                            .test_terminal_worker(&worker.id, worker.agent, false);
+                        let claim = core.team.claim(&id).unwrap().unwrap();
+                        let owner = claim.owner.clone();
+                        claim.keep();
+                        core.terminal
+                            .queue_team_task(&worker.id, "Do this work.", Some((&id, &owner)))
+                            .unwrap();
+                        core.terminal.test_tick(&worker.id);
+                        core.terminal.test_worker_exit(&worker.id);
+                    }
+                    assert_eq!(pending(&core, &lead.id, "worker").len(), 1);
+                    assert!(!is_user_stopped(&core.db.conn(), &worker.id).unwrap());
+                    assert!(core.team.claim(&id).unwrap().is_some());
+                } else if delivery == "user_stop" {
                     core.team.stop(&lead.id, "w1").unwrap();
                     assert!(pending(&core, &lead.id, "worker").is_empty());
                 } else if delivery == "app_close" {

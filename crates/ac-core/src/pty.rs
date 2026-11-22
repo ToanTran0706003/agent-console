@@ -477,11 +477,22 @@ impl PtyManager {
     }
 
     pub fn write(&self, key: &str, data: &str) -> Result<()> {
+        self.write_gated(key, data, &mut || Ok(()))
+    }
+
+    /// Refusals before a writer exists have not handed any bytes off.
+    pub(crate) fn write_gated(
+        &self,
+        key: &str,
+        data: &str,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
         let entry = self.entry(key)?;
         let mut writer = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let writer = writer
             .as_mut()
             .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?;
+        gate()?;
         writer.write_all(data.as_bytes())?;
         writer.flush()?;
         Ok(())

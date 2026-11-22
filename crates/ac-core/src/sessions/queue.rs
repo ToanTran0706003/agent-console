@@ -38,8 +38,30 @@ impl QueueStore {
         text: &str,
         attachments: &[String],
     ) -> Result<QueuedMessage> {
+        self.push_claimed(session_id, text, attachments, None)
+    }
+
+    /// Move a claimed worker task into the message ledger in the same commit.
+    pub(crate) fn push_claimed(
+        &self,
+        session_id: &str,
+        text: &str,
+        attachments: &[String],
+        claim: Option<(&str, &str)>,
+    ) -> Result<QueuedMessage> {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
+        if let Some((id, owner)) = claim {
+            if tx.execute(
+                "DELETE FROM team_pending WHERE id=?1 AND owner=?2 AND kind='worker'",
+                params![id, owner],
+            )? == 0
+            {
+                return Err(crate::CoreError::Conflict(
+                    "worker claim was withdrawn".into(),
+                ));
+            }
+        }
         let position = tx.query_row(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM queued_messages WHERE session_id = ?1",
             [session_id],
