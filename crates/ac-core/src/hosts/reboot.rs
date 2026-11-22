@@ -33,6 +33,9 @@ pub struct DirtyWorktree {
     pub path: String,
     pub uncommitted: u32,
     pub not_on_remote: Option<u32>,
+    /// Set when `git status` was not run here because Git could run a configured
+    /// filter or fsmonitor program: a warning, and `uncommitted` is then not a clean 0.
+    pub status_skipped: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -62,7 +65,8 @@ pub const REBOOT_CHECK_SCRIPT: &str = concat!(
     "echo @@uid; echo \"$uid\"\n",
     "echo @@user; echo \"$user\"\n",
     "echo @@sudo\n",
-    "if [ \"$uid\" = 0 ]; then code=0; else sudo -n -l reboot 2>&1; code=$?; fi\n",
+    // `sudo -n -l reboot` prints only the path, with no NOPASSWD tag: list the rules.
+    "if [ \"$uid\" = 0 ]; then code=0; else sudo -n -l 2>&1; code=$?; fi\n",
     "echo; echo @@code; echo \"$code\"; echo @@end\n",
 );
 
@@ -83,6 +87,11 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 const REBOOT_PATHS: [&str; 2] = ["/usr/sbin/reboot", "/sbin/reboot"];
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
 const PASSWORD_REQUIRED: &str = "sudo: a password is required";
+// Filters (clean/smudge/process) and fsmonitor are programs Git may run while it reads a worktree.
+// `git_argv` always passes `-c core.fsmonitor=false`, so this query always has that one line.
+// No backslash: ssh words with one are refused (login shell must be POSIX), hence `[.]`.
+const UNSAFE_GIT_CONFIG: &str = "^(filter[.].*|core[.]fsmonitor)$";
+const OWN_FSMONITOR_FLAG: &str = "command\tcore.fsmonitor false";
 
 fn probe_sections(stdout: &str) -> Option<(u32, &str, &str, i32)> {
     let text = stdout.trim().strip_prefix("@@uid\n")?;
@@ -100,7 +109,8 @@ fn probe_sections(stdout: &str) -> Option<(u32, &str, &str, i32)> {
 }
 
 /// A complete probe frame and a successful transport are required for permission.
-/// A NOPASSWD rule must be the entire sudo listing.
+/// Passwordless `Sudo` needs a NOPASSWD rule for the reboot path (or ALL) in the rule listing:
+/// a successful listing, or the bare path, only proves the right to list.
 pub fn parse_sudo_l(stdout: &str, code: Option<i32>) -> RebootPermission {
     if code != Some(0) {
         return RebootPermission::Unknown;
@@ -116,22 +126,69 @@ pub fn parse_sudo_l(stdout: &str, code: Option<i32>) -> RebootPermission {
         };
     }
     match sudo_code {
-        0 if REBOOT_PATHS.contains(&text) => RebootPermission::Sudo,
-        0 if {
-            ["(root) NOPASSWD: ", "(ALL) NOPASSWD: "]
-                .iter()
-                .any(|prefix| {
-                    text.strip_prefix(prefix)
-                        .is_some_and(|path| REBOOT_PATHS.contains(&path))
-                })
-        } =>
-        {
-            RebootPermission::Sudo
-        }
+        0 if nopasswd_covers_reboot(text) => RebootPermission::Sudo,
+        // Listed without a NOPASSWD rule for reboot, or unreadable: a password is needed.
+        0 => RebootPermission::SudoNeedsPassword,
         1 if text == PASSWORD_REQUIRED => RebootPermission::SudoNeedsPassword,
         1 if denied_listing(text) => RebootPermission::Denied,
         _ => RebootPermission::Unknown,
     }
+}
+
+/// Reads the rule lines of `sudo -l`: `(runas) [TAG: ]command[, [TAG: ]command]...`, after the
+/// "User .. may run the following commands on .." line. As in sudoers, a tag holds for the
+/// commands after it and the last rule naming the command (or ALL) decides.
+fn nopasswd_covers_reboot(listing: &str) -> bool {
+    let is_header =
+        |l: &&str| l.starts_with("User ") && l.contains(" may run the following commands on ");
+    let mut granted = false;
+    for rule in listing.lines().skip_while(|l| !is_header(l)).skip(1) {
+        let Some((runas, commands)) = rule
+            .trim_start()
+            .strip_prefix('(')
+            .and_then(|r| r.split_once(") "))
+        else {
+            continue;
+        };
+        let users: Vec<_> = runas
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .split(',')
+            .map(str::trim)
+            .collect();
+        if users.contains(&"!root") || !(users.contains(&"root") || users.contains(&"ALL")) {
+            continue;
+        }
+        let mut nopasswd = false;
+        for mut command in commands.split(", ") {
+            while let Some((tag, rest)) = command.split_once(": ").filter(|(tag, _)| {
+                !tag.is_empty() && tag.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
+            }) {
+                match tag {
+                    "NOPASSWD" => nopasswd = true,
+                    "PASSWD" => nopasswd = false,
+                    _ => {}
+                }
+                command = rest;
+            }
+            let (negated, command) = command
+                .strip_prefix('!')
+                .map_or((false, command), |c| (true, c));
+            if command == "ALL" || REBOOT_PATHS.contains(&command) {
+                granted = nopasswd && !negated;
+            }
+        }
+    }
+    granted
+}
+
+/// True when the query output lists anything but our own `-c core.fsmonitor=false`. Output that
+/// cannot be told apart from a configured filter counts as one.
+fn unsafe_git_config(config: &str) -> bool {
+    config
+        .lines()
+        .any(|line| !line.is_empty() && line != OWN_FSMONITOR_FLAG)
 }
 
 fn denied_listing(text: &str) -> bool {
@@ -236,9 +293,18 @@ fn check_with(
         if check.dirty.iter().any(|d| d.path == worktree.path) {
             continue;
         }
-        let status = git(&worktree.path, &["status", "--porcelain=v2"]);
+        // Status can run a configured filter or fsmonitor program on the host: never run it
+        // when one is configured, or when the query itself failed.
+        let config = git(
+            &worktree.path,
+            &["config", "--show-scope", "--get-regexp", UNSAFE_GIT_CONFIG],
+        );
+        let skipped = config.as_deref().is_some_and(unsafe_git_config);
+        let status = config
+            .filter(|_| !skipped)
+            .and_then(|_| git(&worktree.path, &["status", "--porcelain=v2"]));
         // The interface has no unknown uncommitted count: refuse a partial check.
-        if status.is_none() && check.reason.is_none() {
+        if status.is_none() && !skipped && check.reason.is_none() {
             check.reason = Some("git_status_failed".into());
         }
         let uncommitted = status
@@ -261,6 +327,7 @@ fn check_with(
             path: worktree.path.clone(),
             uncommitted,
             not_on_remote,
+            status_skipped: skipped.then(|| "git_config_unsafe".into()),
         });
     }
     if let Some(health) = health() {
@@ -364,7 +431,7 @@ mod tests {
     use crate::model::{HostKind, SessionState};
 
     // Independent security expectations: do not derive these from production constants.
-    const EXPECTED_PROBE: &str = "export LC_ALL=C\nuid=$(id -u) || exit 97\nuser=$(id -un) || exit 97\necho @@uid; echo \"$uid\"\necho @@user; echo \"$user\"\necho @@sudo\nif [ \"$uid\" = 0 ]; then code=0; else sudo -n -l reboot 2>&1; code=$?; fi\necho; echo @@code; echo \"$code\"; echo @@end\n";
+    const EXPECTED_PROBE: &str = "export LC_ALL=C\nuid=$(id -u) || exit 97\nuser=$(id -un) || exit 97\necho @@uid; echo \"$uid\"\necho @@user; echo \"$user\"\necho @@sudo\nif [ \"$uid\" = 0 ]; then code=0; else sudo -n -l 2>&1; code=$?; fi\necho; echo @@code; echo \"$code\"; echo @@end\n";
     const EXPECTED_STATUS: &str = "export LC_ALL=C\necho @@boot; echo @@os; echo @@reboot\nif [ -r /var/run/reboot-required ]; then echo 1; else echo 0; fi\necho; echo @@updates\nif [ -r /var/lib/update-notifier/updates-available ]; then cat /var/lib/update-notifier/updates-available; else echo @@missing; fi\necho; echo @@failed; echo @@df; echo @@end\n";
 
     // Decode the single-quoted POSIX words, including escaped apostrophes.
@@ -398,7 +465,7 @@ mod tests {
     }
 
     fn read_only_script(text: &str) -> bool {
-        let text = text.replacen("sudo -n -l reboot", "permission-list", 1);
+        let text = text.replacen("sudo -n -l", "permission-list", 1);
         !text
             .split(|c: char| c.is_whitespace() || "'\";&|()<>`$/".contains(c))
             .any(|word| {
@@ -422,7 +489,7 @@ mod tests {
         for script in [
             "true&reboot|true",
             "true|reboot&true",
-            "sudo -n -l reboot; sudo -n true",
+            "sudo -n -l; sudo -n true",
         ] {
             assert!(!read_only_script(script), "unsafe script accepted");
         }
@@ -558,6 +625,11 @@ mod tests {
                 RebootPermission::Sudo,
             ),
             (
+                include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-listed.txt"),
+                Some(0),
+                RebootPermission::SudoNeedsPassword,
+            ),
+            (
                 include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-password.txt"),
                 Some(0),
                 RebootPermission::SudoNeedsPassword,
@@ -596,6 +668,136 @@ mod tests {
         }
     }
 
+    fn framed_listing(rules: &str) -> String {
+        format!(
+            "@@uid\n1000\n@@user\ndemo\n@@sudo\nMatching Defaults entries for demo on demo-box:\n    env_reset, use_pty\n\nUser demo may run the following commands on demo-box:\n{rules}\n\n@@code\n0\n@@end\n"
+        )
+    }
+
+    // S-UB-7
+    #[test]
+    fn sudo_is_granted_only_by_a_nopasswd_rule_for_reboot_or_all() {
+        use RebootPermission::{Sudo, SudoNeedsPassword};
+        for (rules, expected) in [
+            ("    (root) NOPASSWD: /usr/sbin/reboot", Sudo),
+            ("    (root) NOPASSWD: /sbin/reboot", Sudo),
+            ("    (ALL) NOPASSWD: /sbin/reboot", Sudo),
+            ("    (ALL : ALL) NOPASSWD: ALL", Sudo),
+            ("    (root) NOPASSWD: SETENV: /usr/sbin/reboot", Sudo),
+            // The tag carries over to the next command of the same rule.
+            ("    (ALL) NOPASSWD: /usr/bin/apt, /usr/sbin/reboot", Sudo),
+            (
+                "    (root) /usr/bin/apt\n    (root) NOPASSWD: /usr/sbin/reboot",
+                Sudo,
+            ),
+            // Listed, but the rule asks for a password.
+            ("    (root) /usr/sbin/reboot", SudoNeedsPassword),
+            ("    (root) PASSWD: /usr/sbin/reboot", SudoNeedsPassword),
+            ("    (ALL) ALL", SudoNeedsPassword),
+            // NOPASSWD on another command only.
+            ("    (root) NOPASSWD: /usr/bin/apt", SudoNeedsPassword),
+            (
+                "    (root) NOPASSWD: /usr/sbin/reboot-all",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: /usr/bin/apt\n    (root) /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: /usr/bin/apt, PASSWD: /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            // Sudoers uses the last matching rule.
+            (
+                "    (root) NOPASSWD: /usr/sbin/reboot\n    (root) /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (root) NOPASSWD: ALL, !/usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            // Arguments restrict the command; another user is not root.
+            (
+                "    (root) NOPASSWD: /usr/sbin/reboot now",
+                SudoNeedsPassword,
+            ),
+            (
+                "    (operator) NOPASSWD: /usr/sbin/reboot",
+                SudoNeedsPassword,
+            ),
+            ("    (ALL, !root) NOPASSWD: ALL", SudoNeedsPassword),
+            // Malformed or empty: never a grant.
+            ("", SudoNeedsPassword),
+            ("garbage", SudoNeedsPassword),
+            ("/usr/sbin/reboot", SudoNeedsPassword),
+            ("    (root NOPASSWD: /usr/sbin/reboot", SudoNeedsPassword),
+            ("    NOPASSWD: /usr/sbin/reboot", SudoNeedsPassword),
+        ] {
+            assert_eq!(
+                parse_sudo_l(&framed_listing(rules), Some(0)),
+                expected,
+                "{rules:?}"
+            );
+        }
+        // A rule line outside the "may run the following commands" section is not a rule.
+        assert_eq!(
+            parse_sudo_l(
+                "@@uid\n1000\n@@user\ndemo\n@@sudo\n(root) NOPASSWD: /usr/sbin/reboot\n@@code\n0\n@@end\n",
+                Some(0)
+            ),
+            SudoNeedsPassword
+        );
+        // Without the probe frame the reply stays Unknown, rule or not.
+        let framed = framed_listing("    (root) NOPASSWD: /usr/sbin/reboot");
+        for text in [
+            "User demo may run the following commands on demo-box:\n    (root) NOPASSWD: /usr/sbin/reboot",
+            framed.trim_end().trim_end_matches("@@end"),
+        ] {
+            assert_eq!(parse_sudo_l(text, Some(0)), RebootPermission::Unknown);
+        }
+        assert_eq!(parse_sudo_l(&framed, Some(0)), Sudo);
+    }
+
+    // S-UB-7
+    #[test]
+    fn production_grants_sudo_only_for_a_nopasswd_rule() {
+        for (stdout, permission, allowed, reason) in [
+            (
+                include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-nopasswd.txt"),
+                RebootPermission::Sudo,
+                true,
+                None,
+            ),
+            (
+                include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-listed.txt"),
+                RebootPermission::SudoNeedsPassword,
+                false,
+                Some("sudo_needs_password"),
+            ),
+        ] {
+            let mut sent = 0;
+            let check = reboot_check_with(&host(HostKind::Ssh), &[], |_, _| {
+                sent += 1;
+                Ok(Some((
+                    crate::proc::Captured {
+                        success: true,
+                        stdout: if sent == 1 {
+                            stdout.into()
+                        } else {
+                            String::new()
+                        },
+                        stderr: String::new(),
+                    },
+                    Some(0),
+                )))
+            });
+            assert_eq!(check.permission, permission);
+            assert_eq!(check.allowed, allowed);
+            assert_eq!(check.reason.as_deref(), reason);
+        }
+    }
+
     // S-UB-7
     #[test]
     fn root_needs_no_sudo() {
@@ -630,10 +832,10 @@ mod tests {
             },
             |path, args| {
                 calls.push((path.to_owned(), args.join(" ")));
-                Some(if args[0] == "status" {
-                    "1 .M N... 100644 100644 100644 a b demo\n? untracked\n".into()
-                } else {
-                    "3\n".into()
+                Some(match args[0] {
+                    "config" => "command\tcore.fsmonitor false\n".into(),
+                    "status" => "1 .M N... 100644 100644 100644 a b demo\n? untracked\n".into(),
+                    _ => "3\n".into(),
                 })
             },
             |s| s.id == "a",
@@ -647,11 +849,10 @@ mod tests {
         assert_eq!(c.working, ["a", "same"]);
         assert_eq!(c.live_tmux, 1);
         assert_eq!(c.dirty.len(), 2);
-        assert_eq!(calls.len(), 4);
-        assert!(c
-            .dirty
-            .iter()
-            .all(|d| d.uncommitted == 2 && d.not_on_remote == Some(3)));
+        assert_eq!(calls.len(), 6);
+        assert!(c.dirty.iter().all(|d| d.uncommitted == 2
+            && d.not_on_remote == Some(3)
+            && d.status_skipped.is_none()));
         assert_eq!(
             (c.reboot_required, c.updates, c.security_updates),
             (Some(true), Some(12), Some(5))
@@ -699,10 +900,11 @@ mod tests {
             || (String::new(), None),
             |_, args| {
                 assert!(
-                    args == ["status", "--porcelain=v2"]
+                    args[0] == "config"
+                        || args == ["status", "--porcelain=v2"]
                         || args == ["rev-list", "--count", "HEAD", "--not", "--remotes"]
                 );
-                Some(if args[0] == "status" { "" } else { "5" }.into())
+                Some(if args[0] == "rev-list" { "5" } else { "" }.into())
             },
             |_| false,
             || None,
@@ -712,7 +914,7 @@ mod tests {
             &host(HostKind::Ssh),
             &[session("a", "/srv/work/a")],
             || (String::new(), None),
-            |_, args| (args[0] == "status").then(String::new),
+            |_, args| (args[0] != "rev-list").then(String::new),
             |_| false,
             || None,
         );
@@ -775,13 +977,19 @@ mod tests {
     #[test]
     fn reboot_git_status_never_runs_post_index_change_hook() {
         let dir = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let global_config = global.path().join("gitconfig");
+        std::fs::write(&global_config, "").unwrap();
         // Isolate the disposable repo from injected Git configuration (the agent
-        // environment may disable hooks globally). Never print process argv.
+        // environment may disable hooks globally) and from the machine's own
+        // filters (git-lfs). Never print process argv.
         let run = |args: &[&str]| {
             let output = crate::proc::cmd("git")
                 .current_dir(dir.path())
                 .env_remove("GIT_CONFIG_COUNT")
                 .env_remove("GIT_CONFIG_PARAMETERS")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", &global_config)
                 .args(args)
                 .output()
                 .expect("local Git could not start");
@@ -860,8 +1068,240 @@ mod tests {
                 )))
             },
         );
-        assert_eq!(git_calls, 2);
+        assert_eq!(git_calls, 3);
         assert!(!marker.exists());
+    }
+
+    /// The production preflight for one worktree over a recording transport. `config` is the
+    /// host's reply to the Git config query (`None`: the query fails). Returns every Git
+    /// subcommand the preflight sent, and the check.
+    fn preflight_with_git_config(config: Option<&str>) -> (Vec<String>, RebootCheck) {
+        let mut sent = Vec::new();
+        let check = reboot_check_with(
+            &host(HostKind::Ssh),
+            &[session("a", "/srv/work/a")],
+            |command, _| {
+                let words = decoded_words(command.get_args().last().unwrap().to_str().unwrap());
+                let (stdout, code) = if words.get(5).is_some_and(|w| w == "git") {
+                    let sub = words[6..]
+                        .iter()
+                        .find(|w| ["config", "status", "rev-list"].contains(&w.as_str()))
+                        .unwrap()
+                        .clone();
+                    sent.push(sub.clone());
+                    match (sub.as_str(), config) {
+                        ("config", Some(text)) => (text.to_owned(), Some(0)),
+                        ("config", None) => (String::new(), Some(255)),
+                        _ => (String::new(), Some(0)),
+                    }
+                } else if words.get(2).is_some_and(|w| w.contains("@@uid")) {
+                    (
+                        include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-root.txt").into(),
+                        Some(0),
+                    )
+                } else {
+                    (String::new(), Some(0))
+                };
+                Ok(Some((
+                    crate::proc::Captured {
+                        success: code == Some(0),
+                        stdout,
+                        stderr: String::new(),
+                    },
+                    code,
+                )))
+            },
+        );
+        (sent, check)
+    }
+
+    fn assert_status_skipped_for(configs: &[&str]) {
+        for config in configs {
+            let (sent, c) = preflight_with_git_config(Some(config));
+            assert!(
+                !sent.iter().any(|s| s == "status"),
+                "git status ran with {config:?} configured"
+            );
+            assert_eq!(c.dirty.len(), 1, "{config:?}");
+            assert_eq!(c.dirty[0].uncommitted, 0, "{config:?}");
+            assert_eq!(
+                c.dirty[0].status_skipped.as_deref(),
+                Some("git_config_unsafe"),
+                "{config:?}"
+            );
+            // A warning on that worktree, not a refusal of the whole check.
+            assert!(c.allowed && c.reason.is_none(), "{config:?}");
+        }
+    }
+
+    // S-UB-7
+    #[test]
+    fn git_filter_configured_never_runs_status() {
+        assert_status_skipped_for(&[
+            "local\tfilter.x.clean cat\n",
+            "local\tfilter.x.process git-lfs filter-process\n",
+            "system\tfilter.lfs.smudge git-lfs smudge -- %f\n",
+            "command\tcore.fsmonitor false\nlocal\tfilter.x.clean cat\n",
+            // Unreadable output is not proof that nothing is configured.
+            "filter.x.clean cat without a scope\n",
+        ]);
+    }
+
+    // S-UB-7
+    #[test]
+    fn git_fsmonitor_configured_never_runs_status() {
+        assert_status_skipped_for(&[
+            "global\tcore.fsmonitor /home/demo/hook\n",
+            "local\tcore.fsmonitor true\n",
+            "local\tcore.fsmonitor false\n",
+            "worktree\tcore.fsmonitor /srv/hook\ncommand\tcore.fsmonitor false\n",
+        ]);
+    }
+
+    // S-UB-7
+    #[test]
+    fn git_status_runs_when_only_our_own_fsmonitor_flag_is_present() {
+        // The shared builder always passes `-c core.fsmonitor=false`: scope `command`.
+        for config in ["command\tcore.fsmonitor false\n", ""] {
+            let (sent, c) = preflight_with_git_config(Some(config));
+            assert_eq!(sent, ["config", "status", "rev-list"], "{config:?}");
+            assert_eq!(c.dirty[0].status_skipped, None, "{config:?}");
+        }
+        // A failed config query is a failed check: status is not run on a guess.
+        let (sent, c) = preflight_with_git_config(None);
+        assert_eq!(sent, ["config", "rev-list"]);
+        assert_eq!(c.dirty[0].status_skipped, None);
+        assert_eq!(c.reason.as_deref(), Some("git_status_failed"));
+    }
+
+    // S-UB-7
+    #[test]
+    fn real_git_filter_and_fsmonitor_are_never_run_by_the_reboot_check() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let global_config = global.path().join("gitconfig");
+        std::fs::write(&global_config, "").unwrap();
+        // The machine's own filters (git-lfs) and injected config must not leak in.
+        let git = |args: &[&str]| {
+            crate::proc::cmd("git")
+                .current_dir(dir.path())
+                .env_remove("GIT_CONFIG_COUNT")
+                .env_remove("GIT_CONFIG_PARAMETERS")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", &global_config)
+                .args(args)
+                .output()
+                .expect("local Git could not start")
+        };
+        let ok = |args: &[&str]| assert!(git(args).status.success(), "local Git failed");
+        ok(&["init", "--initial-branch=main"]);
+        std::fs::write(dir.path().join("tracked"), "initial\n").unwrap();
+        std::fs::write(dir.path().join(".gitattributes"), "tracked filter=x\n").unwrap();
+        ok(&["add", "tracked", ".gitattributes"]);
+        ok(&[
+            "-c",
+            "user.name=Demo",
+            "-c",
+            "user.email=demo@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-m",
+            "initial",
+        ]);
+        let marker = dir.path().join("filter-marker");
+        let marker_path = marker.to_str().unwrap().replace('\\', "/");
+        // A new mtime makes git re-read the file through its clean filter.
+        let touch = || {
+            std::thread::sleep(Duration::from_millis(50));
+            std::fs::write(dir.path().join("tracked"), "initial\n").unwrap();
+        };
+        let preflight = || {
+            let mut sent = Vec::new();
+            let c = reboot_check_with(
+                &host(HostKind::Ssh),
+                &[session("a", "/srv/work/a")],
+                |command, _| {
+                    let words = decoded_words(command.get_args().last().unwrap().to_str().unwrap());
+                    if words.get(5).is_none_or(|w| w != "git") {
+                        let probe =
+                            include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-root.txt");
+                        return Ok(Some((
+                            crate::proc::Captured {
+                                success: true,
+                                stdout: if words[2].contains("@@uid") {
+                                    probe.into()
+                                } else {
+                                    String::new()
+                                },
+                                stderr: String::new(),
+                            },
+                            Some(0),
+                        )));
+                    }
+                    let args: Vec<_> = words[6..].iter().map(String::as_str).collect();
+                    sent.push(
+                        args.iter()
+                            .find(|a| ["config", "status", "rev-list"].contains(a))
+                            .unwrap()
+                            .to_string(),
+                    );
+                    let output = git(&args);
+                    Ok(Some((
+                        crate::proc::Captured {
+                            success: output.status.success(),
+                            stdout: String::from_utf8(output.stdout).unwrap(),
+                            stderr: String::new(),
+                        },
+                        output.status.code(),
+                    )))
+                },
+            );
+            (sent, c)
+        };
+
+        // Control: with this filter configured a plain `git status` does run it.
+        ok(&[
+            "config",
+            "filter.x.clean",
+            &format!(
+                "echo touched >> {}; cat",
+                super::super::exec::sh_quote(&marker_path)
+            ),
+        ]);
+        touch();
+        ok(&["status", "--porcelain=v2"]);
+        assert!(
+            marker.exists(),
+            "control: the filter must run in plain status"
+        );
+        std::fs::remove_file(&marker).unwrap();
+
+        touch();
+        let (sent, c) = preflight();
+        assert_eq!(sent, ["config", "rev-list"]);
+        assert!(!marker.exists(), "the reboot check ran a configured filter");
+        assert_eq!(
+            c.dirty[0].status_skipped.as_deref(),
+            Some("git_config_unsafe")
+        );
+
+        ok(&["config", "--unset", "filter.x.clean"]);
+        ok(&["config", "core.fsmonitor", "demo-hook"]);
+        let (sent, c) = preflight();
+        assert_eq!(sent, ["config", "rev-list"]);
+        assert_eq!(
+            c.dirty[0].status_skipped.as_deref(),
+            Some("git_config_unsafe")
+        );
+
+        // Nothing configured: status runs, and the real query output is understood.
+        ok(&["config", "--unset", "core.fsmonitor"]);
+        std::fs::write(dir.path().join("new"), "x\n").unwrap();
+        let (sent, c) = preflight();
+        assert_eq!(sent, ["config", "status", "rev-list"]);
+        assert_eq!(c.dirty[0].status_skipped, None);
+        assert_eq!(c.dirty[0].uncommitted, 1);
     }
 
     // S-UB-7
@@ -888,6 +1328,23 @@ mod tests {
                 "has-session",
                 "-t",
                 "=ac-5678abcd",
+            ]),
+            quote(&[
+                "sh",
+                "-c",
+                "cd -- \"$1\" || exit 97; shift; exec \"$@\"",
+                "sh",
+                path,
+                "git",
+                "-c",
+                "core.fsmonitor=false",
+                "--no-optional-locks",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "config",
+                "--show-scope",
+                "--get-regexp",
+                "^(filter[.].*|core[.]fsmonitor)$",
             ]),
             quote(&[
                 "sh",
@@ -970,8 +1427,9 @@ mod tests {
                     include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-root.txt").into()
                 }
                 0 => include_str!("../../../../fixtures/protocol/ubuntu/sudo-l-nopasswd.txt").into(),
-                3 => "3".into(),
-                4 => "@@boot\n@@os\n@@reboot\n1\n@@updates\n12 updates can be applied immediately.\n5 of these updates are standard security updates.\n@@failed\n@@df\n@@end\n".into(),
+                2 => "command\tcore.fsmonitor false\n".into(),
+                4 => "3".into(),
+                5 => "@@boot\n@@os\n@@reboot\n1\n@@updates\n12 updates can be applied immediately.\n5 of these updates are standard security updates.\n@@failed\n@@df\n@@end\n".into(),
                 _ => String::new(),
             };
             sent += 1;

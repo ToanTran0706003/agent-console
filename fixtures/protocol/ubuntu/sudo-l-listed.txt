@@ -1,0 +1,14 @@
+@@uid
+1000
+@@user
+demo
+@@sudo
+Matching Defaults entries for demo on demo-box:
+    env_reset, mail_badpass, secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin, use_pty
+
+User demo may run the following commands on demo-box:
+    (root) /usr/sbin/reboot
+
+@@code
+0
+@@end
