@@ -87,6 +87,9 @@ pub struct ChatRuntime {
     shutting_down: AtomicBool,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
+    #[cfg(any(test, feature = "testing"))]
+    #[allow(clippy::type_complexity)]
+    before_handoff: Mutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>,
 }
 
 impl ChatRuntime {
@@ -126,6 +129,8 @@ impl ChatRuntime {
             shutting_down: AtomicBool::new(false),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
+            #[cfg(any(test, feature = "testing"))]
+            before_handoff: Mutex::new(None),
         })
     }
 
@@ -532,6 +537,7 @@ impl ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        super::hooks::lifecycle::clear_user_stopped(&self.sessions()?.db.conn(), id)?;
         self.send_locked(id, text, attachments, steer, None, None, &mut |_| Ok(()))
     }
 
@@ -540,7 +546,7 @@ impl ChatRuntime {
     /// the agent between its answer and the effect; an `Err` from it sends nothing and starts nothing. The gate may
     /// look at other sessions and at the app's limits. It must not call a method of this runtime that takes the
     /// session's operation lock (`send`, `sleep`, `wake`, `clear_idle_sleep`, `stop_for_team`, ...), and for
-    /// `Delivery::Queue`, which is asked with the agent's state lock held too, none at all that touches this session.
+    /// `Delivery::Queue` and `Delivery::Send`, asked with the state lock held too, none that touches this session.
     /// `Delivery::Wake` may read `idle_slept`. (A session named after its first message is named even when the gate
     /// refuses; a team worker is named by the app.)
     pub fn send_gated(
@@ -581,7 +587,7 @@ impl ChatRuntime {
         }
         sessions.rename_from_first_message(id, text)?;
         let agent = self.agent(id);
-        {
+        let captured = {
             let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(generation) = drain_generation {
                 if !state.active
@@ -602,7 +608,8 @@ impl ChatRuntime {
                 self.emit_queue(id)?;
                 return Ok(SendOutcome::Queued { queued });
             }
-        }
+            state.generation.clone()
+        };
         if !self.is_running(id) {
             if drain_generation.is_some() {
                 return Err(CoreError::Conflict("agent exited".into()));
@@ -611,11 +618,29 @@ impl ChatRuntime {
             let session = sessions.set_state_input(id, StateInput::Woke)?;
             self.start_locked(&session)?;
         }
+        let captured = if drain_generation.is_none() {
+            agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .generation
+                .clone()
+        } else {
+            captured
+        };
+        #[cfg(any(test, feature = "testing"))]
+        {
+            let hook = self.before_handoff.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook(id);
+            }
+        }
         {
             let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if !state.active {
+            if !state.active || state.generation != captured {
                 return Err(CoreError::Process("agent exited".into()));
             }
+            gate(Delivery::Send)?;
             if steer && sessions.get(id)?.state == SessionState::Working {
                 sessions.append_event(
                     id,
@@ -635,17 +660,22 @@ impl ChatRuntime {
             // Publish Working before writing: the reader may deliver a permission
             // or complete the whole turn before the stdin write returns.
             sessions.set_state_input(id, StateInput::UserSent)?;
-        }
-        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
-        let handle = handle
-            .as_mut()
-            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?;
-        gate(Delivery::Send)?;
-        if let Some(queued_id) = queued_id {
-            if !self.queue.mark_sending(queued_id)? {
-                return Err(CoreError::Conflict("delivery_uncertain".into()));
+            if let Some(queued_id) = queued_id {
+                if !self.queue.mark_sending(queued_id)? {
+                    return Err(CoreError::Conflict("delivery_uncertain".into()));
+                }
             }
         }
+        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(handle) = handle.as_mut() else {
+            if let Some(queued_id) = queued_id {
+                sessions.db.conn().execute(
+                    "DELETE FROM settings WHERE key='team.sending:' || ?1",
+                    [queued_id],
+                )?;
+            }
+            return Err(CoreError::NotFound(format!("agent handle {id}")));
+        };
         let prefix = sessions.take_first_message_prefix(id);
         let prefixed = prefix
             .as_ref()
@@ -724,10 +754,13 @@ impl ChatRuntime {
         let saved_team_message = self.queue.is_team_message(queued_id)?;
         // Explicit Send now may wake; restore has already refused inactive runtimes above.
         // A spawn failure handed nothing to an agent and must remain retryable.
-        if !restoring && saved_team_message && !self.is_running(id) {
+        if !restoring && !self.is_running(id) {
             let sessions = self.sessions()?;
-            let session = sessions.set_state_input(id, StateInput::Woke)?;
-            self.start_locked(&session)?;
+            super::hooks::lifecycle::clear_user_stopped(&sessions.db.conn(), id)?;
+            if saved_team_message {
+                let session = sessions.set_state_input(id, StateInput::Woke)?;
+                self.start_locked(&session)?;
+            }
         }
         self.send_locked(
             id,
@@ -1029,54 +1062,14 @@ impl ChatRuntime {
                 &settings,
                 session.agent,
                 opts,
-                Arc::new(move |mut inbound| {
-                    if let Inbound::Event(
-                        AgentEvent::SessionStarted { run_id, .. }
-                        | AgentEvent::Exited { run_id, .. },
-                    ) = &mut inbound
-                    {
-                        *run_id = Some(callback_generation.clone());
-                    }
+                Arc::new(move |inbound| {
                     let Some(runtime) = weak.upgrade() else {
                         return;
                     };
                     let Some(agent) = callback_agent.upgrade() else {
                         return;
                     };
-                    let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-                    if state.generation == callback_generation
-                        && (state.active
-                            || matches!(inbound, Inbound::Event(AgentEvent::Exited { .. })))
-                    {
-                        let completed =
-                            matches!(inbound, Inbound::Event(AgentEvent::TurnCompleted { .. }));
-                        let initialized = matches!(inbound, Inbound::Models(_));
-                        let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
-                        if exited {
-                            state.active = false;
-                        }
-                        runtime.on_inbound(&id, inbound, state.usage_account.as_deref());
-                        drop(state);
-                        if initialized {
-                            runtime.protocol_write(&id, &callback_generation, true);
-                        }
-                        if completed {
-                            runtime.protocol_write(&id, &callback_generation, false);
-                            runtime.drain(&id, &callback_generation);
-                        }
-                        if exited {
-                            runtime.release_handle(&id, &callback_generation);
-                        }
-                    } else if let Inbound::Event(event @ AgentEvent::Exited { .. }) = inbound {
-                        // A replacement may already be starting. Preserve the old
-                        // exit in history without changing the replacement's state.
-                        if let Err(error) = runtime
-                            .sessions()
-                            .and_then(|sessions| sessions.append_event(&id, event))
-                        {
-                            tracing::warn!(%id, %error, "cannot append previous agent exit");
-                        }
-                    }
+                    runtime.on_agent_callback(&agent, &id, &callback_generation, inbound);
                 }),
                 team_args,
                 team_worker,
@@ -1242,9 +1235,77 @@ impl ChatRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let sessions = self.sessions()?;
+        super::hooks::lifecycle::clear_user_stopped(&sessions.db.conn(), id)?;
         let session = sessions.set_state_input(id, StateInput::Woke)?;
         self.start_locked(&session)?;
         sessions.get(id)
+    }
+
+    pub(crate) fn wake_for_team(&self, id: &str) -> Result<Session> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let sessions = self.sessions()?;
+        if super::hooks::lifecycle::is_user_stopped(&sessions.db.conn(), id)? {
+            return Err(CoreError::Conflict(crate::team::USER_STOPPED.into()));
+        }
+        let session = sessions.set_state_input(id, StateInput::Woke)?;
+        self.start_locked(&session)?;
+        sessions.get(id)
+    }
+
+    fn on_agent_callback(
+        self: &Arc<Self>,
+        agent: &RunningAgent,
+        id: &str,
+        generation: &str,
+        mut inbound: Inbound,
+    ) {
+        if let Inbound::Event(
+            AgentEvent::SessionStarted { run_id, .. } | AgentEvent::Exited { run_id, .. },
+        ) = &mut inbound
+        {
+            *run_id = Some(generation.to_owned());
+        }
+        let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.generation == generation
+            && (state.active || matches!(inbound, Inbound::Event(AgentEvent::Exited { .. })))
+        {
+            let completed = matches!(inbound, Inbound::Event(AgentEvent::TurnCompleted { .. }));
+            let initialized = matches!(inbound, Inbound::Models(_));
+            let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
+            if exited {
+                state.active = false;
+            }
+            self.on_inbound(id, inbound, state.usage_account.as_deref());
+            drop(state);
+            if initialized {
+                self.protocol_write(id, generation, true);
+            }
+            if completed {
+                self.protocol_write(id, generation, false);
+                self.drain(id, generation);
+            }
+            if exited {
+                self.release_handle(id, generation);
+            }
+        } else if let Inbound::Event(event @ AgentEvent::Exited { .. }) = inbound {
+            // A replacement may already be starting. Preserve the old
+            // exit in history without changing the replacement's state.
+            if let Err(error) = self
+                .sessions()
+                .and_then(|sessions| sessions.append_event(id, event))
+            {
+                tracing::warn!(%id, %error, "cannot append previous agent exit");
+            }
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_before_handoff(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        *self.before_handoff.lock().unwrap() = Some(Arc::new(hook));
     }
 
     fn on_inbound(
@@ -1382,6 +1443,18 @@ impl ChatRuntime {
 }
 
 impl SessionRuntime for ChatRuntime {
+    fn start_if(&self, s: &Session, allow: &mut dyn FnMut() -> Result<bool>) -> Result<bool> {
+        let agent = self.agent(&s.id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !allow()? {
+            return Ok(false);
+        }
+        self.start_locked(s)?;
+        Ok(true)
+    }
     /// The app's own sleep, for lack of work (the idle sleep of S-SE-5, and of a team worker, S-TEAM-9): it is remembered
     /// as the app's, so that a message of the team lead may start the agent again (`idle_slept`). Any start, and any other
     /// sleep, forgets it. An agent that does not run was not put to sleep by the app: one stopped on purpose, or whose
@@ -1720,6 +1793,18 @@ mod tests {
         messages: Arc<Mutex<Vec<String>>>,
     }
     impl ChatRuntime {
+        pub(crate) fn test_exit(self: &Arc<Self>, id: &str) {
+            let agent = self.agent(id);
+            self.on_agent_callback(
+                &agent,
+                id,
+                "",
+                Inbound::Event(AgentEvent::Exited {
+                    code: Some(0),
+                    run_id: None,
+                }),
+            );
+        }
         pub(crate) fn test_successful_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
             let messages = Arc::new(Mutex::new(Vec::new()));
             let agent = self.agent(id);
@@ -1757,6 +1842,57 @@ mod tests {
             Ok(ModeChange::Applied)
         }
         fn shutdown(&mut self) {}
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_exit_before_handoff_keeps_message_claimable() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let writes = core.chat.test_successful_handle(&worker.id);
+        let message = core.queue.push(&worker.id, "saved", &[]).unwrap();
+        let weak = Arc::downgrade(&core.chat);
+        core.chat
+            .set_before_handoff(move |id| weak.upgrade().unwrap().test_exit(id));
+        assert!(core
+            .chat
+            .restore_queue_send_now(&worker.id, &message.id)
+            .is_err());
+        assert!(!core.queue.is_sending(&message.id).unwrap());
+        assert!(writes.lock().unwrap().is_empty());
+        assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);
     }
 
     // S-CH-6, S-LG-2: failed sends and steering must restore state and the first-message context.

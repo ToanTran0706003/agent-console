@@ -129,7 +129,7 @@ fn team_pending_cascades_with_lead() {
     ] {
         assert_constraint(
             conn.execute(
-                "INSERT INTO team_pending VALUES ('bad', ?1, ?2, ?3, 0, '{}', 'now')",
+                "INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at) VALUES ('bad', ?1, ?2, ?3, 0, '{}', 'now')",
                 rusqlite::params![lead, kind, worker],
             )
             .unwrap_err(),
@@ -177,18 +177,26 @@ fn team_pending_worker_link_upgrade_keeps_rows() {
         let db = Db::open_at_version(&path, THROUGH_0021 + 1);
         let conn = db.conn();
         seed(&conn);
-        conn.execute_batch("INSERT INTO team_pending VALUES ('w','lead','worker','worker',7,'{\"task\":\"keep\"}','before');").unwrap();
-        rows(&conn, "team_pending", None)
+        conn.execute_batch("INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at) VALUES ('w','lead','worker','worker',7,'{\"task\":\"keep\"}','before');").unwrap();
+        rows(&conn, "team_pending", Some(7))
     };
     for _ in 0..2 {
         let db = Db::open(&path).unwrap();
-        assert_eq!(rows(&db.conn(), "team_pending", None), before);
+        assert!(db
+            .conn()
+            .query_row(
+                "SELECT owner IS NULL AND claimed_at IS NULL FROM team_pending WHERE id='w'",
+                [],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap());
+        assert_eq!(rows(&db.conn(), "team_pending", Some(7)), before);
     }
     let db = Db::open(&path).unwrap();
     let conn = db.conn();
     conn.execute("DELETE FROM sessions WHERE id='worker'", [])
         .unwrap();
-    let saved = rows(&conn, "team_pending", None);
+    let saved = rows(&conn, "team_pending", Some(7));
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0][3], Value::Null);
     assert_eq!(saved[0][5], before[0][5]);

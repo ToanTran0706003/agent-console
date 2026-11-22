@@ -563,6 +563,7 @@ impl Core {
             SessionMode::Chat => self.chat.wake(id),
             SessionMode::Terminal => {
                 let _launch = self.accounts.launch_guard();
+                sessions::hooks::lifecycle::clear_user_stopped(&self.db.conn(), id)?;
                 self.terminal.start(&session)?;
                 self.sessions.get(id)
             }

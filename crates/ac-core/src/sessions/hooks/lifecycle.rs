@@ -33,6 +33,27 @@ pub(crate) fn clear_team_live(conn: &rusqlite::Connection, id: &str) -> Result<(
     Ok(())
 }
 
+pub(crate) fn mark_user_stopped(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO settings(key,value_json) VALUES ('team.stopped:' || ?1,'true')",
+        [id],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn clear_user_stopped(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM settings WHERE key='team.stopped:' || ?1", [id])?;
+    Ok(())
+}
+
+pub(crate) fn is_user_stopped(conn: &rusqlite::Connection, id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM settings WHERE key='team.stopped:' || ?1)",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
 pub(crate) fn record_team_boot(conn: &rusqlite::Connection, id: &str) -> Result<()> {
     // Internal durable launch marker: WaitingInput does not tell us whether a
     // chat process was still live when the app died. Explicit ends remove it.
