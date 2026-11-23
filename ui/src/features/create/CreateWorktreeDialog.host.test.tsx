@@ -21,6 +21,7 @@ afterEach(() => vi.restoreAllMocks());
 
 function remoteApi() {
   const api = new FakeApi();
+  api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.enabled = false;
   api.seed.hosts.push({ id: hostId, kind: "ssh", name: "Build box", distro: null, enabled: true, target: "build-box", work_root: "/srv/worktrees" });
   api.seed.settings.default_mode = "terminal";
   api.seed.projects[0]!.config.workflow.base_ref = null;

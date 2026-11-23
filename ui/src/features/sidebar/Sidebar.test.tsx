@@ -44,7 +44,9 @@ test("remove needs two clicks", async () => {
 
 // S-SB-2
 test("host filter toggles and labels the header", async () => {
-  renderWithApi(<App />);
+  const api = new FakeApi();
+  api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.enabled = false;
+  renderWithApi(<App />, api);
   const local = await screen.findByRole("button", { name: /Máy này/ });
   await userEvent.click(local);
   expect(local).toHaveAttribute("aria-pressed", "true");
