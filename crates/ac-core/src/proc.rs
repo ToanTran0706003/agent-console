@@ -6,6 +6,27 @@ use std::process::{Child, Command, Stdio};
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Writes all of `buf`, adding to `sent` every byte the sink took, so that a failure tells whether anything went out
+/// (`write_all` does not say).
+pub(crate) fn write_counted(
+    sink: &mut impl std::io::Write,
+    mut buf: &[u8],
+    sent: &mut usize,
+) -> std::io::Result<()> {
+    while !buf.is_empty() {
+        match sink.write(buf) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(n) => {
+                *sent += n;
+                buf = &buf[n..];
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 /// Owns a Windows job, ending all assigned descendants when it closes, even after the root exits.
 /// Assignment is best effort: restricted hosts can refuse jobs without preventing a CLI from starting.
 #[derive(Default)]

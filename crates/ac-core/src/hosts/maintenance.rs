@@ -42,6 +42,9 @@ pub struct Maintenance {
     sent_at: Option<Instant>,
     asked_again: bool,
     started: bool,
+    /// The hold finished waiting for the admitted operations (`MaintInput::Drained`): only from then on does a snapshot
+    /// decide anything.
+    drained: bool,
     observed_at: Instant,
 }
 
@@ -62,6 +65,7 @@ impl Maintenance {
             sent_at: None,
             asked_again: false,
             started: false,
+            drained: false,
             observed_at: now,
         }
     }
@@ -76,6 +80,10 @@ pub enum MaintInput {
         working: Vec<String>,
         frozen: Vec<String>,
     },
+    /// The hold finished waiting for the operations it admitted before it began, with a snapshot read after that. The
+    /// first decision (Now, or the start of the 15 s quiet window) is made from it, never from an earlier snapshot.
+    Drained(WorkSnapshot),
+    /// A fresh snapshot after `Drained`; ignored before it.
     Tick(WorkSnapshot),
     Cancel,
     Sent,
@@ -276,16 +284,27 @@ pub fn step(m: &Maintenance, input: MaintInput, now: Instant) -> (Maintenance, V
     }
     let mut next = m.clone();
     let mut effects = vec![];
-    if let MaintInput::Start(snapshot) | MaintInput::Tick(snapshot) = &input {
-        // The runner uses the capture instant as decision time. In particular,
-        // the first Tick is captured after the Hold effect has drained permits.
-        if snapshot.read_at != now || snapshot.read_at < m.observed_at {
-            return (m.clone(), vec![]);
-        }
-        if matches!(input, MaintInput::Tick(_)) && !m.started {
-            return (m.clone(), vec![]);
-        }
-        if matches!(input, MaintInput::Start(_)) && m.started {
+    if let MaintInput::Start(snapshot)
+    | MaintInput::Drained(snapshot)
+    | MaintInput::Tick(snapshot) = &input
+    {
+        // The runner uses the capture instant as decision time; a snapshot after Start must be newer than the last one
+        // (Start's own capture says nothing about after the hold drained).
+        let fresh = match input {
+            MaintInput::Start(_) => !m.started && snapshot.read_at >= m.observed_at,
+            MaintInput::Drained(_) => {
+                m.started
+                    && !m.drained
+                    && m.phase == Phase::Waiting
+                    && snapshot.read_at > m.observed_at
+            }
+            _ => {
+                (m.drained || m.phase != Phase::Waiting)
+                    && m.started
+                    && snapshot.read_at > m.observed_at
+            }
+        };
+        if snapshot.read_at != now || !fresh {
             return (m.clone(), vec![]);
         }
         if m.phase == Phase::Waiting {
@@ -330,13 +349,13 @@ pub fn step(m: &Maintenance, input: MaintInput, now: Instant) -> (Maintenance, V
             };
             effects.push(MaintEffect::Release);
         }
+        // Observe has no capture instant: it shows who works, and a working agent ends a quiet window, but it never starts
+        // one and never decides (only Drained and the Ticks after it do).
         MaintInput::Observe { working, frozen } if m.phase == Phase::Waiting => {
             next.working = working.into_iter().chain(frozen).collect();
             next.working.sort();
             next.working.dedup();
-            if next.working.is_empty() {
-                next.quiet_since.get_or_insert(now);
-            } else {
+            if !next.working.is_empty() {
                 next.quiet_since = None;
             }
         }
@@ -362,7 +381,8 @@ pub fn step(m: &Maintenance, input: MaintInput, now: Instant) -> (Maintenance, V
                 effects.push(MaintEffect::Hold);
             }
         },
-        MaintInput::Tick(_) if m.phase == Phase::Waiting => {
+        MaintInput::Drained(_) | MaintInput::Tick(_) if m.phase == Phase::Waiting => {
+            next.drained = true;
             next.waited_s = now
                 .saturating_duration_since(m.started_at)
                 .as_secs()
@@ -514,11 +534,15 @@ mod tests {
                 self.0.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(())
             }
-            fn start_admitted(
+            fn start_if(
                 &self,
                 session: &crate::model::Session,
+                allow: &mut dyn FnMut() -> crate::Result<bool>,
                 permits: &[OperationPermit],
-            ) -> crate::Result<()> {
+            ) -> crate::Result<bool> {
+                if !allow()? {
+                    return Ok(false);
+                }
                 if matches!(session.team, Some(crate::model::TeamRole::Worker { .. })) {
                     assert_eq!(
                         permits.len(),
@@ -527,7 +551,7 @@ mod tests {
                     );
                     self.0.store(true, std::sync::atomic::Ordering::SeqCst);
                 }
-                Ok(())
+                Ok(true)
             }
             fn stop(&self, _: &str) -> crate::Result<()> {
                 Ok(())
@@ -576,7 +600,7 @@ mod tests {
                     },
                     &lead.id,
                     crate::model::PermissionMode::Ask,
-                    &|| {
+                    &|_| {
                         entered_tx.send(()).unwrap();
                         finish_rx.lock().unwrap().recv().unwrap();
                         true
@@ -708,19 +732,27 @@ mod tests {
             read_at: now,
         }
     }
+    /// The runner's next fresh snapshot: `Drained` right after the hold's wait, `Tick` after that.
+    fn fresh(m: &Maintenance, snapshot: WorkSnapshot) -> MaintInput {
+        if m.drained {
+            MaintInput::Tick(snapshot)
+        } else {
+            MaintInput::Drained(snapshot)
+        }
+    }
     fn observe(m: &Maintenance, ids: &[&str], now: Instant) -> Maintenance {
-        step(m, MaintInput::Tick(snapshot(ids, now)), now).0
+        step(m, fresh(m, snapshot(ids, now)), now).0
     }
     fn tick(m: &Maintenance, now: Instant) -> (Maintenance, Vec<MaintEffect>) {
-        step(
+        let input = fresh(
             m,
-            MaintInput::Tick(WorkSnapshot {
+            WorkSnapshot {
                 working: m.working.clone(),
                 frozen: vec![],
                 read_at: now,
-            }),
-            now,
-        )
+            },
+        );
+        step(m, input, now)
     }
     fn start(m: &Maintenance, now: Instant) -> (Maintenance, Vec<MaintEffect>) {
         step(
@@ -793,7 +825,7 @@ mod tests {
         assert_eq!(
             step(
                 &m,
-                MaintInput::Tick(snapshot(&["a", "b", "new"], later)),
+                MaintInput::Drained(snapshot(&["a", "b", "new"], later)),
                 later
             )
             .0
@@ -801,7 +833,7 @@ mod tests {
             Phase::Cancelled
         );
         assert_eq!(
-            step(&m, MaintInput::Tick(snapshot(&["a", "b"], t)), later),
+            step(&m, MaintInput::Drained(snapshot(&["a", "b"], t)), later),
             (m.clone(), vec![])
         );
         let (m, e) = tick(&m, later);
@@ -819,10 +851,16 @@ mod tests {
             t,
         );
         let m = start(&m, t).0;
-        let (m, effects) = step(&m, MaintInput::Tick(snapshot(&["old", "new"], t)), t);
+        let later = t + Duration::from_secs(1);
+        let (m, effects) = step(
+            &m,
+            MaintInput::Drained(snapshot(&["old", "new"], later)),
+            later,
+        );
         assert_eq!(effects, vec![MaintEffect::Release]);
         assert_eq!(m.phase, Phase::Cancelled);
-        assert!(step(&m, MaintInput::Tick(snapshot(&["new"], t)), t)
+        let after = later + Duration::from_secs(1);
+        assert!(step(&m, MaintInput::Tick(snapshot(&["new"], after)), after)
             .1
             .is_empty());
     }
@@ -834,7 +872,7 @@ mod tests {
         let m = Maintenance::new("quiet-after-hold".into(), WaitMode::default(), vec![], t);
         let m = start(&m, t).0;
         let first = t + Duration::from_secs(20);
-        let (m, effects) = step(&m, MaintInput::Tick(snapshot(&[], first)), first);
+        let (m, effects) = step(&m, MaintInput::Drained(snapshot(&[], first)), first);
         assert!(effects.is_empty());
         assert_eq!(
             tick(&m, first + Duration::from_secs(14)).0.phase,
@@ -842,6 +880,93 @@ mod tests {
         );
         assert_eq!(
             tick(&m, first + Duration::from_secs(15)).1,
+            vec![MaintEffect::Send]
+        );
+    }
+
+    // S-UB-8
+    #[test]
+    fn start_snapshot_reused_is_refused() {
+        let t = Instant::now();
+        let m = Maintenance::new(
+            "reuse".into(),
+            WaitMode::Now { confirmed_cut: 1 },
+            vec!["a".into()],
+            t,
+        );
+        let capture = snapshot(&["a"], t);
+        let (m, effects) = step(&m, MaintInput::Start(capture.clone()), t);
+        assert_eq!(effects, vec![MaintEffect::Hold]);
+        // The Start's own capture says nothing about after the hold drained.
+        assert_eq!(
+            step(&m, MaintInput::Tick(capture.clone()), t),
+            (m.clone(), vec![])
+        );
+        assert_eq!(
+            step(&m, MaintInput::Drained(capture), t),
+            (m.clone(), vec![])
+        );
+        let later = t + Duration::from_secs(1);
+        assert_eq!(
+            step(&m, MaintInput::Drained(snapshot(&["a"], later)), later).1,
+            vec![MaintEffect::Send]
+        );
+    }
+
+    // S-UB-8
+    #[test]
+    fn observe_before_hold_drained_never_decides() {
+        let t = Instant::now();
+        let m = Maintenance::new(
+            "observe-now".into(),
+            WaitMode::Now { confirmed_cut: 2 },
+            vec!["a".into(), "b".into()],
+            t,
+        );
+        let m = start(&m, t).0;
+        let later = t + Duration::from_secs(1);
+        let (m, effects) = step(
+            &m,
+            MaintInput::Observe {
+                working: vec!["a".into(), "b".into()],
+                frozen: vec![],
+            },
+            later,
+        );
+        assert!(effects.is_empty());
+        // A fresh Tick before the hold drained decides nothing either; the Drained snapshot does.
+        let (still, effects) = step(&m, MaintInput::Tick(snapshot(&["a", "b"], later)), later);
+        assert!(effects.is_empty());
+        assert_eq!(still, m);
+        assert_eq!(
+            step(&m, MaintInput::Drained(snapshot(&["a", "b"], later)), later).1,
+            vec![MaintEffect::Send]
+        );
+        // AfterTurns: an empty Observe between Start and the end of the permit wait starts no quiet window.
+        let m = Maintenance::new("observe-quiet".into(), WaitMode::default(), vec![], t);
+        let m = start(&m, t).0;
+        let m = step(
+            &m,
+            MaintInput::Observe {
+                working: vec![],
+                frozen: vec![],
+            },
+            later,
+        )
+        .0;
+        let drained_at = t + Duration::from_secs(30);
+        let (m, effects) = step(
+            &m,
+            MaintInput::Drained(snapshot(&[], drained_at)),
+            drained_at,
+        );
+        assert!(
+            effects.is_empty(),
+            "the quiet window began before the hold drained"
+        );
+        assert!(tick(&m, drained_at + Duration::from_secs(14)).1.is_empty());
+        assert_eq!(
+            tick(&m, drained_at + Duration::from_secs(15)).1,
             vec![MaintEffect::Send]
         );
     }
@@ -865,7 +990,15 @@ mod tests {
         m.mode = WaitMode::Now { confirmed_cut: 2 };
         let (m, effects) = step(&m, MaintInput::Start(capture()), t);
         assert_eq!(effects, vec![MaintEffect::Hold]);
-        let (m, effects) = step(&m, MaintInput::Tick(capture()), t);
+        let later = t + Duration::from_secs(1);
+        let (m, effects) = step(
+            &m,
+            MaintInput::Drained(WorkSnapshot {
+                read_at: later,
+                ..capture()
+            }),
+            later,
+        );
         assert_eq!(m.working, ["a", "frozen"]);
         assert_eq!(effects, vec![MaintEffect::Send]);
     }
@@ -882,7 +1015,7 @@ mod tests {
             Phase::Cancelled,
             Phase::Failed,
         ] {
-            for scenario in 0..10 {
+            for scenario in 0..11 {
                 let now = t + Duration::from_secs(if scenario == 3 || scenario == 4 {
                     75
                 } else {
@@ -909,6 +1042,9 @@ mod tests {
                     }),
                     MaintInput::Tick(snapshot(&[], now)),
                     MaintInput::Tick(snapshot(&["a", "b"], t)),
+                    MaintInput::Drained(snapshot(&["a", "b"], now)),
+                    MaintInput::Drained(snapshot(&[], now)),
+                    MaintInput::Drained(snapshot(&["a", "b"], t)),
                     MaintInput::Cancel,
                     MaintInput::Sent,
                     MaintInput::Back,
@@ -919,6 +1055,8 @@ mod tests {
                     let mut m = waiting(t);
                     m.phase = phase;
                     m.started = !matches!(scenario, 0 | 7 | 8 | 9);
+                    // Scenario 10: started, the hold still waiting for its permits.
+                    m.drained = m.started && scenario != 10;
                     match scenario {
                         2 => {
                             m.working.clear();
@@ -965,6 +1103,37 @@ mod tests {
                                 expected.working = vec!["c".into()];
                                 expected.quiet_since = None;
                             }
+                            (MaintInput::Drained(s) | MaintInput::Tick(s), Phase::Waiting)
+                                if m.started
+                                    && m.drained == matches!(input, MaintInput::Tick(_))
+                                    && s.read_at == now
+                                    && !m.asked_again =>
+                            {
+                                expected.drained = true;
+                                expected.observed_at = now;
+                                expected.working =
+                                    s.working.iter().chain(&s.frozen).cloned().collect();
+                                expected.working.sort();
+                                expected.working.dedup();
+                                expected.quiet_since = if s.working.is_empty() {
+                                    m.quiet_since.or(Some(now))
+                                } else {
+                                    None
+                                };
+                                expected.waited_s = if scenario == 3 { 75 } else { 20 };
+                                if scenario == 3 {
+                                    expected.asked_again = true;
+                                    expected_effects.push(MaintEffect::AskAgain);
+                                } else if (scenario == 2 && s.working.is_empty())
+                                    || (scenario == 5 && expected.working.len() == 2)
+                                {
+                                    expected.phase = Phase::Sending;
+                                    expected_effects.push(MaintEffect::Send);
+                                } else if matches!(m.mode, WaitMode::Now { .. }) {
+                                    expected.phase = Phase::Cancelled;
+                                    expected_effects.push(MaintEffect::Release);
+                                }
+                            }
                             (MaintInput::Start(s), Phase::Waiting)
                                 if !m.started && s.read_at == now =>
                             {
@@ -1001,33 +1170,6 @@ mod tests {
                                         expected.asked_again = false;
                                     }
                                     expected_effects.push(MaintEffect::Hold);
-                                }
-                            }
-                            (MaintInput::Tick(s), Phase::Waiting)
-                                if m.started && s.read_at == now && !m.asked_again =>
-                            {
-                                expected.observed_at = now;
-                                expected.working =
-                                    s.working.iter().chain(&s.frozen).cloned().collect();
-                                expected.working.sort();
-                                expected.working.dedup();
-                                expected.quiet_since = if s.working.is_empty() {
-                                    m.quiet_since.or(Some(now))
-                                } else {
-                                    None
-                                };
-                                expected.waited_s = if scenario == 3 { 75 } else { 20 };
-                                if scenario == 3 {
-                                    expected.asked_again = true;
-                                    expected_effects.push(MaintEffect::AskAgain);
-                                } else if (scenario == 2 && s.working.is_empty())
-                                    || (scenario == 5 && expected.working.len() == 2)
-                                {
-                                    expected.phase = Phase::Sending;
-                                    expected_effects.push(MaintEffect::Send);
-                                } else if matches!(m.mode, WaitMode::Now { .. }) {
-                                    expected.phase = Phase::Cancelled;
-                                    expected_effects.push(MaintEffect::Release);
                                 }
                             }
                             (MaintInput::Tick(s), Phase::Following)

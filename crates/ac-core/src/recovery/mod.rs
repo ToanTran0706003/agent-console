@@ -54,6 +54,28 @@ pub struct RestoreResult {
     pub outcome: RestoreOutcome,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind")]
+#[ts(export)]
+pub enum MemberOutcome {
+    Restored,
+    Queued,
+    NotRestored { reason: String },
+    LeftStopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TeamRestoreReport {
+    pub lead_id: String,
+    pub members: Vec<(String, MemberOutcome)>,
+    pub queue_restored: u32,
+    pub queue_total: u32,
+    pub messages_delivered: u32,
+    pub messages_total: u32,
+}
+
 #[derive(Default)]
 struct Restores {
     active: HashSet<String>,
@@ -79,6 +101,7 @@ pub fn is_lost(
 
 pub struct RecoveryService {
     db: Arc<Db>,
+    team: Option<Arc<crate::team::TeamService>>,
     terminal: Option<(
         Arc<crate::sessions::SessionService>,
         Arc<crate::sessions::terminal::TerminalRuntime>,
@@ -90,10 +113,30 @@ impl RecoveryService {
     pub fn new(db: Arc<Db>) -> Self {
         Self {
             db,
+            team: None,
             terminal: None,
             restores: Mutex::default(),
             changed: Condvar::new(),
         }
+    }
+
+    pub(crate) fn with_team(mut self, team: Arc<crate::team::TeamService>) -> Self {
+        self.team = Some(team);
+        self
+    }
+
+    pub fn team_restore(&self, lead_id: String) -> Result<TeamRestoreReport> {
+        self.team
+            .as_ref()
+            .ok_or_else(|| crate::CoreError::Invalid("restore_unavailable".into()))?
+            .restore(&lead_id)
+    }
+
+    pub fn team_pending_discard(&self, lead_id: String) -> Result<()> {
+        self.team
+            .as_ref()
+            .ok_or_else(|| crate::CoreError::Invalid("restore_unavailable".into()))?
+            .pending_discard(&lead_id)
     }
 
     pub(crate) fn with_terminal(
