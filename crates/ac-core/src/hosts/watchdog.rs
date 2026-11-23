@@ -1,7 +1,6 @@
 //! Read-only process watchdog. Reports and command fingerprints stay in memory.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -14,26 +13,41 @@ pub(crate) const SCAN_PERIOD: Duration = Duration::from_secs(20);
 // One period plus one bounded scan; a longer hole proves no continuity.
 const CPU_MAX_GAP_MS: u64 = 40_000;
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
-// Field 22, after the parenthesized comm (fields 1 and 2).
-const STAT_START_INDEX: usize = 19;
+const CLOCK_TICKS_PER_SECOND: u64 = 100;
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
 const TMUX_SOCKET_PREFIX: &str = "ac-";
 
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
 pub const SCAN_SCRIPT: &str = r#"export LC_ALL=C
-rows=$(ps -eo pid=,ppid=,uid=,rss=,pcpu=,etimes=,comm=,args=) || exit 1
+rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1
 records=$(printf '%s
-' "$rows" | while read -r pid rest; do
+' "$rows" | while read -r pid ppid uid rss elapsed args; do
   [ -n "$pid" ] || exit 1
   if [ ! -r "/proc/$pid/stat" ]; then
     [ ! -d "/proc/$pid" ] && continue
     exit 1
   fi
   stat=$(cat "/proc/$pid/stat") || exit 1
-  fields=${stat##*)}
+  fields=${stat##*) }
   [ "$fields" != "$stat" ] || exit 1
+  comm=${stat%)*}
+  comm=${comm#*(}
+  comm=$(printf '%s' "$comm" | tr '
+	' '??') || exit 1
+  set -- $fields
+  [ "$#" -ge 20 ] || exit 1
+  stat_ppid=$2
+  shift 11
+  utime=$1
+  stime=$2
+  shift 8
+  start=$1
+  fingerprint=$(sha256sum "/proc/$pid/cmdline") || exit 1
+  fingerprint=${fingerprint%% *}
+  printf 'P %s	%s	%s	%s	%s	%s	%s
+' "$pid" "$ppid" "$uid" "$rss" "$elapsed" "$comm" "$args"
   printf '%s
-' "P $pid $rest" "S $stat"
+' "S $pid $stat_ppid $start $utime $stime" "C $pid $fingerprint"
 done) || exit 1
 echo @@ps
 printf '%s
@@ -41,6 +55,9 @@ printf '%s
 echo @@stat
 printf '%s
 ' "$records" | sed -n 's/^S //p' || exit 1
+echo @@cmdline
+printf '%s
+' "$records" | sed -n 's/^C //p' || exit 1
 echo @@servers
 uid=$(id -u) || exit 1
 for socket in "${TMUX_TMPDIR:-/tmp}/tmux-$uid"/ac-*; do
@@ -141,16 +158,36 @@ fn parse_scan(text: &str) -> Option<Scan> {
     let mut stats = BTreeMap::new();
     loop {
         let line = lines.next()?;
+        if line == "@@cmdline" {
+            break;
+        }
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if fields.len() != 5 {
+            return None;
+        }
+        let pid = fields[0].parse::<u32>().ok()?;
+        let ppid = fields[1].parse::<u32>().ok()?;
+        let start = fields[2].parse::<u64>().ok()?;
+        let ticks = fields[3]
+            .parse::<u64>()
+            .ok()?
+            .checked_add(fields[4].parse::<u64>().ok()?)?;
+        if stats.insert(pid, (ppid, start, ticks)).is_some() {
+            return None;
+        }
+    }
+    let mut hashes = BTreeMap::new();
+    loop {
+        let line = lines.next()?;
         if line == "@@servers" {
             break;
         }
-        let (pid, rest) = line.split_once(" (")?;
-        let pid = pid.trim().parse::<u32>().ok()?;
-        let (comm, fields) = rest.rsplit_once(')')?;
-        let fields: Vec<_> = fields.split_whitespace().collect();
-        let start = fields.get(STAT_START_INDEX)?.parse::<u64>().ok()?;
-        let ppid = fields.get(1)?.parse::<u32>().ok()?;
-        if stats.insert(pid, (comm, ppid, start)).is_some() {
+        let (pid, hash) = line.split_once(' ')?;
+        let pid = pid.parse::<u32>().ok()?;
+        if hash.len() != 64
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            || hashes.insert(pid, hash.to_ascii_lowercase()).is_some()
+        {
             return None;
         }
     }
@@ -175,70 +212,59 @@ fn parse_scan(text: &str) -> Option<Scan> {
         return None;
     }
     let mut procs = Vec::new();
-    let mut hashes = BTreeMap::new();
+    let mut cpu_ticks = BTreeMap::new();
     for line in ps {
-        let mut rest = line.trim_start();
-        let mut column = || {
-            let end = rest.find(char::is_whitespace)?;
-            let value = &rest[..end];
-            rest = rest[end..].trim_start();
-            Some(value)
-        };
+        let mut columns = line.splitn(7, '\t');
+        let mut column = || columns.next();
         let pid = column()?.parse::<u32>().ok()?;
         let ppid = column()?.parse::<u32>().ok()?;
         let uid = column()?.parse::<u32>().ok()?;
         let rss_kb = column()?.parse::<u64>().ok()?;
-        let cpu_pct = column()?.parse::<f32>().ok()?;
         let elapsed_s = column()?.parse::<u64>().ok()?;
-        if pid == 0 || !cpu_pct.is_finite() || cpu_pct < 0.0 {
+        let comm = column()?;
+        let args = column()?;
+        if pid == 0 || !hashes.contains_key(&pid) {
             return None;
         }
-        let (comm, stat_ppid, start_ticks) = stats.remove(&pid)?;
+        let (stat_ppid, start_ticks, ticks) = stats.remove(&pid)?;
         if ppid != stat_ppid {
             return None;
         }
-        // The numeric-column reader removed padding and any leading whitespace
-        // of comm. Keep the original name from stat in the report.
-        let ps_comm = comm.trim_start();
-        let tail = rest.strip_prefix(ps_comm)?;
-        if !ps_comm.is_empty() && !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
-            return None;
-        }
-        let args = tail.trim_start();
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        args.hash(&mut hasher);
-        hashes.insert(pid, hasher.finish());
+        cpu_ticks.insert((pid, start_ticks), ticks);
         procs.push(ProcInfo {
             pid,
             ppid,
             uid,
             start_ticks,
             rss_mb: rss_kb / 1024,
-            cpu_pct,
+            cpu_pct: 0.0,
             elapsed_s,
             comm: comm.into(),
             args: args.chars().take(200).collect(),
         });
     }
-    if procs.is_empty() || !stats.is_empty() {
+    if procs.is_empty() || !stats.is_empty() || hashes.len() != procs.len() {
         return None;
     }
     Some(Scan {
         procs,
         servers,
         hashes,
+        cpu_ticks,
     })
 }
 struct Scan {
     procs: Vec<ProcInfo>,
     servers: Vec<(u32, String)>,
-    hashes: BTreeMap<u32, u64>,
+    hashes: BTreeMap<u32, String>,
+    cpu_ticks: BTreeMap<(u32, u64), u64>,
 }
 
 #[derive(Default)]
 struct History {
     cpu: BTreeMap<(usize, u32, u64), u64>,
-    hashes: BTreeMap<u32, u64>,
+    hashes: BTreeMap<u32, String>,
+    samples: BTreeMap<(u32, u64), u64>,
     last_ms: Option<u64>,
     last_rules: Vec<Rule>,
 }
@@ -250,9 +276,10 @@ impl History {
         rules: &[Rule],
         now: u64,
     ) -> WatchdogReport {
-        let Some(scan) = scan else {
+        let Some(mut scan) = scan else {
             self.cpu.clear();
             self.hashes.clear();
+            self.samples.clear();
             self.last_ms = None;
             return unknown(host);
         };
@@ -263,6 +290,28 @@ impl History {
         {
             self.cpu.clear();
         }
+        let elapsed = self
+            .last_ms
+            .and_then(|last| now.checked_sub(last))
+            .filter(|ms| *ms > 0 && *ms <= CPU_MAX_GAP_MS);
+        let mut measured = BTreeSet::new();
+        if let Some(ms) = elapsed {
+            for p in &mut scan.procs {
+                let key = (p.pid, p.start_ticks);
+                if let Some(delta) = self
+                    .samples
+                    .get(&key)
+                    .and_then(|prev| scan.cpu_ticks.get(&key)?.checked_sub(*prev))
+                {
+                    p.cpu_pct = (delta as f64 * 100_000.0
+                        / (CLOCK_TICKS_PER_SECOND as f64 * ms as f64))
+                        as f32;
+                    measured.insert(key);
+                }
+            }
+        }
+        let interval_start = self.last_ms.unwrap_or(now);
+        self.samples = scan.cpu_ticks;
         self.last_ms = Some(now);
         self.last_rules = rules.to_vec();
         self.hashes = scan.hashes;
@@ -294,10 +343,10 @@ impl History {
                 }
                 Rule::CpuPctFor { pct, secs } => {
                     for p in &scan.procs {
-                        if p.cpu_pct >= *pct as f32 {
+                        if measured.contains(&(p.pid, p.start_ticks)) && p.cpu_pct >= *pct as f32 {
                             let key = (index, p.pid, p.start_ticks);
                             above.insert(key);
-                            let first = *self.cpu.entry(key).or_insert(now);
+                            let first = *self.cpu.entry(key).or_insert(interval_start);
                             if now.saturating_sub(first) >= u64::from(*secs) * 1000 {
                                 finding(vec![p.pid], first);
                             }
@@ -567,7 +616,19 @@ fn collect(
             && !config.off_hosts.contains(&host.id)
             && (watched(&host.id) || running_hosts(db).contains(&host.id))
     };
-    let scan = read(host, &allowed);
+    let scan = read(host, &allowed).and_then(|mut scan| {
+        let conn = db.conn();
+        let mut statement = conn
+            .prepare("SELECT id FROM sessions WHERE host_id=?1")
+            .ok()?;
+        let sessions: BTreeSet<String> = statement
+            .query_map([&host.id], |r| r.get(0))
+            .ok()?
+            .collect::<rusqlite::Result<_>>()
+            .ok()?;
+        scan.servers.retain(|(_, id)| sessions.contains(id));
+        Some(scan)
+    });
     let mut entries = reports.lock().unwrap();
     if !allowed() {
         entries.remove(&host.id);
@@ -591,6 +652,127 @@ mod tests {
     use super::*;
     const FIXTURE: &str = include_str!("../../../../fixtures/protocol/ubuntu/ps-2204.txt");
     const SESSION: &str = "11111111-1111-4111-8111-111111111111";
+    // S-UB-9
+    #[test]
+    fn cpu_recent_load_crosses_after_120s_and_stopped_load_resets() {
+        let mut h = History::default();
+        for t in (0..=140_000).step_by(20_000) {
+            let mut text = FIXTURE.to_owned();
+            text = text.replace("11 10 420 0 0", &format!("11 10 420 {} 0", t * 400 / 1000));
+            let r = h.report("demo", parse_scan(&text), &default_rules(), t);
+            let cpu: Vec<_> = r
+                .findings
+                .iter()
+                .filter(|f| matches!(f.rule, Rule::CpuPctFor { .. }))
+                .collect();
+            assert_eq!(cpu.len(), usize::from(t >= 120_000), "CPU delta at {t}");
+            if t > 0 {
+                assert_eq!(r.procs[1].cpu_pct, 400.0);
+            }
+        }
+        // The lifetime average can remain high, but a stopped load has no
+        // additional ticks and must clear the finding on the very next scan.
+        for t in (160_000..=300_000).step_by(20_000) {
+            let text = FIXTURE.replace("11 10 420 0 0", "11 10 420 56000 0");
+            let r = h.report("demo", parse_scan(&text), &default_rules(), t);
+            assert_eq!(r.procs[1].cpu_pct, 0.0);
+            assert!(r
+                .findings
+                .iter()
+                .all(|f| !matches!(f.rule, Rule::CpuPctFor { .. })));
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn stopped_cpu_load_does_not_keep_counting() {
+        let mut h = History::default();
+        for t in (0..=140_000).step_by(20_000) {
+            let r = h.report("demo", parse_scan(FIXTURE), &default_rules(), t);
+            assert!(
+                r.findings
+                    .iter()
+                    .all(|f| !matches!(f.rule, Rule::CpuPctFor { .. })),
+                "stopped load at {t}"
+            );
+            assert_eq!(r.procs[1].cpu_pct, 0.0);
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn cmdline_argument_boundaries_have_distinct_fingerprints() {
+        // SHA-256 of argv ["tool", "a b", "c"] and ["tool", "a", "b c"],
+        // with each argument NUL-terminated (identical display, different bytes).
+        let a = "7fc96b2a22e37bd082c9b8b526907a255ab9b3050c323ad93ff193deb1692138";
+        let b = "c6ed64da3caef66865e90017f0806155b1c9369518c8756308c7a7245a189809";
+        let text = FIXTURE
+            .replace(
+                "90bf56cdb5a96d1695f576d800f10a07bf9be5c2462196509ec852ef94f0eab8",
+                a,
+            )
+            .replace("demo-task", "tool a b c");
+        let left = parse_scan(&text).expect("framed cmdline fingerprints");
+        let right = parse_scan(&text.replace(&format!("11 {a}"), &format!("11 {b}"))).unwrap();
+        assert_eq!(left.procs[1].args, right.procs[1].args);
+        assert_ne!(left.hashes[&11], right.hashes[&11]);
+    }
+    // S-UB-9
+    #[test]
+    fn foreign_host_socket_owns_nothing_here() {
+        let (sampler, _) = sampler();
+        sampler.db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:other','ssh','Other','other',1); INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('demo','Demo','/demo','folder','blue','0')").unwrap();
+        sampler.db.conn().execute("INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES (?1,'demo','ssh:other','Demo','demo','blank','terminal','working','0','0')", [SESSION]).unwrap();
+        let host = super::super::HostService::new(sampler.db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        collect(
+            &sampler.db,
+            &host,
+            &sampler.read,
+            &sampler.reports,
+            &|_| true,
+            || 0,
+        );
+        assert!(sampler.report("ssh:demo").owner.is_empty());
+        sampler
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id='ssh:demo' WHERE id=?1",
+                [SESSION],
+            )
+            .unwrap();
+        collect(
+            &sampler.db,
+            &host,
+            &sampler.read,
+            &sampler.reports,
+            &|_| true,
+            || 20_000,
+        );
+        assert_eq!(
+            sampler.report("ssh:demo").owner,
+            [(11, SESSION.into()), (12, SESSION.into())]
+        );
+    }
+    // S-UB-9
+    #[test]
+    fn stat_comm_newlines_never_enter_record_framing() {
+        assert!(
+            !SCAN_SCRIPT.contains("\"S $stat\""),
+            "raw comm can contain newline and parentheses"
+        );
+        assert!(SCAN_SCRIPT.contains("${stat##*) }"));
+        for fixture in [
+            FIXTURE,
+            include_str!("../../../../fixtures/protocol/ubuntu/ps-2404.txt"),
+        ] {
+            let text = fixture.replace("demo-worker", "demo )?worker");
+            let parsed = parse_scan(&text).expect("normalized newline in comm preserves framing");
+            assert_eq!(parsed.procs[1].comm, "demo )?worker");
+            assert_eq!(parsed.procs[1].start_ticks, 420);
+            assert_eq!(parsed.procs[2].comm, "odd )?comm");
+        }
+    }
     fn proc(pid: u32, ppid: u32) -> ProcInfo {
         ProcInfo {
             pid,
@@ -606,6 +788,10 @@ mod tests {
     }
     fn scan(procs: Vec<ProcInfo>) -> Scan {
         Scan {
+            cpu_ticks: procs
+                .iter()
+                .map(|p| ((p.pid, p.start_ticks), p.cpu_pct as u64))
+                .collect(),
             procs,
             servers: vec![(10, SESSION.into())],
             hashes: BTreeMap::new(),
@@ -671,12 +857,10 @@ mod tests {
     // S-UB-9
     #[test]
     fn scan_script_constant_read_only() {
-        assert!(SCAN_SCRIPT.contains("ps -eo pid=,ppid=,uid=,rss=,pcpu=,etimes=,comm=,args="));
+        assert!(SCAN_SCRIPT.contains("ps -eo pid=,ppid=,uid=,rss=,etimes=,args="));
         assert!(SCAN_SCRIPT.contains("/proc/") && SCAN_SCRIPT.contains("@@end"));
-        assert!(SCAN_SCRIPT.contains("##*)") && SCAN_SCRIPT.contains("exit"));
-        for token in [
-            "\\", "sudo", "kill ", "pkill", "rm ", "tee ", "eval", "$1", ">",
-        ] {
+        assert!(SCAN_SCRIPT.contains("##*) }") && SCAN_SCRIPT.contains("exit"));
+        for token in ["\\", "sudo", "kill ", "pkill", "rm ", "tee ", "eval", ">"] {
             assert!(!SCAN_SCRIPT.contains(token), "unsafe scan token");
         }
     }
@@ -698,16 +882,16 @@ mod tests {
     #[test]
     fn rule_cpu_350_for_120s() {
         let mut p = proc(11, 10);
-        p.cpu_pct = 350.0;
         let mut h = History::default();
         for t in (0..=120_000).step_by(20_000) {
+            p.cpu_pct = (t * 350 / 1000) as f32;
             let r = h.report("demo", Some(scan(vec![p.clone()])), &default_rules(), t);
             assert_eq!(r.findings.len(), usize::from(t == 120_000));
             if t == 120_000 {
                 assert_eq!(r.findings[0].first_seen_ms, 0);
             }
         }
-        p.cpu_pct = 349.0;
+        p.cpu_pct += 6980.0;
         assert!(h
             .report(
                 "demo",
@@ -717,7 +901,7 @@ mod tests {
             )
             .findings
             .is_empty());
-        p.cpu_pct = 350.0;
+        p.cpu_pct += 7000.0;
         assert!(h
             .report(
                 "demo",
@@ -807,6 +991,19 @@ mod tests {
     // S-UB-9
     #[test]
     fn watchdog_never_acts_by_itself() {
+        assert!(
+            scan_commands_allowed(SCAN_SCRIPT),
+            "scan command outside read-only allowlist"
+        );
+        for command in [
+            "kill 11",
+            "tmux kill-server",
+            "tmux -S x send-keys x",
+            "rm x",
+            "cat /proc/1/stat; kill 1",
+        ] {
+            assert!(!scan_commands_allowed(&format!("{SCAN_SCRIPT}\n{command}")));
+        }
         let source = include_str!("watchdog.rs")
             .split("#[cfg(test)]")
             .next()
@@ -825,6 +1022,57 @@ mod tests {
         let compact: String = source.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(compact.contains("HostGate::global().run_if"));
     }
+    // Deliberately exact command forms: shell arguments and substitutions are
+    // executable syntax too. An unreviewed form must fail closed.
+    fn scan_commands_allowed(script: &str) -> bool {
+        let allowed = [
+            "export LC_ALL=C",
+            "rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1",
+            "records=$(printf '%s",
+            "' \"$rows\" | while read -r pid ppid uid rss elapsed args; do",
+            "[ -n \"$pid\" ] || exit 1",
+            "if [ ! -r \"/proc/$pid/stat\" ]; then",
+            "[ ! -d \"/proc/$pid\" ] && continue",
+            "exit 1",
+            "fi",
+            "stat=$(cat \"/proc/$pid/stat\") || exit 1",
+            "fields=${stat##*) }",
+            "[ \"$fields\" != \"$stat\" ] || exit 1",
+            "set -- $fields",
+            "comm=${stat%)*}",
+            "comm=${comm#*(}",
+            "comm=$(printf '%s' \"$comm\" | tr '",
+            "' '??') || exit 1",
+            "[ \"$#\" -ge 20 ] || exit 1",
+            "stat_ppid=$2",
+            "shift 11",
+            "utime=$1",
+            "stime=$2",
+            "shift 8",
+            "start=$1",
+            "fingerprint=$(sha256sum \"/proc/$pid/cmdline\") || exit 1",
+            "fingerprint=${fingerprint%% *}",
+            "printf 'P %s\t%s\t%s\t%s\t%s\t%s\t%s",
+            "' \"$pid\" \"$ppid\" \"$uid\" \"$rss\" \"$elapsed\" \"$comm\" \"$args\"",
+            "printf '%s",
+            "' \"S $pid $stat_ppid $start $utime $stime\" \"C $pid $fingerprint\"",
+            "done) || exit 1",
+            "echo @@ps",
+            "' \"$records\" | sed -n 's/^P //p' || exit 1",
+            "echo @@stat",
+            "' \"$records\" | sed -n 's/^S //p' || exit 1",
+            "echo @@cmdline",
+            "' \"$records\" | sed -n 's/^C //p' || exit 1",
+            "echo @@servers",
+            "uid=$(id -u) || exit 1",
+            "for socket in \"${TMUX_TMPDIR:-/tmp}/tmux-$uid\"/ac-*; do",
+            "[ -S \"$socket\" ] || continue",
+            "tmux -S \"$socket\" display-message -p '#{pid} #{socket_path}' || exit 1",
+            "done",
+            "echo @@end",
+        ];
+        script.lines().all(|line| allowed.contains(&line.trim()))
+    }
     // S-UB-9
     #[test]
     fn cmdline_never_logged_or_stored() {
@@ -840,7 +1088,11 @@ mod tests {
         };
         let before = changes();
         let marker = "private-demo-token".repeat(30);
-        let text = FIXTURE.replace("demo-task", &marker);
+        let text = FIXTURE.replace("demo-task", &marker).replace(
+            "90bf56cdb5a96d1695f576d800f10a07bf9be5c2462196509ec852ef94f0eab8",
+            &"ab".repeat(32),
+        );
+        assert!(parse_scan(&text).is_some(), "sensitive fixture must parse");
         let read: ReadScan = Arc::new(move |host, allowed| {
             read_scan_via(
                 host,
@@ -872,7 +1124,13 @@ mod tests {
         );
         let prefix = "é".repeat(200);
         let a = parse_scan(&FIXTURE.replace("demo-task", &format!("{prefix}a"))).unwrap();
-        let b = parse_scan(&FIXTURE.replace("demo-task", &format!("{prefix}b"))).unwrap();
+        let b = parse_scan(
+            &FIXTURE.replace("demo-task", &format!("{prefix}b")).replace(
+                "90bf56cdb5a96d1695f576d800f10a07bf9be5c2462196509ec852ef94f0eab8",
+                &"cd".repeat(32),
+            ),
+        )
+        .unwrap();
         assert!(a.procs[1].args == b.procs[1].args);
         assert_eq!(a.procs[1].args.chars().count(), 200);
         assert_ne!(a.hashes[&11], b.hashes[&11]);
