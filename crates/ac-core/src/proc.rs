@@ -106,6 +106,16 @@ impl JobGuard {
         #[cfg(not(windows))]
         None
     }
+
+    #[cfg(all(windows, test))]
+    pub(crate) fn usage_with_ram(
+        &self,
+        ids: impl FnOnce(windows_sys::Win32::Foundation::HANDLE) -> Vec<u32>,
+        working_set: impl FnMut(windows_sys::Win32::Foundation::HANDLE, u32) -> Option<u64>,
+    ) -> Option<JobUsage> {
+        use std::os::windows::io::AsRawHandle;
+        job_query::usage_with_ram(self.handle.as_ref()?.as_raw_handle(), ids, working_set)
+    }
 }
 
 /// What the processes of one job use now (S-VM-4): the whole tree, the root and everything it started.
@@ -153,6 +163,14 @@ mod job_query {
     /// The accounting of `job` and the working set of each process it holds; `None` when the query fails or nothing in
     /// the job runs.
     pub(super) fn usage(job: RawHandle) -> Option<JobUsage> {
+        usage_with_ram(job, |job| process_ids(job, FIRST_IDS), working_set)
+    }
+
+    pub(super) fn usage_with_ram(
+        job: RawHandle,
+        ids: impl FnOnce(RawHandle) -> Vec<u32>,
+        mut working_set: impl FnMut(RawHandle, u32) -> Option<u64>,
+    ) -> Option<JobUsage> {
         let mut basic = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
         // SAFETY: `job` is the live handle of a job its caller owns; the buffer is a writable
         // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION and the length passed is its size, as this information class needs.
@@ -175,12 +193,16 @@ mod job_query {
             return None;
         }
         let ticks = |time: i64| u64::try_from(time).unwrap_or(0);
+        let ids = ids(job);
+        if ids.is_empty() {
+            return None;
+        }
+        let ram_bytes = ids.into_iter().try_fold(0u64, |total, pid| {
+            Some(total.saturating_add(working_set(job, pid)?))
+        })?;
         Some(JobUsage {
             cpu_100ns: ticks(user).saturating_add(ticks(kernel)),
-            ram_bytes: process_ids(job, FIRST_IDS)
-                .into_iter()
-                .filter_map(|pid| working_set(job, pid))
-                .fold(0, u64::saturating_add),
+            ram_bytes,
             processes,
         })
     }
@@ -189,18 +211,19 @@ mod job_query {
     /// `ERROR_MORE_DATA`): the query is made again with room for them. Empty when the query fails.
     pub(super) fn process_ids(job: RawHandle, first_room: usize) -> Vec<u32> {
         let mut room = first_room;
-        let mut ids = Vec::new();
         for _ in 0..3 {
             let Some((listed, held)) = ids_in(job, room) else {
                 return Vec::new();
             };
-            ids = listed;
-            if held <= room || room >= MOST_IDS {
-                break;
+            if held <= room && listed.len() == held {
+                return listed;
+            }
+            if room >= MOST_IDS {
+                return Vec::new();
             }
             room = held.saturating_add(16).min(MOST_IDS);
         }
-        ids
+        Vec::new()
     }
 
     /// One try at the list of `job` with room for `room` ids: the ids that fit and how many processes the job holds.
@@ -256,7 +279,7 @@ mod job_query {
 
     /// The working set of process `pid` in bytes; `None` when it cannot be opened (it ended, or it is not ours to
     /// read) or is not in `job`: a pid that ended and was taken by a new process between the list and this open is not
-    /// ours either. Such a process is skipped.
+    /// ours either. Such a reading makes the job's RAM unknown.
     // ponytail: a page shared by two processes counts in both. Count exactly if it ever shows.
     pub(super) fn working_set(job: RawHandle, pid: u32) -> Option<u64> {
         // SAFETY: a plain call; a null result is handled, and any other handle is owned below.
@@ -759,7 +782,7 @@ pub(crate) mod tests {
     /// A root and its child in one job, both alive until the job closes (`AC_TREE_HOLD`): the folder of the fixture, the
     /// root, the job and the pid of the child.
     #[cfg(windows)]
-    fn held_tree() -> (tempfile::TempDir, std::process::Child, JobGuard, u32) {
+    pub(crate) fn held_tree() -> (tempfile::TempDir, std::process::Child, JobGuard, u32) {
         use std::time::{Duration, Instant};
         let dir = tempfile::tempdir().unwrap();
         let mut root = tree_command(dir.path());

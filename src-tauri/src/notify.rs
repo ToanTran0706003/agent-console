@@ -256,8 +256,14 @@ fn toast_for(
     Some(notification_text(kind, language, &session.title))
 }
 
-/// Wraps the sink the core was given: a session that changes to a state that needs the user, or a terminal that rings
-/// its bell, also earns a toast, and every event but the bell, toast or not, goes on to the inner sink.
+fn forward_to_window(ev: &CoreEvent) -> bool {
+    !matches!(
+        ev,
+        CoreEvent::TerminalBell(_) | CoreEvent::ResourceLimit { .. }
+    )
+}
+
+/// Wraps the core sink and earns desktop toasts; notifier-only events stay out of the window queue.
 pub struct NotifyingSink {
     inner: Arc<dyn EventSink>,
     notifier: Arc<Notifier>,
@@ -283,13 +289,12 @@ impl EventSink for NotifyingSink {
                 tracing::warn!("could not show a notification: {error}");
             }
         }
-        match &ev {
-            CoreEvent::SessionRemoved { id } => self.notifier.forget(id),
-            // For the notifier alone: the window has no use for it, and a flood of bells must not flood its queue.
-            CoreEvent::TerminalBell(_) | CoreEvent::ResourceLimit { .. } => return,
-            _ => {}
+        if let CoreEvent::SessionRemoved { id } = &ev {
+            self.notifier.forget(id);
         }
-        self.inner.emit(ev);
+        if forward_to_window(&ev) {
+            self.inner.emit(ev);
+        }
     }
 }
 
@@ -357,6 +362,16 @@ mod tests {
             session: session.clone(),
             rule: ac_core::hosts::watchdog::Rule::TeamRam,
         };
+        assert!(!forward_to_window(&ev), "resource limits are desktop-only");
+        assert!(!forward_to_window(&CoreEvent::TerminalBell(
+            session.clone()
+        )));
+        assert!(forward_to_window(&CoreEvent::SessionChanged(
+            session.clone()
+        )));
+        assert!(forward_to_window(&CoreEvent::SessionRemoved {
+            id: session.id.clone()
+        }));
         for (language, body) in [
             (Language::Vi, "Vượt giới hạn RAM"),
             (Language::En, "RAM limit exceeded"),
