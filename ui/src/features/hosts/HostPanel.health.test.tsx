@@ -1,4 +1,3 @@
-// S-UB-6
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { HostHealth } from "../../bindings/HostHealth";
@@ -28,6 +27,7 @@ function field(label: string) {
   return screen.getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
 }
 
+// S-UB-6
 test.each(["wsl", "ssh"] as const)("every health field and stale age on running %s", async kind => {
   await setup(health(), "running", false, kind);
   expect(field("Hệ điều hành")).toHaveTextContent(/^Ubuntu 24.04 LTS$/);
@@ -40,6 +40,7 @@ test.each(["wsl", "ssh"] as const)("every health field and stale age on running 
   expect(screen.getByText("Số liệu cũ · 125 giây trước")).toBeInTheDocument();
 });
 
+// S-UB-6
 test("None health values show dashes rather than zero", async () => {
   await setup({ ...health(), os: null, rebootRequired: null, updates: null, securityUpdates: null, failedUnits: null, disks: [] });
   const section = screen.getByRole("region", { name: "Sức khỏe Ubuntu" });
@@ -50,17 +51,20 @@ test("None health values show dashes rather than zero", async () => {
   expect(within(section).getByText("Khác: —")).toBeInTheDocument();
 });
 
+// S-UB-6
 test("missing health shows unknown", async () => {
   await setup(null);
   expect(screen.getByRole("region", { name: "Sức khỏe Ubuntu" })).toHaveTextContent("—");
 });
 
+// S-UB-6
 test("stopped hosts hide health", async () => {
   await setup(health(), "stopped");
   expect(screen.queryByRole("region", { name: "Sức khỏe Ubuntu" })).toBeNull();
   expect(screen.getByText("Máy này đã dừng, ứng dụng không tự khởi động nó.")).toBeInTheDocument();
 });
 
+// S-UB-6
 test("fresh known zero and false values are not unknown", async () => {
   await setup({ ...health(), readAtMs: Date.now(), rebootRequired: false, rebootPackages: [], updates: 0, securityUpdates: 0, failedUnits: [] });
   const section = screen.getByRole("region", { name: "Sức khỏe Ubuntu" });
@@ -72,12 +76,14 @@ test("fresh known zero and false values are not unknown", async () => {
   expect(within(section).queryByText("linux-image")).toBeNull();
 });
 
+// S-UB-6
 test("other updates stay unknown when security count is missing", async () => {
   await setup({ ...health(), securityUpdates: null });
   expect(screen.getByText("Bảo mật: —")).toBeInTheDocument();
   expect(screen.getByText("Khác: —")).toBeInTheDocument();
 });
 
+// S-UB-6
 test("known zero and false are displayed without warning badges", async () => {
   await setup({ ...health(), rebootRequired: false, rebootPackages: [], updates: 0, securityUpdates: 0, failedUnits: [] }, "running", true);
   const row = screen.getByRole("button", { name: /Ubuntu.*phiên/ });
@@ -86,21 +92,31 @@ test("known zero and false are displayed without warning badges", async () => {
   expect(within(row).queryByText("Dịch vụ lỗi · 0")).toBeNull();
 });
 
+// S-UB-6
 test.each(["stopped", "no_data"] as const)("Hosts row hides stale health badges when %s", async state => {
   await setup(health(), state, true);
   expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ }).querySelector(".host-row-badges")).toBeNull();
 });
 
+// S-UB-6
+test("Hosts row hides badges when running with null health", async () => {
+  await setup(null, "running", true);
+  expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ }).querySelector(".host-row-badges")).toBeNull();
+});
+
+// S-UB-6
 test("Hosts row hides badges for null health fields", async () => {
   await setup({ ...health(), rebootRequired: null, updates: null, securityUpdates: null, failedUnits: null }, "running", true);
   expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ }).querySelector(".host-row-badges")).toBeNull();
 });
 
+// S-UB-6
 test.each([null, { ...health(), disks: [] }])("probe disks are shown when health has no disks: %j", async value => {
   await setup(value, "running", false, "wsl", [{ mount: "/probe", free_gb: 25, total_gb: 90 }]);
   expect(screen.getByText("/probe 25/90 GB")).toBeInTheDocument();
 });
 
+// S-UB-6
 test("Hosts row shows reboot update and failed-unit badges", async () => {
   await setup(health(), "running", true);
   const row = screen.getByRole("button", { name: /Ubuntu.*phiên/ });
