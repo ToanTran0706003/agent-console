@@ -408,20 +408,21 @@ export class FakeApi implements Api {
     const keys: import("../bindings/ProvisionKey").ProvisionKey[] = ["git", "tmux", "work_root", "git_identity", "claude", "codex", "claude_signed_in", "codex_signed_in", "disk", "apt", "sudo"];
     return { hostId, ready: false, items: keys.map(key => ({ key, state: "unknown", detail: null, fixable: false, copyCommand: null })) };
   }
-  private provisionPtys = new Map<string, string>();
+  private provisionPtys = new Map<string, { hostId: string; items: import("../bindings/ProvisionKey").ProvisionKey[] }>();
   async provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string> {
     this.log("provisionTerminal");
     if (!items.length || items.some(key => !["git", "tmux", "work_root"].includes(key))) throw new Error("provision_key");
     const host = this.seed.hosts.find(h => h.id === hostId);
     if (!host?.enabled || !["wsl", "ssh"].includes(host.kind) || !host.work_root || !validWorkRoot(host.work_root)) throw new Error("provision_host");
+    if (host.kind === "wsl" && this.seed.wslDistros?.find(d => d.name === host.distro)?.state !== "running") throw new Error("provision_host");
     const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
     const opRunning = this.seed.opsJobs?.find(j => j.hostId === hostId && j.phase === "running")?.kind ?? null;
-    const held = Array.from(this.provisionPtys.values()).includes(hostId) || !!this.reboots.get(hostId) && !this.reboots.get(hostId)!.finished;
+    const held = Array.from(this.provisionPtys.values()).some(pty => pty.hostId === hostId) || !!this.reboots.get(hostId) && !this.reboots.get(hostId)!.finished;
     if (working.length || opRunning || held) throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held })}`);
     const limit = this.seed.settings.terminal.max_terminals;
     if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
     const key = `host-provision:${crypto.randomUUID()}`;
-    this.provisionPtys.set(key, hostId);
+    this.provisionPtys.set(key, { hostId, items: [...items] });
     this.ptys.set(key, onData);
     this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
     onData("provision ready\r\n");
@@ -1768,6 +1769,24 @@ export class FakeApi implements Api {
   }
 
   async ptyWrite(sessionId: string, data: string): Promise<void> {
+    const provision = this.provisionPtys.get(sessionId);
+    if (provision) {
+      // Demo completion: only the Enter key matters; typed bytes are never saved or logged.
+      this.log("ptyWrite", sessionId);
+      if (/[\r\n]/.test(data)) {
+        const report = this.seed.provisionReports?.[provision.hostId];
+        if (report) {
+          for (const item of report.items) if (provision.items.includes(item.key)) {
+            item.state = "ready"; item.fixable = false;
+            item.detail = item.key === "git" ? "git version 2.43" : item.key === "tmux" ? "tmux 3.4" : "ok";
+          }
+          report.ready = ["git", "tmux", "work_root"].every(key => report.items.some(item => item.key === key && item.state === "ready"));
+        }
+        this.ptys.get(sessionId)?.("\r\nprovision done\r\n");
+        this.provisionPtys.delete(sessionId); this.ptys.delete(sessionId); this.ptyInfos.delete(sessionId);
+      }
+      return;
+    }
     if (sessionId.startsWith("ssh-key-install:") || sessionId.startsWith("host-provision:")) { this.log("ptyWrite", sessionId); return; }
     this.log("ptyWrite", sessionId, data);
     this.ptys.get(sessionId)?.(data.replace(/\r/g, "\r\n> "));

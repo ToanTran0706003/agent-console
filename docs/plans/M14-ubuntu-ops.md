@@ -702,9 +702,9 @@ sudo, no symlink, one file system.
 returned PTY key under the notice "Gõ mật khẩu sudo vào terminal; app không lưu mật khẩu"; Copy for each copy command;
 Terminal nhanh; the check runs again when the terminal ends; a Busy refusal lists the working sessions.
 
-- [ ] **Failing tests:** `PrepareHost.test.tsx` (new; `// S-OPS-1`, `// S-OPS-2`): every state; only fixable items are
+- [x] **Failing tests:** `PrepareHost.test.tsx` (new; `// S-OPS-1`, `// S-OPS-2`): every state; only fixable items are
   offered for install; Copy; no password field anywhere.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
 
 ### Task M14-T15 (U): Settings › Hosts › WSL
 
@@ -774,6 +774,14 @@ sizes, the `BackupStep`, two presses, sends the total; the report (deleted, skip
 - [ ] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
 
 ---
+
+### Follow-ups (CEO rulings 24/11, after the T04 audit)
+
+- [ ] **FU-1 (U):** the Backups list flags a work backup whose worktrees have Git LFS files: "tệp LFS chỉ lưu con trỏ" /
+  "LFS files saved as pointers only" (pointers-only is accepted; core must report which worktrees use LFS).
+- [ ] **FU-2 (R):** a failed work backup names the worktree that failed. Today a failing `git status`/`diff` (for example a
+  required global filter) ends the job with `op_backup_status_failed` and no worktree; the job stays cancellable (Huỷ).
+  Return the worktree path (fixed key + path field, never output) and show it in BackupStep and JobProgress.
 
 ## Phase 6: live and closeout
 

@@ -9,6 +9,7 @@ afterEach(() => vi.useRealTimers());
 
 it('fake_monitor_snapshot_shape', async () => {
   const api = new FakeApi();
+  Object.assign(api.seed.monitorSnapshots.find(s => s.host_id === "wsl:Ubuntu")!, { state: "stopped", sample: null, per_core: [], disks: [] });
   const snapshots: HostSnapshot[] = await api.monitorSnapshot();
   const local = snapshots.find(s => s.host_id === "local")!;
   expect(local.state).toBe("running");
@@ -67,6 +68,7 @@ it("records_and_renews_monitor_lease_without_starting_a_host", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(0);
   const api = new FakeApi();
+  api.seed.monitorSnapshots.find(s => s.host_id === "wsl:Ubuntu")!.state = "stopped";
   await api.monitorWatch("wsl:Ubuntu");
   expect(api.monitorLeases.get("wsl:Ubuntu")).toBe(30_000);
   vi.setSystemTime(29_000);
