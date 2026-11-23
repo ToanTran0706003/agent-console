@@ -353,10 +353,19 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
             }
         }
         "result" => {
+            let usage = &v["usage"];
+            let input_tokens = [
+                usage["input_tokens"].as_u64(),
+                usage["cache_creation_input_tokens"].as_u64(),
+                usage["cache_read_input_tokens"].as_u64(),
+            ]
+            .into_iter()
+            .flatten()
+            .reduce(u64::saturating_add);
             out.push(AgentEvent::TurnCompleted {
                 duration_ms: v["duration_ms"].as_u64(),
-                input_tokens: v["usage"]["input_tokens"].as_u64(),
-                output_tokens: v["usage"]["output_tokens"].as_u64(),
+                input_tokens,
+                output_tokens: usage["output_tokens"].as_u64(),
                 cost_usd: v["total_cost_usd"].as_f64(),
             });
             // Interrupted tool execution has no result text; it completes the turn without an error.
@@ -1334,12 +1343,59 @@ mod tests {
             all[7],
             Inbound::Event(AgentEvent::TurnCompleted {
                 duration_ms: Some(6083),
-                input_tokens: Some(4),
+                input_tokens: Some(76_641),
                 output_tokens: Some(260),
                 cost_usd: Some(0.00840861)
             })
         );
     }
+    // S-TEAM-11
+    #[test]
+    fn claude_turn_counts_cache_tokens() {
+        for (usage, expected) in [
+            (
+                json!({"input_tokens": 10, "cache_creation_input_tokens": 200, "cache_read_input_tokens": 3000}),
+                3210,
+            ),
+            (json!({"cache_read_input_tokens": 3000}), 3000),
+            (json!({"cache_creation_input_tokens": 0}), 0),
+            (
+                json!({"input_tokens": u64::MAX, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 1}),
+                u64::MAX,
+            ),
+        ] {
+            let line = json!({"type": "result", "usage": usage}).to_string();
+            let out = parse_line(&line, &mut Default::default());
+            assert_eq!(
+                out,
+                vec![Inbound::Event(AgentEvent::TurnCompleted {
+                    duration_ms: None,
+                    input_tokens: Some(expected),
+                    output_tokens: None,
+                    cost_usd: None,
+                })],
+                "usage: {usage}"
+            );
+        }
+    }
+
+    // S-TEAM-11
+    #[test]
+    fn claude_usage_absent_is_none() {
+        for line in [r#"{"type":"result"}"#, r#"{"type":"result","usage":{}}"#] {
+            assert_eq!(
+                parse_line(line, &mut Default::default()),
+                vec![Inbound::Event(AgentEvent::TurnCompleted {
+                    duration_ms: None,
+                    input_tokens: None,
+                    output_tokens: None,
+                    cost_usd: None,
+                })],
+                "{line}"
+            );
+        }
+    }
+
     #[test]
     fn error_result_adds_error_event() {
         let out = parse_line(
