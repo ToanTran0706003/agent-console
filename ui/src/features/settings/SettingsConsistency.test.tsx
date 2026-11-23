@@ -1,5 +1,5 @@
 // Settings consistency audit (docs/design/SETTINGS_AUDIT.md): every pane uses the one row anatomy.
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -67,7 +67,7 @@ it("lists share one edge: shortcut keys in one column, read-only versions right-
 
 it("Máy chủ: host types stay visible and detecting is the group action (finding 11)", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="hosts" />);
-  const ubuntu = (await screen.findByText("Ubuntu")).closest("[data-settings-row]")!;
+  const ubuntu = within(await screen.findByRole("group", { name: "Ubuntu" })).getByText("Ubuntu").closest("[data-settings-row]")!;
   expect(ubuntu.querySelector(".settings-description")).toHaveTextContent("WSL");
   expect(screen.getByRole("checkbox", { name: "Đã bật" })).toBeChecked();
   const local = screen.getByText(api.seed.hosts.find(h => h.kind === "local")!.name).closest("[data-settings-row]")!;

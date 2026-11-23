@@ -724,6 +724,8 @@ bản (name validated inline, existing names refused); `JobProgress` polls `opsJ
 
 ### Task M14-T16 (U): Backups pane and the backup step
 
+> NOTE: reboot backup step waits M13-T22 (not merged on 2026-11-24)
+
 **Files:** `ui/src/features/settings/panes/hosts/Backups.tsx` (new), `ui/src/features/ops/BackupStep.tsx` (new),
 `ui/src/features/settings/panes/hosts/WslDistros.tsx` (the stop dialog uses `BackupStep`), the M13 reboot dialog (after
 M13-T22; the dev reads its file first), `ui/src/i18n/settings/op16.{vi,en}.ts` (new).

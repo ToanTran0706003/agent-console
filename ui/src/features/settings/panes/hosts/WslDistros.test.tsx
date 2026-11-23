@@ -11,6 +11,7 @@ import type { OpJob } from "../../../../bindings/OpJob";
 beforeEach(() => setLanguage("vi"));
 function setup() {
   const seed = defaultSeed();
+  seed.dirtyBackupHosts = [];
   seed.wslDistros = [{ name: "Ubuntu", state: "running", version: 2, isDefault: true, hostId: "wsl:Ubuntu", sessions: 1, working: 0 }];
   const session = seed.sessions[0]!;
   seed.sessions = [{ ...session, id: "cut-session", title: "Phiên cần giữ", host_id: "wsl:Ubuntu", state: "waiting_input" }];
@@ -22,6 +23,22 @@ async function stopDialog() {
   await act(async () => { screen.getByRole("button", { name: /^Dừng/ }).click(); });
   return within(await screen.findByRole("alertdialog"));
 }
+// S-OPS-7
+it("an unconfigured distro stops without querying a missing backup host", async () => {
+  const seed = defaultSeed();
+  seed.sessions = [];
+  seed.hosts = seed.hosts.filter(host => host.kind === "local");
+  seed.wslDistros = [{ name: "Ubuntu", state: "running", version: 2, isDefault: true, hostId: null, sessions: 0, working: 0 }];
+  const api = new FakeApi(seed);
+  const need = vi.spyOn(api, "backupNeed").mockRejectedValue(new Error("not_found"));
+  const stop = vi.spyOn(api, "wslStop").mockResolvedValue();
+  const { user } = renderWithApi(<WslDistros />, api);
+  const dialog = await stopDialog();
+  await user.click(dialog.getByRole("button", { name: /^Dừng/ }));
+  await user.click(dialog.getByRole("button", { name: "Bấm lần nữa để dừng" }));
+  await waitFor(() => expect(stop).toHaveBeenCalledWith("Ubuntu", 0, null));
+  expect(need).not.toHaveBeenCalled();
+});
 // S-OPS-3
 it("stop needs two presses and sends the shown count", async () => {
   const { api, user } = setup();
