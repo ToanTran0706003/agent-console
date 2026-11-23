@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import { WindowControls } from "../../app/WindowControls";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { setLanguage, t as translate, useT } from "../../i18n";
@@ -12,8 +12,8 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { composing, matchesHotkey, resolveCombo } from "../../ui/hotkeys";
 import "../../ui/primitives.css";
-import { buildSettingsIndex, capSettingsQuery, searchSettings } from "./filter";
-import { settingsRegistry, settingsPanes, type SettingsRegistry } from "./registry";
+import { capSettingsQuery, searchSettings, settingsIndexFor, settingsPanesFor } from "./filter";
+import { settingsRegistry, type SettingsRegistry } from "./registry";
 import { SettingsGroup } from "./primitives/SettingsGroup";
 import { SettingsNav } from "./SettingsNav";
 import { displayCombo, shortcutActions } from "./panes/shortcuts/actions";
@@ -25,6 +25,7 @@ const searchCombo = searchAction.defaults[0]!;
 
 export function SettingsPage({ initialSection, registry = settingsRegistry }: { initialSection?: string; registry?: SettingsRegistry }) {
   const api = useApi(), t = useT();
+  const language = useUi(s => s.language);
   const selected = useUi(s => s.settingsSection);
   const target = useUi(s => s.settingsTarget);
   const settings = useSettings(s => s.settings);
@@ -38,11 +39,11 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   const [loadError, setLoadError] = useState("");
   const search = useRef<HTMLInputElement>(null), content = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const panes = useMemo(() => settingsPanes(registry, projects), [registry, projects]);
+  const panes = settingsPanesFor(language, projects, registry);
   const resolved = section === "projects" || (section.startsWith("repo-") && !panes.some(p => p.id === section)) ? panes.find(p => p.projectId)?.id ?? section : section;
   const pane = panes.find(p => p.id === resolved) ?? panes.find(p => p.id === "general") ?? panes[0];
   const deferredQuery = useDeferredValue(query);
-  const results = searchSettings(deferredQuery, buildSettingsIndex(panes, registry, t));
+  const results = searchSettings(deferredQuery, settingsIndexFor(language, panes, registry));
   const close = () => useUi.getState().closeSettings();
   // Closing brings the shell back without the control that opened Settings (it went with the shell): a focus left on the
   // page goes to the sidebar's Settings entry, not to the top of the page (UI_AUDIT_3 finding 5).
