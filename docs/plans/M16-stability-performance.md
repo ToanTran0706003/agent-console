@@ -541,9 +541,9 @@ already includes cached tokens (`agents/codex.rs:246-248`). The team budget sums
 **Interfaces:** `input_tokens = sum of usage.input_tokens, usage.cache_creation_input_tokens,
 usage.cache_read_input_tokens` (absent parts count 0; all absent → `None`), D3.
 
-- [ ] **Failing tests** (`// S-TEAM-11`): `claude::tests::claude_turn_counts_cache_tokens`,
+- [x] **Failing tests** (`// S-TEAM-11`): `claude::tests::claude_turn_counts_cache_tokens`,
   `claude::tests::claude_usage_absent_is_none`, `team::tests::old_rows_keep_their_count` (a stored pre-M16 row sums as before).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- claude:: old_rows_keep_their_count`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- claude:: old_rows_keep_their_count`; `npm run check`.
 
 **Review:** code; money: the composer cost/context chips (S-CX-1) do not read `input_tokens`, so only budgets and
 limits change (the dev confirms with a grep).
@@ -607,10 +607,10 @@ fn git_risky(args: &[&str]) -> bool;   // pure; replaces the push-only loop, sam
 // regex adds: \b(Invoke-Expression|iex)\b, (powershell|pwsh)(\.exe)?\b.*\s-(e|ec|enc|encodedcommand)\b
 ```
 
-- [ ] **Failing tests** (`// S-TEAM-16`): `peek::tests::risk_table` (one row per command above, risky and not risky:
+- [x] **Failing tests** (`// S-TEAM-16`): `peek::tests::risk_table` (one row per command above, risky and not risky:
   `git reset --soft`, `git restore --staged x`, `git branch -d`, `git clean -n`, `git checkout main` are not;
   `git -C ..\x reset --hard`, `cmd /c "git clean -fdx"`, `pwsh -enc AAA`, `iex (irm x)` are), `remove_item_stays_risky`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features peek::`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features peek::`; `npm run check`.
 
 **Review:** code; security: no false negative for the listed forms through quoting, `;`/`&&`/`|` chains, `git.exe`
 paths or `-c` options; D4 justified in the PR text.
@@ -889,9 +889,9 @@ palette re-renders on every session event.
 identity; the palette reads sessions through a selector returning the searchable rows (title, branch, ticket, project,
 needs-you state) with an equality that ignores other fields.
 
-- [ ] **Failing tests** (`// S-GL-14`; `// S-PA-2`): `index_built_once_per_language`, `language_switch_rebuilds_index`,
+- [x] **Failing tests** (`// S-GL-14`; `// S-PA-2`): `index_built_once_per_language`, `language_switch_rebuilds_index`,
   `palette_ignores_unrelated_session_changes`, `palette_updates_when_title_changes`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/palette src/features/settings`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/palette src/features/settings`; `npm run check`.
 
 **Review:** code; results identical to before (existing palette/settings search tests stay green).
 

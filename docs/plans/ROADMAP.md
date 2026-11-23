@@ -272,7 +272,7 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [x] M14-T04 Sao lưu công việc (patch, file chưa theo dõi, bundle), luật sao lưu trước thao tác rủi ro, danh sách, xoá, dọn bản dở (mất dữ liệu)
 - [x] M14-T05 Distro WSL: danh sách, khởi động, dừng có xác nhận số phiên (review bảo mật, mất dữ liệu)
 - [x] M14-T06 Xuất, nhập, nhân bản distro: không ghi đè, không thay thế, huỷ không để lại gì (review bảo mật, mất dữ liệu)
-- [ ] M14-T07 Chuẩn bị máy: script kiểm tra chỉ đọc, terminal cài tmux/git/thư mục làm việc, sudo do người dùng gõ (review bảo mật)
+- [x] M14-T07 Chuẩn bị máy: script kiểm tra chỉ đọc, terminal cài tmux/git/thư mục làm việc, sudo do người dùng gõ (review bảo mật)
 - [ ] M14-T08 Gợi ý máy khi tạo worktree; worker chờ khi máy của phiên chính bận CPU (máy này)
 - [ ] M14-T09 Worker chờ khi máy từ xa của phiên chính bận CPU. BLOCKED: chờ M11-T23
 - [ ] M14-T10 Dev server: đọc `netstat`/`ss -ltnp`, gắn cổng với phiên trên máy này, `dev_servers` (review bảo mật)
@@ -322,10 +322,10 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [ ] M16-T03 Mở lại sau khi app tắt: ghi "Lượt bị ngắt vì app đã đóng", đóng thẻ xin quyền/câu hỏi đã chết (mất dữ liệu)
 - [ ] M16-T04 `AgentEvent::Unknown`: một dòng không đọc được không chặn mở phiên (mất dữ liệu)
 - [ ] M16-T05 Giữ bản nháp ô chat qua khởi động lại; ghi chú Chi tiết lưu khi ngừng gõ (mất dữ liệu)
-- [ ] M16-T06a Đếm token Claude gồm cache (tốn tiền)
+- [x] M16-T06a Đếm token Claude gồm cache (tốn tiền)
 - [ ] M16-T06b Ngân sách token theo từng nhóm, `team_budget_set` + FakeApi (tốn tiền)
 - [ ] M16-T06c UI sửa ngân sách trên đầu nhóm
-- [ ] M16-T07 Danh sách lệnh nguy hiểm: git reset --hard, git clean -f…, git branch -D, git checkout -- ., git restore, iex, -EncodedCommand (review bảo mật)
+- [x] M16-T07 Danh sách lệnh nguy hiểm: git reset --hard, git clean -f…, git branch -D, git checkout -- ., git restore, iex, -EncodedCommand (review bảo mật)
 - [ ] M16-T08a Mã lỗi ổn định từ core (`ErrorCode`, `ipc_error`) (review bảo mật)
 - [ ] M16-T08b UI tiêu đề lỗi dịch được + chi tiết gốc + Sao chép chi tiết
 - [ ] M16-T09 Test không rò thư mục tạm: `TestDir`, script kiểm tra trong `npm run check`
@@ -334,7 +334,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [ ] M16-T11b UI transcript theo trang, giải phóng phiên ẩn, gom chữ stream theo khung hình, nhóm lại chỉ lượt cuối
 - [ ] M16-T12a Core chỉ báo `session-changed` khi trường hiển thị đổi
 - [ ] M16-T12b UI thẻ phiên ghi nhớ, đếm phiên con một lần, kiểm tra phiên bản chỉ khi đổi đường dẫn CLI
-- [ ] M16-T13 Chỉ mục tìm kiếm Ctrl K / Cài đặt dựng một lần mỗi ngôn ngữ
+- [x] M16-T13 Chỉ mục tìm kiếm Ctrl K / Cài đặt dựng một lần mỗi ngôn ngữ
 - [ ] M16-T14a Nháp sổ ticket: tắt công cụ, 1 lượt, model rẻ cài được, dùng lại bản nháp, đọc dòng hữu ích của cả transcript (tốn tiền)
 - [ ] M16-T14b UI cài đặt model soạn sổ, hộp thoại ghi rõ file và "chưa commit", Soạn lại
 - [ ] M16-T15 `team_wait` theo sự kiện, chờ lâu hơn, báo cáo có cấu trúc (tốn tiền)

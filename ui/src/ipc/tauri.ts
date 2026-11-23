@@ -92,6 +92,12 @@ export class TauriApi implements Api {
   wslClone(source: string, name: string): Promise<import("../bindings/OpJob").OpJob> { return invoke("wsl_clone", { source, name }); }
   wslStart(name: string): Promise<void> { return invoke("wsl_start", { name }); }
   wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void> { return invoke("wsl_stop", { name, confirmedSessions, backupId }); }
+  provisionCheck(hostId: string): Promise<import("../bindings/ProvisionReport").ProvisionReport> { return invoke("provision_check", { hostId }); }
+  provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    const channel = new Channel<PtyChunk>();
+    channel.onmessage = chunk => onData(chunk.data);
+    return invoke("provision_terminal", { hostId, items, cols, rows, onData: channel });
+  }
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> { return invoke("ops_jobs"); }
   opsJobCancel(id: string): Promise<void> { return invoke("ops_job_cancel", { id }); }
   backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> { return invoke("backup_need", { hostId, action }); }

@@ -91,6 +91,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  provisionReports?: Record<string, import("../bindings/ProvisionReport").ProvisionReport>;
   wslDistros?: import("../bindings/Distro").Distro[];
   /** Demo app data root for WSL exports/imports; no real filesystem is used. */
   wslDataDir?: string;
@@ -403,6 +404,24 @@ export function defaultSeed(): Seed {
   return {
     ...demoDbSeed(),
     opsJobs: [],
+    provisionReports: {
+      "wsl:Ubuntu": {
+        hostId: "wsl:Ubuntu", ready: false,
+        items: [
+          { key: "git", state: "ready", detail: null, fixable: false, copyCommand: null },
+          { key: "tmux", state: "missing", detail: null, fixable: true, copyCommand: null },
+          { key: "work_root", state: "ready", detail: null, fixable: false, copyCommand: null },
+          { key: "git_identity", state: "missing", detail: null, fixable: false, copyCommand: 'git config --global user.name "<tên của bạn>"\ngit config --global user.email "<email>"' },
+          { key: "claude", state: "missing", detail: null, fixable: false, copyCommand: "curl -fsSL https://claude.ai/install.sh | bash" },
+          { key: "codex", state: "missing", detail: null, fixable: false, copyCommand: "npm install -g @openai/codex" },
+          { key: "claude_signed_in", state: "unknown", detail: null, fixable: false, copyCommand: "claude auth login" },
+          { key: "codex_signed_in", state: "unknown", detail: null, fixable: false, copyCommand: "codex login" },
+          { key: "disk", state: "unknown", detail: null, fixable: false, copyCommand: null },
+          { key: "apt", state: "ready", detail: null, fixable: false, copyCommand: null },
+          { key: "sudo", state: "ready", detail: "password", fixable: false, copyCommand: null },
+        ],
+      },
+    },
     wslDistros: [
       { name: "Ubuntu", state: "running", version: 2, isDefault: true, hostId: "wsl:Ubuntu", sessions: 2, working: 0 },
       { name: "Debian", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
