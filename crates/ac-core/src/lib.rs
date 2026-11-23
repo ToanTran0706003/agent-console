@@ -144,32 +144,24 @@ impl Core {
                         }
                     },
                 )?;
-                let (db, pty, chat, sessions) = (
-                    self.db.clone(),
-                    self.pty.clone(),
-                    self.chat.clone(),
-                    self.sessions.clone(),
-                );
+                let (pty, chat, sessions) =
+                    (self.pty.clone(), self.chat.clone(), self.sessions.clone());
                 let mut marks = monitor::CpuMarks::default();
-                let mut limits = hosts::watchdog::LimitHistory::default();
-                let epoch = std::time::Instant::now();
-                service.set_limits_sampler(Box::new(move || {
-                    let mut raw = pty.usage_all();
-                    let (agents, busy) = chat.usage_all();
-                    raw.extend(agents);
-                    let now = std::time::Instant::now();
-                    let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
-                    let rows = monitor::by_session(monitor::session_usage(
-                        &mut marks, now, cores, raw, &busy,
-                    ));
-                    let _ = hosts::watchdog::evaluate_limits(
-                        &db,
-                        &mut limits,
-                        rows,
-                        now.duration_since(epoch).as_millis() as u64,
-                        |f| sessions.notify_limit(f),
-                    );
-                }));
+                service.set_limits_sampler(
+                    Box::new(move |epoch| {
+                        let (mut raw, mut busy) = pty.usage_with_unknown();
+                        let (agents, chat_busy) = chat.usage_all();
+                        busy.extend(chat_busy);
+                        raw.extend(agents);
+                        let now = std::time::Instant::now();
+                        let cores =
+                            std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+                        hosts::watchdog::local_limit_usage(
+                            &mut marks, epoch, now, cores, raw, &busy,
+                        )
+                    }),
+                    Arc::new(move |f| sessions.notify_limit(f)),
+                );
                 Ok(service)
             })
             .as_ref()
