@@ -599,6 +599,8 @@ struct WorkerStep {
     claim: Option<(String, String)>,
     writes: Vec<String>,
     advanced: Result<bool>,
+    /// When the task's Enter was planned: put in the tracker once it went out.
+    enter_at: Option<Instant>,
 }
 
 impl Drop for WorkerStartup {
@@ -1127,7 +1129,7 @@ impl TerminalRuntime {
         ready: bool,
         write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) {
-        let (run, team, step) = {
+        let (run, team, mut step) = {
             let mut trackers = self.trackers.lock().unwrap();
             let Some(tracker) = trackers.get_mut(id) else {
                 return;
@@ -1137,14 +1139,15 @@ impl TerminalRuntime {
             };
             (tracker.run.clone(), team, step)
         };
-        let result = self.write_worker(&team, id, step, write);
+        let written = self.write_worker(&team, id, &mut step, write);
         let mut trackers = self.trackers.lock().unwrap();
-        // A tracker that ended (or a new run) meanwhile: its claim was released when it was dropped.
+        // A tracker that ended (or a new run) meanwhile: its claim was released when it was dropped (an Enter that went
+        // out was acknowledged in `write_worker` all the same).
         if let Some(tracker) = trackers
             .get_mut(id)
             .filter(|tracker| Arc::ptr_eq(&tracker.run, &run))
         {
-            self.settle_worker(&team, id, tracker, result);
+            self.settle_worker(&team, id, tracker, &step, written);
         }
     }
 
@@ -1167,14 +1170,15 @@ impl TerminalRuntime {
         ready: bool,
         write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) {
-        if let Some((team, step)) = self.plan_worker(id, tracker, ready) {
-            let result = self.write_worker(&team, id, step, write);
-            self.settle_worker(&team, id, tracker, result);
+        if let Some((team, mut step)) = self.plan_worker(id, tracker, ready) {
+            let written = self.write_worker(&team, id, &mut step, write);
+            self.settle_worker(&team, id, tracker, &step, written);
         }
     }
 
     /// Under the tracker lock: what the worker's startup writes now. Its state moves on as if the writes succeed;
-    /// [`Self::settle_worker`] takes that back for a write that fails.
+    /// [`Self::settle_worker`] takes that back for a write that fails. The time of a task's Enter is kept out of the
+    /// tracker until the Enter went out: a `working` read meanwhile is not the task taken up (`process_codex`).
     fn plan_worker(
         &self,
         id: &str,
@@ -1189,10 +1193,16 @@ impl TerminalRuntime {
             }
         }
         let mut writes = Vec::new();
+        let before = startup.submitted;
         let advanced = startup.advance(Instant::now(), ready, |text| {
             writes.push(text.to_owned());
             Ok(())
         });
+        let enter_at = if startup.submitted == before {
+            None
+        } else {
+            startup.submitted.take()
+        };
         let claim = startup.queue_id.clone();
         Some((
             team,
@@ -1200,24 +1210,44 @@ impl TerminalRuntime {
                 claim,
                 writes,
                 advanced,
+                enter_at,
             },
         ))
     }
 
     /// With no lock held: the writes, each behind its gate. At most once (CEO ruling 22/11): the paste's gate marks the
     /// hand-off (one conditional update), since the first byte of the task may reach the agent from there on; a paste
-    /// that put no byte in the terminal takes the mark back.
+    /// that put no byte in the terminal takes the mark back; a task's Enter that went out acknowledges it at once.
+    /// Also says whether the task's Enter went out.
     fn write_worker(
         &self,
         team: &TeamService,
         id: &str,
-        step: WorkerStep,
+        step: &mut WorkerStep,
         mut write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
-    ) -> Result<bool> {
-        let warn = step.advanced?;
+    ) -> (Result<bool>, bool) {
+        let mut entered = false;
+        let advanced = std::mem::replace(&mut step.advanced, Ok(false));
+        let result = advanced.and_then(|warn| {
+            self.write_steps(team, id, step, &mut write, &mut entered)
+                .map(|()| warn)
+        });
+        (result, entered)
+    }
+
+    fn write_steps(
+        &self,
+        team: &TeamService,
+        id: &str,
+        step: &WorkerStep,
+        write: &mut impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
+        entered: &mut bool,
+    ) -> Result<()> {
         for text in &step.writes {
+            let enter = text == "\r" && step.enter_at.is_some();
             let Some((queue_id, owner)) = &step.claim else {
                 write(text, &mut || Ok(()))?;
+                *entered |= enter;
                 continue;
             };
             let mut marked = false;
@@ -1231,11 +1261,15 @@ impl TerminalRuntime {
                 Ok(())
             });
             if marked && result.as_ref().is_err_and(crate::agents::is_unsent) {
-                team.terminal_unsent(queue_id, owner);
+                team.terminal_unsent(queue_id);
             }
             result?;
+            if enter {
+                *entered = true;
+                team.acknowledge_worker(queue_id);
+            }
         }
-        Ok(warn)
+        Ok(())
     }
 
     /// Under the tracker lock again: what the writes came to.
@@ -1244,11 +1278,19 @@ impl TerminalRuntime {
         team: &TeamService,
         id: &str,
         tracker: &mut ActivityTracker,
-        result: Result<bool>,
+        step: &WorkerStep,
+        (result, entered): (Result<bool>, bool),
     ) {
         let Some(startup) = tracker.worker.as_mut() else {
             return;
         };
+        // The task's Enter went out (and was acknowledged): from now on the agent's `working` takes the task up.
+        if entered {
+            startup.submitted = step.enter_at;
+            if startup.queue_id == step.claim {
+                startup.queue_id = None;
+            }
+        }
         match result {
             // Claude's dialog is the folder's trust; whatever Codex shows (its trust prompt, an update, a panel) is the user's
             Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
@@ -1257,8 +1299,6 @@ impl TerminalRuntime {
             Err(_) => {
                 startup.task = None;
                 startup.pasted = None;
-                // An Enter that failed submitted nothing for sure: the task stays marked (uncertain), never acknowledged.
-                startup.submitted = None;
                 if let Some(reporter) = self.reporter() {
                     reporter.report(
                         id,
@@ -1269,13 +1309,6 @@ impl TerminalRuntime {
                 }
                 let _ = self.pty.kill(id);
                 team.terminal_delivered(id);
-            }
-        }
-        // The Enter went out: the task is delivered. A paste or an Enter that failed after its gate leaves it marked
-        // (uncertain, never sent again by itself); one that put no byte out was unmarked in `write_worker`.
-        if startup.submitted.is_some() {
-            if let Some((queue_id, owner)) = startup.queue_id.take() {
-                team.acknowledge_worker(&queue_id, &owner);
             }
         }
         // The task counts as taken up when Claude's UserPromptSubmit hook arrives or, for Codex, at its first `working`

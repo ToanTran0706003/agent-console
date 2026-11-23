@@ -640,7 +640,7 @@ Order (S-UB-5):
 4. The messages, once each.
 A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team_wait` carries the news.
 
-- [ ] **Failing tests** (`// S-UB-5`):
+- [x] **Failing tests** (`// S-UB-5`):
   - `team_restore_lead_first_or_nothing`;
   - `stopped_on_purpose_stay_stopped`;
   - `workers_through_admission_may_queue`;
@@ -652,7 +652,7 @@ A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team
   - `fresh_team_tokens`;
   - `discard_deletes_only_that_lead`;
   - `fake_team_restore_report`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
   `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
 
 **Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).
@@ -750,7 +750,7 @@ Order (S-UB-5):
 4. The messages, once each.
 A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team_wait` carries the news.
 
-- [ ] **Failing tests** (`// S-UB-5`):
+- [x] **Failing tests** (`// S-UB-5`):
   - `team_restore_lead_first_or_nothing`;
   - `stopped_on_purpose_stay_stopped`;
   - `workers_through_admission_may_queue`;
@@ -762,7 +762,7 @@ A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team
   - `fresh_team_tokens`;
   - `discard_deletes_only_that_lead`;
   - `fake_team_restore_report`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
   `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
 
 **Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).

@@ -555,8 +555,10 @@ impl Claim<'_> {
     fn unmark_handoff(&self) {
         let result = (|| -> rusqlite::Result<()> {
             let conn = self.team.sessions.db.conn();
-            conn.execute("DELETE FROM team_pending WHERE id=?1 AND owner=?2 AND json_extract(payload,'$.discarded') IS NOT NULL", rusqlite::params![self.id,self.owner])?;
-            conn.execute("UPDATE team_pending SET payload=json_remove(payload,'$.handoff_started') WHERE id=?1 AND owner=?2", rusqlite::params![self.id,self.owner])?;
+            // By id and mark, not owner: the claim may have been released meanwhile (the tracker went), and a marked row
+            // is never claimed again, so only this hand-off can have marked it.
+            conn.execute("DELETE FROM team_pending WHERE id=?1 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0 AND json_extract(payload,'$.discarded') IS NOT NULL", [&self.id])?;
+            conn.execute("UPDATE team_pending SET payload=json_remove(payload,'$.handoff_started') WHERE id=?1 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0", [&self.id])?;
             Ok(())
         })();
         if let Err(error) = result {
@@ -2406,16 +2408,23 @@ impl TeamService {
         Ok(results)
     }
 
-    pub(crate) fn acknowledge_worker(&self, queue_id: &str, owner: &str) {
+    /// A terminal task whose Enter went out. By id and mark, not owner, as [`Claim::unmark_handoff`]: the tracker (and so
+    /// its claim) may be gone by now.
+    pub(crate) fn acknowledge_worker(&self, queue_id: &str) {
         self.point("acknowledging", queue_id);
-        Claim {
-            team: self,
-            id: queue_id.into(),
-            owner: owner.into(),
-            done: false,
-            handoff_only: false,
+        let result = (|| -> rusqlite::Result<()> {
+            let conn = self.sessions.db.conn();
+            let marked = "id=?1 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0";
+            conn.execute(&format!("UPDATE team_pending SET payload=json_set(payload,'$.delivery_completed',json('true')) WHERE {marked}"), [queue_id])?;
+            conn.execute(
+                &format!("DELETE FROM team_pending WHERE {marked}"),
+                [queue_id],
+            )?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            tracing::warn!(code = ?error.sqlite_error_code(), "cannot acknowledge team worker");
         }
-        .finish();
     }
 
     pub(crate) fn release_worker(&self, queue_id: &str, owner: &str) {
@@ -2450,11 +2459,11 @@ impl TeamService {
     }
 
     /// A paste that put no byte in the terminal: the task was not handed off (`Claim::unmark_handoff`).
-    pub(crate) fn terminal_unsent(&self, queue_id: &str, owner: &str) {
+    pub(crate) fn terminal_unsent(&self, queue_id: &str) {
         Claim {
             team: self,
             id: queue_id.into(),
-            owner: owner.into(),
+            owner: String::new(),
             done: true,
             handoff_only: false,
         }
@@ -6616,7 +6625,7 @@ enabled = false
         drop(old);
         let current = r.core.team.claim(&id).unwrap().unwrap();
         r.core.team.release_worker(&id, &old_owner);
-        r.core.team.acknowledge_worker(&id, &old_owner);
+        r.core.team.acknowledge_worker(&id);
         assert!(current.owns());
     }
 
@@ -6952,6 +6961,133 @@ enabled = false
         assert!(pending(&r.core, &r.lead.id, "worker")
             .iter()
             .all(|row| row.0 != id));
+    }
+
+    // S-UB-5: Codex's `working` read while the Enter is going out: one before the Enter is not the task taken up, and one
+    // after it (before the tick settles) does not cost the task its acknowledgement.
+    #[test]
+    fn team_restore_codex_working_around_the_enter_neither_runs_early_nor_skips_the_ack() {
+        let r = pending_rig();
+        let worker = terminal_linked_job(&r);
+        let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
+        r.core
+            .terminal
+            .test_terminal_worker(&worker.id, AgentKind::Codex, false);
+        let claim = r.core.team.claim(&id).unwrap().unwrap();
+        let owner = claim.owner.clone();
+        claim.keep();
+        r.core
+            .terminal
+            .queue_team_task(&worker.id, "saved task", Some((&id, &owner)))
+            .unwrap();
+        assert_eq!(r.core.terminal.test_write_worker(&worker.id, true).len(), 1);
+        r.core.team.lock().delivering.insert(worker.id.clone());
+        let working = b"\x1b]7501;state=working:app=codex\x1b\\";
+        let mut early = None;
+        r.core
+            .terminal
+            .test_advance_worker(&worker.id, |text, gate| {
+                assert_eq!(text, "\r");
+                r.core.terminal.test_output(&worker.id, working);
+                early = Some(!r.core.team.lock().delivering.contains(&worker.id));
+                gate()?;
+                // The Enter is out; the reader sees Codex take the task up before the tick settles.
+                r.core.terminal.test_output(&worker.id, working);
+                Ok(())
+            });
+        assert_eq!(
+            early,
+            Some(false),
+            "a `working` before the Enter went out counted as the task taken up"
+        );
+        assert!(
+            pending(&r.core, &r.lead.id, "worker")
+                .iter()
+                .all(|row| row.0 != id),
+            "the Enter went out: the task must be acknowledged"
+        );
+    }
+
+    // S-UB-5: the tracker goes (exit, replace, stop: its claim is released) between a paste that wrote no byte and the
+    // take-back of its mark: the task is still claimable.
+    #[test]
+    fn team_restore_unsent_paste_after_the_tracker_went_stays_claimable() {
+        let r = pending_rig();
+        let worker = terminal_linked_job(&r);
+        let (id, _) = terminal_task_handed_to_tracker(&r, &worker);
+        r.core.terminal.test_advance_worker(&worker.id, |_, gate| {
+            gate()?;
+            r.core.terminal.test_worker_exit(&worker.id);
+            Err(CoreError::Process(format!(
+                "{}: pretend PTY closed",
+                crate::agents::UNSENT
+            )))
+        });
+        let rows = pending(&r.core, &r.lead.id, "worker");
+        assert_eq!(rows.len(), 1);
+        assert_ne!(rows[0].2.get("handoff_started"), Some(&Value::Bool(true)));
+        assert!(
+            r.core.team.claim(&id).unwrap().is_some(),
+            "no byte went out: the task must be claimable again"
+        );
+    }
+
+    // S-UB-5: a running terminal worker whose own task is still being handed off refuses a second one: that one stays in
+    // the queue (RAM and claimable), with no start-failed notice.
+    #[test]
+    fn team_restore_busy_terminal_worker_keeps_the_next_task_queued() {
+        let r = pending_rig();
+        let worker = terminal_linked_job(&r);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input' WHERE id=?1",
+                [&worker.id],
+            )
+            .unwrap();
+        r.core
+            .pty
+            .open(
+                &worker.id,
+                crate::pty::PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: r._data.path().to_path_buf(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                crate::pty::PtyHooks::none(),
+            )
+            .unwrap();
+        r.core
+            .terminal
+            .test_terminal_worker(&worker.id, worker.agent, false);
+        r.core
+            .terminal
+            .queue_team_task(&worker.id, "the task under way", None)
+            .unwrap();
+        r.core.team.drain_for(Some(&r.lead.id)).unwrap();
+        r.core.pty.kill_all();
+        let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
+        assert!(
+            r.core
+                .team
+                .lock()
+                .queue
+                .iter()
+                .any(|q| q.queue_id == id && !q.starting),
+            "the busy worker's next task must stay queued"
+        );
+        assert!(r.core.team.claim(&id).unwrap().is_some());
+        assert!(!r
+            .core
+            .sessions
+            .transcript_tail(&r.lead.id, 100)
+            .unwrap()
+            .iter()
+            .any(|row| matches!(&row.event, AgentEvent::Notice { text } if text.starts_with(WORKER_START_FAILED))));
     }
 
     // S-UB-5: the PTY has ended but its exit callback has not removed the tracker yet: the hand-off is refused, so the
