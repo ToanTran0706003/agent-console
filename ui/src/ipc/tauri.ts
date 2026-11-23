@@ -76,6 +76,8 @@ import type { DbStatement } from "../bindings/DbStatement";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
+  opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> { return invoke("ops_jobs"); }
+  opsJobCancel(id: string): Promise<void> { return invoke("ops_job_cancel", { id }); }
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
     return invoke("reboot_check", { hostId });
   }
