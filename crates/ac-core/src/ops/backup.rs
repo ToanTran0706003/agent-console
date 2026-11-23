@@ -88,11 +88,19 @@ status)
     esac
     status=$(git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain) || exit 97
     if [ -z "$status" ]; then count=0; else count=$(printf '%s' "$status" | awk 'END { print NR }'); fi
-    ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count --branches --not --remotes) || exit 97
+    if git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null rev-parse --verify -q HEAD > /dev/null; then
+        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count HEAD --branches --not --remotes) || exit 97
+    else
+        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count --branches --not --remotes) || exit 97
+    fi
     echo "@@uncommitted $count"; echo "@@ahead $ahead"; echo @@end
     ;;
 patch)
-    git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null diff --binary --no-ext-diff --no-textconv HEAD
+    if git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null rev-parse --verify -q HEAD > /dev/null; then
+        git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null diff --binary --no-ext-diff --no-textconv HEAD
+    else
+        git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null diff --binary --no-ext-diff --no-textconv --cached
+    fi
     ;;
 skipped|untracked)
     cd -- "$2" || exit 97
@@ -101,6 +109,7 @@ skipped|untracked)
         { git -c core.fsmonitor=false ls-files -o --exclude-standard -z || printf '%s' /dev/null/ac-backup-error; } | xargs -0 -r sh -c '
             limit=$1; shift
             for f do
+                if [ -d "$f" ]; then find "./$f" -maxdepth 0 -print0 || exit 97; continue; fi
                 bytes=$(stat -c %s -- "$f") || exit 97
                 if [ "$bytes" -gt "$limit" ]; then find "./$f" -maxdepth 0 -print0 || exit 97; fi
             done' sh "$3"
@@ -108,14 +117,20 @@ skipped|untracked)
         { git -c core.fsmonitor=false ls-files -o --exclude-standard -z || printf '%s' /dev/null/ac-backup-error; } | xargs -0 -r sh -c '
             limit=$1; shift
             for f do
+                [ -d "$f" ] && continue
                 bytes=$(stat -c %s -- "$f") || { printf "%s" /dev/null/ac-backup-error; exit 97; }
                 if [ "$bytes" -le "$limit" ]; then find "./$f" -maxdepth 0 -print0 || { printf "%s" /dev/null/ac-backup-error; exit 97; }; fi
             done' sh "$3" | tar --no-recursion --null -T - -cf -
     fi
     ;;
 bundle)
-    ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count --branches --not --remotes) || exit 97
-    if [ "$ahead" -ne 0 ]; then git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null bundle create - --branches --not --remotes; fi
+    if git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null rev-parse --verify -q HEAD > /dev/null; then
+        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count HEAD --branches --not --remotes) || exit 97
+        if [ "$ahead" -ne 0 ]; then git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null bundle create - HEAD --branches --not --remotes; fi
+    else
+        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count --branches --not --remotes) || exit 97
+        if [ "$ahead" -ne 0 ]; then git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null bundle create - --branches --not --remotes; fi
+    fi
     ;;
 *) exit 2 ;;
 esac
@@ -123,6 +138,29 @@ esac
 const CAP: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_FILE: &str = "104857600";
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+pub(super) struct BackupContext {
+    cap: u64,
+    #[cfg(test)]
+    after_commit: Option<super::JobHandle>,
+}
+impl Default for BackupContext {
+    fn default() -> Self {
+        Self {
+            cap: CAP,
+            #[cfg(test)]
+            after_commit: None,
+        }
+    }
+}
+
+#[cfg(test)]
+type SweepRemover = fn(&Path) -> std::io::Result<()>;
+#[cfg(test)]
+thread_local! {
+    static SWEEP_REMOVER: std::cell::Cell<Option<SweepRemover>> = const { std::cell::Cell::new(None) };
+}
 
 pub fn backup_need(action: OpKind, host: &Host, dirty_worktrees: usize) -> BackupNeed {
     if dirty_worktrees > 0
@@ -157,20 +195,25 @@ pub(crate) fn require_backup(
     let row = db
         .conn()
         .query_row(
-            "SELECT host_id, complete, created_at FROM backups WHERE id=?1",
+            "SELECT host_id, complete, created_at, manifest FROM backups WHERE id=?1",
             [id],
             |row| {
                 Ok((
                     row.get::<_, Option<String>>(0)?,
                     row.get::<_, bool>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
                 ))
             },
         )
         .optional()?;
-    let usable = row.is_some_and(|(host, complete, created)| {
+    let usable = row.is_some_and(|(host, complete, created, manifest)| {
         host.as_deref() == Some(host_id)
             && complete
+            && (need != BackupNeed::Required
+                || serde_json::from_str::<Vec<WorktreeBackup>>(&manifest)
+                    .is_ok_and(|worktrees| worktrees.iter().all(|w| w.status_skipped.is_none())))
+            // ponytail: created_at is the start time; a backup taking over ten minutes is not fresh.
             && chrono::DateTime::parse_from_rfc3339(&created)
                 .ok()
                 .and_then(|t| now.duration_since(SystemTime::from(t)).ok())
@@ -199,7 +242,61 @@ fn inside(root: &Path, path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+// Resolve existing ancestors even when the user already removed the recorded folder.
+fn canonical_or_missing(path: &Path) -> Result<PathBuf> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => path.canonicalize().map_err(|_| refused()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let parent = path.parent().ok_or_else(refused)?;
+            Ok(canonical_or_missing(parent)?.join(path.file_name().ok_or_else(refused)?))
+        }
+        Err(_) => Err(refused()),
+    }
+}
+
+fn work_path(root: &Path, path: &Path) -> Result<PathBuf> {
+    if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
+        return Err(refused());
+    }
+    let root = std::path::absolute(root)?;
+    let two_levels = |root: &Path, path: &Path| {
+        path.strip_prefix(root).is_ok_and(|relative| {
+            relative.components().count() == 2
+                && relative
+                    .components()
+                    .all(|c| matches!(c, Component::Normal(_)))
+        })
+    };
+    if !two_levels(&root, path) {
+        return Err(refused());
+    }
+    let root = canonical_or_missing(&root)?;
+    let path = canonical_or_missing(path)?;
+    if !two_levels(&root, &path) {
+        return Err(refused());
+    }
+    Ok(path)
+}
+
 pub(crate) fn sweep_incomplete(db: &Db, data_dir: &Path) -> Result<()> {
+    sweep_incomplete_with(db, data_dir, |path| {
+        #[cfg(test)]
+        if let Some(remove) = SWEEP_REMOVER.get() {
+            return remove(path);
+        }
+        if path.is_dir() {
+            std::fs::remove_dir_all(path)
+        } else {
+            std::fs::remove_file(path)
+        }
+    })
+}
+
+fn sweep_incomplete_with(
+    db: &Db,
+    data_dir: &Path,
+    remove: impl Fn(&Path) -> std::io::Result<()>,
+) -> Result<()> {
     let rows = {
         let conn = db.conn();
         let mut stmt = conn.prepare("SELECT id,path FROM backups WHERE complete=0")?;
@@ -209,11 +306,11 @@ pub(crate) fn sweep_incomplete(db: &Db, data_dir: &Path) -> Result<()> {
         rows
     };
     for (id, path) in rows {
-        if let Ok(path) = inside(&data_dir.join("backups"), Path::new(&path)) {
-            if path.is_dir() {
-                std::fs::remove_dir_all(path)?;
-            } else {
-                std::fs::remove_file(path)?;
+        if let Ok(path) = work_path(&data_dir.join("backups"), Path::new(&path)) {
+            match std::fs::symlink_metadata(&path) {
+                Ok(_) if remove(&path).is_err() => continue,
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
+                _ => {}
             }
         }
         db.conn()
@@ -317,6 +414,7 @@ fn write_worktrees(
     folder: &Path,
     worktrees: Vec<(String, String)>,
     control: &JobControl,
+    context: &BackupContext,
 ) -> Result<(u64, Vec<WorktreeBackup>)> {
     let mut bytes = 0u64;
     let mut streamed = 0u64;
@@ -357,8 +455,9 @@ fn write_worktrees(
                     &["-c", WORK_BACKUP_SCRIPT, "sh", part, &path, MAX_FILE],
                 )?;
                 let out = dir.join(name);
-                // Streaming parts are not one-shots: the job owns their cancellable handles.
-                let handle = runner.spawn_to_file(&program, &args, &out, CAP - streamed)?;
+                // ponytail: streaming parts have no wall-clock timeout. Cancel ends them;
+                // a stuck host keeps its operation slot until then.
+                let handle = runner.spawn_to_file(&program, &args, &out, context.cap - streamed)?;
                 control.set_handle(handle.clone());
                 let success = handle.wait().map_err(|err| {
                     if err.to_string() == "op_output_limit" {
@@ -371,7 +470,7 @@ fn write_worktrees(
                     return Err(CoreError::Process("op_backup_failed".into()));
                 }
                 let size = std::fs::metadata(&out)?.len();
-                if size > CAP - streamed {
+                if size > context.cap - streamed {
                     return Err(CoreError::Process("op_backup_too_big".into()));
                 }
                 streamed += size;
@@ -439,6 +538,9 @@ impl OpsService {
         let host = self.backup_host(host_id)?;
         let slot = self.guard(host_id, None, OpKind::Backup)?;
         let worktrees = self.backup_worktrees(host_id)?;
+        if worktrees.is_empty() {
+            return Err(CoreError::Conflict("backup_nothing_to_save".into()));
+        }
         let root = self.data_dir.join("backups");
         std::fs::create_dir_all(&root)?;
         let root = std::path::absolute(root)?;
@@ -466,6 +568,7 @@ impl OpsService {
             return Err(error.into());
         }
         let runner = self.runner.clone();
+        let context = self.backup_context.clone();
         let cleanup_db = db.clone();
         let cleanup_id = id.clone();
         let cleanup_folder = folder.clone();
@@ -476,8 +579,14 @@ impl OpsService {
             None,
             slot,
             move |control| {
-                let (bytes, manifest) =
-                    write_worktrees(runner.as_ref(), &host, &folder, worktrees, &control)?;
+                let (bytes, manifest) = write_worktrees(
+                    runner.as_ref(),
+                    &host,
+                    &folder,
+                    worktrees,
+                    &control,
+                    &context,
+                )?;
                 let mut state = control
                     .state
                     .lock()
@@ -499,11 +608,16 @@ impl OpsService {
                 // Atomically choose success against cancellation; later presses cannot undo a completed backup.
                 state.committed = true;
                 state.handle = None;
+                drop(state);
+                #[cfg(test)]
+                if let Some(hook) = &context.after_commit {
+                    hook.wait()?;
+                }
                 Ok(())
             },
             move || {
                 if !cleanup_folder.exists()
-                    || inside(&root, &cleanup_folder)
+                    || work_path(&root, &cleanup_folder)
                         .is_ok_and(|path| std::fs::remove_dir_all(path).is_ok())
                 {
                     let _ = cleanup_db
@@ -563,11 +677,12 @@ impl OpsService {
             let path = Path::new(&backup.path);
             match backup.kind {
                 BackupKind::Work => {
-                    let path = inside(&self.data_dir.join("backups"), path)?;
-                    if !path.is_dir() {
-                        return Err(refused());
+                    let path = work_path(&self.data_dir.join("backups"), path)?;
+                    match std::fs::symlink_metadata(&path) {
+                        Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(path)?,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        _ => return Err(refused()),
                     }
-                    std::fs::remove_dir_all(path)?;
                 }
                 BackupKind::Distro => {
                     if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
@@ -699,6 +814,162 @@ mod tests {
 
     // S-OPS-6
     #[test]
+    fn backup_refused_without_worktrees() {
+        let (dir, core, runner, ops, host) = setup();
+        assert_eq!(
+            ops.backup_create(&host.id, BackupReason::Manual)
+                .unwrap_err()
+                .to_string(),
+            "backup_nothing_to_save"
+        );
+        assert_eq!(count(&core), 0);
+        assert!(ops.ops_jobs().is_empty());
+        assert!(runner.calls.lock().unwrap().is_empty());
+        assert!(!dir.path().join("backups").exists());
+    }
+
+    // S-OPS-6
+    #[test]
+    fn startup_sweep_removal_failure_keeps_row_and_opens() {
+        let (dir, core, _runner, _ops, _host) = setup();
+        let locked = dir.path().join("backups/host/locked");
+        let removable = dir.path().join("backups/host/removable");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::create_dir_all(&removable).unwrap();
+        insert(&core, "a-locked", &locked, false, SystemTime::now());
+        insert(&core, "z-removable", &removable, false, SystemTime::now());
+        SWEEP_REMOVER.set(Some(|path| {
+            if path.ends_with("locked") {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            } else {
+                std::fs::remove_dir_all(path)
+            }
+        }));
+        let opened = crate::Core::open(dir.path(), Arc::new(NullSink));
+        SWEEP_REMOVER.set(None);
+        let opened = opened.expect("removal failure must never block open");
+        assert!(locked.exists());
+        assert!(!removable.exists());
+        assert_eq!(count(&opened), 1);
+        assert_eq!(
+            opened
+                .db
+                .conn()
+                .query_row("SELECT id FROM backups", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "a-locked"
+        );
+    }
+
+    // S-OPS-6
+    #[test]
+    fn nested_repositories_are_skipped() {
+        assert!(
+            WORK_BACKUP_SCRIPT.contains("[ -d \"$f\" ] && continue"),
+            "untracked directories must be excluded"
+        );
+        let (_dir, core, runner, ops, host) = setup();
+        worktree(&core, "a", "/work/a");
+        status(&runner, "@@uncommitted 1\n@@ahead 0\n@@end\n");
+        output(&runner, vec![], false);
+        output(&runner, b"./nested/\0".to_vec(), false);
+        output(&runner, vec![0; 1024], false);
+        output(&runner, vec![], false);
+        let job = ops.backup_create(&host.id, BackupReason::Manual).unwrap();
+        assert_eq!(finished(&ops, &job.id).phase, JobPhase::Done);
+        let backup = ops.backup_list().unwrap().remove(0);
+        assert_eq!(backup.worktrees[0].skipped_files, ["nested/"]);
+        assert_eq!(backup.worktrees[0].untracked_files, 0);
+    }
+
+    // S-OPS-6
+    #[test]
+    fn cancel_before_commit_leaves_nothing() {
+        let (_dir, core, runner, ops, host) = setup();
+        worktree(&core, "a", "/work/a");
+        status(&runner, "@@uncommitted 1\n@@ahead 1\n@@end\n");
+        output(&runner, b"patch".to_vec(), false);
+        output(&runner, vec![], false);
+        output(&runner, vec![0; 1024], false);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        let weak = Arc::downgrade(&runner);
+        runner
+            .handles
+            .lock()
+            .unwrap()
+            .push_back(Ok(JobHandle::from_fns(
+                || {},
+                move || {
+                    let runner = weak.upgrade().unwrap();
+                    let out = {
+                        let calls = runner.calls.lock().unwrap();
+                        let Some(RecordedCall::Spawn(_, _, out, _)) = calls.last() else {
+                            panic!("stream");
+                        };
+                        out.clone()
+                    };
+                    std::fs::write(&out, b"bundle")?;
+                    ready_tx
+                        .send(out.parent().unwrap().parent().unwrap().to_path_buf())
+                        .unwrap();
+                    release_rx
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                    Ok(true)
+                },
+            )));
+        let job = ops.backup_create(&host.id, BackupReason::Manual).unwrap();
+        let folder = ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(folder.exists());
+        assert!(!ops.backup_list().unwrap()[0].complete);
+        ops.ops_job_cancel(&job.id);
+        release_tx.send(()).unwrap();
+        assert_eq!(finished(&ops, &job.id).phase, JobPhase::Cancelled);
+        assert_eq!(count(&core), 0);
+        assert!(!folder.exists());
+    }
+
+    // S-OPS-6
+    #[test]
+    fn cancel_after_commit_keeps_backup() {
+        let (_dir, core, runner, mut ops, host) = setup();
+        worktree(&core, "a", "/work/a");
+        status(&runner, "@@uncommitted 1\n@@ahead 1\n@@end\n");
+        parts(&runner);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        ops.backup_context.after_commit = Some(JobHandle::from_fns(
+            || {},
+            move || {
+                ready_tx.send(()).unwrap();
+                release_rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                Ok(true)
+            },
+        ));
+        let job = ops.backup_create(&host.id, BackupReason::Manual).unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let backup = ops.backup_list().unwrap().remove(0);
+        assert!(backup.complete);
+        assert_eq!(ops.ops_jobs()[0].phase, JobPhase::Running);
+        ops.ops_job_cancel(&job.id);
+        release_tx.send(()).unwrap();
+        assert_eq!(finished(&ops, &job.id).phase, JobPhase::Done);
+        assert_eq!(count(&core), 1);
+        assert!(ops.backup_list().unwrap()[0].complete);
+        assert!(Path::new(&backup.path).is_dir());
+    }
+
+    // S-OPS-6
+    #[test]
     fn backup_parts_per_worktree() {
         let (dir, core, runner, ops, host) = setup();
         for (id, path) in [
@@ -775,6 +1046,28 @@ mod tests {
     // S-OPS-6
     #[test]
     fn work_backup_script_constant_read_only() {
+        assert_eq!(
+            WORK_BACKUP_SCRIPT
+                .matches("rev-list --count HEAD --branches --not --remotes")
+                .count(),
+            2
+        );
+        assert!(WORK_BACKUP_SCRIPT.contains("bundle create - HEAD --branches --not --remotes"));
+        assert!(WORK_BACKUP_SCRIPT.contains("rev-parse --verify -q HEAD"));
+        assert!(WORK_BACKUP_SCRIPT.contains("diff --binary --no-ext-diff --no-textconv --cached"));
+        let skipped = WORK_BACKUP_SCRIPT
+            .split("if [ \"$1\" = skipped ]; then")
+            .nth(1)
+            .unwrap()
+            .split("    else")
+            .next()
+            .unwrap();
+        let untracked = WORK_BACKUP_SCRIPT
+            .split("    else\n        { git")
+            .nth(1)
+            .unwrap();
+        assert!(skipped.contains("[ -d \"$f\" ]"));
+        assert!(untracked.contains("[ -d \"$f\" ] && continue"));
         assert!(!WORK_BACKUP_SCRIPT.is_empty(), "backup script missing");
         let words: Vec<_> = WORK_BACKUP_SCRIPT
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
@@ -833,7 +1126,7 @@ mod tests {
     // S-OPS-6
     #[test]
     fn cap_and_big_file_skipped() {
-        let (_dir, core, runner, ops, host) = setup();
+        let (_dir, core, runner, mut ops, host) = setup();
         worktree(&core, "a", "/work/a");
         status(&runner, "@@uncommitted 1\n@@ahead 0\n@@end\n");
         parts(&runner);
@@ -841,7 +1134,7 @@ mod tests {
         assert_eq!(finished(&ops, &job.id).phase, JobPhase::Done);
         let backup = ops.backup_list().unwrap().remove(0);
         assert_eq!(backup.worktrees[0].skipped_files, ["large.bin"]);
-        // A sparse file consumes almost the entire total budget without allocating 2 GB.
+        ops.backup_context.cap = 32;
         status(&runner, "@@uncommitted 1\n@@ahead 0\n@@end\n");
         let weak = Arc::downgrade(&runner);
         runner
@@ -856,7 +1149,8 @@ mod tests {
                     let Some(RecordedCall::Spawn(_, _, out, cap)) = calls.last() else {
                         panic!("stream");
                     };
-                    std::fs::File::create(out)?.set_len(*cap - 1)?;
+                    assert_eq!(*cap, 32, "backup context cap must reach the runner");
+                    std::fs::write(out, vec![0; *cap as usize - 1])?;
                     Ok(true)
                 },
             )));
@@ -927,24 +1221,40 @@ mod tests {
         ops.ops_job_cancel(&job.id);
         assert_eq!(finished(&ops, &job.id).phase, JobPhase::Cancelled);
         assert_eq!(count(&core), 0);
+        let calls = runner.calls.lock().unwrap();
+        let Some(RecordedCall::Spawn(_, _, out, _)) = calls.last() else {
+            panic!("stream");
+        };
+        assert!(!out.parent().unwrap().parent().unwrap().exists());
     }
     // S-OPS-6
     #[test]
     fn startup_sweeps_incomplete() {
         let (dir, core, _runner, _ops, _host) = setup();
         let root = dir.path().join("backups");
-        let partial = root.join("partial");
-        let complete = root.join("complete");
+        let partial = root.join("host/partial");
+        let complete = root.join("host/complete");
         let outside = dir.path().join("outside");
-        for p in [&partial, &complete, &outside] {
+        let evil = dir.path().join("backups-evil/host/partial");
+        let shallow = root.join("shallow");
+        for p in [&partial, &complete, &outside, &evil, &shallow] {
             std::fs::create_dir_all(p).unwrap();
         }
         insert(&core, "partial", &partial, false, SystemTime::now());
         insert(&core, "complete", &complete, true, SystemTime::now());
         insert(&core, "outside", &outside, false, SystemTime::now());
+        insert(&core, "evil", &evil, false, SystemTime::now());
+        insert(
+            &core,
+            "parent",
+            &root.join("..").join("outside"),
+            false,
+            SystemTime::now(),
+        );
+        insert(&core, "shallow", &shallow, false, SystemTime::now());
         let reopened = crate::Core::open(dir.path(), Arc::new(NullSink)).unwrap();
         assert!(!partial.exists());
-        assert!(complete.exists() && outside.exists());
+        assert!(complete.exists() && outside.exists() && evil.exists() && shallow.exists());
         assert_eq!(count(&reopened), 1);
     }
     // S-OPS-7
@@ -1048,10 +1358,21 @@ mod tests {
     // S-OPS-6
     #[test]
     fn backup_host_slug_collisions_stay_separate() {
-        let (_dir, core, _runner, ops, _host) = setup();
+        let (_dir, core, runner, ops, _host) = setup();
         let a = core.hosts.add_ssh("a@b").unwrap();
         let b = core.hosts.add_ssh("a_b").unwrap();
+        for (id, host) in [("a", &a), ("b", &b)] {
+            worktree(&core, id, &format!("/work/{id}"));
+            core.db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                    params![host.id, id],
+                )
+                .unwrap();
+        }
         for host in [&a, &b, &a] {
+            status(&runner, "@@skipped\n@@end\n");
             let job = ops.backup_create(&host.id, BackupReason::Manual).unwrap();
             assert_eq!(finished(&ops, &job.id).phase, JobPhase::Done);
         }
@@ -1108,6 +1429,16 @@ mod tests {
         assert!(
             require_backup(&core.db, &host.id, BackupNeed::Required, Some("fresh"), now).is_ok()
         );
+        core.db.conn().execute("UPDATE backups SET manifest=?1 WHERE id='fresh'", [r#"[{"path":"/work/a","sessionId":null,"patchBytes":0,"untrackedFiles":0,"skippedFiles":[],"bundleCommits":0,"statusSkipped":"git_config_unsafe"}]"#]).unwrap();
+        assert!(
+            require_backup(&core.db, &host.id, BackupNeed::Offered, Some("fresh"), now).is_ok()
+        );
+        assert_eq!(
+            require_backup(&core.db, &host.id, BackupNeed::Required, Some("fresh"), now)
+                .unwrap_err()
+                .to_string(),
+            "backup_not_usable"
+        );
     }
     // S-OPS-7
     #[test]
@@ -1141,10 +1472,17 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let outside = dir.path().join("outside");
         std::fs::create_dir(&outside).unwrap();
+        let evil = dir.path().join("backups-evil/host/time");
+        let shallow = root.join("host");
+        for path in [&evil, &shallow] {
+            std::fs::create_dir_all(path).unwrap();
+        }
         for (id, path) in [
             ("outside", outside.clone()),
             ("parent", root.join("..").join("outside")),
             ("root", root.clone()),
+            ("evil", evil.clone()),
+            ("shallow", shallow.clone()),
         ] {
             insert(&core, id, &path, true, SystemTime::now());
             assert_eq!(
@@ -1152,6 +1490,7 @@ mod tests {
                 "backup_path_refused"
             );
             assert!(outside.exists());
+            assert!(evil.exists() && shallow.exists());
         }
         let link = root.join("link");
         #[cfg(windows)]
@@ -1178,7 +1517,12 @@ mod tests {
             "backup_path_refused"
         );
         assert!(file.exists());
-        let good = root.join("good");
+        let missing = root.join("host/missing");
+        insert(&core, "missing", &missing, true, SystemTime::now());
+        ops.backup_delete("missing").unwrap();
+        assert!(!ops.backup_list().unwrap().iter().any(|b| b.id == "missing"));
+        assert!(shallow.exists() && outside.exists() && evil.exists());
+        let good = root.join("host/good");
         std::fs::create_dir(&good).unwrap();
         insert(&core, "good", &good, true, SystemTime::now());
         ops.backup_delete("good").unwrap();

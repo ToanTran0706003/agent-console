@@ -328,6 +328,7 @@ impl Busy {
     }
 }
 pub struct OpsService {
+    backup_context: backup::BackupContext,
     data_dir: std::path::PathBuf,
     pub runner: Arc<dyn OpsRunner>,
     sessions: Arc<crate::sessions::SessionService>,
@@ -440,6 +441,7 @@ impl OpsService {
         data_dir: std::path::PathBuf,
     ) -> Self {
         Self {
+            backup_context: Default::default(),
             data_dir,
             runner,
             sessions,
