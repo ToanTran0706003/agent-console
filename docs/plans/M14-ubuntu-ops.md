@@ -516,7 +516,7 @@ provision_terminal(host_id: String, items: Vec<ProvisionKey>, cols: u16, rows: u
 - `copy_command` holds the official install command for Claude and Codex, and `git config --global user.name "<name>"` with
   a placeholder. These are constants, never run by the app.
 
-- [ ] **Failing tests** (`// S-OPS-1`, `// S-OPS-2`):
+- [x] **Failing tests** (`// S-OPS-1`, `// S-OPS-2`):
   - `parse_provision_table` (all ready, tmux missing, no apt, sudo needs a password, unreadable → Unknown);
   - `provision_check_script_constant_read_only`;
   - `provision_keys_allowlist`;
@@ -525,7 +525,7 @@ provision_terminal(host_id: String, items: Vec<ProvisionKey>, cols: u16, rows: u
   - `pty_input_never_logged` (captured log during a pretend install with typed bytes holds none of them);
   - `agent_clis_are_copy_only`;
   - `fake_provision_check` (`ui/src/ipc/fake.provision.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::provision pty_input_never_logged`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::provision pty_input_never_logged`;
   `npm --prefix ui test -- src/ipc/fake.provision.test.ts`; `npm run check`.
 
 **Review:** security: sudo only through the user's own typing; the install script never upgrades and never fetches code.

@@ -306,6 +306,9 @@ fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) 
 /// except the harmless `wsl.exe -l -q` of `detect`.
 pub struct HostService {
     db: Arc<Db>,
+    last_preflight: std::sync::Mutex<
+        std::collections::HashMap<String, (Host, crate::monitor::Preflight, std::time::Instant)>,
+    >,
     /// The ssh forwards that this app has open (M11-T19, S-VM-12): in memory only, none is ever made again at start.
     forwards: ports::Forwards,
 }
@@ -314,6 +317,7 @@ impl HostService {
     pub fn new(db: Arc<Db>) -> HostService {
         HostService {
             db,
+            last_preflight: Default::default(),
             forwards: ports::Forwards::default(),
         }
     }
@@ -457,6 +461,10 @@ impl HostService {
         }
         watchdog.invalidate(id);
         drop(watchdog);
+        self.last_preflight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
         if enabled == Some(false) {
             // a host that is switched off is asked nothing, and its port forwards (M11-T19) end with it
             self.forwards.stop_host(id);
@@ -496,6 +504,10 @@ impl HostService {
         drop(conn);
         watchdog.invalidate(id);
         drop(watchdog);
+        self.last_preflight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
         self.forwards.stop_host(id);
         Ok(())
     }
