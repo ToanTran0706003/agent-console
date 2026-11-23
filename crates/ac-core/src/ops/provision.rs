@@ -59,8 +59,10 @@ pub const PROVISION_CHECK_SCRIPT: &str = concat!(
     "echo @@apt\nif command -v apt-get >/dev/null 2>&1; then echo yes; else echo no; fi\n",
     "echo @@sudo\n",
     "if command -v sudo >/dev/null 2>&1; then\n",
-    "    sudo -n -l >/dev/null 2>&1; code=$?\n",
-    "    case $code in 0) echo nopasswd;; 1) echo password;; *) echo none;; esac\n",
+    "    sudo_error=$(sudo -n -l 2>&1 >/dev/null); code=$?\n",
+    "    if [ \"$code\" = 0 ]; then echo nopasswd; else\n",
+    "        case $sudo_error in *'a password is required'*) echo password;; *) echo none;; esac\n",
+    "    fi\n",
     "else echo none; fi\necho @@end\n",
 );
 pub const PROVISION_SCRIPT: &str = concat!(
@@ -350,6 +352,38 @@ fn provision_host(host: &crate::model::Host) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn terminal_ready(
+    host: &crate::model::Host,
+    read_running: impl FnOnce() -> Option<Vec<String>>,
+) -> Result<()> {
+    provision_host(host)?;
+    let root = host.work_root.as_deref().expect("validated root");
+    if crate::git::posix_path(root)? != root || !crate::recovery::wsl_ready(host, read_running) {
+        return Err(CoreError::Invalid("provision_host".into()));
+    }
+    Ok(())
+}
+
+pub(crate) fn terminal_argv(
+    host: &crate::model::Host,
+    keys: &[&str],
+) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>)> {
+    let root = host
+        .work_root
+        .as_deref()
+        .ok_or_else(|| CoreError::Invalid("provision_host".into()))?;
+    let words: Vec<_> = ["-c", PROVISION_SCRIPT, "sh"]
+        .into_iter()
+        .chain(keys.iter().copied())
+        .chain([root])
+        .collect();
+    let (program, mut args) = crate::hosts::exec::host_argv(host, None, "sh", &words)?;
+    if host.kind == crate::model::HostKind::Ssh {
+        args.insert(0, "-tt".into());
+    }
+    Ok((program, args))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +447,55 @@ mod tests {
         );
         let denied = parse_provision(&COMPLETE.replace("\nok\n", "\ndenied\n"), &preflight);
         assert!(!item(&denied, ProvisionKey::WorkRoot).fixable);
+        let no_sudo = parse_provision(
+            &COMPLETE
+                .replace("git version 2.43", "")
+                .replace("tmux 3.4", "")
+                .replace("nopasswd", "none"),
+            &preflight,
+        );
+        assert_eq!(
+            item(&no_sudo, ProvisionKey::Sudo).detail.as_deref(),
+            Some("none")
+        );
+        for key in [ProvisionKey::Git, ProvisionKey::Tmux] {
+            assert!(!item(&no_sudo, key).fixable);
+        }
+    }
+    // S-OPS-1
+    #[test]
+    fn provision_sudo_denied_is_not_password() {
+        assert!(PROVISION_CHECK_SCRIPT.contains("sudo -n -l 2>&1 >/dev/null"));
+        assert!(PROVISION_CHECK_SCRIPT.contains("*'a password is required'*) echo password;;"));
+        assert!(PROVISION_CHECK_SCRIPT.contains("*) echo none;;"));
+        assert!(!PROVISION_CHECK_SCRIPT.contains("1) echo password"));
+    }
+    // S-OPS-2
+    #[test]
+    fn provision_terminal_refuses_stopped_wsl() {
+        let host = crate::hosts::exec::rows::wsl("ac-test-provision");
+        let host = crate::model::Host {
+            work_root: Some("/work".into()),
+            enabled: true,
+            ..host
+        };
+        assert!(terminal_ready(&host, || Some(vec![])).is_err());
+        assert!(terminal_ready(&host, || None).is_err());
+        assert!(terminal_ready(&host, || Some(vec!["ac-test-provision".into()])).is_ok());
+    }
+    // S-OPS-2
+    #[test]
+    fn provision_terminal_refuses_noncanonical_root() {
+        for root in ["//work", "/work//child", "/work/./child", "//", "/./"] {
+            let host = crate::model::Host {
+                work_root: Some(root.into()),
+                ..crate::hosts::exec::rows::ssh("fixture")
+            };
+            assert!(
+                terminal_ready(&host, || panic!("SSH needs no WSL read")).is_err(),
+                "noncanonical root accepted"
+            );
+        }
     }
     // S-OPS-1
     #[test]
@@ -449,6 +532,53 @@ mod tests {
     // S-OPS-2
     #[test]
     fn provision_keys_allowlist() {
+        for host in [
+            crate::hosts::exec::rows::wsl("ac-test-provision"),
+            crate::hosts::exec::rows::ssh("fixture"),
+        ] {
+            let host = crate::model::Host {
+                work_root: Some("/work space".into()),
+                ..host
+            };
+            let (program, args) = terminal_argv(&host, &["git", "tmux", "work_root"]).unwrap();
+            assert!(!args.iter().any(|arg| arg == "-u" || arg == "root"));
+            if host.kind == crate::model::HostKind::Ssh {
+                assert!(program == std::path::Path::new("ssh.exe"));
+                assert!(args.first().is_some_and(|arg| arg == "-tt"));
+                let expected = [
+                    "sh",
+                    "-c",
+                    PROVISION_SCRIPT,
+                    "sh",
+                    "git",
+                    "tmux",
+                    "work_root",
+                    "/work space",
+                ]
+                .map(crate::hosts::exec::sh_quote)
+                .join(" ");
+                assert!(args.last().is_some_and(|arg| arg == expected.as_str()));
+            } else {
+                assert!(program.file_stem() == Some(std::ffi::OsStr::new("wsl")));
+                assert!(program.extension() == Some(std::ffi::OsStr::new("exe")));
+                let expected: Vec<std::ffi::OsString> = [
+                    "-d",
+                    "ac-test-provision",
+                    "--exec",
+                    "sh",
+                    "-c",
+                    PROVISION_SCRIPT,
+                    "sh",
+                    "git",
+                    "tmux",
+                    "work_root",
+                    "/work space",
+                ]
+                .map(Into::into)
+                .into();
+                assert!(args == expected);
+            }
+        }
         for keys in [
             vec![],
             vec![ProvisionKey::Claude],

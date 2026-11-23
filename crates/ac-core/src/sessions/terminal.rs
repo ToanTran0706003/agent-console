@@ -2968,6 +2968,11 @@ impl TerminalRuntime {
             if fresh != *host
                 || !host.enabled
                 || !matches!(host.kind, HostKind::Wsl | HostKind::Ssh)
+                || crate::ops::provision::terminal_ready(
+                    host,
+                    crate::monitor::remote::read_wsl_running,
+                )
+                .is_err()
                 || self
                     .shutting_down
                     .load(std::sync::atomic::Ordering::Acquire)
@@ -2977,19 +2982,8 @@ impl TerminalRuntime {
             Ok(())
         };
         validate()?;
-        let work_root = host
-            .work_root
-            .as_deref()
-            .filter(|root| crate::hosts::valid_work_root(root))
-            .ok_or_else(remote_refused)?;
         let build_spec = || -> Result<PtySpec> {
-            let words: Vec<_> = ["-c", crate::ops::provision::PROVISION_SCRIPT, "sh"]
-                .into_iter()
-                .chain(keys.iter().copied())
-                .chain([work_root])
-                .collect();
-            let (program, mut args) = crate::hosts::exec::host_argv(host, None, "sh", &words)?;
-            interactive_transport(host, RemoteTerminalAction::Attach, &mut args);
+            let (program, args) = crate::ops::provision::terminal_argv(host, keys)?;
             let program = program
                 .to_str()
                 .and_then(crate::proc::resolve_program)

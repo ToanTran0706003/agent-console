@@ -311,11 +311,11 @@ impl HostService {
         self.last_preflight
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(id.into(), (host, result.clone()));
+            .insert(id.into(), (host, result.clone(), std::time::Instant::now()));
         Ok(result)
     }
 
-    /// The last explicit preflight, only while the host configuration still matches it. Never starts a probe.
+    /// The last explicit preflight, at most ten minutes old and for the same configuration. Never starts a probe.
     pub fn latest_preflight(&self, id: &str) -> Result<Option<Preflight>> {
         let host = self.get(id)?;
         Ok(self
@@ -323,8 +323,8 @@ impl HostService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(id)
-            .filter(|(checked, _)| *checked == host)
-            .map(|(_, result)| result.clone()))
+            .filter(|(checked, _, at)| *checked == host && at.elapsed() <= Duration::from_secs(600))
+            .map(|(_, result, _)| result.clone()))
     }
 }
 
@@ -338,6 +338,73 @@ mod tests {
     use crate::hosts::exec::rows::{docker, ssh, wsl};
     use crate::hosts::exec::sh_quote;
     use crate::CoreError;
+
+    // S-OPS-1
+    #[test]
+    fn preflight_cache_cleared_on_host_change() {
+        let svc = HostService::new(Arc::new(Db::open_in_memory().unwrap()));
+        let host = svc.add_ssh("fixture").unwrap();
+        let host = svc
+            .update(
+                &host.id,
+                crate::model::HostPatch {
+                    enabled: None,
+                    work_root: Some(Some("/work".into())),
+                },
+            )
+            .unwrap();
+        let seed = || {
+            svc.last_preflight.lock().unwrap().insert(
+                host.id.clone(),
+                (
+                    host.clone(),
+                    Preflight::default(),
+                    std::time::Instant::now(),
+                ),
+            );
+        };
+        seed();
+        assert!(svc.latest_preflight(&host.id).unwrap().is_some());
+        svc.update(
+            &host.id,
+            crate::model::HostPatch {
+                enabled: Some(false),
+                work_root: None,
+            },
+        )
+        .unwrap();
+        assert!(!svc.last_preflight.lock().unwrap().contains_key(&host.id));
+        svc.update(
+            &host.id,
+            crate::model::HostPatch {
+                enabled: Some(true),
+                work_root: None,
+            },
+        )
+        .unwrap();
+        assert!(svc.latest_preflight(&host.id).unwrap().is_none());
+        seed();
+        svc.remove(&host.id).unwrap();
+        assert!(!svc.last_preflight.lock().unwrap().contains_key(&host.id));
+    }
+
+    // S-OPS-1
+    #[test]
+    fn preflight_cache_expires_after_ten_minutes() {
+        let svc = HostService::new(Arc::new(Db::open_in_memory().unwrap()));
+        let host = svc.add_ssh("fixture").unwrap();
+        for (seconds, fresh) in [(599, true), (601, false)] {
+            svc.last_preflight.lock().unwrap().insert(
+                host.id.clone(),
+                (
+                    host.clone(),
+                    Preflight::default(),
+                    std::time::Instant::now() - Duration::from_secs(seconds),
+                ),
+            );
+            assert_eq!(svc.latest_preflight(&host.id).unwrap().is_some(), fresh);
+        }
+    }
 
     /// The recorded output of a preflight on a real distro (PROTOCOLS "Remote hosts" answer 3).
     fn fixture(distro: &str, work_exists: bool) -> String {
