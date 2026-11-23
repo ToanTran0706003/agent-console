@@ -358,6 +358,7 @@ export class FakeApi implements Api {
     if (backupId !== null) {
       const backup = this.seed.backups?.find(b => b.id === backupId);
       const age = backup ? Date.now() - Date.parse(backup.createdAt) : NaN;
+      if (backup?.worktrees.some((w) => w.statusSkipped)) throw new Error("backup_has_skipped");
       if (!backup?.complete || backup.hostId !== (distro.hostId ?? `wsl:${distro.name}`) || !(age >= 0 && age <= 600_000)) throw new Error("backup_not_usable");
     }
     distro.state = "stopped";
