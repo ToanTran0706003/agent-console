@@ -817,10 +817,13 @@ fn plain_other_command(command: &str) -> bool {
         && path.rsplit('/').next() != Some("reboot")
 }
 
-/// True when the query output lists anything but our own `-c core.fsmonitor=false`, which the
-/// builder passes exactly once. Output that cannot be told apart from a configured filter counts as one.
+/// Ignore global/system configuration and our own flag (passed exactly once).
+/// Repository-controlled or unrecognized output is unsafe.
 fn unsafe_git_config(config: &str) -> bool {
-    let lines: Vec<_> = config.lines().collect();
+    let lines: Vec<_> = config
+        .lines()
+        .filter(|line| !matches!(line.split_once('\t'), Some(("global" | "system", _))))
+        .collect();
     lines.len() > 1 || lines.iter().any(|line| *line != OWN_FSMONITOR_FLAG)
 }
 
@@ -2860,7 +2863,6 @@ mod tests {
         assert_status_skipped_for(&[
             "local\tfilter.x.clean cat\n",
             "local\tfilter.x.process git-lfs filter-process\n",
-            "system\tfilter.lfs.smudge git-lfs smudge -- %f\n",
             "command\tcore.fsmonitor false\nlocal\tfilter.x.clean cat\n",
             // Unreadable output is not proof that nothing is configured.
             "filter.x.clean cat without a scope\n",
@@ -2871,7 +2873,6 @@ mod tests {
     #[test]
     fn git_fsmonitor_configured_never_runs_status() {
         assert_status_skipped_for(&[
-            "global\tcore.fsmonitor /home/demo/hook\n",
             "local\tcore.fsmonitor true\n",
             "local\tcore.fsmonitor false\n",
             "worktree\tcore.fsmonitor /srv/hook\ncommand\tcore.fsmonitor false\n",
@@ -2895,6 +2896,29 @@ mod tests {
         assert_eq!(sent, ["config", "rev-list"]);
         assert_eq!(c.dirty[0].status_skipped, None);
         assert_eq!(c.reason.as_deref(), Some("git_status_failed"));
+    }
+
+    // S-OPS-6
+    #[test]
+    fn git_config_scope_table() {
+        for (config, unsafe_expected) in [
+            ("global\tfilter.lfs.clean cat\n", false),
+            ("system\tfilter.lfs.smudge cat\n", false),
+            (
+                "global\tcore.fsmonitor hook\ncommand\tcore.fsmonitor false\n",
+                false,
+            ),
+            ("local\tfilter.lfs.clean cat\n", true),
+            ("worktree\tcore.fsmonitor false\n", true),
+            ("unknown\tfilter.lfs.clean cat\n", true),
+            ("command\tcore.fsmonitor false\n", false),
+        ] {
+            assert_eq!(
+                unsafe_git_config(config),
+                unsafe_expected,
+                "scope classified incorrectly"
+            );
+        }
     }
 
     // S-UB-7

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
+import { defaultSeed } from "./seed";
 
 // S-OPS-4
 // S-OPS-5
@@ -41,4 +42,17 @@ it("fake_wsl_list_start_stop", async () => {
   await expect(api.wslStop(running.name, 2, null)).rejects.toThrow("distro_not_running");
   rows[0]!.sessions = 999;
   expect((await api.wslDistros())[0]!.sessions).toBe(2);
+});
+
+// S-OPS-7
+it("fake_backup_with_skipped_worktree_not_usable", async () => {
+  const seed = defaultSeed();
+  const api = new FakeApi(seed);
+  const running = (await api.wslDistros()).find(d => d.state === "running")!;
+  seed.backups!.push({
+    id: "b-skipped", hostId: running.hostId ?? `wsl:${running.name}`, hostName: running.name, kind: "work", reason: "before_stop",
+    path: "C:/demo/b", bytes: 1, complete: true, createdAt: new Date().toISOString(),
+    worktrees: [{ path: "/work/a", sessionId: null, patchBytes: 0, untrackedFiles: 0, skippedFiles: [], bundleCommits: 0, statusSkipped: "git_config" }],
+  });
+  await expect(api.wslStop(running.name, running.sessions, "b-skipped")).rejects.toThrow("backup_has_skipped");
 });
