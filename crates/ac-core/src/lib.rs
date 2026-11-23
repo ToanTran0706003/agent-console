@@ -108,6 +108,7 @@ impl Core {
                 Arc::new(ops::ProcRunner),
                 self.sessions.clone(),
                 self.team.clone(),
+                self.data_dir.clone(),
             )
         })
     }
@@ -286,6 +287,7 @@ impl Core {
         // Token files of a run that did not end cleanly (S-TEAM-10); no agent of this run exists yet.
         team::launch::remove_stale(data_dir);
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
+        ops::backup::sweep_incomplete(&db, data_dir)?;
         sessions::queue::QueueStore::backfill(&db)?;
         #[cfg(windows)]
         let backend = Box::new(power::Win32Power::new());

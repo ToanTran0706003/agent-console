@@ -281,6 +281,33 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  async backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> {
+    this.log("backupNeed", hostId, action);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    return host?.enabled && (host.kind === "ssh" || host.kind === "wsl") &&
+      ["distro_stop", "cleanup", "reboot"].includes(action) && this.seed.dirtyBackupHosts?.includes(hostId) ? "offered" : "none";
+  }
+  async backupCreate(hostId: string, reason: import("../bindings/BackupReason").BackupReason): Promise<import("../bindings/OpJob").OpJob> {
+    this.log("backupCreate", hostId, reason);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host?.enabled || !(host.kind === "ssh" || host.kind === "wsl")) throw new Error("backup_host_unsupported");
+    const id = crypto.randomUUID();
+    const job: import("../bindings/OpJob").OpJob = { id: crypto.randomUUID(), kind: "backup", hostId, distro: null, phase: "running", bytesDone: null, elapsedS: 0, error: null, backupId: id };
+    (this.seed.opsJobs ??= []).push(job);
+    // Complete the fake job before publishing the backup, matching the core's complete-only transition.
+    job.phase = "done";
+    (this.seed.backups ??= []).unshift({ id, hostId, hostName: host?.name ?? hostId, kind: "work", reason,
+      path: `C:/demo/backups/${id}`, bytes: 0, complete: true, createdAt: new Date().toISOString(), worktrees: [] });
+    return structuredClone(job);
+  }
+  async backupList(): Promise<import("../bindings/Backup").Backup[]> {
+    this.log("backupList");
+    return structuredClone(this.seed.backups ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  async backupDelete(id: string): Promise<void> {
+    this.log("backupDelete", id);
+    this.seed.backups = (this.seed.backups ?? []).filter(b => b.id !== id);
+  }
   async opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> {
     this.log("opsJobs");
     return structuredClone(this.seed.opsJobs ?? []);

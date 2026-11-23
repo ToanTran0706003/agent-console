@@ -218,8 +218,8 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-OPS-3 | **ACCEPTED GAP**: Accepted gap: planned in M14-T05 |
 | S-OPS-4 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
 | S-OPS-5 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
-| S-OPS-6 | crates/ac-core/tests/db_m14.rs::migration_m14_keeps_rows<br>crates/ac-core/tests/db_m14.rs::backup_survives_host_removal<br>crates/ac-core/tests/db_m14.rs::backup_kind_and_reason_checked |
-| S-OPS-7 | **ACCEPTED GAP**: Accepted gap: planned in M14-T04 |
+| S-OPS-6 | ui/src/ipc/fake.backup.test.ts::fake_backup_create_list_delete<br>crates/ac-core/src/ops/backup.rs::backup_refused_without_worktrees<br>crates/ac-core/src/ops/backup.rs::startup_sweep_removal_failure_keeps_row_and_opens<br>crates/ac-core/src/ops/backup.rs::nested_repositories_are_skipped<br>crates/ac-core/src/ops/backup.rs::cancel_before_commit_leaves_nothing<br>crates/ac-core/src/ops/backup.rs::cancel_after_commit_keeps_backup<br>crates/ac-core/src/ops/backup.rs::backup_parts_per_worktree<br>crates/ac-core/src/ops/backup.rs::work_backup_script_constant_read_only<br>crates/ac-core/src/ops/backup.rs::cap_and_big_file_skipped<br>crates/ac-core/src/ops/backup.rs::backup_cut_short_never_complete<br>crates/ac-core/src/ops/backup.rs::startup_sweeps_incomplete<br>crates/ac-core/src/ops/backup.rs::skipped_and_unreadable_status_are_dirty<br>crates/ac-core/src/ops/backup.rs::backup_refuses_unsupported_hosts_before_running<br>crates/ac-core/src/ops/backup.rs::backup_host_slug_collisions_stay_separate<br>crates/ac-core/src/ops/backup.rs::delete_only_inside_backups_root<br>crates/ac-core/tests/db_m14.rs::migration_m14_keeps_rows<br>crates/ac-core/tests/db_m14.rs::backup_survives_host_removal<br>crates/ac-core/tests/db_m14.rs::backup_kind_and_reason_checked |
+| S-OPS-7 | crates/ac-core/src/ops/backup.rs::backup_need_table<br>crates/ac-core/src/ops/backup.rs::skipped_and_unreadable_status_are_dirty<br>crates/ac-core/src/ops/backup.rs::required_needs_fresh_complete_backup<br>crates/ac-core/src/ops/backup.rs::failed_backup_stops_action |
 | S-OPS-8 | ui/src/ipc/fake.ops.test.ts::fake_ops_jobs_and_cancel<br>crates/ac-core/src/ops/mod.rs::guard_refuses_while_working<br>crates/ac-core/src/ops/mod.rs::pending_workers_are_read_from_team_service<br>crates/ac-core/src/ops/mod.rs::second_op_on_host_refused<br>crates/ac-core/src/ops/mod.rs::hold_released_on_error_and_panic<br>crates/ac-core/src/ops/mod.rs::holds_block_create_while_op_runs<br>crates/ac-core/src/ops/mod.rs::busy_error_round_trip<br>crates/ac-core/src/ops/mod.rs::cancel_kills_job_and_runs_cleanup<br>crates/ac-core/src/ops/mod.rs::ops_log_keys_fixed<br>crates/ac-core/src/ops/mod.rs::failed_job_stops_handle_before_cleanup<br>crates/ac-core/src/ops/mod.rs::cleanup_skipped_on_success<br>crates/ac-core/src/ops/mod.rs::jobs_keep_recent_results_and_release_after_panic<br>crates/ac-core/src/ops/mod.rs::spawn_to_file_caps_and_never_overwrites<br>crates/ac-core/src/ops/mod.rs::spawn_output_fixture<br>crates/ac-core/src/ops/mod.rs::job_finalizes_after_kill_and_cleanup_panics<br>crates/ac-core/src/ops/mod.rs::cancel_after_body_finishes_preserves_done<br>crates/ac-core/src/ops/mod.rs::no_wsl_exe_outside_runner |
 | S-OPS-9 | **ACCEPTED GAP**: Accepted gap: planned in M14-T08 |
 | S-OPS-10 | **ACCEPTED GAP**: Accepted gap: planned in M14-T08 |
@@ -273,8 +273,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-OPS-3: Accepted gap: planned in M14-T05
 - S-OPS-4: Accepted gap: planned in M14-T06
 - S-OPS-5: Accepted gap: planned in M14-T06
-- S-OPS-6: Accepted gap: planned in M14-T04
-- S-OPS-7: Accepted gap: planned in M14-T04
 - S-OPS-9: Accepted gap: planned in M14-T08
 - S-OPS-10: Accepted gap: planned in M14-T08
 - S-OPS-11: Accepted gap: planned in M14-T10
