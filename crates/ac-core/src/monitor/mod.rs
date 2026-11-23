@@ -36,6 +36,7 @@ pub struct HostSnapshot {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum HostState {
+    NoData,
     Running,
     Stopped,
     Unreachable,

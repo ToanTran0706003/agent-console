@@ -27,10 +27,12 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 /** Settings blocks as Rust defaults them (S-SE-2). Each settings package replaces its own entry with its defaults. */
 export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   "terminal" | "network" | "agents_launch" | "chat" | "appearance" | "statusbar" | "notifications" | "general"
-  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background" | "team"> = {
+  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background" | "team" | "hosts_ops"> = {
+  hosts_ops: { auto_reconnect: true },
   team: { max_workers_per_session: 4, max_workers_global: 8, min_free_ram_mb: 1536, min_free_disk_gb: 5, token_budget: 0 },
   background: { file: "", source_name: "", animated: false, width: 0, height: 0, bytes: 0, fit: "cover", dim: 40, blur: false, paused: false, pause_inactive: true, panel_transparency: 0 },
   terminal: {
+    select_without_shift: true,
     font_size: 13, font_family: "Cascadia Mono, Consolas, monospace", font_weight: 400, font_weight_bold: 700,
     line_height: 1, cursor_style: "block", cursor_blink: false, scrollback: 10000, scroll_sensitivity: 1,
     fast_scroll_sensitivity: 5, scroll_on_input: true, copy_on_select: true, copy_trims_gutter: true,
@@ -85,6 +87,10 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  /** Deterministic launch failures for the team recovery preview. */
+  teamRestoreFailures?: Record<string, string>;
+  teamRestoreQueued?: Record<string, string>;
+  teamPendingTasks?: Record<string, string>;
   restoreOutcomes: Record<string, import("../bindings/RestoreOutcome").RestoreOutcome>;
   scrollStates: Record<string, import("../bindings/ScrollState").ScrollState>;
   lostEntries: import("../bindings/LostEntry").LostEntry[];
@@ -107,6 +113,8 @@ export type Seed = {
   projects: Project[];
   scans: Record<string, ScanResult>;
   hosts: Host[];
+  rebootCheck: Pick<import("../bindings/RebootCheck").RebootCheck,
+    "permission" | "sudoersHint" | "liveTmux" | "dirty" | "rebootRequired" | "updates" | "securityUpdates">;
   /** What `sshAliases` returns: the `Host` names of a pretend `~/.ssh/config`. */
   sshAliases: string[];
   sessions: Session[];
@@ -470,6 +478,10 @@ export function defaultSeed(): Seed {
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
       { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false, target: null, work_root: null },
     ],
+    rebootCheck: {
+      permission: "sudo", sudoersHint: "demo ALL=(root) NOPASSWD: /usr/sbin/reboot",
+      liveTmux: 0, dirty: [], rebootRequired: true, updates: 12, securityUpdates: 5,
+    },
     sshAliases: ["build-box", "staging"],
     sessions: seedSessions(projects),
     // System default is virtual; only explicitly added isolated logins are stored.
@@ -644,6 +656,7 @@ export function teamSeed(seed: Seed = defaultSeed()): Seed {
     if (index === 3) result.transcripts[id]!.push(item(2, 1, { type: "notice", text: "notice.team_app_closed" }));
   }
   result.teamQueued = [{ queue_id: "team-q1", lead_id: lead.id, handle: "w6", title: "Queued worker", agent: "codex", edit: false, position: 1, reason: "session_limit" }];
+  result.teamPendingTasks = { "team-q1": "Review the queued task" };
   result.teamRequests = [true, false].map((edit, index) => ({ request_id: `team-r${index + 1}`, lead_id: lead.id, title: edit ? "Edit API" : "Review API", agent: "claude", edit, task: edit ? "Fix the API" : "Review the API" }));
   result.settings.team = { ...result.settings.team, token_budget: 100_000 };
   return result;

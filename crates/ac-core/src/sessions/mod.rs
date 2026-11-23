@@ -61,6 +61,18 @@ fn pick_repo<'a>(project: &'a Project, repo_id: Option<&str>) -> Result<Option<&
 }
 
 impl RuntimeReporter for SessionService {
+    fn remote_is_lost(&self, id: &str) -> Result<bool> {
+        Ok(self.db.conn().query_row(
+            "SELECT lost_reason IS NOT NULL FROM sessions WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+    fn reconnect_changed(&self, id: &str) {
+        if let Ok(session) = self.get(id) {
+            self.sink.emit(CoreEvent::SessionChanged(session));
+        }
+    }
     fn record_remote_boot(
         &self,
         id: &str,
@@ -70,6 +82,16 @@ impl RuntimeReporter for SessionService {
         if let Some(health) = health {
             crate::hosts::health::save_read(&self.db, host, health)?;
         }
+        self.record_retry_boot(id, host, health)
+    }
+    fn record_retry_boot(
+        &self,
+        id: &str,
+        host: &crate::model::Host,
+        health: Option<&crate::hosts::health::HostHealth>,
+    ) -> Result<()> {
+        // A successful attach proves only this session exists. Host-wide loss
+        // detection belongs to the monitor's health read, not a session retry.
         let boot = crate::hosts::boot::BootId::from_health(host.kind, health);
         // An unreadable part never overwrites a good recording: Unknown would hide a later reboot.
         let complete = boot.linux.is_some()
@@ -81,6 +103,20 @@ impl RuntimeReporter for SessionService {
     }
     fn detect_remote_loss(&self, host: &crate::model::Host) -> Result<()> {
         crate::recovery::RecoveryService::new(self.db.clone()).reconnect(host)
+    }
+    fn remote_missing(
+        &self,
+        id: &str,
+        host: &crate::model::Host,
+        boot: &crate::hosts::boot::BootId,
+        stopped: bool,
+    ) -> Result<()> {
+        crate::recovery::RecoveryService::new(self.db.clone())
+            .record_missing(id, host, boot, stopped)?;
+        if !self.remote_is_lost(id)? {
+            self.remote_ended(id, SessionState::Exited);
+        }
+        Ok(())
     }
     fn terminal_host_operation(&self, id: &str) -> Result<Arc<std::sync::Mutex<()>>> {
         Ok(self.db.host_operation(id))
@@ -241,7 +277,7 @@ impl SessionService {
         } else {
             None
         };
-        self.create_inner(input, team, None, &|| true)
+        self.create_inner(input, team, None, &|_| true)
     }
 
     // Consumed by TeamService in M10-T14; deliberately unavailable over IPC.
@@ -252,7 +288,7 @@ impl SessionService {
         lead_id: &str,
         mode: PermissionMode,
     ) -> Result<Session> {
-        self.create_worker_if(input, lead_id, mode, &|| true)
+        self.create_worker_if(input, lead_id, mode, &|_| true)
     }
 
     /// `create_worker`, except that its agent starts only if `may_start` still says so in the last moment before the
@@ -263,7 +299,7 @@ impl SessionService {
         input: CreateSessionInput,
         lead_id: &str,
         mode: PermissionMode,
-        may_start: &dyn Fn() -> bool,
+        may_start: &dyn Fn(&Session) -> bool,
     ) -> Result<Session> {
         if mode == PermissionMode::Bypass {
             return Err(CoreError::Invalid(
@@ -285,7 +321,7 @@ impl SessionService {
         input: CreateSessionInput,
         team: Option<TeamRole>,
         worker_mode: Option<PermissionMode>,
-        may_start: &dyn Fn() -> bool,
+        may_start: &dyn Fn(&Session) -> bool,
     ) -> Result<Session> {
         let mut project = self.projects.get(&input.project_id)?;
         project.config.workflow = project.config.workflow.normalized()?;
@@ -527,6 +563,7 @@ impl SessionService {
             });
         let now = now_rfc3339();
         let session = Session {
+            reconnect: None,
             team,
             id: new_id(),
             project_id: project.id.clone(),
@@ -620,11 +657,17 @@ impl SessionService {
             }
         }
         // The last look before a process exists: nothing that takes time is left between it and the spawn.
-        if !may_start() {
+        let started = self.runtime.start_if(&session, &mut || {
+            if !may_start(&session) {
+                return Ok(false);
+            }
+            hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
+            Ok(true)
+        });
+        if matches!(started, Ok(false)) {
             return self.set_state_input(&session.id, StateInput::Slept);
         }
-        hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
-        if let Err(error) = self.runtime.start(&session) {
+        if let Err(error) = started {
             hooks::lifecycle::clear_team_live(&self.db.conn(), &session.id)?;
             // ChatRuntime reports its own translated spawn error. Terminal and
             // other runtimes may only report Exited or return an error.
@@ -691,7 +734,11 @@ impl SessionService {
     }
 
     pub fn list(&self) -> Result<Vec<Session>> {
-        queries::list(&self.db.conn())
+        let mut sessions = queries::list(&self.db.conn())?;
+        for session in &mut sessions {
+            session.reconnect = self.runtime.reconnect_plan(&session.id);
+        }
+        Ok(sessions)
     }
 
     pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
@@ -759,7 +806,9 @@ impl SessionService {
     }
 
     pub fn get(&self, id: &str) -> Result<Session> {
-        queries::get(&self.db.conn(), id)
+        let mut session = queries::get(&self.db.conn(), id)?;
+        session.reconnect = self.runtime.reconnect_plan(id);
+        Ok(session)
     }
 
     /// Whether the transcript holds the notice `text` already: for a notice that is raised once per session.

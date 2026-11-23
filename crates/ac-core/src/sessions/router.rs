@@ -37,6 +37,9 @@ impl RuntimeRouter {
 }
 
 impl SessionRuntime for RuntimeRouter {
+    fn reconnect_plan(&self, id: &str) -> Option<crate::model::ReconnectPlan> {
+        self.terminal.reconnect_plan(id)
+    }
     fn supports_remote_terminal(&self) -> bool {
         self.terminal.supports_remote_terminal()
     }
@@ -51,6 +54,16 @@ impl SessionRuntime for RuntimeRouter {
                 self.terminal.start(session)
             }
             SessionMode::Chat => self.chat().start(session),
+        }
+    }
+
+    fn start_if(&self, s: &Session, allow: &mut dyn FnMut() -> Result<bool>) -> Result<bool> {
+        match s.mode {
+            SessionMode::Chat => self.chat().start_if(s, allow),
+            SessionMode::Terminal => {
+                let _launch = self.accounts.as_ref().map(|a| a.launch_guard());
+                self.terminal.start_if(s, allow)
+            }
         }
     }
 

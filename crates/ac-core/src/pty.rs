@@ -272,7 +272,7 @@ impl PtyManager {
     }
 
     pub fn open(&self, key: &str, spec: PtySpec, hooks: PtyHooks) -> Result<()> {
-        self.open_slot(key, spec, hooks, None)
+        self.open_checked(key, spec, hooks, None, &|| Ok(()))
     }
 
     pub(crate) fn reserve_restore<'a>(&'a self, key: &'a str) -> Result<Reservation<'a>> {
@@ -299,34 +299,18 @@ impl PtyManager {
         Ok(reservation)
     }
 
-    pub(crate) fn open_reserved(
-        &self,
-        key: &str,
-        spec: PtySpec,
-        hooks: PtyHooks,
-        reservation: Reservation<'_>,
-    ) -> Result<()> {
-        self.open_slot(key, spec, hooks, Some(reservation))
-    }
-
-    fn open_slot(
+    pub(crate) fn open_checked(
         &self,
         key: &str,
         spec: PtySpec,
         hooks: PtyHooks,
         reserved: Option<Reservation<'_>>,
+        valid: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         let reservation = match reserved {
             Some(reservation) => reservation,
             None => self.reserve_restore(key)?,
         };
-        #[cfg(test)]
-        {
-            let hook = self.before_spawn.lock().unwrap().take();
-            if let Some(hook) = hook {
-                hook(key);
-            }
-        }
         let pair = native_pty_system()
             .openpty(size(spec.cols, spec.rows))
             .map_err(pty_error)?;
@@ -348,6 +332,14 @@ impl PtyManager {
             command.env(name, value);
         }
         command.env("TERM", "xterm-256color");
+        #[cfg(test)]
+        {
+            let hook = self.before_spawn.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook(key);
+            }
+        }
+        valid()?;
         let child = pair.slave.spawn_command(command).map_err(pty_error)?;
         drop(pair.slave);
         #[cfg(windows)]
@@ -477,14 +469,31 @@ impl PtyManager {
     }
 
     pub fn write(&self, key: &str, data: &str) -> Result<()> {
+        self.write_gated(key, data, &mut || Ok(()))
+    }
+
+    /// Refusals before the gate (no writer, the program ended) have not handed any bytes off. After the gate, an `Err`
+    /// that `agents::is_unsent` knows put no byte in the terminal; any other may follow a partial write.
+    pub(crate) fn write_gated(
+        &self,
+        key: &str,
+        data: &str,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
         let entry = self.entry(key)?;
         let mut writer = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let writer = writer
             .as_mut()
+            .filter(|_| entry.alive.load(Ordering::Acquire))
             .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?;
-        writer.write_all(data.as_bytes())?;
-        writer.flush()?;
-        Ok(())
+        gate()?;
+        let mut sent = 0;
+        crate::proc::write_counted(writer, data.as_bytes(), &mut sent)
+            .and_then(|()| writer.flush())
+            .map_err(|e| match sent {
+                0 => CoreError::Process(format!("{}: {e}", crate::agents::UNSENT)),
+                _ => e.into(),
+            })
     }
 
     pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
@@ -526,6 +535,12 @@ impl PtyManager {
         }
         entries.remove(key);
         Ok(())
+    }
+
+    /// Whether the key has a terminal at all, running or ended.
+    #[cfg(test)]
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.entry(key).is_ok()
     }
 
     pub fn is_alive(&self, key: &str) -> bool {

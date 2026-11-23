@@ -614,47 +614,6 @@ S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
 
 **Review:** data loss: a row is deleted only after the start or the delivery succeeded.
 
-### Task M13-T10 (R): Team restore: `team_restore`, `team_pending_discard`
-
-**Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/team/mod.rs` (a restore entry point that goes through the
-normal admission and issues new tokens), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
-`ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.
-
-**Depends:** T08, T09. Remote teams need M11-T23 (BLOCKED); the local part does not wait for it, and a remote team row
-cannot occur until then. **∥M12:** no (ipc). **Flags:** security review, data loss.
-
-**Interfaces:**
-```rust
-pub enum MemberOutcome { Restored, Queued, NotRestored { reason: String }, LeftStopped }   // tag "kind"
-pub struct TeamRestoreReport { pub lead_id: String, pub members: Vec<(String, MemberOutcome)>,
-    pub queue_restored: u32, pub queue_total: u32, pub messages_delivered: u32, pub messages_total: u32 }
-team_restore(lead_id: String) -> TeamRestoreReport;
-team_pending_discard(lead_id: String) -> ();   // the two presses are in the UI; this deletes team_pending rows of that lead
-```
-Order (S-UB-5):
-1. The lead; if it fails, nothing else runs.
-2. The workers that were running or waiting, through admission.
-3. The queue, in `ord` order.
-4. The messages, once each.
-A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team_wait` carries the news.
-
-- [ ] **Failing tests** (`// S-UB-5`):
-  - `team_restore_lead_first_or_nothing`;
-  - `stopped_on_purpose_stay_stopped`;
-  - `workers_through_admission_may_queue`;
-  - `queue_order_kept`;
-  - `message_delivered_once` (a second `team_restore` delivers nothing again);
-  - `paused_budget_stays_paused`;
-  - `interrupted_turn_notice_not_resent`;
-  - `report_lists_every_member_and_item`;
-  - `fresh_team_tokens`;
-  - `discard_deletes_only_that_lead`;
-  - `fake_team_restore_report`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
-  `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
-
-**Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).
-
 ### Task M13-T08 (R): Restore: `lost_restore`
 
 **Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/sessions/terminal.rs` (a restore entry point over
@@ -724,6 +683,8 @@ S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
 
 ### Task M13-T10 (R): Team restore: `team_restore`, `team_pending_discard`
 
+> CEO ruling 22/11: at-most-once delivery
+
 **Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/team/mod.rs` (a restore entry point that goes through the
 normal admission and issues new tokens), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
 `ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.
@@ -746,7 +707,7 @@ Order (S-UB-5):
 4. The messages, once each.
 A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team_wait` carries the news.
 
-- [ ] **Failing tests** (`// S-UB-5`):
+- [x] **Failing tests** (`// S-UB-5`):
   - `team_restore_lead_first_or_nothing`;
   - `stopped_on_purpose_stay_stopped`;
   - `workers_through_admission_may_queue`;
@@ -758,7 +719,7 @@ A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team
   - `fresh_team_tokens`;
   - `discard_deletes_only_that_lead`;
   - `fake_team_restore_report`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
   `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
 
 **Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).
@@ -817,7 +778,7 @@ session_reconnect_stop(id: String) -> ();   // "Dừng tự nối"
 - No retry after an app restart, and none when `auto_reconnect` is off.
 - A probe with no block for 30 s, or two unreadable blocks in a row, gives `NoData`.
 
-- [ ] **Failing tests** (`// S-UB-13`):
+- [x] **Failing tests** (`// S-UB-13`):
   - `backoff_5_15_30_60_then_60_until_30min`;
   - `auto_reconnect_attach_only`;
   - `stops_when_tmux_gone_or_user_stops`;
@@ -826,7 +787,7 @@ session_reconnect_stop(id: String) -> ();   // "Dừng tự nối"
   - `no_data_after_30s_or_two_bad_blocks`;
   - `reopen_replaces_probe_process`;
   - `fake_monitor_reopen_and_reconnect_stop`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- backoff_5_15_30_60_then_60_until_30min auto_reconnect_attach_only stops_when_tmux_gone_or_user_stops never_after_restart setting_off_no_retry no_data_after_30s_or_two_bad_blocks reopen_replaces_probe_process`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- backoff_5_15_30_60_then_60_until_30min auto_reconnect_attach_only stops_when_tmux_gone_or_user_stops never_after_restart setting_off_no_retry no_data_after_30s_or_two_bad_blocks reopen_replaces_probe_process`;
   `npm --prefix ui test -- src/ipc/fake.reconnect.test.ts`; `npm run check`.
 
 ---
@@ -856,7 +817,7 @@ reboot_check(host_id: String) -> RebootCheck;
 - Git runs through `git::Runner::Host`: `status --porcelain=v2`; `rev-list --count HEAD --not --remotes`.
 - The check never sends a reboot.
 
-- [ ] **Failing tests** (`// S-UB-7`):
+- [x] **Failing tests** (`// S-UB-7`):
   - `reboot_refuses_local_wsl_docker`;
   - `parse_sudo_l_table` (root, NOPASSWD, password needed, not allowed, garbage → Unknown);
   - `root_needs_no_sudo`;
@@ -865,7 +826,7 @@ reboot_check(host_id: String) -> RebootCheck;
   - `check_never_sends_reboot`;
   - `reboot_argv_table` (check words only; no user text);
   - `fake_reboot_check_shape`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::reboot`; `npm --prefix ui test -- src/ipc/fake.reboot.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::reboot`; `npm --prefix ui test -- src/ipc/fake.reboot.test.ts`;
   `npm run check`.
 
 ### Task M13-T14 (R): Agent-aware maintenance: state machine and holds

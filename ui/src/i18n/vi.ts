@@ -307,6 +307,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "notice.steered": "Chen vào lượt đang chạy, không ngắt agent",
   "notice.stopped": "Đã dừng lượt đang chạy",
   "notice.team_app_closed": "Đã dừng vì app tắt",
+  "notice.team_restored_cut": "Đã khôi phục nhóm. Có thể cần chạy lại lượt bị gián đoạn.",
   "notice.team_worker_start_failed": "Không khởi động được {handle}",
   "notice.team_mcp_name_taken": "Không dùng được nhóm agent: .mcp.json của dự án có server tên ac_team",
   "notice.team_mcp_unreadable": "Không dùng được nhóm agent: không đọc được .mcp.json của dự án",

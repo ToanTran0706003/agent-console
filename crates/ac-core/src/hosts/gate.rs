@@ -67,6 +67,16 @@ impl HostGate {
         GATE.get_or_init(Self::default)
     }
 
+    /// Test seam: user-priority requests waiting for admission on `host_id`.
+    #[cfg(test)]
+    pub(crate) fn users(&self, host_id: &str) -> usize {
+        self.slots
+            .lock()
+            .unwrap()
+            .get(host_id)
+            .map_or(0, |slot| slot.users)
+    }
+
     pub fn run(
         &self,
         host_id: &str,
@@ -710,8 +720,19 @@ pub(crate) mod tests {
         let attach = source.split("let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::Attach)?;")
             .nth(1).unwrap().split("pub fn host_quick_terminal").next().unwrap();
         let compact: String = attach.chars().filter(|ch| !ch.is_whitespace()).collect();
-        assert!(compact.contains("self.pty.open("));
+        assert!(compact.contains("io.open(&self.pty,"));
         assert!(!compact.contains("HostGate") && !compact.contains("remote_capture("));
+        // Rustfmt may put the arguments on separate lines; inspect the IO trait
+        // independently of the attach call site as well.
+        let io = source
+            .split("trait RetryIo")
+            .nth(1)
+            .unwrap()
+            .split("struct SystemRetryIo")
+            .next()
+            .unwrap();
+        let io: String = io.chars().filter(|ch| !ch.is_whitespace()).collect();
+        assert!(io.contains("pty.open_checked(id,spec,hooks,reservation,valid)"));
         let probe = include_str!("../monitor/remote.rs");
         let production = probe.split("#[cfg(test)]").next().unwrap();
         assert!(!production.contains("HostGate"));

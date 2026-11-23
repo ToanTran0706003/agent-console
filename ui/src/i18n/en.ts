@@ -321,6 +321,7 @@ export const en = {
   "notice.steered": "Steered into the running turn",
   "notice.stopped": "Stopped the running turn",
   "notice.team_app_closed": "Stopped because the app closed",
+  "notice.team_restored_cut": "Team restored. The interrupted turn may need to be repeated.",
   "notice.team_worker_start_failed": "Could not start {handle}",
   "notice.team_mcp_name_taken": "Agent team unavailable: the project's .mcp.json has a server named ac_team",
   "notice.team_mcp_unreadable": "Agent team unavailable: the project's .mcp.json could not be read",

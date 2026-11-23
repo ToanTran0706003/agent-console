@@ -227,7 +227,8 @@ pub(crate) fn read_via(
     let mut command = proc::cmd(program);
     command.args(args);
     // Rechecked after admission: a background read may have waited in the gate.
-    let ready = move || allowed() && crate::recovery::wsl_ready(host, read_running);
+    // The token is read last, after the WSL list read that may take seconds.
+    let ready = move || crate::recovery::wsl_ready(host, read_running) && allowed();
     let captured = run(command, Box::new(ready));
     if matches!(captured, Err(CoreError::DeadlineExceeded)) {
         return Err(CoreError::DeadlineExceeded);
