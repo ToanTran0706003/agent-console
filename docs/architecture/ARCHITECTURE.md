@@ -1095,3 +1095,91 @@ The model action of S-SW-12 uses the existing `session_set_model_settings` (S-MD
 
 ### 17.6 UI
 `ui/src/features/switch/`: `AgentMenu` (header pill menu, card menu group, palette action), `SwitchDialog`, `SwitchDivider`, `HandoffViewer`, `LimitNotice`, `NearLimitNotice`, `ScheduledSendBar`, `SwitchBackNotice`. No new store: `Session.switch` arrives with `useSessions`; the dialog calls `handoffPreview` when it opens. i18n keys `sw.*` in fragments `ui/src/i18n/settings/sw<nn>.{vi,en}.ts` (glob-merged), one per UI task.
+
+## 18. Database client, batch 1 (S-DB-10..17, decided 2026-11-23)
+
+Plan: `docs/plans/M17-db-batch1.md`. No new dependency.
+
+### 18.1 Layout
+- **Rust:** `pgclient/catalog.rs` (new: one read-only round trip per database), `pgclient/export.rs` (Markdown; the export
+  registers under a tab id so `db_cancel` stops it and the `.part` file is deleted), `pgclient/run.rs` (`BUFFERS` with
+  `ANALYZE`; the prod check before any statement), `pgclient/mod.rs` (environment, duplicate, status, role check on save).
+- **UI:** `ui/src/state/dbWorkspace.ts` (the one store of DB view state; persisted to `localStorage` `ac.db.workspace`
+  through `persistable`), `features/db/plan/planModel.ts`, `features/db/grid/copyFormats.ts`, `RowStore` in
+  `features/db/resultPaging.tsx`, `features/db/catalog.ts` (`useDbCatalog`, `catalogFilter`, `schemaMarkdown`),
+  `features/db/ask/`. `App.tsx` keeps `DbView` mounted (`hidden`, `inert`) after its first open.
+
+### 18.2 Data
+Migration (next free number): `ALTER TABLE db_connections ADD COLUMN environment TEXT NOT NULL DEFAULT 'none' CHECK
+(environment IN ('none','dev','staging','prod'))`. The workspace is not in SQLite.
+
+### 18.3 Types (`pgclient/model.rs`, ts-rs)
+`DbEnvironment { None, Dev, Staging, Prod }` on `DbConnection` and `DbConnectionInput`; `DbRoleCheck { Safe, Unsafe {
+superuser, can_write }, Unchecked { kind } }`; `DbSaveOutcome { connection, role }`; `DbConnectionStatus { Connected,
+Idle, Failed { kind } }`, `DbConnectionState { id, status }`; `DbCatalog`, `DbCatalogSchema`, `DbCatalogRelation`,
+`DbCatalogColumn`, `DbCatalogForeignKey`; `DbExportFormat::Markdown`; `DbErrorKind::{ProdConfirm, UnsafeRole}`.
+
+### 18.4 IPC (`src-tauri/src/commands/db.rs`)
+| Command | Args | Returns |
+|---|---|---|
+| `db_connection_save` (changed) | `input, accept_unsafe_role: bool` | `DbSaveOutcome` |
+| `db_connection_duplicate` | `id` | `DbConnection` (password copied inside the core) |
+| `db_connection_status` | – | `Vec<DbConnectionState>` (client cache only, no network) |
+| `db_catalog` | `connection_id, database` | `DbCatalog` |
+| `db_run` (changed) | `…, prod_confirm: Option<String>` | `DbRun` |
+| `db_export` (changed) | `tab_id, connection_id, database, sql, format, path` | `DbExportDone` |
+
+### 18.5 Rules
+- The prod check runs in the core on every run path: a `Prod` connection's run whose statements are not all reads is
+  refused with `ProdConfirm` unless `prod_confirm` equals the connection's database, before any statement.
+- No row value, password, connection string or error detail is persisted by the UI; the agent message of S-DB-17 holds
+  schema, SQL, error and plan, never rows.
+- The catalog read is the only query the app sends by itself, read-only, on connect, on opening a database, on Làm mới and
+  after a run that changes the schema.
+
+## 19. Work experience (S-UX-*, decided 2026-11-23)
+
+Plan: `docs/plans/M18-work-ux.md`. No new dependency; toast click activation from the Action Center needs approval of
+`tauri-plugin-deep-link` and is not built.
+
+### 19.1 Layout
+- **Rust:** `notify_rules.rs` (`toast_text`, `in_quiet_hours`), `src-tauri/src/notify.rs` (Tag = session id, Group
+  `session`, `History.Remove`, `SuppressPopup`, audio, `request_user_attention`, `set_overlay_icon` with a count drawn in
+  code), `git/clone_progress.rs`, `git/hunk.rs`, `team/terminal_send.rs`, `team/merge.rs`, `cost_days.rs`.
+- **UI:** `ui/src/ui/shortcutLabel.ts`, `features/palette/{fuzzy,sessionCommands,recent}.ts`,
+  `features/chat/{history,appCommands}.ts`, `features/chat/TranscriptFind.tsx`, `features/terminal/TerminalDrawer.tsx`,
+  `features/create/CreateSteps.tsx`, `features/changes/{ReviewAll.tsx,reviewComments.ts}`,
+  `features/team/MergeWorkerDialog.tsx`, `features/statusbar/CostChip.tsx`, `app/ToastReturnPill.tsx`,
+  `features/settings/primitives/useDefault.ts`.
+
+### 19.2 Data
+Two migrations (next free numbers): `sessions.last_activity_at`, `sessions.last_text` (≤ 140 chars, whole messages
+only); `cost_days (day, session_id, first_usd, last_usd, PRIMARY KEY (day, session_id))`. The first message is a row of
+`queued_messages` with a delivery state, not a new table.
+
+### 19.3 Types (ts-rs)
+`CreateSessionInput.first_message: Option<String>`; `QueuedMessage.delivery: QueueDelivery { Pending, HandedOff,
+Uncertain }`; `CreateStep { kind: CreateStepKind { Worktree, Setup, Agent }, state: CreateStepState { Running, Done,
+Skipped, Failed { tail } } }`; `CloneProgress { phase: ClonePhase, percent, stalled }`; `Session.last_activity_at`,
+`Session.last_text`; `QuietHours { from, to }` in the notifications block; `SettingsDefaults`; `CostToday { usd,
+sessions, without_cost }`; `HunkRef { path, header, hash }`; `MergeOutcome`, `MergeRefusal`.
+
+### 19.4 IPC
+| Command / tool | Args | Returns |
+|---|---|---|
+| `session_create` (changed) | `input, progress: Channel<CreateStep>` | `Session` |
+| `project_clone` (changed) | `clone_id, url, dest_dir, progress: Channel<CloneProgress>` | `Project` |
+| `project_clone_cancel` | `clone_id` | `()` |
+| `settings_defaults` | – | `SettingsDefaults` |
+| `cost_today` | – | `CostToday` |
+| `git_stage_hunk` | `session_id, hunk: HunkRef, unstage: bool` | `()` |
+| `team_merge_worker` | `lead_id, worker_id, expected_head` | `MergeOutcome` |
+| MCP `team_diff` (lead only) | `worker` | `{ stat, patch, truncated }` |
+| event `toast-focus` (replaces the focus-time `open-session`) | `session_id` | – |
+
+### 19.5 Rules
+- The first message and a team paste to a Terminal worker follow the at-most-once rule of §15.2.
+- Clone cancel deletes the destination only when the clone created it; merge runs only on a clean, idle lead worktree with
+  the head the dialog showed, and aborts on conflict; hunk staging re-reads the diff and touches the index only.
+- Toast text is set through the XML DOM (never string-built), request text ≤ 120 chars, controls stripped.
+- Hints that name a key read the live binding (`useShortcutLabel`); a test forbids hard-coded key text in UI code.

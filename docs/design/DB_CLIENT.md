@@ -8,7 +8,7 @@ Spec v1.1 by the CEO, 18/11/2026 (from the user's decisions of 14:25 and 15:28).
 - **Agents may query, read-only only**, through an app tool, on the connection the user binds to the project. Every agent query is logged and shown.
 - Why the user wants it: pgAdmin 4 is heavy (a Python web server plus a browser). Ours lives inside the app, native Rust plus our React UI.
 
-**Not in v1** (log in IDEAS.md if you think one is worth it): editing table data in the grid, DDL dialogs, backup/restore, roles/users, other engines, SSH tunnels, ER diagrams.
+**Not in v1** (log in IDEAS.md if you think one is worth it): editing table data in the grid, DDL dialogs, backup/restore, roles/users, other engines, SSH tunnels, ER diagrams. *23/11/2026:* batch 1 (M17, SPEC S-DB-10..17) and its Later list are in `docs/plans/M17-db-batch1.md`.
 
 ## 1b. Light by construction — the user's explicit requirement (18/11 15:28: "phải nhẹ hơn cái gốc, viết bằng Rust")
 pgAdmin 4 is a Python web server plus its own browser window. Ours adds neither: the engine is Rust inside the app process, on the existing tokio runtime, and the UI renders in the app's existing WebView.
