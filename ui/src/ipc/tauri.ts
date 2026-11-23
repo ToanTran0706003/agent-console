@@ -92,6 +92,14 @@ export class TauriApi implements Api {
     return invoke<TeamView>("team_view", { leadId });
   }
 
+  teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
+    return invoke("team_restore", { leadId });
+  }
+
+  teamPendingDiscard(leadId: string): Promise<void> {
+    return invoke("team_pending_discard", { leadId });
+  }
+
   teamRequests(): Promise<SpawnRequest[]> {
     return invoke<SpawnRequest[]>("team_requests");
   }

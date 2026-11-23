@@ -71,7 +71,7 @@ impl SettingsService {
         let mut map = defaults.clone();
         for (key, raw) in self.stored()? {
             // Durable process markers are internal recovery data, not user settings.
-            if key.starts_with("team.live:") || key.starts_with("recovery.found:") {
+            if key.starts_with("team.") || key.starts_with("recovery.") {
                 continue;
             }
             if !defaults.contains_key(&key) {

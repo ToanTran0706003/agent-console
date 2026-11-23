@@ -581,7 +581,13 @@ pub fn on_hook(team: &TeamService, session_id: &str, body: &[u8]) -> HttpReply {
             return super::empty_reply(500);
         }
     }
+    // The hook's effects are applied: the hook state goes before the terminal is called, whose trackers lock comes first
+    // elsewhere (a PTY's exit forgets the hook state under it).
+    drop(sessions);
     if text(&payload, "hook_event_name") == "UserPromptSubmit" {
+        if let Ok(terminal) = team.terminal() {
+            terminal.acknowledge_team_task(session_id);
+        }
         team.terminal_delivered(session_id);
     }
     super::empty_reply(200)

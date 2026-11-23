@@ -54,6 +54,28 @@ pub struct RestoreResult {
     pub outcome: RestoreOutcome,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind")]
+#[ts(export)]
+pub enum MemberOutcome {
+    Restored,
+    Queued,
+    NotRestored { reason: String },
+    LeftStopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TeamRestoreReport {
+    pub lead_id: String,
+    pub members: Vec<(String, MemberOutcome)>,
+    pub queue_restored: u32,
+    pub queue_total: u32,
+    pub messages_delivered: u32,
+    pub messages_total: u32,
+}
+
 #[derive(Default)]
 struct Restores {
     active: HashSet<String>,
@@ -79,6 +101,7 @@ pub fn is_lost(
 
 pub struct RecoveryService {
     db: Arc<Db>,
+    team: Option<Arc<crate::team::TeamService>>,
     terminal: Option<(
         Arc<crate::sessions::SessionService>,
         Arc<crate::sessions::terminal::TerminalRuntime>,
@@ -90,10 +113,30 @@ impl RecoveryService {
     pub fn new(db: Arc<Db>) -> Self {
         Self {
             db,
+            team: None,
             terminal: None,
             restores: Mutex::default(),
             changed: Condvar::new(),
         }
+    }
+
+    pub(crate) fn with_team(mut self, team: Arc<crate::team::TeamService>) -> Self {
+        self.team = Some(team);
+        self
+    }
+
+    pub fn team_restore(&self, lead_id: String) -> Result<TeamRestoreReport> {
+        self.team
+            .as_ref()
+            .ok_or_else(|| crate::CoreError::Invalid("restore_unavailable".into()))?
+            .restore(&lead_id)
+    }
+
+    pub fn team_pending_discard(&self, lead_id: String) -> Result<()> {
+        self.team
+            .as_ref()
+            .ok_or_else(|| crate::CoreError::Invalid("restore_unavailable".into()))?
+            .pending_discard(&lead_id)
     }
 
     pub(crate) fn with_terminal(
@@ -106,22 +149,32 @@ impl RecoveryService {
     }
 
     pub fn restore(&self, session_ids: Vec<String>, fresh_agent: bool) -> Vec<RestoreResult> {
-        self.restore_with(&session_ids, fresh_agent, &|id, fresh| {
+        self.restore_with_admitted(&session_ids, fresh_agent, &|id, fresh, permits| {
             let Some((sessions, terminal)) = &self.terminal else {
                 return RestoreOutcome::Failed {
                     reason: "restore_unavailable".into(),
                 };
             };
             let _deadline = crate::hosts::gate::CommandDeadline::new(Duration::from_secs(60));
-            restore_outcome(terminal.restore_remote(sessions, id, fresh))
+            restore_outcome(terminal.restore_remote(sessions, id, fresh, permits))
         })
     }
 
+    #[cfg(test)]
     fn restore_with(
         &self,
         ids: &[String],
         fresh: bool,
         run: &impl Fn(&str, bool) -> RestoreOutcome,
+    ) -> Vec<RestoreResult> {
+        self.restore_with_admitted(ids, fresh, &|id, fresh, _| run(id, fresh))
+    }
+
+    fn restore_with_admitted(
+        &self,
+        ids: &[String],
+        fresh: bool,
+        run: &impl Fn(&str, bool, &[crate::hosts::maintenance::OperationPermit]) -> RestoreOutcome,
     ) -> Vec<RestoreResult> {
         ids.iter().map(|id| {
             let mut host = String::new();
@@ -132,6 +185,17 @@ impl RecoveryService {
                 ).optional()?;
                 let Some((host_id, lost, restored, lost_boot)) = row else { return Ok(RestoreOutcome::Failed { reason: "session_not_found".into() }); };
                 host = host_id;
+                let lead_host: Option<String> = self.db.conn().query_row(
+                    "SELECT lead.host_id FROM sessions s JOIN sessions lead ON lead.id=s.team_lead_id WHERE s.id=?1", [id], |r| r.get(0)
+                ).optional()?;
+                let permits = (|| -> Result<_> {
+                    let mut permits = vec![crate::hosts::maintenance::permit(&host)?];
+                    if let Some(lead_host) = lead_host.filter(|lead_host| lead_host != &host) {
+                        permits.push(crate::hosts::maintenance::permit(&lead_host)?);
+                    }
+                    Ok(permits)
+                })();
+                let Ok(_permits) = permits else { return Ok(RestoreOutcome::Failed { reason: "host_maintenance".into() }); };
                 if restored || state.active.contains(id) {
                     return Ok(RestoreOutcome::AlreadyRunning);
                 }
@@ -143,7 +207,7 @@ impl RecoveryService {
                 *state.hosts.entry(host.clone()).or_default() += 1;
                 drop(state);
                 // Keep admission until the result is durable: another item must not race the ledger write.
-                let mut outcome = run(id, fresh);
+                let mut outcome = run(id, fresh, &_permits);
                 if matches!(outcome, RestoreOutcome::Restored | RestoreOutcome::AlreadyRunning) {
                     let save = (|| -> Result<()> {
                         let mut conn = self.db.conn();
@@ -561,7 +625,10 @@ mod tests {
         scan(&root, &root, &mut callers);
         assert_eq!(
             callers,
-            [("sessions/terminal.rs".into(), "restore_remote_with".into())],
+            [(
+                "sessions/terminal.rs".into(),
+                "restore_remote_with_admitted".into()
+            )],
             "only restore entry may start a distro"
         );
     }
@@ -635,6 +702,50 @@ mod tests {
                 .unwrap();
             assert!(!marker, "must not mark a newer Lost as restored");
         }
+    }
+
+    // S-UB-8
+    #[test]
+    fn restore_forwards_admission_until_recorded() {
+        let (service, id) = lost_fixture();
+        let host = "ssh:restore-admitted-record";
+        service.db.conn().execute("INSERT INTO hosts(id,kind,name,target,enabled) VALUES (?1,'ssh','Restore','restore-admitted-record',1)", [host]).unwrap();
+        service
+            .db
+            .conn()
+            .execute("UPDATE sessions SET host_id=?1 WHERE id=?2", [host, &id])
+            .unwrap();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (continue_tx, continue_rx) = std::sync::mpsc::channel();
+        let continue_rx = std::sync::Mutex::new(continue_rx);
+        std::thread::scope(|scope| {
+            let restoring = scope.spawn(|| {
+                service.restore_with_admitted(std::slice::from_ref(&id), true, &|_, _, permits| {
+                    entered_tx.send(()).unwrap();
+                    continue_rx.lock().unwrap().recv().unwrap();
+                    assert_eq!(permits.len(), 1, "restore must forward its admission");
+                    assert!(
+                        crate::hosts::maintenance::permits_for_hosts([host], permits).is_ok(),
+                        "admitted restore must survive a new hold"
+                    );
+                    RestoreOutcome::Restored
+                })
+            });
+            entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let holding = scope.spawn(|| {
+                let guard = crate::hosts::maintenance::hold_for_op(host);
+                assert!(
+                    service.lost_list().unwrap().is_empty(),
+                    "hold returned before restore outcome was durable"
+                );
+                guard
+            });
+            crate::hosts::maintenance::wait_until_held(host);
+            continue_tx.send(()).unwrap();
+            let result = restoring.join().unwrap();
+            assert_eq!(result[0].outcome, RestoreOutcome::Restored);
+            drop(holding.join().unwrap());
+        });
     }
 
     // S-UB-3

@@ -103,6 +103,7 @@ impl Core {
         self.recovery.get_or_init(|| {
             recovery::RecoveryService::new(self.db.clone())
                 .with_terminal(self.sessions.clone(), self.terminal.clone())
+                .with_team(self.team.clone())
         })
     }
     /// Starts the sampler only when monitoring is first used. Its callbacks own service Arcs,
@@ -539,7 +540,14 @@ impl Core {
     /// Ends a session's process and keeps its worktree and transcript: a chat session's agent (`ChatRuntime::sleep`),
     /// a terminal session's PTY. The mode picks the runtime because only that one owns the process.
     pub fn sleep_session(&self, id: &str) -> Result<Session> {
-        match self.sessions.get(id)?.mode {
+        let session = self.sessions.get(id)?;
+        if session.mode == SessionMode::Chat {
+            if let Some(crate::model::TeamRole::Worker { lead_id }) = session.team {
+                self.team.stop_session(&lead_id, id)?;
+                return self.sessions.get(id);
+            }
+        }
+        match session.mode {
             SessionMode::Chat => self.chat.sleep(id),
             SessionMode::Terminal => {
                 self.terminal.sleep(id)?;
@@ -555,6 +563,7 @@ impl Core {
             SessionMode::Chat => self.chat.wake(id),
             SessionMode::Terminal => {
                 let _launch = self.accounts.launch_guard();
+                sessions::hooks::lifecycle::clear_user_stopped(&self.db.conn(), id)?;
                 self.terminal.start(&session)?;
                 self.sessions.get(id)
             }

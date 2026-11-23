@@ -45,6 +45,15 @@ pub enum Delivery {
     Queue(usize),
     /// The agent does not run: it is started for this message.
     Wake,
+    /// All runtime checks passed; the message is about to reach the handle.
+    Send,
+}
+
+#[derive(Clone, Copy)]
+enum QueueDelivery<'a> {
+    Turn(&'a str, &'a str),
+    Released(&'a str),
+    Immediate(&'a str),
 }
 
 #[derive(Default)]
@@ -83,8 +92,17 @@ pub struct ChatRuntime {
     /// The team service, for a team lead's endpoint at its start and the end of its agent. Weak: it owns this runtime.
     team: OnceLock<Weak<TeamService>>,
     shutting_down: AtomicBool,
+    /// Sessions whose queue a maintenance hold paused (S-UB-8): until it is empty, a new send goes behind it.
+    held_backlog: Mutex<std::collections::HashSet<String>>,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
+    #[cfg(test)]
+    test_drain_done: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    #[cfg(test)]
+    test_before_ack: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    #[cfg(any(test, feature = "testing"))]
+    #[allow(clippy::type_complexity)]
+    before_handoff: Mutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>,
 }
 
 impl ChatRuntime {
@@ -122,8 +140,15 @@ impl ChatRuntime {
             usage: OnceLock::new(),
             team: OnceLock::new(),
             shutting_down: AtomicBool::new(false),
+            held_backlog: Mutex::new(std::collections::HashSet::new()),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            test_drain_done: Mutex::new(None),
+            #[cfg(test)]
+            test_before_ack: Mutex::new(None),
+            #[cfg(any(test, feature = "testing"))]
+            before_handoff: Mutex::new(None),
         })
     }
 
@@ -530,7 +555,8 @@ impl ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.send_locked(id, text, attachments, steer, None, &mut |_| Ok(()))
+        super::hooks::lifecycle::clear_user_stopped(&self.sessions()?.db.conn(), id)?;
+        self.send_locked(id, text, attachments, steer, None, None, &mut |_| Ok(()))
     }
 
     /// A message for the session, once `gate` has agreed to what it is about to do (queue behind the turn, or start a
@@ -538,7 +564,7 @@ impl ChatRuntime {
     /// the agent between its answer and the effect; an `Err` from it sends nothing and starts nothing. The gate may
     /// look at other sessions and at the app's limits. It must not call a method of this runtime that takes the
     /// session's operation lock (`send`, `sleep`, `wake`, `clear_idle_sleep`, `stop_for_team`, ...), and for
-    /// `Delivery::Queue`, which is asked with the agent's state lock held too, none at all that touches this session.
+    /// `Delivery::Queue` and `Delivery::Send`, asked with the state lock held too, none that touches this session.
     /// `Delivery::Wake` may read `idle_slept`. (A session named after its first message is named even when the gate
     /// refuses; a team worker is named by the app.)
     pub fn send_gated(
@@ -547,24 +573,97 @@ impl ChatRuntime {
         text: &str,
         gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
+        self.send_gated_admitted(id, text, &[], gate)
+    }
+
+    pub(crate) fn send_gated_admitted(
+        &self,
+        id: &str,
+        text: &str,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+        gate: &mut dyn FnMut(Delivery) -> Result<()>,
+    ) -> Result<SendOutcome> {
         self.sessions()?.get(id)?;
         let agent = self.agent(id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.send_locked(id, text, Vec::new(), false, None, gate)
+        self.send_locked_admitted(id, text, Vec::new(), false, None, None, gate, permits)
     }
 
+    pub(crate) fn send_claimed(
+        &self,
+        id: &str,
+        text: &str,
+        claim: (&str, &str),
+        permits: &[crate::hosts::maintenance::OperationPermit],
+        gate: &mut dyn FnMut(Delivery) -> Result<()>,
+    ) -> Result<SendOutcome> {
+        self.sessions()?.get(id)?;
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.send_locked_admitted(
+            id,
+            text,
+            Vec::new(),
+            false,
+            None,
+            Some(claim),
+            gate,
+            permits,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn send_locked(
         &self,
         id: &str,
         text: &str,
         attachments: Vec<String>,
         steer: bool,
-        drain_generation: Option<&str>,
+        queue_delivery: Option<QueueDelivery<'_>>,
+        claim: Option<(&str, &str)>,
         gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
+        self.send_locked_admitted(
+            id,
+            text,
+            attachments,
+            steer,
+            queue_delivery,
+            claim,
+            gate,
+            &[],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_locked_admitted(
+        &self,
+        id: &str,
+        text: &str,
+        attachments: Vec<String>,
+        steer: bool,
+        queue_delivery: Option<QueueDelivery<'_>>,
+        claim: Option<(&str, &str)>,
+        gate: &mut dyn FnMut(Delivery) -> Result<()>,
+        inherited: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<SendOutcome> {
+        let drain_generation = match queue_delivery {
+            Some(QueueDelivery::Turn(generation, _)) => Some(generation),
+            _ => None,
+        };
+        // Every queued message is marked (per id) before its first byte: a message the agent got whose recording then
+        // failed is never handed to the agent again by a drain (at most once, as T10's team messages).
+        let queued_id = queue_delivery.map(|delivery| match delivery {
+            QueueDelivery::Turn(_, id)
+            | QueueDelivery::Released(id)
+            | QueueDelivery::Immediate(id) => id,
+        });
         if text.trim().is_empty() && attachments.is_empty() {
             return Err(CoreError::Invalid("empty message".into()));
         }
@@ -572,13 +671,87 @@ impl ChatRuntime {
             Attachment::from_path(path)?;
         }
         let sessions = self.sessions()?;
-        if sessions.get(id)?.agent == AgentKind::Blank {
+        let session = sessions.get(id)?;
+        if session.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("blank sessions have no agent".into()));
+        }
+        let lead = match &session.team {
+            Some(crate::model::TeamRole::Worker { lead_id }) => match sessions.get(lead_id) {
+                Ok(lead) => Some(lead),
+                Err(CoreError::NotFound(_)) => None,
+                Err(error) => return Err(error),
+            },
+            _ => None,
+        };
+        let mut permits = inherited.to_vec();
+        let mut blocked_host = None;
+        for host in std::iter::once(&session.host_id).chain(
+            lead.as_ref()
+                .filter(|lead| lead.host_id != session.host_id)
+                .map(|lead| &lead.host_id),
+        ) {
+            match crate::hosts::maintenance::permits_for_hosts([host.as_str()], &permits) {
+                Ok(admitted) => permits = admitted,
+                Err(_) => {
+                    blocked_host = Some(host);
+                    break;
+                }
+            }
+        }
+        if let Some(host) = blocked_host {
+            drop(permits);
+            self.held_backlog
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id.to_owned());
+            let runtime = self.weak_self.clone();
+            let retry_id = id.to_owned();
+            // Retry the host that refused admission, even if its hold was
+            // released between refusal and registration.
+            crate::hosts::maintenance::on_release(host, move || {
+                if let Some(runtime) = runtime.upgrade() {
+                    runtime.retry_held(&retry_id);
+                }
+            });
+            if steer || queue_delivery.is_some() {
+                return Err(CoreError::Conflict("host_maintenance".into()));
+            }
+            gate(Delivery::Queue(self.queue.list(id)?.len()))?;
+            let queued = self.queue.push(id, text, &attachments)?;
+            self.emit_queue(id)?;
+            return Ok(SendOutcome::Queued { queued });
+        }
+        let _permits = permits;
+        // A new send cannot bypass an older message whose drain a hold paused. (Any other queue waits for the turn's end,
+        // as before.)
+        let backlog = {
+            let mut held = self
+                .held_backlog
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if held.contains(id) && self.queue.list(id)?.is_empty() {
+                held.remove(id);
+            }
+            held.contains(id)
+        };
+        if queue_delivery.is_none() && backlog {
+            gate(Delivery::Queue(self.queue.list(id)?.len()))?;
+            let queued = self.queue.push(id, text, &attachments)?;
+            self.emit_queue(id)?;
+            if let Some(runtime) = self.weak_self.upgrade() {
+                runtime.retry_held(id);
+            }
+            return Ok(SendOutcome::Queued { queued });
         }
         sessions.rename_from_first_message(id, text)?;
         let agent = self.agent(id);
-        {
+        let captured = {
             let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(queue_delivery, Some(QueueDelivery::Released(_)))
+                && (!state.active || sessions.get(id)?.state != SessionState::WaitingInput)
+            {
+                return Err(CoreError::Conflict("queued turn is no longer ready".into()));
+            }
             if let Some(generation) = drain_generation {
                 if !state.active
                     || state.generation != generation
@@ -593,23 +766,47 @@ impl ChatRuntime {
                     SessionState::Working | SessionState::NeedsPermission
                 )
             {
+                if queue_delivery.is_some() {
+                    return Err(CoreError::Conflict("queued turn is no longer ready".into()));
+                }
                 gate(Delivery::Queue(self.queue.list(id)?.len()))?;
-                let queued = self.queue.push(id, text, &attachments)?;
+                let queued = self.queue.push_claimed(id, text, &attachments, claim)?;
                 self.emit_queue(id)?;
                 return Ok(SendOutcome::Queued { queued });
             }
-        }
-        if !self.is_running(id) {
-            if drain_generation.is_some() {
+            state.generation.clone()
+        };
+        let woke = !self.is_running(id);
+        if woke {
+            if drain_generation.is_some()
+                || matches!(queue_delivery, Some(QueueDelivery::Released(_)))
+            {
                 return Err(CoreError::Conflict("agent exited".into()));
             }
             gate(Delivery::Wake)?;
             let session = sessions.set_state_input(id, StateInput::Woke)?;
             self.start_locked(&session)?;
         }
+        let captured = if drain_generation.is_none() {
+            agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .generation
+                .clone()
+        } else {
+            captured
+        };
+        #[cfg(any(test, feature = "testing"))]
+        {
+            let hook = self.before_handoff.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook(id);
+            }
+        }
         {
             let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if !state.active {
+            if !state.active || state.generation != captured {
                 return Err(CoreError::Process("agent exited".into()));
             }
             if steer && sessions.get(id)?.state == SessionState::Working {
@@ -633,22 +830,47 @@ impl ChatRuntime {
             sessions.set_state_input(id, StateInput::UserSent)?;
         }
         let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
-        let handle = handle
-            .as_mut()
-            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?;
+        let Some(handle) = handle.as_mut() else {
+            if let Some(queued_id) = queued_id {
+                sessions.db.conn().execute(
+                    "DELETE FROM settings WHERE key='team.sending:' || ?1",
+                    [queued_id],
+                )?;
+            }
+            return Err(CoreError::NotFound(format!("agent handle {id}")));
+        };
         let prefix = sessions.take_first_message_prefix(id);
         let prefixed = prefix
             .as_ref()
             .map(|prefix| format!("{prefix}\n\n---\n\n{text}"));
         let text = prefixed.as_deref().unwrap_or(text);
-        let result = if steer {
-            handle.steer(text, &attachments)
-        } else {
-            handle.send(text, &attachments)
-        };
+        let result = handle.send_gated(text, &attachments, steer, &mut || {
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if !state.active || state.generation != captured {
+                return Err(CoreError::Process("agent exited".into()));
+            }
+            if !woke {
+                gate(Delivery::Send)?;
+            }
+            if let Some(queued_id) = queued_id {
+                if !self.queue.mark_sending(queued_id)? {
+                    return Err(CoreError::Conflict("delivery_uncertain".into()));
+                }
+            }
+            Ok(())
+        });
         if let Err(error) = result {
             if let Some(prefix) = prefix {
                 sessions.set_first_message_prefix(id, prefix);
+            }
+            // The agent's pipe took no byte of the message: it is not uncertain, and the next restore may send it.
+            if let (Some(queued_id), true) = (queued_id, crate::agents::is_unsent(&error)) {
+                if let Err(clear) = sessions.db.conn().execute(
+                    "DELETE FROM settings WHERE key='team.sending:' || ?1",
+                    [queued_id],
+                ) {
+                    tracing::warn!(%id, %clear, "cannot take back the sending marker");
+                }
             }
             let event = AgentEvent::Error {
                 message: error.to_string(),
@@ -657,6 +879,15 @@ impl ChatRuntime {
             sessions.append_event(id, event.clone())?;
             sessions.set_state_input(id, StateInput::Agent(&event))?;
             return Err(error);
+        }
+        if let Some(queued_id) = queued_id {
+            // The Codex adapter exposes no accepted/ack event: a successful pipe write cannot retire saved team work.
+            if !(self.queue.is_team_message(queued_id)? && session.agent == AgentKind::Codex) {
+                #[cfg(test)]
+                self.test_ack_point();
+                self.queue.delivered(id, queued_id)?;
+            }
+            self.emit_queue(id)?;
         }
         Ok(SendOutcome::Sent)
     }
@@ -671,26 +902,85 @@ impl ChatRuntime {
     }
 
     pub fn queue_send_now(&self, id: &str, queued_id: &str) -> Result<Vec<QueuedMessage>> {
+        self.queue_send_now_inner(id, queued_id, false)
+    }
+
+    pub(crate) fn restore_queue_send_now(
+        &self,
+        id: &str,
+        queued_id: &str,
+    ) -> Result<Vec<QueuedMessage>> {
+        self.queue_send_now_inner(id, queued_id, true)
+    }
+
+    fn queue_send_now_inner(
+        &self,
+        id: &str,
+        queued_id: &str,
+        restoring: bool,
+    ) -> Result<Vec<QueuedMessage>> {
         let agent = self.agent(id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if restoring
+            && !agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .active
+        {
+            return Err(CoreError::Conflict("worker_not_running".into()));
+        }
+        if self.queue.is_sending(queued_id)? {
+            if self.queue.is_team_message(queued_id)? {
+                return Err(CoreError::Conflict("delivery_uncertain".into()));
+            }
+            // A plain message handed off already: only its recording is retried.
+            self.queue.delivered(id, queued_id)?;
+            return self.emit_queue(id);
+        }
         let message = self
             .queue
             .list(id)?
             .into_iter()
             .find(|m| m.id == queued_id)
             .ok_or_else(|| CoreError::NotFound(format!("queued message {queued_id}")))?;
+        let saved_team_message = self.queue.is_team_message(queued_id)?;
+        // Explicit Send now may wake; restore has already refused inactive runtimes above.
+        // A spawn failure handed nothing to an agent and must remain retryable.
+        if !restoring && !self.is_running(id) {
+            let sessions = self.sessions()?;
+            super::hooks::lifecycle::clear_user_stopped(&sessions.db.conn(), id)?;
+            if saved_team_message {
+                let session = sessions.set_state_input(id, StateInput::Woke)?;
+                self.start_locked(&session)?;
+            }
+        }
         self.send_locked(
             id,
             &message.text,
             message.attachments,
             true,
+            Some(QueueDelivery::Immediate(queued_id)),
             None,
-            &mut |_| Ok(()),
+            &mut |delivery| {
+                if restoring && delivery == Delivery::Wake {
+                    Err(CoreError::Conflict("worker_not_running".into()))
+                } else {
+                    Ok(())
+                }
+            },
         )?;
-        self.queue.delivered(id, queued_id)?;
+        if saved_team_message && self.sessions()?.get(id)?.agent == AgentKind::Codex {
+            return Err(CoreError::Conflict("delivery_uncertain".into()));
+        }
+        // The Codex adapter currently exposes no accepted/ack event to this runtime.
+        // A successful pipe write cannot retire durable recovery work.
+        if saved_team_message && self.sessions()?.get(id)?.agent == AgentKind::Codex {
+            return Err(CoreError::Conflict("delivery_uncertain".into()));
+        }
         self.emit_queue(id)
     }
 
@@ -795,11 +1085,14 @@ impl ChatRuntime {
     }
 
     fn drain(self: &Arc<Self>, id: &str, generation: &str) {
+        self.drain_queued(id, Some(generation.to_owned()));
+    }
+
+    fn drain_queued(self: &Arc<Self>, id: &str, generation: Option<String>) {
         // Never write from the stdout reader. A full stdin pipe must leave that
         // reader free to consume output while the outbound worker is blocked.
         let runtime = Arc::downgrade(self);
         let id = id.to_owned();
-        let generation = generation.to_owned();
         self.rt.spawn_blocking(move || {
             let Some(runtime) = runtime.upgrade() else {
                 return;
@@ -812,17 +1105,34 @@ impl ChatRuntime {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             let result = (|| -> Result<()> {
-                if let Some(message) = runtime.queue.list(&id)?.into_iter().next() {
+                let mut head = runtime.queue.list(&id)?.into_iter().next();
+                // A marked plain message was handed off already: only its recording is retried, never the send. A marked
+                // team message stays uncertain (T10): never sent again by itself.
+                while let Some(message) = head.as_ref() {
+                    if !runtime.queue.is_sending(&message.id)? {
+                        break;
+                    }
+                    if runtime.queue.is_team_message(&message.id)? {
+                        return Ok(());
+                    }
+                    runtime.queue.delivered(&id, &message.id)?;
+                    runtime.emit_queue(&id)?;
+                    head = runtime.queue.list(&id)?.into_iter().next();
+                }
+                if let Some(message) = head {
                     if runtime.send_locked(
                         &id,
                         &message.text,
                         message.attachments,
                         false,
-                        Some(&generation),
+                        Some(match generation.as_deref() {
+                            Some(generation) => QueueDelivery::Turn(generation, &message.id),
+                            None => QueueDelivery::Released(&message.id),
+                        }),
+                        None,
                         &mut |_| Ok(()),
                     )? == SendOutcome::Sent
                     {
-                        runtime.queue.delivered(&id, &message.id)?;
                         runtime.emit_queue(&id)?;
                     }
                 }
@@ -831,7 +1141,15 @@ impl ChatRuntime {
             if let Err(error) = result {
                 tracing::debug!(%id, %error, "queued message retained");
             }
+            #[cfg(test)]
+            if let Some(done) = runtime.test_drain_done.lock().unwrap().as_ref() {
+                let _ = done.send(());
+            };
         });
+    }
+
+    fn retry_held(self: &Arc<Self>, id: &str) {
+        self.drain_queued(id, None);
     }
 
     fn release_handle(self: &Arc<Self>, id: &str, generation: &str) {
@@ -960,54 +1278,14 @@ impl ChatRuntime {
                 &settings,
                 session.agent,
                 opts,
-                Arc::new(move |mut inbound| {
-                    if let Inbound::Event(
-                        AgentEvent::SessionStarted { run_id, .. }
-                        | AgentEvent::Exited { run_id, .. },
-                    ) = &mut inbound
-                    {
-                        *run_id = Some(callback_generation.clone());
-                    }
+                Arc::new(move |inbound| {
                     let Some(runtime) = weak.upgrade() else {
                         return;
                     };
                     let Some(agent) = callback_agent.upgrade() else {
                         return;
                     };
-                    let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-                    if state.generation == callback_generation
-                        && (state.active
-                            || matches!(inbound, Inbound::Event(AgentEvent::Exited { .. })))
-                    {
-                        let completed =
-                            matches!(inbound, Inbound::Event(AgentEvent::TurnCompleted { .. }));
-                        let initialized = matches!(inbound, Inbound::Models(_));
-                        let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
-                        if exited {
-                            state.active = false;
-                        }
-                        runtime.on_inbound(&id, inbound, state.usage_account.as_deref());
-                        drop(state);
-                        if initialized {
-                            runtime.protocol_write(&id, &callback_generation, true);
-                        }
-                        if completed {
-                            runtime.protocol_write(&id, &callback_generation, false);
-                            runtime.drain(&id, &callback_generation);
-                        }
-                        if exited {
-                            runtime.release_handle(&id, &callback_generation);
-                        }
-                    } else if let Inbound::Event(event @ AgentEvent::Exited { .. }) = inbound {
-                        // A replacement may already be starting. Preserve the old
-                        // exit in history without changing the replacement's state.
-                        if let Err(error) = runtime
-                            .sessions()
-                            .and_then(|sessions| sessions.append_event(&id, event))
-                        {
-                            tracing::warn!(%id, %error, "cannot append previous agent exit");
-                        }
-                    }
+                    runtime.on_agent_callback(&agent, &id, &callback_generation, inbound);
                 }),
                 team_args,
                 team_worker,
@@ -1166,16 +1444,100 @@ impl ChatRuntime {
     }
 
     pub fn wake(&self, id: &str) -> Result<Session> {
-        self.sessions()?.get(id)?;
+        let sessions = self.sessions()?;
+        let session = sessions.get(id)?;
+        let lead = match &session.team {
+            Some(crate::model::TeamRole::Worker { lead_id }) => Some(sessions.get(lead_id)?),
+            _ => None,
+        };
+        let _permits = crate::hosts::maintenance::session_permits(&session, lead.as_ref())?;
         let agent = self.agent(id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let sessions = self.sessions()?;
+        super::hooks::lifecycle::clear_user_stopped(&sessions.db.conn(), id)?;
         let session = sessions.set_state_input(id, StateInput::Woke)?;
         self.start_locked(&session)?;
         sessions.get(id)
+    }
+
+    pub(crate) fn wake_for_team(&self, id: &str) -> Result<Session> {
+        self.wake_for_team_if(id, &mut || {
+            self.sessions()?.set_state_input(id, StateInput::Woke)
+        })
+    }
+
+    pub(crate) fn wake_for_team_if(
+        &self,
+        id: &str,
+        wake: &mut dyn FnMut() -> Result<Session>,
+    ) -> Result<Session> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let sessions = self.sessions()?;
+        if super::hooks::lifecycle::is_user_stopped(&sessions.db.conn(), id)? {
+            return Err(CoreError::Conflict(crate::team::USER_STOPPED.into()));
+        }
+        let session = wake()?;
+        self.start_locked(&session)?;
+        sessions.get(id)
+    }
+
+    fn on_agent_callback(
+        self: &Arc<Self>,
+        agent: &RunningAgent,
+        id: &str,
+        generation: &str,
+        mut inbound: Inbound,
+    ) {
+        if let Inbound::Event(
+            AgentEvent::SessionStarted { run_id, .. } | AgentEvent::Exited { run_id, .. },
+        ) = &mut inbound
+        {
+            *run_id = Some(generation.to_owned());
+        }
+        let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.generation == generation
+            && (state.active || matches!(inbound, Inbound::Event(AgentEvent::Exited { .. })))
+        {
+            let completed = matches!(inbound, Inbound::Event(AgentEvent::TurnCompleted { .. }));
+            let initialized = matches!(inbound, Inbound::Models(_));
+            let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
+            if exited {
+                state.active = false;
+            }
+            self.on_inbound(id, inbound, state.usage_account.as_deref());
+            drop(state);
+            if initialized {
+                self.protocol_write(id, generation, true);
+            }
+            if completed {
+                self.protocol_write(id, generation, false);
+                self.drain(id, generation);
+            }
+            if exited {
+                self.release_handle(id, generation);
+            }
+        } else if let Inbound::Event(event @ AgentEvent::Exited { .. }) = inbound {
+            // A replacement may already be starting. Preserve the old
+            // exit in history without changing the replacement's state.
+            if let Err(error) = self
+                .sessions()
+                .and_then(|sessions| sessions.append_event(id, event))
+            {
+                tracing::warn!(%id, %error, "cannot append previous agent exit");
+            }
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_before_handoff(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        *self.before_handoff.lock().unwrap() = Some(Arc::new(hook));
     }
 
     fn on_inbound(
@@ -1313,6 +1675,27 @@ impl ChatRuntime {
 }
 
 impl SessionRuntime for ChatRuntime {
+    fn start_if(
+        &self,
+        s: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        _permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<bool> {
+        // The first pass may call stop/sleep; the second is a pure validation.
+        if !allow()? {
+            return Ok(false);
+        }
+        let agent = self.agent(&s.id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !allow()? {
+            return Ok(false);
+        }
+        self.start_locked(s)?;
+        Ok(true)
+    }
     /// The app's own sleep, for lack of work (the idle sleep of S-SE-5, and of a team worker, S-TEAM-9): it is remembered
     /// as the app's, so that a message of the team lead may start the agent again (`idle_slept`). Any start, and any other
     /// sleep, forgets it. An agent that does not run was not put to sleep by the app: one stopped on purpose, or whose
@@ -1645,25 +2028,296 @@ mod tests {
         events::RecordingSink,
         model::{AddMode, AddProjectInput, CreateSessionInput},
     };
+    use std::time::Duration;
 
     struct FailingHandle {
         failed: bool,
+        /// The write is refused before any byte of it: the adapter says so (`agents::UNSENT`).
+        unsent: bool,
         messages: Arc<Mutex<Vec<String>>>,
     }
+    fn maintenance_rig() -> (tempfile::TempDir, crate::Core, Session) {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let mut session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                ..Default::default()
+            })
+            .unwrap();
+        let host = core.hosts.add_ssh(&format!("chat-{}", session.id)).unwrap();
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                [&host.id, &session.id],
+            )
+            .unwrap();
+        session.host_id = host.id;
+        (data, core, session)
+    }
+
+    // S-UB-8
+    #[test]
+    fn release_drain_never_wakes_stopped_worker() {
+        let (_data, core, session) = maintenance_rig();
+        core.queue.push(&session.id, "old", &[]).unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::UserStopped)
+            .unwrap();
+        let mut wakes = 0;
+        let result = core.chat.send_locked(
+            &session.id,
+            "old",
+            vec![],
+            false,
+            Some(QueueDelivery::Released("unused")),
+            None,
+            &mut |delivery| {
+                if delivery == Delivery::Wake {
+                    wakes += 1;
+                }
+                Err(CoreError::Conflict("test refuses wake".into()))
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(wakes, 0, "release must not request a process start");
+        assert_eq!(core.queue.list(&session.id).unwrap().len(), 1);
+    }
+
+    // S-UB-8
+    #[test]
+    fn released_backlog_precedes_normal_and_steer() {
+        for steer in [false, true] {
+            let (_data, core, session) = maintenance_rig();
+            let received = core.chat.test_successful_handle(&session.id);
+            core.sessions
+                .set_state_input(&session.id, StateInput::Spawned)
+                .unwrap();
+            let agent = core.chat.agent(&session.id);
+            let _operation = agent.operation.lock().unwrap();
+            let hold = crate::hosts::maintenance::hold_for_op(&session.host_id);
+            core.chat
+                .send_locked(&session.id, "old", vec![], false, None, None, &mut |_| {
+                    Ok(())
+                })
+                .unwrap();
+            // The operation lock deliberately delays every release drain.
+            drop(hold);
+            let outcome = core
+                .chat
+                .send_locked(&session.id, "new", vec![], steer, None, None, &mut |_| {
+                    Ok(())
+                })
+                .unwrap();
+            assert!(matches!(outcome, SendOutcome::Queued { .. }));
+            assert!(received.lock().unwrap().is_empty());
+            assert_eq!(
+                core.queue
+                    .list(&session.id)
+                    .unwrap()
+                    .iter()
+                    .map(|m| m.text.as_str())
+                    .collect::<Vec<_>>(),
+                ["old", "new"]
+            );
+        }
+    }
+
+    // S-UB-8
+    #[test]
+    fn queue_send_now_holds_permit_through_ack() {
+        let (_data, core, session) = maintenance_rig();
+        core.chat.test_successful_handle(&session.id);
+        let message = core.queue.push(&session.id, "old", &[]).unwrap();
+        let host = session.host_id.clone();
+        *core.chat.test_before_ack.lock().unwrap() = Some(Box::new(move || {
+            assert_eq!(
+                crate::hosts::maintenance::active_permits(&host),
+                1,
+                "delivery admission ended before durable acknowledgement"
+            );
+        }));
+        core.chat.queue_send_now(&session.id, &message.id).unwrap();
+        assert!(core.queue.list(&session.id).unwrap().is_empty());
+    }
+
+    // S-UB-8
+    #[test]
+    fn sent_message_whose_recording_failed_is_never_sent_again() {
+        let (_data, core, session) = maintenance_rig();
+        let received = core.chat.test_successful_handle(&session.id);
+        core.sessions
+            .set_state_input(&session.id, StateInput::Spawned)
+            .unwrap();
+        core.queue.push(&session.id, "once", &[]).unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::TerminalReady)
+            .unwrap();
+        // The agent gets the message; the transaction that records it fails.
+        core.db
+            .conn()
+            .execute_batch("CREATE TRIGGER reject_delivered BEFORE DELETE ON queued_messages BEGIN SELECT RAISE(ABORT,'reject delivered'); END;")
+            .unwrap();
+        let drains = core.chat.test_watch_drains();
+        core.chat.test_retry_held(&session.id);
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(*received.lock().unwrap(), ["once"]);
+        // The next turn's drain finds it at the head again: only the recording may be retried.
+        core.chat.test_turn_completed(&session.id);
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            *received.lock().unwrap(),
+            ["once"],
+            "the agent got it twice"
+        );
+        core.db
+            .conn()
+            .execute_batch("DROP TRIGGER reject_delivered;")
+            .unwrap();
+        core.chat.test_turn_completed(&session.id);
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            *received.lock().unwrap(),
+            ["once"],
+            "the agent got it twice"
+        );
+        assert!(core.queue.list(&session.id).unwrap().is_empty());
+    }
+
+    // S-UB-8
+    #[test]
+    fn queued_drain_holds_permit_through_ack() {
+        let (_data, core, session) = maintenance_rig();
+        core.chat.test_successful_handle(&session.id);
+        core.sessions
+            .set_state_input(&session.id, StateInput::Spawned)
+            .unwrap();
+        core.queue.push(&session.id, "old", &[]).unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::TerminalReady)
+            .unwrap();
+        let host = session.host_id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        *core.chat.test_before_ack.lock().unwrap() = Some(Box::new(move || {
+            tx.send(crate::hosts::maintenance::active_permits(&host))
+                .unwrap();
+        }));
+        let drains = core.chat.test_watch_drains();
+        core.chat.retry_held(&session.id);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            1,
+            "drain admission ended before durable acknowledgement"
+        );
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(core.queue.list(&session.id).unwrap().is_empty());
+    }
     impl ChatRuntime {
+        pub(crate) fn test_ack_point(&self) {
+            if let Some(hook) = self.test_before_ack.lock().unwrap().take() {
+                hook();
+            }
+        }
+        pub(crate) fn test_watch_drains(&self) -> std::sync::mpsc::Receiver<()> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            *self.test_drain_done.lock().unwrap() = Some(tx);
+            rx
+        }
+        pub(crate) fn test_turn_completed(self: &Arc<Self>, id: &str) {
+            self.on_inbound(
+                id,
+                Inbound::Event(AgentEvent::TurnCompleted {
+                    duration_ms: None,
+                    input_tokens: None,
+                    output_tokens: None,
+                    cost_usd: None,
+                }),
+                None,
+            );
+            self.retry_held(id);
+        }
+        pub(crate) fn test_remove_handle(&self, id: &str) {
+            *self.agent(id).handle.lock().unwrap() = None;
+        }
+        pub(crate) fn test_exit(self: &Arc<Self>, id: &str) {
+            let agent = self.agent(id);
+            self.on_agent_callback(
+                &agent,
+                id,
+                "",
+                Inbound::Event(AgentEvent::Exited {
+                    code: Some(0),
+                    run_id: None,
+                }),
+            );
+        }
+        /// The drain a maintenance release runs.
+        pub(crate) fn test_retry_held(self: &Arc<Self>, id: &str) {
+            self.retry_held(id);
+        }
         pub(crate) fn test_successful_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
             let messages = Arc::new(Mutex::new(Vec::new()));
             let agent = self.agent(id);
             agent.state.lock().unwrap().active = true;
             *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
                 failed: true,
+                unsent: false,
                 messages: messages.clone(),
             }));
             messages
         }
+        /// A running agent whose input pipe takes nothing: every write is refused before a byte of it goes out.
+        pub(crate) fn test_unsent_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            let agent = self.agent(id);
+            agent.state.lock().unwrap().active = true;
+            *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+                failed: true,
+                unsent: true,
+                messages: messages.clone(),
+            }));
+            messages
+        }
+        /// A running agent whose first write fails after the text may have gone out (`write failed`).
+        pub(crate) fn test_partial_handle(&self, id: &str) -> Arc<Mutex<Vec<String>>> {
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            let agent = self.agent(id);
+            agent.state.lock().unwrap().active = true;
+            *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
+                failed: false,
+                unsent: false,
+                messages: messages.clone(),
+            }));
+            messages
+        }
+        pub(crate) fn test_codex_without_thread(&self, id: &str) {
+            let agent = self.agent(id);
+            agent.state.lock().unwrap().active = true;
+            *agent.handle.lock().unwrap() = Some(Box::new(
+                crate::agents::codex::CodexHandle::test_without_thread(),
+            ));
+        }
     }
     impl AgentHandle for FailingHandle {
         fn send(&mut self, text: &str, _: &[String]) -> Result<()> {
+            if self.unsent {
+                return Err(CoreError::Process(crate::agents::UNSENT.into()));
+            }
             self.messages.lock().unwrap().push(text.into());
             if !self.failed {
                 self.failed = true;
@@ -1688,6 +2342,109 @@ mod tests {
             Ok(ModeChange::Applied)
         }
         fn shutdown(&mut self) {}
+    }
+
+    // S-UB-5
+    #[test]
+    fn team_restore_exit_before_handoff_keeps_message_claimable() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let writes = core.chat.test_successful_handle(&worker.id);
+        let message = core.queue.push(&worker.id, "saved", &[]).unwrap();
+        let weak = Arc::downgrade(&core.chat);
+        core.chat
+            .set_before_handoff(move |id| weak.upgrade().unwrap().test_exit(id));
+        assert!(core
+            .chat
+            .restore_queue_send_now(&worker.id, &message.id)
+            .is_err());
+        assert!(!core.queue.is_sending(&message.id).unwrap());
+        assert!(writes.lock().unwrap().is_empty());
+        assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);
+    }
+
+    // S-UB-5: a write the agent's pipe refused before any byte of it left nothing uncertain behind: the saved message
+    // stays in the queue, claimable again by the next restore.
+    #[test]
+    fn team_restore_unsent_write_keeps_message_claimable() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        let writes = core.chat.test_unsent_handle(&worker.id);
+        let message = core.queue.push(&worker.id, "saved", &[]).unwrap();
+        assert!(core
+            .chat
+            .restore_queue_send_now(&worker.id, &message.id)
+            .is_err());
+        assert!(writes.lock().unwrap().is_empty());
+        assert!(
+            !core.queue.is_sending(&message.id).unwrap(),
+            "nothing was written: the marker must not block the retry"
+        );
+        assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);
     }
 
     // S-CH-6, S-LG-2: failed sends and steering must restore state and the first-message context.
@@ -1733,6 +2490,7 @@ mod tests {
         let messages = Arc::new(Mutex::new(Vec::new()));
         *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
             failed: false,
+            unsent: false,
             messages: messages.clone(),
         }));
         let message = core.queue.push(&worker.id, "Next task.", &[]).unwrap();
@@ -1747,10 +2505,34 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(count(), 1);
+        // Auto-drain must refuse a stale turn before it leaves any sending marker.
+        {
+            let _operation = agent.operation.lock().unwrap();
+            assert!(core
+                .chat
+                .send_locked(
+                    &worker.id,
+                    &message.text,
+                    vec![],
+                    false,
+                    Some(QueueDelivery::Turn("stale-generation", &message.id)),
+                    None,
+                    &mut |_| Ok(())
+                )
+                .is_err());
+        }
+        assert!(!core.queue.is_sending(&message.id).unwrap());
+        assert!(messages.lock().unwrap().is_empty());
         assert!(core.chat.queue_send_now(&worker.id, &message.id).is_err());
         assert_eq!(count(), 1);
         assert_eq!(core.queue.list(&worker.id).unwrap().len(), 1);
-        core.chat.queue_send_now(&worker.id, &message.id).unwrap();
+        // A write error may follow a partial delivery. Keep the stored id uncertain until the user discards it.
+        assert!(core.chat.queue_send_now(&worker.id, &message.id).is_err());
+        assert_eq!(*messages.lock().unwrap(), ["Next task."]);
+        core.chat.queue_remove(&worker.id, &message.id).unwrap();
+        assert!(!core.queue.is_sending(&message.id).unwrap());
+        let retry = core.queue.push(&worker.id, "Next task.", &[]).unwrap();
+        core.chat.queue_send_now(&worker.id, &retry.id).unwrap();
         assert_eq!(count(), 0);
         assert!(core.queue.list(&worker.id).unwrap().is_empty());
         assert_eq!(*messages.lock().unwrap(), ["Next task.", "Next task."]);
@@ -1790,6 +2572,7 @@ mod tests {
             let messages = Arc::new(Mutex::new(Vec::new()));
             *agent.handle.lock().unwrap() = Some(Box::new(FailingHandle {
                 failed: false,
+                unsent: false,
                 messages: messages.clone(),
             }));
             core.sessions
