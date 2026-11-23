@@ -13,6 +13,7 @@ import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { TaskCard } from "./TaskCard";
 import { ToolRunGroup } from "./ToolRunGroup";
+import { UnknownRow } from "./UnknownRow";
 import "./chat.css";
 
 const NONE: TranscriptItem[] = [];
@@ -88,6 +89,8 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       const { title, detail } = agentError(block.item.event.message, t);
       return <Line text={title} bad detail={detail} />;
     }
+    case "unknown":
+      return block.item.event.type === "unknown" ? <UnknownRow raw={block.item.event.raw} /> : null;
     case "tools":
       return <ToolRunGroup block={block} expandRef={trackToolButton} />;
     case "task":

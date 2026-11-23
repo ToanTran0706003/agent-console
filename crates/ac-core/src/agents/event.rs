@@ -188,12 +188,77 @@ pub enum AgentEvent {
         #[ts(optional = nullable)]
         run_id: Option<String>,
     },
+    /// Read-only preview of an unreadable transcript row (S-CH-15).
+    Unknown {
+        raw: String,
+    },
+}
+
+impl AgentEvent {
+    const UNKNOWN_PREVIEW_BYTES: usize = 2048;
+
+    /// Decode a stored row, keeping a bounded preview when the event cannot be read.
+    pub fn decode(json: &str) -> AgentEvent {
+        match serde_json::from_str(json) {
+            Ok(event) if !matches!(event, Self::Unknown { .. }) => event,
+            _ => Self::unknown(json),
+        }
+    }
+
+    pub(crate) fn decode_stored(bytes: &[u8]) -> AgentEvent {
+        match std::str::from_utf8(bytes) {
+            Ok(json) => Self::decode(json),
+            Err(_) => Self::unknown(&String::from_utf8_lossy(
+                &bytes[..bytes.len().min(Self::UNKNOWN_PREVIEW_BYTES)],
+            )),
+        }
+    }
+
+    fn unknown(json: &str) -> AgentEvent {
+        let mut end = json.len().min(Self::UNKNOWN_PREVIEW_BYTES);
+        while !json.is_char_boundary(end) {
+            end -= 1;
+        }
+        Self::Unknown {
+            raw: json[..end].into(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{AgentEvent, PermissionDecision};
     use serde_json::json;
+
+    // S-CH-15
+    #[test]
+    fn decode_known_and_unknown() {
+        assert_eq!(
+            AgentEvent::decode(r#"{"type":"notice","text":"ready"}"#),
+            AgentEvent::Notice {
+                text: "ready".into()
+            }
+        );
+        let prefix = "a".repeat(2047);
+        let oversized = format!("{prefix}ệtail");
+        for (json, expected) in [
+            (r#"{"type":"future_event"}"#, r#"{"type":"future_event"}"#),
+            ("{damaged", "{damaged"),
+            (
+                r#"{"type":"unknown","raw":"nested"}"#,
+                r#"{"type":"unknown","raw":"nested"}"#,
+            ),
+            (oversized.as_str(), prefix.as_str()),
+        ] {
+            assert_eq!(
+                AgentEvent::decode(json),
+                AgentEvent::Unknown {
+                    raw: expected.into()
+                },
+                "unreadable JSON should keep its original text up to the byte limit"
+            );
+        }
+    }
 
     // S-CH-14
     #[test]

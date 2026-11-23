@@ -482,12 +482,12 @@ impl AgentEvent { pub fn decode(json: &str) -> AgentEvent }   // parse error →
   by another app version)" with a "Chi tiết" disclosure showing `raw` in monospace with Copy. Grouping, turn diffs,
   pending detection and the ledger skip it.
 
-- [ ] **Failing tests** (`// S-CH-15`):
+- [x] **Failing tests** (`// S-CH-15`):
   - `transcript_unknown.rs`: `unknown_row_never_blocks_open`, `transcript_page_tolerates_unknown_row`,
     `unknown_is_never_written`, `damaged_row_is_kept_unchanged`;
   - `event.rs`: `decode_known_and_unknown`;
   - `UnknownRow.test.tsx`: `shows_muted_line_with_details_and_copy`, `grouping_skips_unknown`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test transcript_unknown`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test transcript_unknown`;
   `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 **Review:** code; data loss (the row in the DB is byte-identical after open); wording + UX (not alarming, keyboard

@@ -22,7 +22,7 @@ export type TaskBlock = {
   steps: { id: string; tool: string | null; text: string; ok: boolean | null }[];
 };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock;
 
 /** Count hunk lines only: headers are not edits, and a hunk's `+++text` is still an added line. */
 function lineCounts(diff: string | null): { added: number | null; removed: number | null } {
@@ -135,6 +135,10 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         break;
       case "error":
         push({ kind: "error", item });
+        break;
+      case "unknown":
+        // Show the row in place while leaving the current tool run and turn state intact.
+        blocks.push({ kind: "unknown", item });
         break;
       case "tool_started": {
         if (e.name === "Agent" || e.name === "Task" || taskIds.has(e.id)) {
