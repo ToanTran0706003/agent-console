@@ -227,6 +227,22 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-OPS-12 | **ACCEPTED GAP**: Accepted gap: planned in M14-T12 |
 | S-OPS-13 | **ACCEPTED GAP**: Accepted gap: planned in M14-T13 |
 | S-OPS-14 | **ACCEPTED GAP**: Accepted gap: planned in M14-T19 |
+| S-SW-1 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
+| S-SW-2 | **ACCEPTED GAP**: Accepted gap: planned in M15-T11 |
+| S-SW-3 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
+| S-SW-4 | **ACCEPTED GAP**: Accepted gap: planned in M15-T12 |
+| S-SW-5 | **ACCEPTED GAP**: Accepted gap: planned in M15-T13 |
+| S-SW-6 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
+| S-SW-7 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
+| S-SW-8 | **ACCEPTED GAP**: Accepted gap: planned in M15-T07 |
+| S-SW-9 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
+| S-SW-10 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
+| S-SW-11 | **ACCEPTED GAP**: Accepted gap: planned in M15-T03 |
+| S-SW-12 | **ACCEPTED GAP**: Accepted gap: planned in M15-T08 |
+| S-SW-13 | **ACCEPTED GAP**: Accepted gap: planned in M15-T08 |
+| S-SW-14 | **ACCEPTED GAP**: Accepted gap: planned in M15-T09 |
+| S-SW-15 | **ACCEPTED GAP**: Accepted gap: planned in M15-T10 |
+| S-SW-16 | **ACCEPTED GAP**: Accepted gap: planned in M15-T17 |
 
 ## Accepted gaps
 
@@ -276,6 +292,22 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-OPS-12: Accepted gap: planned in M14-T12
 - S-OPS-13: Accepted gap: planned in M14-T13
 - S-OPS-14: Accepted gap: planned in M14-T19
+- S-SW-1: Accepted gap: planned in M15-T06
+- S-SW-2: Accepted gap: planned in M15-T11
+- S-SW-3: Accepted gap: planned in M15-T06
+- S-SW-4: Accepted gap: planned in M15-T12
+- S-SW-5: Accepted gap: planned in M15-T13
+- S-SW-6: Accepted gap: planned in M15-T04
+- S-SW-7: Accepted gap: planned in M15-T04
+- S-SW-8: Accepted gap: planned in M15-T07
+- S-SW-9: Accepted gap: planned in M15-T06
+- S-SW-10: Accepted gap: planned in M15-T04
+- S-SW-11: Accepted gap: planned in M15-T03
+- S-SW-12: Accepted gap: planned in M15-T08
+- S-SW-13: Accepted gap: planned in M15-T08
+- S-SW-14: Accepted gap: planned in M15-T09
+- S-SW-15: Accepted gap: planned in M15-T10
+- S-SW-16: Accepted gap: planned in M15-T17
 
 ## Checked by hand
 
