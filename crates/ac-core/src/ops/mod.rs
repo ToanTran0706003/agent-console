@@ -1,4 +1,5 @@
 //! Explicit host operations, with injected process execution.
+pub mod backup;
 use crate::{
     hosts::{
         gate::{self, HostGate, Priority},
@@ -278,6 +279,7 @@ impl OpsRunner for RecordingRunner {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum OpKind {
+    Reboot,
     DistroStart,
     DistroStop,
     DistroExport,
@@ -326,6 +328,7 @@ impl Busy {
     }
 }
 pub struct OpsService {
+    data_dir: std::path::PathBuf,
     pub runner: Arc<dyn OpsRunner>,
     sessions: Arc<crate::sessions::SessionService>,
     team: Arc<crate::team::TeamService>,
@@ -345,6 +348,7 @@ pub struct JobControl {
 #[derive(Default)]
 struct ControlState {
     cancelled: bool,
+    committed: bool,
     body_finished: bool,
     handle: Option<JobHandle>,
 }
@@ -389,6 +393,7 @@ struct JobFinalizer {
     id: String,
     slot: Option<OpSlot>,
     phase: JobPhase,
+    error: &'static str,
 }
 impl Drop for JobFinalizer {
     fn drop(&mut self) {
@@ -403,7 +408,7 @@ impl Drop for JobFinalizer {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(entry) = jobs.get_mut(&self.id) {
             entry.job.phase = self.phase;
-            entry.job.error = (self.phase == JobPhase::Failed).then(|| "op_failed".into());
+            entry.job.error = (self.phase == JobPhase::Failed).then(|| self.error.into());
             entry.job.elapsed_s = entry.started.elapsed().as_secs().min(u32::MAX as u64) as u32;
             entry.finished = Some(Instant::now());
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -432,8 +437,10 @@ impl OpsService {
         runner: Arc<dyn OpsRunner>,
         sessions: Arc<crate::sessions::SessionService>,
         team: Arc<crate::team::TeamService>,
+        data_dir: std::path::PathBuf,
     ) -> Self {
         Self {
+            data_dir,
             runner,
             sessions,
             team,
@@ -556,10 +563,14 @@ impl OpsService {
                     id,
                     slot: Some(slot),
                     phase: JobPhase::Failed,
+                    error: "op_failed",
                 };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     body(control.clone())
                 }));
+                if matches!(&result, Ok(Err(error)) if error.to_string() == "op_backup_too_big") {
+                    finalizer.error = "op_backup_too_big";
+                }
                 let (cancelled, handle) = {
                     let mut state = control
                         .state
@@ -624,7 +635,7 @@ impl OpsService {
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if state.cancelled {
+            if state.cancelled || state.committed {
                 return;
             }
             state.cancelled = true;
@@ -642,12 +653,13 @@ impl OpsService {
 impl OpKind {
     fn action(self) -> &'static str {
         match self {
+            Self::Reboot => "op_reboot",
             Self::DistroStart => "op_distro_start",
             Self::DistroStop => "op_distro_stop",
             Self::DistroExport => "op_distro_export",
             Self::DistroImport => "op_distro_import",
             Self::DistroClone => "op_distro_clone",
-            Self::Backup => "op_backup",
+            Self::Backup => "backup_create",
             Self::DiskScan => "op_disk_scan",
             Self::Cleanup => "op_cleanup",
             Self::Provision => "op_provision",
@@ -667,6 +679,7 @@ mod tests {
             Arc::new(RecordingRunner::default()),
             core.sessions.clone(),
             core.team.clone(),
+            dir.path().to_path_buf(),
         );
         (dir, core, ops)
     }
@@ -1042,7 +1055,7 @@ mod tests {
                 event.fields.keys().map(String::as_str).collect::<Vec<_>>(),
                 ["action", "host", "outcome", "session"]
             );
-            assert!(["op_backup", "op_cleanup"].contains(&event.fields["action"].as_str()));
+            assert!(["backup_create", "op_cleanup"].contains(&event.fields["action"].as_str()));
             assert!(
                 ["busy", "started", "done", "failed"].contains(&event.fields["outcome"].as_str())
             );

@@ -88,6 +88,8 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  */
 export type Seed = {
   opsJobs?: import("../bindings/OpJob").OpJob[];
+  backups?: import("../bindings/Backup").Backup[];
+  dirtyBackupHosts?: string[];
   /** Deterministic launch failures for the team recovery preview. */
   teamRestoreFailures?: Record<string, string>;
   teamRestoreQueued?: Record<string, string>;
@@ -390,6 +392,8 @@ export function defaultSeed(): Seed {
   return {
     ...demoDbSeed(),
     opsJobs: [],
+    backups: [],
+    dirtyBackupHosts: [],
     scrollStates: {},
     restoreOutcomes: {},
     // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).

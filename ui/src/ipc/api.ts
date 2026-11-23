@@ -97,6 +97,10 @@ export type EventName = keyof EventPayload;
 export interface Api {
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]>;
   opsJobCancel(id: string): Promise<void>;
+  backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed>;
+  backupCreate(hostId: string, reason: import("../bindings/BackupReason").BackupReason): Promise<import("../bindings/OpJob").OpJob>;
+  backupList(): Promise<import("../bindings/Backup").Backup[]>;
+  backupDelete(id: string): Promise<void>;
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck>;
   sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState>;
   sessionClearHistory(id: string): Promise<void>;
