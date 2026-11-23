@@ -944,7 +944,7 @@ watchdog_report(host_id: String) -> WatchdogReport;
 - Command lines live in memory for the report only (`args`, cut to 200) and a hash for T18. They are never logged or written
   to the database.
 
-- [ ] **Failing tests** (`// S-UB-9`):
+- [x] **Failing tests** (`// S-UB-9`):
   - `parse_ps_fixture` (T01, 22.04 and 24.04);
   - `scan_script_constant_read_only`;
   - `rule_ram_6gb`, `rule_cpu_350_for_120s`, `rule_compiler_count`;
@@ -955,7 +955,7 @@ watchdog_report(host_id: String) -> WatchdogReport;
   - `scan_cadence_watched_or_running`;
   - `host_switched_off_not_scanned`;
   - `fake_watchdog_report`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::watchdog scan_cadence_watched_or_running`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::watchdog scan_cadence_watched_or_running`;
   `npm --prefix ui test -- src/ipc/fake.watchdog.test.ts`; `npm run check`.
 
 ### Task M13-T17 (R): Limits per session and per team (warn only)
@@ -1091,7 +1091,7 @@ write).
 
 - [ ] **Failing tests:** `HostPanel.health.test.tsx` (new; `// S-UB-6`): every field; `None` shows "—"; the badge; the no-data
   card calls `monitorReopen`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
 
 ### Task M13-T21 (U): Lost sessions, restore, team restore report
 

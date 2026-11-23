@@ -281,6 +281,15 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  async opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> {
+    this.log("opsJobs");
+    return structuredClone(this.seed.opsJobs ?? []);
+  }
+  async opsJobCancel(id: string): Promise<void> {
+    this.log("opsJobCancel", id);
+    const job = this.seed.opsJobs?.find(job => job.id === id);
+    if (job?.phase === "running") job.phase = "cancelled";
+  }
   private restored = new Set<string>();
   private dismissedLost = new Set<string>();
 
@@ -408,6 +417,15 @@ export class FakeApi implements Api {
     if (run.status.phase === "following") run.status.sinceSendS = 0;
     if (!["waiting", "sending", "following"].includes(run.status.phase)) run.finished = true;
     return structuredClone(run.status);
+  }
+  // M13-T16: no process text enters the fake call log.
+  async watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
+    this.log("watchdogReport", hostId);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host) throw new Error("Host not found");
+    const unknown = { hostId, ok: false, procs: [], owner: [], findings: [], skipped: 0 };
+    if (!["ssh", "wsl"].includes(host.kind) || !host.enabled || this.seed.settings.hosts_ops.watchdog.off_hosts.includes(hostId)) return unknown;
+    return structuredClone({ ...this.seed.watchdogReport, hostId });
   }
 
   async lostDismiss(sessionIds: string[]): Promise<void> {

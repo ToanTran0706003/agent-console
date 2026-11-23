@@ -12,3 +12,6 @@
 - `health-2404.txt`: synthetic, unproven until M13-T01. Documented Ubuntu 24.04 health formats; demo names only.
 - `health-2204.txt`: synthetic, unproven until M13-T01. Documented Ubuntu 22.04 health formats; demo names only.
 - `windows-boot-reg.txt`: synthetic, unproven until M13-T01. Windows registry boot-counter output for the combined WSL boot id; demo counter only.
+
+- `ps-2204.txt`: synthetic, unproven until M13-T01. Ubuntu 22.04 scan: tab-framed ps display columns, numeric proc stat fields (pid, ppid, start ticks, utime, stime), SHA-256 of exact cmdline bytes (including NUL separators), and app tmux socket/server listing. PID 12's `odd )?comm` is the normalized display of a comm containing a closing parenthesis and newline (`odd )\ncomm`); raw stat never enters framing. Demo names only.
+- `ps-2404.txt`: synthetic, unproven until M13-T01. Ubuntu 24.04 scan in the same framed format, including the newline/parenthesis comm case; demo names only.

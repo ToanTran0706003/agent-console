@@ -95,6 +95,10 @@ export type EventName = keyof EventPayload;
 
 /** Everything the UI can ask of the backend. Components reach it through `useApi()`. */
 export interface Api {
+  // M13-T16: read-only watchdog reports.
+  watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport>;
+  opsJobs(): Promise<import("../bindings/OpJob").OpJob[]>;
+  opsJobCancel(id: string): Promise<void>;
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck>;
   rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance>;
   rebootCancel(hostId: string): Promise<void>;

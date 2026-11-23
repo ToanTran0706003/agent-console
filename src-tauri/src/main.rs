@@ -168,6 +168,8 @@ fn main() {
             commands::hosts::host_open_vscode,
             commands::hosts::ssh_aliases,
             commands::monitor::monitor_snapshot,
+            commands::ops::ops_jobs,
+            commands::ops::ops_job_cancel,
             commands::monitor::monitor_history,
             commands::monitor::monitor_sessions,
             commands::monitor::host_info,
@@ -177,6 +179,8 @@ fn main() {
             commands::ubuntu::reboot_start,
             commands::ubuntu::reboot_cancel,
             commands::ubuntu::reboot_status,
+            // M13-T16: read-only watchdog (separate from SSH-key commands).
+            commands::ubuntu::watchdog_report,
             commands::ubuntu::session_scroll,
             commands::ubuntu::session_clear_history,
             commands::ubuntu::monitor_reopen,

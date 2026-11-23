@@ -292,8 +292,6 @@ impl Drop for Permit<'_> {
 }
 
 /// Callers supply fixed action/outcome keys, never command lines or user text.
-// Used by subsequent M13 security tasks.
-#[allow(dead_code)]
 pub(crate) fn ops_log(host_id: &str, session_id: Option<&str>, action: &str, outcome: &str) {
     tracing::info!(target: "ac::ops", host = host_id, session = session_id.unwrap_or_default(), action, outcome);
 }
@@ -321,6 +319,17 @@ pub mod log_capture {
         }
     }
     impl Subscriber for Collector {
+        fn max_level_hint(&self) -> Option<tracing::metadata::LevelFilter> {
+            Some(tracing::metadata::LevelFilter::TRACE)
+        }
+        fn register_callsite(
+            &self,
+            _: &'static Metadata<'static>,
+        ) -> tracing::subscriber::Interest {
+            // Other tests emit through the same callsites without a subscriber. Recheck the
+            // current thread's subscriber rather than caching an unconditional decision.
+            tracing::subscriber::Interest::sometimes()
+        }
         fn enabled(&self, _: &Metadata<'_>) -> bool {
             true
         }
@@ -342,7 +351,10 @@ pub mod log_capture {
     }
     pub fn capture(f: impl FnOnce()) -> Vec<CapturedEvent> {
         let events = Arc::new(Mutex::new(Vec::new()));
-        tracing::subscriber::with_default(Collector(events.clone()), f);
+        tracing::subscriber::with_default(Collector(events.clone()), || {
+            tracing::callsite::rebuild_interest_cache();
+            f();
+        });
         let captured = events.lock().unwrap().clone();
         captured
     }
@@ -935,7 +947,8 @@ pub(crate) mod tests {
     /// closures count toward their enclosing fn. Any new/extra call needs review.
     fn capture_violations(file: &str, source: &str) -> Vec<String> {
         const LOCAL: &[(&str, &str, usize)] = &[
-            ("auth.rs", "check", 2), // Local Claude/Codex auth status_command.
+            ("ops/mod.rs", "local", 1), // OpsRunner local-only process seam; remote uses HostGate.
+            ("auth.rs", "check", 2),    // Local Claude/Codex auth status_command.
             ("diagnostics.rs", "windows_version_with", 1), // Local cmd.exe ver.
             ("git/worktree.rs", "refresh_local_base_with_timeout", 1), // Local git fetch.
             ("monitor/info.rs", "capture", 1), // Local registry/WSL version/Docker info.

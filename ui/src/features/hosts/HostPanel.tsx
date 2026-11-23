@@ -19,6 +19,7 @@ import { useSessions } from "../../state/sessions";
 import { FOCUSABLE, Modal } from "../../ui/Modal";
 import { Sparkline } from "../../ui/Sparkline";
 import { Tooltip } from "../../ui/Tooltip";
+import { HostHealth } from "./HostHealth";
 import "./host-panel.css";
 import "@xterm/xterm/css/xterm.css";
 
@@ -172,6 +173,8 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   </section>;
 }
 
+const REOPEN_TIMEOUT_MS = 30_000;
+
 export function HostPanel({ hostId, name, onClose }: { hostId: string; name: string; onClose: () => void }) {
   const t = useT();
   const api = useApi();
@@ -185,6 +188,25 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const [info, setInfo] = useState<HostInfo | null>(null);
   const [failed, setFailed] = useState(false);
   const [infoFailed, setInfoFailed] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const reopenPending = useRef<object | null>(null);
+  const [reopenError, setReopenError] = useState("");
+  useEffect(() => {
+    reopenPending.current = null; setReopening(false); setReopenError("");
+    return () => { reopenPending.current = null; };
+  }, [hostId]);
+  useEffect(() => {
+    if (snapshot?.state !== "no_data") {
+      reopenPending.current = null; setReopening(false);
+    }
+  }, [snapshot?.state]);
+  useEffect(() => {
+    if (!reopening) return;
+    const timer = setTimeout(() => {
+      reopenPending.current = null; setReopening(false);
+    }, REOPEN_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [reopening]);
   useMonitorPolling({ sessions: hostId === "local" });
   useMonitorWatch(hostId);
   useEffect(() => {
@@ -197,9 +219,26 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const rate = (value: number | null) => value === null ? t("vm09.unknown") : value >= 1024 * 1024 ? t("vm09.rateMB", { value: Math.round(value / (1024 * 1024) * 10) / 10 }) : value >= 1024 ? t("vm09.rateKB", { value: Math.round(value / 1024 * 10) / 10 }) : t("vm09.rateB", { value: Math.round(value) });
   const uptime = snapshot?.uptime_s;
   const sample = snapshot?.sample;
+  const ubuntu = host?.kind === "wsl" || host?.kind === "ssh";
+  async function reopen() {
+    if (reopenPending.current) return;
+    const request = {};
+    reopenPending.current = request; setReopening(true); setReopenError("");
+    try { await api.monitorReopen(hostId); }
+    catch (e) {
+      if (reopenPending.current !== request) return;
+      setReopenError(errorText(e));
+      reopenPending.current = null; setReopening(false);
+    }
+  }
   return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" terminalKeys>
     {host && host.kind !== "local" && <HostActions key={host.id} host={host} eligible={host.enabled && (host.kind === "docker" || snapshot?.state === "running")} />}
-    {!snapshot ? <p>{t("vm09.loading")}</p> : snapshot.state !== "running" ? <p>{t(snapshot.state === "stopped" ? "vm09.stoppedDescription" : "vm09.unavailable")}</p> : <div className="host-panel">
+    {!snapshot ? <p>{t("vm09.loading")}</p> : snapshot.state === "no_data" ? <section className="host-panel" aria-label={t("ub20.noData")}>
+      <h3>{t("ub20.noData")}</h3>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={reopening} aria-busy={reopening} onClick={() => void reopen()}>{t("ub20.reopen")}</button>
+      {reopenError && <p className="modal-error" role="alert">{t("ub20.reopenFailed", { detail: reopenError })}</p>}
+    </section> : snapshot.state !== "running" ? <p>{t(snapshot.state === "stopped" ? "vm09.stoppedDescription" : "vm09.unavailable")}</p> : <div className="host-panel">
+      {ubuntu && <HostHealth health={snapshot.health} disks={snapshot.disks} />}
       {hostId.startsWith("wsl:") && <p>{t("vm09.sharedWsl")}</p>}
       <section><h3>{t("vm09.cpu")}</h3><div className="host-core-grid">
         {snapshot.per_core.map((value, index) => <div key={index}>
@@ -215,7 +254,7 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
         <dt>{t("vm09.send")}</dt><dd>{rate(snapshot.net_tx_bps)}</dd>
         <dt>{t("vm09.uptime")}</dt><dd>{uptime == null ? t("vm09.unknown") : t("vm09.duration", { d: Math.floor(uptime / 86400), h: Math.floor(uptime / 3600) % 24, m: Math.floor(uptime / 60) % 60 })}</dd>
       </dl>
-      <section><h3>{t("vm09.disks")}</h3>{snapshot.disks.map(disk => <p key={disk.mount}>{t("vm09.disk", { mount: disk.mount, free: Math.round(disk.free_gb * 10) / 10, total: Math.round(disk.total_gb * 10) / 10 })}</p>)}</section>
+      {!ubuntu && <section><h3>{t("vm09.disks")}</h3>{snapshot.disks.map(disk => <p key={disk.mount}>{t("vm09.disk", { mount: disk.mount, free: Math.round(disk.free_gb * 10) / 10, total: Math.round(disk.total_gb * 10) / 10 })}</p>)}</section>}
       {hostId === "local" && <section className="host-top-sessions"><h3>{t("vm10.topSessions")}</h3>
         {!sessionsLoaded ? <p>{t("vm10.loading")}</p> : topSessions.length === 0 ? <p className="host-sessions-empty">{t("vm10.empty")}</p> : <ul className="host-sessions" aria-label={t("vm10.topSessions")}>
           {topSessions.map(s => <li key={s.session_id}>

@@ -28,7 +28,11 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   "terminal" | "network" | "agents_launch" | "chat" | "appearance" | "statusbar" | "notifications" | "general"
   | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background" | "team" | "hosts_ops"> = {
-  hosts_ops: { auto_reconnect: true },
+  hosts_ops: { auto_reconnect: true, watchdog: {
+    rules: [{ RamMb: 6144 }, { CpuPctFor: { pct: 350, secs: 120 } },
+      { CompilerCount: { names: ["cc1", "cc1plus", "clang", "rustc", "javac", "dotnet"], max: 6 } }],
+    off_hosts: [],
+  } },
   team: { max_workers_per_session: 4, max_workers_global: 8, min_free_ram_mb: 1536, min_free_disk_gb: 5, token_budget: 0 },
   background: { file: "", source_name: "", animated: false, width: 0, height: 0, bytes: 0, fit: "cover", dim: 40, blur: false, paused: false, pause_inactive: true, panel_transparency: 0 },
   terminal: {
@@ -87,6 +91,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  opsJobs?: import("../bindings/OpJob").OpJob[];
   /** Deterministic launch failures for the team recovery preview. */
   teamRestoreFailures?: Record<string, string>;
   teamRestoreQueued?: Record<string, string>;
@@ -113,6 +118,7 @@ export type Seed = {
   projects: Project[];
   scans: Record<string, ScanResult>;
   hosts: Host[];
+  watchdogReport: Omit<import("../bindings/WatchdogReport").WatchdogReport, "hostId">;
   rebootCheck: Pick<import("../bindings/RebootCheck").RebootCheck,
     "permission" | "sudoersHint" | "liveTmux" | "dirty" | "rebootRequired" | "updates" | "securityUpdates">;
   rebootPhases?: import("../bindings/Phase").Phase[];
@@ -389,6 +395,7 @@ export function defaultSeed(): Seed {
   };
   return {
     ...demoDbSeed(),
+    opsJobs: [],
     scrollStates: {},
     restoreOutcomes: {},
     // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).
@@ -480,6 +487,7 @@ export function defaultSeed(): Seed {
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
       { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false, target: null, work_root: null },
     ],
+    watchdogReport: { ok: true, procs: [], owner: [], findings: [], skipped: 0 },
     rebootCheck: {
       permission: "sudo", sudoersHint: "demo ALL=(root) NOPASSWD: /usr/sbin/reboot",
       liveTmux: 0, dirty: [], rebootRequired: true, updates: 12, securityUpdates: 5,
