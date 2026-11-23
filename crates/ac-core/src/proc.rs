@@ -143,7 +143,7 @@ mod job_query {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 
     use windows_sys::Win32::Foundation::{
-        GetLastError, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, WAIT_OBJECT_0,
+        GetLastError, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::System::JobObjects::{
         IsProcessInJob, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
@@ -287,13 +287,19 @@ mod job_query {
     // ponytail: a page shared by two processes counts in both. Count exactly if it ever shows.
     pub(super) fn working_set(job: RawHandle, pid: u32) -> Option<u64> {
         // SAFETY: a plain call; a null result is handled, and any other handle is owned below.
-        let process = unsafe {
+        let mut process = unsafe {
             OpenProcess(
                 PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
                 0,
                 pid,
             )
         };
+        // ponytail: a process whose DACL refuses SYNCHRONIZE is read without it (a failed wait then means "not ended",
+        // so a failed read stays unknown, as before); no test builds such a DACL.
+        // SAFETY: plain calls, right after the failed open.
+        if process.is_null() && unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
+            process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        }
         if process.is_null() {
             // SAFETY: a plain call, right after the failed open.
             return (unsafe { GetLastError() } == ERROR_INVALID_PARAMETER).then_some(0);
@@ -302,7 +308,7 @@ mod job_query {
         let process = unsafe { OwnedHandle::from_raw_handle(process) };
         // The signaled state, not the exit code (an exit code may be 259 = STILL_ACTIVE), says it ended. Asked again
         // after a failed read: a process that ended in between is gone, a living one that cannot be read is unknown.
-        // SAFETY: the handle is live and was opened with SYNCHRONIZE; a zero timeout never blocks.
+        // SAFETY: the handle is live; a zero timeout never blocks (without SYNCHRONIZE the call fails: not ended).
         let ended = || unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } == WAIT_OBJECT_0;
         let gone_or_unknown = || ended().then_some(0);
         if ended() {
