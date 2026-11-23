@@ -57,6 +57,21 @@ impl SessionRuntime for RuntimeRouter {
         }
     }
 
+    fn start_if(
+        &self,
+        s: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<bool> {
+        match s.mode {
+            SessionMode::Chat => self.chat().start_if(s, allow, permits),
+            SessionMode::Terminal => {
+                let _launch = self.accounts.as_ref().map(|a| a.launch_guard());
+                self.terminal.start_if(s, allow, permits)
+            }
+        }
+    }
+
     fn stop(&self, session_id: &str) -> Result<()> {
         let terminal = self.terminal.stop(session_id);
         let chat = self.chat().stop(session_id);

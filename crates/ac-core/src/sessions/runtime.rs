@@ -85,6 +85,20 @@ pub trait SessionRuntime: Send + Sync {
         false
     }
     fn start(&self, session: &Session) -> Result<()>;
+    /// The caller holds the maintenance permits of the start (S-UB-8) until it returns.
+    fn start_if(
+        &self,
+        s: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        _permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<bool> {
+        if allow()? {
+            self.start(s)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
     fn stop(&self, session_id: &str) -> Result<()>;
     /// Lifecycle checks again immediately before sleep. Stateful runtimes serialize this with sends.
     fn sleep_if(&self, session_id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {

@@ -96,6 +96,14 @@ export class TauriApi implements Api {
     return invoke<TeamView>("team_view", { leadId });
   }
 
+  teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
+    return invoke("team_restore", { leadId });
+  }
+
+  teamPendingDiscard(leadId: string): Promise<void> {
+    return invoke("team_pending_discard", { leadId });
+  }
+
   teamRequests(): Promise<SpawnRequest[]> {
     return invoke<SpawnRequest[]>("team_requests");
   }
@@ -291,6 +299,21 @@ export class TauriApi implements Api {
 
   sshAliases(): Promise<string[]> {
     return invoke<string[]>("ssh_aliases");
+  }
+
+  sshKeyCreate(name: string, alias: string, hostName: string, user: string): Promise<import("../bindings/SshKey").SshKey> {
+    return invoke("ssh_key_create", { name, alias, hostName, user });
+  }
+  sshKeyList(): Promise<import("../bindings/SshKey").SshKey[]> {
+    return invoke("ssh_key_list");
+  }
+  sshKeyDelete(name: string): Promise<void> {
+    return invoke("ssh_key_delete", { name });
+  }
+  sshKeyInstallTerminal(target: string, name: string, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    const channel = new Channel<PtyChunk>();
+    channel.onmessage = chunk => onData(chunk.data);
+    return invoke("ssh_key_install_terminal", { target, name, cols, rows, onData: channel });
   }
 
   sessionsList(): Promise<Session[]> {

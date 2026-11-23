@@ -15,6 +15,8 @@ pub(crate) fn record_team_stop(
     id: &str,
     boot_marker: fn() -> Option<String>,
 ) -> Result<()> {
+    // Capture the turn before stop/restart changes the state. Preserve the recovery id on retries.
+    conn.execute("INSERT OR IGNORE INTO settings(key,value_json) SELECT 'team.cut:' || id,json_quote(?2) FROM sessions WHERE id=?1 AND team_role IS NOT NULL AND state IN ('working','needs_permission')", rusqlite::params![id, crate::ids::new_id()])?;
     conn.execute(
         "UPDATE sessions SET lost_reason=CASE
              WHEN boot_id IS NOT NULL AND ?2 IS NOT NULL AND boot_id<>?2 THEN 'host_rebooted'
@@ -29,6 +31,27 @@ pub(crate) fn record_team_stop(
 pub(crate) fn clear_team_live(conn: &rusqlite::Connection, id: &str) -> Result<()> {
     conn.execute("DELETE FROM settings WHERE key='team.live:' || ?1", [id])?;
     Ok(())
+}
+
+pub(crate) fn mark_user_stopped(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO settings(key,value_json) VALUES ('team.stopped:' || ?1,'true')",
+        [id],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn clear_user_stopped(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM settings WHERE key='team.stopped:' || ?1", [id])?;
+    Ok(())
+}
+
+pub(crate) fn is_user_stopped(conn: &rusqlite::Connection, id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM settings WHERE key='team.stopped:' || ?1)",
+        [id],
+        |r| r.get(0),
+    )?)
 }
 
 pub(crate) fn record_team_boot(conn: &rusqlite::Connection, id: &str) -> Result<()> {

@@ -103,6 +103,8 @@ export interface Api {
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]>;
   lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]>;
   lostDismiss(sessionIds: string[]): Promise<void>;
+  teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport>;
+  teamPendingDiscard(leadId: string): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;
   teamRequests(): Promise<SpawnRequest[]>;
   teamSpawnAnswer(requestId: string, allow: boolean): Promise<void>;
@@ -199,6 +201,10 @@ export interface Api {
   hostOpenVscode(id: string, path: string): Promise<void>;
   /** The `Host` aliases of `~/.ssh/config` (no wildcards, no `Include`); `[]` when there is no such file. */
   sshAliases(): Promise<string[]>;
+  sshKeyCreate(name: string, alias: string, hostName: string, user: string): Promise<import("../bindings/SshKey").SshKey>;
+  sshKeyList(): Promise<import("../bindings/SshKey").SshKey[]>;
+  sshKeyDelete(name: string): Promise<void>;
+  sshKeyInstallTerminal(target: string, name: string, cols: number, rows: number, onData: (data: string) => void): Promise<string>;
   /** Every session with its worktree; `unread` is already worked out. */
   sessionsList(): Promise<Session[]>;
   /** Makes the worktree and the session. Rejects with git's message, creating nothing, when git refuses (the branch exists, a bad base…). */

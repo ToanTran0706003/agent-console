@@ -91,6 +91,10 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  /** Deterministic launch failures for the team recovery preview. */
+  teamRestoreFailures?: Record<string, string>;
+  teamRestoreQueued?: Record<string, string>;
+  teamPendingTasks?: Record<string, string>;
   restoreOutcomes: Record<string, import("../bindings/RestoreOutcome").RestoreOutcome>;
   scrollStates: Record<string, import("../bindings/ScrollState").ScrollState>;
   lostEntries: import("../bindings/LostEntry").LostEntry[];
@@ -118,6 +122,7 @@ export type Seed = {
     "permission" | "sudoersHint" | "liveTmux" | "dirty" | "rebootRequired" | "updates" | "securityUpdates">;
   /** What `sshAliases` returns: the `Host` names of a pretend `~/.ssh/config`. */
   sshAliases: string[];
+  sshKeys?: import("../bindings/SshKey").SshKey[];
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
   accounts: Account[];
@@ -658,6 +663,7 @@ export function teamSeed(seed: Seed = defaultSeed()): Seed {
     if (index === 3) result.transcripts[id]!.push(item(2, 1, { type: "notice", text: "notice.team_app_closed" }));
   }
   result.teamQueued = [{ queue_id: "team-q1", lead_id: lead.id, handle: "w6", title: "Queued worker", agent: "codex", edit: false, position: 1, reason: "session_limit" }];
+  result.teamPendingTasks = { "team-q1": "Review the queued task" };
   result.teamRequests = [true, false].map((edit, index) => ({ request_id: `team-r${index + 1}`, lead_id: lead.id, title: edit ? "Edit API" : "Review API", agent: "claude", edit, task: edit ? "Fix the API" : "Review the API" }));
   result.settings.team = { ...result.settings.team, token_budget: 100_000 };
   return result;

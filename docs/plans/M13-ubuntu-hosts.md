@@ -614,47 +614,6 @@ S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
 
 **Review:** data loss: a row is deleted only after the start or the delivery succeeded.
 
-### Task M13-T10 (R): Team restore: `team_restore`, `team_pending_discard`
-
-**Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/team/mod.rs` (a restore entry point that goes through the
-normal admission and issues new tokens), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
-`ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.
-
-**Depends:** T08, T09. Remote teams need M11-T23 (BLOCKED); the local part does not wait for it, and a remote team row
-cannot occur until then. **∥M12:** no (ipc). **Flags:** security review, data loss.
-
-**Interfaces:**
-```rust
-pub enum MemberOutcome { Restored, Queued, NotRestored { reason: String }, LeftStopped }   // tag "kind"
-pub struct TeamRestoreReport { pub lead_id: String, pub members: Vec<(String, MemberOutcome)>,
-    pub queue_restored: u32, pub queue_total: u32, pub messages_delivered: u32, pub messages_total: u32 }
-team_restore(lead_id: String) -> TeamRestoreReport;
-team_pending_discard(lead_id: String) -> ();   // the two presses are in the UI; this deletes team_pending rows of that lead
-```
-Order (S-UB-5):
-1. The lead; if it fails, nothing else runs.
-2. The workers that were running or waiting, through admission.
-3. The queue, in `ord` order.
-4. The messages, once each.
-A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team_wait` carries the news.
-
-- [ ] **Failing tests** (`// S-UB-5`):
-  - `team_restore_lead_first_or_nothing`;
-  - `stopped_on_purpose_stay_stopped`;
-  - `workers_through_admission_may_queue`;
-  - `queue_order_kept`;
-  - `message_delivered_once` (a second `team_restore` delivers nothing again);
-  - `paused_budget_stays_paused`;
-  - `interrupted_turn_notice_not_resent`;
-  - `report_lists_every_member_and_item`;
-  - `fresh_team_tokens`;
-  - `discard_deletes_only_that_lead`;
-  - `fake_team_restore_report`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
-  `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
-
-**Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).
-
 ### Task M13-T08 (R): Restore: `lost_restore`
 
 **Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/sessions/terminal.rs` (a restore entry point over
@@ -724,6 +683,8 @@ S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
 
 ### Task M13-T10 (R): Team restore: `team_restore`, `team_pending_discard`
 
+> CEO ruling 22/11: at-most-once delivery
+
 **Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/team/mod.rs` (a restore entry point that goes through the
 normal admission and issues new tokens), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
 `ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.
@@ -746,7 +707,7 @@ Order (S-UB-5):
 4. The messages, once each.
 A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team_wait` carries the news.
 
-- [ ] **Failing tests** (`// S-UB-5`):
+- [x] **Failing tests** (`// S-UB-5`):
   - `team_restore_lead_first_or_nothing`;
   - `stopped_on_purpose_stay_stopped`;
   - `workers_through_admission_may_queue`;
@@ -758,7 +719,7 @@ A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team
   - `fresh_team_tokens`;
   - `discard_deletes_only_that_lead`;
   - `fake_team_restore_report`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
   `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
 
 **Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).
@@ -894,7 +855,7 @@ pub fn held(host_id: &str) -> bool;   // read by every hold point
   it emits `AskAgain` and stays in `Waiting`.
 - Frozen sessions count as cut. Cancel undoes every hold and changes nothing else.
 
-- [ ] **Failing tests** (`// S-UB-8`):
+- [x] **Failing tests** (`// S-UB-8`):
   - `machine_table` (every phase and input);
   - `waits_for_15s_quiet_of_every_agent`;
   - `max_wait_asks_again_never_sends`;
@@ -904,7 +865,7 @@ pub fn held(host_id: &str) -> bool;   // read by every hold point
   - `team_queue_paused_messages_kept`;
   - `cancel_releases_everything_as_before`;
   - `frozen_session_counts_as_cut`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::maintenance holds_block_create_quick_restore_worker terminal_input_refused_while_waiting team_queue_paused_messages_kept`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::maintenance holds_block_create_quick_restore_worker terminal_input_refused_while_waiting team_queue_paused_messages_kept`;
   `npm run check`.
 
 **Review:** data loss: a turn is cut only with `Now` and a matching count; Cancel restores every queue exactly.
@@ -1096,7 +1057,7 @@ pub const INSTALL_SCRIPT: &str = /* $1 = the public key line; mkdir -p ~/.ssh, c
   only ssh without BatchMode.
 - What goes into that PTY is never logged. `ssh_aliases` (M11) is used to fill `used_by`; no other `.ssh` file is read.
 
-- [ ] **Failing tests** (`// S-UB-14`):
+- [x] **Failing tests** (`// S-UB-14`):
   - `keygen_argv_no_shell_ed25519`;
   - `name_regex`;
   - `never_overwrites`;
@@ -1107,7 +1068,7 @@ pub const INSTALL_SCRIPT: &str = /* $1 = the public key line; mkdir -p ~/.ssh, c
   - `target_validated_user_at_host`;
   - `password_never_logged` (a captured log during a pretend install with typed bytes holds none of them);
   - `fake_ssh_key_create`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::sshkey`; `npm --prefix ui test -- src/ipc/fake.sshkey.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::sshkey`; `npm --prefix ui test -- src/ipc/fake.sshkey.test.ts`;
   `npm run check`.
 
 **Review:** security (the key file ACL, no passphrase by design (Q3), the password only in ssh's own prompt, no `.ssh/config`
