@@ -1,6 +1,26 @@
 import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
 
+// S-OPS-4
+// S-OPS-5
+it("fake_wsl_jobs", async () => {
+  const api = new FakeApi();
+  const name = (await api.wslDistros())[0]!.name;
+  const exported = await api.wslExport(name, null);
+  expect(exported.phase).toBe("running");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect((await api.opsJobs()).find(j => j.id === exported.id)?.phase).toBe("done");
+  expect((await api.backupList()).some(b => b.kind === "distro" && b.complete)).toBe(true);
+  await expect(api.wslImport(name.toUpperCase(), "C:/demo/file.tar", null)).rejects.toThrow("distro_exists");
+  const imported = await api.wslImport("new-demo", "C:/demo/file.tar", null);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect((await api.opsJobs()).find(j => j.id === imported.id)?.phase).toBe("done");
+  const cloned = await api.wslClone(name, "clone-demo");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect((await api.opsJobs()).find(j => j.id === cloned.id)?.phase).toBe("done");
+  expect((await api.wslDistros()).some(d => d.name === "clone-demo")).toBe(true);
+});
+
 // S-OPS-3
 it("fake_wsl_list_start_stop", async () => {
   const api = new FakeApi();

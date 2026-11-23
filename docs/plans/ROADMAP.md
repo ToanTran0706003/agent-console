@@ -262,7 +262,7 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [x] M14-T03 `OpsService`, runner tiêm vào, chặn khi agent đang chạy, giữ máy, job, `ops_jobs`, `ops_job_cancel` (review bảo mật)
 - [x] M14-T04 Sao lưu công việc (patch, file chưa theo dõi, bundle), luật sao lưu trước thao tác rủi ro, danh sách, xoá, dọn bản dở (mất dữ liệu)
 - [x] M14-T05 Distro WSL: danh sách, khởi động, dừng có xác nhận số phiên (review bảo mật, mất dữ liệu)
-- [ ] M14-T06 Xuất, nhập, nhân bản distro: không ghi đè, không thay thế, huỷ không để lại gì (review bảo mật, mất dữ liệu)
+- [x] M14-T06 Xuất, nhập, nhân bản distro: không ghi đè, không thay thế, huỷ không để lại gì (review bảo mật, mất dữ liệu)
 - [ ] M14-T07 Chuẩn bị máy: script kiểm tra chỉ đọc, terminal cài tmux/git/thư mục làm việc, sudo do người dùng gõ (review bảo mật)
 - [ ] M14-T08 Gợi ý máy khi tạo worktree; worker chờ khi máy của phiên chính bận CPU (máy này)
 - [ ] M14-T09 Worker chờ khi máy từ xa của phiên chính bận CPU. BLOCKED: chờ M11-T23

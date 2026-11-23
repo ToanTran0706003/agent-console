@@ -92,6 +92,8 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  */
 export type Seed = {
   wslDistros?: import("../bindings/Distro").Distro[];
+  /** Demo app data root for WSL exports/imports; no real filesystem is used. */
+  wslDataDir?: string;
   opsJobs?: import("../bindings/OpJob").OpJob[];
   backups?: import("../bindings/Backup").Backup[];
   dirtyBackupHosts?: string[];
