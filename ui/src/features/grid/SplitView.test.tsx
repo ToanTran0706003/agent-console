@@ -500,6 +500,7 @@ test("a pane whose peek fails still has its title and its reply box", async () =
 // S-SV-1
 test("the host that is picked in the sidebar narrows the panes", async () => {
   const api = new FakeApi();
+  for (const session of api.sessions) session.host_id = "local";
   api.sessions.find(s => s.id === "s-run")!.host_id = "wsl:Ubuntu";
   await renderGrid(api);
   act(() => useUi.getState().setHostFilter("wsl:Ubuntu"));

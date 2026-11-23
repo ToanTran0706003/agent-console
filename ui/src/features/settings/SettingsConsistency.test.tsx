@@ -69,7 +69,7 @@ it("Máy chủ: host types stay visible and detecting is the group action (findi
   const { api, user } = renderWithApi(<SettingsPage initialSection="hosts" />);
   const ubuntu = (await screen.findByText("Ubuntu")).closest("[data-settings-row]")!;
   expect(ubuntu.querySelector(".settings-description")).toHaveTextContent("WSL");
-  expect(screen.getByRole("checkbox", { name: "Đã bật" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Đã bật" })).toBeChecked();
   const local = screen.getByText(api.seed.hosts.find(h => h.kind === "local")!.name).closest("[data-settings-row]")!;
   expect(local.querySelector(".settings-description")).toHaveTextContent("Máy cục bộ");
   expect(local.querySelector(".badge")).toHaveTextContent("Đã bật");

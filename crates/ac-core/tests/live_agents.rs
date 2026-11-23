@@ -22,7 +22,7 @@ use ac_core::testing::TestRepo;
 const PROMPT: &str = "Create a file named live.txt containing the word ok. Do nothing else.";
 const TURN_TIMEOUT: Duration = Duration::from_secs(180);
 
-/// Both tests start here: without `AC_LIVE=1` they say so and pass.
+/// Without `AC_LIVE=1`, the tests say so and pass.
 fn live() -> bool {
     let on = std::env::var("AC_LIVE").as_deref() == Ok("1");
     if !on {
@@ -57,9 +57,12 @@ struct Turn {
 }
 
 /// Spawns the real agent in a throwaway repo (no program path, no account: as the app does for a session without
-/// either), sends [`PROMPT`], allows every permission request, waits for the turn to end and looks at the file.
-fn run_turn(kind: AgentKind, model: String) -> Turn {
+/// either), sends the prompt, allows every permission request, waits for the turn to end and looks at the file.
+fn run_turn(kind: AgentKind, model: String, prompt: &str, initial_file: Option<&str>) -> Turn {
     let repo = TestRepo::new();
+    if let Some(text) = initial_file {
+        std::fs::write(repo.path.join("live.txt"), text).expect("seed live.txt");
+    }
     let (tx, rx) = mpsc::channel();
     let mut agent = spawn_agent(
         kind,
@@ -79,7 +82,7 @@ fn run_turn(kind: AgentKind, model: String) -> Turn {
         }),
     )
     .expect("the CLI starts: is it installed and on PATH?");
-    agent.send(PROMPT, &[]).expect("the message is written");
+    agent.send(prompt, &[]).expect("the message is written");
     let deadline = Instant::now() + TURN_TIMEOUT;
     let (mut events, mut asked) = (Vec::new(), Vec::new());
     loop {
@@ -185,8 +188,38 @@ fn live_claude_permission_turn() {
         return;
     }
     let model = std::env::var("AC_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "haiku".into());
-    let turn = run_turn(AgentKind::Claude, model);
+    let turn = run_turn(AgentKind::Claude, model, PROMPT, None);
     check("claude", &turn);
+}
+
+// S-CH-13
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in CLI"]
+fn live_claude_edit_reports_file_changed() {
+    if !live() {
+        return;
+    }
+    let model = std::env::var("AC_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "haiku".into());
+    let turn = run_turn(
+        AgentKind::Claude,
+        model,
+        "Read live.txt and use the Edit tool to replace 'old' with 'ok'. Do nothing else.",
+        Some("old\n"),
+    );
+    check("claude edit", &turn);
+    assert!(
+        turn.events.windows(2).any(|events| matches!(
+            events,
+            [AgentEvent::ToolFinished { id, ok: true, .. },
+             AgentEvent::FileChanged { id: change_id, path, kind, diff: Some(diff) }]
+                if change_id == &format!("{id}:0")
+                    && Path::new(path).file_name().is_some_and(|name| name == "live.txt")
+                    && kind == "modify"
+                    && diff.lines().any(|line| line == "-old")
+                    && diff.lines().any(|line| line == "+ok")
+        )),
+        "Claude Edit must report a FileChanged with the edit's unified diff"
+    );
 }
 
 #[test]
@@ -196,7 +229,7 @@ fn live_codex_permission_turn() {
         return;
     }
     let model = std::env::var("AC_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".into());
-    let turn = run_turn(AgentKind::Codex, model);
+    let turn = run_turn(AgentKind::Codex, model, PROMPT, None);
     check("codex", &turn);
     // the startup read of the account's limits (`account/rateLimits/read`)
     assert!(

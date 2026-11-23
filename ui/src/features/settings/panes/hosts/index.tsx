@@ -10,6 +10,7 @@ import type { SectionProps } from "../../controls";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsPane } from "../../registry";
+import { WslDistros } from "./WslDistros";
 
 type AddKind = "ssh" | "docker";
 type Run = (action: () => Promise<void>) => void;
@@ -114,7 +115,7 @@ export function HostsSection({ visible }: SectionProps) {
     setTarget("");
   });
 
-  return <SettingsGroup title={t("settings.hosts.list")} action={visible("hosts.detect") &&
+  return <><SettingsGroup title={t("settings.hosts.list")} action={visible("hosts.detect") &&
     <button type="button" className="btn btn-outline btn-sm" data-row="hosts.detect"
       data-settings-section="hosts.detect" data-settings-search-title={t("settings.a.detect")} disabled={busy}
       onClick={() => run(async () => useHosts.setState({ hosts: await api.hostsDetect() }))}>
@@ -149,13 +150,14 @@ export function HostsSection({ visible }: SectionProps) {
       </form>}
     </div>}
     {error && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}
-  </SettingsGroup>;
+  </SettingsGroup>{visible("hosts.wsl") && <WslDistros />}</>;
 }
 
 export const pane = {
   id: "hosts", group: "advanced", icon: "server", order: 0,
   titleKey: "settings.section.hosts", descKey: "settings.pane.hosts.description",
   entries: [
+    { id: "hosts.wsl", titleKey: "op15.title", descKey: "op15.description", keywords: ["WSL", "distro", "Ubuntu", "export", "import", "clone", "xuất", "nhập", "dừng", "nhân bản"] },
     { id: "hosts.list", titleKey: "settings.hosts.list", descKey: "vm21.workFolderDescription", keywords: ["WSL", "local", "SSH", "Docker"] },
     { id: "hosts.detect", titleKey: "settings.a.detect", keywords: ["detect", "phát hiện"] },
   ],
