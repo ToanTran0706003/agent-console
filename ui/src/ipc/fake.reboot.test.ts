@@ -1,6 +1,18 @@
 import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
 
+// S-UB-7
+it("fake_reboot_concurrent_start_reserves_host", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  const results = await Promise.allSettled([
+    api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } }),
+    api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } }),
+  ]);
+  expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+  expect(results.filter(r => r.status === "rejected")).toHaveLength(1);
+});
+
 // S-UB-7, S-UB-8
 it("fake_reboot_flow", async () => {
   const api = new FakeApi();

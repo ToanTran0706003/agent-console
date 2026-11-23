@@ -343,8 +343,13 @@ impl RecoveryService {
     }
 
     /// A successful User boot read has already established SSH reachability.
-    pub(crate) fn detect_rebooted_host(&self, host: &Host, now: &BootId) -> Result<()> {
-        self.detect_host_with(host, now, Some(true), &mut has_session)
+    pub(crate) fn detect_rebooted_host(
+        &self,
+        host: &Host,
+        now: &BootId,
+        has: &mut dyn FnMut(&Host, &str) -> Option<bool>,
+    ) -> Result<()> {
+        self.detect_host_with(host, now, Some(true), has)
     }
 
     pub(crate) fn reconnect(&self, host: &Host) -> Result<()> {
@@ -509,7 +514,7 @@ const HAS_SESSION_TIMEOUT: Duration = Duration::from_secs(20);
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
 const HAS_SESSION_SCRIPT: &str =
     "export LC_ALL=C\ntmux -L \"$1\" has-session -t \"$2\"; code=$?; echo; echo @@ac-has:$code";
-fn has_session(host: &Host, id: &str) -> Option<bool> {
+pub(crate) fn has_session(host: &Host, id: &str) -> Option<bool> {
     use crate::hosts::{
         exec::host_argv,
         gate::{HostGate, Priority},
