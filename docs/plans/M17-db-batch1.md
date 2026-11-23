@@ -1,0 +1,734 @@
+# M17 — Cơ sở dữ liệu đợt 1 (Database client, batch 1) Implementation Plan
+
+The PostgreSQL client of §17 works, but it forgets everything when the user leaves the view, reads the plan wrong,
+cannot write a file, does not say which server is production, knows only the tables the user clicked, and copies whole
+results instead of the selection. M17 fixes those eight things and adds one new one: asking the user's own agent
+session to explain, fix or write SQL, with the schema attached, and nothing run by itself.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development or superpowers:executing-plans.
+> Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:**
+- Keep the work (S-DB-10): the DB view stays mounted after its first open; tabs, SQL and result metadata survive a
+  view switch and an app restart. No row value, password or error detail is written to disk.
+- Read plans right (S-DB-11): own (exclusive) time and cost per node, loops, estimate vs actual, filter and index
+  conditions, buffers, a share-of-total bar, and the hottest node by own time.
+- Export (S-DB-12): CSV, JSON or Markdown from the results toolbar, with a plain note that it runs the statement again,
+  read-only and without the row limit; cancel deletes the partial file.
+- Connection safety (S-DB-13): an environment tag (prod, staging, dev) with colour everywhere, a typed-name confirm
+  before any write on prod (checked in the core), a role check on Save, the agent switch labelled "Sắp có" until the
+  agent tool exists, a connection list with status, and Duplicate.
+- One catalog (S-DB-14): one catalog read per database feeds autocomplete in every tab, tree search over schemas never
+  opened, and a schema summary for agents.
+- Tree (S-DB-15): virtualised, preview tab on single click and pinned tab on double click, a context menu, recent
+  tables.
+- Grid (S-DB-16): copy the selection with headers (TSV, CSV, JSON, Markdown, INSERT), Ctrl+A, drag-select, find in
+  results, a value panel with Copy and a JSON tree, per-column quick filters on table data; paging without O(n²) copies.
+- Ask an agent (S-DB-17): Giải thích, Sửa lỗi, Viết SQL từ mô tả; the message (SQL, SQLSTATE, plan, schema Markdown)
+  goes into a chosen session's composer; the user sends it, reads the answer and runs the SQL. Nothing executes by
+  itself.
+
+**Done criteria:**
+- Tests never connect to a server of the user and never read a saved password: Rust tests use the ephemeral cluster of
+  DB_CLIENT §10 (`AC_PG_BIN`, skipped with a message when absent) and the in-memory `SecretStore`; UI tests use FakeApi.
+- Nothing runs by itself: `ask_agent_never_sends_or_runs` (T11), `restored_tab_never_runs_by_itself` (T01),
+  `select_100_runs_only_on_click` (T08).
+- Prod is guarded in the core, not only in the UI: `prod_write_without_typed_name_refused_before_any_statement` (T04).
+- No secret on disk: `workspace_never_persists_rows_passwords_or_error_detail` (T01),
+  `duplicate_never_returns_password` (T04).
+- The DB_CLIENT §1b budgets still hold, re-measured in T12 and written to `docs/reviews/PERF.md` §DB.
+- `npm run check` is green, and `node scripts/traceability.mjs --check` passes with S-DB-10..17 covered or accepted.
+
+**Architecture:** ARCHITECTURE §18.
+- **Pure, table-tested (UI):** `features/db/plan/planModel.ts` (plan tree → own time, ratios, hottest),
+  `features/db/grid/copyFormats.ts` (selection → TSV/CSV/JSON/Markdown/INSERT), `features/db/catalog.ts`
+  `schemaMarkdown` and `catalogFilter`, `features/db/ask/askMessage.ts`, `state/dbWorkspace.ts` `persistable`.
+- **Rust:** `pgclient/catalog.rs` (new, one read), `pgclient/export.rs` (Markdown, cancel), `pgclient/run.rs` (BUFFERS,
+  prod confirm), `pgclient/mod.rs` (environment, duplicate, status, role check on save).
+- **One migration** (T04): `db_connections.environment`.
+- **IPC:** new `db_catalog`, `db_connection_duplicate`, `db_connection_status`; changed `db_connection_save`,
+  `db_run`, `db_export`. All in `src-tauri/src/commands/db.rs`. No new event.
+
+**Tech stack:** Rust (ac-core, tokio-postgres, rusqlite, the existing `pgclient`), Tauri 2, React 19 + TS, CodeMirror 6
+(already approved for the DB chunk), Vitest. **No new crate and no npm package.** ARCHITECTURE §1 is unchanged.
+`sql-formatter` is **not** added (Later list).
+
+**Spec:** `docs/product/SPEC.md` §17, new S-DB-10..17 (added by T00; the "Not in v1" list of DB_CLIENT §1 and the §17
+out-of-scope line amended). Reused: S-DB-1..6, S-GL-4..12, S-DT-6 (tree keys), S-CH-4 (composer draft).
+
+**Source:** the user's approval of 23/11/2026 (items 1–8 of "Cơ sở dữ liệu đợt 1") and the audit of 23/11/2026,
+section 16 (`~/.claude/dossiers/agent-console/2026-11-16-implement/mockups/audit-2026-11-23.html`).
+
+## Current state (read in code, 23/11/2026)
+
+| Item | Where | What happens today |
+|---|---|---|
+| 1 | `ui/src/app/App.tsx:40`, `:188`; `ui/src/features/db/DbView.tsx:57-96` | `DbView` is lazy and rendered only while `view === "db"`; all state is React `useState`, so leaving the view drops tabs, SQL, results, the tree and the catalog, and the unmount closes every cursor. Only the panel width is kept (`ac.db.panelWidth`, `DbView.tsx:29`). |
+| 2 | `ui/src/features/db/DbPlan.tsx:9-21`, `:28-35`; `crates/ac-core/src/pgclient/run.rs:1113-1118` | `readNode` reads type, relation, total and startup cost, plan rows and actual total time only; "Highest cost" is the max `Total Cost`, which includes the children, so the root wins. No loops, actual rows, filters, buffers (`BUFFERS` is never asked). |
+| 3 | `src-tauri/src/commands/db.rs:175-187`; `crates/ac-core/src/pgclient/export.rs:21-36`; `ui/src/ipc/api.ts:456` | `db_export` (CSV, JSON) exists and no UI calls it; `pickSavePath` (`api.ts:375`) is unused by the DB view. No cancel. |
+| 4 | `pgclient/model.rs:49-66`; `ConnectionDialog.tsx:300-339`; `pgclient/schema.rs:10-31`; `DbView.tsx:135,235-245` | Colour only, no environment. The role check (`rolsuper`, write privileges) runs only on Kiểm tra kết nối and Save ignores it. "Cho agent truy vấn" (`ConnectionDialog.tsx:317-323`) only stores a flag: the agent tool (DB-R3) does not exist. One current connection in a picker, no status, no Duplicate. |
+| 5 | `DbView.tsx:98-125`; `DbTable.tsx:66-70`; `catalog.ts:6-10`; `editor/SqlEditor.tsx:60-73`; `DbTree.tsx:26-53` | Autocomplete knows only expanded schemas and the columns of tables opened as tabs. The tree filter matches loaded nodes only (unloaded children are `[]`, `DbTree.tsx:37`). |
+| 6 | `DbTree.tsx:109-114`, `:152-185` | Not virtualised; a single click opens a full tab; no context menu; no recent list. |
+| 7 | `grid/ResultsGrid.tsx:232-238`, `:272-282`; `resultPaging.tsx:44-49` | Ctrl+C copies the selected range as TSV without headers; Copy CSV/JSON/Markdown copy **all loaded rows**. No Ctrl+A, no drag-select, no find. `appendDbPage` copies every loaded row on each 1 000-row page (O(n²)). The value panel pretty-prints json/jsonb only, with no Copy. |
+| 8 | `ResultsGrid.tsx:281-291`, `:434-447` | "Gửi cho agent…" puts the SQL and the first 50 rows into a session's draft (`state/unsent.ts`); the picker lists every session unsorted and does not open the session. No explain/fix/write help. |
+
+## Benchmark (what the leaders do, what M17 does better)
+
+| Item | DataGrip | TablePlus | DBeaver | pgAdmin 4 | Beekeeper Studio | M17 |
+|---|---|---|---|---|---|---|
+| Keep work | restores consoles and their text | restores tabs | restores editors, scripts on disk | loses the query tool on reload | restores tabs | restores tabs, SQL and the last run's metadata; never writes rows or passwords to disk; a restored tab never runs by itself |
+| EXPLAIN | flame graph + table, exclusive time | text | diagram, totals only | graphical, totals per node | text | exclusive time × loops, estimate error ×N flagged, filters and buffers on the node, hottest by own time; nothing is uploaded (explain.dalibo.com uploads the plan) |
+| Export | wizard, many formats | CSV/JSON/SQL | wizard | CSV via query tool | CSV/JSON/Excel | 3 formats in two clicks, says plainly that it runs again read-only without the row cap, Huỷ removes the partial file |
+| Prod safety | colour + read-only per data source | colour tags + "safe mode" asks before writes | connection type colour + confirm | none | colour | colour tag everywhere + a typed database name for any write on prod, **checked in the core**; role check on Save |
+| Autocomplete | full introspection | full | full | partial | full | one catalog read per database, used by every tab and by the tree search |
+| Tree | speed search over loaded nodes | search | filter loaded nodes | lazy, no search | search | search over the whole catalog, virtualised, preview tab, SELECT 100 |
+| Copy | many extractors, configurable | CSV/JSON/SQL | many | CSV | CSV/JSON/Markdown | TSV/CSV/JSON/Markdown/INSERT of the selection with headers, find in results, JSON tree |
+| AI help | AI Assistant (paid), sends schema | – | AI (paid) | – | AI shell | goes to the user's own Claude/Codex session with project context, in Vietnamese; the user sends the message and runs the SQL |
+
+## Global Constraints
+
+- AGENTS.md applies in full: test first; exact names; ts-rs for every IPC type; a FakeApi implementation for every new
+  or changed command in the same task; `t()` with vi and en keys; `ac-core` without tauri; `PathBuf` only.
+- **No new dependency.** ARCHITECTURE §1 is unchanged. `sql-formatter` and an SSH tunnel need approval (Later).
+- **Never touch the user's servers or secrets.** No test connects to a saved connection or reads the Credential Manager:
+  Rust tests use the ephemeral cluster (DB_CLIENT §10) and the in-memory `SecretStore`; UI tests use FakeApi and
+  `ui/src/ipc/seed.ts` (`demoDbSeed`). Plans for the lead never run the app against a real database.
+- **Nothing runs by itself.** Restoring a tab, opening a preview tab, refreshing the catalog and asking an agent never
+  execute user SQL. The catalog read (T06) is the only query the app sends on its own, read-only, and only when the user
+  connects, opens a database or presses Làm mới.
+- **No secret on disk.** The persisted workspace (T01) holds tab layout, SQL text, recent tables and result metadata
+  (statement keyword, row count, duration, finished time, SQLSTATE). Never a row value, a password, a connection string
+  or an error's detail text (it can quote row values).
+- **Read-only stays the default.** No M17 change weakens DB_CLIENT §5: export, catalog, SELECT 100 and quick filters go
+  through the read-only path; the prod confirm is extra, never instead of the existing write confirm.
+- **Quality bar (user, 23/11/2026).** Every UI task (T01, T02, T03, T05, T07–T11):
+  - **matches or beats the named leaders** (DataGrip, TablePlus, DBeaver, pgAdmin, Beekeeper Studio): its task names how
+    they handle the moment and what M17 does better; "the same as X" needs a reason;
+  - **natural Vietnamese with consistent terms**: kết nối, cơ sở dữ liệu, bảng, cột, câu lệnh, kết quả, chạy, xuất,
+    môi trường (prod, staging, dev stay English as tags), chỉ đọc, ghi; a Vietnamese wording review is part of Review;
+  - **no raw error text**: a `DbError` shows the translated title by `kind` (and `sqlstate` where it has one) with the raw
+    detail under it and Copy (S-GL-12, the shared `ErrorState`); never `String(error)` alone;
+  - **every state designed**: empty, loading (skeleton, DB_CLIENT §7), error, offline/closed connection (`Closed`,
+    `Connect`), expired cursor (`Expired`), cancelled;
+  - **keyboard and a11y**: every action reachable by keyboard with a visible focus ring, ARIA roles (tree, grid, menu,
+    dialog), names for icon buttons, live region for results and errors (S-GL-6, S-GL-8), IME rules (S-GL-10);
+  - **no dead button and no half-done state**: a control does what it says or is not shown; a disabled control says why
+    (tooltip and `aria-describedby`).
+  A UX review and a Vietnamese wording review are done in addition to the code review, and their findings are fixed
+  before merge.
+- **UI:** no browser `alert`, `confirm` or `prompt`. Each UI task owns its i18n fragment
+  `ui/src/i18n/settings/db<nn>.{vi,en}.ts` (glob-merged, as M13 did with `ub<nn>`). C1–C10 of DESIGN_SYSTEM §0.1 apply,
+  with screenshots light/dark at 1440×900 and 960×600.
+- **Budgets:** DB_CLIENT §1b. The DB chunk stays lazy until the first open; after that it stays mounted (T01). T12
+  re-measures the chunk size, first paint, scroll fps and working set.
+- **Traceability:** T00 adds every new S-DB id with an "Accepted gap: planned in M17-Tnn" line; the task whose test
+  names the id deletes its gap line and regenerates `docs/product/TRACEABILITY.md`.
+- **Lanes:** **R** = Rust worker, **U** = UI worker, **L** = lead/CEO. The UI lane is serial. "∥" = **yes** only if the
+  task touches no file of an open task of another milestone (M13–M16, M18) and waits for none.
+  `src-tauri/src/main.rs`, `ui/src/ipc/*`, `ui/src/app/App.tsx` and the generated bindings count as shared.
+
+## Edge cases (each has a red test in the task named)
+
+- **A saved workspace points at a deleted connection or database:** its tabs are dropped with one Notice. T01
+  `deleted_connection_tabs_are_dropped_with_notice`.
+- **Saved workspace unreadable or from a newer version:** start empty, keep nothing broken. T01
+  `corrupt_saved_workspace_starts_empty`.
+- **Hidden DB view and shortcuts:** Ctrl+Enter in the chat never runs SQL. T01 `hidden_db_view_owns_no_shortcuts`.
+- **Parallel plan nodes and loops:** own time never negative, loops multiplied, parallel workers not counted twice.
+  T02 `own_time_subtracts_children_times_loops`, `parallel_workers_not_counted_twice`.
+- **EXPLAIN without ANALYZE:** no times; the share bar and the hottest node use own cost. T02
+  `without_analyze_uses_own_cost`.
+- **Export of a write or several statements:** refused before running, with the reason. T03
+  `export_refuses_write_or_script`.
+- **Export cancelled or failed:** the `.part` file is deleted, the target is untouched. T03
+  `export_cancel_deletes_part_file`.
+- **Prod write sent without the typed name (a UI bug):** refused by the core before any statement. T04
+  `prod_write_without_typed_name_refused_before_any_statement`.
+- **Role check while the server is down:** Save still saves, with "chưa kiểm tra quyền". T04
+  `save_unreachable_server_saves_with_unchecked_role`.
+- **Huge catalog** (50 000 columns): capped, marked truncated, the UI says so. T06 `catalog_caps_and_marks_truncated`.
+- **DDL changes the schema:** after a run whose statements include CREATE, ALTER or DROP the catalog is read again
+  once. T07 `ddl_run_refreshes_catalog_once`.
+- **10 000 tables in a schema:** the tree stays virtualised and keyboard-navigable. T08
+  `ten_thousand_tables_render_a_window`.
+- **Copy of 100 000 selected cells:** done without freezing (chunked), with a count. T09
+  `large_copy_reports_count_and_stays_responsive`.
+- **Quick filter value with a quote:** quoted as a literal, never spliced. T10 `quick_filter_quotes_literal`.
+- **Ask an agent with no chat session:** offers Create worktree instead of an empty picker. T11
+  `no_chat_session_offers_create`.
+
+## Risk flags
+
+| Flag | Where |
+|---|---|
+| Security review | T04 (prod confirm in the core, role check, duplicate copies a secret inside the core only); T10 (quick filter builds SQL from typed text); T11 (what leaves the app in a message: schema, SQL, error; never rows unless the user adds them) |
+| Data loss | T01 (the user's SQL must survive switch and restart); T03 (export never overwrites without the OS dialog's own confirm; partial file removed) |
+| Migration / DB | T04 |
+| Secrets | T01 (nothing secret persisted); T04 (duplicate, role check) |
+
+## Review Focus
+
+1. **Nothing runs by itself.** T01 `restored_tab_never_runs_by_itself`; T08 `preview_tab_opens_structure_not_data_run`,
+   `select_100_runs_only_on_click`; T11 `ask_agent_never_sends_or_runs`.
+2. **Prod and read-only.** T04 `prod_write_without_typed_name_refused_before_any_statement`,
+   `prod_read_needs_no_name`; T03 `export_runs_read_only`; T06 `catalog_reads_only`.
+3. **No secret on disk or in the UI.** T01 `workspace_never_persists_rows_passwords_or_error_detail`; T04
+   `duplicate_never_returns_password`.
+4. **Plan numbers are right.** T02 `hottest_is_max_own_time_not_root`, `own_time_subtracts_children_times_loops`.
+5. **Copy copies what is selected.** T09 `copy_formats_use_selection_with_headers`, `append_page_keeps_old_pages`.
+
+## Lanes and waves
+
+| Task | Lane | Goal | Depends | ∥ | Flags |
+|---|---|---|---|---|---|
+| T00 | L | Docs: SPEC §17 S-DB-10..17 + Later list, ARCHITECTURE §18, plan, ROADMAP, TRACEABILITY gap lines | – | yes | – |
+| T01 | U | DbView stays mounted; `useDbWorkspace`; persist and restore tabs, SQL, result metadata | T00 | no (App.tsx) | data |
+| T02 | R+U | EXPLAIN: BUFFERS with ANALYZE; `planModel.ts`; new plan view | T00 | yes | – |
+| T03 | R+U | Export: Markdown, cancel by tab, export menu and dialog + FakeApi | T00 | no (ipc) | data |
+| T04 | R | Migration `environment`; prod confirm in `db_run`; role check on Save; `db_connection_duplicate`, `db_connection_status` + FakeApi | T00 | no (ipc, DB) | SEC · DB |
+| T05 | U | Connection list with status, environment tag everywhere, prod typed confirm, Duplicate, role result, agent switch "Sắp có" | T04, T01 | no | – |
+| T06 | R | `pgclient/catalog.rs`: one read per database, caps, `db_catalog` + FakeApi | T00 | no (ipc) | – |
+| T07 | U | Catalog store: autocomplete in every tab, tree search over the catalog, `schemaMarkdown` | T06, T01 | yes\* | – |
+| T08 | U | Tree: virtualised, preview vs pinned tab, context menu, recent tables | T07 | yes\* | – |
+| T09 | U | Grid A: chunked paging, copy selection with headers (5 formats), Ctrl+A, drag-select | T01 | yes\* | – |
+| T10 | U | Grid B: find in results, value panel Copy + JSON tree, per-column quick filter | T09 | yes\* | SEC |
+| T11 | U | Ask an agent: explain, fix error, write from Vietnamese; session picker; open SQL from a reply | T07, T09 | no (chat Markdown) | SEC |
+| T12 | L | Close: budgets in PERF.md §DB, screenshots, traceability, ROADMAP | all | – | – |
+
+\*Only files under `ui/src/features/db/` and `ui/src/state/dbWorkspace.ts`: parallel with other milestones, serial
+within the M17 UI lane.
+
+**Waves:**
+- **W0:** T00.
+- **W1:** T02 (R part) ∥ T04 ∥ T06 (each adds IPC: merge one after the other, rebasing `ui/src/ipc/*`); T03 R part after
+  T04 merges.
+- **W2 (UI, serial):** T01 → T02 (U) → T03 (U) → T05 → T07 → T08 → T09 → T10 → T11.
+- **W3:** T12.
+
+**Verification:** R tasks run `cargo test -p ac-core --all-features -- <tests>` (the cluster tests skip with a message
+when `AC_PG_BIN` finds no PostgreSQL), U tasks run `npm --prefix ui test -- <files>`. Every task runs `npm run check`.
+
+## Later (not in M17; each needs its own approval)
+
+- Saved queries and snippets (per connection, with folders and search).
+- SQL formatter: **needs approval: `sql-formatter`** (npm, MIT); hand-rolled formatting is rejected (too many dialect
+  cases).
+- Agent read-only query tool (DB-R3, S-DB-4, S-DB-7..9): MCP bridge, per-session token, audit list and transcript card.
+  Until then the agent switch is labelled "Sắp có" (T05).
+- ER diagram of a schema.
+- SSH tunnel to a server: **needs approval** of a dependency (an SSH client crate) or of a design that spawns `ssh.exe -L`
+  through the M11 forward code.
+- Editing data inline in the grid (UPDATE generated from edited cells, with the write confirm).
+
+## Rejected
+
+- **Persisting result rows** so a restart shows the old grid: rows can hold personal data and can be large; a restored
+  tab shows the metadata and **Chạy lại** instead (S-DB-10).
+- **Persisting the workspace in the app database through a new IPC:** the workspace is view state of one window; the
+  page's storage is enough (as `ac.db.panelWidth` and `ac.sidebar.width` already are), and needs no migration.
+- **A prod write gate in the UI only:** a UI bug would write to production. The core checks the typed name (T04).
+- **Introspecting on every keystroke or per tab:** one catalog per database, shared by all tabs (T06, T07).
+- **Sending row values to an agent by default:** Ask an agent sends schema, SQL, error and plan; rows go only through the
+  existing "Gửi cho agent…" that the user chooses (S-DB-6).
+- **Running the agent's SQL from the transcript:** the reply's SQL opens in a new query tab, unrun (T11).
+
+## Open / unsure
+
+- Whether `tokio-postgres` exposes the table OID of a result column (`Column::table_oid`): believed yes in 0.7; if so, T09
+  offers INSERT for a query result whose columns all come from one table, else INSERT is offered on table Data tabs only
+  (the plan's default).
+- Whether `@codemirror/lang-sql` 6.10 resolves table aliases (`o.` after `FROM orders o`) from the `schema` option:
+  believed yes; T07 has a test, and if it fails the dev records it here and keeps plain completion.
+- The planner did not open `pgclient/mod.rs` `save` or `tabs`; the shape of `DbSaveOutcome` and the export's tab
+  registration are proposals: the dev reads the code first and may refine the Interfaces block before the red tests.
+
+---
+
+### Task M17-T00 (L): Docs. SPEC §17 additions, ARCHITECTURE §18, plan, ROADMAP, accepted gaps
+
+**Files:** `docs/product/SPEC.md` (§17: S-DB-10..17, the Later line), `docs/design/DB_CLIENT.md` (§1 "Not in v1" points
+to the M17 Later list), `docs/architecture/ARCHITECTURE.md` (§18), `docs/plans/M17-db-batch1.md` (this file),
+`docs/plans/ROADMAP.md`, `docs/product/TRACEABILITY.md`.
+
+- [x] SPEC §17 S-DB-10..17 and the Later line.
+- [x] One "Accepted gap: planned in M17-Tnn" line per new id: S-DB-10→T01, S-DB-11→T02, S-DB-12→T03, S-DB-13→T05,
+  S-DB-14→T07, S-DB-15→T08, S-DB-16→T10, S-DB-17→T11.
+- [x] ARCHITECTURE §18.
+- [x] **Verify:** `node scripts/traceability.mjs`, then `node scripts/traceability.mjs --check` exits 0.
+
+---
+
+## Phase 1: keep the work
+
+### Task M17-T01 (U): DbView stays mounted; workspace persisted
+
+**Files:** `ui/src/state/dbWorkspace.ts` (new), `ui/src/state/dbWorkspace.test.ts` (new), `ui/src/app/App.tsx` (keep the
+DB view mounted, hidden, after its first open), `ui/src/features/db/DbView.tsx`, `ui/src/features/db/DbQuery.tsx`,
+`ui/src/features/db/DbTable.tsx`, `ui/src/features/db/DbData.tsx`, `ui/src/features/db/DbView.workspace.test.tsx` (new),
+`ui/src/i18n/settings/db01.{vi,en}.ts` (new).
+
+**Depends:** T00. **∥:** no (`App.tsx`). **Flags:** data loss (the user's SQL).
+
+**Interfaces:**
+```ts
+// ui/src/state/dbWorkspace.ts — zustand store, the single owner of DB view state
+export type DbTabState =
+  | { kind: "query"; id: string; connectionId: string; database: string; number: number; name?: string;
+      sql: string; editorSize?: number; lastRun?: DbRunMeta; preview?: false }
+  | { kind: "object"; id: string; connectionId: string; location: ObjectLocation; mode: "data" | "structure" | "ddl";
+      preview: boolean; dataFilter?: string; dataSort?: { column: string; desc: boolean } };
+export type DbRunMeta = { keyword: string; rows: number | null; durationMs: number; finishedAt: string;
+                          sqlstate?: string; failed: boolean };          // never row values, never error detail
+export interface DbWorkspace {
+  version: 1; currentConnectionId: string | null; selectedDatabase: Record<string, string>;
+  tabs: DbTabState[]; activeTabId: string | null; recent: Record<string, ObjectLocation[]>; // ≤ 10 per connection
+  panelWidth: number;
+}
+export const DB_WORKSPACE_KEY = "ac.db.workspace";
+export function persistable(w: DbWorkspace): DbWorkspace;   // pure: drops what may not reach disk, caps sizes
+export function restore(raw: string | null, connections: DbConnection[]): { workspace: DbWorkspace; dropped: number };
+```
+- `App.tsx` renders `<DbView>` from the first time `view === "db"` and then keeps it, with `hidden` and `inert` while
+  another view is shown. The live run objects (rows, open cursors, plan text) live in the store in memory only.
+- `persistable` caps: 30 tabs, 256 KiB of SQL per tab, 1 MiB in total (the oldest inactive tab's SQL is dropped first,
+  with a Notice on next start). Writes are debounced 500 ms and flushed on `beforeunload`.
+- `ac.db.panelWidth` is migrated into the workspace once and removed.
+- A restored query tab shows its SQL and a line "Lần chạy trước: 1.204 dòng · 320 ms · 23/11/2026 14:05" with **Chạy
+  lại** (runs only on click). A restored object tab opens on Cấu trúc and reads its structure; its Data runs on click.
+- A cursor still open when the view hides stays open; the server's 5-min idle close (DB_CLIENT §5) applies and
+  "Tải thêm" then says the result expired, with Chạy lại.
+
+- [ ] **Failing tests** (`// S-DB-10`):
+  - `dbWorkspace.test.ts`: `persistable_drops_rows_and_error_detail`, `persistable_caps_tabs_and_sql`,
+    `restore_drops_unknown_connections`, `corrupt_saved_workspace_starts_empty`, `newer_version_starts_empty`,
+    `panel_width_migrated_once`;
+  - `DbView.workspace.test.tsx`: `keeps_tabs_sql_and_results_across_view_switch` (rows still on screen after chat →
+    db), `restores_tabs_and_sql_after_restart_without_rows`, `restored_tab_never_runs_by_itself`,
+    `workspace_never_persists_rows_passwords_or_error_detail` (inspects `localStorage` after a failed run and a
+    connection save), `deleted_connection_tabs_are_dropped_with_notice`, `hidden_db_view_owns_no_shortcuts`
+    (Ctrl+Enter in the chat composer while the DB view is hidden calls no `dbRun`).
+- [ ] **Verify:** `npm --prefix ui test -- src/state/dbWorkspace.test.ts src/features/db`; `npm run check`.
+
+**Review:** data loss (debounce plus flush; nothing typed is lost on view switch); privacy (what reaches
+`localStorage`); UX: restored, expired and dropped states; Vietnamese wording. **Benchmark:** DataGrip and TablePlus
+restore tabs; we also restore the last run's metadata and never the rows, and never run on restore.
+
+---
+
+## Phase 2: read and export
+
+### Task M17-T02 (R+U): EXPLAIN that reads right
+
+**Files:** `crates/ac-core/src/pgclient/run.rs` (`EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS)` when `analyze`),
+`crates/ac-core/tests/pgclient_run.rs`; `ui/src/features/db/plan/planModel.ts` (new),
+`ui/src/features/db/plan/planModel.test.ts` (new), `ui/src/features/db/DbPlan.tsx` (rewrite),
+`ui/src/features/db/DbPlan.test.tsx` (new), `ui/src/features/db/db.css`, `ui/src/i18n/settings/db02.{vi,en}.ts` (new).
+
+**Depends:** T00. **∥:** yes (no IPC change). **Flags:** –
+
+**Interfaces:**
+```ts
+export interface PlanNode {
+  id: number; type: string; relation?: string; index?: string; children: PlanNode[];
+  loops: number; planRows: number; actualRows?: number;                 // per loop, as PostgreSQL reports them
+  totalCost: number; ownCost: number;                                   // ownCost = total − Σ children total, ≥ 0
+  totalMs?: number; ownMs?: number;                                     // totalMs = Actual Total Time × loops (÷ workers under Gather)
+  share: number;                                                        // ownMs ÷ execution time, else ownCost ÷ root cost
+  estimate?: { factor: number; direction: "over" | "under" };           // max(a,e) ÷ max(1,min(a,e)); flagged ≥ 10
+  conditions: { label: "filter" | "index_cond" | "recheck" | "hash_cond" | "merge_cond" | "join_filter"; text: string }[];
+  removedByFilter?: number; buffers?: { sharedHit: number; sharedRead: number; tempRead: number; tempWritten: number };
+}
+export function buildPlan(json: string): { roots: PlanNode[]; executionMs?: number; planningMs?: number; hottest?: number };
+```
+- The view is a tree (`role=tree`) whose rows show: node type and relation, own time (or own cost), a share-of-total
+  bar, rows "ước tính 10 · thực tế 12.400 (×1.240 thiếu)" with the factor flagged from 10×, loops, buffers, and the
+  conditions in monospace. The hottest node is marked "Tốn nhất (thời gian riêng)" and scrolled into view; a toggle
+  shows the raw JSON. Without ANALYZE the row says that times need **EXPLAIN ANALYZE** (the existing toggle).
+
+- [ ] **Failing tests** (`// S-DB-11`):
+  - Rust: `explain_analyze_includes_buffers` (the cluster; the plan JSON has `Shared Hit Blocks`);
+  - `planModel.test.ts`: `own_time_subtracts_children_times_loops`, `hottest_is_max_own_time_not_root`,
+    `estimate_ratio_flags_10x_both_ways`, `without_analyze_uses_own_cost`, `reads_filter_index_cond_buffers_loops`,
+    `parallel_workers_not_counted_twice`, `own_values_never_negative` (CTE Scan, InitPlan), `share_sums_to_one`;
+  - `DbPlan.test.tsx`: hottest row marked and focused, keyboard tree, raw JSON toggle, the "needs ANALYZE" line.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- explain_analyze_includes_buffers`;
+  `npm --prefix ui test -- src/features/db/plan src/features/db/DbPlan.test.tsx`; `npm run check`.
+
+**Review:** numbers against a hand-checked plan fixture; Vietnamese wording of plan terms (kept: Seq Scan, Index Scan
+as PostgreSQL names them). **Benchmark:** pgAdmin shows totals per node, DBeaver a diagram of totals; DataGrip shows
+exclusive time. We show exclusive time × loops with estimate error and buffers on the node, inside the app.
+
+### Task M17-T03 (R+U): Export from the results
+
+**Files:** `crates/ac-core/src/pgclient/export.rs` (`Markdown`; register the export under a tab id so `db_cancel`
+stops it; delete `.part` on cancel or error), `src-tauri/src/commands/db.rs` (`db_export` gains `tab_id`),
+`crates/ac-core/tests/pgclient_export.rs`; `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/ipc/fake.db-export.test.ts` (new);
+`ui/src/features/db/ExportDialog.tsx` (new), `ui/src/features/db/ExportDialog.test.tsx` (new),
+`ui/src/features/db/DbQuery.tsx`, `ui/src/features/db/DbData.tsx` (toolbar button), generated `ui/src/bindings/`,
+`ui/src/i18n/settings/db03.{vi,en}.ts` (new).
+
+**Depends:** T00; merges after T04 (both change `db.rs` and the ipc files). **∥:** no (ipc). **Flags:** data loss.
+
+**Interfaces:**
+```rust
+pub enum DbExportFormat { Csv, Json, Markdown }       // Markdown: GFM table; `|` escaped, newlines as <br>, NULL as empty
+db_export(tab_id: String, connection_id: String, database: String, sql: String,
+          format: DbExportFormat, path: PathBuf) -> Result<DbExportDone, DbError>;   // db_cancel(tab_id) stops it
+```
+- **Xuất…** sits in the results toolbar of a query tab (for the statement of the shown result) and of a table Data tab
+  (the current SELECT with its filter and sort). The dialog: format (CSV, JSON, Markdown), the note "Xuất sẽ chạy lại
+  câu lệnh này ở chế độ chỉ đọc, không giới hạn số dòng. Dữ liệu có thể khác với lưới nếu đã thay đổi.", then the
+  Windows save dialog (`pickSavePath`, the OS asks before replacing a file). While it runs: "Đang xuất… 00:12" with
+  **Huỷ**; done: "Đã xuất 1.204.311 dòng (84,2 MB)" with **Mở thư mục** (`openFolder`).
+- A write, a script of several statements, or a tab without a statement: **Xuất…** is disabled with the reason.
+
+- [ ] **Failing tests** (`// S-DB-12`):
+  - Rust: `export_markdown_escapes_pipes_and_newlines`, `export_cancel_deletes_part_file`, `export_runs_read_only`,
+    `export_refuses_write_or_script`;
+  - `fake.db-export.test.ts`: `fake_export_accepts_markdown_and_cancel`;
+  - `ExportDialog.test.tsx`: `export_note_says_rerun_read_only_without_limit`, `cancelled_picker_changes_nothing`,
+    `export_sends_tab_sql_and_format`, `cancel_calls_db_cancel`, `write_statement_export_disabled_with_reason`,
+    `export_error_shows_translated_title_and_detail`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test pgclient_export`;
+  `npm --prefix ui test -- src/ipc/fake.db-export.test.ts src/features/db/ExportDialog.test.tsx`; `npm run check`.
+
+**Review:** the partial file never survives; the note is honest; Vietnamese wording. **Benchmark:** DataGrip and DBeaver
+open a wizard; TablePlus exports in two clicks but does not say it re-runs. Ours is two clicks and says what happens.
+
+---
+
+## Phase 3: connection safety
+
+### Task M17-T04 (R): Environment, prod confirm, role check on Save, duplicate, status
+
+**Files:** `crates/ac-core/src/db/migrations/00NN_db_environment.sql` (new; next free number at merge),
+`crates/ac-core/src/db/mod.rs`, `crates/ac-core/src/pgclient/{model,mod,run,schema}.rs`,
+`src-tauri/src/commands/db.rs`, `src-tauri/src/main.rs`, `crates/ac-core/tests/pgclient_safety.rs` (new),
+`crates/ac-core/tests/db_m17.rs` (new), `ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.db-safety.test.ts` (new),
+generated `ui/src/bindings/`.
+
+**Depends:** T00. **∥:** no (ipc, migration). **Flags:** security review, migration, secrets.
+
+**Interfaces:**
+```sql
+ALTER TABLE db_connections ADD COLUMN environment TEXT NOT NULL DEFAULT 'none'
+  CHECK (environment IN ('none','dev','staging','prod'));
+```
+```rust
+#[derive(TS)] pub enum DbEnvironment { None, Dev, Staging, Prod }      // DbConnection.environment, DbConnectionInput.environment
+#[derive(TS)] pub enum DbRoleCheck { Safe, Unsafe { superuser: bool, can_write: bool }, Unchecked { kind: DbErrorKind } }
+#[derive(TS)] pub struct DbSaveOutcome { pub connection: DbConnection, pub role: DbRoleCheck }
+#[derive(TS)] pub enum DbConnectionStatus { Connected, Idle, Failed { kind: DbErrorKind } }
+#[derive(TS)] pub struct DbConnectionState { pub id: String, pub status: DbConnectionStatus }
+
+db_connection_save(input: DbConnectionInput, accept_unsafe_role: bool) -> Result<DbSaveOutcome, DbError>;
+db_connection_duplicate(id: String) -> Result<DbConnection, DbError>;   // "<name> (bản sao)"; write and agent off
+db_connection_status() -> Vec<DbConnectionState>;                       // from the client cache; no network
+db_run(tab_id, connection_id, database, sql, explain, prod_confirm: Option<String>) -> Result<DbRun, DbError>;
+// new DbErrorKind: ProdConfirm (a write on prod without the database name typed), UnsafeRole (agent access on an unsafe role)
+```
+- **Prod confirm:** for a `Prod` connection, a run whose statements are not all reads (the existing classifier) is
+  refused with `ProdConfirm` before any statement, unless `prod_confirm` equals the connection's database name. It is
+  checked in addition to `write_enabled` and the existing write confirm.
+- **Role check on Save:** Save connects with the saved password (introspection pool, 5 s) and reads `server_info`.
+  `Unsafe` is returned for information; when `agent_access` is on and the role is unsafe, Save is refused with
+  `UnsafeRole` unless `accept_unsafe_role`. A server that cannot be reached saves with `Unchecked`.
+- **Duplicate:** copies every field, sets `write_enabled = false` and `agent_access = false`, and copies the password
+  inside the core (`SecretStore` read then write under the new id). The password never crosses IPC.
+
+- [ ] **Failing tests:**
+  - `db_m17.rs`: `migration_m17_keeps_connections`, `environment_checked`;
+  - `pgclient_safety.rs` (`// S-DB-13`; the cluster and the in-memory store):
+    `prod_write_without_typed_name_refused_before_any_statement` (re-reads the table: unchanged),
+    `prod_write_with_wrong_name_refused`, `prod_write_with_typed_name_runs_after_write_confirm`, `prod_read_needs_no_name`,
+    `save_with_agent_access_and_superuser_needs_accept`, `save_unreachable_server_saves_with_unchecked_role`,
+    `duplicate_copies_password_inside_core_and_resets_write_and_agent`, `duplicate_never_returns_password`,
+    `status_lists_connected_without_network`;
+  - `fake.db-safety.test.ts`: `fake_save_outcome_duplicate_status_and_prod_confirm`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test pgclient_safety --test db_m17`;
+  `npm --prefix ui test -- src/ipc/fake.db-safety.test.ts`; `npm run check`.
+
+**Review:** security: the prod check sits on the core path every run takes; duplicate keeps the secret in the core; no
+password in logs (grep the diff). Migration on a database with rows.
+
+### Task M17-T05 (U): Connection list, environment tag, prod confirm, duplicate
+
+**Files:** `ui/src/features/db/ConnectionList.tsx` (new), `ui/src/features/db/ConnectionList.test.tsx` (new),
+`ui/src/features/db/ConnectionDialog.tsx`, `ui/src/features/db/ConnectionDialog.test.tsx`,
+`ui/src/features/db/ProdWriteDialog.tsx` (new), `ui/src/features/db/DbView.tsx` (tab strip, status line),
+`ui/src/features/db/DbQuery.tsx` (prod confirm before `dbRun`), `ui/src/features/db/db.css`,
+`ui/src/i18n/settings/db05.{vi,en}.ts` (new).
+
+**Depends:** T04, T01. **∥:** yes\*. **Flags:** –
+
+**Behaviour:**
+- The left panel's connection picker becomes a list: colour, name, environment tag (PROD red `--destructive`, STAGING
+  amber, DEV green; none shows nothing), status dot and text from `dbConnectionStatus` (read on open, after each
+  connect/disconnect, and every 30 s only while the list is on screen), and a row menu: Kết nối / Ngắt kết nối, Sửa,
+  Nhân bản, Xoá (two presses). Empty: "Thêm kết nối PostgreSQL" + "Dán chuỗi kết nối" (DB_CLIENT §7).
+- The tag also shows on every tab of that connection, in the status line and in the write confirm.
+- Dialog: "Môi trường" select (Không đặt, dev, staging, prod). After Save, the role result shows in the dialog:
+  Safe → nothing; Unsafe → the existing warning and the read-only role snippet; Unchecked → "Chưa kiểm tra được quyền
+  của vai trò (không kết nối được). Kết nối vẫn được lưu."
+- "Cho agent truy vấn (chỉ đọc)" is shown disabled with the badge **Sắp có** and "Agent chưa dùng được kết nối này;
+  tính năng sẽ có trong bản sau." A connection saved earlier with it on shows it on with the same badge and can be turned
+  off; turning it on is not offered until DB-R3.
+- A write on a prod connection opens `ProdWriteDialog` after the existing write confirm: "Bạn sắp ghi vào **PROD** ·
+  <tên kết nối>", the statement kinds and counts, a field "Gõ tên cơ sở dữ liệu để xác nhận: <database>", and **Ghi vào
+  prod** enabled only on an exact match. `ProdConfirm` from the core reopens it.
+
+- [ ] **Failing tests** (`// S-DB-13`): `ConnectionList.test.tsx`: status from `dbConnectionStatus`, row menu actions,
+  duplicate selects the copy, delete two presses, empty state; `ConnectionDialog.test.tsx`: environment saved, role
+  results (three kinds), agent switch disabled with "Sắp có" and its description, an existing on-switch can be turned
+  off; `DbQuery.test.tsx`: prod write needs the typed name and sends it as `prod_confirm`, a read on prod needs nothing,
+  `ProdConfirm` reopens the dialog.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/db`; `npm run check`.
+
+**Review:** UX (list states, focus after duplicate and delete), colour plus text for the tag (S-GL-7, C8), Vietnamese
+wording. **Benchmark:** TablePlus colour tags and "safe mode"; DataGrip's read-only data source; DBeaver's connection
+types. Ours combines tag + core-checked typed name + role check on Save.
+
+---
+
+## Phase 4: one catalog, tree
+
+### Task M17-T06 (R): One catalog read per database
+
+**Files:** `crates/ac-core/src/pgclient/catalog.rs` (new), `crates/ac-core/src/pgclient/{mod,model}.rs`,
+`src-tauri/src/commands/db.rs`, `src-tauri/src/main.rs`, `crates/ac-core/tests/pgclient_catalog.rs` (new),
+`ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.db-catalog.test.ts` (new), generated `ui/src/bindings/`.
+
+**Depends:** T00. **∥:** no (ipc). **Flags:** –
+
+**Interfaces:**
+```rust
+#[derive(TS)] pub struct DbCatalog {
+    pub schemas: Vec<DbCatalogSchema>, pub truncated: bool, pub read_at: String,
+}
+#[derive(TS)] pub struct DbCatalogSchema { pub name: String, pub relations: Vec<DbCatalogRelation>, pub functions: Vec<String> }
+#[derive(TS)] pub struct DbCatalogRelation {
+    pub name: String, pub kind: DbObjectKind, pub columns: Vec<DbCatalogColumn>,
+    pub foreign_keys: Vec<DbCatalogForeignKey>, pub comment: Option<String>,
+}
+#[derive(TS)] pub struct DbCatalogColumn { pub name: String, pub type_name: String, pub nullable: bool, pub primary_key: bool }
+#[derive(TS)] pub struct DbCatalogForeignKey { pub columns: Vec<String>, pub ref_schema: String, pub ref_table: String, pub ref_columns: Vec<String> }
+db_catalog(connection_id: String, database: String) -> Result<DbCatalog, DbError>;
+```
+- One round trip on the introspection pool, inside `BEGIN READ ONLY … ROLLBACK`: relations (`pg_class` kinds r, p, v,
+  m, f), columns (`pg_attribute`, not dropped, `attnum > 0`), primary keys and foreign keys (`pg_constraint`), function
+  names (`pg_proc`), excluding `pg_catalog`, `information_schema`, `pg_toast` and temp schemas. Caps: 20 000 relations,
+  100 000 columns, 8 MiB of JSON; past a cap `truncated = true` and the rest is left out by schema order.
+- Budget: a database with 1 000 tables answers within the DB_CLIENT §1b "connect + schema tree ≤ 1 s".
+
+- [ ] **Failing tests** (`// S-DB-14`; the cluster): `catalog_one_round_trip_lists_schemas_tables_columns_fks`,
+  `catalog_excludes_system_schemas`, `catalog_caps_and_marks_truncated`, `catalog_reads_only` (a function with a side
+  effect in the database is not called; the session is read-only), `catalog_1000_tables_within_budget`
+  (`#[ignore]` unless `AC_PG_BIN`, records the time); `fake.db-catalog.test.ts`: `fake_catalog_from_seed`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test pgclient_catalog`;
+  `npm --prefix ui test -- src/ipc/fake.db-catalog.test.ts`; `npm run check`.
+
+**Review:** read-only; one round trip; caps.
+
+### Task M17-T07 (U): Catalog everywhere: autocomplete, tree search, schema Markdown
+
+**Files:** `ui/src/features/db/catalog.ts` (`useDbCatalog`, `catalogFilter`, `schemaMarkdown`),
+`ui/src/features/db/catalog.test.ts` (new), `ui/src/features/db/DbView.tsx`, `ui/src/features/db/DbTree.tsx`
+(search), `ui/src/features/db/DbTable.tsx` (stop feeding columns one table at a time), `ui/src/features/db/editor/SqlEditor.tsx`,
+`ui/src/features/db/DbQuery.tsx` (refresh after DDL), `ui/src/i18n/settings/db07.{vi,en}.ts` (new).
+
+**Depends:** T06, T01. **∥:** yes\*. **Flags:** –
+
+**Interfaces:**
+```ts
+export function catalogFilter(catalog: DbCatalog, query: string, limit = 300): DbCatalogHit[];  // accent/case-insensitive, schema.table.column
+export function schemaMarkdown(catalog: DbCatalog, focus: string[], maxChars = 8000): string;   // focus tables first, then FK neighbours
+```
+- The catalog is read when a database is first opened in a connection, kept per `[connectionId, database]` for the life
+  of the view, read again by **Làm mới** (tree header) and once after a run whose statements include CREATE, ALTER,
+  DROP, COMMENT or RENAME. Every query tab on that database completes schemas, tables, columns (with type as detail) and
+  functions from it.
+- The tree's filter searches the whole catalog (also schemas never expanded), shows hits as a tree with their parents
+  open, "và N kết quả khác" past 300; clearing it brings back the tree as it was. Truncated catalog: one line "Cấu trúc
+  quá lớn, gợi ý chỉ gồm một phần".
+- Loading: the tree shows the skeleton; a failed read shows `ErrorState` with Thử lại and keeps the lazy tree working.
+
+- [ ] **Failing tests** (`// S-DB-14`): `catalog.test.ts`: `filter_finds_unopened_schema_tables_and_columns`,
+  `filter_ignores_accents_and_case`, `schema_markdown_focus_first_and_caps`, `schema_markdown_lists_pk_and_fk`;
+  `DbQuery.test.tsx`: `autocomplete_knows_tables_never_opened`, `alias_columns_complete` (see Open),
+  `ddl_run_refreshes_catalog_once`; `DbView.test.tsx`: `tree_search_over_whole_catalog`, `catalog_error_keeps_tree`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/db`; `npm run check`.
+
+**Review:** UX of search states; no re-read storm. **Benchmark:** DataGrip and DBeaver complete from full
+introspection; pgAdmin only partly. Ours matches them and also searches the tree over the same catalog.
+
+### Task M17-T08 (U): Tree: virtualised, preview and pinned tabs, context menu, recent tables
+
+**Files:** `ui/src/features/db/DbTree.tsx`, `ui/src/features/db/DbTree.test.tsx` (new), `ui/src/features/db/DbView.tsx`
+(preview tab), `ui/src/state/dbWorkspace.ts` (`recent`), `ui/src/features/db/db.css`,
+`ui/src/i18n/settings/db08.{vi,en}.ts` (new).
+
+**Depends:** T07. **∥:** yes\*. **Flags:** –
+
+**Behaviour:**
+- Rows are 28 px and only the visible window (plus 10 above and below) is in the DOM; `aria-setsize` and
+  `aria-posinset` keep the counts for screen readers. Keys of S-DT-6.
+- **Single click** (or Enter) opens a **preview tab** (title in italics, one per window, replaced by the next single
+  click) on **Cấu trúc**; **double click**, typing in it, sorting, filtering or running pins it (title upright).
+  The preview never runs a data query by itself.
+- **Context menu** (right click, Menu key, Shift+F10): **SELECT 100 dòng** (new query tab with
+  `SELECT * FROM "s"."t" LIMIT 100;`, run on that click), **Sao chép tên** (qualified, quoted only when needed),
+  **Truy vấn mới tại đây** (new query tab on that database, autocomplete default schema = that schema), **Làm mới**.
+- **Gần đây**: the last 10 objects opened on this connection, above the tree, kept in the workspace.
+
+- [ ] **Failing tests** (`// S-DB-15`): `ten_thousand_tables_render_a_window`, `preview_tab_replaced_by_next_single_click`,
+  `double_click_pins`, `edit_or_run_pins_preview`, `preview_tab_opens_structure_not_data_run`,
+  `select_100_runs_only_on_click`, `copy_name_quotes_when_needed`, `new_query_here_sets_default_schema`,
+  `recent_tables_kept_and_capped`, `context_menu_by_keyboard`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/db/DbTree.test.tsx src/features/db`; `npm run check`.
+
+**Review:** a11y of the virtualised tree; focus stays on the row while the window scrolls. **Benchmark:** DataGrip
+preview tabs and speed search; TablePlus SELECT on open; ours adds catalog-wide search and keeps the preview read-only.
+
+---
+
+## Phase 5: grid
+
+### Task M17-T09 (U): Grid A: paging without O(n²), copy the selection, Ctrl+A, drag-select
+
+**Files:** `ui/src/features/db/resultPaging.tsx`, `ui/src/features/db/resultPaging.test.ts` (new),
+`ui/src/features/db/grid/ResultsGrid.tsx`, `ui/src/features/db/grid/copyFormats.ts` (new),
+`ui/src/features/db/grid/copyFormats.test.ts` (new), `ui/src/features/db/grid/ResultsGrid.test.tsx`,
+`ui/src/i18n/settings/db09.{vi,en}.ts` (new).
+
+**Depends:** T01. **∥:** yes\*. **Flags:** –
+
+**Interfaces:**
+```ts
+export class RowStore { readonly length: number; row(i: number): (string | null)[]; append(page: (string | null)[][]): RowStore; }
+// append keeps the old pages by reference: O(page) per page, not O(rows)
+export type CopyFormat = "tsv" | "csv" | "json" | "markdown" | "insert";
+export function copySelection(format: CopyFormat, columns: DbColumnMeta[], store: RowStore, sel: GridSelection,
+                              opts: { headers: boolean; table?: string }): string;
+```
+- `appendDbPage` appends to a `RowStore`; the grid reads rows through it.
+- Ctrl+C copies the selection as TSV **with headers** (Ctrl+Shift+C without). The menu (and the right click on a cell)
+  has **Sao chép dạng** TSV, CSV, JSON, Markdown, INSERT; all act on the selection, or on every loaded row when nothing
+  is selected, and the flash says how many rows were copied. INSERT is enabled on a table's Data tab, and on a query
+  result only when every column comes from one table (see Open); otherwise disabled with "Chỉ có khi kết quả lấy từ
+  một bảng". Values in INSERT: NULL, numbers and booleans as is, everything else as a quoted literal (`'` doubled).
+- Ctrl+A selects every loaded cell; mouse drag selects a range (auto-scrolls at the edges); Shift+click extends.
+- A copy over 50 000 cells is built in chunks between frames with "Đang sao chép…", and stays cancellable by Esc.
+
+- [ ] **Failing tests** (`// S-DB-16`): `resultPaging.test.ts`: `append_page_keeps_old_pages`,
+  `hundred_pages_append_linear`; `copyFormats.test.ts`: `copy_formats_use_selection_with_headers` (table over five
+  formats), `insert_quotes_literals_and_nulls`, `markdown_escapes_pipes`, `csv_quotes_commas_quotes_newlines`;
+  `ResultsGrid.test.tsx`: `ctrl_a_selects_all_loaded`, `drag_selects_range`, `ctrl_c_copies_tsv_with_headers`,
+  `insert_disabled_with_reason_for_multi_table_result`, `large_copy_reports_count_and_stays_responsive`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/db/grid src/features/db/resultPaging.test.ts`; `npm run check`.
+
+**Review:** scroll fps unchanged (T12 measures); copy correctness. **Benchmark:** DataGrip extractors and DBeaver's
+advanced copy; TablePlus copies as CSV/JSON/SQL. Ours covers the five common forms of the selection in one menu.
+
+### Task M17-T10 (U): Grid B: find in results, value panel, quick filters
+
+**Files:** `ui/src/features/db/grid/ResultsGrid.tsx`, `ui/src/features/db/grid/GridFind.tsx` (new),
+`ui/src/features/db/grid/ValuePanel.tsx` (new, out of `ResultsGrid.tsx`), `ui/src/features/db/grid/JsonTree.tsx` (new),
+`ui/src/features/db/DbData.tsx` (quick filter row), `ui/src/features/db/grid/GridFind.test.tsx`,
+`ui/src/features/db/grid/ValuePanel.test.tsx`, `ui/src/features/db/DbData.test.tsx` (new),
+`ui/src/i18n/settings/db10.{vi,en}.ts` (new).
+
+**Depends:** T09. **∥:** yes\*. **Flags:** security review (SQL from typed text).
+
+**Behaviour:**
+- **Find** (Ctrl+F while the grid has focus; the editor keeps its own Ctrl+F): a bar over the grid, matches over the
+  loaded rows highlighted, "3/41", Enter and Shift+Enter move and scroll to the cell, Esc closes and gives the focus
+  back to the cell. It says "Chỉ tìm trong N dòng đã tải" while more rows exist.
+- **Value panel** (Enter, double click): the whole value, **Sao chép**, and for json/jsonb, or text that parses as a JSON
+  object or array, a collapsible **JSON tree** (keyboard: arrows, Enter) with a Raw toggle. Values over 1 MiB show the
+  first 1 MiB with a note.
+- **Quick filter** on a table's Data tab: a row of inputs under the headers; a value becomes
+  `"col"::text ILIKE '%value%'` (literal quoted by `quoteLiteral`, `%` and `_` escaped, `ESCAPE '\'`), joined with AND to
+  the free WHERE text; Enter applies, Esc clears that column. It runs through the existing `dbSplit` check (one read).
+
+- [ ] **Failing tests** (`// S-DB-16`): `GridFind.test.tsx`: matches, count, navigation, focus return, "đã tải" note;
+  `ValuePanel.test.tsx`: copy, JSON tree keys, raw toggle, size cap; `DbData.test.tsx`: `quick_filter_quotes_literal`
+  (`O'Brien`, `50%`), `quick_filter_and_where_combined`, `quick_filter_esc_clears_column`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/db`; `npm run check`.
+
+**Review:** security: the quick filter never splices raw text; a11y of the find bar and the JSON tree. **Benchmark:**
+DataGrip has find in results and per-column filters; Beekeeper has quick filters; pgAdmin has neither. Ours has both,
+on the read-only path.
+
+---
+
+## Phase 6: ask an agent
+
+### Task M17-T11 (U): Ask an agent: explain, fix error, write from Vietnamese
+
+**Files:** `ui/src/features/db/ask/askMessage.ts` (new), `ui/src/features/db/ask/askMessage.test.ts` (new),
+`ui/src/features/db/ask/AskAgentMenu.tsx` (new), `ui/src/features/db/ask/SessionPicker.tsx` (new; replaces the inline
+picker of `ResultsGrid.tsx:434-447`), `ui/src/features/db/ask/AskAgent.test.tsx` (new), `ui/src/features/db/DbQuery.tsx`
+(toolbar), `ui/src/features/db/grid/ResultsGrid.tsx` (uses the new picker), `ui/src/features/chat/MessageBubble.tsx`
+(`CodeBlock`, `:21`: the "Mở trong Cơ sở dữ liệu" button on ```sql blocks), `ui/src/i18n/settings/db11.{vi,en}.ts` (new).
+
+**Depends:** T07 (`schemaMarkdown`), T09. **∥:** no (chat Markdown). **Flags:** security review (what leaves the app).
+
+**Interfaces:**
+```ts
+export type AskKind = "explain" | "fix" | "write";
+export function askMessage(kind: AskKind, input: { sql: string; description?: string; error?: { sqlstate?: string;
+  message: string; position?: number; hint?: string }; plan?: PlanNode[]; schema: string; environment: DbEnvironment;
+  readOnly: boolean; language: "vi" | "en" }): string;    // pure; Markdown; never row values
+```
+- **Hỏi agent** in the query toolbar: **Giải thích câu lệnh**, **Sửa lỗi** (only after a failed run: SQL, SQLSTATE,
+  message, position, hint, and the plan summary when one exists), **Viết SQL từ mô tả** (a box: "Mô tả bằng tiếng Việt
+  điều bạn cần, ví dụ: doanh thu theo tháng của năm nay"). Each builds a message with the schema Markdown of the tables
+  the SQL names (or the whole catalog up to 8 000 characters for Viết), the environment and "chỉ đọc / được ghi", and
+  asks for one ```sql block.
+- The picker lists chat sessions (not Terminal), most recent first, with project and agent, filterable; a working
+  session is marked "tin nhắn sẽ xếp hàng". No chat session → "Chưa có phiên chat" with **Tạo worktree**.
+- Choosing a session puts the message into that session's composer draft (`state/unsent.ts`, after any draft text),
+  opens the session and focuses the composer. **It does not send**: the user reads it and presses Gửi.
+- In the transcript, an agent's ```sql block gets **Mở trong Cơ sở dữ liệu**: a new query tab with that SQL on the
+  connection and database the request came from (remembered per session for this run of the app; else the current
+  connection), **not run**.
+
+- [ ] **Failing tests** (`// S-DB-17`): `askMessage.test.ts`: `explain_message_has_sql_schema_and_environment`,
+  `fix_message_has_sqlstate_position_hint_and_plan`, `write_message_has_description_and_caps_schema`,
+  `message_never_contains_row_values`; `AskAgent.test.tsx`: `ask_agent_never_sends_or_runs` (no `sessionSend`, no
+  `dbRun`), `picker_lists_chat_sessions_recent_first`, `no_chat_session_offers_create`, `fix_disabled_without_error`,
+  `draft_appended_not_replaced`, `open_sql_from_reply_opens_unrun_tab`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/db/ask src/features/chat`; `npm run check`.
+
+**Review:** security/privacy: no row values, no connection string or password in the message; the reply's SQL never
+runs. Vietnamese wording of the prompt. **Benchmark:** DataGrip AI Assistant and DBeaver AI send the schema to a vendor
+model and can run the result; ours goes to the user's own session, in Vietnamese, and the user stays in charge of both
+the message and the run.
+
+---
+
+## Phase 7: close
+
+### Task M17-T12 (L): Close the milestone
+
+- [ ] DB_CLIENT §1b budgets re-measured on the ephemeral cluster and written to `docs/reviews/PERF.md` §DB (chunk size,
+  first paint, 1 000-table catalog, scroll fps with 100 000 rows, working set with the view kept mounted, idle CPU).
+- [ ] Screenshots light/dark at 1440×900 and 960×600 (`docs/design/audit/after-m17-*.png`).
+- [ ] Every S-DB-10..17 gap line removed; `node scripts/traceability.mjs --check` green.
+- [ ] ARCHITECTURE §18 matches what was built; ROADMAP ticked.
+- [ ] CEO re-runs `npm run check`.
+
+---
+
+## Questions (open; recommended default in bold, this plan is written to it)
+
+1. **Q1. Where is the workspace kept?** **The page's storage (`ac.db.workspace`)**, as the panel width already is; no new
+   IPC, no migration.
+2. **Q2. Prod confirm strength?** **Type the database name** for any write on a prod connection, checked in the core.
+   Alternative: a second press only (weaker; TablePlus-like).
+3. **Q3. Role check on Save without agent access?** **Run it, show the result, never block.** Blocks only when agent
+   access is on (after DB-R3).
+4. **Q4. Agent switch until DB-R3?** **Shown disabled with "Sắp có"**; an existing on-value can be turned off.
+5. **Q5. INSERT copy for a query result?** **Only when every column comes from one table** (if the driver gives table
+   OIDs), else Data tabs only.
+6. **Q6. Ask an agent: send directly or fill the draft?** **Fill the draft and open the session**; the user presses Gửi.

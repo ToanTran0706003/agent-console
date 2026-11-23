@@ -321,6 +321,8 @@ function session(projects: Project[], id: string, projectId: string, repoId: str
     worktree: { id: `wt-${id}`, repo_id: repoId, path, branch: `demo/${slug}`, base_ref: "main" },
     cwd: path,
     host_id: "local",
+    limits: { ram_mb: null, cpu_pct: null },
+    team_limits: { ram_mb: null, cpu_pct: null },
     account_id: null,
     model: null,
     effort: null,

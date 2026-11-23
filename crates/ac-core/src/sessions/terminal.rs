@@ -7309,6 +7309,8 @@ echo "$T_ALT $T_MODE"
 
     fn mk_session(id: &str, mode: SessionMode) -> Session {
         Session {
+            limits: Default::default(),
+            team_limits: Default::default(),
             reconnect: None,
             id: id.into(),
             project_id: "p".into(),

@@ -560,6 +560,27 @@ export class FakeApi implements Api {
     return structuredClone(run.status);
   }
   // M13-T16: no process text enters the fake call log.
+  async sessionSetLimits(id: string, limits: import("../bindings/SessionLimits").SessionLimits): Promise<Session> {
+    this.log("sessionSetLimits", id, limits);
+    return this.setLimits(id, limits, false);
+  }
+  async teamSetLimits(leadId: string, limits: import("../bindings/SessionLimits").SessionLimits): Promise<Session> {
+    this.log("teamSetLimits", leadId, limits);
+    return this.setLimits(leadId, limits, true);
+  }
+  private setLimits(id: string, limits: import("../bindings/SessionLimits").SessionLimits, team: boolean): Session {
+    const session = this.sessionById(id);
+    if (team && session.team?.role !== "lead") throw new Error("Session is not a team lead");
+    for (const value of [limits.ram_mb, limits.cpu_pct]) {
+      if (value !== null && (!Number.isInteger(value) || value < 0 || value > 4294967295)) throw new Error("Invalid limit");
+    }
+    const normalized = { ram_mb: limits.ram_mb || null, cpu_pct: limits.cpu_pct || null };
+    if (team) session.team_limits = normalized;
+    else session.limits = normalized;
+    session.updated_at = new Date().toISOString();
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
+  }
   async watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
     this.log("watchdogReport", hostId);
     const host = this.seed.hosts.find(h => h.id === hostId);

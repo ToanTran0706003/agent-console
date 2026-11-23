@@ -306,13 +306,15 @@ struct Scan {
     skipped: u32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct History {
     cpu: BTreeMap<(usize, u32, u64), u64>,
     hashes: BTreeMap<u32, String>,
     samples: BTreeMap<(u32, u64), u64>,
     last_ms: Option<u64>,
     last_rules: Vec<Rule>,
+    measured: BTreeSet<(u32, u64)>,
+    interval: Option<(u64, u64)>,
 }
 impl History {
     fn report(
@@ -323,6 +325,8 @@ impl History {
         now: u64,
     ) -> WatchdogReport {
         let Some(mut scan) = scan else {
+            self.measured.clear();
+            self.interval = None;
             self.cpu.clear();
             self.hashes.clear();
             self.samples.clear();
@@ -357,6 +361,8 @@ impl History {
             }
         }
         let interval_start = self.last_ms.unwrap_or(now);
+        self.interval = elapsed.map(|ms| (now - ms, now));
+        self.measured = measured.clone();
         self.samples = scan.cpu_ticks;
         self.last_ms = Some(now);
         self.last_rules = rules.to_vec();
@@ -483,6 +489,57 @@ impl Cadence {
 
 type ReadScan = Arc<dyn Fn(&crate::model::Host, &dyn Fn() -> bool) -> Option<Scan> + Send + Sync>;
 pub(crate) type Watched = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+#[derive(Clone)]
+pub(crate) struct LocalSample {
+    row: crate::monitor::SessionUsage,
+    interval: Option<(u64, u64)>,
+}
+type LocalRead = Box<dyn FnMut(Instant) -> Vec<LocalSample> + Send>;
+type Notifier = Arc<dyn Fn(&Finding) + Send + Sync>;
+type WeakNotifier = std::sync::Weak<dyn Fn(&Finding) + Send + Sync>;
+
+#[derive(Clone)]
+pub(crate) struct SamplerHandle {
+    db: Arc<crate::db::Db>,
+    sample: Arc<Mutex<Option<LocalRead>>>,
+    notify: Arc<Mutex<Option<Notifier>>>,
+}
+impl SamplerHandle {
+    pub(crate) fn configure(&self, sample: LocalRead, notify: Notifier) {
+        let mut slot = self.sample.lock().unwrap();
+        let mut reports = self.db.2.lock().unwrap();
+        reports.notify = Some(Arc::downgrade(&notify));
+        reports.revision += 1;
+        *self.notify.lock().unwrap() = Some(notify);
+        *slot = Some(sample);
+    }
+    pub(crate) fn report(&self, host: &str) -> WatchdogReport {
+        report_for(&self.db, host)
+    }
+}
+
+fn report_for(db: &Arc<crate::db::Db>, host: &str) -> WatchdogReport {
+    loop {
+        let revision = db.2.lock().unwrap().revision;
+        // No DB guard survives into the cache lock; host disable/delete keep cache -> DB order.
+        let enabled = !settings(db).off_hosts.iter().any(|id| id == host)
+            && super::HostService::new(db.clone())
+                .get(host)
+                .is_ok_and(|h| h.enabled);
+        let reports = db.2.lock().unwrap();
+        if reports.revision != revision {
+            continue;
+        }
+        return if enabled {
+            reports
+                .get(host)
+                .map(|(_, r)| r.clone())
+                .unwrap_or_else(|| unknown(host))
+        } else {
+            unknown(host)
+        };
+    }
+}
 
 fn read_scan(host: &crate::model::Host, allowed: &dyn Fn() -> bool) -> Option<Scan> {
     read_scan_via(
@@ -550,6 +607,7 @@ fn running_hosts(db: &crate::db::Db) -> BTreeSet<String> {
 
 /// One bounded read at a time per host; the sampler thread never waits for a scan.
 pub(crate) struct Sampler {
+    pub(crate) handle: SamplerHandle,
     db: Arc<crate::db::Db>,
     epoch: Instant,
     cadence: Cadence,
@@ -560,6 +618,11 @@ pub(crate) struct Sampler {
 impl Sampler {
     pub(crate) fn new(db: Arc<crate::db::Db>) -> Self {
         Self {
+            handle: SamplerHandle {
+                db: db.clone(),
+                sample: Default::default(),
+                notify: Default::default(),
+            },
             reports: db.2.clone(),
             db,
             epoch: Instant::now(),
@@ -568,22 +631,26 @@ impl Sampler {
             read: Arc::new(read_scan),
         }
     }
+    #[cfg(test)]
     pub(crate) fn report(&self, host: &str) -> WatchdogReport {
-        if settings(&self.db).off_hosts.iter().any(|id| id == host)
-            || !super::HostService::new(self.db.clone())
-                .get(host)
-                .is_ok_and(|h| h.enabled)
-        {
-            return unknown(host);
-        }
-        self.reports
-            .lock()
-            .unwrap()
-            .get(host)
-            .map(|(_, r)| r.clone())
-            .unwrap_or_else(|| unknown(host))
+        self.handle.report(host)
     }
     pub(crate) fn tick(&mut self, now: Instant, watched: Watched) {
+        let rows = self
+            .handle
+            .sample
+            .lock()
+            .unwrap()
+            .as_mut()
+            .map(|sample| sample(self.epoch));
+        if let Some(rows) = rows {
+            let _ = update_limits(
+                &self.db,
+                Some(rows),
+                None,
+                now.saturating_duration_since(self.epoch).as_millis() as u64,
+            );
+        }
         let config = settings(&self.db);
         let running = running_hosts(&self.db);
         let hosts = super::HostService::new(self.db.clone())
@@ -599,7 +666,7 @@ impl Sampler {
             let wanted = watched(&host.id) || running.contains(&host.id);
             let off = !host.enabled || config.off_hosts.contains(&host.id);
             if off || !wanted {
-                self.reports.lock().unwrap().remove(&host.id);
+                self.reports.lock().unwrap().invalidate(&host.id);
             }
             if self.jobs.get(&host.id).is_some_and(|j| !j.is_finished()) {
                 continue;
@@ -640,22 +707,27 @@ impl Sampler {
                 self.jobs.insert(host.id, job);
             } else if attempted {
                 // Thread creation failed: an old clean report is no longer evidence.
-                self.reports.lock().unwrap().remove(&host.id);
+                self.reports.lock().unwrap().invalidate(&host.id);
             }
         }
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Reports {
     entries: BTreeMap<String, (History, WatchdogReport)>,
     generations: BTreeMap<String, u64>,
+    revision: u64,
+    limits: LimitHistory,
+    local: Vec<LocalSample>,
+    notify: Option<WeakNotifier>,
 }
 impl Reports {
     fn generation(&self, host: &str) -> u64 {
         self.generations.get(host).copied().unwrap_or_default()
     }
     pub(crate) fn invalidate(&mut self, host: &str) {
+        self.revision += 1;
         self.entries.remove(host);
         *self.generations.entry(host.into()).or_default() += 1;
     }
@@ -719,30 +791,1034 @@ fn collect_at(
         scan.servers.retain(|(_, id)| sessions.contains(id));
         Some(scan)
     });
-    let mut entries = reports.lock().unwrap();
-    if entries.generation(&host.id) != generation {
-        return;
-    }
     if !allowed() {
-        entries.remove(&host.id);
         return;
     }
-    let (history, report) = entries
-        .entry(host.id.clone())
-        .or_insert_with(|| (History::default(), unknown(&host.id)));
-    *report = history.report(&host.id, scan, &settings(db).rules, clock());
+    let mut history = reports
+        .lock()
+        .unwrap()
+        .get(&host.id)
+        .map(|(h, _)| h.clone())
+        .unwrap_or_default();
+    let now = clock();
+    let report = history.report(&host.id, scan, &settings(db).rules, now);
+    let _ = update_limits_in(db, reports, None, Some((generation, history, report)), now);
 }
 
 impl crate::Core {
+    pub fn session_set_limits(
+        &self,
+        id: String,
+        limits: crate::model::SessionLimits,
+    ) -> crate::Result<crate::model::Session> {
+        self.sessions.session_set_limits(id, limits)
+    }
+    pub fn team_set_limits(
+        &self,
+        lead_id: String,
+        limits: crate::model::SessionLimits,
+    ) -> crate::Result<crate::model::Session> {
+        self.sessions.team_set_limits(lead_id, limits)
+    }
     pub fn watchdog_report(&self, host_id: String) -> crate::Result<WatchdogReport> {
         self.hosts.get(&host_id)?;
         Ok(self.monitor()?.watchdog_report(&host_id))
     }
 }
 
+/// Warn-only evaluator. It has no runtime/process handle and receives a monotonic clock.
+#[derive(Clone, Default)]
+pub(crate) struct LimitHistory {
+    windows: BTreeMap<(String, bool), CpuWindow>,
+    above: BTreeMap<(String, bool, bool), u64>,
+    #[cfg(test)]
+    local_ms: Option<u64>,
+}
+
+#[derive(Clone, Default)]
+struct CpuWindow {
+    last: Option<u64>,
+    spans: std::collections::VecDeque<(u64, u64, f64)>,
+}
+
+pub(crate) fn local_limit_usage(
+    marks: &mut crate::monitor::CpuMarks,
+    epoch: Instant,
+    now: Instant,
+    cores: u32,
+    raw: Vec<(String, crate::proc::JobUsage)>,
+    busy: &[String],
+) -> Vec<LocalSample> {
+    let session = |id: &str| id.strip_suffix(":shell").unwrap_or(id).to_owned();
+    let mut starts = BTreeMap::new();
+    for (id, job) in &raw {
+        let start = marks
+            .get(id)
+            .filter(|(ticks, at, _)| {
+                job.cpu_100ns >= *ticks
+                    && now.saturating_duration_since(*at) >= Duration::from_secs(1)
+            })
+            .map(|(_, at, _)| *at);
+        starts
+            .entry(session(id))
+            .and_modify(|at| {
+                if *at != start {
+                    *at = None;
+                }
+            })
+            .or_insert(start);
+    }
+    let mut rows =
+        crate::monitor::by_session(crate::monitor::session_usage(marks, now, cores, raw, busy));
+    rows.retain(|r| !busy.iter().any(|id| session(id) == r.session_id));
+    rows.into_iter()
+        .map(|row| {
+            let interval = starts[&row.session_id].map(|at| {
+                (
+                    at.saturating_duration_since(epoch).as_millis() as u64,
+                    now.saturating_duration_since(epoch).as_millis() as u64,
+                )
+            });
+            LocalSample { row, interval }
+        })
+        .collect()
+}
+const LIMIT_CPU_WINDOW_MS: u64 = 60_000;
+impl CpuWindow {
+    fn average(&mut self, interval: Option<(u64, u64)>, pct: f64) -> Option<f64> {
+        let (previous, now) = interval?;
+        if self.last == Some(now) {
+            return self.value(now);
+        }
+        if !pct.is_finite() || now <= previous || now - previous > CPU_MAX_GAP_MS {
+            self.spans.clear();
+            self.last = None;
+            return None;
+        }
+        if self.last != Some(previous) {
+            self.spans.clear();
+        }
+        self.last = Some(now);
+        self.spans.push_back((previous, now, pct));
+        self.value(now)
+    }
+    fn value(&mut self, now: u64) -> Option<f64> {
+        let start = now.saturating_sub(LIMIT_CPU_WINDOW_MS);
+        while self.spans.front().is_some_and(|(_, end, _)| *end <= start) {
+            self.spans.pop_front();
+        }
+        if now < LIMIT_CPU_WINDOW_MS || self.spans.front().is_none_or(|(at, _, _)| *at > start) {
+            return None;
+        }
+        Some(
+            self.spans
+                .iter()
+                .map(|(at, end, pct)| (end - (*at).max(start)) as f64 * pct)
+                .sum::<f64>()
+                / LIMIT_CPU_WINDOW_MS as f64,
+        )
+    }
+}
+
+/// Local rows originate in JobGuard; remote rows can only originate in an owned T16 tree.
+fn update_limits(
+    db: &Arc<crate::db::Db>,
+    local: Option<Vec<LocalSample>>,
+    candidate: Option<(u64, History, WatchdogReport)>,
+    now: u64,
+) -> crate::Result<Vec<Finding>> {
+    update_limits_in(db, &db.2, local, candidate, now)
+}
+
+fn update_limits_in(
+    db: &Arc<crate::db::Db>,
+    reports: &Mutex<Reports>,
+    local: Option<Vec<LocalSample>>,
+    candidate: Option<(u64, History, WatchdogReport)>,
+    now: u64,
+) -> crate::Result<Vec<Finding>> {
+    loop {
+        let mut snapshot = reports.lock().unwrap().clone();
+        let revision = snapshot.revision;
+        if let Some((generation, h, r)) = &candidate {
+            if snapshot.generation(&r.host_id) != *generation {
+                return Ok(vec![]);
+            }
+            snapshot.insert(r.host_id.clone(), (h.clone(), r.clone()));
+        }
+        if let Some(rows) = &local {
+            snapshot.local = rows.clone();
+        }
+        let notices = compute_limits(db, &mut snapshot, now)?;
+        let notify = snapshot.notify.as_ref().and_then(std::sync::Weak::upgrade);
+        let mut cache = reports.lock().unwrap();
+        if cache.revision != revision {
+            continue;
+        }
+        snapshot.revision += 1;
+        *cache = snapshot;
+        drop(cache);
+        if let Some(notify) = notify {
+            for finding in &notices {
+                notify(finding);
+            }
+        }
+        return Ok(notices);
+    }
+}
+
+fn compute_limits(
+    db: &Arc<crate::db::Db>,
+    snapshot: &mut Reports,
+    now: u64,
+) -> crate::Result<Vec<Finding>> {
+    let sessions = crate::db::sessions::list(&db.conn())?;
+    let config = settings(db);
+    let enabled: BTreeSet<String> = super::HostService::new(db.clone())
+        .list()?
+        .into_iter()
+        .filter(|h| h.enabled && !config.off_hosts.contains(&h.id))
+        .map(|h| h.id)
+        .collect();
+    let history = &mut snapshot.limits;
+    let reports = &mut snapshot.entries;
+    let mut usage: BTreeMap<String, (u64, Option<f64>, Vec<u32>)> = BTreeMap::new();
+    for s in &sessions {
+        if !enabled.contains(&s.host_id) {
+            continue;
+        }
+        if s.host_id == "local" {
+            if let Some(sample) = snapshot.local.iter().find(|r| r.row.session_id == s.id) {
+                let row = &sample.row;
+                let average = history
+                    .windows
+                    .entry((s.id.clone(), false))
+                    .or_default()
+                    .average(sample.interval, f64::from(row.cpu_pct));
+                usage.insert(s.id.clone(), (row.ram_mb, average, vec![]));
+            }
+        } else if let Some((scan_history, report)) = reports
+            .get(&s.host_id)
+            .filter(|(_, r)| r.ok && r.skipped == 0)
+        {
+            let mut total = (0u64, 0.0, vec![]);
+            let mut measured = true;
+            for p in &report.procs {
+                if report.owner.contains(&(p.pid, s.id.clone())) {
+                    total.0 = total.0.saturating_add(p.rss_mb);
+                    total.1 += f64::from(p.cpu_pct);
+                    total.2.push(p.pid);
+                    measured &= scan_history.measured.contains(&(p.pid, p.start_ticks));
+                }
+            }
+            if !total.2.is_empty() {
+                let window = history.windows.entry((s.id.clone(), false)).or_default();
+                let average = if measured {
+                    window.average(scan_history.interval, total.1)
+                } else {
+                    *window = CpuWindow::default();
+                    None
+                };
+                usage.insert(s.id.clone(), (total.0, average, total.2));
+            }
+        }
+    }
+    // Findings are replaced, never accumulated, and host-level T16 findings remain untouched.
+    for (_, report) in reports.values_mut() {
+        report.findings.retain(|f| {
+            !matches!(
+                f.rule,
+                Rule::SessionRam | Rule::SessionCpu | Rule::TeamRam | Rule::TeamCpu
+            )
+        });
+    }
+    if enabled.contains("local") {
+        reports.entry("local".into()).or_insert_with(|| {
+            let mut r = unknown("local");
+            r.ok = true;
+            (History::default(), r)
+        });
+    }
+    let mut notices = vec![];
+    let mut evaluated = BTreeSet::new();
+    for s in &sessions {
+        for team in [false, true] {
+            if team && s.team != Some(crate::model::TeamRole::Lead) {
+                continue;
+            }
+            let limits = if team { &s.team_limits } else { &s.limits }
+                .clone()
+                .unwrap_or_default();
+            let key = (s.id.clone(), team);
+            evaluated.insert(key.clone());
+            let members: Vec<_> = sessions.iter().filter(|m| m.id == s.id || (team && matches!(&m.team, Some(crate::model::TeamRole::Worker { lead_id }) if lead_id == &s.id))).collect();
+            let mut total = (0u64, 0.0, vec![]);
+            let mut known = true;
+            let mut cpu_known = true;
+            for m in members {
+                if let Some((ram, cpu, pids)) = usage.get(&m.id) {
+                    total.0 = total.0.saturating_add(*ram);
+                    if let Some(cpu) = cpu {
+                        // ponytail: team CPU sums each member's own last-60 s average;
+                        // their window endpoints may differ by at most one scan interval.
+                        total.1 += cpu;
+                    } else {
+                        cpu_known = false;
+                    }
+                    if m.host_id == s.host_id {
+                        total.2.extend(pids);
+                    }
+                } else if matches!(
+                    m.state,
+                    crate::model::SessionState::Starting
+                        | crate::model::SessionState::Working
+                        | crate::model::SessionState::NeedsPermission
+                        | crate::model::SessionState::WaitingInput
+                        | crate::model::SessionState::Disconnected
+                ) {
+                    known = false;
+                }
+            }
+            if !known {
+                history.windows.remove(&key);
+                continue; // Unknown cannot re-arm an existing crossing.
+            }
+            let average = cpu_known.then_some(total.1);
+            for cpu in [false, true] {
+                let threshold = if cpu { limits.cpu_pct } else { limits.ram_mb }.filter(|v| *v > 0);
+                let crossing = (s.id.clone(), team, cpu);
+                let Some(threshold) = threshold else {
+                    history.above.remove(&crossing);
+                    continue;
+                };
+                let value = if cpu { average } else { Some(total.0 as f64) };
+                let Some(value) = value else {
+                    continue;
+                };
+                if value < f64::from(threshold) {
+                    history.above.remove(&crossing);
+                    continue;
+                }
+                // Equality keeps an existing crossing, but does not start a new one.
+                if value == f64::from(threshold) && !history.above.contains_key(&crossing) {
+                    continue;
+                }
+                // Crossing state is intentionally in memory: after restart an exceeded limit notifies once.
+                let fresh = !history.above.contains_key(&crossing);
+                let first = *history.above.entry(crossing).or_insert(now);
+                let finding = Finding {
+                    rule: match (team, cpu) {
+                        (false, false) => Rule::SessionRam,
+                        (false, true) => Rule::SessionCpu,
+                        (true, false) => Rule::TeamRam,
+                        (true, true) => Rule::TeamCpu,
+                    },
+                    pids: total.2.clone(),
+                    session_id: Some(s.id.clone()),
+                    first_seen_ms: first,
+                };
+                if let Some((_, r)) = reports.get_mut(&s.host_id) {
+                    r.findings.push(finding.clone());
+                }
+                if fresh {
+                    notices.push(finding);
+                }
+            }
+        }
+    }
+    history.windows.retain(|key, _| evaluated.contains(key));
+    history
+        .above
+        .retain(|(id, team, _), _| evaluated.contains(&(id.clone(), *team)));
+    Ok(notices)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn limit_db() -> Arc<crate::db::Db> {
+        let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
+        db.conn().execute_batch("INSERT INTO hosts(id,kind,name,enabled) VALUES ('local','local','PC',1); INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','Demo','/demo','folder','blue','0'); INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at,team_role,team_lead_id,ram_limit_mb,team_ram_limit_mb,cpu_limit_pct) VALUES ('lead','p','local','Lead','demo','blank','terminal','working','0','0','lead',NULL,100,150,50), ('worker','p','local','Worker','demo','blank','terminal','working','0','0','worker','lead',NULL,NULL,NULL);").unwrap();
+        db
+    }
+    fn limit_service(
+        db: Arc<crate::db::Db>,
+        sink: Arc<crate::events::RecordingSink>,
+    ) -> Arc<crate::sessions::SessionService> {
+        limit_service_with_runtime(db, sink, Arc::new(crate::sessions::runtime::NoopRuntime))
+    }
+    fn limit_service_with_runtime(
+        db: Arc<crate::db::Db>,
+        sink: Arc<crate::events::RecordingSink>,
+        runtime: Arc<dyn crate::sessions::runtime::SessionRuntime>,
+    ) -> Arc<crate::sessions::SessionService> {
+        crate::sessions::SessionService::new(
+            db.clone(),
+            sink.clone(),
+            runtime,
+            Arc::new(crate::settings::SettingsService::new(
+                db.clone(),
+                sink.clone(),
+            )),
+            Arc::new(crate::projects::ProjectService::new(db, sink)),
+        )
+    }
+    fn usage(id: &str, ram_mb: u64, cpu_pct: f32) -> crate::monitor::SessionUsage {
+        crate::monitor::SessionUsage {
+            session_id: id.into(),
+            ram_mb,
+            cpu_pct,
+            processes: 1,
+        }
+    }
+    fn limits_pass(
+        db: &Arc<crate::db::Db>,
+        history: &mut LimitHistory,
+        rows: Vec<crate::monitor::SessionUsage>,
+        now: u64,
+    ) -> Vec<Finding> {
+        let interval = history.local_ms.replace(now).map(|start| (start, now));
+        let rows = rows
+            .into_iter()
+            .map(|row| LocalSample { row, interval })
+            .collect();
+        update_limits(db, Some(rows), None, now).unwrap()
+    }
+    // S-UB-11
+    #[test]
+    fn session_limit_warns_only() {
+        let db = limit_db();
+        db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:demo','ssh','Demo','demo',1)").unwrap();
+        db.conn().execute_batch("UPDATE sessions SET id='11111111-1111-4111-8111-111111111111',host_id='ssh:demo',team_role=NULL,team_lead_id=NULL,ram_limit_mb=1 WHERE id='worker'; UPDATE sessions SET team_ram_limit_mb=NULL WHERE id='lead'").unwrap();
+        let before: Vec<String> = crate::db::sessions::list(&db.conn())
+            .unwrap()
+            .iter()
+            .map(|s| serde_json::to_string(s).unwrap())
+            .collect();
+        struct RecordingRuntime(Arc<Mutex<Vec<&'static str>>>);
+        impl crate::sessions::runtime::SessionRuntime for RecordingRuntime {
+            fn start(&self, _: &crate::model::Session) -> crate::Result<()> {
+                self.0.lock().unwrap().push("start");
+                Ok(())
+            }
+            fn stop(&self, _: &str) -> crate::Result<()> {
+                self.0.lock().unwrap().push("stop");
+                Ok(())
+            }
+            fn sleep_if(
+                &self,
+                _: &str,
+                _: &mut dyn FnMut() -> crate::Result<bool>,
+            ) -> crate::Result<()> {
+                self.0.lock().unwrap().push("sleep");
+                Ok(())
+            }
+            fn forget(&self, _: &str) -> crate::Result<()> {
+                self.0.lock().unwrap().push("forget");
+                Ok(())
+            }
+            fn is_running(&self, _: &str) -> bool {
+                self.0.lock().unwrap().push("is_running");
+                true
+            }
+        }
+        let controls = Arc::new(Mutex::new(vec![]));
+        let sink = crate::events::RecordingSink::new();
+        let service = limit_service_with_runtime(
+            db.clone(),
+            sink.clone(),
+            Arc::new(RecordingRuntime(controls.clone())),
+        );
+        let mut sampler = Sampler::new(db.clone());
+        sampler.handle.configure(
+            Box::new(|_| {
+                vec![LocalSample {
+                    row: usage("lead", 101, 0.0),
+                    interval: None,
+                }]
+            }),
+            Arc::new(move |f| service.notify_limit(f)),
+        );
+        let requested = controls.clone();
+        sampler.read = Arc::new(move |host, allowed| {
+            read_scan_via(
+                host,
+                allowed,
+                || Some(vec![]),
+                |command, ready| {
+                    assert!(ready());
+                    requested.lock().unwrap().push("scan");
+                    let (_, expected) =
+                        super::super::exec::host_argv(host, None, "sh", &["-c", SCAN_SCRIPT, "sh"])
+                            .unwrap();
+                    if !command
+                        .get_args()
+                        .eq(expected.iter().map(std::ffi::OsStr::new))
+                    {
+                        requested
+                            .lock()
+                            .unwrap()
+                            .push("signal/kill/stop/freeze/sleep");
+                    }
+                    Some(crate::proc::Captured {
+                        success: true,
+                        stdout: FIXTURE.into(),
+                        stderr: String::new(),
+                    })
+                },
+            )
+        });
+        pass(&mut sampler, 0, true);
+        pass(&mut sampler, 20_000, true);
+        assert!(
+            controls
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|op| matches!(*op, "scan" | "is_running")),
+            "limits must never request process control"
+        );
+        assert!(controls.lock().unwrap().contains(&"scan"));
+        let mut notified: Vec<_> = sink
+            .events()
+            .into_iter()
+            .filter_map(|e| match e {
+                crate::events::CoreEvent::ResourceLimit {
+                    session,
+                    rule: Rule::SessionRam,
+                } => Some(session.id),
+                _ => None,
+            })
+            .collect();
+        notified.sort();
+        assert_eq!(
+            notified,
+            [SESSION, "lead"],
+            "both local and remote limits must notify once"
+        );
+        let reports = db.2.lock().unwrap();
+        for (host, session) in [("local", "lead"), ("ssh:demo", SESSION)] {
+            let findings: Vec<_> = reports[host]
+                .1
+                .findings
+                .iter()
+                .filter(|f| f.rule == Rule::SessionRam)
+                .collect();
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].session_id.as_deref(), Some(session));
+        }
+        drop(reports);
+        let after: Vec<String> = crate::db::sessions::list(&db.conn())
+            .unwrap()
+            .iter()
+            .map(|s| serde_json::to_string(s).unwrap())
+            .collect();
+        assert_eq!(
+            before, after,
+            "limits cannot change state or persisted session data"
+        );
+        let source = include_str!("watchdog.rs")
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap();
+        let tokens = super::super::gate::tests::rust_tokens(source);
+        for banned in [
+            "kill",
+            "signal",
+            "stop",
+            "freeze",
+            "sleep",
+            "watchdog_act",
+            "run_capture",
+        ] {
+            assert!(!tokens.contains(&banned));
+        }
+    }
+    // S-UB-11
+    #[test]
+    fn team_limit_sums_lead_and_workers() {
+        let db = limit_db();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET team_cpu_limit_pct=70 WHERE id='lead'",
+                [],
+            )
+            .unwrap();
+        let mut history = LimitHistory::default();
+        let notes = limits_pass(
+            &db,
+            &mut history,
+            vec![usage("lead", 80, 40.0), usage("worker", 80, 40.0)],
+            0,
+        );
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].rule, Rule::TeamRam);
+        assert_eq!(notes[0].session_id.as_deref(), Some("lead"));
+        for t in [20_000, 40_000, 60_000] {
+            let notes = limits_pass(
+                &db,
+                &mut history,
+                vec![usage("lead", 80, 40.0), usage("worker", 80, 40.0)],
+                t,
+            );
+            assert_eq!(notes.len(), usize::from(t == 60_000));
+            if t == 60_000 {
+                assert_eq!(notes[0].rule, Rule::TeamCpu);
+            }
+        }
+    }
+    // S-UB-11
+    #[test]
+    fn cpu_limit_uses_60s_average() {
+        let db = limit_db();
+        let mut h = LimitHistory::default();
+        for t in [0, 10_000, 30_000, 50_000] {
+            assert!(limits_pass(&db, &mut h, vec![usage("lead", 0, 100.0)], t).is_empty());
+        }
+        // Weighted mean: 50 seconds at 100%, ten at zero = 83.33%.
+        let n = limits_pass(&db, &mut h, vec![usage("lead", 0, 0.0)], 60_000);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].rule, Rule::SessionCpu);
+        for t in [80_000, 100_000, 120_000] {
+            limits_pass(&db, &mut h, vec![usage("lead", 0, 0.0)], t);
+        }
+        assert!(db.2.lock().unwrap()["local"].1.findings.is_empty());
+    }
+    // S-UB-11
+    #[test]
+    fn zero_is_off() {
+        let db = limit_db();
+        let sink = crate::events::RecordingSink::new();
+        let service = limit_service(db.clone(), sink.clone());
+        let configured = crate::model::SessionLimits {
+            ram_mb: Some(1024),
+            cpu_pct: Some(75),
+        };
+        service
+            .session_set_limits("lead".into(), configured.clone())
+            .unwrap();
+        service
+            .team_set_limits("lead".into(), configured.clone())
+            .unwrap();
+        let reloaded = limit_service(db.clone(), sink.clone()).get("lead").unwrap();
+        assert_eq!(reloaded.limits, Some(configured.clone()));
+        assert_eq!(reloaded.team_limits, Some(configured));
+        let zero = crate::model::SessionLimits {
+            ram_mb: Some(0),
+            cpu_pct: Some(0),
+        };
+        service
+            .session_set_limits("lead".into(), zero.clone())
+            .unwrap();
+        let saved = service.team_set_limits("lead".into(), zero).unwrap();
+        assert_eq!(saved.limits, Some(crate::model::SessionLimits::default()));
+        assert_eq!(
+            saved.team_limits,
+            Some(crate::model::SessionLimits::default())
+        );
+        assert!(service
+            .team_set_limits("worker".into(), crate::model::SessionLimits::default())
+            .is_err());
+        assert!(service
+            .session_set_limits("missing".into(), crate::model::SessionLimits::default())
+            .is_err());
+        assert_eq!(sink.events().len(), 4);
+        assert_eq!(service.get("lead").unwrap(), saved);
+        let mut h = LimitHistory::default();
+        for t in (0..=100_000).step_by(20_000) {
+            assert!(limits_pass(&db, &mut h, vec![usage("lead", u64::MAX, 999.0)], t).is_empty());
+        }
+    }
+    // S-UB-11
+    #[test]
+    fn one_notification_per_crossing() {
+        let db = limit_db();
+        let sink = crate::events::RecordingSink::new();
+        let service = limit_service(db.clone(), sink.clone());
+        let mut h = LimitHistory::default();
+        for (t, ram, count) in [
+            (0, 101, 1),
+            (1, 102, 0),
+            (2, 100, 0),
+            (3, 101, 0),
+            (4, 99, 0),
+            (5, 101, 1),
+        ] {
+            let notes = limits_pass(&db, &mut h, vec![usage("lead", ram, 0.0)], t);
+            assert_eq!(notes.len(), count);
+            for f in &notes {
+                service.notify_limit(f);
+            }
+        }
+        // Unknown usage is not proof that it fell below the limit.
+        limits_pass(&db, &mut h, vec![], 6);
+        assert!(limits_pass(&db, &mut h, vec![usage("lead", 101, 0.0)], 7).is_empty());
+        assert_eq!(
+            sink.events()
+                .iter()
+                .filter(|e| matches!(e, crate::events::CoreEvent::ResourceLimit { .. }))
+                .count(),
+            2
+        );
+    }
+    // S-UB-11
+    #[test]
+    fn local_and_remote_usage_sources() {
+        let db = remote_limit_db();
+        let sink = crate::events::RecordingSink::new();
+        let service = limit_service(db.clone(), sink.clone());
+        let sampler = Sampler::new(db.clone());
+        sampler.handle.configure(
+            Box::new(|_| vec![]),
+            Arc::new(move |f| service.notify_limit(f)),
+        );
+        const LOCAL: &str = "22222222-2222-4222-8222-222222222222";
+        db.conn().execute_batch("UPDATE sessions SET id='22222222-2222-4222-8222-222222222222',state='working',ram_limit_mb=100 WHERE id='worker'").unwrap();
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let read: ReadScan = Arc::new(|_, _| {
+            // The fixture's owned worker is deliberately below the limit.
+            let mut parsed = parse_scan(FIXTURE).unwrap();
+            parsed
+                .procs
+                .iter_mut()
+                .filter(|p| p.pid == 11)
+                .for_each(|p| p.rss_mb = 40);
+            let mut outside = proc(90, 1);
+            outside.rss_mb = 999;
+            let mut foreign = proc(31, 30);
+            foreign.rss_mb = 999;
+            parsed.procs.extend([outside, proc(30, 1), foreign]);
+            parsed.servers.push((30, LOCAL.into()));
+            Some(parsed)
+        });
+        collect(&db, &host, &read, &db.2, &|_| true, || 0);
+        let raw = vec![(
+            LOCAL.into(),
+            crate::proc::JobUsage {
+                ram_bytes: 101 * 1024 * 1024,
+                cpu_100ns: 0,
+                processes: 1,
+            },
+        )];
+        let mut rows = crate::monitor::by_session(crate::monitor::session_usage(
+            &mut Default::default(),
+            Instant::now(),
+            1,
+            raw,
+            &[],
+        ));
+        rows.push(usage(SESSION, 999, 0.0)); // Wrong Windows source lies above the remote limit.
+        let n = limits_pass(&db, &mut LimitHistory::default(), rows, 0);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].session_id.as_deref(), Some(LOCAL));
+        assert_eq!(n[0].rule, Rule::SessionRam);
+        let reports = db.2.lock().unwrap();
+        assert!(reports["ssh:demo"].1.owner.contains(&(11, SESSION.into())));
+        assert!(!reports["ssh:demo"]
+            .1
+            .owner
+            .iter()
+            .any(|(pid, _)| [90, 31].contains(pid)));
+        drop(reports);
+        let previous_events = sink.events().len();
+        // Next scan: only the remote session's own tree crosses its limit.
+        remote_scan(&db, 20_000, 101, 0);
+        limits_pass(
+            &db,
+            &mut LimitHistory::default(),
+            vec![usage(LOCAL, 99, 0.0)],
+            20_000,
+        );
+        let events = sink.events();
+        let notified: Vec<_> = events
+            .iter()
+            .skip(previous_events)
+            .filter_map(|e| match e {
+                crate::events::CoreEvent::ResourceLimit {
+                    session,
+                    rule: Rule::SessionRam,
+                } => Some(session.id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(notified, [SESSION], "owned remote usage must be evaluated");
+        let reports = db.2.lock().unwrap();
+        let findings: Vec<_> = reports["ssh:demo"]
+            .1
+            .findings
+            .iter()
+            .filter(|f| f.rule == Rule::SessionRam)
+            .collect();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].session_id.as_deref(), Some(SESSION));
+    }
+    fn remote_limit_db() -> Arc<crate::db::Db> {
+        let db = limit_db();
+        db.conn().execute_batch("UPDATE sessions SET team_role=NULL,team_lead_id=NULL,state='exited' WHERE id='worker'").unwrap();
+        db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:demo','ssh','Demo','demo',1); UPDATE sessions SET id='11111111-1111-4111-8111-111111111111',host_id='ssh:demo',team_role=NULL,team_ram_limit_mb=NULL WHERE id='lead'; UPDATE sessions SET state='exited' WHERE id='worker'").unwrap();
+        db
+    }
+    fn remote_scan(db: &Arc<crate::db::Db>, ms: u64, ram: u64, ticks: u64) {
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let read: ReadScan = Arc::new(move |_, _| {
+            let mut p = proc(11, 10);
+            p.rss_mb = ram;
+            let mut s = scan(vec![proc(10, 1), p]);
+            s.cpu_ticks.insert((11, 42), ticks);
+            Some(s)
+        });
+        collect(db, &host, &read, &db.2, &|_| true, || ms);
+    }
+    // S-UB-11
+    #[test]
+    fn missing_remote_tree_preserves_crossing() {
+        let db = remote_limit_db();
+        let notices = Arc::new(Mutex::new(vec![]));
+        let emitted = notices.clone();
+        let notify: Notifier = Arc::new(move |f| emitted.lock().unwrap().push(f.clone()));
+        db.2.lock().unwrap().notify = Some(Arc::downgrade(&notify));
+        let mut h = LimitHistory::default();
+        remote_scan(&db, 0, 101, 0);
+        limits_pass(&db, &mut h, vec![], 0);
+        assert_eq!(notices.lock().unwrap().len(), 1);
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let read: ReadScan = Arc::new(|_, _| Some(scan(vec![proc(99, 1)])));
+        collect(&db, &host, &read, &db.2, &|_| true, || 20_000);
+        limits_pass(&db, &mut h, vec![], 20_000);
+        remote_scan(&db, 40_000, 101, 0);
+        assert!(
+            limits_pass(&db, &mut h, vec![], 40_000).is_empty(),
+            "missing tree must not re-arm"
+        );
+        assert_eq!(
+            notices.lock().unwrap().len(),
+            1,
+            "missing tree must preserve the crossing across scan publication"
+        );
+    }
+    // S-UB-11
+    #[test]
+    fn busy_local_job_preserves_crossing() {
+        let db = limit_db();
+        let mut h = LimitHistory::default();
+        limits_pass(&db, &mut h, vec![usage("lead", 101, 0.0)], 0);
+        let raw = vec![(
+            "lead:shell".into(),
+            crate::proc::JobUsage {
+                ram_bytes: 1024 * 1024,
+                ..Default::default()
+            },
+        )];
+        let partial = local_limit_usage(
+            &mut Default::default(),
+            Instant::now(),
+            Instant::now(),
+            1,
+            raw,
+            &["lead".into()],
+        );
+        assert!(
+            partial.is_empty(),
+            "a readable shell does not make a busy chat job known"
+        );
+        update_limits(&db, Some(partial), None, 20_000).unwrap();
+        assert!(
+            limits_pass(&db, &mut h, vec![usage("lead", 101, 0.0)], 40_000).is_empty(),
+            "partial local usage must not re-arm"
+        );
+    }
+    // S-UB-11
+    #[cfg(windows)]
+    #[test]
+    fn incomplete_live_job_ram_preserves_crossing() {
+        let (_dir, mut root, job, child) = crate::proc::tests::held_tree();
+        let mut repeated = vec![];
+        for case in 0..3 {
+            let db = limit_db();
+            let mut history = LimitHistory::default();
+            assert_eq!(
+                limits_pass(&db, &mut history, vec![usage("lead", 101, 0.0)], 0).len(),
+                1
+            );
+            // Real live job accounting, with failed/empty PID enumeration or failed working-set reads.
+            let reading = job.usage_with_ram(
+                |_| {
+                    if case == 0 {
+                        vec![]
+                    } else {
+                        vec![root.id(), child]
+                    }
+                },
+                |_, pid| {
+                    if case == 2 && pid == root.id() {
+                        Some(1024 * 1024)
+                    } else {
+                        None
+                    }
+                },
+            );
+            let (raw, unknown) = match reading {
+                Some(row) => (vec![("lead".into(), row)], vec![]),
+                None => (vec![], vec!["lead".into()]),
+            };
+            let epoch = Instant::now();
+            let rows = local_limit_usage(&mut Default::default(), epoch, epoch, 1, raw, &unknown);
+            update_limits(&db, Some(rows), None, 20_000).unwrap();
+            repeated
+                .push(limits_pass(&db, &mut history, vec![usage("lead", 102, 0.0)], 40_000).len());
+            // Only a complete below-limit sample may re-arm.
+            limits_pass(&db, &mut history, vec![usage("lead", 99, 0.0)], 60_000);
+            assert_eq!(
+                limits_pass(&db, &mut history, vec![usage("lead", 103, 0.0)], 80_000).len(),
+                1
+            );
+        }
+        drop(job);
+        let _ = root.wait();
+        assert_eq!(
+            repeated,
+            [0, 0, 0],
+            "incomplete RAM must not re-arm a live job crossing"
+        );
+    }
+    // S-UB-11
+    #[test]
+    fn scan_publication_keeps_limit_findings() {
+        let db = remote_limit_db();
+        let sampler = Sampler::new(db.clone());
+        let mut h = LimitHistory::default();
+        remote_scan(&db, 0, 101, 0);
+        limits_pass(&db, &mut h, vec![], 0);
+        remote_scan(&db, 20_000, 102, 0);
+        assert!(
+            sampler
+                .report("ssh:demo")
+                .findings
+                .iter()
+                .any(|f| f.rule == Rule::SessionRam),
+            "published scan must include its limit finding"
+        );
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let read: ReadScan = Arc::new(|_, _| None);
+        collect(&db, &host, &read, &db.2, &|_| true, || 40_000);
+        let failed = sampler.report("ssh:demo");
+        assert!(!failed.ok);
+        assert!(failed.findings.is_empty());
+    }
+    // S-UB-11
+    #[test]
+    fn remote_cpu_consumes_real_intervals_once() {
+        let db = remote_limit_db();
+        let mut h = LimitHistory::default();
+        remote_scan(&db, 0, 0, 0);
+        // 20 s idle, 20 s at 100%, 20 s idle: only 33.33%, below 50%.
+        for (ms, ticks) in [(20_000, 0), (40_000, 2000), (60_000, 2000)] {
+            remote_scan(&db, ms, 0, ticks);
+            for offset in [0, 5_000, 10_000, 15_000] {
+                assert!(
+                    limits_pass(&db, &mut h, vec![], ms + offset).is_empty(),
+                    "a cached report is not a new CPU interval"
+                );
+            }
+        }
+        remote_scan(&db, 80_000, 0, 4000);
+        limits_pass(&db, &mut h, vec![], 80_000);
+        let reports = db.2.lock().unwrap();
+        let notes = &reports["ssh:demo"].1.findings;
+        assert_eq!(
+            notes.iter().filter(|f| f.rule == Rule::SessionCpu).count(),
+            1,
+            "60 s weighted average is now 66.67%"
+        );
+    }
+    // S-UB-11
+    #[test]
+    fn remote_cpu_requires_contiguous_measured_data() {
+        let db = remote_limit_db();
+        // A first scan has no delta even when the lifetime total is large.
+        remote_scan(&db, 0, 0, 900_000);
+        for (ms, ticks) in [(20_000, 902_000), (40_000, 904_000)] {
+            remote_scan(&db, ms, 0, ticks);
+            assert!(!db.2.lock().unwrap()["ssh:demo"]
+                .1
+                .findings
+                .iter()
+                .any(|f| f.rule == Rule::SessionCpu));
+        }
+        // A missing delta (counter reset) breaks continuity; it is never an idle interval.
+        remote_scan(&db, 60_000, 0, 0);
+        for (ms, ticks) in [(80_000, 2000), (100_000, 4000)] {
+            remote_scan(&db, ms, 0, ticks);
+            assert!(!db.2.lock().unwrap()["ssh:demo"]
+                .1
+                .findings
+                .iter()
+                .any(|f| f.rule == Rule::SessionCpu));
+        }
+        remote_scan(&db, 120_000, 0, 6000);
+        assert!(
+            db.2.lock().unwrap()["ssh:demo"]
+                .1
+                .findings
+                .iter()
+                .any(|f| f.rule == Rule::SessionCpu),
+            "only 60 contiguous seconds of actual deltas establish CPU usage"
+        );
+        // A scan gap beyond the bounded scan period discards the old window.
+        remote_scan(&db, 180_001, 0, 12_000);
+        assert!(!db.2.lock().unwrap()["ssh:demo"]
+            .1
+            .findings
+            .iter()
+            .any(|f| f.rule == Rule::SessionCpu));
+    }
+
+    // S-UB-11
+    #[test]
+    fn sampler_callbacks_can_read_report() {
+        let db = limit_db();
+        let mut sampler = Sampler::new(db.clone());
+        let reader = sampler.handle.clone();
+        let notifier = sampler.handle.clone();
+        let seen = Arc::new(Mutex::new(0));
+        let notified = seen.clone();
+        sampler.handle.configure(
+            Box::new(move |_| {
+                assert!(
+                    reader.db.2.try_lock().is_ok(),
+                    "sampling must run outside the report cache lock"
+                );
+                reader.report("local");
+                vec![LocalSample {
+                    row: usage("lead", 101, 0.0),
+                    interval: None,
+                }]
+            }),
+            Arc::new(move |_| {
+                assert!(
+                    notifier.db.2.try_lock().is_ok(),
+                    "notification must run outside the report cache lock"
+                );
+                assert!(notifier
+                    .report("local")
+                    .findings
+                    .iter()
+                    .any(|f| f.rule == Rule::SessionRam));
+                *notified.lock().unwrap() += 1;
+            }),
+        );
+        pass(&mut sampler, 0, false);
+        assert_eq!(*seen.lock().unwrap(), 1);
+    }
     const FIXTURE: &str = include_str!("../../../../fixtures/protocol/ubuntu/ps-2204.txt");
     const SESSION: &str = "11111111-1111-4111-8111-111111111111";
     // S-UB-9

@@ -975,7 +975,7 @@ team_set_limits(lead_id: String, limits: SessionLimits) -> Session;   // lead + 
 - Local usage comes from `JobGuard::usage` (M11-T05), remote usage from the session tree of T16. CPU is averaged over 60 s.
 - Passing a limit adds a finding and one notification. It never signals.
 
-- [ ] **Failing tests** (`// S-UB-11`):
+- [x] **Failing tests** (`// S-UB-11`):
   - `session_limit_warns_only`;
   - `team_limit_sums_lead_and_workers`;
   - `cpu_limit_uses_60s_average`;
@@ -983,7 +983,7 @@ team_set_limits(lead_id: String, limits: SessionLimits) -> Session;   // lead + 
   - `one_notification_per_crossing`;
   - `local_and_remote_usage_sources`;
   - `fake_set_limits`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- session_limit_warns_only team_limit_sums_lead_and_workers cpu_limit_uses_60s_average zero_is_off one_notification_per_crossing local_and_remote_usage_sources`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- session_limit_warns_only team_limit_sums_lead_and_workers cpu_limit_uses_60s_average zero_is_off one_notification_per_crossing local_and_remote_usage_sources`;
   `npm --prefix ui test -- src/ipc/fake.watchdog.test.ts`; `npm run check`.
 
 ### Task M13-T18 (R): Watchdog actions

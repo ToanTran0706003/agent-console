@@ -317,6 +317,10 @@ pub enum AgentEvent {
 }
 ```
 
+*M16 (23/11/2026, §20.2):* `Unknown { raw: String }` is read-only (a row that does not parse; never appended), and
+`PermissionResolved` / `QuestionResolved` gain `#[serde(default)] app_closed: bool`. Rows are decoded with
+`AgentEvent::decode`, never `serde_json::from_str(..)?`.
+
 Persistence rule: every event except `AssistantDelta` and `RateLimit` is appended to `transcript`; `RateLimit` updates `usage_snapshots`.
 
 ### 5.2 Handle
@@ -1095,3 +1099,159 @@ The model action of S-SW-12 uses the existing `session_set_model_settings` (S-MD
 
 ### 17.6 UI
 `ui/src/features/switch/`: `AgentMenu` (header pill menu, card menu group, palette action), `SwitchDialog`, `SwitchDivider`, `HandoffViewer`, `LimitNotice`, `NearLimitNotice`, `ScheduledSendBar`, `SwitchBackNotice`. No new store: `Session.switch` arrives with `useSessions`; the dialog calls `handoffPreview` when it opens. i18n keys `sw.*` in fragments `ui/src/i18n/settings/sw<nn>.{vi,en}.ts` (glob-merged), one per UI task.
+
+## 18. Database client, batch 1 (S-DB-10..17, decided 2026-11-23)
+
+Plan: `docs/plans/M17-db-batch1.md`. No new dependency.
+
+### 18.1 Layout
+- **Rust:** `pgclient/catalog.rs` (new: one read-only round trip per database), `pgclient/export.rs` (Markdown; the export
+  registers under a tab id so `db_cancel` stops it and the `.part` file is deleted), `pgclient/run.rs` (`BUFFERS` with
+  `ANALYZE`; the prod check before any statement), `pgclient/mod.rs` (environment, duplicate, status, role check on save).
+- **UI:** `ui/src/state/dbWorkspace.ts` (the one store of DB view state; persisted to `localStorage` `ac.db.workspace`
+  through `persistable`), `features/db/plan/planModel.ts`, `features/db/grid/copyFormats.ts`, `RowStore` in
+  `features/db/resultPaging.tsx`, `features/db/catalog.ts` (`useDbCatalog`, `catalogFilter`, `schemaMarkdown`),
+  `features/db/ask/`. `App.tsx` keeps `DbView` mounted (`hidden`, `inert`) after its first open.
+
+### 18.2 Data
+Migration (next free number): `ALTER TABLE db_connections ADD COLUMN environment TEXT NOT NULL DEFAULT 'none' CHECK
+(environment IN ('none','dev','staging','prod'))`. The workspace is not in SQLite.
+
+### 18.3 Types (`pgclient/model.rs`, ts-rs)
+`DbEnvironment { None, Dev, Staging, Prod }` on `DbConnection` and `DbConnectionInput`; `DbRoleCheck { Safe, Unsafe {
+superuser, can_write }, Unchecked { kind } }`; `DbSaveOutcome { connection, role }`; `DbConnectionStatus { Connected,
+Idle, Failed { kind } }`, `DbConnectionState { id, status }`; `DbCatalog`, `DbCatalogSchema`, `DbCatalogRelation`,
+`DbCatalogColumn`, `DbCatalogForeignKey`; `DbExportFormat::Markdown`; `DbErrorKind::{ProdConfirm, UnsafeRole}`.
+
+### 18.4 IPC (`src-tauri/src/commands/db.rs`)
+| Command | Args | Returns |
+|---|---|---|
+| `db_connection_save` (changed) | `input, accept_unsafe_role: bool` | `DbSaveOutcome` |
+| `db_connection_duplicate` | `id` | `DbConnection` (password copied inside the core) |
+| `db_connection_status` | – | `Vec<DbConnectionState>` (client cache only, no network) |
+| `db_catalog` | `connection_id, database` | `DbCatalog` |
+| `db_run` (changed) | `…, prod_confirm: Option<String>` | `DbRun` |
+| `db_export` (changed) | `tab_id, connection_id, database, sql, format, path` | `DbExportDone` |
+
+### 18.5 Rules
+- The prod check runs in the core on every run path: a `Prod` connection's run whose statements are not all reads is
+  refused with `ProdConfirm` unless `prod_confirm` equals the connection's database, before any statement.
+- No row value, password, connection string or error detail is persisted by the UI; the agent message of S-DB-17 holds
+  schema, SQL, error and plan, never rows.
+- The catalog read is the only query the app sends by itself, read-only, on connect, on opening a database, on Làm mới and
+  after a run that changes the schema.
+
+## 19. Work experience (S-UX-*, decided 2026-11-23)
+
+Plan: `docs/plans/M18-work-ux.md`. No new dependency; toast click activation from the Action Center needs approval of
+`tauri-plugin-deep-link` and is not built.
+
+### 19.1 Layout
+- **Rust:** `notify_rules.rs` (`toast_text`, `in_quiet_hours`), `src-tauri/src/notify.rs` (Tag = session id, Group
+  `session`, `History.Remove`, `SuppressPopup`, audio, `request_user_attention`, `set_overlay_icon` with a count drawn in
+  code), `git/clone_progress.rs`, `git/hunk.rs`, `team/terminal_send.rs`, `team/merge.rs`, `cost_days.rs`.
+- **UI:** `ui/src/ui/shortcutLabel.ts`, `features/palette/{fuzzy,sessionCommands,recent}.ts`,
+  `features/chat/{history,appCommands}.ts`, `features/chat/TranscriptFind.tsx`, `features/terminal/TerminalDrawer.tsx`,
+  `features/create/CreateSteps.tsx`, `features/changes/{ReviewAll.tsx,reviewComments.ts}`,
+  `features/team/MergeWorkerDialog.tsx`, `features/statusbar/CostChip.tsx`, `app/ToastReturnPill.tsx`,
+  `features/settings/primitives/useDefault.ts`.
+
+### 19.2 Data
+Two migrations (next free numbers): `sessions.last_activity_at`, `sessions.last_text` (≤ 140 chars, whole messages
+only); `cost_days (day, session_id, first_usd, last_usd, PRIMARY KEY (day, session_id))`. The first message is a row of
+`queued_messages` with a delivery state, not a new table.
+
+### 19.3 Types (ts-rs)
+`CreateSessionInput.first_message: Option<String>`; `QueuedMessage.delivery: QueueDelivery { Pending, HandedOff,
+Uncertain }`; `CreateStep { kind: CreateStepKind { Worktree, Setup, Agent }, state: CreateStepState { Running, Done,
+Skipped, Failed { tail } } }`; `CloneProgress { phase: ClonePhase, percent, stalled }`; `Session.last_activity_at`,
+`Session.last_text`; `QuietHours { from, to }` in the notifications block; `SettingsDefaults`; `CostToday { usd,
+sessions, without_cost }`; `HunkRef { path, header, hash }`; `MergeOutcome`, `MergeRefusal`.
+
+### 19.4 IPC
+| Command / tool | Args | Returns |
+|---|---|---|
+| `session_create` (changed) | `input, progress: Channel<CreateStep>` | `Session` |
+| `project_clone` (changed) | `clone_id, url, dest_dir, progress: Channel<CloneProgress>` | `Project` |
+| `project_clone_cancel` | `clone_id` | `()` |
+| `settings_defaults` | – | `SettingsDefaults` |
+| `cost_today` | – | `CostToday` |
+| `git_stage_hunk` | `session_id, hunk: HunkRef, unstage: bool` | `()` |
+| `team_merge_worker` | `lead_id, worker_id, expected_head` | `MergeOutcome` |
+| MCP `team_diff` (lead only) | `worker` | `{ stat, patch, truncated }` |
+| event `toast-focus` (replaces the focus-time `open-session`) | `session_id` | – |
+
+### 19.5 Rules
+- The first message and a team paste to a Terminal worker follow the at-most-once rule of §15.2.
+- Clone cancel deletes the destination only when the clone created it; merge runs only on a clean, idle lead worktree with
+  the head the dialog showed, and aborts on conflict; hunk staging re-reads the diff and touches the index only.
+- Toast text is set through the XML DOM (never string-built), request text ≤ 120 chars, controls stripped.
+- Hints that name a key read the live binding (`useShortcutLabel`); a test forbids hard-coded key text in UI code.
+
+## 20. Stability and performance (M16, decided 2026-11-23)
+
+No new module: each fix sits where the defect is. Plan: `docs/plans/M16-stability-performance.md` (decisions D1–D9).
+
+### 20.1 Error codes (S-GL-13)
+- `crates/ac-core/src/error.rs`: `ErrorCode` (ts-rs, snake_case). Generic codes, one per `CoreError` kind: `io`,
+  `database`, `git`, `not_found`, `conflict`, `invalid`, `process`, `timeout`, `internal`; specific codes for each
+  distinct user-facing message (`project_name_taken`, `folder_exists`, `path_outside_worktree`, … the M16-T08a
+  inventory). `CoreError::Coded { code, detail }`, `CoreError::code()`, `CoreError::coded(code, detail)`.
+- Wire format (D5): commands keep `Result<T, String>`; every `CoreError` becomes `"[<code>] <detail>"` through
+  `ac_core::error::ipc_error`, used by `src-tauri/src/commands/mod.rs::blocking` and every other `CoreError` → `String`
+  in `commands/*.rs`. Structured errors that exist (`DbError`) are unchanged.
+- UI: `ui/src/ipc/errorText.ts` `describeError(e) -> { code, title, detail }`; titles from `error.code.<code>` keys via an
+  exhaustive `Record<ErrorCode, Key>`; `errorText(e)` returns the title; `ErrorState` copies title + code + detail.
+
+### 20.2 Transcript
+- `session_open(id, limit: Option<u32>) -> TranscriptPage`: the newest `limit` rows (default 200), extended back to the
+  oldest unresolved `PermissionRequested` / `QuestionAsked`; marks read and focuses as before. Older pages:
+  `session_transcript_page` (existing), now in `Api` as `sessionTranscriptPage`.
+- `AgentEvent::Unknown { raw }` (§5.1): `AgentEvent::decode(json)` maps a parse failure to it (raw cut at 2 KiB);
+  `append_event` refuses it.
+- Restart (S-CH-14): `sessions/hooks/lifecycle.rs` closes open requests with `PermissionResolved { decision: Deny,
+  auto: true, app_closed: true }` / `QuestionResolved { answers: None, auto: true, app_closed: true }` and appends
+  `Notice { text: "notice.turn_interrupted_app_closed" }`, in the start-up transaction, before any auto-resume.
+- UI store: pages, `retain(id)`, `KEEP_TRANSCRIPTS = 3`, deltas flushed once per animation frame, `groupIncremental`
+  reusing the blocks before the last closed turn.
+
+### 20.3 Events
+| Event | Payload | Emitted when |
+|---|---|---|
+| `session-changed` | `Session` | *changed:* from an append only when a field other than `updated_at` changed, or `updated_at` alone after 30 s (`ACTIVITY_EMIT_EVERY`); every other path as before |
+| `lost-changed` | `null` | the lost-session rows changed (start-up detection, dismiss, restore, stop record); once per operation |
+| `app://quit-requested` | `RunningWork` | a quit needs confirmation; once per ask generation |
+
+`CoreEvent` gains `LostChanged`. PTY output (§6.2 note) is batched in `pty.rs`: the first read after ≥ 16 ms of quiet is
+sent at once, later reads are joined until 16 ms or 64 KiB.
+
+### 20.4 Commands
+| Command | Args | Returns |
+|---|---|---|
+| `app_quit` | `force: bool` | `()` (not forced: asks through the gate; forced: exits) |
+| `app_quit_pending` | – | `Option<RunningWork>` |
+| `app_quit_cancel` | – | `()` |
+| `app_restart` | – | never returns (`AppHandle::restart`) |
+| `team_budget_set` | `lead_id, budget: Option<u64>` | `TeamView` (`None` follows Settings › Team; `Some(0)` = none) |
+| `ledger_draft` | `session_id, fresh: bool` | `DraftResult` (*changed:* reuses an unsent draft unless `fresh`) |
+| `session_open` | `id, limit: Option<u32>` | `TranscriptPage` (*changed*, §20.2) |
+
+Each has a FakeApi implementation in the task that adds or changes it.
+
+### 20.5 Rules
+- **Quit gate** (`src-tauri/src/quit.rs`): close button without tray-hide, Alt+F4 and tray Quit call `request_quit`;
+  `decide_quit(force, confirm_close_running, Core::running_work(), shutting_down)`; Windows ending the session exits.
+  `shutdown` runs once.
+- **Tokens** (D3): Claude `TurnCompleted.input_tokens` = input + cache creation + cache read; no backfill.
+- **Per-team budget:** `settings` row `team.budget:<lead_id>` (u64 JSON), deleted with the lead; else
+  `settings.team.token_budget`.
+- **Risk** (S-TEAM-16): `sessions/peek.rs` `git_risky(args)` + the extended regex; a deny-list (D4).
+- **Ledger draft** (D6): `claude -p --output-format json --max-turns 1 --tools "" --strict-mcp-config [--model
+  <source_control.ledger_model>]`, fixed, not user-editable; input `useful_lines` ≤ 40 000 chars; the file stays in the
+  project's main folder.
+- **Team wait** (D8): `TeamSignal` (Mutex + Condvar) instead of the 500 ms poll; `WAIT_CAP` 600 s when the launch sets
+  Claude `MCP_TOOL_TIMEOUT=660000` and Codex `tool_timeout_sec = 660` for the team server, else 50 s; `WaitReport`
+  ≤ 8 000 chars.
+- **Drafts:** zustand `persist` (bundled in `zustand`), key `ac.unsent.v1`, text only (D7).
+- **Tests:** `testing::TestDir` panics on a folder it cannot remove; `scripts/cargo-test-tmp.mjs` runs the Rust tests
+  with `TMP`/`TEMP` in `target/test-tmp/<run>` and fails on leftovers (D9: nothing outside that root is deleted).
