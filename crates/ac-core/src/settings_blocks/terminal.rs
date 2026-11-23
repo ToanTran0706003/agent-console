@@ -48,6 +48,7 @@ pub struct AvailableShells {
 #[serde(default)]
 #[ts(export)]
 pub struct TerminalSettings {
+    pub select_without_shift: bool,
     pub font_size: u8,
     pub font_family: String,
     pub font_weight: u16,
@@ -84,6 +85,7 @@ pub struct TerminalSettings {
 impl Default for TerminalSettings {
     fn default() -> Self {
         Self {
+            select_without_shift: true,
             font_size: 13,
             font_family: "Cascadia Mono, Consolas, monospace".into(),
             font_weight: 400,
@@ -181,6 +183,7 @@ mod tests {
     #[test]
     fn terminal_defaults_and_serde_contract() {
         let expected = json!({
+            "select_without_shift":true,
             "font_size":13,"font_family":"Cascadia Mono, Consolas, monospace",
             "font_weight":400,"font_weight_bold":700,"line_height":1.0,
             "cursor_style":"block","cursor_blink":false,"scrollback":10000,

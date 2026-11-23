@@ -14,6 +14,7 @@ use crate::{CoreError, Result};
 /// Reads and writes [`Settings`]. Storage is one row per top-level field of `Settings` in the
 /// `settings` table: `key` is the field name, `value_json` the JSON of its value.
 pub struct SettingsService {
+    reconnect_runtimes: Mutex<Vec<std::sync::Weak<crate::sessions::terminal::TerminalRuntime>>>,
     db: Arc<Db>,
     sink: Arc<dyn EventSink>,
     keybindings_path: Option<std::path::PathBuf>,
@@ -33,6 +34,7 @@ pub struct SettingsService {
 impl SettingsService {
     pub fn new(db: Arc<Db>, sink: Arc<dyn EventSink>) -> SettingsService {
         SettingsService {
+            reconnect_runtimes: Mutex::new(Vec::new()),
             db,
             sink,
             keybindings_path: None,
@@ -48,6 +50,13 @@ impl SettingsService {
             #[cfg(test)]
             before_write_hook: None,
         }
+    }
+
+    pub(crate) fn register_reconnect(
+        &self,
+        runtime: std::sync::Weak<crate::sessions::terminal::TerminalRuntime>,
+    ) {
+        self.reconnect_runtimes.lock().unwrap().push(runtime);
     }
 
     pub(crate) fn with_keybindings_file(mut self, path: std::path::PathBuf) -> Self {
@@ -160,6 +169,9 @@ impl SettingsService {
         }
         if let Some(block) = &patch.terminal {
             self.validate_block("terminal", block.validate())?;
+        }
+        if let Some(block) = &patch.hosts_ops {
+            self.validate_block("hosts_ops", block.validate())?;
         }
         if let Some(block) = &patch.network {
             self.validate_block("network", block.validate())?;
@@ -344,6 +356,18 @@ impl SettingsService {
             }
         }
         let saved = self.get()?;
+        if !saved.hosts_ops.auto_reconnect {
+            let runtimes: Vec<_> = self
+                .reconnect_runtimes
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(std::sync::Weak::upgrade)
+                .collect();
+            for runtime in runtimes {
+                runtime.cancel_retries();
+            }
+        }
         if touched.contains_key("shortcuts") {
             if let Some(path) = &self.keybindings_path {
                 crate::keybindings_file::write_or_warn(path, &saved.shortcuts);
@@ -747,7 +771,8 @@ mod tests {
         }
     }
 
-    const BLOCKS: [&str; 16] = [
+    const BLOCKS: [&str; 17] = [
+        "hosts_ops",
         "team",
         "background",
         "terminal",

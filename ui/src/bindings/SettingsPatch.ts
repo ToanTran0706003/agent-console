@@ -8,6 +8,7 @@ import type { BranchPrefix } from "./BranchPrefix";
 import type { ChatSettings } from "./ChatSettings";
 import type { CleanupSettings } from "./CleanupSettings";
 import type { GeneralSettings } from "./GeneralSettings";
+import type { HostsOpsSettings } from "./HostsOpsSettings";
 import type { KeepAwake } from "./KeepAwake";
 import type { Language } from "./Language";
 import type { NetworkSettings } from "./NetworkSettings";
@@ -28,7 +29,7 @@ import type { WorktreeSettings } from "./WorktreeSettings";
  * A partial update of [`Settings`]. A key that is absent leaves the setting alone.
  * The three path settings are `Option<Option<String>>`: `Some(None)` (JSON `null`) clears the path.
  */
-export type SettingsPatch = { team?: TeamSettings, background?: BackgroundSettings, terminal?: TerminalSettings, network?: NetworkSettings, agents_launch?: AgentsLaunchSettings, chat?: ChatSettings, appearance?: AppearanceSettings, statusbar?: StatusbarSettings, notifications?: NotificationsSettings, general?: GeneralSettings, quick_commands?: QuickCommandsSettings, source_control?: SourceControlSettings, worktree?: WorktreeSettings, cleanup?: CleanupSettings, usage?: UsageSettings, shortcuts?: ShortcutsSettings, default_branch_prefix?: BranchPrefix, language?: Language, theme?: Theme, ui_scale?: number, keep_awake?: KeepAwake, permission_timeout_secs?: number, default_agent?: AgentKind, default_mode?: SessionMode, notify_permission?: boolean, notify_turn_done?: boolean, claude_path?: string | null, codex_path?: string | null, worktree_root?: string | null, sidebar?: SidebarPrefs, onboarding_done?: boolean, 
+export type SettingsPatch = { hosts_ops?: HostsOpsSettings, team?: TeamSettings, background?: BackgroundSettings, terminal?: TerminalSettings, network?: NetworkSettings, agents_launch?: AgentsLaunchSettings, chat?: ChatSettings, appearance?: AppearanceSettings, statusbar?: StatusbarSettings, notifications?: NotificationsSettings, general?: GeneralSettings, quick_commands?: QuickCommandsSettings, source_control?: SourceControlSettings, worktree?: WorktreeSettings, cleanup?: CleanupSettings, usage?: UsageSettings, shortcuts?: ShortcutsSettings, default_branch_prefix?: BranchPrefix, language?: Language, theme?: Theme, ui_scale?: number, keep_awake?: KeepAwake, permission_timeout_secs?: number, default_agent?: AgentKind, default_mode?: SessionMode, notify_permission?: boolean, notify_turn_done?: boolean, claude_path?: string | null, codex_path?: string | null, worktree_root?: string | null, sidebar?: SidebarPrefs, onboarding_done?: boolean, 
 /**
  * Replaces the whole block of that agent.
  */

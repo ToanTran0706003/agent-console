@@ -333,6 +333,26 @@ export class FakeApi implements Api {
       a.hostId.localeCompare(b.hostId) || a.foundAt.localeCompare(b.foundAt));
   }
 
+  async rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
+    this.log("rebootCheck", hostId);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host) throw new Error("Host not found");
+    const refused = host.kind !== "ssh" ? "ssh_only" : !host.enabled ? "host_disabled" : null;
+    const base: import("../bindings/RebootCheck").RebootCheck = {
+      hostId, allowed: false, reason: refused, permission: "unknown", sudoersHint: null,
+      sessions: [], working: [], liveTmux: 0, dirty: [], rebootRequired: null,
+      updates: null, securityUpdates: null, checkedAtMs: Math.floor(performance.now()),
+    };
+    if (refused) return base;
+    const sessions = this.sessions.filter(s => s.host_id === hostId);
+    const details = structuredClone(this.seed.rebootCheck);
+    const reason = details.permission === "root" || details.permission === "sudo" ? null
+      : details.permission === "sudo_needs_password" ? "sudo_needs_password"
+      : details.permission === "denied" ? "permission_denied" : "permission_unknown";
+    return { ...base, ...details, allowed: reason === null, reason,
+      sessions: sessions.map(s => s.id), working: sessions.filter(s => s.state === "working").map(s => s.id) };
+  }
+
   async lostDismiss(sessionIds: string[]): Promise<void> {
     this.log("lostDismiss", sessionIds);
     for (const id of sessionIds) {
@@ -365,6 +385,20 @@ export class FakeApi implements Api {
   async monitorWatch(hostId: string): Promise<void> {
     this.log("monitorWatch", hostId);
     this.monitorLeases.set(hostId, Date.now() + 30_000);
+  }
+
+  async monitorReopen(hostId: string): Promise<void> {
+    this.log("monitorReopen", hostId);
+    if (!this.seed.hosts.some(h => h.id === hostId)) throw new Error("Host not found");
+    this.monitorLeases.set(hostId, Date.now() + 30_000);
+    this.seed.monitorSnapshots = this.seed.monitorSnapshots.filter(s => s.host_id !== hostId);
+  }
+
+  async sessionReconnectStop(id: string): Promise<void> {
+    this.log("sessionReconnectStop", id);
+    const session = this.sessionById(id);
+    session.reconnect = null;
+    this.emit("session-changed", structuredClone(session));
   }
   private sessionsCreated = 0;
   private readonly trackingSince = new Date().toISOString();
@@ -1292,6 +1326,7 @@ export class FakeApi implements Api {
       throw new Error("Session cannot reconnect");
     }
     this.startRemotePty(session);
+    session.reconnect = null;
     this.moveTo(id, "waiting_input");
   }
 

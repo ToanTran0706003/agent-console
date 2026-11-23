@@ -76,6 +76,9 @@ import type { DbStatement } from "../bindings/DbStatement";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
+  rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
+    return invoke("reboot_check", { hostId });
+  }
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
     return invoke("lost_list");
   }
@@ -336,6 +339,14 @@ export class TauriApi implements Api {
 
   sessionReconnect(id: string): Promise<void> {
     return invoke<void>("session_reconnect", { id });
+  }
+
+  sessionReconnectStop(id: string): Promise<void> {
+    return invoke<void>("session_reconnect_stop", { id });
+  }
+
+  monitorReopen(hostId: string): Promise<void> {
+    return invoke<void>("monitor_reopen", { hostId });
   }
 
   sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState> {

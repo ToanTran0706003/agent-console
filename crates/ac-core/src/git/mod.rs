@@ -126,6 +126,16 @@ impl Runner {
         self.run_git_allow_codes(cwd, args, &[0])
     }
 
+    /// Shared remote Git command builder, also used by reboot's injected transport.
+    pub(crate) fn git_argv(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+    ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
+        let args = [["-c", "core.fsmonitor=false"].as_slice(), args].concat();
+        self.host_argv(cwd.to_str().ok_or_else(remote_refusal)?, "git", &args)
+    }
+
     pub fn run_git_allow_codes(
         &self,
         cwd: &Path,
@@ -135,9 +145,7 @@ impl Runner {
         match self {
             Self::Local => run_git_allow_codes(cwd, args, codes),
             Self::Host(_) | Self::HostWorktree { .. } => {
-                let args = [["-c", "core.fsmonitor=false"].as_slice(), args].concat();
-                let (program, argv) =
-                    self.host_argv(cwd.to_str().ok_or_else(remote_refusal)?, "git", &args)?;
+                let (program, argv) = self.git_argv(cwd, args)?;
                 self.capture_allow_codes(&program, &argv, codes)
             }
         }

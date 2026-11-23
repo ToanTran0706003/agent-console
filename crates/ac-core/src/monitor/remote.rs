@@ -484,9 +484,9 @@ fn read_capped_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result
 /// are skipped; a block is at most [`MAX_BLOCK_BYTES`] and a line at most [`MAX_LINE_BYTES`], and one that is over is
 /// dropped whole, with the reader resynchronising at the next `@@begin`; a block that a new `@@begin` cuts off, or that
 /// the stream ends in, is not reported. At most one block and one line are held at any time.
-pub(crate) fn read_blocks(
+fn read_block_events(
     mut reader: impl BufRead,
-    mut on_block: impl FnMut(ProbeBlock),
+    mut on_block: impl FnMut(Option<ProbeBlock>),
 ) -> io::Result<()> {
     let mut line = Vec::new();
     let mut block = String::new();
@@ -494,12 +494,18 @@ pub(crate) fn read_blocks(
     let mut inside = false;
     while let Some(too_long) = read_capped_line(&mut reader, &mut line)? {
         if too_long {
+            if inside {
+                on_block(None);
+            }
             inside = false;
             block.clear();
             continue;
         }
         let text = String::from_utf8_lossy(&line);
         if text.starts_with("@@begin ") {
+            if inside {
+                on_block(None);
+            }
             block.clear();
             inside = true;
         }
@@ -509,13 +515,12 @@ pub(crate) fn read_blocks(
         block.push_str(&text);
         block.push('\n');
         if block.len() > MAX_BLOCK_BYTES {
+            on_block(None);
             inside = false;
             block.clear();
         } else if text == "@@end" {
             inside = false;
-            if let Some(parsed) = parse_block(&block) {
-                on_block(parsed);
-            }
+            on_block(parse_block(&block));
             block.clear();
         }
     }
@@ -546,16 +551,26 @@ pub(crate) const MIN_BLOCK_GAP: Duration = Duration::from_secs(1);
 /// (by `clock`) is dropped, and the last accepted block stays the one to compare with: a hostile process cannot make
 /// the ring and the snapshot move at its speed.
 // ponytail: a flood is still read and parsed, only not published; a byte budget per second when that matters.
-pub(crate) fn read_probe(
+pub(crate) fn read_probe_observed(
     stdout: impl Read,
     mut clock: impl FnMut() -> Instant,
     now_ms: fn() -> u64,
     mut publish: impl FnMut(RemoteReading),
+    mut observed: impl FnMut(Instant, bool),
 ) {
     // the last accepted block and when it arrived
     let mut prev: Option<(ProbeBlock, Instant)> = None;
-    let _ = read_blocks(BufReader::new(stdout), |block| {
+    let _ = read_block_events(BufReader::new(stdout), |block| {
         let now = clock();
+        let Some(block) = block else {
+            observed(now, false);
+            return;
+        };
+        let readable = block.cpu.is_some() && block.mem.is_some();
+        observed(now, readable);
+        if !readable {
+            return;
+        }
         if prev
             .as_ref()
             .is_some_and(|(_, at)| now.saturating_duration_since(*at) < MIN_BLOCK_GAP)
@@ -850,6 +865,28 @@ pub fn parse_docker_stats(text: &str) -> Vec<DockerStat> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn read_blocks(
+    reader: impl BufRead,
+    mut on_block: impl FnMut(ProbeBlock),
+) -> io::Result<()> {
+    read_block_events(reader, |block| {
+        if let Some(block) = block {
+            on_block(block);
+        }
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn read_probe(
+    stdout: impl Read,
+    clock: impl FnMut() -> Instant,
+    now_ms: fn() -> u64,
+    publish: impl FnMut(RemoteReading),
+) {
+    read_probe_observed(stdout, clock, now_ms, publish, |_, _| {});
 }
 
 #[cfg(test)]

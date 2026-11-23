@@ -95,6 +95,7 @@ export type EventName = keyof EventPayload;
 
 /** Everything the UI can ask of the backend. Components reach it through `useApi()`. */
 export interface Api {
+  rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck>;
   sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState>;
   sessionClearHistory(id: string): Promise<void>;
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]>;
@@ -152,6 +153,8 @@ export interface Api {
   hostInfo(hostId: string): Promise<HostInfo>;
   /** Renews a 30 second watch lease. */
   monitorWatch(hostId: string): Promise<void>;
+  monitorReopen(hostId: string): Promise<void>;
+  sessionReconnectStop(id: string): Promise<void>;
   /** The machines sessions can run on: this computer first, then WSL distros (disabled until set up). */
   hostsList(): Promise<Host[]>;
   /** Looks for WSL distros and adds the new ones as disabled hosts; resolves with the whole list. */

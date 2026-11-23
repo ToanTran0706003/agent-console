@@ -2,13 +2,14 @@
 import type { AgentKind } from "./AgentKind";
 import type { ContextUsage } from "./ContextUsage";
 import type { PermissionMode } from "./PermissionMode";
+import type { ReconnectPlan } from "./ReconnectPlan";
 import type { SessionMode } from "./SessionMode";
 import type { SessionState } from "./SessionState";
 import type { TeamRole } from "./TeamRole";
 import type { WorkStatus } from "./WorkStatus";
 import type { Worktree } from "./Worktree";
 
-export type Session = { id: string, project_id: string, worktree: Worktree | null, cwd: string, host_id: string, account_id: string | null, parent_id: string | null, title: string, creature: string, auto_named: boolean, agent: AgentKind, mode: SessionMode, state: SessionState, work_status: WorkStatus, note: string, pinned: boolean, ticket: string | null, unread: boolean, last_seen_seq: number | null, created_at: string, updated_at: string, 
+export type Session = { reconnect?: ReconnectPlan | null, id: string, project_id: string, worktree: Worktree | null, cwd: string, host_id: string, account_id: string | null, parent_id: string | null, title: string, creature: string, auto_named: boolean, agent: AgentKind, mode: SessionMode, state: SessionState, work_status: WorkStatus, note: string, pinned: boolean, ticket: string | null, unread: boolean, last_seen_seq: number | null, created_at: string, updated_at: string, 
 /**
  * How freely the agent may act without asking (S-PM-1); `Ask` for a terminal or blank session, which has no such control.
  */

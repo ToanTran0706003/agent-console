@@ -272,7 +272,7 @@ impl PtyManager {
     }
 
     pub fn open(&self, key: &str, spec: PtySpec, hooks: PtyHooks) -> Result<()> {
-        self.open_slot(key, spec, hooks, None)
+        self.open_checked(key, spec, hooks, None, &|| Ok(()))
     }
 
     pub(crate) fn reserve_restore<'a>(&'a self, key: &'a str) -> Result<Reservation<'a>> {
@@ -299,34 +299,18 @@ impl PtyManager {
         Ok(reservation)
     }
 
-    pub(crate) fn open_reserved(
-        &self,
-        key: &str,
-        spec: PtySpec,
-        hooks: PtyHooks,
-        reservation: Reservation<'_>,
-    ) -> Result<()> {
-        self.open_slot(key, spec, hooks, Some(reservation))
-    }
-
-    fn open_slot(
+    pub(crate) fn open_checked(
         &self,
         key: &str,
         spec: PtySpec,
         hooks: PtyHooks,
         reserved: Option<Reservation<'_>>,
+        valid: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         let reservation = match reserved {
             Some(reservation) => reservation,
             None => self.reserve_restore(key)?,
         };
-        #[cfg(test)]
-        {
-            let hook = self.before_spawn.lock().unwrap().take();
-            if let Some(hook) = hook {
-                hook(key);
-            }
-        }
         let pair = native_pty_system()
             .openpty(size(spec.cols, spec.rows))
             .map_err(pty_error)?;
@@ -348,6 +332,14 @@ impl PtyManager {
             command.env(name, value);
         }
         command.env("TERM", "xterm-256color");
+        #[cfg(test)]
+        {
+            let hook = self.before_spawn.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook(key);
+            }
+        }
+        valid()?;
         let child = pair.slave.spawn_command(command).map_err(pty_error)?;
         drop(pair.slave);
         #[cfg(windows)]

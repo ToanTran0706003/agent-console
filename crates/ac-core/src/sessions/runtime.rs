@@ -9,6 +9,20 @@ pub struct RemoteTerminalContext {
 }
 
 pub trait RuntimeReporter: Send + Sync {
+    fn remote_missing(
+        &self,
+        id: &str,
+        _host: &Host,
+        _boot: &crate::hosts::boot::BootId,
+        _stopped: bool,
+    ) -> Result<()> {
+        self.remote_ended(id, SessionState::Exited);
+        Ok(())
+    }
+    fn reconnect_changed(&self, _id: &str) {}
+    fn remote_is_lost(&self, _id: &str) -> Result<bool> {
+        Ok(false)
+    }
     fn detect_remote_loss(&self, _host: &Host) -> Result<()> {
         Ok(())
     }
@@ -19,6 +33,14 @@ pub trait RuntimeReporter: Send + Sync {
         _health: Option<&crate::hosts::health::HostHealth>,
     ) -> Result<()> {
         Ok(())
+    }
+    fn record_retry_boot(
+        &self,
+        id: &str,
+        host: &Host,
+        health: Option<&crate::hosts::health::HostHealth>,
+    ) -> Result<()> {
+        self.record_remote_boot(id, host, health)
     }
     fn terminal_host_operation(&self, _id: &str) -> Result<std::sync::Arc<std::sync::Mutex<()>>> {
         Err(crate::CoreError::Invalid(
@@ -56,6 +78,9 @@ pub trait RuntimeReporter: Send + Sync {
 
 /// Process lifecycle seam; session persistence and worktrees belong to `SessionService`.
 pub trait SessionRuntime: Send + Sync {
+    fn reconnect_plan(&self, _id: &str) -> Option<crate::model::ReconnectPlan> {
+        None
+    }
     fn supports_remote_terminal(&self) -> bool {
         false
     }
