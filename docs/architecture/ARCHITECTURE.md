@@ -989,3 +989,109 @@ Every command has a FakeApi implementation. A long action returns an `OpJob`, an
 - **Never.** No reboot or stop of this computer. No automatic action of any kind. No write to `~/.ssh` or to any `.ssh` file. No `sudo` outside the user's own typing in the provision PTY. No `rm` outside `CLEANUP_SCRIPT`.
 - **Logs.** Each action writes `ops_log` (§15.5) with a fixed action key (`wsl_stop`, `wsl_export`, `backup_create`, `cleanup`, …) and a fixed outcome key. Counts and sizes may be logged; paths, command lines, typed text and terminal output may not.
 - **Holds and jobs end with the app.** A running job's process sits in a `JobGuard`. At start-up, an incomplete backup or export is deleted and its row removed. A failed or cancelled import removes its folder, and a distro it registered (believed impossible; M14-T01 proves it) is reported, never unregistered by the app.
+
+## 17. Switch agent in a session (S-SW-*, decided 2026-11-23)
+
+Plan: `docs/plans/M15-agent-switch.md`. No new dependency: §1 is unchanged. A switch is a change of the session's *current agent pointers*; the session row, its worktree and its transcript stay. Chat sessions only; `ac-core` keeps no tauri.
+
+### 17.1 Core layout
+- `crates/ac-core/src/agent_switch/`. M15-T02 declares every file in `mod.rs` (later files start as one-line stubs), so no later task edits `mod.rs`:
+  - `model.rs`: the types of §17.3 (ts-rs, in the module, like §14.2);
+  - `brief.rs`: **pure** `build_brief(input: &BriefInput, labels: &HandoffLabels) -> Brief`; no I/O, no clock, no process. `BriefInput` holds the transcript slice, the git facts and the target; the same input gives the same bytes;
+  - `mode.rs`: **pure** `map_mode(mode: PermissionMode, to: AgentKind, last_on_target: Option<PermissionMode>) -> (PermissionMode, bool /* changed */)`;
+  - `limits.rs`: **pure** `limit_actions(hit: &LimitHit, ctx: &LimitContext) -> Vec<LimitAction>` (accounts, their auth and usage, the catalog, the other agent's readiness are inputs);
+  - `facts.rs`: `brief_input(core, session_id, target) -> BriefInput`: reads the transcript, `git diff --stat <base>...HEAD` and `git status` through the existing `git` module (no new git code path beyond one `diff --stat` call);
+  - `service.rs`: `SwitchService`: preview, switch, delivery bookkeeping, scheduled sends, the switch-back offer, the single timer;
+  - `schedule.rs`: the scheduled-send store and the due check (pure `due(now, rows) -> Vec<id>`).
+- `crates/ac-core/src/db/agent_switch.rs` holds every SQL statement of §17.2.
+- `Core.switch: Arc<SwitchService>` is created in `Core::open` (not lazily: persisted scheduled sends and offers must fire after a restart). Its timer is one tokio task that sleeps until the next due time, **at most 60 s at a time** (a wall-clock check that survives Windows sleep), and does nothing when no row is due.
+- `sessions/runtime_chat/mod.rs` gains `switch_to(id, plan: SwitchPlan)`: `sleep_then` (the pattern of `Core::switch_session_account`), swap the pointers, spawn with `resume_ref` or none, wait for **ready** (Claude: the `initialize` reply; Codex: the `thread/start` or `thread/resume` reply), then write the brief through the delivery hook. It also exposes `deliver_once(id, item: DeliveryItem)` used by the brief and the scheduled send.
+- `agents/claude.rs` and `agents/codex.rs`: `parse_line` / `parse_message` emit `AgentEvent::LimitReached` from the fields of PROTOCOLS "Usage limits" (M15-T01). A turn that ends with a recognised limit emits `LimitReached` and `TurnCompleted`, never `Error`. Nothing else in the adapters changes.
+- IPC commands live in `src-tauri/src/commands/agent_switch.rs`.
+
+### 17.2 Data
+M15 takes one migration, with the next free number when M15-T02 runs (0024 is the highest on `main` at M15-T00; M12, M13 and M14 may take more), appended at the end of `migrations()`.
+```sql
+-- Parked conversations: one row per (session, agent, account) that is NOT the current one.
+-- The current conversation stays in sessions.agent / agent_ref / account_id / model / effort / permission_mode.
+CREATE TABLE session_conversations (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  agent TEXT NOT NULL CHECK (agent IN ('claude','codex')),
+  account_key TEXT NOT NULL,             -- accounts.id, or '' for System default
+  agent_ref TEXT,                        -- Claude session_id / Codex thread id; NULL after a failed resume
+  model TEXT, effort TEXT, permission_mode TEXT,
+  left_seq INTEGER NOT NULL,             -- transcript seq when the session switched away (S-SW-7 "since")
+  left_at TEXT NOT NULL,
+  limited_until TEXT,                    -- the reset time of the limit it left with, if any
+  remind_on_reset INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (session_id, agent, account_key));
+CREATE TABLE handoffs (
+  id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  from_agent TEXT NOT NULL, to_agent TEXT NOT NULL, account_changed INTEGER NOT NULL DEFAULT 0,
+  resumed INTEGER NOT NULL, text TEXT NOT NULL, est_tokens INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('pending','handed_off','delivered','uncertain')),
+  created_at TEXT NOT NULL, sent_at TEXT);
+CREATE TABLE scheduled_sends (
+  id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  agent TEXT NOT NULL, account_key TEXT NOT NULL, text TEXT NOT NULL, attachments_json TEXT NOT NULL DEFAULT '[]',
+  due_at TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('pending','handed_off','delivered','uncertain','cancelled')),
+  created_at TEXT NOT NULL, sent_at TEXT);
+CREATE UNIQUE INDEX scheduled_sends_one_pending ON scheduled_sends(session_id) WHERE state = 'pending';
+ALTER TABLE sessions ADD COLUMN limit_json TEXT;          -- the current agent's LimitHit, NULL when none
+ALTER TABLE sessions ADD COLUMN switch_back TEXT CHECK (switch_back IN ('claude','codex'));   -- the S-SW-15 offer
+```
+- `sessions.agent` stays the **current** agent (the CHECK already allows both). A switch writes the parked row and the new pointers in **one transaction**, before any process starts.
+- Delivery (S-SW-8, the M13-T10 rule of §15.2): a `handoffs` / `scheduled_sends` row is `pending` until the first byte is written, then `handed_off`, then `delivered` when the agent confirms the turn (Claude: the first CLI line of that turn; Codex: the `turn/start` reply). `handed_off` goes back to `pending` only when the write returned an error before any byte. A process exit while `handed_off`, and every `handed_off` row found at start-up, becomes `uncertain`. Nothing ever moves `uncertain` back.
+- At start-up: `scheduled_sends` `pending` with `due_at` in the past fire once (S-SW-14); `handed_off` → `uncertain`.
+
+### 17.3 Types
+ts-rs, in `agent_switch/model.rs` (snake_case; times are RFC 3339 strings; a `u32`/`u64` is `#[ts(type = "number")]`). Planner-level: a task may refine fields in its Interfaces block before its red tests.
+```rust
+pub struct SwitchTarget { pub agent: AgentKind /* claude | codex */, pub account_id: Option<String> /* None: the stored one, else the provider's selected */ }
+pub struct HandoffLabels { pub original_request: String, pub done_by: String /* "Đã làm ({agent})" */, pub changes: String, pub next_step: String, pub since_other: String /* "Trong lúc đó {agent} đã làm" */, pub ran: String /* "Đã chạy {n} lệnh, sửa {m} file" */ }
+pub enum SwitchBlock { Working, AskOpen, Starting, TerminalSession, TeamMember, SameConversation, NotInstalled, NotSignedIn }
+pub struct HandoffPreview { pub target: SwitchTarget, pub account_label: Option<String>, pub resume: bool, pub brief: String, pub est_tokens: u32, pub truncated: bool,
+  pub mode_from: PermissionMode, pub mode_to: PermissionMode, pub mode_changed: bool, pub blocked: Option<SwitchBlock>, pub old_agent_limited: bool }
+pub struct SwitchAgentInput { pub target: SwitchTarget, pub brief: String /* as confirmed; "" sends nothing; ≤ 64 KiB */, pub remind_on_reset: bool }
+pub enum SwitchResult { Switched { session: Session, handoff_id: Option<String> }, ResumeFailed { session: Session }, Refused { block: SwitchBlock } }   // serde tag "kind"
+pub enum DeliveryState { Pending, HandedOff, Delivered, Uncertain }
+pub struct Handoff { pub id: String, pub session_id: String, pub from_agent: AgentKind, pub to_agent: AgentKind, pub account_changed: bool, pub resumed: bool, pub text: String, pub est_tokens: u32, pub state: DeliveryState, pub created_at: String, pub sent_at: Option<String> }
+pub struct LimitHit { pub agent: AgentKind, pub window: Option<String>, pub model: Option<String>, pub resets_at: Option<String>, pub observed_at: String }
+pub struct NearLimit { pub window: String, pub used_percent: f64, pub resets_at: Option<String> }
+pub enum ScheduledState { Pending, HandedOff, Delivered, Uncertain, Cancelled }
+pub struct ScheduledSend { pub id: String, pub session_id: String, pub agent: AgentKind, pub due_at: String, pub state: ScheduledState, pub preview: String /* first 200 characters */ }
+pub struct SwitchState { pub switched: bool, pub limit: Option<LimitHit>, pub near_limit: Option<NearLimit>, pub scheduled: Option<ScheduledSend>, pub switch_back: Option<AgentKind> }
+pub enum LimitAction { SwitchAccount { account_id: String, label: String }, SwitchModel { model: String, display: String }, SwitchAgent { agent: AgentKind }, Wait { at: String } }   // serde tag "kind"
+pub struct LimitNotice { pub hit: LimitHit, pub actions: Vec<LimitAction> /* in S-SW-12 order */ }
+```
+- `Session` (`model.rs`) gains `switch: SwitchState` (`#[serde(default)]`). `near_limit` lives in memory only (set by `ChatRuntime` when a `RateLimit` of the session's own process reaches 90 %, cleared by a lower reading or a new reset time); the rest is read from the tables above.
+- `AgentEvent` (§5.1) gains two persisted variants:
+  - `LimitReached { window: Option<String>, model: Option<String>, resets_at: Option<String> }`;
+  - `AgentSwitched { from: AgentKind, to: AgentKind, account_changed: bool, handoff_id: Option<String>, est_tokens: Option<u32> }` (the divider of S-SW-5).
+- `StateInput::Agent(LimitReached)` changes nothing by itself; the `TurnCompleted` after it gives WaitingInput (§4.1 is unchanged).
+
+### 17.4 IPC
+Every command has a FakeApi implementation in the task that adds it.
+| Command | Args | Returns |
+|---|---|---|
+| `handoff_preview` | `id, target: SwitchTarget, labels: HandoffLabels` | `HandoffPreview` (no side effect: no row, no process, no write) |
+| `session_switch_agent` | `id, input: SwitchAgentInput` | `SwitchResult` |
+| `handoff_get` | `handoff_id` | `Handoff` |
+| `handoff_send` | `handoff_id` | `Handoff` (only a `pending` one; any other state is refused) |
+| `limit_actions` | `id` | `Option<LimitNotice>` (`None` when the session has no limit) |
+| `scheduled_send_create` | `id` | `ScheduledSend` (the core picks the unanswered message and the reset time; refused without a reset time or with one pending) |
+| `scheduled_send_cancel` | `scheduled_id` | `()` |
+| `switch_back_dismiss` | `id` | `Session` |
+
+The model action of S-SW-12 uses the existing `session_set_model_settings` (S-MD-1). There is no new event: changes arrive as `session-changed` (with `Session.switch`) and `transcript-appended` (the two new `AgentEvent` variants). Notice keys: `notice.sw_mode_mapped|<from>|<to>`, `notice.sw_scheduled_cancelled`, `notice.sw_scheduled_sent_late`, `notice.sw_delivery_uncertain`, `notice.sw_resume_failed`.
+
+### 17.5 Rules
+- **Never by itself.** No code path switches an agent, an account or a model, or sends a scheduled message, without a click recorded as a row (`handoffs`, `scheduled_sends`). The timer only sends rows the user created and only sets the `switch_back` offer.
+- **Turn boundary.** `session_switch_agent` and `scheduled_send` delivery re-check the state inside the runtime lock: Starting, Working, NeedsPermission or an open ask refuses (`SwitchBlock`). A scheduled send that comes due while a turn runs waits for the turn's end.
+- **Brief content.** `build_brief` reads `UserMessage`, `AssistantText`, `ToolStarted` (name only, for counts), `FileChanged` (path only), `LimitReached`, `AgentSwitched` and `TurnCompleted`. It never reads `ToolFinished.output_preview`, `Thinking`, tool inputs, attachments or anything outside the database and the worktree's git output.
+- **Accounts.** A switch never writes into a CLI's own folder (`~/.claude`, `~/.codex`, an account folder) and never copies conversation files between them. The account switch of S-SW-12 is a new conversation with a brief.
+- **Team, terminal, meeting.** `SwitchBlock::TeamMember` for any session with `Session.team`; `TerminalSession` for `mode = terminal`. `meeting/` is untouched.
+
+### 17.6 UI
+`ui/src/features/switch/`: `AgentMenu` (header pill menu, card menu group, palette action), `SwitchDialog`, `SwitchDivider`, `HandoffViewer`, `LimitNotice`, `NearLimitNotice`, `ScheduledSendBar`, `SwitchBackNotice`. No new store: `Session.switch` arrives with `useSessions`; the dialog calls `handoffPreview` when it opens. i18n keys `sw.*` in fragments `ui/src/i18n/settings/sw<nn>.{vi,en}.ts` (glob-merged), one per UI task.
