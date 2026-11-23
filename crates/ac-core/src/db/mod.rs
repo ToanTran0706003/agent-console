@@ -12,7 +12,11 @@ use crate::{CoreError, Result};
 
 /// The SQLite database: one connection behind a mutex, shared by every service.
 #[derive(Clone)]
-pub struct Db(Arc<Mutex<Connection>>, Arc<Mutex<HostOperations>>);
+pub struct Db(
+    Arc<Mutex<Connection>>,
+    Arc<Mutex<HostOperations>>,
+    pub(crate) Arc<Mutex<crate::hosts::watchdog::Reports>>,
+);
 
 type HostOperations = HashMap<String, Weak<Mutex<()>>>;
 
@@ -32,7 +36,7 @@ impl Db {
         let mut conn = Connection::open(path).unwrap();
         migrations().to_version(&mut conn, version).unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        Db(Arc::new(Mutex::new(conn)), Arc::default())
+        Db(Arc::new(Mutex::new(conn)), Arc::default(), Arc::default())
     }
 
     fn init(mut conn: Connection) -> Result<Db> {
@@ -46,7 +50,11 @@ impl Db {
         tx.execute("INSERT INTO settings(key, value_json) SELECT 'onboarding_done', 'true' WHERE EXISTS(SELECT 1 FROM accounts WHERE config_dir IS NULL) ON CONFLICT(key) DO UPDATE SET value_json = 'true'", [])?;
         tx.execute("DELETE FROM accounts WHERE config_dir IS NULL", [])?;
         tx.commit()?;
-        Ok(Db(Arc::new(Mutex::new(conn)), Arc::default()))
+        Ok(Db(
+            Arc::new(Mutex::new(conn)),
+            Arc::default(),
+            Arc::default(),
+        ))
     }
 
     /// The connection. Keep the guard short-lived: every service shares it.

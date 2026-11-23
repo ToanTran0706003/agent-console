@@ -8,6 +8,7 @@ pub mod ports;
 pub mod preflight;
 pub mod reboot;
 pub mod sshkey;
+pub mod watchdog;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -438,6 +439,9 @@ impl HostService {
                 return Err(CoreError::Invalid("this computer is always on".into()));
             }
         }
+        // Lock order cache -> DB: a watchdog scan writes its report under the cache lock, so the
+        // row change and the cache invalidation are one step for it.
+        let mut watchdog = self.db.2.lock().unwrap();
         let changed = self.db.conn().execute(
             "UPDATE hosts SET enabled = COALESCE(?2, enabled), \
              work_root = CASE WHEN ?3 THEN ?4 ELSE work_root END WHERE id = ?1
@@ -451,6 +455,8 @@ impl HostService {
                 "work folder is in use by remote worktrees".into(),
             ));
         }
+        watchdog.invalidate(id);
+        drop(watchdog);
         if enabled == Some(false) {
             // a host that is switched off is asked nothing, and its port forwards (M11-T19) end with it
             self.forwards.stop_host(id);
@@ -464,6 +470,8 @@ impl HostService {
         let _operation = operation
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Lock order cache -> DB, as in `update`.
+        let mut watchdog = self.db.2.lock().unwrap();
         let conn = self.db.conn();
         let kind: String = conn
             .query_row("SELECT kind FROM hosts WHERE id = ?1", [id], |row| {
@@ -486,6 +494,8 @@ impl HostService {
             ));
         }
         drop(conn);
+        watchdog.invalidate(id);
+        drop(watchdog);
         self.forwards.stop_host(id);
         Ok(())
     }
