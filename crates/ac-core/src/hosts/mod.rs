@@ -7,8 +7,8 @@ pub mod maintenance;
 pub mod ports;
 pub mod preflight;
 pub mod reboot;
-pub mod watchdog;
 pub mod sshkey;
+pub mod watchdog;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
