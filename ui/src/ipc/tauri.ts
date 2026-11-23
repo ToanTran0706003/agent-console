@@ -76,6 +76,10 @@ import type { DbStatement } from "../bindings/DbStatement";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
+  // M13-T16: kept apart from the SSH-key commands.
+  watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
+    return invoke("watchdog_report", { hostId });
+  }
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
     return invoke("reboot_check", { hostId });
   }

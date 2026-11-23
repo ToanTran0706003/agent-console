@@ -12,3 +12,6 @@
 - `health-2404.txt`: synthetic, unproven until M13-T01. Documented Ubuntu 24.04 health formats; demo names only.
 - `health-2204.txt`: synthetic, unproven until M13-T01. Documented Ubuntu 22.04 health formats; demo names only.
 - `windows-boot-reg.txt`: synthetic, unproven until M13-T01. Windows registry boot-counter output for the combined WSL boot id; demo counter only.
+
+- `ps-2204.txt`: synthetic, unproven until M13-T01. Ubuntu 22.04 ps columns, full proc stat lines and app tmux socket/server listing; demo names only.
+- `ps-2404.txt`: synthetic, unproven until M13-T01. Ubuntu 24.04 scan in the same documented format; demo names only.

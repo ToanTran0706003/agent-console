@@ -353,6 +353,16 @@ export class FakeApi implements Api {
       sessions: sessions.map(s => s.id), working: sessions.filter(s => s.state === "working").map(s => s.id) };
   }
 
+  // M13-T16: no process text enters the fake call log.
+  async watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
+    this.log("watchdogReport", hostId);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host) throw new Error("Host not found");
+    const unknown = { hostId, ok: false, procs: [], owner: [], findings: [] };
+    if (!["ssh", "wsl"].includes(host.kind) || !host.enabled || this.seed.settings.hosts_ops.watchdog.off_hosts.includes(hostId)) return unknown;
+    return structuredClone({ ...this.seed.watchdogReport, hostId });
+  }
+
   async lostDismiss(sessionIds: string[]): Promise<void> {
     this.log("lostDismiss", sessionIds);
     for (const id of sessionIds) {
