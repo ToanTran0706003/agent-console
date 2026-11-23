@@ -738,8 +738,28 @@ impl ChatRuntime {
             gate(Delivery::Queue(self.queue.list(id)?.len()))?;
             let queued = self.queue.push(id, text, &attachments)?;
             self.emit_queue(id)?;
-            if let Some(runtime) = self.weak_self.upgrade() {
-                runtime.retry_held(id);
+            if self.is_running(id) {
+                if let Some(runtime) = self.weak_self.upgrade() {
+                    runtime.retry_held(id);
+                }
+            } else {
+                // The agent ended meanwhile (a reboot): this send wakes it, as before T14, with the oldest message; the
+                // others wait for the turn's end.
+                self.held_backlog
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(id);
+                if let Some(head) = self.queue.list(id)?.into_iter().next() {
+                    self.send_locked(
+                        id,
+                        &head.text,
+                        head.attachments,
+                        false,
+                        Some(QueueDelivery::Immediate(&head.id)),
+                        None,
+                        &mut |_| Ok(()),
+                    )?;
+                }
             }
             return Ok(SendOutcome::Queued { queued });
         }
@@ -878,6 +898,23 @@ impl ChatRuntime {
             let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             sessions.append_event(id, event.clone())?;
             sessions.set_state_input(id, StateInput::Agent(&event))?;
+            // A plain message the agent may have got in part: the user is told it is uncertain, and it leaves the queue so
+            // that no drain sends it again or records it as delivered without a word. (Team messages stay uncertain, T10.)
+            if let Some(queued_id) = queued_id {
+                if !crate::agents::is_unsent(&error)
+                    && self.queue.is_sending(queued_id)?
+                    && !self.queue.is_team_message(queued_id)?
+                {
+                    sessions.append_event(
+                        id,
+                        AgentEvent::Notice {
+                            text: "notice.delivery_uncertain".into(),
+                        },
+                    )?;
+                    self.queue.delivered(id, queued_id)?;
+                    self.emit_queue(id)?;
+                }
+            }
             return Err(error);
         }
         if let Some(queued_id) = queued_id {
@@ -2197,6 +2234,41 @@ mod tests {
             "the agent got it twice"
         );
         assert!(core.queue.list(&session.id).unwrap().is_empty());
+    }
+
+    // S-UB-8: a plain message whose write failed after bytes may have gone out is shown as uncertain and never sent again;
+    // no later drain records it as delivered without a word.
+    #[test]
+    fn uncertain_plain_write_is_shown_and_never_resent() {
+        let (_data, core, session) = maintenance_rig();
+        let received = core.chat.test_partial_handle(&session.id);
+        core.sessions
+            .set_state_input(&session.id, StateInput::Spawned)
+            .unwrap();
+        core.queue.push(&session.id, "maybe", &[]).unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::TerminalReady)
+            .unwrap();
+        let drains = core.chat.test_watch_drains();
+        core.chat.test_retry_held(&session.id);
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(*received.lock().unwrap(), ["maybe"]);
+        let notices = || {
+            core.sessions
+                .open(&session.id)
+                .unwrap()
+                .into_iter()
+                .filter(|item| {
+                    matches!(&item.event, AgentEvent::Notice { text } if text == "notice.delivery_uncertain")
+                })
+                .count()
+        };
+        assert_eq!(notices(), 1, "the uncertain message is not shown as such");
+        assert!(core.queue.list(&session.id).unwrap().is_empty());
+        core.chat.test_turn_completed(&session.id);
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(*received.lock().unwrap(), ["maybe"], "sent again");
+        assert_eq!(notices(), 1);
     }
 
     // S-UB-8

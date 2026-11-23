@@ -319,6 +319,7 @@ export const en = {
   "chat.task.demo.summary": "Found the order list query and its related test.",
   "chat.task.demo.reply": "Received: {text}",
   "notice.steered": "Steered into the running turn",
+  "notice.delivery_uncertain": "This message may not have reached the agent. It will not be sent again; check before resending.",
   "notice.stopped": "Stopped the running turn",
   "notice.team_app_closed": "Stopped because the app closed",
   "notice.team_restored_cut": "Team restored. The interrupted turn may need to be repeated.",
