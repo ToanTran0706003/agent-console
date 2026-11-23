@@ -775,6 +775,14 @@ sizes, the `BackupStep`, two presses, sends the total; the report (deleted, skip
 
 ---
 
+### Follow-ups (CEO rulings 24/11, after the T04 audit)
+
+- [ ] **FU-1 (U):** the Backups list flags a work backup whose worktrees have Git LFS files: "tệp LFS chỉ lưu con trỏ" /
+  "LFS files saved as pointers only" (pointers-only is accepted; core must report which worktrees use LFS).
+- [ ] **FU-2 (R):** a failed work backup names the worktree that failed. Today a failing `git status`/`diff` (for example a
+  required global filter) ends the job with `op_backup_status_failed` and no worktree; the job stays cancellable (Huỷ).
+  Return the worktree path (fixed key + path field, never output) and show it in BackupStep and JobProgress.
+
 ## Phase 6: live and closeout
 
 ### Task M14-T19 (L, live): Live on a disposable host
