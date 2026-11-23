@@ -281,6 +281,15 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  async opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> {
+    this.log("opsJobs");
+    return structuredClone(this.seed.opsJobs ?? []);
+  }
+  async opsJobCancel(id: string): Promise<void> {
+    this.log("opsJobCancel", id);
+    const job = this.seed.opsJobs?.find(job => job.id === id);
+    if (job?.phase === "running") job.phase = "cancelled";
+  }
   private restored = new Set<string>();
   private dismissedLost = new Set<string>();
 

@@ -80,6 +80,8 @@ export class TauriApi implements Api {
   watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
     return invoke("watchdog_report", { hostId });
   }
+  opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> { return invoke("ops_jobs"); }
+  opsJobCancel(id: string): Promise<void> { return invoke("ops_job_cancel", { id }); }
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
     return invoke("reboot_check", { hostId });
   }

@@ -97,6 +97,8 @@ export type EventName = keyof EventPayload;
 export interface Api {
   // M13-T16: read-only watchdog reports.
   watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport>;
+  opsJobs(): Promise<import("../bindings/OpJob").OpJob[]>;
+  opsJobCancel(id: string): Promise<void>;
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck>;
   sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState>;
   sessionClearHistory(id: string): Promise<void>;

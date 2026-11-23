@@ -305,6 +305,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "chat.task.demo.summary": "Đã tìm thấy truy vấn danh sách đơn hàng và bài kiểm thử liên quan.",
   "chat.task.demo.reply": "Đã nhận: {text}",
   "notice.steered": "Chen vào lượt đang chạy, không ngắt agent",
+  "notice.delivery_uncertain": "Không chắc tin nhắn này đã tới agent. Ứng dụng sẽ không gửi lại; hãy kiểm tra trước khi gửi lại.",
   "notice.stopped": "Đã dừng lượt đang chạy",
   "notice.team_app_closed": "Đã dừng vì app tắt",
   "notice.team_restored_cut": "Đã khôi phục nhóm. Có thể cần chạy lại lượt bị gián đoạn.",

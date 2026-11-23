@@ -91,6 +91,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  opsJobs?: import("../bindings/OpJob").OpJob[];
   /** Deterministic launch failures for the team recovery preview. */
   teamRestoreFailures?: Record<string, string>;
   teamRestoreQueued?: Record<string, string>;
@@ -393,6 +394,7 @@ export function defaultSeed(): Seed {
   };
   return {
     ...demoDbSeed(),
+    opsJobs: [],
     scrollStates: {},
     restoreOutcomes: {},
     // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).
