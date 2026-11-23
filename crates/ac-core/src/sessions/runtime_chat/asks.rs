@@ -110,6 +110,7 @@ impl ChatRuntime {
                     request_id: request_id.into(),
                     answers: kept,
                     auto,
+                    app_closed: false,
                 },
             )?;
         }
@@ -157,6 +158,7 @@ impl ChatRuntime {
                     request_id: request_id.into(),
                     decision: decision.clone(),
                     auto,
+                    app_closed: false,
                 },
             )?;
         }
@@ -192,6 +194,7 @@ impl ChatRuntime {
                         request_id,
                         answers: None,
                         auto: true,
+                        app_closed: false,
                     }
                 } else {
                     AgentEvent::PermissionResolved {
@@ -200,6 +203,7 @@ impl ChatRuntime {
                             reason: Some("stopped".into()),
                         },
                         auto: true,
+                        app_closed: false,
                     }
                 },
             )?;

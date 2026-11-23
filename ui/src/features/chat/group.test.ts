@@ -17,7 +17,7 @@ const fileChanged = (id: string, path: string) => at({ type: "file_changed", id,
 const turnDone = () => at({ type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null });
 const permReq = (request_id: string) => at({ type: "permission_requested", request_id, tool: "Write", input: {}, reason: null, deadline: "2026-11-17T09:10:00Z" });
 const permRes = (request_id: string, decision: "allow" | "deny") =>
-  at({ type: "permission_resolved", request_id, decision: decision === "allow" ? { type: "allow" } : { type: "deny", reason: null }, auto: false });
+  at({ type: "permission_resolved", request_id, decision: decision === "allow" ? { type: "allow" } : { type: "deny", reason: null }, auto: false, app_closed: false });
 const tools = (b: Block | undefined) => b as Extract<Block, { kind: "tools" }>;
 
 // S-TEAM-2

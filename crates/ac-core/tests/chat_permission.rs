@@ -137,6 +137,7 @@ fn resolved(t: &Harness) -> Vec<(String, PermissionDecision, bool)> {
                 request_id,
                 decision,
                 auto,
+                ..
             } => Some((request_id, decision, auto)),
             _ => None,
         })

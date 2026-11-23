@@ -5,7 +5,7 @@ use std::{
 };
 
 use ac_core::{
-    agents::event::AgentEvent,
+    agents::event::{AgentEvent, PermissionDecision},
     events::{CoreEvent, RecordingSink},
     model::*,
     power::{KeepAwakeGuard, PowerBackend},
@@ -65,6 +65,220 @@ fn insert(core: &Core, id: &str, mode: &str, state: &str) {
         "INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES (?1,'p','local',?1,?1,'claude',?2,?3,'now','now')",
         [id, mode, state],
     ).unwrap();
+}
+
+fn permission_request(id: &str) -> AgentEvent {
+    AgentEvent::PermissionRequested {
+        request_id: id.into(),
+        tool: "Write".into(),
+        input: serde_json::json!({}),
+        reason: None,
+        deadline: "2026-11-24T00:00:00Z".into(),
+        choices: None,
+    }
+}
+
+// S-CH-14
+#[test]
+fn restart_closes_open_permission_and_question() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, dir, _) = core_with_runtime(rt.clone());
+    insert(&core, "chat", "chat", "needs_permission");
+    insert(&core, "worker", "chat", "needs_permission");
+    core.db
+        .conn()
+        .execute("UPDATE sessions SET team_role='lead' WHERE id='chat'", [])
+        .unwrap();
+    core.db
+        .conn()
+        .execute(
+            "UPDATE sessions SET team_role='worker', team_lead_id='chat' WHERE id='worker'",
+            [],
+        )
+        .unwrap();
+    for id in ["chat", "worker"] {
+        for event in [
+            permission_request("already-answered"),
+            AgentEvent::PermissionResolved {
+                request_id: "already-answered".into(),
+                decision: PermissionDecision::Allow,
+                auto: false,
+                app_closed: false,
+            },
+            permission_request("shared"),
+            AgentEvent::QuestionAsked {
+                request_id: "shared".into(),
+                questions: vec![],
+                deadline: "2026-11-24T00:00:00Z".into(),
+            },
+        ] {
+            core.sessions.append_event(id, event).unwrap();
+        }
+    }
+    drop(core);
+
+    let sink = RecordingSink::new();
+    let core = Core::open_with_runtime(dir.path(), sink.clone(), rt.clone()).unwrap();
+    for (id, notice) in [
+        ("chat", "notice.turn_interrupted_app_closed"),
+        ("worker", "notice.team_app_closed"),
+    ] {
+        assert_eq!(core.sessions.get(id).unwrap().state, SessionState::Sleeping);
+        let rows = core.sessions.transcript_tail(id, 100).unwrap();
+        assert_eq!(
+            rows.len(),
+            7,
+            "{id} should get two resolutions and one notice"
+        );
+        let appended: Vec<_> = rows[4..]
+            .iter()
+            .map(|row| serde_json::to_value(&row.event).unwrap())
+            .collect();
+        assert_eq!(
+            appended,
+            [
+                serde_json::json!({"type":"permission_resolved","request_id":"shared","decision":{"type":"deny","reason":null},"auto":true,"app_closed":true}),
+                serde_json::json!({"type":"question_resolved","request_id":"shared","answers":null,"auto":true,"app_closed":true}),
+                serde_json::json!({"type":"notice","text":notice}),
+            ]
+        );
+        let emitted: Vec<_> = sink
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                CoreEvent::TranscriptAppended { session_id, item } if session_id == id => {
+                    Some(item)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(emitted, rows[4..]);
+    }
+    assert!(rt.started.lock().unwrap().is_empty());
+}
+
+// S-CH-14
+#[test]
+fn restart_appends_interrupted_notice_once() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, dir, _) = core_with_runtime(rt.clone());
+    insert(&core, "working", "chat", "working");
+    insert(&core, "starting", "chat", "starting");
+    drop(core);
+    for _ in 0..2 {
+        let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), rt.clone()).unwrap();
+        let rows = core.sessions.transcript_tail("working", 100).unwrap();
+        assert!(
+            matches!(rows.as_slice(), [TranscriptItem { seq: 1, event: AgentEvent::Notice { text }, .. }]
+            if text == "notice.turn_interrupted_app_closed"),
+            "working should have exactly one interruption notice"
+        );
+        // a session still starting had no turn to cut
+        assert_eq!(
+            core.sessions.get("starting").unwrap().state,
+            SessionState::Sleeping
+        );
+        assert!(core
+            .sessions
+            .transcript_tail("starting", 100)
+            .unwrap()
+            .is_empty());
+    }
+}
+
+// S-CH-14
+#[test]
+fn failed_notice_is_not_resumed() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, dir, _) = core_with_runtime(rt.clone());
+    core.settings
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"auto_resume_on_restart":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    for id in ["ok", "broken"] {
+        insert(&core, id, "chat", "working");
+        core.sessions
+            .append_event(id, permission_request("open"))
+            .unwrap();
+        // only a working session is resumed; the request moved it to needs_permission
+        core.db
+            .conn()
+            .execute("UPDATE sessions SET state='working' WHERE id=?1", [id])
+            .unwrap();
+    }
+    // Reject the notice after the resolution was written for "broken".
+    core.db.conn().execute_batch("CREATE TRIGGER reject_notice BEFORE UPDATE OF last_seq ON sessions WHEN NEW.id='broken' AND NEW.last_seq=3 BEGIN SELECT RAISE(ABORT,'reject notice'); END;").unwrap();
+    drop(core);
+
+    let sink = RecordingSink::new();
+    let core = Core::open_with_runtime(dir.path(), sink.clone(), rt.clone()).unwrap();
+    assert_eq!(*rt.started.lock().unwrap(), ["ok"]);
+    assert_eq!(core.sessions.transcript_tail("ok", 100).unwrap().len(), 3);
+    let broken = core.sessions.transcript_tail("broken", 100).unwrap();
+    assert_eq!(broken.len(), 1, "the savepoint undoes the resolution too");
+    assert_eq!(
+        core.sessions.get("broken").unwrap().state,
+        SessionState::Sleeping
+    );
+    assert!(!sink.events().iter().any(|event| matches!(event, CoreEvent::TranscriptAppended { session_id, .. } if session_id == "broken")));
+}
+
+// S-CH-14
+#[test]
+fn notice_precedes_auto_resume() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, dir, _) = core_with_runtime(rt.clone());
+    core.settings
+        .set(
+            serde_json::from_value(serde_json::json!({"worktree":{"auto_resume_on_restart":true}}))
+                .unwrap(),
+        )
+        .unwrap();
+    insert(&core, "chat", "chat", "working");
+    drop(core);
+
+    let sink = RecordingSink::new();
+    let _core = Core::open_with_runtime(dir.path(), sink.clone(), rt.clone()).unwrap();
+    assert_eq!(*rt.started.lock().unwrap(), ["chat"]);
+    let events = sink.events();
+    let notice = events.iter().position(|event| matches!(event,
+        CoreEvent::TranscriptAppended { session_id, item: TranscriptItem { event: AgentEvent::Notice { text }, .. } }
+        if session_id == "chat" && text == "notice.turn_interrupted_app_closed"));
+    let resumed = events.iter().position(|event| {
+        matches!(event,
+        CoreEvent::SessionChanged(s) if s.id == "chat" && s.state == SessionState::Starting)
+    });
+    assert!(
+        matches!((notice, resumed), (Some(notice), Some(resumed)) if notice < resumed),
+        "interruption notice should be emitted before auto-resume"
+    );
+}
+
+// S-CH-14
+#[test]
+fn sleeping_session_gets_no_notice() {
+    let rt = FakeRuntime::running(&[], None);
+    let (core, dir, _) = core_with_runtime(rt.clone());
+    for (id, state) in [("asleep", "sleeping"), ("active", "working")] {
+        insert(&core, id, "chat", state);
+        core.sessions
+            .append_event(id, permission_request("open"))
+            .unwrap();
+    }
+    drop(core);
+
+    let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), rt).unwrap();
+    let rows = core.sessions.transcript_tail("asleep", 100).unwrap();
+    assert_eq!(rows.len(), 1, "recovery leaves sleeping sessions untouched");
+    assert_eq!(rows[0].event, permission_request("open"));
+    let active = core.sessions.transcript_tail("active", 100).unwrap();
+    assert_eq!(
+        active.len(),
+        3,
+        "the active control should get a closure and a notice"
+    );
 }
 
 // S-TEAM-10
@@ -660,6 +874,7 @@ fn g2_idle_tick_checks_clock_state_pending_asks_and_disabled_setting() {
                             request_id: "ask".into(),
                             answers: None,
                             auto: false,
+                            app_closed: false,
                         },
                     )
                     .unwrap();

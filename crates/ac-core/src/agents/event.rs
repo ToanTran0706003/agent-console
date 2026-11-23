@@ -135,6 +135,8 @@ pub enum AgentEvent {
         request_id: String,
         decision: PermissionDecision,
         auto: bool,
+        #[serde(default)]
+        app_closed: bool,
     },
     /// The agent waits for the user's answer to these questions (S-CH-11); it is also what puts the session in `needs_permission`.
     QuestionAsked {
@@ -147,6 +149,8 @@ pub enum AgentEvent {
         request_id: String,
         answers: Option<Vec<Vec<String>>>,
         auto: bool,
+        #[serde(default)]
+        app_closed: bool,
     },
     TurnCompleted {
         #[ts(type = "number | null")]
@@ -190,6 +194,22 @@ pub enum AgentEvent {
 mod tests {
     use super::{AgentEvent, PermissionDecision};
     use serde_json::json;
+
+    // S-CH-14
+    #[test]
+    fn resolved_without_app_closed_reads_false() {
+        for value in [
+            json!({"type":"permission_resolved","request_id":"r","decision":{"type":"allow"},"auto":false}),
+            json!({"type":"question_resolved","request_id":"r","answers":null,"auto":true}),
+        ] {
+            let event: AgentEvent = serde_json::from_value(value).unwrap();
+            assert_eq!(
+                serde_json::to_value(event).unwrap()["app_closed"],
+                false,
+                "legacy resolution should default app_closed to false"
+            );
+        }
+    }
 
     // S-TEAM-2
     #[test]
@@ -238,8 +258,9 @@ mod tests {
                     request_id: "r".into(),
                     decision: PermissionDecision::Allow,
                     auto: false,
+                    app_closed: false,
                 },
-                json!({ "type": "permission_resolved", "request_id": "r", "decision": { "type": "allow" }, "auto": false }),
+                json!({ "type": "permission_resolved", "request_id": "r", "decision": { "type": "allow" }, "auto": false, "app_closed": false }),
             ),
             (
                 AgentEvent::ToolStarted {
