@@ -152,6 +152,14 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-DB-7 | **ACCEPTED GAP**: settings pane is package DB-U3, after DB-R3. |
 | S-DB-8 | **ACCEPTED GAP**: project binding is package DB-U3, after DB-R3. |
 | S-DB-9 | **ACCEPTED GAP**: agent activity list and tool card are package DB-U3, after DB-R3. |
+| S-DB-10 | **ACCEPTED GAP**: Accepted gap: planned in M17-T01 |
+| S-DB-11 | **ACCEPTED GAP**: Accepted gap: planned in M17-T02 |
+| S-DB-12 | **ACCEPTED GAP**: Accepted gap: planned in M17-T03 |
+| S-DB-13 | **ACCEPTED GAP**: Accepted gap: planned in M17-T05 |
+| S-DB-14 | **ACCEPTED GAP**: Accepted gap: planned in M17-T07 |
+| S-DB-15 | **ACCEPTED GAP**: Accepted gap: planned in M17-T08 |
+| S-DB-16 | **ACCEPTED GAP**: Accepted gap: planned in M17-T10 |
+| S-DB-17 | **ACCEPTED GAP**: Accepted gap: planned in M17-T11 |
 | S-TEAM-1 | ui/src/features/create/CreateWorktreeDialog.team.test.tsx::team_checkbox_sends_team_true (%s)<br>ui/src/features/create/CreateWorktreeDialog.team.test.tsx::team_hidden_for_blank<br>ui/src/features/create/CreateWorktreeDialog.team.test.tsx::team in Terminal form has translated label and hint |
 | S-TEAM-2 | ui/src/features/chat/group.test.ts::step-only task keeps tool_finished fallback (ok=%s)<br>ui/src/features/chat/group.test.ts::a reused task id creates a new card owned by the new launch<br>ui/src/features/chat/group.test.ts::late steps keep their original card after %s<br>ui/src/features/chat/group.test.ts::task_steps_stay_inside_their_card<br>ui/src/features/chat/group.test.ts::steps arriving first create their card and preserve first appearance and call text<br>ui/src/features/chat/TaskCard.test.tsx::running_card_shows_last_three_steps<br>ui/src/features/chat/TaskCard.test.tsx::%s keeps a persistent live region before the first step<br>ui/src/features/chat/TaskCard.test.tsx::failed_step_marked<br>ui/src/features/chat/TaskCard.test.tsx::running card with %s steps only offers a toggle for hidden rows<br>ui/src/features/chat/TaskCard.test.tsx::finished card keeps both toggles together and read-only text beside visible rows<br>ui/src/features/chat/TaskCard.test.tsx::finished_card_hides_steps_until_expanded<br>crates/ac-core/src/agents/claude.rs::subagent_frames_become_task_steps<br>crates/ac-core/src/agents/claude.rs::subagent_steps_summarize_inputs_and_cap_results<br>crates/ac-core/src/agents/claude.rs::subagent_text_keeps_block_ids_across_frames_and_drops_thinking<br>crates/ac-core/src/agents/event.rs::task_step_round_trips_with_tag_and_snake_case_fields<br>crates/ac-core/tests/chat_runtime.rs::claude_subagent_events_are_stored_and_broadcast_during_the_turn |
 | S-TEAM-3 | ui/src/features/team/MeetingView.terminal.test.tsx::terminal_tiles_fit_768<br>ui/src/features/team/MeetingView.test.tsx::click_tile_brings_it_up_and_back<br>ui/src/features/team/MeetingView.test.tsx::short_window_uses_chip_strip<br>ui/src/features/team/MeetingView.workers.test.tsx::header_only_on_the_lead_tile_and_worker_composer_is_private<br>ui/src/features/team/MeetingView.workers.test.tsx::queued_tile_cannot_be_picked<br>ui/src/features/team/MeetingView.workers.test.tsx::compact_window_hides_tile_actions_and_header_wraps |
@@ -243,6 +251,20 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-SW-14 | **ACCEPTED GAP**: Accepted gap: planned in M15-T09 |
 | S-SW-15 | **ACCEPTED GAP**: Accepted gap: planned in M15-T10 |
 | S-SW-16 | **ACCEPTED GAP**: Accepted gap: planned in M15-T17 |
+| S-UX-1 | **ACCEPTED GAP**: Accepted gap: planned in M18-T10 |
+| S-UX-2 | **ACCEPTED GAP**: Accepted gap: planned in M18-T07 |
+| S-UX-3 | **ACCEPTED GAP**: Accepted gap: planned in M18-T18 |
+| S-UX-4 | **ACCEPTED GAP**: Accepted gap: planned in M18-T17 |
+| S-UX-5 | **ACCEPTED GAP**: Accepted gap: planned in M18-T08 |
+| S-UX-6 | **ACCEPTED GAP**: Accepted gap: planned in M18-T04 |
+| S-UX-7 | **ACCEPTED GAP**: Accepted gap: planned in M18-T16 |
+| S-UX-8 | **ACCEPTED GAP**: Accepted gap: planned in M18-T01 |
+| S-UX-9 | **ACCEPTED GAP**: Accepted gap: planned in M18-T21 |
+| S-UX-10 | **ACCEPTED GAP**: Accepted gap: planned in M18-T20 |
+| S-UX-11 | **ACCEPTED GAP**: Accepted gap: planned in M18-T23 |
+| S-UX-12 | **ACCEPTED GAP**: Accepted gap: planned in M18-T15 |
+| S-UX-13 | **ACCEPTED GAP**: Accepted gap: planned in M18-T14 |
+| S-UX-14 | **ACCEPTED GAP**: Accepted gap: planned in M18-T11 |
 
 ## Accepted gaps
 
@@ -308,6 +330,28 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SW-14: Accepted gap: planned in M15-T09
 - S-SW-15: Accepted gap: planned in M15-T10
 - S-SW-16: Accepted gap: planned in M15-T17
+- S-DB-10: Accepted gap: planned in M17-T01
+- S-DB-11: Accepted gap: planned in M17-T02
+- S-DB-12: Accepted gap: planned in M17-T03
+- S-DB-13: Accepted gap: planned in M17-T05
+- S-DB-14: Accepted gap: planned in M17-T07
+- S-DB-15: Accepted gap: planned in M17-T08
+- S-DB-16: Accepted gap: planned in M17-T10
+- S-DB-17: Accepted gap: planned in M17-T11
+- S-UX-1: Accepted gap: planned in M18-T10
+- S-UX-2: Accepted gap: planned in M18-T07
+- S-UX-3: Accepted gap: planned in M18-T18
+- S-UX-4: Accepted gap: planned in M18-T17
+- S-UX-5: Accepted gap: planned in M18-T08
+- S-UX-6: Accepted gap: planned in M18-T04
+- S-UX-7: Accepted gap: planned in M18-T16
+- S-UX-8: Accepted gap: planned in M18-T01
+- S-UX-9: Accepted gap: planned in M18-T21
+- S-UX-10: Accepted gap: planned in M18-T20
+- S-UX-11: Accepted gap: planned in M18-T23
+- S-UX-12: Accepted gap: planned in M18-T15
+- S-UX-13: Accepted gap: planned in M18-T14
+- S-UX-14: Accepted gap: planned in M18-T11
 
 ## Checked by hand
 

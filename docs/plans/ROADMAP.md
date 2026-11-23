@@ -25,6 +25,8 @@ Chữ G: M14 song song với M13, chỉ ở các task đánh dấu ∥M13 trong 
 
 Chữ H: M15 song song với M13 và M14, chỉ ở các task đánh dấu ∥M13/M14 trong plan (không chung file, không chờ task M13/M14 nào đang mở).
 
+Chữ I: M17 và M18 song song với nhau và với M13–M16, chỉ ở các task đánh dấu ∥ trong plan (không chung file dùng chung: `main.rs`, `ui/src/ipc/*`, `model.rs`, bindings, `App.tsx`; không chờ task đang mở của milestone khác). Task đụng file của M16 (ô soạn tin, transcript, thẻ phiên, mã lỗi) gộp sau task M16 tương ứng.
+
 | Milestone | Nội dung | Phụ thuộc | Song song | Plan |
 |---|---|---|---|---|
 | M0 | Nền móng: workspace, Tauri + React, DB, IPC giả, i18n, theme, khung cửa sổ, menu/modal/phím tắt | – | – | [M0-foundation.md](M0-foundation.md) |
@@ -43,6 +45,8 @@ Chữ H: M15 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M13 | Máy Ubuntu: khôi phục & an toàn: mã boot, sổ phiên đã mất + khôi phục đúng hội thoại, khôi phục cả nhóm agent, sức khoẻ Ubuntu, khởi động lại máy SSH an toàn (chờ lượt agent xong), watchdog theo host và theo phiên, giới hạn chỉ cảnh báo, tinh chỉnh terminal tmux, tự nối lại SSH, trợ giúp khoá SSH | M11 (T06, T09, T15–T19, T22; khôi phục nhóm trên máy từ xa chờ M11-T23); song song M12 ở các task ∥M12 | F | [M13-ubuntu-hosts.md](M13-ubuntu-hosts.md) |
 | M14 | Vận hành máy Ubuntu: chuẩn bị máy một lần bấm, quản lý distro WSL (khởi động/dừng/xuất/nhập/nhân bản), sao lưu công việc trước thao tác rủi ro, gợi ý máy và giữ worker theo tải, tự nhận dev server, dọn đĩa có xác nhận | M13 (T13, T14, T16, T22), M11 (T04, T05, T16, T18, T19); worker trên máy từ xa chờ M11-T23; song song M13 ở các task ∥M13 | G | [M14-ubuntu-ops.md](M14-ubuntu-ops.md) |
 | M15 | Chuyển agent trong phiên: một phiên Chat đổi Claude ↔ Codex (hoặc đổi tài khoản khi hết hạn mức) mà vẫn là cùng phiên, phiếu bàn giao do app lập (không tốn token, sửa được trước khi gửi, gửi tối đa một lần), map chế độ quyền, nhận biết hết hạn mức và gợi ý theo thứ tự (tài khoản khác → model khác → agent khác → chờ), cảnh báo 90 %, chờ rồi gửi tiếp lúc có lại hạn mức, đề nghị chuyển về | M4, M5, M7 (đã xong); song song M13/M14 ở các task ∥M13/M14 | H | [M15-agent-switch.md](M15-agent-switch.md) |
+| M17 | Cơ sở dữ liệu đợt 1: giữ tab/SQL/kết quả khi đổi màn và khi mở lại (không lưu dữ liệu dòng hay mật khẩu), EXPLAIN đúng (thời gian riêng, ước tính/thực tế, buffers), Xuất CSV/JSON/Markdown, nhãn môi trường prod/staging/dev + gõ tên CSDL trước khi ghi vào prod (kiểm ở core), kiểm tra quyền khi Lưu, danh sách kết nối có trạng thái, nhân bản, đọc cấu trúc 1 lần cho gợi ý + tìm cây, cây ảo hoá + tab xem trước/ghim + menu chuột phải, sao chép vùng chọn 5 dạng + tìm trong kết quả + lọc nhanh theo cột, nhờ agent giải thích/sửa/viết SQL (không tự gửi, không tự chạy) | §17 (DB-R1, R2, U1, U2 đã xong) | I | [M17-db-batch1.md](M17-db-batch1.md) |
+| M18 | Trải nghiệm làm việc: tin nhắn đầu tiên khi tạo phiên (gửi tối đa một lần), các bước khi tạo, clone có tiến độ + Huỷ, ↑ lịch sử tin, lệnh / của app cho Codex, ngăn terminal trong phiên chat, thông báo Windows gọn (mỗi phiên 1 toast, nháy taskbar, âm thanh, giờ yên lặng), Ctrl K tìm mờ + lệnh cho phiên đang mở, gợi ý phím theo phím đang gán, thanh trạng thái bấm được + chi phí hôm nay, trưởng nhóm thấy nhánh/commit + `team_diff` + nút gộp, gửi cho worker Terminal, Bảng nhóm, Xem tất cả thay đổi + nhận xét dòng + stage từng đoạn, Ctrl F trong transcript, cài đặt có dấu đã đổi + tìm song ngữ, thẻ phiên có hoạt động cuối | M10, M7, M6 (đã xong); M16 ở các file chung | I | [M18-work-ux.md](M18-work-ux.md) |
 
 ## TODO theo task
 
@@ -304,6 +308,54 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [ ] M15-T16 UI rà i18n vi/en
 - [ ] M15-T17 Test chạy thật (AC_LIVE): Claude → Codex → Claude
 - [ ] M15-T18 Đóng milestone
+
+### M17 — Cơ sở dữ liệu đợt 1
+
+Song song (∥) với milestone khác: T02, T07–T10 (chỉ file trong `ui/src/features/db/` và `ui/src/state/dbWorkspace.ts`). T03, T04, T06 thêm IPC: gộp lần lượt. Test Rust chỉ dùng cụm PostgreSQL tạm (`AC_PG_BIN`), không bao giờ kết nối tới máy chủ của người dùng hay đọc mật khẩu đã lưu. Mỗi task UI so với DataGrip, TablePlus, DBeaver, pgAdmin, Beekeeper, qua review tiếng Việt và review UX ngoài code review. Sau đợt 1 (cần duyệt riêng): lưu câu hay dùng, định dạng SQL (cần thư viện `sql-formatter`), agent tự truy vấn chỉ đọc (DB-R3), sơ đồ ER, SSH tunnel, sửa dữ liệu trong lưới.
+
+- [x] M17-T00 Docs: SPEC §17 S-DB-10..17, ARCHITECTURE §18, plan, roadmap, accepted gaps
+- [ ] M17-T01 Màn DB luôn giữ (không huỷ khi đổi màn); lưu và khôi phục tab, SQL, thông tin lần chạy (không lưu dữ liệu dòng, mật khẩu) (mất dữ liệu)
+- [ ] M17-T02 EXPLAIN đúng: BUFFERS khi ANALYZE, thời gian riêng × loops, ước tính/thực tế, điều kiện, nút tốn nhất theo thời gian riêng
+- [ ] M17-T03 Xuất CSV/JSON/Markdown từ kết quả, ghi rõ chạy lại chỉ đọc không giới hạn dòng, Huỷ xoá file dở + FakeApi
+- [ ] M17-T04 Migration môi trường; gõ tên CSDL khi ghi vào prod (kiểm ở core); kiểm tra quyền khi Lưu; nhân bản; trạng thái kết nối + FakeApi (review bảo mật)
+- [ ] M17-T05 UI danh sách kết nối có trạng thái, nhãn môi trường khắp nơi, hộp thoại ghi vào prod, nhân bản, công tắc agent "Sắp có"
+- [ ] M17-T06 Đọc cấu trúc một lần mỗi CSDL: `db_catalog` + FakeApi
+- [ ] M17-T07 Dùng cấu trúc cho gợi ý mọi tab, tìm trên cây cả schema chưa mở, tóm tắt schema cho agent
+- [ ] M17-T08 Cây ảo hoá, tab xem trước / ghim, menu chuột phải (SELECT 100, sao chép tên, truy vấn mới, làm mới), bảng gần đây
+- [ ] M17-T09 Lưới: tải thêm không chép lại (hết O(n²)), sao chép vùng chọn kèm tiêu đề 5 dạng, Ctrl A, kéo chọn
+- [ ] M17-T10 Lưới: tìm trong kết quả, ô giá trị có Sao chép + cây JSON, lọc nhanh theo cột (review bảo mật)
+- [ ] M17-T11 Hỏi agent: giải thích, sửa lỗi, viết SQL từ mô tả; chọn phiên; mở SQL từ câu trả lời (không tự gửi, không tự chạy)
+- [ ] M17-T12 Đóng milestone (đo lại ngân sách hiệu năng, ảnh chụp)
+
+### M18 — Trải nghiệm làm việc
+
+Task xếp theo giá trị ÷ công sức. Song song (∥) với milestone khác: T03, T05, T06, T08, T13, T16, T19, T22. Task đụng `Composer.tsx`, `Transcript.tsx`, `SessionCard.tsx` hoặc `App.tsx` gộp sau task M16 tương ứng. Không test nào chạy CLI thật, clone qua mạng hay hiện toast thật. Bấm toast mở đúng phiên từ Action Center cần duyệt thư viện `tauri-plugin-deep-link` (chưa làm). Quay về một lượt (rewind) để sau: PROTOCOLS chưa ghi cơ chế nào. Mỗi task UI so với Conductor, Cursor, Claude desktop, Codex app, Warp, VS Code, Linear, qua review tiếng Việt và review UX ngoài code review.
+
+- [x] M18-T00 Docs: SPEC §24 S-UX + các dòng sửa, ARCHITECTURE §19, plan, roadmap, accepted gaps
+- [ ] M18-T01 Gợi ý phím tắt luôn theo phím đang gán (test cấm chữ phím viết cứng)
+- [ ] M18-T02 ↑ / ↓ lịch sử tin trong ô soạn
+- [ ] M18-T03 Toast: mỗi phiên một toast (thay toast cũ), ghi dự án + việc cần duyệt, nháy taskbar + số trên biểu tượng, âm thanh, giờ yên lặng (review bảo mật)
+- [ ] M18-T04 UI cài đặt thông báo; nút "Mở phiên" thay cho tự nhảy phiên khi focus
+- [ ] M18-T05 Ctrl K tìm mờ có điểm + tô ký tự khớp
+- [ ] M18-T06 Thanh trạng thái: số đếm bấm được, đếm lỗi riêng
+- [ ] M18-T07 Tạo phiên: hiện từng bước worktree → setup → agent
+- [ ] M18-T08 Ngăn terminal trong phiên chat
+- [ ] M18-T09 Tin nhắn đầu tiên: lưu cùng phiên, gửi một lần khi agent sẵn sàng (mất dữ liệu)
+- [ ] M18-T10 UI ô "Tin nhắn đầu tiên" + thẻ chờ gửi
+- [ ] M18-T11 Thẻ phiên: hoạt động cuối + tin nhắn cuối (migration)
+- [ ] M18-T12 Nhóm: nhánh/worktree/commit của thành viên trong `team_status` và trên ô; đổi tên "Bảng nhóm"
+- [ ] M18-T13 Tìm cài đặt song ngữ
+- [ ] M18-T14 Cài đặt: dấu "đã đổi" + Về mặc định từng dòng, `settings_defaults`
+- [ ] M18-T15 Transcript: Ctrl F, sao chép tin, sửa và gửi lại
+- [ ] M18-T16 Ctrl K: lệnh cho phiên đang mở, hành động gần đây, Theme "Theo hệ thống", nhảy tới dự án
+- [ ] M18-T17 Lệnh / của app cho Codex
+- [ ] M18-T18 Clone có tiến độ + Huỷ (xoá thư mục dở) (mất dữ liệu)
+- [ ] M18-T19 `team_send` tới worker Terminal bằng dán (review bảo mật)
+- [ ] M18-T20 Công cụ `team_diff` + nút gộp trên ô thành viên (mất dữ liệu, review bảo mật)
+- [ ] M18-T21 Chip chi phí hôm nay (migration)
+- [ ] M18-T22 Thay đổi: "Xem tất cả" + nhận xét dòng gửi agent
+- [ ] M18-T23 Stage từng đoạn (hunk) (mất dữ liệu)
+- [ ] M18-T24 Đóng milestone
 
 ## Sau v1 (chưa lập plan)
 
