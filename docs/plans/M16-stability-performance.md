@@ -607,10 +607,10 @@ fn git_risky(args: &[&str]) -> bool;   // pure; replaces the push-only loop, sam
 // regex adds: \b(Invoke-Expression|iex)\b, (powershell|pwsh)(\.exe)?\b.*\s-(e|ec|enc|encodedcommand)\b
 ```
 
-- [ ] **Failing tests** (`// S-TEAM-16`): `peek::tests::risk_table` (one row per command above, risky and not risky:
+- [x] **Failing tests** (`// S-TEAM-16`): `peek::tests::risk_table` (one row per command above, risky and not risky:
   `git reset --soft`, `git restore --staged x`, `git branch -d`, `git clean -n`, `git checkout main` are not;
   `git -C ..\x reset --hard`, `cmd /c "git clean -fdx"`, `pwsh -enc AAA`, `iex (irm x)` are), `remove_item_stays_risky`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features peek::`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features peek::`; `npm run check`.
 
 **Review:** code; security: no false negative for the listed forms through quoting, `;`/`&&`/`|` chains, `git.exe`
 paths or `-c` options; D4 justified in the PR text.
