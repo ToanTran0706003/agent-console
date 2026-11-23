@@ -277,7 +277,7 @@ impl SessionService {
         } else {
             None
         };
-        self.create_inner(input, team, None, &|_| true)
+        self.create_inner(input, team, None, &|_| true, &[])
     }
 
     // Consumed by TeamService in M10-T14; deliberately unavailable over IPC.
@@ -301,6 +301,22 @@ impl SessionService {
         mode: PermissionMode,
         may_start: &dyn Fn(&Session) -> bool,
     ) -> Result<Session> {
+        self.create_worker_if_admitted(input, lead_id, mode, may_start, &[])
+    }
+
+    pub(crate) fn create_worker_if_admitted(
+        &self,
+        input: CreateSessionInput,
+        lead_id: &str,
+        mode: PermissionMode,
+        may_start: &dyn Fn(&Session) -> bool,
+        inherited: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<Session> {
+        let lead = self.get(lead_id).ok();
+        let permits = crate::hosts::maintenance::permits_for_hosts(
+            lead.as_ref().map(|s| s.host_id.as_str()),
+            inherited,
+        )?;
         if mode == PermissionMode::Bypass {
             return Err(CoreError::Invalid(
                 "a team worker never runs in bypass".into(),
@@ -313,6 +329,7 @@ impl SessionService {
             }),
             Some(mode),
             may_start,
+            &permits,
         )
     }
 
@@ -322,7 +339,12 @@ impl SessionService {
         team: Option<TeamRole>,
         worker_mode: Option<PermissionMode>,
         may_start: &dyn Fn(&Session) -> bool,
+        inherited: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<Session> {
+        let permits = crate::hosts::maintenance::permits_for_hosts(
+            [input.host_id.as_deref().unwrap_or("local")],
+            inherited,
+        )?;
         let mut project = self.projects.get(&input.project_id)?;
         project.config.workflow = project.config.workflow.normalized()?;
         let settings = self.settings.get()?;
@@ -657,13 +679,17 @@ impl SessionService {
             }
         }
         // The last look before a process exists: nothing that takes time is left between it and the spawn.
-        let started = self.runtime.start_if(&session, &mut || {
-            if !may_start(&session) {
-                return Ok(false);
-            }
-            hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
-            Ok(true)
-        });
+        let started = self.runtime.start_if(
+            &session,
+            &mut || {
+                if !may_start(&session) {
+                    return Ok(false);
+                }
+                hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
+                Ok(true)
+            },
+            &permits,
+        );
         if matches!(started, Ok(false)) {
             return self.set_state_input(&session.id, StateInput::Slept);
         }

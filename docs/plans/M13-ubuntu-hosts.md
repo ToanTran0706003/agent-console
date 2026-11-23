@@ -855,7 +855,7 @@ pub fn held(host_id: &str) -> bool;   // read by every hold point
   it emits `AskAgain` and stays in `Waiting`.
 - Frozen sessions count as cut. Cancel undoes every hold and changes nothing else.
 
-- [ ] **Failing tests** (`// S-UB-8`):
+- [x] **Failing tests** (`// S-UB-8`):
   - `machine_table` (every phase and input);
   - `waits_for_15s_quiet_of_every_agent`;
   - `max_wait_asks_again_never_sends`;
@@ -865,7 +865,7 @@ pub fn held(host_id: &str) -> bool;   // read by every hold point
   - `team_queue_paused_messages_kept`;
   - `cancel_releases_everything_as_before`;
   - `frozen_session_counts_as_cut`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::maintenance holds_block_create_quick_restore_worker terminal_input_refused_while_waiting team_queue_paused_messages_kept`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::maintenance holds_block_create_quick_restore_worker terminal_input_refused_while_waiting team_queue_paused_messages_kept`;
   `npm run check`.
 
 **Review:** data loss: a turn is cut only with `Now` and a matching count; Cancel restores every queue exactly.

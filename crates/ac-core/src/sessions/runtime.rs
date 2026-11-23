@@ -85,7 +85,13 @@ pub trait SessionRuntime: Send + Sync {
         false
     }
     fn start(&self, session: &Session) -> Result<()>;
-    fn start_if(&self, s: &Session, allow: &mut dyn FnMut() -> Result<bool>) -> Result<bool> {
+    /// The caller holds the maintenance permits of the start (S-UB-8) until it returns.
+    fn start_if(
+        &self,
+        s: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        _permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<bool> {
         if allow()? {
             self.start(s)?;
             Ok(true)

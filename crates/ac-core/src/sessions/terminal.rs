@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
@@ -245,6 +245,7 @@ trait RestoreTransport {
     fn find(&self, host: &Host, agent: AgentKind, cwd: &str) -> Result<Option<String>> {
         crate::hosts::conversation::find_conversation(host, agent, cwd)
     }
+    #[allow(clippy::too_many_arguments)]
     fn start(
         &self,
         runtime: &TerminalRuntime,
@@ -253,8 +254,9 @@ trait RestoreTransport {
         resume: Option<&str>,
         reservation: crate::pty::Reservation<'_>,
         create: bool,
+        permits: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<()> {
-        runtime.start_remote_locked(session, context, create, resume, Some(reservation))
+        runtime.start_remote_locked(session, context, create, resume, Some(reservation), permits)
     }
 }
 struct SystemRestoreTransport;
@@ -796,6 +798,11 @@ struct WorkerStartup {
     task: Option<String>,
     queue_id: Option<(String, String)>,
     claim_team: Weak<TeamService>,
+    /// The hosts whose maintenance permits a task's hand-off needs (its own and its lead's, S-UB-8).
+    hosts: Vec<String>,
+    /// Taken right before the task's first byte and kept until the agent took it up (or the cap): waiting for the trust
+    /// dialog or for idle holds none (S-UB-8).
+    delivery_permits: Vec<crate::hosts::maintenance::OperationPermit>,
     pasted: Option<Instant>,
     /// When the task's CR went out and nothing has said yet that the agent took it up.
     submitted: Option<Instant>,
@@ -818,6 +825,8 @@ struct WorkerStep {
     advanced: Result<bool>,
     /// When the task's Enter was planned: put in the tracker once it went out.
     enter_at: Option<Instant>,
+    /// The delivery permits, alive through the writes even if the tracker goes meanwhile (S-UB-8).
+    _permits: Vec<crate::hosts::maintenance::OperationPermit>,
 }
 
 impl Drop for WorkerStartup {
@@ -840,6 +849,8 @@ impl WorkerStartup {
             task: None,
             queue_id: None,
             claim_team: Weak::new(),
+            hosts: Vec::new(),
+            delivery_permits: Vec::new(),
             pasted: None,
             submitted: None,
             retried: false,
@@ -1213,7 +1224,7 @@ pub struct TerminalRuntime {
     exited: Condvar,
     weak_self: Weak<TerminalRuntime>,
     remote_runs: Mutex<HashMap<String, (HostKind, Session)>>,
-    quick: Mutex<HashSet<String>>,
+    quick: Mutex<HashMap<String, String>>,
     shutting_down: std::sync::atomic::AtomicBool,
     /// Test seam: runs when a `remote_context` lookup returns (the wait a SQLite lock can add).
     #[cfg(test)]
@@ -1237,7 +1248,7 @@ impl TerminalRuntime {
             team_timing: Mutex::new(TeamTerminalTiming::default()),
             reporter: OnceLock::new(),
             remote_runs: Mutex::new(HashMap::new()),
-            quick: Mutex::new(HashSet::new()),
+            quick: Mutex::new(HashMap::new()),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             lookup_hook: Mutex::new(None),
@@ -1653,6 +1664,7 @@ impl TerminalRuntime {
     ) -> Option<(Arc<TeamService>, WorkerStep)> {
         let startup = tracker.worker.as_mut()?;
         let team = self.team()?;
+        let hosts = startup.hosts.clone();
         if ready && !startup.ready && startup.warned {
             if let Some(reporter) = self.reporter() {
                 reporter.report(id, StateInput::UserStopped);
@@ -1660,10 +1672,32 @@ impl TerminalRuntime {
         }
         let mut writes = Vec::new();
         let before = startup.submitted;
+        let warned = startup.warned;
+        let mut permits = std::mem::take(&mut startup.delivery_permits);
+        let mut refused = false;
         let advanced = startup.advance(Instant::now(), ready, |text| {
+            // S-UB-8: the permit is taken right before the task's first byte, never while the worker waits to be ready.
+            if text.starts_with("\x1b[200~") && permits.is_empty() {
+                match crate::hosts::maintenance::permits_for_hosts(
+                    hosts.iter().map(String::as_str),
+                    &[],
+                ) {
+                    Ok(admitted) => permits = admitted,
+                    Err(error) => {
+                        refused = true;
+                        return Err(error);
+                    }
+                }
+            }
             writes.push(text.to_owned());
             Ok(())
         });
+        startup.delivery_permits = permits;
+        if refused {
+            // Held: nothing is written, the task waits for the release, and this look said nothing.
+            startup.warned = warned;
+            return None;
+        }
         let enter_at = if startup.submitted == before {
             None
         } else {
@@ -1677,6 +1711,7 @@ impl TerminalRuntime {
                 writes,
                 advanced,
                 enter_at,
+                _permits: startup.delivery_permits.clone(),
             },
         ))
     }
@@ -1765,6 +1800,7 @@ impl TerminalRuntime {
             Err(_) => {
                 startup.task = None;
                 startup.pasted = None;
+                startup.submitted = None;
                 if let Some(reporter) = self.reporter() {
                     reporter.report(
                         id,
@@ -1775,6 +1811,7 @@ impl TerminalRuntime {
                 }
                 let _ = self.pty.kill(id);
                 team.terminal_delivered(id);
+                startup.delivery_permits.clear();
             }
         }
         // The task counts as taken up when Claude's UserPromptSubmit hook arrives or, for Codex, at its first `working`
@@ -1784,8 +1821,11 @@ impl TerminalRuntime {
             .submitted
             .is_some_and(|submitted| submitted.elapsed() >= startup.timing.submit_cap)
         {
+            // No proof of anything at the cap, so nothing is acknowledged here (the Enter's write was, CEO ruling
+            // 22/11); the permit goes.
             startup.submitted = None;
             startup.taken = true;
+            startup.delivery_permits.clear();
             team.terminal_delivered(id);
         }
         // ponytail: Codex's `done`/`idle` and its `notify` reach the app on two paths and their order was not measured
@@ -1795,6 +1835,26 @@ impl TerminalRuntime {
             .is_some_and(|(since, _)| since.elapsed() >= startup.timing.notify_wait)
         {
             self.release_end(id, startup);
+        }
+        if startup.task.is_none() && startup.pasted.is_none() && startup.submitted.is_none() {
+            startup.delivery_permits.clear();
+        }
+    }
+
+    pub(crate) fn acknowledge_team_task(&self, id: &str) {
+        {
+            let mut trackers = self.trackers.lock().unwrap();
+            let Some(worker) = trackers.get_mut(id).and_then(|t| t.worker.as_mut()) else {
+                return;
+            };
+            if worker.submitted.take().is_none() {
+                return;
+            }
+            worker.taken = true;
+            worker.delivery_permits.clear();
+        }
+        if let Some(team) = self.team() {
+            team.terminal_delivered(id);
         }
     }
 
@@ -1897,6 +1957,10 @@ impl TerminalRuntime {
             self.report_activity(id, Activity::Codex(state));
         }
         if took_up {
+            // Taken up: the delivery permit goes (the Enter's write was the acknowledgement).
+            if let Some(worker) = tracker.worker.as_mut() {
+                worker.delivery_permits.clear();
+            }
             if let Some(team) = self.team() {
                 team.terminal_delivered(id);
             }
@@ -1913,6 +1977,20 @@ impl TerminalRuntime {
         worker.submitted = cr_sent.then_some(now);
         let tracker = ActivityTracker::for_session(agent, Some(worker));
         self.trackers.lock().unwrap().insert(id.into(), tracker);
+    }
+
+    /// Test seam: the hosts a worker's hand-off needs permits of (`start` reads them once).
+    #[cfg(test)]
+    pub(crate) fn test_set_worker_hosts(&self, id: &str, hosts: Vec<String>) {
+        if let Some(worker) = self
+            .trackers
+            .lock()
+            .unwrap()
+            .get_mut(id)
+            .and_then(|tracker| tracker.worker.as_mut())
+        {
+            worker.hosts = hosts;
+        }
     }
 
     /// Test seam: the tracker of a terminal worker of `agent` the way `start` makes it, a moment after the start: not ready,
@@ -2238,16 +2316,37 @@ impl TerminalRuntime {
         sessions: &crate::sessions::SessionService,
         id: &str,
         fresh_agent: bool,
+        permits: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<crate::recovery::RestoreOutcome> {
-        self.restore_remote_with(sessions, id, fresh_agent, &SystemRestoreTransport)
+        self.restore_remote_with_admitted(
+            sessions,
+            id,
+            fresh_agent,
+            &SystemRestoreTransport,
+            permits,
+        )
     }
 
+    #[cfg(test)]
     fn restore_remote_with(
         &self,
         sessions: &crate::sessions::SessionService,
         id: &str,
         fresh_agent: bool,
         transport: &impl RestoreTransport,
+    ) -> Result<crate::recovery::RestoreOutcome> {
+        let session = sessions.get(id)?;
+        let permits = self.maintenance_permits(&session)?;
+        self.restore_remote_with_admitted(sessions, id, fresh_agent, transport, &permits)
+    }
+
+    fn restore_remote_with_admitted(
+        &self,
+        sessions: &crate::sessions::SessionService,
+        id: &str,
+        fresh_agent: bool,
+        transport: &impl RestoreTransport,
+        permits: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<crate::recovery::RestoreOutcome> {
         use crate::hosts::conversation::ensure_conversation_available;
         use crate::recovery::RestoreOutcome;
@@ -2284,7 +2383,7 @@ impl TerminalRuntime {
         // Reserve the actual PTY slot before creating a remote workload, not a racy count of live PTYs.
         let reservation = self.pty.reserve_restore(id)?;
         if present {
-            transport.start(self, &session, &context, None, reservation, false)?;
+            transport.start(self, &session, &context, None, reservation, false, permits)?;
             return Ok(RestoreOutcome::AlreadyRunning);
         }
         // A shared lock fences competing conversation claims across different sessions.
@@ -2334,6 +2433,7 @@ impl TerminalRuntime {
             conversation.as_deref(),
             reservation,
             true,
+            permits,
         )?;
         Ok(RestoreOutcome::Restored)
     }
@@ -2370,13 +2470,18 @@ impl TerminalRuntime {
     }
 
     pub fn reconnect(&self, session: &Session) -> Result<()> {
+        let _permits = self.maintenance_permits(session)?;
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         self.clear_retry(&session.id);
-        self.reconnect_locked(session)
+        self.reconnect_locked(session, &_permits)
     }
 
-    fn reconnect_locked(&self, session: &Session) -> Result<()> {
+    fn reconnect_locked(
+        &self,
+        session: &Session,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<()> {
         let reporter = self.reporter().ok_or_else(remote_refused)?;
         let session = reporter
             .terminal_session(&session.id)?
@@ -2399,19 +2504,21 @@ impl TerminalRuntime {
         if session.state != SessionState::Disconnected {
             return Ok(());
         }
-        self.start_remote_locked(&session, &context, false, None, None)
+        self.start_remote_locked(&session, &context, false, None, None, permits)
     }
 
     pub fn restart_remote(&self, session: &Session) -> Result<()> {
+        let _permits = self.maintenance_permits(session)?;
         if self.remote_context(session)?.is_some() {
             if !matches!(session.state, SessionState::Exited | SessionState::Error) {
                 return Err(remote_refused());
             }
-            self.start(session)?;
+            self.start_if(session, &mut || Ok(true), &_permits)?;
         }
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn start_remote_locked(
         &self,
         session: &Session,
@@ -2419,6 +2526,7 @@ impl TerminalRuntime {
         create: bool,
         resume: Option<&str>,
         reservation: Option<crate::pty::Reservation<'_>>,
+        _permits: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<()> {
         self.start_remote_checked(session, context, create, resume, reservation, None)
     }
@@ -2731,6 +2839,7 @@ impl TerminalRuntime {
         rows: u16,
         on_data: Box<dyn Fn(String) + Send>,
     ) -> Result<String> {
+        let _host_permit = crate::hosts::maintenance::permit(&host.id)?;
         let host_operation = self
             .reporter()
             .ok_or_else(remote_refused)?
@@ -2815,7 +2924,7 @@ impl TerminalRuntime {
                     },
                 )
                 .map_err(remote_pty_error)?;
-            quick.insert(id.clone());
+            quick.insert(id.clone(), host.id.clone());
         }
         if let Err(error) = self.pty.watch(&id, on_data) {
             self.quick.lock().unwrap().remove(&id);
@@ -2826,12 +2935,17 @@ impl TerminalRuntime {
     }
 
     pub fn owns_quick(&self, key: &str) -> bool {
-        self.quick.lock().unwrap().contains(key)
+        self.quick.lock().unwrap().contains_key(key)
     }
     pub fn quick_write(&self, key: &str, data: &str) -> Result<()> {
-        if !self.owns_quick(key) {
-            return Err(remote_refused());
-        }
+        let host = self
+            .quick
+            .lock()
+            .unwrap()
+            .get(key)
+            .cloned()
+            .ok_or_else(remote_refused)?;
+        let _host_permit = crate::hosts::maintenance::permit(&host)?;
         self.pty.write(key, data)
     }
     pub fn quick_resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
@@ -2943,7 +3057,7 @@ impl TerminalRuntime {
         for entry in entries {
             let operation = self.operation(&entry.id);
             let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-            if self.quick.lock().unwrap().remove(&entry.id) {
+            if self.quick.lock().unwrap().remove(&entry.id).is_some() {
                 match self.pty.forget(&entry.id) {
                     Ok(()) => ended += 1,
                     Err(failure) => {
@@ -3113,15 +3227,45 @@ impl TerminalRuntime {
 
     /// Keystrokes and pastes from the Terminal tab: to the session's own PTY (`terminal_key`).
     pub fn write(&self, session: &Session, data: &str) -> Result<()> {
+        let _permits = self.maintenance_permits(session)?;
         self.pty.write(&terminal_key(session), data)
     }
 
-    fn start_locked(&self, session: &Session) -> Result<()> {
+    fn maintenance_permits(
+        &self,
+        session: &Session,
+    ) -> Result<Vec<crate::hosts::maintenance::OperationPermit>> {
+        crate::hosts::maintenance::permits_for_hosts(
+            self.maintenance_hosts(session)?.iter().map(String::as_str),
+            &[],
+        )
+    }
+
+    /// The hosts an operation on `session` needs permits of: its own and, for a worker, its lead's (S-UB-8).
+    fn maintenance_hosts(&self, session: &Session) -> Result<Vec<String>> {
+        let lead = match &session.team {
+            Some(TeamRole::Worker { lead_id }) => self
+                .reporter()
+                .map(|reporter| reporter.terminal_session(lead_id))
+                .transpose()?
+                .flatten(),
+            _ => None,
+        };
+        Ok(std::iter::once(session.host_id.clone())
+            .chain(lead.map(|s| s.host_id))
+            .collect())
+    }
+
+    fn start_locked(
+        &self,
+        session: &Session,
+        _permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<()> {
         if let Some(context) = self.remote_context(session)? {
             if session.state == SessionState::Disconnected {
                 return Err(remote_refused());
             }
-            let result = self.start_remote_locked(session, &context, true, None, None);
+            let result = self.start_remote_locked(session, &context, true, None, None, _permits);
             if result.is_err() && !self.pty.is_alive(&session.id) {
                 if let Some(r) = self.reporter() {
                     r.report(
@@ -3190,13 +3334,18 @@ impl TerminalRuntime {
                 team.as_ref(),
                 crate::proc::resolve_program,
             )?;
-            let worker = matches!(session.team, Some(TeamRole::Worker { .. })).then(|| {
-                WorkerStartup::new(
-                    session.agent,
-                    Instant::now(),
-                    *self.team_timing.lock().unwrap(),
-                )
-            });
+            let worker = match session.team {
+                Some(TeamRole::Worker { .. }) => {
+                    let mut worker = WorkerStartup::new(
+                        session.agent,
+                        Instant::now(),
+                        *self.team_timing.lock().unwrap(),
+                    );
+                    worker.hosts = self.maintenance_hosts(session)?;
+                    Some(worker)
+                }
+                _ => None,
+            };
             let tracker = ActivityTracker::for_session(session.agent, worker);
             let run = tracker.run.clone();
             let bytes_run = run.clone();
@@ -3288,16 +3437,23 @@ impl SessionRuntime for TerminalRuntime {
     }
 
     fn start(&self, session: &Session) -> Result<()> {
-        self.start_if(session, &mut || Ok(true)).map(|_| ())
+        let permits = self.maintenance_permits(session)?;
+        self.start_if(session, &mut || Ok(true), &permits)
+            .map(|_| ())
     }
 
-    fn start_if(&self, session: &Session, allow: &mut dyn FnMut() -> Result<bool>) -> Result<bool> {
+    fn start_if(
+        &self,
+        session: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<bool> {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         if !allow()? {
             return Ok(false);
         }
-        self.start_locked(session).map(|_| true)
+        self.start_locked(session, permits).map(|_| true)
     }
 
     fn stop(&self, session_id: &str) -> Result<()> {
@@ -4538,6 +4694,190 @@ mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
 
+    /// A lead and its terminal worker (Claude), on a runtime that starts nothing.
+    fn hold_worker_rig() -> (tempfile::TempDir, crate::Core, Session) {
+        use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: project.id,
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                },
+                &lead.id,
+                PermissionMode::Ask,
+            )
+            .unwrap();
+        (data, core, worker)
+    }
+
+    /// One look of the tick thread at the worker, with a writer that runs the gate and records what it writes.
+    fn tick_recorded(core: &crate::Core, id: &str, ready: bool) -> Vec<String> {
+        let mut writes = Vec::new();
+        core.terminal.tick_worker(id, ready, |text, gate| {
+            gate()?;
+            writes.push(text.to_owned());
+            Ok(())
+        });
+        writes
+    }
+
+    // S-UB-8
+    #[test]
+    fn hook_and_tracker_lock_orders_never_deadlock() {
+        let (_data, core, worker) = hold_worker_rig();
+        core.terminal
+            .test_terminal_worker(&worker.id, AgentKind::Claude, true);
+        let core = Arc::new(core);
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let racer = core.clone();
+        let id = worker.id.clone();
+        std::thread::spawn(move || {
+            // The other order: the trackers first (the tick, a PTY's exit), then the hook state.
+            let trackers = racer.terminal.trackers.lock().unwrap();
+            let hook = {
+                let core = racer.clone();
+                let id = id.clone();
+                std::thread::spawn(move || {
+                    crate::team::hooks::on_hook(
+                        &core.team,
+                        &id,
+                        br#"{"hook_event_name":"UserPromptSubmit","prompt":"work"}"#,
+                    )
+                })
+            };
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = crate::team::hooks::is_ready(&racer.team, &id);
+            drop(trackers);
+            hook.join().unwrap();
+            done_tx.send(()).unwrap();
+        });
+        done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("UserPromptSubmit and the tracker lock deadlocked");
+    }
+
+    // S-UB-8
+    #[test]
+    fn worker_waiting_for_trust_holds_no_permit() {
+        let (_data, core, worker) = hold_worker_rig();
+        let host = "ssh:maintenance-trust-wait";
+        core.terminal
+            .test_starting_worker(&worker.id, AgentKind::Claude);
+        core.terminal
+            .test_set_worker_hosts(&worker.id, vec![host.into()]);
+        core.terminal
+            .queue_team_task(&worker.id, "work", None)
+            .unwrap();
+        // The worker waits for its trust dialog, as long as it takes.
+        for _ in 0..3 {
+            assert!(tick_recorded(&core, &worker.id, false).is_empty());
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            tx.send(crate::hosts::maintenance::hold_for_op(host))
+                .unwrap();
+        });
+        let hold = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a worker that waits for trust kept the hold waiting");
+        // Ready now, but held: not a byte, and the task waits.
+        assert!(tick_recorded(&core, &worker.id, true).is_empty());
+        drop(hold);
+        assert_eq!(
+            tick_recorded(&core, &worker.id, true),
+            ["\x1b[200~Task: work\x1b[201~"]
+        );
+    }
+
+    // S-UB-8
+    #[test]
+    fn submit_cap_releases_the_delivery_permit() {
+        let (_data, core, worker) = hold_worker_rig();
+        let host = "ssh:maintenance-submit-cap";
+        core.terminal.set_team_timing(TeamTerminalTiming {
+            paste_gap: Duration::ZERO,
+            submit_cap: Duration::from_millis(50),
+            ..Default::default()
+        });
+        core.terminal
+            .test_terminal_worker(&worker.id, AgentKind::Claude, false);
+        core.terminal
+            .test_set_worker_hosts(&worker.id, vec![host.into()]);
+        core.terminal
+            .queue_team_task(&worker.id, "work", None)
+            .unwrap();
+        assert_eq!(tick_recorded(&core, &worker.id, true).len(), 1);
+        assert_eq!(tick_recorded(&core, &worker.id, true), ["\r"]);
+        // Pasted and entered, not taken up yet: the permit is held through the Enter.
+        assert_eq!(crate::hosts::maintenance::active_permits(host), 1);
+        std::thread::sleep(Duration::from_millis(80));
+        tick_recorded(&core, &worker.id, true);
+        assert_eq!(
+            crate::hosts::maintenance::active_permits(host),
+            0,
+            "the cap must let the permit go"
+        );
+        // The UserPromptSubmit of a later task lets its permit go as well.
+        core.terminal
+            .queue_team_task(&worker.id, "more", None)
+            .unwrap();
+        tick_recorded(&core, &worker.id, true);
+        tick_recorded(&core, &worker.id, true);
+        assert_eq!(crate::hosts::maintenance::active_permits(host), 1);
+        core.terminal.acknowledge_team_task(&worker.id);
+        assert_eq!(crate::hosts::maintenance::active_permits(host), 0);
+    }
+
+    // S-UB-8
+    #[test]
+    fn quick_input_refused_for_held_host() {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let host = "ssh:maintenance-quick-input";
+        let key = "host-quick:synthetic-input";
+        core.terminal
+            .quick
+            .lock()
+            .unwrap()
+            .insert(key.into(), host.into());
+        let hold = crate::hosts::maintenance::hold_for_op(host);
+        assert!(
+            matches!(core.terminal.quick_write(key, "private input"), Err(CoreError::Conflict(ref key)) if key == "host_maintenance")
+        );
+        drop(hold);
+        assert!(core.terminal.owns_quick(key));
+    }
+
     // S-UB-12
     #[test]
     fn new_session_sets_window_size_status_history() {
@@ -4825,6 +5165,7 @@ mod tests {
             resume: Option<&str>,
             _: crate::pty::Reservation<'_>,
             create: bool,
+            _: &[crate::hosts::maintenance::OperationPermit],
         ) -> Result<()> {
             self.calls
                 .borrow_mut()
@@ -5985,10 +6326,14 @@ echo "$T_ALT $T_MODE"
         let held = operation.lock().unwrap();
         let (entered, receive) = std::sync::mpsc::channel();
         let start = std::thread::spawn(move || {
-            runtime.start_if(&session, &mut || {
-                entered.send(()).unwrap();
-                Ok(false)
-            })
+            runtime.start_if(
+                &session,
+                &mut || {
+                    entered.send(()).unwrap();
+                    Ok(false)
+                },
+                &[],
+            )
         });
         let premature = receive.recv_timeout(Duration::from_millis(200)).is_ok();
         drop(held);
