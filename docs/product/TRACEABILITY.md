@@ -215,7 +215,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-UB-15 | crates/ac-core/src/hosts/gate.rs::ops_log_has_no_free_text |
 | S-OPS-1 | **ACCEPTED GAP**: Accepted gap: planned in M14-T07 |
 | S-OPS-2 | **ACCEPTED GAP**: Accepted gap: planned in M14-T07 |
-| S-OPS-3 | **ACCEPTED GAP**: Accepted gap: planned in M14-T05 |
+| S-OPS-3 | ui/src/ipc/fake.wsl.test.ts::fake_wsl_list_start_stop<br>crates/ac-core/src/ops/wsl.rs::distro_name_table<br>crates/ac-core/src/ops/wsl.rs::list_joins_hosts_and_sessions<br>crates/ac-core/src/ops/wsl.rs::start_only_listed_stopped<br>crates/ac-core/src/ops/wsl.rs::stop_needs_listed_distro<br>crates/ac-core/src/ops/wsl.rs::stop_refused_while_working<br>crates/ac-core/src/ops/wsl.rs::stop_refused_on_changed_count<br>crates/ac-core/src/ops/wsl.rs::stop_runs_terminate_argv_only<br>crates/ac-core/src/ops/wsl.rs::stop_rechecks_after_hold<br>crates/ac-core/src/ops/wsl.rs::stop_restore_stop_stays_restorable<br>crates/ac-core/src/ops/wsl.rs::stop_counts_done_and_chat_sessions<br>crates/ac-core/src/ops/wsl.rs::stop_only_running_distro<br>crates/ac-core/src/ops/wsl.rs::stop_marks_sessions_lost_wsl_stopped<br>crates/ac-core/src/ops/wsl.rs::backup_status_only_for_running_distro<br>crates/ac-core/src/ops/wsl.rs::failed_stop_releases_hold_and_never_marks_lost<br>crates/ac-core/src/ops/wsl.rs::never_shutdown_or_unregister |
 | S-OPS-4 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
 | S-OPS-5 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
 | S-OPS-6 | ui/src/ipc/fake.backup.test.ts::fake_backup_create_list_delete<br>crates/ac-core/src/ops/backup.rs::backup_refused_without_worktrees<br>crates/ac-core/src/ops/backup.rs::startup_sweep_removal_failure_keeps_row_and_opens<br>crates/ac-core/src/ops/backup.rs::nested_repositories_are_skipped<br>crates/ac-core/src/ops/backup.rs::cancel_before_commit_leaves_nothing<br>crates/ac-core/src/ops/backup.rs::cancel_after_commit_keeps_backup<br>crates/ac-core/src/ops/backup.rs::backup_parts_per_worktree<br>crates/ac-core/src/ops/backup.rs::work_backup_script_constant_read_only<br>crates/ac-core/src/ops/backup.rs::cap_and_big_file_skipped<br>crates/ac-core/src/ops/backup.rs::backup_cut_short_never_complete<br>crates/ac-core/src/ops/backup.rs::startup_sweeps_incomplete<br>crates/ac-core/src/ops/backup.rs::skipped_and_unreadable_status_are_dirty<br>crates/ac-core/src/ops/backup.rs::backup_refuses_unsupported_hosts_before_running<br>crates/ac-core/src/ops/backup.rs::backup_host_slug_collisions_stay_separate<br>crates/ac-core/src/ops/backup.rs::delete_only_inside_backups_root<br>crates/ac-core/tests/db_m14.rs::migration_m14_keeps_rows<br>crates/ac-core/tests/db_m14.rs::backup_survives_host_removal<br>crates/ac-core/tests/db_m14.rs::backup_kind_and_reason_checked |
@@ -270,7 +270,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UB-11: Accepted gap: planned in M13-T17
 - S-OPS-1: Accepted gap: planned in M14-T07
 - S-OPS-2: Accepted gap: planned in M14-T07
-- S-OPS-3: Accepted gap: planned in M14-T05
 - S-OPS-4: Accepted gap: planned in M14-T06
 - S-OPS-5: Accepted gap: planned in M14-T06
 - S-OPS-9: Accepted gap: planned in M14-T08

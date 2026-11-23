@@ -281,6 +281,49 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  async wslDistros(): Promise<import("../bindings/Distro").Distro[]> {
+    this.log("wslDistros");
+    return structuredClone(this.seed.wslDistros ?? []);
+  }
+  private wslDistro(name: string): import("../bindings/Distro").Distro {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("distro_name");
+    const distro = this.seed.wslDistros?.find(d => d.name.toLowerCase() === name.toLowerCase());
+    if (!distro) throw new Error("not found: distro");
+    return distro;
+  }
+  private wslGuard(distro: import("../bindings/Distro").Distro): void {
+    const hostId = distro.hostId ?? `wsl:${distro.name}`;
+    const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
+    const opRunning = this.seed.opsJobs?.find(j => j.phase === "running" && (j.hostId === hostId || j.distro?.toLowerCase() === distro.name.toLowerCase()))?.kind ?? null;
+    const reboot = this.reboots.get(hostId);
+    if (working.length || distro.working || opRunning || (reboot && !reboot.finished)) {
+      throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held: !!reboot && !reboot.finished })}`);
+    }
+  }
+  async wslStart(name: string): Promise<void> {
+    this.log("wslStart");
+    const distro = this.wslDistro(name);
+    if (distro.state !== "stopped") throw new Error("distro_not_stopped");
+    this.wslGuard(distro);
+    distro.state = "running";
+  }
+  async wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void> {
+    this.log("wslStop");
+    const distro = this.wslDistro(name);
+    if (distro.state !== "running") throw new Error("distro_not_running");
+    this.wslGuard(distro);
+    if (confirmedSessions !== distro.sessions) throw new Error("count_changed");
+    if (backupId !== null) {
+      const backup = this.seed.backups?.find(b => b.id === backupId);
+      const age = backup ? Date.now() - Date.parse(backup.createdAt) : NaN;
+      if (!backup?.complete || backup.hostId !== (distro.hostId ?? `wsl:${distro.name}`) || !(age >= 0 && age <= 600_000)) throw new Error("backup_not_usable");
+    }
+    distro.state = "stopped";
+    for (const session of this.sessions.filter(s => s.host_id === distro.hostId && s.mode === "terminal" && !["exited", "error"].includes(s.state))) {
+      this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== session.id);
+      this.seed.lostEntries.push({ sessionId: session.id, hostId: session.host_id, teamLeadId: session.team?.role === "worker" ? session.team.lead_id : null, reason: "wsl_stopped", foundAt: new Date().toISOString(), conversation: null });
+    }
+  }
   async backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> {
     this.log("backupNeed", hostId, action);
     const host = this.seed.hosts.find(h => h.id === hostId);

@@ -1,5 +1,6 @@
 //! Explicit host operations, with injected process execution.
 pub mod backup;
+pub mod wsl;
 use crate::{
     hosts::{
         gate::{self, HostGate, Priority},
@@ -79,6 +80,8 @@ impl OpsRunner for ProcRunner {
     fn local(&self, program: &Path, args: &[OsString], timeout: Duration) -> Result<Captured> {
         let mut command = crate::proc::cmd(program);
         command.args(args);
+        // Captured is text; request UTF-8 from local WSL listings before decoding.
+        command.env("WSL_UTF8", "1");
         crate::proc::run_capture(command, timeout)
             .ok_or_else(|| CoreError::Process("op_process_failed".into()))
     }
@@ -323,6 +326,13 @@ pub struct Busy {
     pub held: bool,
 }
 impl Busy {
+    fn conflict(&self, host: &str, kind: OpKind) -> CoreError {
+        gate::ops_log(host, None, kind.action(), "busy");
+        CoreError::Conflict(format!(
+            "ops_busy:{}",
+            serde_json::to_string(self).expect("busy serializes")
+        ))
+    }
     pub fn from_error(error: &str) -> Option<Self> {
         serde_json::from_str(error.strip_prefix("ops_busy:")?).ok()
     }
@@ -499,11 +509,7 @@ impl OpsService {
             None
         };
         if let Some(busy) = busy {
-            gate::ops_log(host, None, kind.action(), "busy");
-            return Err(CoreError::Conflict(format!(
-                "ops_busy:{}",
-                serde_json::to_string(&busy).expect("busy serializes")
-            )));
+            return Err(busy.conflict(host, kind));
         }
         for key in &keys {
             slots.insert(key.clone(), kind);
@@ -656,8 +662,8 @@ impl OpKind {
     fn action(self) -> &'static str {
         match self {
             Self::Reboot => "op_reboot",
-            Self::DistroStart => "op_distro_start",
-            Self::DistroStop => "op_distro_stop",
+            Self::DistroStart => "wsl_start",
+            Self::DistroStop => "wsl_stop",
             Self::DistroExport => "op_distro_export",
             Self::DistroImport => "op_distro_import",
             Self::DistroClone => "op_distro_clone",
