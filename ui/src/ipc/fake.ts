@@ -367,7 +367,7 @@ export class FakeApi implements Api {
     this.log("watchdogReport", hostId);
     const host = this.seed.hosts.find(h => h.id === hostId);
     if (!host) throw new Error("Host not found");
-    const unknown = { hostId, ok: false, procs: [], owner: [], findings: [] };
+    const unknown = { hostId, ok: false, procs: [], owner: [], findings: [], skipped: 0 };
     if (!["ssh", "wsl"].includes(host.kind) || !host.enabled || this.seed.settings.hosts_ops.watchdog.off_hosts.includes(hostId)) return unknown;
     return structuredClone({ ...this.seed.watchdogReport, hostId });
   }

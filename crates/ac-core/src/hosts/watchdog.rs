@@ -20,8 +20,6 @@ const TMUX_SOCKET_PREFIX: &str = "ac-";
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
 pub const SCAN_SCRIPT: &str = r#"export LC_ALL=C
 proc_root="${1:-/proc}"
-read -r uptime idle < "$proc_root/uptime" || exit 1
-uptime=${uptime%%.*}
 rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1
 records=$(printf '%s
 ' "$rows" | while read -r pid ppid uid rss elapsed args; do
@@ -51,8 +49,6 @@ AC_WATCHDOG_PS
   shift 8
   start=$1
   [ "$stat_ppid" = "$ppid" ] || continue
-  age=$((uptime - start / 100))
-  [ "$age" -ge "$((elapsed - 1))" ] && [ "$age" -le "$((elapsed + 1))" ] || continue
   fingerprint=$(sha256sum "$proc_root/$pid/cmdline") || continue
   fingerprint=${fingerprint%% *}
   after=$(cat "$proc_root/$pid/stat") || continue
@@ -81,7 +77,10 @@ echo @@servers
 uid=$(id -u) || exit 1
 for socket in "${TMUX_TMPDIR:-/tmp}/tmux-$uid"/ac-*; do
   [ -S "$socket" ] || continue
-  tmux -S "$socket" display-message -p '#{pid} #{socket_path}' || exit 1
+  server=$(tmux -S "$socket" display-message -p '#{pid} #{socket_path}') || exit 1
+  case "$records" in *"
+S ${server%% *} "*) printf '%s
+' "$server" ;; esac
 done
 echo @@end
 "#;
@@ -136,6 +135,8 @@ pub struct WatchdogReport {
     pub procs: Vec<ProcInfo>,
     pub owner: Vec<(u32, String)>,
     pub findings: Vec<Finding>,
+    /// Records dropped from this scan: a PID that changed or ended mid-scan, an unreadable line.
+    pub skipped: u32,
 }
 
 pub fn owner_of(procs: &[ProcInfo], tmux_servers: &[(u32, String)]) -> Vec<(u32, String)> {
@@ -160,119 +161,141 @@ pub fn owner_of(procs: &[ProcInfo], tmux_servers: &[(u32, String)]) -> Vec<(u32,
         .collect()
 }
 
-/// Complete, ordered sections only. A racing/unreadable proc stat invalidates the scan.
+fn section<'a>(lines: &mut std::str::Lines<'a>, end: &str) -> Option<Vec<&'a str>> {
+    let mut records = Vec::new();
+    loop {
+        let line = lines.next()?;
+        if line == end {
+            return Some(records);
+        }
+        records.push(line);
+    }
+}
+
+/// Complete, ordered sections only, else no scan. Inside them a record that does not parse, or
+/// whose PID lacks one matching record in every section, is skipped and counted.
 fn parse_scan(text: &str) -> Option<Scan> {
     let mut lines = text.lines();
     if lines.next()? != "@@ps" {
         return None;
     }
-    let mut ps = Vec::new();
-    loop {
-        let line = lines.next()?;
-        if line == "@@stat" {
-            break;
-        }
-        ps.push(line);
-    }
-    let mut stats = BTreeMap::new();
-    loop {
-        let line = lines.next()?;
-        if line == "@@cmdline" {
-            break;
-        }
-        let fields: Vec<_> = line.split_whitespace().collect();
-        if fields.len() != 6 {
-            return None;
-        }
-        let pid = fields[0].parse::<u32>().ok()?;
-        let ppid = fields[1].parse::<u32>().ok()?;
-        let start = fields[2].parse::<u64>().ok()?;
-        if start != fields[5].parse::<u64>().ok()? {
-            return None;
-        }
-        let ticks = fields[3]
-            .parse::<u64>()
-            .ok()?
-            .checked_add(fields[4].parse::<u64>().ok()?)?;
-        if stats.insert(pid, (ppid, start, ticks)).is_some() {
-            return None;
-        }
-    }
-    let mut hashes = BTreeMap::new();
-    loop {
-        let line = lines.next()?;
-        if line == "@@servers" {
-            break;
-        }
-        let (pid, hash) = line.split_once(' ')?;
-        let pid = pid.parse::<u32>().ok()?;
-        if hash.len() != 64
-            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
-            || hashes.insert(pid, hash.to_ascii_lowercase()).is_some()
-        {
-            return None;
-        }
-    }
-    let mut servers = Vec::new();
-    loop {
-        let line = lines.next()?;
-        if line == "@@end" {
-            break;
-        }
-        let (pid, path) = line.split_once(' ')?;
-        let pid = pid.parse::<u32>().ok()?;
-        let id = path.rsplit('/').next()?.strip_prefix(TMUX_SOCKET_PREFIX)?;
-        if !super::conversation::valid_conversation_id(id) || !stats.contains_key(&pid) {
-            return None;
-        }
-        if servers.iter().any(|(p, _)| *p == pid) {
-            return None;
-        }
-        servers.push((pid, id.to_owned()));
-    }
+    let ps = section(&mut lines, "@@stat")?;
+    let stat = section(&mut lines, "@@cmdline")?;
+    let cmdline = section(&mut lines, "@@servers")?;
+    let server_lines = section(&mut lines, "@@end")?;
     if lines.any(|l| !l.trim().is_empty()) {
         return None;
     }
+    // A PID with two records in one section has no single identity.
+    let mut bad = BTreeSet::new();
+    let mut stats = BTreeMap::new();
+    for line in &stat {
+        let record = (|| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.len() != 6 {
+                return None;
+            }
+            let start = fields[2].parse::<u64>().ok()?;
+            (start == fields[5].parse::<u64>().ok()?).then_some(())?;
+            let ticks = fields[3]
+                .parse::<u64>()
+                .ok()?
+                .checked_add(fields[4].parse::<u64>().ok()?)?;
+            Some((
+                fields[0].parse::<u32>().ok()?,
+                (fields[1].parse::<u32>().ok()?, start, ticks),
+            ))
+        })();
+        if let Some((pid, value)) = record {
+            if stats.insert(pid, value).is_some() {
+                bad.insert(pid);
+            }
+        }
+    }
+    let mut hashes = BTreeMap::new();
+    for line in &cmdline {
+        let Some((pid, hash)) = line.split_once(' ') else {
+            continue;
+        };
+        let Ok(pid) = pid.parse::<u32>() else {
+            continue;
+        };
+        if hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            && hashes.insert(pid, hash.to_ascii_lowercase()).is_some()
+        {
+            bad.insert(pid);
+        }
+    }
     let mut procs = Vec::new();
     let mut cpu_ticks = BTreeMap::new();
-    for line in ps {
-        let mut columns = line.splitn(7, '\t');
-        let mut column = || columns.next();
-        let pid = column()?.parse::<u32>().ok()?;
-        let ppid = column()?.parse::<u32>().ok()?;
-        let uid = column()?.parse::<u32>().ok()?;
-        let rss_kb = column()?.parse::<u64>().ok()?;
-        let elapsed_s = column()?.parse::<u64>().ok()?;
-        let comm = column()?;
-        let args = column()?;
-        if pid == 0 || !hashes.contains_key(&pid) {
-            return None;
+    let mut seen = BTreeSet::new();
+    for line in &ps {
+        let record = (|| {
+            let mut columns = line.splitn(7, '\t');
+            let mut column = || columns.next();
+            let pid = column()?.parse::<u32>().ok()?;
+            let ppid = column()?.parse::<u32>().ok()?;
+            let uid = column()?.parse::<u32>().ok()?;
+            let rss_kb = column()?.parse::<u64>().ok()?;
+            let elapsed_s = column()?.parse::<u64>().ok()?;
+            let comm = column()?;
+            let args = column()?;
+            (pid != 0 && hashes.contains_key(&pid)).then_some(())?;
+            let &(stat_ppid, start_ticks, ticks) = stats.get(&pid)?;
+            (ppid == stat_ppid).then_some(())?;
+            Some((
+                ProcInfo {
+                    pid,
+                    ppid,
+                    uid,
+                    start_ticks,
+                    rss_mb: rss_kb / 1024,
+                    cpu_pct: 0.0,
+                    elapsed_s,
+                    comm: comm.into(),
+                    args: args.chars().take(200).collect(),
+                },
+                ticks,
+            ))
+        })();
+        if let Some((p, ticks)) = record {
+            if !seen.insert(p.pid) {
+                bad.insert(p.pid);
+            }
+            cpu_ticks.insert((p.pid, p.start_ticks), ticks);
+            procs.push(p);
         }
-        let (stat_ppid, start_ticks, ticks) = stats.remove(&pid)?;
-        if ppid != stat_ppid {
-            return None;
-        }
-        cpu_ticks.insert((pid, start_ticks), ticks);
-        procs.push(ProcInfo {
-            pid,
-            ppid,
-            uid,
-            start_ticks,
-            rss_mb: rss_kb / 1024,
-            cpu_pct: 0.0,
-            elapsed_s,
-            comm: comm.into(),
-            args: args.chars().take(200).collect(),
-        });
     }
-    if procs.is_empty() || !stats.is_empty() || hashes.len() != procs.len() {
+    procs.retain(|p| !bad.contains(&p.pid));
+    cpu_ticks.retain(|(pid, _), _| !bad.contains(pid));
+    hashes.retain(|pid, _| procs.iter().any(|p| p.pid == *pid));
+    let mut servers: Vec<(u32, String)> = Vec::new();
+    for line in &server_lines {
+        let record = (|| {
+            let (pid, path) = line.split_once(' ')?;
+            let pid = pid.parse::<u32>().ok()?;
+            let id = path.rsplit('/').next()?.strip_prefix(TMUX_SOCKET_PREFIX)?;
+            (super::conversation::valid_conversation_id(id)
+                && hashes.contains_key(&pid)
+                && !servers.iter().any(|(p, _)| *p == pid))
+            .then(|| (pid, id.to_owned()))
+        })();
+        servers.extend(record);
+    }
+    if procs.is_empty() {
         return None;
     }
+    // Each kept process used one record in each of three sections, each kept server one.
+    let skipped = (ps.len() + stat.len() + cmdline.len() + server_lines.len()
+        - 3 * procs.len()
+        - servers.len()) as u32;
     Some(Scan {
         procs,
         servers,
         hashes,
         cpu_ticks,
+        skipped,
     })
 }
 struct Scan {
@@ -280,6 +303,7 @@ struct Scan {
     servers: Vec<(u32, String)>,
     hashes: BTreeMap<u32, String>,
     cpu_ticks: BTreeMap<(u32, u64), u64>,
+    skipped: u32,
 }
 
 #[derive(Default)]
@@ -399,6 +423,7 @@ impl History {
             procs: scan.procs,
             owner,
             findings,
+            skipped: scan.skipped,
         }
     }
 }
@@ -425,6 +450,7 @@ fn unknown(host: &str) -> WatchdogReport {
         procs: vec![],
         owner: vec![],
         findings: vec![],
+        skipped: 0,
     }
 }
 #[derive(Default)]
@@ -843,13 +869,18 @@ mod tests {
     // S-UB-9
     #[test]
     fn reused_pid_inside_scan_is_not_merged() {
-        let text = FIXTURE.replace("11 10 420 0 0 420", "11 10 420 0 0 999");
-        assert!(parse_scan(&text).is_none());
-        let single = FIXTURE.replace("11 10 420 0 0 420", "11 10 420 0 0");
-        assert!(
-            parse_scan(&single).is_none(),
-            "a single stat read cannot establish identity"
-        );
+        // PID 10 is also the tmux server: its records go, the rest of the scan stays.
+        for stat in ["10 1 100 0 0 999", "10 1 100 0 0"] {
+            let parsed = parse_scan(&FIXTURE.replace("10 1 100 0 0 100", stat))
+                .expect("one bad record must not reject the scan");
+            assert_eq!(
+                parsed.procs.iter().map(|p| p.pid).collect::<Vec<_>>(),
+                [11, 12],
+                "a changed or single stat read cannot establish identity"
+            );
+            assert!(parsed.servers.is_empty() && !parsed.hashes.contains_key(&10));
+            assert_eq!(parsed.skipped, 4);
+        }
     }
     // S-UB-9
     #[test]
@@ -908,33 +939,150 @@ mod tests {
     // S-UB-9
     #[test]
     fn real_scan_script_normalizes_stat_comm() {
+        let parsed = fake_scan(
+            &[(
+                "11",
+                "11 (odd )\n\t(comm) S 10 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n",
+            )],
+            &[("ps", "printf '11 10 1000 1024 200 demo\n'")],
+            &[],
+        )
+        .expect("real script framing");
+        assert_eq!(parsed.procs.len(), 1);
+        assert_eq!(parsed.procs[0].start_ticks, 420);
+        assert_eq!(parsed.procs[0].comm, "odd )??(comm");
+    }
+    // S-UB-9
+    #[test]
+    fn reused_tmux_server_pid_drops_only_that_pid() {
+        let parsed = fake_scan(
+            &[
+                ("11", "11 (demo) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n"),
+                ("12", "12 (tmux) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 500 0\n"),
+            ],
+            &[
+                (
+                    "ps",
+                    "case \"$2\" in 11) echo '11 1 1000 1024 200 demo';; 12) echo '12 1 1000 1024 200 tmux';; *) printf '11 1 1000 1024 200 demo\n12 1 1000 1024 200 tmux\n';; esac",
+                ),
+                // The second read of 12's stat belongs to a new process with the same PID.
+                (
+                    "cat",
+                    "case \"$1\" in */12/stat) [ -e seen-12 ] && { sed 's/ 500 0$/ 501 0/' \"$1\"; exit 0; }; : > seen-12;; esac\nwhile IFS= read -r line; do printf '%s\n' \"$line\"; done < \"$1\"",
+                ),
+                ("tmux", "echo \"12 $2\""),
+            ],
+            &[&format!("ac-{SESSION}")],
+        )
+        .expect("one reused PID must not invalidate the scan");
+        assert_eq!(parsed.procs.iter().map(|p| p.pid).collect::<Vec<_>>(), [11]);
+        assert!(parsed.servers.is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn stable_pid_read_late_in_slow_scan_is_kept() {
+        // `ps -eo` ran at uptime 204 s; this PID's own row is read 15 s later.
+        let parsed = fake_scan(
+            &[("11", "11 (demo) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n")],
+            &[(
+                "ps",
+                "case \"$1\" in -p) echo '11 1 1000 1024 215 demo';; *) echo '11 1 1000 1024 200 demo';; esac",
+            )],
+            &[],
+        )
+        .expect("a stable PID read late must be kept");
+        assert_eq!(parsed.procs.len(), 1);
+        assert_eq!(parsed.procs[0].elapsed_s, 215);
+    }
+    // S-UB-9
+    #[test]
+    fn old_scan_write_and_host_replace_are_atomic() {
+        let (sampler, _) = sampler();
+        let db = sampler.db.clone();
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let mut replacer = None;
+        let mut deleted_during_write = false;
+        collect(
+            &db,
+            &host,
+            &sampler.read,
+            &sampler.reports,
+            &|_| true,
+            || {
+                // The old scan has passed its checks and is about to write its report.
+                let other = db.clone();
+                replacer = Some(std::thread::spawn(move || {
+                    let hosts = super::super::HostService::new(other);
+                    hosts.remove("ssh:demo").unwrap();
+                    hosts.add_ssh("demo").unwrap();
+                }));
+                std::thread::sleep(Duration::from_millis(300));
+                deleted_during_write = super::super::HostService::new(db.clone())
+                    .get("ssh:demo")
+                    .is_err();
+                0
+            },
+        );
+        replacer.unwrap().join().unwrap();
+        assert!(
+            !deleted_during_write,
+            "host row changed while an old scan held the report cache"
+        );
+        assert!(
+            !sampler.report("ssh:demo").ok,
+            "old scan data on re-added alias"
+        );
+        assert!(sampler.reports.lock().unwrap().is_empty());
+    }
+    /// Runs the real `SCAN_SCRIPT` on a fake proc tree: `procs` are (pid, stat), `bins` are fake
+    /// commands first on PATH (`id` prints 1000), `sockets` are tmux socket names in tmux-1000.
+    fn fake_scan(procs: &[(&str, &str)], bins: &[(&str, &str)], sockets: &[&str]) -> Option<Scan> {
         let dir = crate::testing::temp_dir();
         let root = dir.path().join("proc tree");
-        std::fs::create_dir_all(root.join("11")).unwrap();
-        std::fs::write(
-            root.join("11/stat"),
-            "11 (odd )\n\t(comm) S 10 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n",
-        )
-        .unwrap();
-        std::fs::write(root.join("11/cmdline"), b"demo\0").unwrap();
+        for (pid, stat) in procs {
+            std::fs::create_dir_all(root.join(pid)).unwrap();
+            std::fs::write(root.join(pid).join("stat"), stat).unwrap();
+            std::fs::write(root.join(pid).join("cmdline"), b"demo\0").unwrap();
+        }
         std::fs::write(root.join("uptime"), "204.20 0\n").unwrap();
         let bin = dir.path().join("bin");
         std::fs::create_dir(&bin).unwrap();
-        std::fs::write(
-            bin.join("ps"),
-            "#!/bin/sh\nprintf '11 10 1000 1024 200 demo\n'\n",
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(bin.join("ps"), std::fs::Permissions::from_mode(0o755))
-                .unwrap();
+        for (name, body) in [("id", "echo 1000")].iter().chain(bins) {
+            std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
+        }
+        let tmux = dir.path().join("tmux-1000");
+        std::fs::create_dir(&tmux).unwrap();
+        for name in sockets {
+            let path = tmux.join(name);
+            // msys reports a system-attribute file with this header as a socket.
+            #[cfg(windows)]
+            {
+                use std::io::Write;
+                use std::os::windows::fs::OpenOptionsExt;
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .attributes(0x4)
+                    .open(&path)
+                    .unwrap()
+                    .write_all(b"!<socket >1 s 00000000-00000000-00000000-00000000")
+                    .unwrap();
+            }
+            #[cfg(unix)]
+            std::os::unix::net::UnixListener::bind(&path).unwrap();
         }
         let output = super::super::conversation::tests::run_sh(
             dir.path(),
-            r#"if command -v cygpath >/dev/null 2>&1; then FAKE_BIN=$(cygpath -u "$FAKE_BIN"); PROC_ROOT=$(cygpath -u "$PROC_ROOT"); fi
-PATH="$FAKE_BIN:$PATH"; export PATH; sh -c "$SCAN" sh "$PROC_ROOT""#,
+            r#"if command -v cygpath >/dev/null 2>&1; then FAKE_BIN=$(cygpath -u "$FAKE_BIN"); PROC_ROOT=$(cygpath -u "$PROC_ROOT"); TMUX_TMPDIR=$(cygpath -u "$TMUX_TMPDIR"); fi
+PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#,
             &[
                 ("FAKE_BIN", bin.to_str().unwrap()),
                 ("PROC_ROOT", root.to_str().unwrap()),
@@ -947,11 +1095,7 @@ PATH="$FAKE_BIN:$PATH"; export PATH; sh -c "$SCAN" sh "$PROC_ROOT""#,
             "local script failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let parsed =
-            parse_scan(&String::from_utf8(output.stdout).unwrap()).expect("real script framing");
-        assert_eq!(parsed.procs.len(), 1);
-        assert_eq!(parsed.procs[0].start_ticks, 420);
-        assert_eq!(parsed.procs[0].comm, "odd )??(comm");
+        parse_scan(&String::from_utf8(output.stdout).unwrap())
     }
     fn proc(pid: u32, ppid: u32) -> ProcInfo {
         ProcInfo {
@@ -975,6 +1119,7 @@ PATH="$FAKE_BIN:$PATH"; export PATH; sh -c "$SCAN" sh "$PROC_ROOT""#,
             procs,
             servers: vec![(10, SESSION.into())],
             hashes: BTreeMap::new(),
+            skipped: 0,
         }
     }
 
@@ -1208,8 +1353,6 @@ PATH="$FAKE_BIN:$PATH"; export PATH; sh -c "$SCAN" sh "$PROC_ROOT""#,
         let allowed = [
             "export LC_ALL=C",
             "proc_root=\"${1:-/proc}\"",
-            "read -r uptime idle < \"$proc_root/uptime\" || exit 1",
-            "uptime=${uptime%%.*}",
             "rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1",
             "records=$(printf '%s",
             "' \"$rows\" | while read -r pid ppid uid rss elapsed args; do",
@@ -1239,8 +1382,6 @@ PATH="$FAKE_BIN:$PATH"; export PATH; sh -c "$SCAN" sh "$PROC_ROOT""#,
             "shift 8",
             "start=$1",
             "[ \"$stat_ppid\" = \"$ppid\" ] || continue",
-            "age=$((uptime - start / 100))",
-            "[ \"$age\" -ge \"$((elapsed - 1))\" ] && [ \"$age\" -le \"$((elapsed + 1))\" ] || continue",
             "fingerprint=$(sha256sum \"$proc_root/$pid/cmdline\") || continue",
             "fingerprint=${fingerprint%% *}",
             "after=$(cat \"$proc_root/$pid/stat\") || continue",
@@ -1265,7 +1406,10 @@ PATH="$FAKE_BIN:$PATH"; export PATH; sh -c "$SCAN" sh "$PROC_ROOT""#,
             "uid=$(id -u) || exit 1",
             "for socket in \"${TMUX_TMPDIR:-/tmp}/tmux-$uid\"/ac-*; do",
             "[ -S \"$socket\" ] || continue",
-            "tmux -S \"$socket\" display-message -p '#{pid} #{socket_path}' || exit 1",
+            "server=$(tmux -S \"$socket\" display-message -p '#{pid} #{socket_path}') || exit 1",
+            "case \"$records\" in *\"",
+            "S ${server%% *} \"*) printf '%s",
+            "' \"$server\" ;; esac",
             "done",
             "echo @@end",
         ];

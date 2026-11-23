@@ -486,7 +486,7 @@ export function defaultSeed(): Seed {
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
       { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false, target: null, work_root: null },
     ],
-    watchdogReport: { ok: true, procs: [], owner: [], findings: [] },
+    watchdogReport: { ok: true, procs: [], owner: [], findings: [], skipped: 0 },
     rebootCheck: {
       permission: "sudo", sudoersHint: "demo ALL=(root) NOPASSWD: /usr/sbin/reboot",
       liveTmux: 0, dirty: [], rebootRequired: true, updates: 12, securityUpdates: 5,

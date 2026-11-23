@@ -2,4 +2,8 @@
 import type { Finding } from "./Finding";
 import type { ProcInfo } from "./ProcInfo";
 
-export type WatchdogReport = { hostId: string, ok: boolean, procs: Array<ProcInfo>, owner: Array<[number, string]>, findings: Array<Finding>, };
+export type WatchdogReport = { hostId: string, ok: boolean, procs: Array<ProcInfo>, owner: Array<[number, string]>, findings: Array<Finding>, 
+/**
+ * Records dropped from this scan: a PID that changed or ended mid-scan, an unreadable line.
+ */
+skipped: number, };
