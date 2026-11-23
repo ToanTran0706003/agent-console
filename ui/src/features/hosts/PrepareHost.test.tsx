@@ -48,6 +48,8 @@ it("only fixable missing keys are offered and sent", async () => {
   expect(confirm).toHaveTextContent("apt-get install --no-upgrade tmux");
   expect(confirm).toHaveTextContent("mkdir -p");
   expect(confirm).not.toHaveTextContent("Codex");
+  expect(confirm).toHaveTextContent("tmux: làm mới danh sách gói (apt-get update) rồi cài, không nâng cấp gói đã có.");
+  expect(confirm).not.toHaveTextContent("Git"); // only tmux is missing
   expect(install).not.toHaveBeenCalled();
   await user.click(within(confirm).getByRole("button", { name: "Cài ngay trên Ubuntu" }));
   await waitFor(() => expect(install).toHaveBeenCalledWith("wsl:Ubuntu", ["tmux", "work_root"], expect.any(Number), expect.any(Number), expect.any(Function)));
@@ -57,7 +59,7 @@ it("sudo none offers copy commands and no install button", async () => {
   await setup(api => { api.seed.provisionReports!["wsl:Ubuntu"]!.items.find(i => i.key === "sudo")!.detail = "none"; });
   expect(screen.queryByRole("button", { name: "Cài phần còn thiếu" })).toBeNull();
   expect(screen.getByText("Cài đặt cần quyền sudo. Sao chép lệnh và nhờ người có quyền chạy trên máy này.")).toBeVisible();
-  expect(screen.getByText("sudo apt-get install --no-upgrade tmux")).toBeVisible();
+  expect(screen.getByText("sudo apt-get update && sudo apt-get install --no-upgrade tmux")).toBeVisible();
 });
 // S-OPS-1
 it("Copy writes the exact command and shows feedback", async () => {
@@ -172,4 +174,26 @@ it("language changes translate the checklist and summary", async () => {
   act(() => setLanguage("en"));
   expect(screen.getByRole("heading", { name: "Needed for sessions" })).toBeVisible();
   expect(within(screen.getByRole("group", { name: "sudo access" })).getByText("You will type your sudo password in the terminal during installation.")).toBeVisible();
+});
+// S-OPS-2
+it("sudo none says nothing about installing when nothing installable is missing", async () => {
+  await setup(api => {
+    const items = api.seed.provisionReports!["wsl:Ubuntu"]!.items;
+    items.find(i => i.key === "sudo")!.detail = "none";
+    Object.assign(items.find(i => i.key === "tmux")!, { state: "ready" });
+  });
+  expect(screen.queryByText("Cài đặt cần quyền sudo. Sao chép lệnh và nhờ người có quyền chạy trên máy này.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cài phần còn thiếu" })).toBeNull();
+});
+// S-OPS-2
+it("only the work folder missing: no apt line in the confirm", async () => {
+  const { user } = await setup(api => {
+    const items = api.seed.provisionReports!["wsl:Ubuntu"]!.items;
+    Object.assign(items.find(i => i.key === "tmux")!, { state: "ready" });
+    Object.assign(items.find(i => i.key === "work_root")!, { state: "missing", fixable: true });
+  });
+  await user.click(screen.getByRole("button", { name: "Cài phần còn thiếu" }));
+  const confirm = screen.getByRole("alertdialog", { name: "Cài phần còn thiếu trên Ubuntu" });
+  expect(confirm).toHaveTextContent("mkdir -p");
+  expect(confirm).not.toHaveTextContent("apt-get");
 });

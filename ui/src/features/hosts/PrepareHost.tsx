@@ -20,7 +20,7 @@ const installable: ProvisionKey[] = ["git", "tmux", "work_root"];
 const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
 function command(item: ProvisionItem, root: string | null): string | null {
   if (item.copyCommand) return item.copyCommand;
-  if (item.key === "git" || item.key === "tmux") return `sudo apt-get install --no-upgrade ${item.key}`;
+  if (item.key === "git" || item.key === "tmux") return `sudo apt-get update && sudo apt-get install --no-upgrade ${item.key}`;
   if (item.key === "work_root" && root) return `mkdir -p -- ${quote(root)}`;
   return null;
 }
@@ -68,6 +68,7 @@ export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; e
     api.provisionTerminal(host.id, install ?? [], cols, rows, data), [api, host.id, install]);
   const sudo = report?.items.find(item => item.key === "sudo")?.detail;
   const fixes = report?.items.filter(item => item.state === "missing" && item.fixable && installable.includes(item.key)) ?? [];
+  const packages = fixes.filter(item => item.key === "git" || item.key === "tmux").map(item => t(`op14.item.${item.key}`)).join(t("op14.and"));
   const canInstall = fixes.length > 0 && sudo !== "none" && eligible;
   const summary = report ? t(report.ready ? "op14.ready" : "op14.summary", { n: report.items.filter(item => item.state === "missing").length }) : "";
   function translatedError(e: unknown) {
@@ -111,12 +112,12 @@ export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; e
                     copyTimer.current = setTimeout(() => setCopied(null), 2000);
                   }, () => { if (generation === copyGeneration.current) setError("unknown"); });
                 }}>{t(copied === key ? "op14.copied" : "op14.copy")}</button>
-                  <button type="button" className="btn btn-ghost btn-sm" aria-label={`${t("op14.quick")} · ${name}`} onClick={onQuickTerminal}>{t("op14.quick")}</button></div>
+                  {!install && <button type="button" className="btn btn-ghost btn-sm" aria-label={`${t("op14.quick")} · ${name}`} onClick={onQuickTerminal}>{t("op14.quick")}</button>}</div>
               </>}
             </div>;
           })}
         </section>)}
-        {sudo === "none" && <p className="prepare-summary">{t("op14.sudoRequired")}</p>}
+        {sudo === "none" && fixes.length > 0 && <p className="prepare-summary">{t("op14.sudoRequired")}</p>}
         {canInstall && !install && <div className="prepare-install">
           <p>{t("op14.onlyThese")}</p>
           {fixes.map(item => <pre className="prepare-command" key={item.key}><code>{command(item, host.work_root)}</code></pre>)}
@@ -132,7 +133,7 @@ export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; e
     {confirm && canInstall && <Modal title={t("op14.confirm", { name: host.name })} role="alertdialog" closeLabel={t("op14.cancel")} onClose={() => setConfirm(false)}>
       <p>{t("op14.onlyThese")}</p>
       {fixes.map(item => <pre className="prepare-command" key={item.key}><code>{command(item, host.work_root)}</code></pre>)}
-      <p>{t("op14.aptUpdate")}</p>
+      {packages && <p>{t("op14.aptUpdate", { names: packages })}</p>}
       {sudo === "password" && <p>{t("op14.notice")}</p>}
       <div className="prepare-actions"><button type="button" className="btn btn-outline" onClick={() => setConfirm(false)}>{t("op14.cancel")}</button><button type="button" className="btn btn-primary" onClick={() => { setConfirm(false); setError(null); setInstall(fixes.map(item => item.key)); }}>{t("op14.confirmInstall", { name: host.name })}</button></div>
     </Modal>}

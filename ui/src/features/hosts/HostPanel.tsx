@@ -70,7 +70,7 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
       <button type="button" className="btn btn-ghost btn-sm" disabled={!eligible || !!busy} aria-expanded={quick} onClick={() => setQuick(open => !open)}>{t(quick ? "vm22.closeQuick" : "vm22.quick")}</button>
     </div>
     {quick && eligible && <QuickTerminal hostId={host.id} />}
-    {prepare && host.enabled && <PrepareHost host={host} eligible={eligible} onQuickTerminal={() => setQuick(true)} />}
+    {prepare && host.enabled && <PrepareHost host={host} eligible={eligible} onQuickTerminal={() => { setQuick(true); requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-modal-terminal] textarea")?.focus()); }} />}
     {error && <p className="modal-error" role="alert">{error}</p>}
     <h3>{t("vm22.ports")}</h3>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
