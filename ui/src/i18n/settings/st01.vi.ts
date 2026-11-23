@@ -1,0 +1,15 @@
+export default {
+  "quit.title": "Thoát {app}?",
+  "quit.body": "{sessions} và {terminals} vẫn đang chạy. Thoát sẽ dừng chúng.",
+  "quit.sessions": "{n} phiên agent",
+  "quit.terminals": "{n} terminal",
+  "quit.sessionsOnly": "{n} phiên agent vẫn đang chạy. Thoát sẽ dừng chúng.",
+  "quit.terminalsOnly": "{n} terminal vẫn đang chạy. Thoát sẽ dừng chúng.",
+  "quit.uncounted": "Một số việc vẫn đang chạy. Thoát sẽ dừng chúng.",
+  "quit.stay": "Ở lại",
+  "quit.quit": "Thoát",
+  "quit.hint": "Tắt hỏi trong Cài đặt › Chung",
+  "quit.failed": "Không thể thoát {app}.",
+  "quit.cancelFailed": "Không thể hủy yêu cầu thoát.",
+  "quit.pendingFailed": "Không thể kiểm tra yêu cầu thoát đang chờ. {detail}",
+};
