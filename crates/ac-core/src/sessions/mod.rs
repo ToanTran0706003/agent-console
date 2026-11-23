@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::agents::event::AgentEvent;
 use crate::db::{sessions as queries, Db};
@@ -32,10 +32,70 @@ use runtime::{RuntimeReporter, SessionRuntime};
 use state::{next_state, StateInput};
 
 type DeleteCheck<'a> = dyn Fn(&Session) -> Result<()> + 'a;
+type ActivityClock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
+const ACTIVITY_EMIT_EVERY: Duration = Duration::from_secs(30);
+
+struct ActivityEmissions {
+    clock: ActivityClock,
+    /// Per session: when it was last announced and the card announced (its `updated_at` aside).
+    last: HashMap<String, (Instant, Session)>,
+}
+
+/// Tracks all session announcements, including those emitted by lifecycle and naming hooks.
+struct SessionEvents {
+    inner: Arc<dyn EventSink>,
+    activity: Mutex<ActivityEmissions>,
+}
+
+impl SessionEvents {
+    /// `force`: announce even when only `updated_at` moved within the 30 s window. An append is compared with the
+    /// card last ANNOUNCED (not the row before it), so an activity skipped by the window surfaces with the first
+    /// append after it, and a stale snapshot announced out of order is corrected by the next append.
+    fn emit_session_changed(&self, session: Session, force: bool) {
+        // The lock is held across the emit so the card recorded is always the one the UI got last (two appends of one
+        // session racing cannot record one order and announce the other). The sink never calls back into sessions.
+        let mut activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = (activity.clock)();
+        let quiet = activity.last.get(&session.id).is_some_and(|(at, card)| {
+            now.duration_since(*at) < ACTIVITY_EMIT_EVERY
+                && Session {
+                    updated_at: card.updated_at.clone(),
+                    ..session.clone()
+                } == *card
+        });
+        if quiet && !force {
+            return;
+        }
+        // ponytail: no DB lookup here (an emit can run while a caller holds the connection); an announcement
+        // racing a delete may leave one entry behind for a removed id. Prune by age if that ever matters.
+        activity
+            .last
+            .insert(session.id.clone(), (now, session.clone()));
+        self.inner.emit(CoreEvent::SessionChanged(session));
+    }
+
+    fn forget(&self, id: &str) {
+        self.activity
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .last
+            .remove(id);
+    }
+}
+
+impl EventSink for SessionEvents {
+    fn emit(&self, event: CoreEvent) {
+        match event {
+            CoreEvent::SessionChanged(session) => self.emit_session_changed(session, true),
+            event => self.inner.emit(event),
+        }
+    }
+}
 
 pub struct SessionService {
     pub(crate) db: Arc<Db>,
-    sink: Arc<dyn EventSink>,
+    sink: SessionEvents,
     runtime: Arc<dyn SessionRuntime>,
     settings: Arc<SettingsService>,
     projects: Arc<ProjectService>,
@@ -251,8 +311,14 @@ impl SessionService {
         projects: Arc<ProjectService>,
     ) -> Arc<SessionService> {
         let service = Arc::new_cyclic(|weak| Self {
+            sink: SessionEvents {
+                inner: sink,
+                activity: Mutex::new(ActivityEmissions {
+                    clock: Arc::new(Instant::now),
+                    last: HashMap::new(),
+                }),
+            },
             db,
-            sink,
             runtime,
             settings,
             projects,
@@ -264,6 +330,16 @@ impl SessionService {
         });
         hooks::lifecycle::start(&service);
         service
+    }
+
+    #[cfg(feature = "testing")]
+    #[doc(hidden)]
+    pub fn set_activity_clock(&self, clock: ActivityClock) {
+        self.sink
+            .activity
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clock = clock;
     }
 
     pub fn create(&self, input: CreateSessionInput) -> Result<Session> {
@@ -773,8 +849,7 @@ impl SessionService {
         if self.runtime.supports_remote_terminal() {
             hooks::lifecycle::detect_remote_startup(&self.db)?;
         }
-        let (mut changed, resume) =
-            hooks::lifecycle::recover_after_restart(&self.db, self.sink.as_ref())?;
+        let (mut changed, resume) = hooks::lifecycle::recover_after_restart(&self.db, &self.sink)?;
         if self.settings.get()?.worktree.auto_resume_on_restart {
             for id in resume {
                 let session = self.set_state_input(&id, StateInput::Woke)?;
@@ -1297,6 +1372,7 @@ impl SessionService {
     }
 
     pub(crate) fn forget_removed(&self, id: &str) -> Result<()> {
+        self.sink.forget(id);
         self.runtime.forget(id)?;
         self.first_message_prefixes
             .lock()
@@ -1456,13 +1532,14 @@ impl SessionService {
             queries::append(&tx, &session, &item, focused.as_deref() == Some(id))?;
             let session = queries::get(&tx, id)?;
             tx.commit()?;
+
             (item, session)
         };
         self.sink.emit(CoreEvent::TranscriptAppended {
             session_id: id.into(),
             item: item.clone(),
         });
-        self.sink.emit(CoreEvent::SessionChanged(session));
+        self.sink.emit_session_changed(session, false);
         Ok(item)
     }
 
@@ -1512,7 +1589,7 @@ impl SessionService {
         }
         hooks::first_prompt::rename_from_first_message(
             &self.db,
-            self.sink.as_ref(),
+            &self.sink,
             &self.settings.get()?,
             id,
             text,
