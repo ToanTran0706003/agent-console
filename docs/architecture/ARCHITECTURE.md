@@ -317,6 +317,10 @@ pub enum AgentEvent {
 }
 ```
 
+*M16 (23/11/2026, §20.2):* `Unknown { raw: String }` is read-only (a row that does not parse; never appended), and
+`PermissionResolved` / `QuestionResolved` gain `#[serde(default)] app_closed: bool`. Rows are decoded with
+`AgentEvent::decode`, never `serde_json::from_str(..)?`.
+
 Persistence rule: every event except `AssistantDelta` and `RateLimit` is appended to `transcript`; `RateLimit` updates `usage_snapshots`.
 
 ### 5.2 Handle
@@ -1183,3 +1187,71 @@ sessions, without_cost }`; `HunkRef { path, header, hash }`; `MergeOutcome`, `Me
   the head the dialog showed, and aborts on conflict; hunk staging re-reads the diff and touches the index only.
 - Toast text is set through the XML DOM (never string-built), request text ≤ 120 chars, controls stripped.
 - Hints that name a key read the live binding (`useShortcutLabel`); a test forbids hard-coded key text in UI code.
+
+## 20. Stability and performance (M16, decided 2026-11-23)
+
+No new module: each fix sits where the defect is. Plan: `docs/plans/M16-stability-performance.md` (decisions D1–D9).
+
+### 20.1 Error codes (S-GL-13)
+- `crates/ac-core/src/error.rs`: `ErrorCode` (ts-rs, snake_case). Generic codes, one per `CoreError` kind: `io`,
+  `database`, `git`, `not_found`, `conflict`, `invalid`, `process`, `timeout`, `internal`; specific codes for each
+  distinct user-facing message (`project_name_taken`, `folder_exists`, `path_outside_worktree`, … the M16-T08a
+  inventory). `CoreError::Coded { code, detail }`, `CoreError::code()`, `CoreError::coded(code, detail)`.
+- Wire format (D5): commands keep `Result<T, String>`; every `CoreError` becomes `"[<code>] <detail>"` through
+  `ac_core::error::ipc_error`, used by `src-tauri/src/commands/mod.rs::blocking` and every other `CoreError` → `String`
+  in `commands/*.rs`. Structured errors that exist (`DbError`) are unchanged.
+- UI: `ui/src/ipc/errorText.ts` `describeError(e) -> { code, title, detail }`; titles from `error.code.<code>` keys via an
+  exhaustive `Record<ErrorCode, Key>`; `errorText(e)` returns the title; `ErrorState` copies title + code + detail.
+
+### 20.2 Transcript
+- `session_open(id, limit: Option<u32>) -> TranscriptPage`: the newest `limit` rows (default 200), extended back to the
+  oldest unresolved `PermissionRequested` / `QuestionAsked`; marks read and focuses as before. Older pages:
+  `session_transcript_page` (existing), now in `Api` as `sessionTranscriptPage`.
+- `AgentEvent::Unknown { raw }` (§5.1): `AgentEvent::decode(json)` maps a parse failure to it (raw cut at 2 KiB);
+  `append_event` refuses it.
+- Restart (S-CH-14): `sessions/hooks/lifecycle.rs` closes open requests with `PermissionResolved { decision: Deny,
+  auto: true, app_closed: true }` / `QuestionResolved { answers: None, auto: true, app_closed: true }` and appends
+  `Notice { text: "notice.turn_interrupted_app_closed" }`, in the start-up transaction, before any auto-resume.
+- UI store: pages, `retain(id)`, `KEEP_TRANSCRIPTS = 3`, deltas flushed once per animation frame, `groupIncremental`
+  reusing the blocks before the last closed turn.
+
+### 20.3 Events
+| Event | Payload | Emitted when |
+|---|---|---|
+| `session-changed` | `Session` | *changed:* from an append only when a field other than `updated_at` changed, or `updated_at` alone after 30 s (`ACTIVITY_EMIT_EVERY`); every other path as before |
+| `lost-changed` | `null` | the lost-session rows changed (start-up detection, dismiss, restore, stop record); once per operation |
+| `app://quit-requested` | `RunningWork` | a quit needs confirmation; once per ask generation |
+
+`CoreEvent` gains `LostChanged`. PTY output (§6.2 note) is batched in `pty.rs`: the first read after ≥ 16 ms of quiet is
+sent at once, later reads are joined until 16 ms or 64 KiB.
+
+### 20.4 Commands
+| Command | Args | Returns |
+|---|---|---|
+| `app_quit` | `force: bool` | `()` (not forced: asks through the gate; forced: exits) |
+| `app_quit_pending` | – | `Option<RunningWork>` |
+| `app_quit_cancel` | – | `()` |
+| `app_restart` | – | never returns (`AppHandle::restart`) |
+| `team_budget_set` | `lead_id, budget: Option<u64>` | `TeamView` (`None` follows Settings › Team; `Some(0)` = none) |
+| `ledger_draft` | `session_id, fresh: bool` | `DraftResult` (*changed:* reuses an unsent draft unless `fresh`) |
+| `session_open` | `id, limit: Option<u32>` | `TranscriptPage` (*changed*, §20.2) |
+
+Each has a FakeApi implementation in the task that adds or changes it.
+
+### 20.5 Rules
+- **Quit gate** (`src-tauri/src/quit.rs`): close button without tray-hide, Alt+F4 and tray Quit call `request_quit`;
+  `decide_quit(force, confirm_close_running, Core::running_work(), shutting_down)`; Windows ending the session exits.
+  `shutdown` runs once.
+- **Tokens** (D3): Claude `TurnCompleted.input_tokens` = input + cache creation + cache read; no backfill.
+- **Per-team budget:** `settings` row `team.budget:<lead_id>` (u64 JSON), deleted with the lead; else
+  `settings.team.token_budget`.
+- **Risk** (S-TEAM-16): `sessions/peek.rs` `git_risky(args)` + the extended regex; a deny-list (D4).
+- **Ledger draft** (D6): `claude -p --output-format json --max-turns 1 --tools "" --strict-mcp-config [--model
+  <source_control.ledger_model>]`, fixed, not user-editable; input `useful_lines` ≤ 40 000 chars; the file stays in the
+  project's main folder.
+- **Team wait** (D8): `TeamSignal` (Mutex + Condvar) instead of the 500 ms poll; `WAIT_CAP` 600 s when the launch sets
+  Claude `MCP_TOOL_TIMEOUT=660000` and Codex `tool_timeout_sec = 660` for the team server, else 50 s; `WaitReport`
+  ≤ 8 000 chars.
+- **Drafts:** zustand `persist` (bundled in `zustand`), key `ac.unsent.v1`, text only (D7).
+- **Tests:** `testing::TestDir` panics on a folder it cannot remove; `scripts/cargo-test-tmp.mjs` runs the Rust tests
+  with `TMP`/`TEMP` in `target/test-tmp/<run>` and fails on leftovers (D9: nothing outside that root is deleted).
