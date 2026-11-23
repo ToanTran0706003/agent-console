@@ -111,12 +111,23 @@ impl OpsRunner for ProcRunner {
             io::{Read, Write},
             process::Stdio,
         };
-        let mut file = std::fs::File::create(out)?;
-        let mut child = crate::proc::cmd(program)
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(out)?;
+        let spawned = crate::proc::cmd(program)
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()?;
+            .spawn();
+        let mut child = match spawned {
+            Ok(child) => child,
+            Err(error) => {
+                drop(file);
+                let _ = std::fs::remove_file(out);
+                return Err(error.into());
+            }
+        };
         let guard = Mutex::new(crate::proc::JobGuard::new(&child));
         let mut pipe = child.stdout.take().expect("piped stdout");
         let child = Arc::new(Mutex::new(child));
@@ -126,8 +137,16 @@ impl OpsRunner for ProcRunner {
             if stopped.swap(true, Ordering::SeqCst) {
                 return;
             }
-            if !guard.lock().unwrap().close() {
-                crate::proc::kill_tree(&mut kill_child.lock().unwrap());
+            if !guard
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .close()
+            {
+                crate::proc::kill_tree(
+                    &mut kill_child
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner),
+                );
             }
         });
         let (tx, rx) = std::sync::mpsc::channel();
@@ -159,13 +178,18 @@ impl OpsRunner for ProcRunner {
         Ok(JobHandle::from_fns(
             move || kill(),
             move || {
-                rx.lock()
-                    .unwrap()
+                let output = rx
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .recv()
-                    .map_err(|_| CoreError::Process("op_process_failed".into()))??;
+                    .map_err(|_| CoreError::Process("op_process_failed".into()))?;
                 loop {
-                    if let Some(status) = child.lock().unwrap().try_wait()? {
-                        return Ok(status.success());
+                    if let Some(status) = child
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .try_wait()?
+                    {
+                        return output.map(|_| status.success());
                     }
                     std::thread::sleep(Duration::from_millis(10));
                 }
@@ -194,11 +218,11 @@ impl OpsRunner for RecordingRunner {
     fn local(&self, program: &Path, args: &[OsString], timeout: Duration) -> Result<Captured> {
         self.calls
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(RecordedCall::Local(program.into(), args.into(), timeout));
         self.results
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .pop_front()
             .unwrap_or_else(|| Err(CoreError::Process("recording_empty".into())))
     }
@@ -210,16 +234,19 @@ impl OpsRunner for RecordingRunner {
         args: &[&str],
         timeout: Duration,
     ) -> Result<Captured> {
-        self.calls.lock().unwrap().push(RecordedCall::Remote(
-            host.id.clone(),
-            priority,
-            script,
-            args.iter().map(|s| s.to_string()).collect(),
-            timeout,
-        ));
+        self.calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(RecordedCall::Remote(
+                host.id.clone(),
+                priority,
+                script,
+                args.iter().map(|s| s.to_string()).collect(),
+                timeout,
+            ));
         self.results
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .pop_front()
             .unwrap_or_else(|| Err(CoreError::Process("recording_empty".into())))
     }
@@ -230,15 +257,18 @@ impl OpsRunner for RecordingRunner {
         out: &Path,
         cap: u64,
     ) -> Result<JobHandle> {
-        self.calls.lock().unwrap().push(RecordedCall::Spawn(
-            program.into(),
-            args.into(),
-            out.into(),
-            cap,
-        ));
+        self.calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(RecordedCall::Spawn(
+                program.into(),
+                args.into(),
+                out.into(),
+                cap,
+            ));
         self.handles
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .pop_front()
             .unwrap_or_else(|| Err(CoreError::Process("recording_empty".into())))
     }
@@ -315,14 +345,21 @@ pub struct JobControl {
 #[derive(Default)]
 struct ControlState {
     cancelled: bool,
+    body_finished: bool,
     handle: Option<JobHandle>,
 }
 impl JobControl {
     pub fn cancelled(&self) -> bool {
-        self.state.lock().unwrap().cancelled
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .cancelled
     }
     pub fn set_handle(&self, handle: JobHandle) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.cancelled {
             drop(state);
             handle.kill();
@@ -337,11 +374,58 @@ pub struct OpSlot {
 }
 impl Drop for OpSlot {
     fn drop(&mut self) {
-        let mut slots = self.slots.lock().unwrap();
+        let mut slots = self
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for key in &self.keys {
             slots.remove(key);
         }
     }
+}
+// Records a final result even if unwinding starts after the operation body.
+struct JobFinalizer {
+    jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
+    id: String,
+    slot: Option<OpSlot>,
+    phase: JobPhase,
+}
+impl Drop for JobFinalizer {
+    fn drop(&mut self) {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(self.slot.take())))
+            .is_err()
+        {
+            self.phase = JobPhase::Failed;
+        }
+        let mut jobs = self
+            .jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = jobs.get_mut(&self.id) {
+            entry.job.phase = self.phase;
+            entry.job.error = (self.phase == JobPhase::Failed).then(|| "op_failed".into());
+            entry.job.elapsed_s = entry.started.elapsed().as_secs().min(u32::MAX as u64) as u32;
+            entry.finished = Some(Instant::now());
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                gate::ops_log(
+                    entry.job.host_id.as_deref().unwrap_or("local"),
+                    None,
+                    entry.job.kind.action(),
+                    match self.phase {
+                        JobPhase::Done => "done",
+                        JobPhase::Cancelled => "cancelled",
+                        _ => "failed",
+                    },
+                )
+            }));
+        }
+    }
+}
+fn prune_jobs(jobs: &mut HashMap<String, JobEntry>) {
+    jobs.retain(|_, e| {
+        e.finished
+            .is_none_or(|t| t.elapsed() < Duration::from_secs(600))
+    });
 }
 impl OpsService {
     pub fn new(
@@ -375,10 +459,13 @@ impl OpsService {
         queued: &[String],
     ) -> Result<OpSlot> {
         let working = maintenance::working_on(host, sessions, queued);
-        let mut slots = self.slots.lock().unwrap();
+        let mut slots = self
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut keys = vec![format!("host:{host}")];
         if let Some(distro) = distro {
-            keys.push(format!("wsl-distro:{distro}"));
+            keys.push(format!("wsl-distro:{}", distro.to_lowercase()));
         }
         let running = keys.iter().find_map(|key| slots.get(key).copied());
         let busy = if !working.is_empty() {
@@ -438,7 +525,12 @@ impl OpsService {
             backup_id: None,
         };
         let control = JobControl::default();
-        self.jobs.lock().unwrap().insert(
+        let mut entries = self
+            .jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        prune_jobs(&mut entries);
+        entries.insert(
             job.id.clone(),
             JobEntry {
                 job: job.clone(),
@@ -447,6 +539,7 @@ impl OpsService {
                 control: control.clone(),
             },
         );
+        drop(entries);
         gate::ops_log(
             job.host_id.as_deref().unwrap_or("local"),
             None,
@@ -458,47 +551,46 @@ impl OpsService {
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         std::thread::spawn(move || {
             tracing::dispatcher::with_default(&dispatch, || {
+                let mut finalizer = JobFinalizer {
+                    jobs,
+                    id,
+                    slot: Some(slot),
+                    phase: JobPhase::Failed,
+                };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     body(control.clone())
                 }));
-                let handle = control.state.lock().unwrap().handle.take();
-                if let Some(handle) = handle {
-                    handle.kill();
-                }
+                let (cancelled, handle) = {
+                    let mut state = control
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    state.body_finished = true;
+                    (state.cancelled, state.handle.take())
+                };
+                let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Some(handle) = handle {
+                        handle.kill();
+                    }
+                }));
                 let cleaned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(cleanup));
-                drop(slot);
-                let mut jobs = jobs.lock().unwrap();
-                let entry = jobs.get_mut(&id).expect("running job retained");
-                entry.job.phase = if control.cancelled() {
+                finalizer.phase = if cancelled {
                     JobPhase::Cancelled
-                } else if matches!(result, Ok(Ok(()))) && cleaned.is_ok() {
+                } else if matches!(result, Ok(Ok(()))) && stopped.is_ok() && cleaned.is_ok() {
                     JobPhase::Done
                 } else {
                     JobPhase::Failed
                 };
-                entry.job.error = (entry.job.phase == JobPhase::Failed).then(|| "op_failed".into());
-                entry.job.elapsed_s = entry.started.elapsed().as_secs().min(u32::MAX as u64) as u32;
-                entry.finished = Some(Instant::now());
-                gate::ops_log(
-                    entry.job.host_id.as_deref().unwrap_or("local"),
-                    None,
-                    kind.action(),
-                    match entry.job.phase {
-                        JobPhase::Done => "done",
-                        JobPhase::Cancelled => "cancelled",
-                        _ => "failed",
-                    },
-                );
             })
         });
         job
     }
     pub fn ops_jobs(&self) -> Vec<OpJob> {
-        let mut jobs = self.jobs.lock().unwrap();
-        jobs.retain(|_, e| {
-            e.finished
-                .is_none_or(|t| t.elapsed() < Duration::from_secs(600))
-        });
+        let mut jobs = self
+            .jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        prune_jobs(&mut jobs);
         let mut rows: Vec<_> = jobs
             .values()
             .map(|e| {
@@ -514,20 +606,30 @@ impl OpsService {
     }
     pub fn ops_job_cancel(&self, id: &str) {
         let handle = {
-            let mut jobs = self.jobs.lock().unwrap();
+            let mut jobs = self
+                .jobs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(entry) = jobs.get_mut(id).filter(|e| e.finished.is_none()) else {
                 return;
             };
-            let mut state = entry.control.state.lock().unwrap();
+            let mut state = entry
+                .control
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if state.cancelled {
                 return;
             }
             state.cancelled = true;
-            entry.job.phase = JobPhase::Cancelled;
-            state.handle.clone()
+            if state.body_finished {
+                None
+            } else {
+                state.handle.clone()
+            }
         };
         if let Some(handle) = handle {
-            handle.kill();
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle.kill()));
         }
     }
 }
@@ -660,14 +762,15 @@ mod tests {
     fn second_op_on_host_refused() {
         let (_dir, _core, ops) = service();
         let slot = ops
-            .guard_snapshot("host", Some("D"), OpKind::Backup, &[], &[])
+            .guard_snapshot("host", Some("Ubuntu-X"), OpKind::Backup, &[], &[])
             .unwrap();
         assert_eq!(
             busy(ops.guard_snapshot("host", None, OpKind::Cleanup, &[], &[])).op_running,
             Some(OpKind::Backup)
         );
         assert_eq!(
-            busy(ops.guard_snapshot("other", Some("D"), OpKind::Cleanup, &[], &[])).op_running,
+            busy(ops.guard_snapshot("other", Some("ubuntu-x"), OpKind::Cleanup, &[], &[]))
+                .op_running,
             Some(OpKind::Backup)
         );
         drop(slot);
@@ -726,15 +829,59 @@ mod tests {
     fn busy_error_round_trip() {
         let (_dir, _core, ops) = service();
         let _hold = maintenance::hold_for_op("busy-host");
-        let b = busy(ops.guard_snapshot("busy-host", None, OpKind::Backup, &[], &[]));
-        assert!(b.held);
+        let slot = ops
+            .guard_snapshot("running-host", None, OpKind::Cleanup, &[], &[])
+            .unwrap();
+        let working = [
+            session("a", "working-host", SessionState::Working, None),
+            session("b", "working-host", SessionState::Starting, None),
+        ];
+        for (result, expected) in [
+            (
+                ops.guard_snapshot("busy-host", None, OpKind::Backup, &[], &[]),
+                Busy {
+                    held: true,
+                    working: vec![],
+                    op_running: None,
+                },
+            ),
+            (
+                ops.guard_snapshot("working-host", None, OpKind::Backup, &working, &[]),
+                Busy {
+                    held: false,
+                    working: vec!["a".into(), "b".into()],
+                    op_running: None,
+                },
+            ),
+            (
+                ops.guard_snapshot("running-host", None, OpKind::Backup, &[], &[]),
+                Busy {
+                    held: false,
+                    working: vec![],
+                    op_running: Some(OpKind::Cleanup),
+                },
+            ),
+        ] {
+            let err = result.err().unwrap().to_string();
+            assert!(err.starts_with("ops_busy:"));
+            assert_eq!(Busy::from_error(&err), Some(expected));
+        }
+        drop(slot);
         assert_eq!(Busy::from_error("unrelated"), None);
         assert_eq!(Busy::from_error("ops_busy:bad"), None);
     }
     fn wait_finished(ops: &OpsService, id: &str) -> OpJob {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if ops.jobs.lock().unwrap().get(id).unwrap().finished.is_some() {
+            if ops
+                .jobs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(id)
+                .unwrap()
+                .finished
+                .is_some()
+            {
                 return ops.ops_jobs().into_iter().find(|j| j.id == id).unwrap();
             }
             assert!(Instant::now() < deadline, "job did not finish");
@@ -755,19 +902,25 @@ mod tests {
         runner
             .handles
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push_back(Ok(JobHandle::from_fns(
                 move || {
                     kill_count.fetch_add(1, Ordering::SeqCst);
                     let _ = release_tx.send(());
                 },
                 move || {
-                    release_rx.lock().unwrap().recv().unwrap();
+                    release_rx
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .recv()
+                        .unwrap();
                     Ok(true)
                 },
             )));
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let clean_count = cleaned.clone();
+        let (cleanup_tx, cleanup_rx) = std::sync::mpsc::channel();
+        let (finish_tx, finish_rx) = std::sync::mpsc::channel();
         let slot = ops.guard("job-host", None, OpKind::Backup).unwrap();
         let job = ops.start_job(
             OpKind::Backup,
@@ -788,11 +941,24 @@ mod tests {
             },
             move || {
                 clean_count.fetch_add(1, Ordering::SeqCst);
+                cleanup_tx.send(()).unwrap();
+                let _ = finish_rx.recv_timeout(Duration::from_secs(5));
             },
         );
         ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         ops.ops_job_cancel(&job.id);
         ops.ops_job_cancel(&job.id);
+        cleanup_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let phase = ops
+            .ops_jobs()
+            .into_iter()
+            .find(|j| j.id == job.id)
+            .unwrap()
+            .phase;
+        let busy = ops.guard("job-host", None, OpKind::Cleanup).is_err();
+        finish_tx.send(()).unwrap();
+        assert_eq!(phase, JobPhase::Running);
+        assert!(busy, "slot must remain held throughout cleanup");
         assert_eq!(wait_finished(&ops, &job.id).phase, JobPhase::Cancelled);
         ops.ops_job_cancel(&job.id);
         assert_eq!(killed.load(Ordering::SeqCst), 1);
@@ -800,7 +966,11 @@ mod tests {
         assert!(ops.guard("job-host", None, OpKind::Cleanup).is_ok());
         // A handle arriving after cancellation is killed too.
         let control = JobControl::default();
-        control.state.lock().unwrap().cancelled = true;
+        control
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .cancelled = true;
         let k = killed.clone();
         control.set_handle(JobHandle::from_fns(
             move || {
@@ -838,9 +1008,29 @@ mod tests {
             let failed = wait_finished(&ops, &job.id);
             assert_eq!(failed.phase, JobPhase::Failed);
             assert_eq!(failed.error.as_deref(), Some("op_failed"));
+            let slot = ops.guard("log-host", None, OpKind::Backup).unwrap();
+            let job = ops.start_job(
+                OpKind::Backup,
+                Some("log-host".into()),
+                None,
+                slot,
+                |control| {
+                    control.set_handle(JobHandle::from_fns(|| panic!("kill failed"), || Ok(true)));
+                    Ok(())
+                },
+                || panic!("cleanup failed"),
+            );
+            assert_eq!(wait_finished(&ops, &job.id).phase, JobPhase::Failed);
         });
         let events: Vec<_> = events.iter().filter(|e| e.target == "ac::ops").collect();
-        assert_eq!(events.len(), 5);
+        assert_eq!(events.len(), 7);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e.fields["outcome"] == "failed")
+                .count(),
+            2
+        );
         for event in events {
             assert_eq!(
                 event.fields.keys().map(String::as_str).collect::<Vec<_>>(),
@@ -909,46 +1099,250 @@ mod tests {
         assert_eq!(count.load(Ordering::SeqCst), 1);
         assert!(ops.guard("panic-job", None, OpKind::Cleanup).is_ok());
         assert_eq!(ops.ops_jobs().len(), 1);
-        ops.jobs.lock().unwrap().get_mut(&job.id).unwrap().finished =
-            Some(Instant::now() - Duration::from_secs(601));
+        ops.jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_mut(&job.id)
+            .unwrap()
+            .finished = Some(Instant::now() - Duration::from_secs(601));
+        let slot = ops.guard("new-job", None, OpKind::Backup).unwrap();
+        let new = ops.start_job(
+            OpKind::Backup,
+            Some("new-job".into()),
+            None,
+            slot,
+            |_| Ok(()),
+            || {},
+        );
+        assert!(
+            !ops.jobs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains_key(&job.id),
+            "start_job must prune old results"
+        );
+        assert_eq!(wait_finished(&ops, &new.id).phase, JobPhase::Done);
+        ops.jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_mut(&new.id)
+            .unwrap()
+            .finished = Some(Instant::now() - Duration::from_secs(601));
         assert!(ops.ops_jobs().is_empty());
         ops.ops_job_cancel("missing");
     }
     // S-OPS-8
     #[test]
+    fn spawn_to_file_caps_and_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("output");
+        let exe = std::env::current_exe().unwrap();
+        let args: Vec<OsString> = [
+            "--exact",
+            "ops::tests::spawn_output_fixture",
+            "--ignored",
+            "--nocapture",
+        ]
+        .map(Into::into)
+        .into();
+        let runner = ProcRunner;
+        let handle = runner.spawn_to_file(&exe, &args, &out, 65536).unwrap();
+        assert!(handle.wait().unwrap());
+        let bytes = std::fs::read(&out).unwrap();
+        assert!(bytes.windows(4096).any(|w| w == [b'x'; 4096]));
+        let existing = runner.spawn_to_file(&exe, &args, &out, 65536);
+        assert!(existing.is_err(), "existing output must be refused");
+        assert_eq!(std::fs::read(&out).unwrap(), bytes);
+        let partial = dir.path().join("missing-program-output");
+        assert!(runner
+            .spawn_to_file(&dir.path().join("missing-program"), &[], &partial, 10)
+            .is_err());
+        assert!(
+            !partial.exists(),
+            "failed spawn must remove the new empty file"
+        );
+        let limited = dir.path().join("limited");
+        let mut holding_args = args.clone();
+        holding_args.push("--test-threads=1".into());
+        let handle = runner
+            .spawn_to_file(&exe, &holding_args, &limited, 128)
+            .unwrap();
+        let start = Instant::now();
+        assert_eq!(handle.wait().unwrap_err().to_string(), "op_output_limit");
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(std::fs::metadata(limited).unwrap().len() <= 128);
+    }
+    // S-OPS-8: invoked only by the real runner test, with no host access.
+    #[test]
+    #[ignore]
+    fn spawn_output_fixture() {
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        out.write_all(&[b'x'; 4096]).unwrap();
+        out.flush().unwrap();
+        if std::env::args().any(|arg| arg == "--test-threads=1") {
+            // wait() must reap the stopped process rather than waiting for this sleep.
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    }
+    // S-OPS-8
+    #[test]
+    fn job_finalizes_after_kill_and_cleanup_panics() {
+        let (_dir, _core, ops) = service();
+        let cleaned = Arc::new(AtomicBool::new(false));
+        let c = cleaned.clone();
+        let slots = ops.slots.clone();
+        {
+            let slot = ops.guard("kill-panic", None, OpKind::Backup).unwrap();
+            let job = ops.start_job(
+                OpKind::Backup,
+                Some("kill-panic".into()),
+                None,
+                slot,
+                move |control| {
+                    control.set_handle(JobHandle::from_fns(|| panic!("kill failed"), || Ok(true)));
+                    let _ = std::panic::catch_unwind(|| {
+                        let _slots = slots
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        panic!("poison slots");
+                    });
+                    let _ = std::panic::catch_unwind(|| {
+                        let _state = control
+                            .state
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        panic!("poison control");
+                    });
+                    Ok(())
+                },
+                move || {
+                    c.store(true, Ordering::SeqCst);
+                    panic!("cleanup failed");
+                },
+            );
+            assert_eq!(wait_finished(&ops, &job.id).phase, JobPhase::Failed);
+        }
+        assert!(cleaned.load(Ordering::SeqCst));
+        assert!(ops.guard("kill-panic", None, OpKind::Cleanup).is_ok());
+    }
+    // S-OPS-8
+    #[test]
+    fn cancel_after_body_finishes_preserves_done() {
+        let (_dir, _core, ops) = service();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let slot = ops.guard("late-cancel", None, OpKind::Backup).unwrap();
+        let job = ops.start_job(
+            OpKind::Backup,
+            Some("late-cancel".into()),
+            None,
+            slot,
+            |_| Ok(()),
+            move || {
+                ready_tx.send(()).unwrap();
+                let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            },
+        );
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        ops.ops_job_cancel(&job.id);
+        release_tx.send(()).unwrap();
+        assert_eq!(wait_finished(&ops, &job.id).phase, JobPhase::Done);
+        ops.ops_job_cancel(&job.id);
+        assert_eq!(wait_finished(&ops, &job.id).phase, JobPhase::Done);
+    }
+    // S-OPS-8
+    #[test]
     fn no_wsl_exe_outside_runner() {
-        fn scan(path: &Path) {
+        fn check(relative: &Path, source: &str) -> bool {
+            let source = source.to_ascii_lowercase();
+            for (name, token) in [
+                ("wsl.rs", ["wsl", ".exe"].concat()),
+                ("devservers.rs", ["netstat", ".exe"].concat()),
+            ] {
+                if relative != Path::new(name) && source.contains(&token) {
+                    return false;
+                }
+            }
+            let begin = ["// begin production ", "proc runner"].concat();
+            let end = ["// end production ", "proc runner"].concat();
+            let outside = if relative == Path::new("mod.rs") {
+                if source.matches(&begin).count() != 1 || source.matches(&end).count() != 1 {
+                    return false;
+                }
+                let (before, rest) = source.split_once(&begin).unwrap();
+                let Some((_, after)) = rest.split_once(&end) else {
+                    return false;
+                };
+                format!("{before}{after}")
+            } else {
+                source
+            };
+            ![
+                ["command", "::new"].concat(),
+                ["proc::", "cmd("].concat(),
+                ["run_", "capture"].concat(),
+                [".spa", "wn("].concat(),
+                ["portable", "_pty"].concat(),
+                ["std::", "process"].concat(),
+            ]
+            .iter()
+            .any(|token| outside.contains(token))
+        }
+        // Check whole-file scanning, case folding, exact relative paths and marker counts.
+        for token in [
+            ["Command", "::new"].concat(),
+            ["proc::", "cmd("].concat(),
+            ["run_", "capture"].concat(),
+            [".spa", "wn("].concat(),
+            ["portable", "_pty"].concat(),
+            ["std::", "process"].concat(),
+        ] {
+            assert!(!check(
+                Path::new("nested/test.rs"),
+                &format!(
+                    "#[cfg(test)]\nmod tests {{ {} }}",
+                    token.to_ascii_uppercase()
+                )
+            ));
+        }
+        for (file, needle) in [
+            ("wsl.rs", ["wsl", ".exe"].concat()),
+            ("devservers.rs", ["netstat", ".exe"].concat()),
+        ] {
+            assert!(check(Path::new(file), &needle));
+            assert!(!check(&Path::new("nested").join(file), &needle));
+        }
+        let begin = ["// BEGIN PRODUCTION ", "PROC RUNNER"].concat();
+        let end = ["// END PRODUCTION ", "PROC RUNNER"].concat();
+        assert!(check(Path::new("mod.rs"), &format!("{begin}\n{end}")));
+        for source in [
+            String::new(),
+            format!("{begin}\n{begin}\n{end}"),
+            format!("{begin}\n{end}\n{end}"),
+            format!("{end}\n{begin}"),
+        ] {
+            assert!(!check(Path::new("mod.rs"), &source));
+        }
+        fn scan(root: &Path, path: &Path) {
             for entry in std::fs::read_dir(path).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
-                    scan(&path);
+                    scan(root, &path);
                     continue;
                 }
                 if path.extension().is_none_or(|e| e != "rs") {
                     continue;
                 }
                 let source = std::fs::read_to_string(&path).unwrap();
-                let source = source.split("#[cfg(test)]\nmod tests").next().unwrap();
-                let name = path.file_name().unwrap().to_str().unwrap();
-                if !["wsl.rs", "devservers.rs"].contains(&name) {
-                    for token in ["wsl.exe", "netstat.exe"] {
-                        assert!(!source.contains(token), "program outside operation module");
-                    }
-                }
-                let outside = if name == "mod.rs" {
-                    let (before, rest) = source
-                        .split_once("// BEGIN PRODUCTION PROC RUNNER")
-                        .unwrap();
-                    let (_, after) = rest.split_once("// END PRODUCTION PROC RUNNER").unwrap();
-                    format!("{before}{after}")
-                } else {
-                    source.into()
-                };
-                for token in ["Command::new", "proc::cmd(", "std::process"] {
-                    assert!(!outside.contains(token), "process outside runner");
-                }
+                assert!(
+                    check(path.strip_prefix(root).unwrap(), &source),
+                    "process outside runner: {}",
+                    path.display()
+                );
             }
         }
-        scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ops"));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ops");
+        scan(&root, &root);
     }
 }

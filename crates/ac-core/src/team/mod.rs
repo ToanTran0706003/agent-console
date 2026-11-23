@@ -687,7 +687,7 @@ impl TeamService {
         leads.extend(
             self.state
                 .lock()
-                .unwrap()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .queue
                 .iter()
                 .map(|q| q.lead_id.clone()),
