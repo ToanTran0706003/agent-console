@@ -614,49 +614,6 @@ S-TEAM-5 and S-TEAM-8 (32 queued, 20 messages), unchanged.
 
 **Review:** data loss: a row is deleted only after the start or the delivery succeeded.
 
-### Task M13-T10 (R): Team restore: `team_restore`, `team_pending_discard`
-
-> PAUSED 22/11: branch m13/t10-team-restore HEAD c9eda88e (dev + 2 security fix rounds; migration 0023). Not merged: the acceptance review (dossier work/codex-m13-t10-rev3.json) still lists 7 race/durability blockers (sending marker vs exit callback, restore vs drain double hand-off, session_sleep vs drain wake, sleep before the task link, self-exit with only messages, linked task behind the last slot, lead token revoked on a notice-write failure). Review rounds are used up, so the CEO decides the next step. The full check outside the sandbox after round 2 is still to run.
-
-**Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/team/mod.rs` (a restore entry point that goes through the
-normal admission and issues new tokens), `src-tauri/src/commands/ubuntu.rs`, `src-tauri/src/main.rs`,
-`ui/src/ipc/{api,tauri,fake,seed}.ts`, `ui/src/ipc/fake.recovery.test.ts`, generated `ui/src/bindings/`.
-
-**Depends:** T08, T09. Remote teams need M11-T23 (BLOCKED); the local part does not wait for it, and a remote team row
-cannot occur until then. **∥M12:** no (ipc). **Flags:** security review, data loss.
-
-**Interfaces:**
-```rust
-pub enum MemberOutcome { Restored, Queued, NotRestored { reason: String }, LeftStopped }   // tag "kind"
-pub struct TeamRestoreReport { pub lead_id: String, pub members: Vec<(String, MemberOutcome)>,
-    pub queue_restored: u32, pub queue_total: u32, pub messages_delivered: u32, pub messages_total: u32 }
-team_restore(lead_id: String) -> TeamRestoreReport;
-team_pending_discard(lead_id: String) -> ();   // the two presses are in the UI; this deletes team_pending rows of that lead
-```
-Order (S-UB-5):
-1. The lead; if it fails, nothing else runs.
-2. The workers that were running or waiting, through admission.
-3. The queue, in `ord` order.
-4. The messages, once each.
-A cut turn gets the notice `notice.team_restored_cut`, and the lead's next `team_wait` carries the news.
-
-- [x] **Failing tests** (`// S-UB-5`):
-  - `team_restore_lead_first_or_nothing`;
-  - `stopped_on_purpose_stay_stopped`;
-  - `workers_through_admission_may_queue`;
-  - `queue_order_kept`;
-  - `message_delivered_once` (a second `team_restore` delivers nothing again);
-  - `paused_budget_stays_paused`;
-  - `interrupted_turn_notice_not_resent`;
-  - `report_lists_every_member_and_item`;
-  - `fresh_team_tokens`;
-  - `discard_deletes_only_that_lead`;
-  - `fake_team_restore_report`.
-- [x] **Verify:** `cargo test -p ac-core --all-features -- recovery team_restore`;
-  `npm --prefix ui test -- src/ipc/fake.recovery.test.ts`; `npm run check`.
-
-**Review:** security (agents resumed, tokens issued); data loss (discard is the only delete, and it is scoped to one lead).
-
 ### Task M13-T08 (R): Restore: `lost_restore`
 
 **Files:** `crates/ac-core/src/recovery/mod.rs`, `crates/ac-core/src/sessions/terminal.rs` (a restore entry point over
