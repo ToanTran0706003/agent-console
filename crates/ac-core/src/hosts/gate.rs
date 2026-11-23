@@ -323,6 +323,23 @@ pub mod log_capture {
         let captured = events.lock().unwrap().clone();
         captured
     }
+
+    /// The install test must also see events from the PTY reader and waiter threads.
+    pub fn capture_global(f: impl FnOnce()) -> Vec<CapturedEvent> {
+        static EVENTS: std::sync::OnceLock<Arc<Mutex<Vec<CapturedEvent>>>> =
+            std::sync::OnceLock::new();
+        static CAPTURE: Mutex<()> = Mutex::new(());
+        let _capture = CAPTURE.lock().unwrap();
+        let events = EVENTS.get_or_init(|| {
+            let events = Arc::new(Mutex::new(Vec::new()));
+            tracing::subscriber::set_global_default(Collector(events.clone())).unwrap();
+            events
+        });
+        events.lock().unwrap().clear();
+        f();
+        let captured = events.lock().unwrap().clone();
+        captured
+    }
 }
 
 #[cfg(test)]

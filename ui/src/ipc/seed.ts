@@ -118,6 +118,7 @@ export type Seed = {
     "permission" | "sudoersHint" | "liveTmux" | "dirty" | "rebootRequired" | "updates" | "securityUpdates">;
   /** What `sshAliases` returns: the `Host` names of a pretend `~/.ssh/config`. */
   sshAliases: string[];
+  sshKeys?: import("../bindings/SshKey").SshKey[];
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
   accounts: Account[];

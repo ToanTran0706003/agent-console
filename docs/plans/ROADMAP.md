@@ -242,7 +242,7 @@ Song song với M12 (∥M12, không chung file và không chờ task M12 nào đ
 - [ ] M13-T16 Watchdog: quét process, luật, process thuộc phiên nào, `watchdog_report` (review bảo mật)
 - [ ] M13-T17 Giới hạn theo phiên và theo nhóm, chỉ cảnh báo (review bảo mật, mất dữ liệu)
 - [ ] M13-T18 Hành động watchdog: đóng băng / chạy tiếp / dừng / buộc dừng, khớp pid + giờ chạy + dòng lệnh (review bảo mật, mất dữ liệu)
-- [ ] M13-T19 Trợ giúp khoá SSH: tạo ed25519, lệnh cài, khối config, terminal cài bằng mật khẩu một lần (review bảo mật)
+- [x] M13-T19 Trợ giúp khoá SSH: tạo ed25519, lệnh cài, khối config, terminal cài bằng mật khẩu một lần (review bảo mật)
 - [ ] M13-T20 UI bảng máy chủ: sức khoẻ, huy hiệu, thẻ không có dữ liệu
 - [ ] M13-T21 UI phiên đã mất, khôi phục, báo cáo khôi phục nhóm
 - [ ] M13-T22 UI hộp thoại khởi động lại, băng chờ, theo dõi

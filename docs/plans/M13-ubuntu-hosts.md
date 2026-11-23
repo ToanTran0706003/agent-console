@@ -1057,7 +1057,7 @@ pub const INSTALL_SCRIPT: &str = /* $1 = the public key line; mkdir -p ~/.ssh, c
   only ssh without BatchMode.
 - What goes into that PTY is never logged. `ssh_aliases` (M11) is used to fill `used_by`; no other `.ssh` file is read.
 
-- [ ] **Failing tests** (`// S-UB-14`):
+- [x] **Failing tests** (`// S-UB-14`):
   - `keygen_argv_no_shell_ed25519`;
   - `name_regex`;
   - `never_overwrites`;
@@ -1068,7 +1068,7 @@ pub const INSTALL_SCRIPT: &str = /* $1 = the public key line; mkdir -p ~/.ssh, c
   - `target_validated_user_at_host`;
   - `password_never_logged` (a captured log during a pretend install with typed bytes holds none of them);
   - `fake_ssh_key_create`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::sshkey`; `npm --prefix ui test -- src/ipc/fake.sshkey.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::sshkey`; `npm --prefix ui test -- src/ipc/fake.sshkey.test.ts`;
   `npm run check`.
 
 **Review:** security (the key file ACL, no passphrase by design (Q3), the password only in ssh's own prompt, no `.ssh/config`
