@@ -397,7 +397,7 @@ backup_delete(id: String) -> ();
 - `backup_delete` removes the folder only when it is under `<data_dir>/backups/`, and an export file only when its size
   equals `bytes`.
 
-- [ ] **Failing tests** (`// S-OPS-6`, `// S-OPS-7`; the recording runner):
+- [x] **Failing tests** (`// S-OPS-6`, `// S-OPS-7`; the recording runner):
   - `backup_parts_per_worktree` (patch, untracked, bundle; paths are arguments);
   - `work_backup_script_constant_read_only` (no `rm`, `>`, `sudo` or network command);
   - `cap_and_big_file_skipped`;
@@ -408,13 +408,11 @@ backup_delete(id: String) -> ();
   - `failed_backup_stops_action`;
   - `delete_only_inside_backups_root`;
   - `fake_backup_create_list_delete` (`ui/src/ipc/fake.backup.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::backup`; `npm --prefix ui test -- src/ipc/fake.backup.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::backup`; `npm --prefix ui test -- src/ipc/fake.backup.test.ts`;
   `npm run check`.
 
 **Review:** data loss: a backup is never shown complete unless every part was written; delete cannot leave the backups
 root.
-
-> BLOCKED: waits M14-T03 and M13-T13 (dirty and unpushed count per worktree).
 
 ---
 

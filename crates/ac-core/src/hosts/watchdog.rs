@@ -2296,6 +2296,7 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
             "watchdog_act",
             "run_capture",
             "run_capture_with_code",
+            "run_capture_guarded",
         ] {
             assert!(!tokens.contains(&banned));
         }

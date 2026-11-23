@@ -101,14 +101,24 @@ export interface Api {
   watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport>;
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]>;
   opsJobCancel(id: string): Promise<void>;
+  backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed>;
+  backupCreate(hostId: string, reason: import("../bindings/BackupReason").BackupReason): Promise<import("../bindings/OpJob").OpJob>;
+  backupList(): Promise<import("../bindings/Backup").Backup[]>;
+  backupDelete(id: string): Promise<void>;
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck>;
+  rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance>;
+  rebootCancel(hostId: string): Promise<void>;
+  rebootStatus(hostId: string): Promise<import("../bindings/Maintenance").Maintenance | null>;
   sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState>;
   sessionClearHistory(id: string): Promise<void>;
-  lostList(): Promise<import("../bindings/LostEntry").LostEntry[]>;
+  /** `includeDismissed`: also the entries Bỏ qua hid (the session card keeps Khôi phục, S-UB-2). */
+  lostList(includeDismissed?: boolean): Promise<import("../bindings/LostEntry").LostEntry[]>;
   lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]>;
   lostDismiss(sessionIds: string[]): Promise<void>;
   teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport>;
-  teamPendingDiscard(leadId: string): Promise<void>;
+  teamPendingCount(leadId: string): Promise<import("../bindings/PendingCount").PendingCount>;
+  /** Rejects with `pending_changed` and deletes nothing when the rows no longer match `expected`. */
+  teamPendingDiscard(leadId: string, expected: import("../bindings/PendingCount").PendingCount): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;
   teamRequests(): Promise<SpawnRequest[]>;
   teamSpawnAnswer(requestId: string, allow: boolean): Promise<void>;

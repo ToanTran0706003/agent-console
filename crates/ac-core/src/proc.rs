@@ -469,8 +469,48 @@ pub fn run_capture(command: Command, timeout: std::time::Duration) -> Option<Cap
 }
 
 pub(crate) fn run_capture_with_code(
+    command: Command,
+    timeout: std::time::Duration,
+) -> Option<(Captured, Option<i32>)> {
+    run_capture_guarded(
+        command,
+        timeout,
+        || Ok(Some(())),
+        |_| {},
+        |mut command| command.spawn(),
+    )
+    .ok()
+    .flatten()
+}
+
+/// Decide at the spawn boundary and release the caller's guard before collecting output.
+pub(crate) fn run_capture_guarded<G>(
     mut command: Command,
     timeout: std::time::Duration,
+    ready: impl FnOnce() -> crate::Result<Option<G>>,
+    spawned: impl FnOnce(&mut G),
+    spawn: impl FnOnce(Command) -> std::io::Result<std::process::Child>,
+) -> crate::Result<Option<(Captured, Option<i32>)>> {
+    let deadline = std::time::Instant::now() + timeout;
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Some(mut guard) = ready()? else {
+        return Ok(None);
+    };
+    let child = spawn(command);
+    if child.is_ok() {
+        spawned(&mut guard);
+    }
+    drop(guard);
+    let child = child
+        .map_err(|_| crate::CoreError::Process("remote command failed or timed out".into()))?;
+    capture_child(child, deadline)
+        .map(Some)
+        .ok_or_else(|| crate::CoreError::Process("remote command failed or timed out".into()))
+}
+
+fn capture_child(
+    mut child: std::process::Child,
+    deadline: std::time::Instant,
 ) -> Option<(Captured, Option<i32>)> {
     use std::io::Read;
 
@@ -487,12 +527,6 @@ pub(crate) fn run_capture_with_code(
         });
         rx
     }
-    let deadline = std::time::Instant::now() + timeout;
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
     let mut job = JobGuard::new(&child);
     let (stdout, stderr) = (drain(child.stdout.take()?), drain(child.stderr.take()?));
     let status = loop {

@@ -17,6 +17,7 @@ import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
 import { EditDetails } from "./EditDetails";
 import { workStatusKey } from "./status";
+import { invalidate, outcomeText } from "../hosts/LostSessions";
 
 const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
 /** A session can be put to sleep while it has a process, and woken once that has ended on purpose or by itself. Error and Done have neither. */
@@ -49,6 +50,13 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
   // the card the menu belongs to: Esc gives the focus back to it
   const card = useMemo(() => [...document.querySelectorAll<HTMLElement>("[data-session-id]")].find(el => el.dataset.sessionId === session.id), [session.id]);
 
+  // S-UB-2: Bỏ qua hides a lost session from the list, but its card keeps Khôi phục. A team's entry restores as a team.
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void api.lostList(true).then(rows => { if (live) setLost(rows.some(e => e.sessionId === session.id && !e.teamLeadId)); }, () => {});
+    return () => { live = false; };
+  }, [api, session.id]);
   const fail = (e: unknown) => flash(errorText(e));
   const copy = (text: string) => {
     if (!navigator.clipboard) return flash(text);
@@ -120,6 +128,9 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
       : CAN_WAKE.includes(session.state)
         ? [{ kind: "item", label: t("menu.wake"), icon: "play", onSelect: () => void api.sessionWake(session.id).catch(fail) } satisfies MenuItem]
         : []),
+    ...(lost
+      ? [{ kind: "item", label: t("ub21.restore"), icon: "play", onSelect: () => void api.lostRestore([session.id], false).then(([r]) => { if (r) flash(outcomeText(t, r.outcome)); invalidate(); }, fail) } satisfies MenuItem]
+      : []),
     {
       kind: "item",
       label: t("session.delete"),

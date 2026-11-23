@@ -1370,7 +1370,21 @@ impl TeamService {
         Ok(MemberOutcome::Restored)
     }
 
-    pub(crate) fn pending_discard(&self, lead_id: &str) -> Result<()> {
+    pub(crate) fn pending_count(&self, lead_id: &str) -> Result<crate::recovery::PendingCount> {
+        self.lead_session(lead_id)?;
+        pending_count(
+            &self.sessions.db.conn(),
+            lead_id,
+            &format!("{}/", self.run_id),
+        )
+    }
+
+    /// `expected` is what the user confirmed (production always passes it); `None` only in tests.
+    pub(crate) fn pending_discard(
+        &self,
+        lead_id: &str,
+        expected: Option<crate::recovery::PendingCount>,
+    ) -> Result<()> {
         let _restore = self
             .restore_gate
             .lock()
@@ -1379,6 +1393,12 @@ impl TeamService {
         let mut state = self.lock();
         let mut conn = self.sessions.db.conn();
         let tx = conn.transaction()?;
+        // What the user confirmed must still be what goes; otherwise nothing goes (the transaction rolls back).
+        let run = format!("{}/", self.run_id);
+        if expected.is_some_and(|expected| pending_count(&tx, lead_id, &run).ok() != Some(expected))
+        {
+            return Err(CoreError::Invalid("pending_changed".into()));
+        }
         // Remove only messages represented by this lead's durable pending rows.
         tx.execute("DELETE FROM settings WHERE key IN (SELECT 'team.sending:' || id FROM team_pending WHERE lead_id=?1 AND kind='message')", [lead_id])?;
         tx.execute("DELETE FROM queued_messages WHERE id IN (SELECT id FROM team_pending WHERE lead_id=?1 AND kind='message')", [lead_id])?;
@@ -1386,8 +1406,7 @@ impl TeamService {
         // delivery then deletes it (sent), deletes it for the discard (no byte went out), or leaves it uncertain. The
         // database mutex orders this against the hand-off's mark, acknowledgement and take-back: no lock is held across
         // a write to an agent.
-        let in_flight = "kind='worker' AND owner IS NOT NULL AND substr(owner,1,length(?2))=?2 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0";
-        let run = format!("{}/", self.run_id);
+        let in_flight = IN_FLIGHT;
         tx.execute(&format!("UPDATE team_pending SET payload=json_set(payload,'$.discarded',json('true')) WHERE lead_id=?1 AND {in_flight}"), rusqlite::params![lead_id, run])?;
         tx.execute(
             &format!("DELETE FROM team_pending WHERE lead_id=?1 AND NOT ({in_flight})"),
@@ -4369,6 +4388,29 @@ fn claude_name(name: &str) -> String {
         .collect()
 }
 
+/// A saved task this run (`?2` = its owner prefix) is handing off right now. `pending_discard` marks it instead of
+/// deleting it; every other row of the lead it deletes. `pending_count` counts with this same predicate.
+const IN_FLIGHT: &str = "kind='worker' AND owner IS NOT NULL AND substr(owner,1,length(?2))=?2 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0";
+
+/// What `pending_discard` takes for one lead (S-UB-5): every message, every task it deletes (not in flight for this
+/// run, whatever an earlier run marked), and every in-flight task it newly marks discarded.
+fn pending_count(
+    conn: &rusqlite::Connection,
+    lead_id: &str,
+    run: &str,
+) -> Result<crate::recovery::PendingCount> {
+    Ok(conn.query_row(
+        &format!("SELECT COALESCE(SUM(kind='worker' AND (NOT ({IN_FLIGHT}) OR json_extract(payload,'$.discarded') IS NULL)),0),COALESCE(SUM(kind='message'),0) FROM team_pending WHERE lead_id=?1"),
+        rusqlite::params![lead_id, run],
+        |r| {
+            Ok(crate::recovery::PendingCount {
+                tasks: r.get(0)?,
+                messages: r.get(1)?,
+            })
+        },
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5936,14 +5978,159 @@ enabled = false
         let worker = message_worker(&r);
         r.core.queue.push(&worker.id, "saved message", &[]).unwrap();
         r.core.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,ord,payload,created_at) SELECT 'other',?1,'worker',99,'{}','now'", [&worker.id]).unwrap();
+        let count = r
+            .core
+            .recovery()
+            .team_pending_count(r.lead.id.clone())
+            .unwrap();
         r.core
             .recovery()
-            .team_pending_discard(r.lead.id.clone())
+            .team_pending_discard(r.lead.id.clone(), count)
             .unwrap();
         assert!(pending(&r.core, &r.lead.id, "worker").is_empty());
         assert!(pending(&r.core, &r.lead.id, "message").is_empty());
         assert_eq!(pending(&r.core, &worker.id, "worker").len(), 1);
         assert!(r.core.team.view(&r.lead.id).unwrap().queued.is_empty());
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_count_is_what_discard_deletes_and_paused_restore_does_not_double_count() {
+        use crate::recovery::PendingCount;
+        let r = pending_rig();
+        queue_job(&r, "saved").unwrap();
+        let worker = message_worker(&r);
+        r.core.queue.push(&worker.id, "saved message", &[]).unwrap();
+        // A task this run is handing off right now: discard marks it instead of deleting it.
+        let owner = format!("{}/flight", r.core.team.run_id);
+        r.core.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,ord,payload,created_at,owner) VALUES ('flight',?1,'worker',50,'{\"handoff_started\":true}','now',?2)", rusqlite::params![r.lead.id, owner]).unwrap();
+        r.core.db.conn().execute("UPDATE sessions SET lost_reason='app_stopped',lost_boot_id='boot',state='sleeping' WHERE id IN (?1,?2)", rusqlite::params![r.lead.id, worker.id]).unwrap();
+        r.core.team.lock().live.remove(&r.lead.id);
+        let mut team = r.core.settings.get().unwrap().team;
+        team.token_budget = 1;
+        r.core
+            .settings
+            .set(crate::model::SettingsPatch {
+                team: Some(team),
+                ..Default::default()
+            })
+            .unwrap();
+        r.core
+            .sessions
+            .append_event(
+                &r.lead.id,
+                AgentEvent::TurnCompleted {
+                    input_tokens: Some(1),
+                    output_tokens: Some(0),
+                    cost_usd: None,
+                    duration_ms: None,
+                },
+            )
+            .unwrap();
+        let rows = |kind: &str| pending(&r.core, &r.lead.id, kind).len() as u32;
+        let expected = PendingCount {
+            tasks: 2,
+            messages: 1,
+        };
+        assert_eq!((rows("worker"), rows("message")), (2, 1));
+        assert_eq!(
+            r.core
+                .recovery()
+                .team_pending_count(r.lead.id.clone())
+                .unwrap(),
+            expected
+        );
+        // Khôi phục nhóm twice, both refused with team_paused: the count stays the rows, never added up.
+        for _ in 0..2 {
+            let report = r
+                .core
+                .team
+                .restore_with(&r.lead.id, &|_| panic!("paused"), &|_, _| panic!("paused"))
+                .unwrap();
+            assert!(report.members.iter().any(|(_, o)| matches!(o, crate::recovery::MemberOutcome::NotRestored { reason } if reason == "team_paused")));
+            assert_eq!(
+                r.core
+                    .recovery()
+                    .team_pending_count(r.lead.id.clone())
+                    .unwrap(),
+                expected
+            );
+        }
+        // A stale confirmation deletes nothing.
+        for stale in [
+            PendingCount {
+                tasks: 1,
+                messages: 1,
+            },
+            PendingCount {
+                tasks: 2,
+                messages: 0,
+            },
+        ] {
+            let error = r
+                .core
+                .recovery()
+                .team_pending_discard(r.lead.id.clone(), stale)
+                .unwrap_err();
+            assert_eq!(error.to_string(), "pending_changed");
+            assert_eq!((rows("worker"), rows("message")), (2, 1));
+        }
+        // The count is exactly what goes: deleted rows plus the in-flight one marked discarded.
+        r.core
+            .recovery()
+            .team_pending_discard(r.lead.id.clone(), expected)
+            .unwrap();
+        let left = pending(&r.core, &r.lead.id, "worker");
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].2["discarded"], Value::Bool(true));
+        assert_eq!(rows("message"), 0);
+        assert_eq!(
+            r.core
+                .recovery()
+                .team_pending_count(r.lead.id.clone())
+                .unwrap(),
+            PendingCount::default()
+        );
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_count_includes_discarded_rows_another_run_left() {
+        use crate::recovery::PendingCount;
+        let r = pending_rig();
+        // Marked discarded mid-handoff by an earlier run: no longer in flight now (owner released, or an old run's).
+        // Discard deletes them, so the count names them. The current run's marked hand-off stays, uncounted.
+        let current = format!("{}/x", r.core.team.run_id);
+        for (id, owner) in [
+            ("released", None),
+            ("old-run", Some("old-run/x")),
+            ("current", Some(current.as_str())),
+        ] {
+            r.core.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,ord,payload,created_at,owner) VALUES (?1,?2,'worker',1,'{\"handoff_started\":true,\"discarded\":true}','now',?3)", rusqlite::params![id, r.lead.id, owner]).unwrap();
+        }
+        let count = r
+            .core
+            .recovery()
+            .team_pending_count(r.lead.id.clone())
+            .unwrap();
+        assert_eq!(
+            count,
+            PendingCount {
+                tasks: 2,
+                messages: 0
+            }
+        );
+        let before = pending(&r.core, &r.lead.id, "worker").len() as u32;
+        r.core
+            .recovery()
+            .team_pending_discard(r.lead.id.clone(), count)
+            .unwrap();
+        let left = pending(&r.core, &r.lead.id, "worker");
+        assert_eq!(
+            left.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
+            ["current"]
+        );
+        assert_eq!(before - left.len() as u32, count.tasks);
     }
 
     fn pending(core: &Core, lead: &str, kind: &str) -> Vec<(String, i64, Value)> {
@@ -6615,7 +6802,7 @@ enabled = false
         let lead = r.lead.id.clone();
         let drain = std::thread::spawn(move || team.drain_for(Some(&lead)));
         picked.recv_timeout(Duration::from_secs(10)).unwrap();
-        r.core.team.pending_discard(&r.lead.id).unwrap();
+        r.core.team.pending_discard(&r.lead.id, None).unwrap();
         release.wait();
         drain.join().unwrap().unwrap();
         assert_eq!(
@@ -7024,7 +7211,10 @@ enabled = false
         let lead = r.lead.id.clone();
         r.core.team.set_test_point(move |phase, _| {
             if phase == "terminal_start" {
-                team.upgrade().unwrap().pending_discard(&lead).unwrap();
+                team.upgrade()
+                    .unwrap()
+                    .pending_discard(&lead, None)
+                    .unwrap();
             }
         });
         r.core.team.drain_for(Some(&r.lead.id)).unwrap();
@@ -7129,7 +7319,7 @@ enabled = false
         let worker = terminal_linked_job(&r);
         let (id, _) = terminal_task_handed_to_tracker(&r, &worker);
         assert_eq!(r.core.terminal.test_write_worker(&worker.id, true).len(), 1);
-        r.core.team.pending_discard(&r.lead.id).unwrap();
+        r.core.team.pending_discard(&r.lead.id, None).unwrap();
         let rows = pending(&r.core, &r.lead.id, "worker");
         assert!(
             rows.iter()
@@ -7150,7 +7340,7 @@ enabled = false
         let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
         let claim = r.core.team.claim(&id).unwrap().unwrap();
         assert!(claim.mark_handoff(&worker.id).unwrap());
-        r.core.team.pending_discard(&r.lead.id).unwrap();
+        r.core.team.pending_discard(&r.lead.id, None).unwrap();
         assert_eq!(pending(&r.core, &r.lead.id, "worker").len(), 1);
         claim.unmark_handoff();
         drop(claim);
@@ -7178,7 +7368,7 @@ enabled = false
                     let (team, lead) = (team.upgrade().unwrap(), lead.clone());
                     let (done, wait) = std::sync::mpsc::channel();
                     std::thread::spawn(move || {
-                        team.pending_discard(&lead).unwrap();
+                        team.pending_discard(&lead, None).unwrap();
                         let kept = team.sessions.db.conn().query_row("SELECT COUNT(*) FROM team_pending WHERE lead_id=?1 AND json_extract(payload,'$.handoff_started')=1", [&lead], |r| r.get::<_, i64>(0)).unwrap();
                         let _ = done.send(kept);
                     });
@@ -7210,7 +7400,7 @@ enabled = false
             let (lead, id) = (r.lead.id.clone(), worker.id.clone());
             let (done, wait) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                team.pending_discard(&lead).unwrap();
+                team.pending_discard(&lead, None).unwrap();
                 drop(team.lock());
                 terminal.notified(&id);
                 let _ = done.send(());
@@ -7469,7 +7659,7 @@ enabled = false
                 // The user discards now: after the owner check, before the Enter is written.
                 let (team, lead) = (r.core.team.clone(), r.lead.id.clone());
                 discard = Some(std::thread::spawn(move || {
-                    team.pending_discard(&lead).unwrap()
+                    team.pending_discard(&lead, None).unwrap()
                 }));
                 let deadline = Instant::now() + Duration::from_millis(500);
                 while Instant::now() < deadline
@@ -7554,7 +7744,10 @@ enabled = false
         let lead = r.lead.id.clone();
         r.core.team.set_test_point(move |phase, _| {
             if phase == "created" {
-                team.upgrade().unwrap().pending_discard(&lead).unwrap();
+                team.upgrade()
+                    .unwrap()
+                    .pending_discard(&lead, None)
+                    .unwrap();
             }
         });
         let (job, reservation, claim, permits) =
@@ -7835,7 +8028,7 @@ enabled = false
                     }
                     if delivery == "discard_before_enter" {
                         // The paste was the hand-off: the discard leaves the task, and the Enter completes it.
-                        core.team.pending_discard(&lead.id).unwrap();
+                        core.team.pending_discard(&lead.id, None).unwrap();
                         assert_eq!(core.terminal.test_write_worker(&worker.id, true), ["\r"]);
                         assert!(pending(&core, &lead.id, "worker").is_empty());
                         return;

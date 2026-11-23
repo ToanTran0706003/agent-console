@@ -88,11 +88,22 @@ export class TauriApi implements Api {
   }
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> { return invoke("ops_jobs"); }
   opsJobCancel(id: string): Promise<void> { return invoke("ops_job_cancel", { id }); }
+  backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> { return invoke("backup_need", { hostId, action }); }
+  backupCreate(hostId: string, reason: import("../bindings/BackupReason").BackupReason): Promise<import("../bindings/OpJob").OpJob> { return invoke("backup_create", { hostId, reason }); }
+  backupList(): Promise<import("../bindings/Backup").Backup[]> { return invoke("backup_list"); }
+  backupDelete(id: string): Promise<void> { return invoke("backup_delete", { id }); }
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
     return invoke("reboot_check", { hostId });
   }
-  lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
-    return invoke("lost_list");
+  rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance> {
+    return invoke("reboot_start", { hostId, typedName, mode });
+  }
+  rebootCancel(hostId: string): Promise<void> { return invoke("reboot_cancel", { hostId }); }
+  rebootStatus(hostId: string): Promise<import("../bindings/Maintenance").Maintenance | null> {
+    return invoke("reboot_status", { hostId });
+  }
+  lostList(includeDismissed = false): Promise<import("../bindings/LostEntry").LostEntry[]> {
+    return invoke("lost_list", { includeDismissed });
   }
   lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]> {
     return invoke("lost_restore", { sessionIds, freshAgent });
@@ -108,8 +119,12 @@ export class TauriApi implements Api {
     return invoke("team_restore", { leadId });
   }
 
-  teamPendingDiscard(leadId: string): Promise<void> {
-    return invoke("team_pending_discard", { leadId });
+  teamPendingCount(leadId: string): Promise<import("../bindings/PendingCount").PendingCount> {
+    return invoke("team_pending_count", { leadId });
+  }
+
+  teamPendingDiscard(leadId: string, expected: import("../bindings/PendingCount").PendingCount): Promise<void> {
+    return invoke("team_pending_discard", { leadId, expected });
   }
 
   teamRequests(): Promise<SpawnRequest[]> {

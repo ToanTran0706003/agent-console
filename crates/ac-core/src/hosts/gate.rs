@@ -139,6 +139,41 @@ impl HostGate {
         result
     }
 
+    /// Final caller decision is held across spawn; output waiting never holds its guard.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_if_guarded_with_code<G>(
+        &self,
+        host_id: &str,
+        admitted: impl FnOnce(),
+        ready: impl FnOnce() -> Option<G>,
+        spawned: impl FnOnce(&mut G),
+        command: Command,
+        timeout: Duration,
+        spawn: impl FnOnce(Command) -> std::io::Result<std::process::Child>,
+    ) -> Result<Option<(Captured, Option<i32>)>> {
+        let _deadline = CommandDeadline::new(timeout);
+        let result = self
+            .run_with(host_id, Priority::User, None, || {
+                admitted();
+                proc::run_capture_guarded(
+                    command,
+                    remaining(timeout),
+                    || {
+                        check_budget()?;
+                        let guard = ready();
+                        check_budget()?;
+                        Ok(guard)
+                    },
+                    spawned,
+                    spawn,
+                )
+            })
+            .transpose()
+            .map(Option::flatten);
+        check_budget()?;
+        result
+    }
+
     /// [`HostGate::run`] with a check made after admission, just before the command starts (a background read that
     /// waited may no longer be wanted): `ready()` false runs nothing and returns `Ok(None)`.
     pub(crate) fn run_if(
@@ -348,6 +383,55 @@ pub(crate) mod tests {
     use std::sync::{mpsc, Arc};
     use std::thread;
 
+    // S-UB-7: final decision remains locked through spawn, not through output collection.
+    #[test]
+    fn guarded_decision_is_held_until_spawn_returns() {
+        let gate = HostGate::default();
+        let lock = Mutex::new(false);
+        let mut command = proc::cmd("cmd.exe");
+        command.args(["/D", "/C", "exit", "0"]);
+        let result = gate.run_if_guarded_with_code(
+            "host",
+            || {},
+            || Some(lock.lock().unwrap()),
+            |guard| **guard = true,
+            command,
+            Duration::from_secs(5),
+            |mut command| {
+                assert!(
+                    lock.try_lock().is_err(),
+                    "decision guard dropped before spawn"
+                );
+                command.spawn()
+            },
+        );
+        assert!(result.unwrap().is_some());
+        assert!(*lock.try_lock().unwrap());
+    }
+
+    // S-UB-7: expiry after the decision is still not a sent command.
+    #[test]
+    fn guarded_decision_expiry_never_spawns_or_marks_sent() {
+        let gate = HostGate::default();
+        let lock = Mutex::new(false);
+        let _deadline = CommandDeadline::new(Duration::from_secs(5));
+        let result = gate.run_if_guarded_with_code(
+            "host",
+            || {},
+            || {
+                let guard = lock.lock().unwrap();
+                DEADLINE.with(|value| value.set(Some(Instant::now())));
+                Some(guard)
+            },
+            |_| panic!("not sent"),
+            proc::cmd("must-not-run"),
+            Duration::from_secs(5),
+            |_| panic!("expired decision must never spawn"),
+        );
+        assert!(matches!(result, Err(CoreError::DeadlineExceeded)));
+        assert!(!*lock.try_lock().unwrap());
+    }
+
     // S-UB-3
     #[test]
     fn ready_budget_overrun_is_an_error() {
@@ -539,7 +623,10 @@ pub(crate) mod tests {
                         )
                         .is_err()),
                         "conversation" => assert!(crate::hosts::conversation::finder_transport(
-                            &gate, &host, reader
+                            &gate,
+                            &host,
+                            Priority::User,
+                            reader
                         )(fake_command())
                         .unwrap()
                         .is_none()),
@@ -857,7 +944,7 @@ pub(crate) mod tests {
         tokens
     }
 
-    /// Every production run_capture/run_capture_with_code call outside proc.rs and
+    /// Every production run_capture/run_capture_with_code/run_capture_guarded mention outside proc.rs and
     /// hosts/gate.rs must fit a reviewed LOCAL (file, enclosing fn, count) allowance.
     /// No host_argv text is required to trigger this rule. Test modules are stripped;
     /// closures count toward their enclosing fn. Any new/extra call needs review.
@@ -906,7 +993,8 @@ pub(crate) mod tests {
                     stack.pop();
                 }
                 ";" => pending_fn = None,
-                "run_capture" | "run_capture_with_code" if tokens.get(i + 1) == Some(&"(") => {
+                // Any mention (call, turbofish, fn pointer, `use` alias) counts; comments are already stripped.
+                "run_capture" | "run_capture_with_code" | "run_capture_guarded" => {
                     let name = stack
                         .iter()
                         .rev()
@@ -939,6 +1027,23 @@ pub(crate) mod tests {
             "fn bypass() { proc::run_capture(command, timeout); }",
         );
         assert_eq!(violations, ["new.rs::bypass (1 calls, allowed 0)"]);
+    }
+
+    // S-UB-13
+    #[test]
+    fn gate_scanner_catches_guarded_turbofish_and_fn_pointer() {
+        let violations = capture_violations(
+            "hosts/new.rs",
+            "fn a() { proc::run_capture_guarded(c, t, r, s, p); } fn b() { proc::run_capture_guarded::<()>(c, t, r, s, p); } fn c() { x.map(proc::run_capture); }",
+        );
+        assert_eq!(
+            violations,
+            [
+                "hosts/new.rs::a (1 calls, allowed 0)",
+                "hosts/new.rs::b (1 calls, allowed 0)",
+                "hosts/new.rs::c (1 calls, allowed 0)",
+            ]
+        );
     }
 
     // S-UB-13

@@ -893,7 +893,7 @@ reboot_status(host_id: String) -> Option<Maintenance>;
   - no answer for 10 minutes → `NotBack`.
 - The follow is a thread of the app; it ends on Cancel and with the app.
 
-- [ ] **Failing tests** (`// S-UB-7`, `// S-UB-8`; an injected transport, no real host):
+- [x] **Failing tests** (`// S-UB-7`, `// S-UB-8`; an injected transport, no real host):
   - `typed_name_must_match_exactly`;
   - `stale_check_redone_before_send`;
   - `sudo_n_reboot_argv`;
@@ -907,7 +907,7 @@ reboot_status(host_id: String) -> Option<Maintenance>;
   - `second_start_is_refused`;
   - `every_step_logged_without_secrets`;
   - `fake_reboot_flow` (`ui/src/ipc/fake.reboot.test.ts`: Waiting → Following → Back).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::reboot`; `npm --prefix ui test -- src/ipc/fake.reboot.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::reboot`; `npm --prefix ui test -- src/ipc/fake.reboot.test.ts`;
   `npm run check`.
 
 **Review:** security (typed name, sudo without a password only, no user text in the argv); data loss (the gate of T14 holds
@@ -1114,8 +1114,8 @@ that lists host commands), `ui/src/i18n/settings/ub21.{vi,en}.ts` (new).
   - the report lists every member and the queue and message counts;
   - discarding takes two presses and names the counts.
 
-- [ ] **Failing tests:** `LostSessions.test.tsx` (new; `// S-UB-2`, `// S-UB-3`, `// S-UB-5`).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
+- [x] **Failing tests:** `LostSessions.test.tsx` (new; `// S-UB-2`, `// S-UB-3`, `// S-UB-5`).
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
 
 ### Task M13-T22 (U): Reboot dialog, waiting banner, follow
 

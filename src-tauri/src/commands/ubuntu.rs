@@ -1,6 +1,7 @@
 use super::blocking;
 use crate::state;
-use ac_core::recovery::{LostEntry, RestoreResult, TeamRestoreReport};
+use ac_core::hosts::maintenance::{Maintenance, WaitMode};
+use ac_core::recovery::{LostEntry, PendingCount, RestoreResult, TeamRestoreReport};
 use ac_core::sessions::terminal::{ScrollOp, ScrollState};
 use tauri::AppHandle;
 
@@ -32,6 +33,29 @@ pub async fn watchdog_report(
 ) -> Result<ac_core::hosts::watchdog::WatchdogReport, String> {
     let core = state::core(&app)?;
     blocking(move || core.watchdog_report(host_id)).await
+}
+
+#[tauri::command]
+pub async fn reboot_start(
+    app: AppHandle,
+    host_id: String,
+    typed_name: String,
+    mode: WaitMode,
+) -> Result<Maintenance, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.reboot_start(host_id, typed_name, mode)).await
+}
+
+#[tauri::command]
+pub async fn reboot_cancel(app: AppHandle, host_id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.reboot_cancel(host_id)).await
+}
+
+#[tauri::command]
+pub async fn reboot_status(app: AppHandle, host_id: String) -> Result<Option<Maintenance>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.reboot_status(host_id)).await
 }
 
 #[tauri::command]
@@ -126,9 +150,16 @@ pub async fn session_clear_history(app: AppHandle, id: String) -> Result<(), Str
 }
 
 #[tauri::command]
-pub async fn lost_list(app: AppHandle) -> Result<Vec<LostEntry>, String> {
+pub async fn lost_list(
+    app: AppHandle,
+    include_dismissed: Option<bool>,
+) -> Result<Vec<LostEntry>, String> {
     let core = state::core(&app)?;
-    blocking(move || core.recovery().lost_list()).await
+    blocking(move || {
+        core.recovery()
+            .lost_entries(include_dismissed.unwrap_or(false))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -154,7 +185,17 @@ pub async fn team_restore(app: AppHandle, lead_id: String) -> Result<TeamRestore
 }
 
 #[tauri::command]
-pub async fn team_pending_discard(app: AppHandle, lead_id: String) -> Result<(), String> {
+pub async fn team_pending_count(app: AppHandle, lead_id: String) -> Result<PendingCount, String> {
     let core = state::core(&app)?;
-    blocking(move || core.recovery().team_pending_discard(lead_id)).await
+    blocking(move || core.recovery().team_pending_count(lead_id)).await
+}
+
+#[tauri::command]
+pub async fn team_pending_discard(
+    app: AppHandle,
+    lead_id: String,
+    expected: PendingCount,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.recovery().team_pending_discard(lead_id, expected)).await
 }
