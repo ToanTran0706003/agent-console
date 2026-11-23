@@ -79,14 +79,7 @@ pub async fn pty_open(
 #[tauri::command]
 pub async fn pty_write(app: AppHandle, session_id: String, data: String) -> Result<(), String> {
     let core = state::core(&app)?;
-    blocking(move || {
-        if core.terminal.owns_quick(&session_id) {
-            return core.terminal.quick_write(&session_id, &data);
-        }
-        let session = core.sessions.get(&session_id)?;
-        core.terminal.write(&session, &data)
-    })
-    .await
+    blocking(move || core.pty_write(&session_id, &data)).await
 }
 
 #[tauri::command]

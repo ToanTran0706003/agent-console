@@ -944,6 +944,41 @@ export class FakeApi implements Api {
     return [...this.seed.sshAliases];
   }
 
+  async sshKeyCreate(name: string, alias: string, hostName: string, user: string): Promise<import("../bindings/SshKey").SshKey> {
+    this.log("sshKeyCreate");
+    if (!/^[a-z0-9-]{1,32}$/.test(name) || `${user}@${hostName}`.length > 64 || ![alias, hostName, user].every(value => /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value))) throw new Error("SSH key operation refused");
+    const keys = this.seed.sshKeys ??= [];
+    if (keys.some(key => key.name === name)) throw new Error("SSH key already exists");
+    const path = `C:/fake-data/ssh/${name}`;
+    const publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA agent-console";
+    const script = 'set -eu; mkdir -p ~/.ssh; chmod 700 ~/.ssh; touch ~/.ssh/authorized_keys; if grep -qxF -- "$1" ~/.ssh/authorized_keys; then :; else result=$?; [ "$result" -eq 1 ] || exit "$result"; echo >> ~/.ssh/authorized_keys; echo "$1" >> ~/.ssh/authorized_keys; fi; chmod 600 ~/.ssh/authorized_keys; echo OK';
+    const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+    const remote = ["sh", "-c", script, "sh", publicKey].map(quote).join(" ");
+    const key = { name, path, public_key: publicKey, fingerprint: "SHA256:fake-preview-key", install_command: `ssh -- '${user}@${hostName}' ${quote(remote)}`, config_snippet: `Host ${alias}\n    HostName ${hostName}\n    User ${user}\n    IdentityFile "${path}"\n    IdentitiesOnly yes\n`, used_by: [] as string[] };
+    keys.push(key);
+    return structuredClone(key);
+  }
+  async sshKeyList(): Promise<import("../bindings/SshKey").SshKey[]> {
+    this.log("sshKeyList");
+    return structuredClone(this.seed.sshKeys ?? []);
+  }
+  async sshKeyDelete(name: string): Promise<void> {
+    this.log("sshKeyDelete");
+    if (!/^[a-z0-9-]{1,32}$/.test(name)) throw new Error("SSH key operation refused");
+    this.seed.sshKeys = (this.seed.sshKeys ?? []).filter(key => key.name !== name);
+  }
+  async sshKeyInstallTerminal(target: string, name: string, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    this.log("sshKeyInstallTerminal");
+    const match = /^([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})@([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})(?::([0-9]+))?$/.exec(target);
+    if (!match || `${match[1]}@${match[2]}`.length > 64 || (match[3] !== undefined && !(Number(match[3]) >= 1 && Number(match[3]) <= 65535)) || !(this.seed.sshKeys ?? []).some(key => key.name === name) || !cols || !rows) throw new Error("SSH key operation refused");
+    const key = `ssh-key-install:${crypto.randomUUID()}`;
+    if (this.ptys.size >= this.seed.settings.terminal.max_terminals) throw new Error("Too many terminals open");
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
+    this.ptys.set(key, onData);
+    onData("Password: ");
+    return key;
+  }
+
   /** The same checks as the Rust `ProjectService::update`: all of the patch or none of it. */
   async projectUpdate(id: string, patch: ProjectPatch): Promise<Project> {
     this.log("projectUpdate", id, patch);
@@ -1437,6 +1472,7 @@ export class FakeApi implements Api {
   }
 
   async ptyWrite(sessionId: string, data: string): Promise<void> {
+    if (sessionId.startsWith("ssh-key-install:")) { this.log("ptyWrite", sessionId); return; }
     this.log("ptyWrite", sessionId, data);
     this.ptys.get(sessionId)?.(data.replace(/\r/g, "\r\n> "));
   }

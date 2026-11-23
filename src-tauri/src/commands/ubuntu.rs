@@ -5,6 +5,54 @@ use ac_core::sessions::terminal::{ScrollOp, ScrollState};
 use tauri::AppHandle;
 
 #[tauri::command]
+pub async fn ssh_key_create(
+    app: AppHandle,
+    name: String,
+    alias: String,
+    host_name: String,
+    user: String,
+) -> Result<ac_core::hosts::sshkey::SshKey, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ssh_key_create(name, alias, host_name, user)).await
+}
+
+#[tauri::command]
+pub async fn ssh_key_list(app: AppHandle) -> Result<Vec<ac_core::hosts::sshkey::SshKey>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ssh_key_list()).await
+}
+
+#[tauri::command]
+pub async fn ssh_key_delete(app: AppHandle, name: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ssh_key_delete(name)).await
+}
+
+#[tauri::command]
+pub async fn ssh_key_install_terminal(
+    app: AppHandle,
+    target: String,
+    name: String,
+    cols: u16,
+    rows: u16,
+    on_data: tauri::ipc::Channel<ac_core::model::PtyChunk>,
+) -> Result<String, String> {
+    let core = state::core(&app)?;
+    blocking(move || {
+        core.terminal.ssh_key_install_terminal(
+            target,
+            core.ssh_key_public(&name)?,
+            cols,
+            rows,
+            Box::new(move |data| {
+                let _ = on_data.send(ac_core::model::PtyChunk { data });
+            }),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn monitor_reopen(app: AppHandle, host_id: String) -> Result<(), String> {
     let core = state::core(&app)?;
     blocking(move || {
