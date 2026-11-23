@@ -1,24 +1,55 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type SetStateAction } from "react";
+import { createStore, useStore } from "zustand";
 import type { LostEntry } from "../../bindings/LostEntry";
 import type { RestoreOutcome } from "../../bindings/RestoreOutcome";
 import type { TeamRestoreReport } from "../../bindings/TeamRestoreReport";
 import { formatDateTime, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
+import type { Api } from "../../ipc/api";
 import { errorText } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
 import { useMonitor } from "../../state/monitor";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
+import { useTeam } from "../../state/team";
 
 // Local invalidation after actions; no additional core event or snapshot polling.
 const changes = new EventTarget();
 const invalidate = () => changes.dispatchEvent(new Event("change"));
 const lossKey = (entry: LostEntry) => JSON.stringify([entry.sessionId, entry.hostId, entry.foundAt, entry.reason]);
 
+type TeamResult = { key: string; report?: TeamRestoreReport; busy: boolean; error: string; discarded?: boolean };
+type RecoveryState = {
+  retained: Record<string, LostEntry>;
+  dismissed: string[];
+  results: Record<string, RestoreOutcome>;
+  busy: string[];
+  teams: Record<string, TeamResult>;
+};
+// Api-scoped so both entry points share in-flight work and reports, even while unmounted.
+const stores = new WeakMap<Api, ReturnType<typeof makeStore>>();
+function makeStore() {
+  return { state: createStore<RecoveryState>(() => ({ retained: {}, dismissed: [], results: {}, busy: [], teams: {} })), pending: { current: new Set<string>() }, teamPending: new Set<string>() };
+}
+function shared(api: Api) {
+  let store = stores.get(api);
+  if (!store) { store = makeStore(); stores.set(api, store); }
+  return store;
+}
+function useRecoveryField<K extends keyof RecoveryState>(api: Api, key: K): [RecoveryState[K], (value: SetStateAction<RecoveryState[K]>) => void] {
+  const store = shared(api).state;
+  const value = useStore(store, s => s[key]);
+  return [value, next => store.setState(s => ({ ...s, [key]: typeof next === "function" ? next(s[key]) : next }))];
+}
+const restoreErrors = new Set(["session_not_found", "host_maintenance", "host_offline", "already_running", "session_not_lost", "restore_unavailable", "ledger_write_failed", "ledger_read_failed", "restore_timed_out", "restore_failed", "preflight_failed", "delivery_uncertain", "remote_team_not_supported", "team_paused", "lead_restore_failed", "lead_not_restored", "session_deleted", "worker_restore_failed", "worker_not_running"]);
+function restoreError(t: ReturnType<typeof useT>, code: string) {
+  return t(code === "delivery_uncertain" ? "ub21.uncertain" : `ub21.restoreError.${restoreErrors.has(code) ? code : "restore_failed"}`);
+}
+
 export function useLostEntries() {
   const api = useApi();
   const hosts = useHosts(s => JSON.stringify(s.hosts));
-  const states = useMonitor(s => JSON.stringify(Object.values(s.snapshots).map(h => [h.host_id, h.state]).sort()));
+  const states = useMonitor(s => JSON.stringify(Object.values(s.snapshots).map(h => [h.host_id, h.state, h.health?.bootId]).sort()));
   const [entries, setEntries] = useState<LostEntry[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -38,43 +69,75 @@ export function useLostEntries() {
   return { entries, error };
 }
 
-function TeamEntry({ leadId, entries, onRestore }: { leadId: string; entries: LostEntry[]; onRestore: (entries: LostEntry[]) => void }) {
+function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string; entries: LostEntry[]; onRestore: (entries: LostEntry[]) => void; startDistro?: string }) {
   const api = useApi();
   const t = useT();
   const sessions = useSessions(s => s.byId);
-  const [report, setReport] = useState<TeamRestoreReport | null>(null);
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  const [error, setError] = useState("");
+  const [teams, setTeams] = useRecoveryField(api, "teams");
+  const key = JSON.stringify(entries.map(lossKey).sort());
+  const result = teams[leadId]?.key === key ? teams[leadId] : undefined;
+  const report = result?.report;
+  const busy = !!teams[leadId]?.busy;
+  const pending = shared(api).teamPending;
+  const [confirm, setConfirm] = useState<TeamRestoreReport>();
+  const queued = useTeam(s => s.byLead[leadId]?.queued.length);
+  useEffect(() => {
+    let active = true;
+    let changed = false;
+    const off = api.on("team-changed", view => { if (view.lead_id === leadId) { changed = true; useTeam.getState().set(view); } });
+    void api.teamView(leadId).then(view => { if (active && !changed) useTeam.getState().set(view); }, () => {});
+    return () => { active = false; off(); };
+  }, [api, leadId]);
   const workers = Object.values(sessions).filter(s => s.team?.role === "worker" && s.team.lead_id === leadId);
   const title = t("ub21.team", { lead: sessions[leadId]?.title ?? leadId });
   async function restore() {
-    if (pending.current) return;
-    pending.current = true; setBusy(true); setError("");
+    if (pending.has(leadId) || entries.some(e => shared(api).pending.current.has(e.sessionId))) return;
+    pending.add(leadId);
+    const ids = entries.map(e => e.sessionId);
+    ids.forEach(id => shared(api).pending.current.add(id));
+    shared(api).state.setState({ busy: [...shared(api).pending.current] });
+    setTeams(old => ({ ...old, [leadId]: { key, busy: true, error: "" } }));
+    setConfirm(undefined);
     try {
       onRestore(entries);
       const result = await api.teamRestore(leadId);
-      setReport(result);
+      setTeams(old => ({ ...old, [leadId]: { key, report: result, busy: false, error: "" } }));
       invalidate();
-    } catch (e) { setError(errorText(e)); }
-    finally { pending.current = false; setBusy(false); }
+    } catch (e) { setTeams(old => ({ ...old, [leadId]: { key, busy: false, error: errorText(e) } })); }
+    finally {
+      pending.delete(leadId);
+      ids.forEach(id => shared(api).pending.current.delete(id));
+      shared(api).state.setState({ busy: [...shared(api).pending.current] });
+    }
+  }
+  async function discard() {
+    if (!report || pending.has(leadId) || result?.discarded) return;
+    if (confirm !== report) { setConfirm(report); return; }
+    pending.add(leadId);
+    setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: true, error: "" } }));
+    try {
+      await api.teamPendingDiscard(leadId);
+      setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: false, discarded: true } }));
+      invalidate();
+    } catch (e) { setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: false, error: errorText(e) } })); }
+    finally { pending.delete(leadId); setConfirm(undefined); }
   }
   return <article aria-label={title} style={{ borderBottom: "1px solid var(--border)", paddingBlock: "var(--space-2)", overflowWrap: "anywhere" }}>
     <h4>{title}</h4>
     <p>{t("ub21.workers", { n: workers.length })}</p>
+    <p>{t("ub21.queued", { n: queued ?? t("ub21.unknown") })}</p>
     {entries.map(entry => <SessionFacts key={entry.sessionId} entry={entry} />)}
-    <button type="button" className="btn btn-default btn-sm" disabled={busy} aria-busy={busy} onClick={() => void restore()}>{t("ub21.restoreTeam")}</button>{" "}
-    {/* IPC exposes report totals only, not current durable pending counts. Never confirm deletion with guessed counts. */}
-    <button type="button" className="btn btn-ghost btn-sm" disabled title={t("ub21.discardUnavailable")}>{t("ub21.dismiss")}</button>
-    <p>{t("ub21.discardUnavailable")}</p>
-    {error && <p role="alert">{t("ub21.error", { reason: error })}</p>}
+    <button type="button" className="btn btn-default btn-sm" disabled={busy} aria-busy={busy} onClick={() => void restore()}>{t(startDistro ? "ub21.startWslTeam" : "ub21.restoreTeam", { distro: startDistro ?? "" })}</button>
+    {result?.error && <p role="alert">{t("ub21.error", { reason: restoreError(t, result.error) })}</p>}
     {report && <section aria-label={t("ub21.teamReport")}>
       <h4>{t("ub21.teamReport")}</h4>
       <p>{t("ub21.queueReport", { n: report.queueRestored, m: report.queueTotal })}</p>
       <p>{t("ub21.messageReport", { n: report.messagesDelivered, m: report.messagesTotal })}</p>
+      <p>{t("ub21.undelivered", { n: report.messagesTotal - report.messagesDelivered })}</p>
       <ul>{report.members.map(([id, outcome]) => <li key={id}>
-        {sessions[id]?.title ?? id}{" · "}{outcome.kind === "NotRestored" ? outcome.reason === "delivery_uncertain" ? t("ub21.uncertain") : t("ub21.notRestored", { reason: outcome.reason }) : t(`ub21.member.${outcome.kind}`)}
+        {sessions[id]?.title ?? id}{" · "}{outcome.kind === "NotRestored" ? outcome.reason === "delivery_uncertain" ? t("ub21.uncertain") : t("ub21.notRestored", { reason: restoreError(t, outcome.reason) }) : t(`ub21.member.${outcome.kind}`)}
       </li>)}</ul>
+      {!result?.discarded && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void discard()}>{confirm === report ? t("ub21.confirmDiscard", { team: title, tasks: report.queueTotal - report.queueRestored, messages: report.messagesTotal - report.messagesDelivered }) : t("ub21.dismiss")}</button>}
     </section>}
   </article>;
 }
@@ -98,12 +161,13 @@ export function LostSessions({ hostId }: { hostId?: string }) {
   const { entries, error } = useLostEntries();
   const sessions = useSessions(s => s.byId);
   const hosts = useHosts(s => s.hosts);
-  const [retained, setRetained] = useState<Record<string, LostEntry>>({});
-  const [dismissed, setDismissed] = useState<string[]>([]);
-  const [results, setResults] = useState<Record<string, RestoreOutcome>>({});
+  const snapshots = useMonitor(s => s.snapshots);
+  const [retained, setRetained] = useRecoveryField(api, "retained");
+  const [dismissed, setDismissed] = useRecoveryField(api, "dismissed");
+  const [results, setResults] = useRecoveryField(api, "results");
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string[]>([]);
-  const pending = useRef(new Set<string>());
+  const [busy, setBusy] = useRecoveryField(api, "busy");
+  const pending = shared(api).pending;
   const [pages, setPages] = useState<Record<string, number>>({});
   const rows = [...new Map([...Object.values(retained), ...entries].map(e => [e.sessionId, e])).values()].filter(e => (!hostId || e.hostId === hostId) && !dismissed.includes(lossKey(e)));
   const groups = [...new Set(rows.map(e => e.hostId))].sort();
@@ -141,6 +205,7 @@ export function LostSessions({ hostId }: { hostId?: string }) {
     {groups.map(id => {
       const host = hosts.find(h => h.id === id);
       const name = host?.name ?? id;
+      const startDistro = host?.kind === "wsl" && snapshots[id]?.state === "stopped" ? host.distro ?? name : undefined;
       const group = rows.filter(e => e.hostId === id);
       const teams = [...new Set(group.flatMap(e => e.teamLeadId ? [e.teamLeadId] : []))];
       const singles = group.filter(e => !e.teamLeadId);
@@ -150,11 +215,10 @@ export function LostSessions({ hostId }: { hostId?: string }) {
       return <section key={id} aria-label={t("ub21.hostCount", { host: name, n: group.length })}>
         <h4>{t("ub21.hostCount", { host: name, n: group.length })}</h4>
         {singles.length > 0 && <>
-          {singles.some(e => e.reason === "wsl_stopped") && <p>{t("ub21.startWsl", { distro: host?.distro ?? name })}</p>}
-          <button type="button" className="btn btn-default btn-sm" disabled={anyBusy || singles.every(finished)} aria-busy={anyBusy} onClick={() => void restore(singles)}>{t("ub21.restoreAll")}</button>
+          <button type="button" className="btn btn-default btn-sm" disabled={anyBusy || singles.every(finished)} aria-busy={anyBusy} onClick={() => void restore(singles)}>{t(startDistro ? "ub21.startWslAll" : "ub21.restoreAll", { distro: startDistro ?? "" })}</button>
         </>}
         {items.slice(page * 50, (page + 1) * 50).map(item => {
-          if (item.team) return <TeamEntry key={item.key} leadId={item.key} entries={group.filter(e => e.teamLeadId === item.key)} onRestore={items => setRetained(old => ({ ...old, ...Object.fromEntries(items.map(e => [e.sessionId, e])) }))} />;
+          if (item.team) return <TeamEntry key={item.key} leadId={item.key} startDistro={startDistro} entries={group.filter(e => e.teamLeadId === item.key)} onRestore={items => setRetained(old => ({ ...old, ...Object.fromEntries(items.map(e => [e.sessionId, e])) }))} />;
           const entry = singles.find(e => e.sessionId === item.key)!;
           const session = sessions[entry.sessionId];
           const outcome = outcomeFor(entry);
@@ -162,9 +226,9 @@ export function LostSessions({ hostId }: { hostId?: string }) {
           return <article key={entry.sessionId} aria-label={title} style={{ borderBottom: "1px solid var(--border)", paddingBlock: "var(--space-2)", overflowWrap: "anywhere" }}>
             <h4>{title}</h4>
             <SessionFacts entry={entry} />
-            <button type="button" className="btn btn-default btn-sm" disabled={busy.includes(entry.sessionId) || finished(entry)} aria-busy={busy.includes(entry.sessionId)} onClick={() => void restore([entry])}>{t(entry.reason === "wsl_stopped" ? "ub21.startWsl" : "ub21.restore", { distro: host?.distro ?? name })}</button>{" "}
+            <button type="button" className="btn btn-default btn-sm" disabled={busy.includes(entry.sessionId) || finished(entry)} aria-busy={busy.includes(entry.sessionId)} onClick={() => void restore([entry])}>{t(startDistro ? "ub21.startWsl" : "ub21.restore", { distro: startDistro ?? "" })}</button>{" "}
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void dismissOne(entry)}>{t("ub21.dismiss")}</button>
-            {outcome && <p role="status">{outcome.kind === "Failed" ? t("ub21.notRestored", { reason: outcome.reason }) : t(`ub21.outcome.${outcome.kind}`)}</p>}
+            {outcome && <p role="status">{outcome.kind === "Failed" ? t("ub21.notRestored", { reason: restoreError(t, outcome.reason) }) : t(`ub21.outcome.${outcome.kind}`)}</p>}
             {actionErrors[lossKey(entry)] && <p role="alert">{t("ub21.error", { reason: actionErrors[lossKey(entry)]! })}</p>}
             {outcome?.kind === "NoConversation" && <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void restore([entry], true)}>{t("ub21.fresh")}</button>}
           </article>;

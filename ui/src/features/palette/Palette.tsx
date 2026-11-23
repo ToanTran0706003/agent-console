@@ -96,12 +96,12 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
       const ui = useUi.getState();
       ui.setLanguage(ui.language === "vi" ? "en" : "vi");
     }),
+    action("lost-sessions", t("ub21.title"), "terminal", onLost),
+    goToFile,
     action("sidebar", t("palette.toggleSidebar"), "chevl", () => {
       const ui = useUi.getState();
       ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
     }, "Ctrl+B"),
-    goToFile,
-    action("lost-sessions", t("ub21.title"), "terminal", onLost),
     action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
   ];
   const groups: Group[] = filesMode ? [] : buildResults(query, {
