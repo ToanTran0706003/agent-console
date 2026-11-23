@@ -49,7 +49,8 @@ Reused: S-CH-1, 2, 6, S-PM-1, 2, S-MD-1, S-AC-2, 5, 7, 12, S-ST-1, S-GL-1, 5, 7,
 
 ## CEO rulings
 
-Placeholder. Q1–Q8 (bottom of this file) are open; this plan is written to their recommended defaults.
+The user approved M15 on 23/11/2026 with every recommended default of Q1–Q8 (bottom of this file, "CEO/user decisions
+23/11/2026"); each is binding. The quality bar of Global Constraints was added the same day.
 
 ## Global Constraints
 
@@ -68,6 +69,17 @@ Placeholder. Q1–Q8 (bottom of this file) are open; this plan is written to the
 - **Brief privacy:** no tool output, thinking, tool input, command text or attachment in the brief (ARCHITECTURE §17.5).
 - **UI:** no browser `alert`, `confirm` or `prompt`; every string through `t()`; times and numbers per S-GL-1. Each UI
   task owns its fragment `ui/src/i18n/settings/sw<nn>.{vi,en}.ts`.
+- **Quality bar (CEO, 23/11/2026).** Every UI task (T11–T16):
+  - **benchmarks named leaders**: Claude desktop, Cursor, Conductor and the Codex app. Its task notes say how each one
+    handles the same moment (switching agent or model, a usage limit, a handoff, waiting for a reset) and state what M15
+    does better; "the same as X" needs a reason;
+  - gets a **Vietnamese wording review**: natural Vietnamese, the same term for the same thing everywhere (phiên, phiếu
+    bàn giao, hạn mức, chuyển, chờ), no raw English and no IPC or Rust error text shown to the user;
+  - gets a **UX review**: empty, loading and error states, keyboard paths and focus, screen reader names and live regions
+    (S-GL-6, S-GL-8), IME (S-GL-10);
+  - these two reviews are in addition to the code review, and each review's findings are fixed before merge;
+  - **no dead button and no half-done state ships**: every control does what it says or is not shown; a disabled control
+    says why; a state the core can reach (pending, uncertain, refused, not signed in) has its UI.
 - **Traceability:** T00 adds every S-SW id with an "Accepted gap: planned in M15-Tnn" line; the task whose test names
   the id deletes its gap line and regenerates `docs/product/TRACEABILITY.md`.
 - **Lanes:** **R** = Rust worker, **U** = UI worker, **L** = lead/CEO. The UI lane is serial. "∥M13/M14" = **yes** only
@@ -198,7 +210,7 @@ migration of T02 takes the next free number at merge time.
   S-SW-5→T13, S-SW-6→T04, S-SW-7→T04, S-SW-8→T07, S-SW-9→T06, S-SW-10→T04, S-SW-11→T03, S-SW-12→T08, S-SW-13→T08,
   S-SW-14→T09, S-SW-15→T10, S-SW-16→T17.
 - [x] ARCHITECTURE §17 "Switch agent in a session".
-- [x] Questions Q1–Q8 with recommended defaults (bottom); the "CEO rulings" block is a placeholder.
+- [x] Questions Q1–Q8 with recommended defaults (bottom), approved by the user on 23/11/2026 ("CEO/user decisions").
 - [x] **Failing tests:** none (docs). Without the gap lines, `node scripts/traceability.mjs --check` fails with
   "Requirements without a test: S-SW-1 … S-SW-16".
 - [x] **Verify:** `node scripts/traceability.mjs`, then `node scripts/traceability.mjs --check` exits 0.
@@ -658,7 +670,7 @@ S-GL-1 ("1,4k" / "1.4k"); English plural agreement; no raw string in `features/s
 
 ---
 
-## Questions Q1–Q8 (open; recommended default in bold, this plan is written to it)
+## CEO/user decisions 23/11/2026 (Q1–Q8, approved with the defaults in bold; binding)
 
 1. **Q1. Bypass on the old agent: carry it over?** **No: it becomes Ask before changes on the other agent;** the user
    turns Bypass on again with the chip's two presses (S-PM-2). Carrying it over silently would let a new agent edit and
