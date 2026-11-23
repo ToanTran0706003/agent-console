@@ -348,6 +348,8 @@ impl RecoveryService {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             rows
         };
+        // Every new entry is recorded (and listed) first; the conversation reads come after, one per new entry.
+        let mut fresh = Vec::new();
         for (id, recorded) in sessions {
             let recorded = recorded
                 .as_deref()
@@ -366,12 +368,19 @@ impl RecoveryService {
             if !stopped && host.kind == HostKind::Wsl && recorded.windows == now.windows {
                 reason = LostReason::WslRestarted;
             }
-            self.record(host, &id, &now.to_string(), reason)?;
+            if self.record(&id, &now.to_string(), reason)? && reason != LostReason::WslStopped {
+                fresh.push(id);
+            }
+        }
+        for id in fresh {
+            self.note_conversation(host, &id, &now.to_string());
         }
         Ok(())
     }
 
-    fn record(&self, host: &Host, id: &str, boot: &str, reason: LostReason) -> Result<()> {
+    /// Whether this made a new entry. A new entry's conversation is read afterwards (`note_conversation`); a stopped
+    /// distro is never started for that, so a WslStopped entry is not read.
+    fn record(&self, id: &str, boot: &str, reason: LostReason) -> Result<bool> {
         let text = serde_json::to_value(reason)
             .map_err(|_| crate::CoreError::Invalid("invalid lost reason".into()))?;
         let changed = {
@@ -389,11 +398,7 @@ impl RecoveryService {
             tx.commit()?;
             changed != 0
         };
-        // A stopped distro is never started for this: its answer stays unknown.
-        if changed && reason != LostReason::WslStopped {
-            self.note_conversation(host, id, boot);
-        }
-        Ok(())
+        Ok(changed)
     }
 
     /// One Background read of the S-UB-4 finder per new entry; a failed read leaves the answer unknown.
@@ -469,7 +474,9 @@ impl RecoveryService {
             if !stopped && host.kind == HostKind::Wsl && recorded.windows == now.windows {
                 reason = LostReason::WslRestarted;
             }
-            self.record(host, id, &now.to_string(), reason)?;
+            if self.record(id, &now.to_string(), reason)? && reason != LostReason::WslStopped {
+                self.note_conversation(host, id, &now.to_string());
+            }
         }
         Ok(())
     }
@@ -1228,6 +1235,32 @@ mod tests {
             })
             .unwrap();
         assert_eq!(service.lost_list().unwrap()[0].conversation, None);
+    }
+
+    // S-UB-2
+    #[test]
+    fn detection_lists_every_new_entry_before_any_finder_read() {
+        use std::sync::Mutex;
+        let (service, host) = fixture();
+        service.db.conn().execute("INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,boot_id) SELECT '019a9c20-1234-7000-8000-000000000002',project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,boot_id FROM sessions LIMIT 1", []).unwrap();
+        let db = service.db.clone();
+        let listed = Arc::new(Mutex::new(Vec::new()));
+        let seen = listed.clone();
+        let service = service.with_finder(move |_, _, _| {
+            let n: i64 = db
+                .conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM sessions WHERE lost_reason IS NOT NULL",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            seen.lock().unwrap().push(n);
+            Ok(None)
+        });
+        detect(&service, &host, "new");
+        // Two new entries, one read each, and both were visible before the first read.
+        assert_eq!(*listed.lock().unwrap(), [2, 2]);
     }
 
     // S-UB-2

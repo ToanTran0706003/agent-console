@@ -1372,7 +1372,11 @@ impl TeamService {
 
     pub(crate) fn pending_count(&self, lead_id: &str) -> Result<crate::recovery::PendingCount> {
         self.lead_session(lead_id)?;
-        pending_count(&self.sessions.db.conn(), lead_id)
+        pending_count(
+            &self.sessions.db.conn(),
+            lead_id,
+            &format!("{}/", self.run_id),
+        )
     }
 
     /// `expected` is what the user confirmed (production always passes it); `None` only in tests.
@@ -1390,7 +1394,9 @@ impl TeamService {
         let mut conn = self.sessions.db.conn();
         let tx = conn.transaction()?;
         // What the user confirmed must still be what goes; otherwise nothing goes (the transaction rolls back).
-        if expected.is_some_and(|expected| pending_count(&tx, lead_id).ok() != Some(expected)) {
+        let run = format!("{}/", self.run_id);
+        if expected.is_some_and(|expected| pending_count(&tx, lead_id, &run).ok() != Some(expected))
+        {
             return Err(CoreError::Invalid("pending_changed".into()));
         }
         // Remove only messages represented by this lead's durable pending rows.
@@ -1400,8 +1406,7 @@ impl TeamService {
         // delivery then deletes it (sent), deletes it for the discard (no byte went out), or leaves it uncertain. The
         // database mutex orders this against the hand-off's mark, acknowledgement and take-back: no lock is held across
         // a write to an agent.
-        let in_flight = "kind='worker' AND owner IS NOT NULL AND substr(owner,1,length(?2))=?2 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0";
-        let run = format!("{}/", self.run_id);
+        let in_flight = IN_FLIGHT;
         tx.execute(&format!("UPDATE team_pending SET payload=json_set(payload,'$.discarded',json('true')) WHERE lead_id=?1 AND {in_flight}"), rusqlite::params![lead_id, run])?;
         tx.execute(
             &format!("DELETE FROM team_pending WHERE lead_id=?1 AND NOT ({in_flight})"),
@@ -4383,15 +4388,20 @@ fn claude_name(name: &str) -> String {
         .collect()
 }
 
-/// What `pending_discard` takes for one lead (S-UB-5): every saved message, and every saved task it deletes or marks
-/// discarded (an in-flight hand-off of this run). A task an earlier discard already marked is not counted again.
+/// A saved task this run (`?2` = its owner prefix) is handing off right now. `pending_discard` marks it instead of
+/// deleting it; every other row of the lead it deletes. `pending_count` counts with this same predicate.
+const IN_FLIGHT: &str = "kind='worker' AND owner IS NOT NULL AND substr(owner,1,length(?2))=?2 AND COALESCE(json_extract(payload,'$.handoff_started'),0)<>0";
+
+/// What `pending_discard` takes for one lead (S-UB-5): every message, every task it deletes (not in flight for this
+/// run, whatever an earlier run marked), and every in-flight task it newly marks discarded.
 fn pending_count(
     conn: &rusqlite::Connection,
     lead_id: &str,
+    run: &str,
 ) -> Result<crate::recovery::PendingCount> {
     Ok(conn.query_row(
-        "SELECT COALESCE(SUM(kind='worker' AND json_extract(payload,'$.discarded') IS NULL),0),COALESCE(SUM(kind='message'),0) FROM team_pending WHERE lead_id=?1",
-        [lead_id],
+        &format!("SELECT COALESCE(SUM(kind='worker' AND (NOT ({IN_FLIGHT}) OR json_extract(payload,'$.discarded') IS NULL)),0),COALESCE(SUM(kind='message'),0) FROM team_pending WHERE lead_id=?1"),
+        rusqlite::params![lead_id, run],
         |r| {
             Ok(crate::recovery::PendingCount {
                 tasks: r.get(0)?,
@@ -6081,6 +6091,46 @@ enabled = false
                 .unwrap(),
             PendingCount::default()
         );
+    }
+
+    // S-UB-5
+    #[test]
+    fn pending_count_includes_discarded_rows_another_run_left() {
+        use crate::recovery::PendingCount;
+        let r = pending_rig();
+        // Marked discarded mid-handoff by an earlier run: no longer in flight now (owner released, or an old run's).
+        // Discard deletes them, so the count names them. The current run's marked hand-off stays, uncounted.
+        let current = format!("{}/x", r.core.team.run_id);
+        for (id, owner) in [
+            ("released", None),
+            ("old-run", Some("old-run/x")),
+            ("current", Some(current.as_str())),
+        ] {
+            r.core.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,ord,payload,created_at,owner) VALUES (?1,?2,'worker',1,'{\"handoff_started\":true,\"discarded\":true}','now',?3)", rusqlite::params![id, r.lead.id, owner]).unwrap();
+        }
+        let count = r
+            .core
+            .recovery()
+            .team_pending_count(r.lead.id.clone())
+            .unwrap();
+        assert_eq!(
+            count,
+            PendingCount {
+                tasks: 2,
+                messages: 0
+            }
+        );
+        let before = pending(&r.core, &r.lead.id, "worker").len() as u32;
+        r.core
+            .recovery()
+            .team_pending_discard(r.lead.id.clone(), count)
+            .unwrap();
+        let left = pending(&r.core, &r.lead.id, "worker");
+        assert_eq!(
+            left.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
+            ["current"]
+        );
+        assert_eq!(before - left.len() as u32, count.tasks);
     }
 
     fn pending(core: &Core, lead: &str, kind: &str) -> Vec<(String, i64, Value)> {
