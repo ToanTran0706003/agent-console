@@ -10,6 +10,7 @@ import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -764,6 +765,35 @@ export class FakeApi implements Api {
   async appInfo(): Promise<AppInfo> {
     this.log("appInfo");
     return structuredClone(this.seed.appInfo);
+  }
+
+  private pendingQuit: RunningWork | null = null;
+  private exiting = false;
+
+  async appQuit(force: boolean): Promise<void> {
+    this.log("appQuit", force);
+    if (this.exiting) return;
+    const sessions = this.sessions.filter(
+      session => session.mode === "chat" && (session.state === "working" || session.state === "needs_permission"),
+    ).length;
+    const terminals = this.ptyInfos.size;
+    if (force || this.pendingQuit || !this.seed.settings.general.confirm_close_running || (!sessions && !terminals)) {
+      this.pendingQuit = null;
+      this.exiting = true;
+      return;
+    }
+    this.pendingQuit = { sessions, terminals, uncounted: false };
+    this.emit("app://quit-requested", { ...this.pendingQuit });
+  }
+
+  async appQuitPending(): Promise<RunningWork | null> {
+    this.log("appQuitPending");
+    return this.pendingQuit && { ...this.pendingQuit };
+  }
+
+  async appQuitCancel(): Promise<void> {
+    this.log("appQuitCancel");
+    this.pendingQuit = null;
   }
 
   async settingsGet(): Promise<Settings> {

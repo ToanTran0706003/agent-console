@@ -1,7 +1,23 @@
 use ac_core::model::{AppInfo, Settings, SettingsPatch};
+use ac_core::RunningWork;
 use tauri::AppHandle;
 
-use crate::state;
+use crate::{quit, state};
+
+#[tauri::command]
+pub fn app_quit(app: AppHandle, force: bool) {
+    quit::request_quit(&app, force);
+}
+
+#[tauri::command]
+pub fn app_quit_pending(app: AppHandle) -> Option<RunningWork> {
+    quit::gate(&app).pending_work()
+}
+
+#[tauri::command]
+pub fn app_quit_cancel(app: AppHandle) {
+    quit::gate(&app).cancel();
+}
 
 #[tauri::command]
 pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {

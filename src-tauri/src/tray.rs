@@ -47,7 +47,7 @@ pub fn hide(window: &Window) -> tauri::Result<()> {
             .show_menu_on_left_click(false)
             .on_menu_event(|app, event| match event.id.as_ref() {
                 "open" => show(app),
-                "quit" => app.exit(0), // RunEvent::Exit stops the sessions
+                "quit" => crate::quit::request_quit(app, false),
                 _ => {}
             })
             .on_tray_icon_event(|tray, event| {
@@ -73,12 +73,16 @@ pub fn hide(window: &Window) -> tauri::Result<()> {
 /// Brings the main window back (from the tray, or when the app is launched again) and drops the tray icon.
 pub fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let mut restored = true;
         for result in [window.show(), window.unminimize(), window.set_focus()] {
             if let Err(e) = result {
+                restored = false;
                 tracing::warn!("could not bring the window back: {e}");
             }
         }
         crate::window_visible::sync(&window.as_ref().window());
+        if restored {
+            let _ = app.remove_tray_by_id(ID);
+        }
     }
-    let _ = app.remove_tray_by_id(ID);
 }
