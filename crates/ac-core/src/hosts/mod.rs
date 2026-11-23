@@ -456,6 +456,7 @@ impl HostService {
             // a host that is switched off is asked nothing, and its port forwards (M11-T19) end with it
             self.forwards.stop_host(id);
         }
+        self.db.2.lock().unwrap().invalidate(id);
         self.get(id)
     }
 
@@ -487,6 +488,7 @@ impl HostService {
             ));
         }
         drop(conn);
+        self.db.2.lock().unwrap().invalidate(id);
         self.forwards.stop_host(id);
         Ok(())
     }

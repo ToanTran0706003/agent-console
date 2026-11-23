@@ -19,15 +19,23 @@ const TMUX_SOCKET_PREFIX: &str = "ac-";
 
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
 pub const SCAN_SCRIPT: &str = r#"export LC_ALL=C
+proc_root="${1:-/proc}"
+read -r uptime idle < "$proc_root/uptime" || exit 1
+uptime=${uptime%%.*}
 rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1
 records=$(printf '%s
 ' "$rows" | while read -r pid ppid uid rss elapsed args; do
   [ -n "$pid" ] || exit 1
-  if [ ! -r "/proc/$pid/stat" ]; then
-    [ ! -d "/proc/$pid" ] && continue
+  if [ ! -r "$proc_root/$pid/stat" ]; then
+    [ ! -d "$proc_root/$pid" ] && continue
     exit 1
   fi
-  stat=$(cat "/proc/$pid/stat") || exit 1
+  stat=$(cat "$proc_root/$pid/stat") || continue
+  row=$(ps -p "$pid" -o pid=,ppid=,uid=,rss=,etimes=,args=) || continue
+  read -r sample_pid ppid uid rss elapsed args <<AC_WATCHDOG_PS
+$row
+AC_WATCHDOG_PS
+  [ "$sample_pid" = "$pid" ] || continue
   fields=${stat##*) }
   [ "$fields" != "$stat" ] || exit 1
   comm=${stat%)*}
@@ -42,12 +50,23 @@ records=$(printf '%s
   stime=$2
   shift 8
   start=$1
-  fingerprint=$(sha256sum "/proc/$pid/cmdline") || exit 1
+  [ "$stat_ppid" = "$ppid" ] || continue
+  age=$((uptime - start / 100))
+  [ "$age" -ge "$((elapsed - 1))" ] && [ "$age" -le "$((elapsed + 1))" ] || continue
+  fingerprint=$(sha256sum "$proc_root/$pid/cmdline") || continue
   fingerprint=${fingerprint%% *}
+  after=$(cat "$proc_root/$pid/stat") || continue
+  fields=${after##*) }
+  [ "$fields" != "$after" ] || continue
+  set -- $fields
+  [ "$#" -ge 20 ] || continue
+  shift 19
+  end_start=$1
+  [ "$start" = "$end_start" ] || continue
   printf 'P %s	%s	%s	%s	%s	%s	%s
 ' "$pid" "$ppid" "$uid" "$rss" "$elapsed" "$comm" "$args"
   printf '%s
-' "S $pid $stat_ppid $start $utime $stime" "C $pid $fingerprint"
+' "S $pid $stat_ppid $start $utime $stime $end_start" "C $pid $fingerprint"
 done) || exit 1
 echo @@ps
 printf '%s
@@ -162,12 +181,15 @@ fn parse_scan(text: &str) -> Option<Scan> {
             break;
         }
         let fields: Vec<_> = line.split_whitespace().collect();
-        if fields.len() != 5 {
+        if fields.len() != 6 {
             return None;
         }
         let pid = fields[0].parse::<u32>().ok()?;
         let ppid = fields[1].parse::<u32>().ok()?;
         let start = fields[2].parse::<u64>().ok()?;
+        if start != fields[5].parse::<u64>().ok()? {
+            return None;
+        }
         let ticks = fields[3]
             .parse::<u64>()
             .ok()?
@@ -261,7 +283,7 @@ struct Scan {
 }
 
 #[derive(Default)]
-struct History {
+pub(crate) struct History {
     cpu: BTreeMap<(usize, u32, u64), u64>,
     hashes: BTreeMap<u32, String>,
     samples: BTreeMap<(u32, u64), u64>,
@@ -512,11 +534,11 @@ pub(crate) struct Sampler {
 impl Sampler {
     pub(crate) fn new(db: Arc<crate::db::Db>) -> Self {
         Self {
+            reports: db.2.clone(),
             db,
             epoch: Instant::now(),
             cadence: Cadence::default(),
             jobs: BTreeMap::new(),
-            reports: Arc::default(),
             read: Arc::new(read_scan),
         }
     }
@@ -577,10 +599,11 @@ impl Sampler {
                 || {
                     attempted = true;
                     let host = host.clone();
+                    let generation = reports.lock().unwrap().generation(&host.id);
                     job = std::thread::Builder::new()
                         .name("ac-watchdog".into())
                         .spawn(move || {
-                            collect(&db, &host, &read, &reports, &*watched, || {
+                            collect_at(&db, &host, &read, &reports, &*watched, generation, || {
                                 epoch.elapsed().as_millis() as u64
                             });
                         })
@@ -597,8 +620,33 @@ impl Sampler {
     }
 }
 
-type Reports = BTreeMap<String, (History, WatchdogReport)>;
+#[derive(Default)]
+pub(crate) struct Reports {
+    entries: BTreeMap<String, (History, WatchdogReport)>,
+    generations: BTreeMap<String, u64>,
+}
+impl Reports {
+    fn generation(&self, host: &str) -> u64 {
+        self.generations.get(host).copied().unwrap_or_default()
+    }
+    pub(crate) fn invalidate(&mut self, host: &str) {
+        self.entries.remove(host);
+        *self.generations.entry(host.into()).or_default() += 1;
+    }
+}
+impl std::ops::Deref for Reports {
+    type Target = BTreeMap<String, (History, WatchdogReport)>;
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+impl std::ops::DerefMut for Reports {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.entries
+    }
+}
 
+#[cfg(test)]
 fn collect(
     db: &Arc<crate::db::Db>,
     host: &crate::model::Host,
@@ -607,6 +655,22 @@ fn collect(
     watched: &dyn Fn(&str) -> bool,
     clock: impl FnOnce() -> u64,
 ) {
+    let generation = reports.lock().unwrap().generation(&host.id);
+    collect_at(db, host, read, reports, watched, generation, clock);
+}
+
+fn collect_at(
+    db: &Arc<crate::db::Db>,
+    host: &crate::model::Host,
+    read: &ReadScan,
+    reports: &Mutex<Reports>,
+    watched: &dyn Fn(&str) -> bool,
+    generation: u64,
+    clock: impl FnOnce() -> u64,
+) {
+    if reports.lock().unwrap().generation(&host.id) != generation {
+        return;
+    }
     let allowed = || {
         let config = settings(db);
         let enabled = super::HostService::new(db.clone())
@@ -630,6 +694,9 @@ fn collect(
         Some(scan)
     });
     let mut entries = reports.lock().unwrap();
+    if entries.generation(&host.id) != generation {
+        return;
+    }
     if !allowed() {
         entries.remove(&host.id);
         return;
@@ -773,6 +840,119 @@ mod tests {
             assert_eq!(parsed.procs[2].comm, "odd )?comm");
         }
     }
+    // S-UB-9
+    #[test]
+    fn reused_pid_inside_scan_is_not_merged() {
+        let text = FIXTURE.replace("11 10 420 0 0 420", "11 10 420 0 0 999");
+        assert!(parse_scan(&text).is_none());
+        let single = FIXTURE.replace("11 10 420 0 0 420", "11 10 420 0 0");
+        assert!(
+            parse_scan(&single).is_none(),
+            "a single stat read cannot establish identity"
+        );
+    }
+    // S-UB-9
+    #[test]
+    fn deleted_readded_alias_has_no_old_watchdog_data() {
+        let (mut sampler, _) = sampler();
+        pass(&mut sampler, 0, true);
+        assert!(sampler.report("ssh:demo").ok);
+        let hosts = super::super::HostService::new(sampler.db.clone());
+        hosts.remove("ssh:demo").unwrap();
+        hosts.add_ssh("demo").unwrap();
+        assert!(
+            !sampler.report("ssh:demo").ok,
+            "re-added alias must not inherit its old report"
+        );
+        assert!(sampler.reports.lock().unwrap().is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn changed_host_discards_cache_and_inflight_scan() {
+        let (mut sampler, _) = sampler();
+        sampler
+            .db
+            .conn()
+            .execute("UPDATE hosts SET name='demo' WHERE id='ssh:demo'", [])
+            .unwrap();
+        pass(&mut sampler, 0, true);
+        let db = sampler.db.clone();
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let read: ReadScan = Arc::new(move |_, _| {
+            let hosts = super::super::HostService::new(db.clone());
+            hosts.remove("ssh:demo").unwrap();
+            hosts.add_ssh("demo").unwrap();
+            parse_scan(FIXTURE)
+        });
+        collect(&sampler.db, &host, &read, &sampler.reports, &|_| true, || 1);
+        assert!(
+            !sampler.report("ssh:demo").ok,
+            "old scan must not publish after replacement"
+        );
+        pass(&mut sampler, 20_000, true);
+        assert!(sampler.report("ssh:demo").ok);
+        super::super::HostService::new(sampler.db.clone())
+            .update(
+                "ssh:demo",
+                super::super::HostPatch {
+                    enabled: None,
+                    work_root: Some(Some("/new-root".into())),
+                },
+            )
+            .unwrap();
+        assert!(!sampler.report("ssh:demo").ok);
+        assert!(sampler.reports.lock().unwrap().is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn real_scan_script_normalizes_stat_comm() {
+        let dir = crate::testing::temp_dir();
+        let root = dir.path().join("proc tree");
+        std::fs::create_dir_all(root.join("11")).unwrap();
+        std::fs::write(
+            root.join("11/stat"),
+            "11 (odd )\n\t(comm) S 10 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("11/cmdline"), b"demo\0").unwrap();
+        std::fs::write(root.join("uptime"), "204.20 0\n").unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(
+            bin.join("ps"),
+            "#!/bin/sh\nprintf '11 10 1000 1024 200 demo\n'\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(bin.join("ps"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        let output = super::super::conversation::tests::run_sh(
+            dir.path(),
+            r#"if command -v cygpath >/dev/null 2>&1; then FAKE_BIN=$(cygpath -u "$FAKE_BIN"); PROC_ROOT=$(cygpath -u "$PROC_ROOT"); fi
+PATH="$FAKE_BIN:$PATH"; export PATH; sh -c "$SCAN" sh "$PROC_ROOT""#,
+            &[
+                ("FAKE_BIN", bin.to_str().unwrap()),
+                ("PROC_ROOT", root.to_str().unwrap()),
+                ("SCAN", SCAN_SCRIPT),
+                ("TMUX_TMPDIR", dir.path().to_str().unwrap()),
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "local script failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let parsed =
+            parse_scan(&String::from_utf8(output.stdout).unwrap()).expect("real script framing");
+        assert_eq!(parsed.procs.len(), 1);
+        assert_eq!(parsed.procs[0].start_ticks, 420);
+        assert_eq!(parsed.procs[0].comm, "odd )??(comm");
+    }
     fn proc(pid: u32, ppid: u32) -> ProcInfo {
         ProcInfo {
             pid,
@@ -858,7 +1038,7 @@ mod tests {
     #[test]
     fn scan_script_constant_read_only() {
         assert!(SCAN_SCRIPT.contains("ps -eo pid=,ppid=,uid=,rss=,etimes=,args="));
-        assert!(SCAN_SCRIPT.contains("/proc/") && SCAN_SCRIPT.contains("@@end"));
+        assert!(SCAN_SCRIPT.contains("${1:-/proc}") && SCAN_SCRIPT.contains("@@end"));
         assert!(SCAN_SCRIPT.contains("##*) }") && SCAN_SCRIPT.contains("exit"));
         for token in ["\\", "sudo", "kill ", "pkill", "rm ", "tee ", "eval", ">"] {
             assert!(!SCAN_SCRIPT.contains(token), "unsafe scan token");
@@ -1027,15 +1207,23 @@ mod tests {
     fn scan_commands_allowed(script: &str) -> bool {
         let allowed = [
             "export LC_ALL=C",
+            "proc_root=\"${1:-/proc}\"",
+            "read -r uptime idle < \"$proc_root/uptime\" || exit 1",
+            "uptime=${uptime%%.*}",
             "rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1",
             "records=$(printf '%s",
             "' \"$rows\" | while read -r pid ppid uid rss elapsed args; do",
             "[ -n \"$pid\" ] || exit 1",
-            "if [ ! -r \"/proc/$pid/stat\" ]; then",
-            "[ ! -d \"/proc/$pid\" ] && continue",
+            "if [ ! -r \"$proc_root/$pid/stat\" ]; then",
+            "[ ! -d \"$proc_root/$pid\" ] && continue",
             "exit 1",
             "fi",
-            "stat=$(cat \"/proc/$pid/stat\") || exit 1",
+            "stat=$(cat \"$proc_root/$pid/stat\") || continue",
+            "row=$(ps -p \"$pid\" -o pid=,ppid=,uid=,rss=,etimes=,args=) || continue",
+            "read -r sample_pid ppid uid rss elapsed args <<AC_WATCHDOG_PS",
+            "$row",
+            "AC_WATCHDOG_PS",
+            "[ \"$sample_pid\" = \"$pid\" ] || continue",
             "fields=${stat##*) }",
             "[ \"$fields\" != \"$stat\" ] || exit 1",
             "set -- $fields",
@@ -1050,12 +1238,22 @@ mod tests {
             "stime=$2",
             "shift 8",
             "start=$1",
-            "fingerprint=$(sha256sum \"/proc/$pid/cmdline\") || exit 1",
+            "[ \"$stat_ppid\" = \"$ppid\" ] || continue",
+            "age=$((uptime - start / 100))",
+            "[ \"$age\" -ge \"$((elapsed - 1))\" ] && [ \"$age\" -le \"$((elapsed + 1))\" ] || continue",
+            "fingerprint=$(sha256sum \"$proc_root/$pid/cmdline\") || continue",
             "fingerprint=${fingerprint%% *}",
+            "after=$(cat \"$proc_root/$pid/stat\") || continue",
+            "fields=${after##*) }",
+            "[ \"$fields\" != \"$after\" ] || continue",
+            "[ \"$#\" -ge 20 ] || continue",
+            "shift 19",
+            "end_start=$1",
+            "[ \"$start\" = \"$end_start\" ] || continue",
             "printf 'P %s\t%s\t%s\t%s\t%s\t%s\t%s",
             "' \"$pid\" \"$ppid\" \"$uid\" \"$rss\" \"$elapsed\" \"$comm\" \"$args\"",
             "printf '%s",
-            "' \"S $pid $stat_ppid $start $utime $stime\" \"C $pid $fingerprint\"",
+            "' \"S $pid $stat_ppid $start $utime $stime $end_start\" \"C $pid $fingerprint\"",
             "done) || exit 1",
             "echo @@ps",
             "' \"$records\" | sed -n 's/^P //p' || exit 1",
@@ -1108,7 +1306,7 @@ mod tests {
                 },
             )
         });
-        let reports = Mutex::new(BTreeMap::new());
+        let reports = Mutex::new(Reports::default());
         let logs = super::super::gate::log_capture::capture(|| {
             collect(&db, &host, &read, &reports, &|_| true, || 0)
         });
