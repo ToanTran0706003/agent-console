@@ -846,9 +846,9 @@ React profiler numbers before and after.
 one before in any field other than `updated_at`, or when only `updated_at` changed and the last emission for that
 session is older than `ACTIVITY_EMIT_EVERY = 30 s` (the Recent sort, `ui/src/state/sessions.ts:67`).
 
-- [ ] **Failing tests** (`// S-GL-14`): `append_without_card_change_emits_no_session_changed` (100 tool rows → 1 event),
+- [x] **Failing tests** (`// S-GL-14`): `append_without_card_change_emits_no_session_changed` (100 tool rows → 1 event),
   `state_change_always_emits`, `unread_change_always_emits`, `activity_only_change_throttled_30s` (injected clock).
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test session_changed_rate`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test session_changed_rate`; `npm run check`.
 
 **Review:** code; every UI listener of `session-changed` checked (list in the PR).
 
