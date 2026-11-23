@@ -10,6 +10,7 @@ import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -764,6 +765,46 @@ export class FakeApi implements Api {
   async appInfo(): Promise<AppInfo> {
     this.log("appInfo");
     return structuredClone(this.seed.appInfo);
+  }
+
+  private pendingQuit: RunningWork | null = null;
+  private quitTimer: ReturnType<typeof setTimeout> | null = null;
+  private exiting = false;
+
+  async appQuit(force: boolean): Promise<void> {
+    this.log("appQuit", force);
+    if (this.exiting) return;
+    if (!force && this.quitTimer !== null) return;
+    const sessions = this.sessions.filter(
+      session => session.mode === "chat" && (session.state === "working" || session.state === "needs_permission"),
+    ).length;
+    const terminals = this.ptyInfos.size;
+    if (force || this.pendingQuit || !this.seed.settings.general.confirm_close_running || (!sessions && !terminals)) {
+      this.clearQuitRequest();
+      this.exiting = true;
+      return;
+    }
+    this.quitTimer = setTimeout(() => {
+      this.quitTimer = null;
+      this.pendingQuit = { sessions, terminals, uncounted: false };
+      this.emit("app://quit-requested", { ...this.pendingQuit });
+    }, 0);
+  }
+
+  async appQuitPending(): Promise<RunningWork | null> {
+    this.log("appQuitPending");
+    return this.pendingQuit && { ...this.pendingQuit };
+  }
+
+  async appQuitCancel(): Promise<void> {
+    this.log("appQuitCancel");
+    this.clearQuitRequest();
+  }
+
+  private clearQuitRequest(): void {
+    if (this.quitTimer !== null) clearTimeout(this.quitTimer);
+    this.quitTimer = null;
+    this.pendingQuit = null;
   }
 
   async settingsGet(): Promise<Settings> {

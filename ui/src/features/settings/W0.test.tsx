@@ -411,6 +411,37 @@ it("S-SE-2 Enter jumps to the result, reveals its disclosure and removes the hig
 });
 
 // S-SE-2
+it("jump_scrolls_only_the_settings_pane", async () => {
+  const { container } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  await screen.findByLabelText("Theme");
+  const content = container.querySelector<HTMLElement>(".settings-content")!;
+  const row = content.querySelector('[data-settings-section="general.theme"]')!;
+  const originalScroll = Element.prototype.scrollIntoView;
+  const documentRoot = document.documentElement;
+  const originalTop = documentRoot.scrollTop;
+  const scroll = vi.fn(() => {
+    container.scrollTop = 90;
+    documentRoot.scrollTop = 90;
+  });
+  Element.prototype.scrollIntoView = scroll;
+  const contentRect = vi.spyOn(content, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 800, 400));
+  const rowRect = vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 520, 800, 60));
+  Object.defineProperty(content, "clientHeight", { value: 400 });
+  try {
+    act(() => useUi.getState().openSettingsTarget({ pane: "appearance", sectionId: "general.theme" }));
+    expect(container.scrollTop).toBe(0);
+    expect(documentRoot.scrollTop).toBe(0);
+    expect(content.scrollTop).toBe(250);
+    expect(scroll).not.toHaveBeenCalled();
+  } finally {
+    Element.prototype.scrollIntoView = originalScroll;
+    documentRoot.scrollTop = originalTop;
+    contentRect.mockRestore();
+    rowRect.mockRestore();
+  }
+});
+
+// S-SE-2
 it("S-SE-2 a deep link selects a pane, opens a collapsed disclosure and delivers its intent", async () => {
   const { container } = renderWithApi(<SettingsPage registry={injectedRegistry()} />);
   await screen.findByText("Contributed setting");

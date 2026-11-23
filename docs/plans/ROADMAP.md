@@ -316,8 +316,8 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 Ưu tiên cao nhất (người dùng duyệt 23/11/2026). Song song với M13 và M14 (∥M13/M14): T02, T06a, T07, T09, T11b, T12a, T13, T16a. T02 và T06a sửa `agents/claude.rs`, T03 và T04 sửa `agents/event.rs`: cùng file với M15-T02/T03, task nào gộp sau thì rebase. Các task còn lại dùng chung IPC, bindings hoặc file của task M13/M14 đang mở: gộp sau các task đó. Không có migration. Mỗi task UI phải so với Claude desktop, Cursor, Conductor, VS Code, Linear, qua review tiếng Việt và review UX ngoài code review; không lỗi thô, đủ trạng thái rỗng/đang tải/lỗi, dùng được bằng bàn phím.
 
 - [x] M16-T00 Docs: SPEC (S-GL-13, 14, S-CH-13..17, S-TM-5, S-TEAM-15, 16 + sửa đổi có ghi M16), ARCHITECTURE §20, plan, roadmap, accepted gaps
-- [ ] M16-T01a Cổng thoát app: đếm việc đang chạy, đóng cửa sổ / Alt+F4 / Quit ở khay đều hỏi, `app_quit*` + FakeApi (mất dữ liệu)
-- [ ] M16-T01b UI hộp thoại "Thoát Agent Console?" (mất dữ liệu)
+- [x] M16-T01a Cổng thoát app: đếm việc đang chạy, đóng cửa sổ / Alt+F4 / Quit ở khay đều hỏi, `app_quit*` + FakeApi (mất dữ liệu)
+- [x] M16-T01b UI hộp thoại "Thoát Agent Console?" (mất dữ liệu)
 - [x] M16-T02 Claude Edit/Write/MultiEdit/NotebookEdit phát FileChanged; Thay đổi làm mới khi hết lượt
 - [x] M16-T03 Mở lại sau khi app tắt: ghi "Lượt bị ngắt vì app đã đóng", đóng thẻ xin quyền/câu hỏi đã chết (mất dữ liệu)
 - [x] M16-T04 `AgentEvent::Unknown`: một dòng không đọc được không chặn mở phiên (mất dữ liệu)

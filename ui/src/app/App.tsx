@@ -36,13 +36,14 @@ import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { SettingsEffects } from "../features/settings/SettingsEffects";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { QuitConfirm } from "./QuitConfirm";
 
 const DbView = lazy(() => import("../features/db/DbView"));
 
 type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
 
 export default function App() {
-  return <><ErrorBoundary><AppBody /></ErrorBoundary><Flash /></>;
+  return <><ErrorBoundary><AppBody /><QuitConfirm /></ErrorBoundary><Flash /></>;
 }
 
 function AppBody() {
