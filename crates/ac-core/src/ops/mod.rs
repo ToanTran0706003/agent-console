@@ -573,7 +573,13 @@ impl OpsService {
                         handle.kill();
                     }
                 }));
-                let cleaned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(cleanup));
+                // The clean-up undoes a failed or cancelled job; a finished job keeps what it made.
+                let succeeded = !cancelled && matches!(result, Ok(Ok(()))) && stopped.is_ok();
+                let cleaned = if succeeded {
+                    Ok(())
+                } else {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(cleanup))
+                };
                 finalizer.phase = if cancelled {
                     JobPhase::Cancelled
                 } else if matches!(result, Ok(Ok(()))) && stopped.is_ok() && cleaned.is_ok() {
@@ -1076,6 +1082,29 @@ mod tests {
             "process must stop before cleanup"
         );
     }
+    // S-OPS-8: the clean-up undoes a failed or cancelled job; a finished job keeps its result.
+    #[test]
+    fn cleanup_skipped_on_success() {
+        use std::sync::atomic::AtomicUsize;
+        let (_dir, _core, ops) = service();
+        let count = Arc::new(AtomicUsize::new(0));
+        let cleaned = count.clone();
+        let slot = ops.guard("ok-job", None, OpKind::Backup).unwrap();
+        let job = ops.start_job(
+            OpKind::Backup,
+            Some("ok-job".into()),
+            None,
+            slot,
+            |_| Ok(()),
+            move || {
+                cleaned.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        assert_eq!(wait_finished(&ops, &job.id).phase, JobPhase::Done);
+        ops.ops_job_cancel(&job.id);
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        assert_eq!(wait_finished(&ops, &job.id).phase, JobPhase::Done);
+    }
     // S-OPS-8
     #[test]
     fn jobs_keep_recent_results_and_release_after_panic() {
@@ -1238,11 +1267,22 @@ mod tests {
             Some("late-cancel".into()),
             None,
             slot,
-            |_| Ok(()),
-            move || {
-                ready_tx.send(()).unwrap();
-                let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            move |control| {
+                // The handle is stopped after the body returned: hold the job there.
+                let release_rx = Mutex::new(release_rx);
+                control.set_handle(JobHandle::from_fns(
+                    move || {
+                        let _ = ready_tx.send(());
+                        let _ = release_rx
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .recv_timeout(Duration::from_secs(5));
+                    },
+                    || Ok(true),
+                ));
+                Ok(())
             },
+            || panic!("a finished job is not cleaned up"),
         );
         ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         ops.ops_job_cancel(&job.id);
