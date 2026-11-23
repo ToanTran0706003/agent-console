@@ -36,10 +36,13 @@ type ActivityClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 const ACTIVITY_EMIT_EVERY: Duration = Duration::from_secs(30);
 
+/// When a session was last announced, and the card announced.
+type Announced = (Instant, Session);
+
 struct ActivityEmissions {
     clock: ActivityClock,
     /// Per session: when it was last announced and the card announced (its `updated_at` aside).
-    last: HashMap<String, (Instant, Session)>,
+    last: HashMap<String, Arc<Mutex<Option<Announced>>>>,
 }
 
 /// Tracks all session announcements, including those emitted by lifecycle and naming hooks.
@@ -53,11 +56,17 @@ impl SessionEvents {
     /// card last ANNOUNCED (not the row before it), so an activity skipped by the window surfaces with the first
     /// append after it, and a stale snapshot announced out of order is corrected by the next append.
     fn emit_session_changed(&self, session: Session, force: bool) {
-        // The lock is held across the emit so the card recorded is always the one the UI got last (two appends of one
-        // session racing cannot record one order and announce the other). The sink never calls back into sessions.
-        let mut activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = (activity.clock)();
-        let quiet = activity.last.get(&session.id).is_some_and(|(at, card)| {
+        let (clock, slot) = {
+            let mut activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
+            let slot = activity.last.entry(session.id.clone()).or_default().clone();
+            (activity.clock.clone(), slot)
+        };
+        // One announcement of a session at a time, held across the emit, so the card recorded is always the one the
+        // UI got last (two appends racing cannot record one order and announce the other). Other sessions never wait.
+        // ponytail: an entry re-created by an announcement racing a delete stays; prune by age if that ever matters.
+        let mut last = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = clock();
+        let quiet = last.as_ref().is_some_and(|(at, card)| {
             now.duration_since(*at) < ACTIVITY_EMIT_EVERY
                 && Session {
                     updated_at: card.updated_at.clone(),
@@ -67,11 +76,7 @@ impl SessionEvents {
         if quiet && !force {
             return;
         }
-        // ponytail: no DB lookup here (an emit can run while a caller holds the connection); an announcement
-        // racing a delete may leave one entry behind for a removed id. Prune by age if that ever matters.
-        activity
-            .last
-            .insert(session.id.clone(), (now, session.clone()));
+        *last = Some((now, session.clone()));
         self.inner.emit(CoreEvent::SessionChanged(session));
     }
 
