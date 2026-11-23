@@ -223,10 +223,23 @@ fn team_columns(team: &Option<TeamRole>) -> (Option<&str>, Option<&str>) {
 pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM sessions WHERE id = ?1", [&s.id])?;
+    if s.team == Some(TeamRole::Lead) {
+        forget_deleted_team_budgets(&tx)?;
+    }
     if let Some(w) = &s.worktree {
         tx.execute("DELETE FROM worktrees WHERE id = ?1", [&w.id])?;
     }
     tx.commit()?;
+    Ok(())
+}
+
+pub(crate) fn forget_deleted_team_budgets(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE key GLOB 'team.budget:*' AND NOT EXISTS (
+            SELECT 1 FROM sessions WHERE id=substr(settings.key,length('team.budget:')+1)
+        )",
+        [],
+    )?;
     Ok(())
 }
 

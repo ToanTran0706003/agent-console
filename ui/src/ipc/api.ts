@@ -130,6 +130,7 @@ export interface Api {
   /** Rejects with `pending_changed` and deletes nothing when the rows no longer match `expected`. */
   teamPendingDiscard(leadId: string, expected: import("../bindings/PendingCount").PendingCount): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;
+  teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView>;
   teamRequests(): Promise<SpawnRequest[]>;
   teamSpawnAnswer(requestId: string, allow: boolean): Promise<void>;
   teamStopAll(leadId: string): Promise<number>;

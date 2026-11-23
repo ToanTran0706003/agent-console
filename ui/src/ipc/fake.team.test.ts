@@ -77,7 +77,7 @@ test("stop_all_drops_queue_and_denies_requests", async () => {
 test("view_of_any_lead_is_zeroed", async () => {
   const api = new FakeApi();
   api.seed.settings.team = { ...api.seed.settings.team, max_workers_per_session: 7, token_budget: 1234 };
-  expect(await api.teamView("s-wait")).toEqual({ lead_id: "s-wait", running: 0, per_session_limit: 7, tokens_used: 0, token_budget: 1234, paused: false, queued: [], spawn_requests: [] });
+  expect(await api.teamView("s-wait")).toEqual({ lead_id: "s-wait", running: 0, per_session_limit: 7, tokens_used: 0, token_budget: 1234, budget_custom: false, paused: false, queued: [], spawn_requests: [] });
   expect(api.calls.at(-1)).toEqual({ name: "teamView", args: ["s-wait"] });
   expect((await setup().teamView("lead")).running).toBe(4);
 });

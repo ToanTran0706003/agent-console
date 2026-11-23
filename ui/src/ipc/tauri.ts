@@ -128,6 +128,10 @@ export class TauriApi implements Api {
     return invoke<TeamView>("team_view", { leadId });
   }
 
+  teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView> {
+    return invoke<TeamView>("team_budget_set", { leadId, budget });
+  }
+
   teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
     return invoke("team_restore", { leadId });
   }
