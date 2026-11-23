@@ -323,6 +323,8 @@ test("discard_pending_changed_shows_message_and_rereads_count", async () => {
 // S-UB-2
 test("session_card_menu_keeps_restore_for_dismissed_lost_session", async () => {
   const api = new FakeApi();
+  api.seed.lostEntries.push({ ...entry("s-exit", "wsl:Ubuntu"), conversation: null });
+  api.seed.monitorSnapshots.find(s => s.host_id === "wsl:Ubuntu")!.state = "stopped";
   const lost = (await api.lostList()).find(e => e.teamLeadId === null)!;
   await api.lostDismiss([lost.sessionId]);
   expect((await api.lostList()).some(e => e.sessionId === lost.sessionId)).toBe(false);

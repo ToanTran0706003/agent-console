@@ -2,6 +2,13 @@ import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
 import { teamSeed } from "./seed";
 
+function recoveryApi() {
+  const api = new FakeApi();
+  api.seed.lostEntries.push({ sessionId: "s-exit", hostId: "wsl:Ubuntu", teamLeadId: null, reason: "wsl_stopped", foundAt: "2026-11-23T01:02:00Z", conversation: null });
+  api.seed.monitorSnapshots.find(s => s.host_id === "wsl:Ubuntu")!.state = "stopped";
+  return api;
+}
+
 // S-UB-5
 it("fake_team_restore_report", async () => {
   const seed = teamSeed();
@@ -74,7 +81,7 @@ it("restore_distinguishes_missing_session_from_not_lost", async () => {
 
 // S-UB-3
 it("fake_lost_restore_results", async () => {
-  const api = new FakeApi();
+  const api = recoveryApi();
   const entries = await api.lostList();
   const ids = entries.map(e => e.sessionId);
   const first = await api.lostRestore(ids, false);
@@ -89,7 +96,7 @@ it("fake_lost_restore_results", async () => {
 
 // S-UB-2
 it("fake_lost_list_and_dismiss", async () => {
-  const api = new FakeApi();
+  const api = recoveryApi();
   const entries = await api.lostList();
   expect(entries).toHaveLength(2);
   expect(new Set(entries.map(e => e.hostId)).size).toBe(2);
@@ -104,7 +111,7 @@ it("fake_lost_list_and_dismiss", async () => {
 
 // S-UB-3
 it("lost_entries_are_real_sessions_and_a_deleted_one_is_not_found", async () => {
-  const api = new FakeApi();
+  const api = recoveryApi();
   const real = new Set((await api.sessionsList()).map(s => s.id));
   const entries = await api.lostList();
   expect(entries.length).toBeGreaterThan(0);
