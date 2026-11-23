@@ -702,9 +702,9 @@ sudo, no symlink, one file system.
 returned PTY key under the notice "Gõ mật khẩu sudo vào terminal; app không lưu mật khẩu"; Copy for each copy command;
 Terminal nhanh; the check runs again when the terminal ends; a Busy refusal lists the working sessions.
 
-- [ ] **Failing tests:** `PrepareHost.test.tsx` (new; `// S-OPS-1`, `// S-OPS-2`): every state; only fixable items are
+- [x] **Failing tests:** `PrepareHost.test.tsx` (new; `// S-OPS-1`, `// S-OPS-2`): every state; only fixable items are
   offered for install; Copy; no password field anywhere.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
 
 ### Task M14-T15 (U): Settings › Hosts › WSL
 
