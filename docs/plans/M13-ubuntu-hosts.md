@@ -1091,7 +1091,7 @@ write).
 
 - [ ] **Failing tests:** `HostPanel.health.test.tsx` (new; `// S-UB-6`): every field; `None` shows "—"; the badge; the no-data
   card calls `monitorReopen`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/sidebar`; `npm run check`.
 
 ### Task M13-T21 (U): Lost sessions, restore, team restore report
 
