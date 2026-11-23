@@ -404,7 +404,7 @@ export function defaultSeed(): Seed {
     ...demoDbSeed(),
     opsJobs: [],
     wslDistros: [
-      { name: "ac-demo-running", state: "running", version: 2, isDefault: true, hostId: null, sessions: 2, working: 0 },
+      { name: "ac-demo-running", state: "running", version: 2, isDefault: true, hostId: null, sessions: 0, working: 0 },
       { name: "ac-demo-stopped", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
     ],
     backups: [],
