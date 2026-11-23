@@ -34,6 +34,7 @@ export default {
   "ub21.restoreTeam": "Khôi phục nhóm",
   "ub21.undelivered": "{n} tin nhắn chưa giao",
   "ub21.confirmDiscard": "Bỏ qua {team}: {tasks} việc và {messages} tin nhắn?",
+  "ub21.pendingChanged": "Hàng chờ của nhóm đã thay đổi. Hãy xem lại số lượng rồi bấm lại.",
   "ub21.restoreError.session_not_found": "Không tìm thấy phiên",
   "ub21.restoreError.host_maintenance": "Máy đang bảo trì",
   "ub21.restoreError.host_offline": "Máy đang ngoại tuyến",

@@ -1,6 +1,7 @@
 import { useEffect, useState, type SetStateAction } from "react";
 import { createStore, useStore } from "zustand";
 import type { LostEntry } from "../../bindings/LostEntry";
+import type { PendingCount } from "../../bindings/PendingCount";
 import type { RestoreOutcome } from "../../bindings/RestoreOutcome";
 import type { TeamRestoreReport } from "../../bindings/TeamRestoreReport";
 import { formatDateTime, useT } from "../../i18n";
@@ -11,11 +12,10 @@ import { useHosts } from "../../state/hosts";
 import { useMonitor } from "../../state/monitor";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
-import { useTeam } from "../../state/team";
 
 // Local invalidation after actions; no additional core event or snapshot polling.
 const changes = new EventTarget();
-const invalidate = () => changes.dispatchEvent(new Event("change"));
+export const invalidate = () => changes.dispatchEvent(new Event("change"));
 const lossKey = (entry: LostEntry) => JSON.stringify([entry.sessionId, entry.hostId, entry.foundAt, entry.reason]);
 
 type TeamResult = { key: string; report?: TeamRestoreReport; busy: boolean; error: string; discarded?: boolean };
@@ -44,6 +44,10 @@ function useRecoveryField<K extends keyof RecoveryState>(api: Api, key: K): [Rec
 const restoreErrors = new Set(["session_not_found", "host_maintenance", "host_offline", "already_running", "session_not_lost", "restore_unavailable", "ledger_write_failed", "ledger_read_failed", "restore_timed_out", "restore_failed", "preflight_failed", "delivery_uncertain", "remote_team_not_supported", "team_paused", "lead_restore_failed", "lead_not_restored", "session_deleted", "worker_restore_failed", "worker_not_running"]);
 function restoreError(t: ReturnType<typeof useT>, code: string) {
   return t(code === "delivery_uncertain" ? "ub21.uncertain" : `ub21.restoreError.${restoreErrors.has(code) ? code : "restore_failed"}`);
+}
+/** One line for one session's restore result. */
+export function outcomeText(t: ReturnType<typeof useT>, outcome: RestoreOutcome) {
+  return outcome.kind === "Failed" ? t("ub21.notRestored", { reason: restoreError(t, outcome.reason) }) : t(`ub21.outcome.${outcome.kind}`);
 }
 
 export function useLostEntries() {
@@ -79,15 +83,8 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
   const report = result?.report;
   const busy = !!teams[leadId]?.busy;
   const pending = shared(api).teamPending;
-  const [confirm, setConfirm] = useState<TeamRestoreReport>();
-  const queued = useTeam(s => s.byLead[leadId]?.queued.length);
-  useEffect(() => {
-    let active = true;
-    let changed = false;
-    const off = api.on("team-changed", view => { if (view.lead_id === leadId) { changed = true; useTeam.getState().set(view); } });
-    void api.teamView(leadId).then(view => { if (active && !changed) useTeam.getState().set(view); }, () => {});
-    return () => { active = false; off(); };
-  }, [api, leadId]);
+  // The counts the confirm names are the backend's, read when it opens: exactly what the discard deletes.
+  const [confirm, setConfirm] = useState<{ report: TeamRestoreReport; count: PendingCount }>();
   const workers = Object.values(sessions).filter(s => s.team?.role === "worker" && s.team.lead_id === leadId);
   const title = t("ub21.team", { lead: sessions[leadId]?.title ?? leadId });
   async function restore() {
@@ -112,22 +109,37 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
   }
   async function discard() {
     if (!report || pending.has(leadId) || result?.discarded) return;
-    if (confirm !== report) { setConfirm(report); return; }
     pending.add(leadId);
     setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: true, error: "" } }));
+    const readCount = async () => setConfirm({ report, count: await api.teamPendingCount(leadId) });
+    let error = "";
+    let discarded = false;
     try {
-      await api.teamPendingDiscard(leadId);
-      setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: false, discarded: true } }));
-      invalidate();
-    } catch (e) { setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: false, error: errorText(e) } })); }
-    finally { pending.delete(leadId); setConfirm(undefined); }
+      if (confirm?.report !== report) await readCount();
+      else {
+        try {
+          await api.teamPendingDiscard(leadId, confirm.count);
+          discarded = true;
+          setConfirm(undefined);
+          invalidate();
+        } catch (e) {
+          error = errorText(e);
+          // The rows changed since the confirm opened: nothing was deleted; show the new counts for a fresh press.
+          if (error === "pending_changed") await readCount(); else setConfirm(undefined);
+        }
+      }
+    } catch (e) { error = errorText(e); setConfirm(undefined); }
+    finally {
+      pending.delete(leadId);
+      setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: false, error, ...(discarded ? { discarded: true } : {}) } }));
+    }
   }
   return <article aria-label={title} style={{ borderBottom: "1px solid var(--border)", paddingBlock: "var(--space-2)", overflowWrap: "anywhere" }}>
     <h4>{title}</h4>
     <p>{t("ub21.workers", { n: workers.length })}</p>
     {entries.map(entry => <SessionFacts key={entry.sessionId} entry={entry} />)}
     <button type="button" className="btn btn-default btn-sm" disabled={busy} aria-busy={busy} onClick={() => void restore()}>{t(startDistro ? "ub21.startWslTeam" : "ub21.restoreTeam", { distro: startDistro ?? "" })}</button>
-    {result?.error && <p role="alert">{t("ub21.error", { reason: restoreError(t, result.error) })}</p>}
+    {result?.error && <p role="alert">{result.error === "pending_changed" ? t("ub21.pendingChanged") : t("ub21.error", { reason: restoreError(t, result.error) })}</p>}
     {report && <section aria-label={t("ub21.teamReport")}>
       <h4>{t("ub21.teamReport")}</h4>
       <p>{t("ub21.queueReport", { n: report.queueRestored, m: report.queueTotal })}</p>
@@ -136,7 +148,7 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
       <ul>{report.members.map(([id, outcome]) => <li key={id}>
         {sessions[id]?.title ?? id}{" · "}{outcome.kind === "NotRestored" ? outcome.reason === "delivery_uncertain" ? t("ub21.uncertain") : t("ub21.notRestored", { reason: restoreError(t, outcome.reason) }) : t(`ub21.member.${outcome.kind}`)}
       </li>)}</ul>
-      {!result?.discarded && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void discard()}>{confirm === report ? t("ub21.confirmDiscard", { team: title, tasks: report.queueTotal - report.queueRestored + (queued ?? 0), messages: report.messagesTotal - report.messagesDelivered }) : t("ub21.dismiss")}</button>}
+      {!result?.discarded && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void discard()}>{confirm?.report === report ? t("ub21.confirmDiscard", { team: title, tasks: confirm.count.tasks, messages: confirm.count.messages }) : t("ub21.dismiss")}</button>}
     </section>}
   </article>;
 }
@@ -227,7 +239,7 @@ export function LostSessions({ hostId }: { hostId?: string }) {
             <SessionFacts entry={entry} />
             <button type="button" className="btn btn-default btn-sm" disabled={busy.includes(entry.sessionId) || finished(entry)} aria-busy={busy.includes(entry.sessionId)} onClick={() => void restore([entry])}>{t(startDistro ? "ub21.startWsl" : "ub21.restore", { distro: startDistro ?? "" })}</button>{" "}
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void dismissOne(entry)}>{t("ub21.dismiss")}</button>
-            {outcome && <p role="status">{outcome.kind === "Failed" ? t("ub21.notRestored", { reason: restoreError(t, outcome.reason) }) : t(`ub21.outcome.${outcome.kind}`)}</p>}
+            {outcome && <p role="status">{outcomeText(t, outcome)}</p>}
             {actionErrors[lossKey(entry)] && <p role="alert">{t("ub21.dismissFailed")}</p>}
             {outcome?.kind === "NoConversation" && <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void restore([entry], true)}>{t("ub21.fresh")}</button>}
           </article>;

@@ -96,8 +96,8 @@ export class TauriApi implements Api {
   rebootStatus(hostId: string): Promise<import("../bindings/Maintenance").Maintenance | null> {
     return invoke("reboot_status", { hostId });
   }
-  lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
-    return invoke("lost_list");
+  lostList(includeDismissed = false): Promise<import("../bindings/LostEntry").LostEntry[]> {
+    return invoke("lost_list", { includeDismissed });
   }
   lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]> {
     return invoke("lost_restore", { sessionIds, freshAgent });
@@ -113,8 +113,12 @@ export class TauriApi implements Api {
     return invoke("team_restore", { leadId });
   }
 
-  teamPendingDiscard(leadId: string): Promise<void> {
-    return invoke("team_pending_discard", { leadId });
+  teamPendingCount(leadId: string): Promise<import("../bindings/PendingCount").PendingCount> {
+    return invoke("team_pending_count", { leadId });
+  }
+
+  teamPendingDiscard(leadId: string, expected: import("../bindings/PendingCount").PendingCount): Promise<void> {
+    return invoke("team_pending_discard", { leadId, expected });
   }
 
   teamRequests(): Promise<SpawnRequest[]> {

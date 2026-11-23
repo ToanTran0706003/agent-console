@@ -76,6 +76,18 @@ pub struct TeamRestoreReport {
     pub messages_total: u32,
 }
 
+/// What `team_pending_discard` deletes for one lead (S-UB-5): saved tasks and saved messages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PendingCount {
+    pub tasks: u32,
+    pub messages: u32,
+}
+
+/// The conversation finder of a new lost entry (S-UB-4): host, agent, worktree path.
+pub(crate) type Finder =
+    dyn Fn(&Host, crate::model::AgentKind, &str) -> Result<Option<String>> + Send + Sync;
+
 #[derive(Default)]
 struct Restores {
     active: HashSet<String>,
@@ -108,6 +120,7 @@ pub struct RecoveryService {
     )>,
     restores: Mutex<Restores>,
     changed: Condvar,
+    finder: Option<Box<Finder>>,
 }
 impl RecoveryService {
     pub fn new(db: Arc<Db>) -> Self {
@@ -117,7 +130,27 @@ impl RecoveryService {
             terminal: None,
             restores: Mutex::default(),
             changed: Condvar::new(),
+            // Tests never reach a real host: they inject a finder with `with_finder`.
+            finder: if cfg!(test) {
+                None
+            } else {
+                Some(Box::new(
+                    crate::hosts::conversation::find_conversation_background,
+                ))
+            },
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_finder(
+        mut self,
+        finder: impl Fn(&Host, crate::model::AgentKind, &str) -> Result<Option<String>>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        self.finder = Some(Box::new(finder));
+        self
     }
 
     pub(crate) fn with_team(mut self, team: Arc<crate::team::TeamService>) -> Self {
@@ -132,11 +165,19 @@ impl RecoveryService {
             .restore(&lead_id)
     }
 
-    pub fn team_pending_discard(&self, lead_id: String) -> Result<()> {
+    pub fn team_pending_count(&self, lead_id: String) -> Result<PendingCount> {
         self.team
             .as_ref()
             .ok_or_else(|| crate::CoreError::Invalid("restore_unavailable".into()))?
-            .pending_discard(&lead_id)
+            .pending_count(&lead_id)
+    }
+
+    /// Deletes nothing and fails with `pending_changed` when the rows no longer match `expected`.
+    pub fn team_pending_discard(&self, lead_id: String, expected: PendingCount) -> Result<()> {
+        self.team
+            .as_ref()
+            .ok_or_else(|| crate::CoreError::Invalid("restore_unavailable".into()))?
+            .pending_discard(&lead_id, Some(expected))
     }
 
     pub(crate) fn with_terminal(
@@ -237,19 +278,25 @@ impl RecoveryService {
     }
 
     pub fn lost_list(&self) -> Result<Vec<LostEntry>> {
+        self.lost_entries(false)
+    }
+
+    /// `include_dismissed`: also the entries Bỏ qua hid, for the session card's Khôi phục (S-UB-2).
+    pub fn lost_entries(&self, include_dismissed: bool) -> Result<Vec<LostEntry>> {
         let conn = self.db.conn();
-        let mut statement = conn.prepare("SELECT s.id,s.host_id,CASE WHEN s.team_role='lead' THEN s.id ELSE s.team_lead_id END,s.lost_reason,COALESCE(json_extract(f.value_json,'$'),s.updated_at) FROM sessions s LEFT JOIN settings f ON f.key='recovery.found:' || s.id WHERE s.lost_reason IS NOT NULL AND s.lost_dismissed=0 ORDER BY s.host_id,5,s.id")?;
-        let rows = statement.query_map([], |r| {
+        let mut statement = conn.prepare("SELECT s.id,s.host_id,CASE WHEN s.team_role='lead' THEN s.id ELSE s.team_lead_id END,s.lost_reason,COALESCE(json_extract(f.value_json,'$'),s.updated_at),json_extract(c.value_json,'$') FROM sessions s LEFT JOIN settings f ON f.key='recovery.found:' || s.id LEFT JOIN settings c ON c.key='recovery.conversation:' || s.id WHERE s.lost_reason IS NOT NULL AND (?1 OR s.lost_dismissed=0) ORDER BY s.host_id,5,s.id")?;
+        let rows = statement.query_map([include_dismissed], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, Option<String>>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, String>(4)?,
+                r.get::<_, Option<bool>>(5)?,
             ))
         })?;
         rows.map(|row| {
-            let (session_id, host_id, team_lead_id, reason, found_at) = row?;
+            let (session_id, host_id, team_lead_id, reason, found_at, conversation) = row?;
             Ok(LostEntry {
                 session_id,
                 host_id,
@@ -257,7 +304,7 @@ impl RecoveryService {
                 reason: serde_json::from_value(serde_json::Value::String(reason))
                     .map_err(|_| crate::CoreError::Invalid("invalid lost reason".into()))?,
                 found_at,
-                conversation: None,
+                conversation,
             })
         })
         .collect()
@@ -319,22 +366,52 @@ impl RecoveryService {
             if !stopped && host.kind == HostKind::Wsl && recorded.windows == now.windows {
                 reason = LostReason::WslRestarted;
             }
-            self.record(&id, &now.to_string(), reason)?;
+            self.record(host, &id, &now.to_string(), reason)?;
         }
         Ok(())
     }
 
-    fn record(&self, id: &str, boot: &str, reason: LostReason) -> Result<()> {
-        let reason = serde_json::to_value(reason)
+    fn record(&self, host: &Host, id: &str, boot: &str, reason: LostReason) -> Result<()> {
+        let text = serde_json::to_value(reason)
             .map_err(|_| crate::CoreError::Invalid("invalid lost reason".into()))?;
-        let mut conn = self.db.conn();
-        let tx = conn.transaction()?;
-        let changed = tx.execute("UPDATE sessions SET lost_boot_id=?2,lost_reason=?3,lost_dismissed=0 WHERE id=?1 AND (lost_boot_id IS NULL OR lost_boot_id<>?2)", rusqlite::params![id,boot,reason.as_str()])?;
-        if changed != 0 {
-            tx.execute("INSERT OR REPLACE INTO settings(key,value_json) VALUES ('recovery.found:' || ?1,json_quote(?2))", rusqlite::params![id,crate::ids::now_rfc3339()])?;
+        let changed = {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let changed = tx.execute("UPDATE sessions SET lost_boot_id=?2,lost_reason=?3,lost_dismissed=0 WHERE id=?1 AND (lost_boot_id IS NULL OR lost_boot_id<>?2)", rusqlite::params![id,boot,text.as_str()])?;
+            if changed != 0 {
+                tx.execute("INSERT OR REPLACE INTO settings(key,value_json) VALUES ('recovery.found:' || ?1,json_quote(?2))", rusqlite::params![id,crate::ids::now_rfc3339()])?;
+                // The answer of an older entry goes with it: unknown until this entry's own read.
+                tx.execute(
+                    "DELETE FROM settings WHERE key='recovery.conversation:' || ?1",
+                    [id],
+                )?;
+            }
+            tx.commit()?;
+            changed != 0
+        };
+        // A stopped distro is never started for this: its answer stays unknown.
+        if changed && reason != LostReason::WslStopped {
+            self.note_conversation(host, id, boot);
         }
-        tx.commit()?;
         Ok(())
+    }
+
+    /// One Background read of the S-UB-4 finder per new entry; a failed read leaves the answer unknown.
+    fn note_conversation(&self, host: &Host, id: &str, boot: &str) {
+        let Some(find) = &self.finder else { return };
+        let row = self.db.conn().query_row("SELECT s.agent,COALESCE(w.path,p.root_path) FROM sessions s JOIN projects p ON p.id=s.project_id LEFT JOIN worktrees w ON w.id=s.worktree_id WHERE s.id=?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
+        let Ok((agent, path)) = row else { return };
+        let Ok(agent) = serde_json::from_value(serde_json::Value::String(agent)) else {
+            return;
+        };
+        // SQLite is released here: the read may wait at the gate.
+        let Ok(found) = find(host, agent, &path) else {
+            return;
+        };
+        // Only for the entry it was read for: a newer boot's entry waits for its own read.
+        if let Err(error) = self.db.conn().execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'recovery.conversation:' || id,json(?2) FROM sessions WHERE id=?1 AND lost_boot_id=?3", rusqlite::params![id, if found.is_some() { "true" } else { "false" }, boot]) {
+            tracing::warn!(code = ?error.sqlite_error_code(), "cannot save the conversation answer");
+        }
     }
 
     pub(crate) fn detect_host(&self, host: &Host, now: &BootId) -> Result<()> {
@@ -392,7 +469,7 @@ impl RecoveryService {
             if !stopped && host.kind == HostKind::Wsl && recorded.windows == now.windows {
                 reason = LostReason::WslRestarted;
             }
-            self.record(id, &now.to_string(), reason)?;
+            self.record(host, id, &now.to_string(), reason)?;
         }
         Ok(())
     }
@@ -1100,6 +1177,78 @@ mod tests {
                 expected
             );
         }
+    }
+
+    // S-UB-4
+    #[test]
+    fn conversation_read_once_per_new_entry() {
+        use std::sync::Mutex;
+        const ID: &str = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+        for (answer, expected) in [(0, Some(true)), (1, Some(false)), (2, None)] {
+            let (service, host) = fixture();
+            let calls = Arc::new(Mutex::new(Vec::new()));
+            let seen = calls.clone();
+            let service = service.with_finder(move |host, agent, path| {
+                seen.lock()
+                    .unwrap()
+                    .push((host.id.clone(), agent, path.to_owned()));
+                match answer {
+                    0 => Ok(Some(ID.into())),
+                    1 => Ok(None),
+                    _ => Err(crate::CoreError::Process("read failed".into())),
+                }
+            });
+            detect(&service, &host, "new");
+            detect(&service, &host, "new");
+            for _ in 0..3 {
+                assert_eq!(service.lost_list().unwrap()[0].conversation, expected);
+            }
+            assert_eq!(
+                *calls.lock().unwrap(),
+                [(
+                    "ssh:demo".to_owned(),
+                    crate::model::AgentKind::Claude,
+                    "/srv/work".to_owned()
+                )],
+                "one read per new entry"
+            );
+            // A new boot is a new entry: the old answer goes with the old entry and the finder runs again.
+            detect(&service, &host, "next");
+            assert_eq!(calls.lock().unwrap().len(), 2);
+            assert_eq!(service.lost_list().unwrap()[0].conversation, expected);
+        }
+        // A stopped distro is never started for this: no read, the answer stays unknown.
+        let (service, mut host) = fixture();
+        host.kind = HostKind::Wsl;
+        host.distro = Some("ac-test-demo".into());
+        let service = service.with_finder(|_, _, _| panic!("must not read a stopped distro"));
+        service
+            .detect_host_with(&host, &boot("new"), Some(false), &mut |_, _| {
+                panic!("stopped")
+            })
+            .unwrap();
+        assert_eq!(service.lost_list().unwrap()[0].conversation, None);
+    }
+
+    // S-UB-2
+    #[test]
+    fn dismissed_lost_session_keeps_restore() {
+        let (service, id) = lost_fixture();
+        service.lost_dismiss(std::slice::from_ref(&id)).unwrap();
+        assert!(service.lost_list().unwrap().is_empty());
+        // The session card still finds it, and restore takes it.
+        let card: Vec<_> = service
+            .lost_entries(true)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.session_id)
+            .collect();
+        assert_eq!(card, std::slice::from_ref(&id));
+        let result = service.restore_with(std::slice::from_ref(&id), false, &|_, _| {
+            RestoreOutcome::Restored
+        });
+        assert_eq!(result[0].outcome, RestoreOutcome::Restored);
+        assert!(service.lost_entries(true).unwrap().is_empty());
     }
 
     // S-UB-2

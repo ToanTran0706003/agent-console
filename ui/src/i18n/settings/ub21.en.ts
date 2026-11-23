@@ -34,6 +34,7 @@ export default {
   "ub21.restoreTeam": "Restore team",
   "ub21.undelivered": "{n} undelivered messages",
   "ub21.confirmDiscard": "Dismiss {team}: {tasks} tasks and {messages} messages?",
+  "ub21.pendingChanged": "The team's queue changed. Check the counts and press again.",
   "ub21.restoreError.session_not_found": "Session not found",
   "ub21.restoreError.host_maintenance": "Host is under maintenance",
   "ub21.restoreError.host_offline": "Host is offline",

@@ -15,6 +15,7 @@ import { HostsSection } from "../sidebar/HostsSection";
 import { Palette } from "../palette/Palette";
 import { LostSessions } from "./LostSessions";
 import { HostPanel } from "./HostPanel";
+import { SessionMenu } from "../sidebar/SessionMenu";
 
 afterEach(() => { vi.restoreAllMocks(); setLanguage("vi"); });
 const entry = (sessionId: string, hostId = "wsl:test"): LostEntry => ({ sessionId, hostId, teamLeadId: null, reason: "wsl_stopped", foundAt: "2026-11-23T01:02:00Z", conversation: true });
@@ -131,6 +132,7 @@ test("team_report_lists_all_members_counts_and_confirms_discard_twice", async ()
   vi.spyOn(api, "lostList").mockResolvedValue([ { ...entry("team-lead", "local"), teamLeadId: "team-lead", reason: "app_stopped" }, { ...entry("team-w1", "local"), teamLeadId: "team-lead", reason: "app_stopped" } ]);
   const report = vi.spyOn(api, "teamRestore").mockResolvedValue({ leadId: "team-lead", members: [["team-lead", { kind: "Restored" }], ["team-w1", { kind: "NotRestored", reason: "delivery_uncertain" }], ["team-w2", { kind: "Queued" }], ["team-w4", { kind: "LeftStopped" }]], queueRestored: 1, queueTotal: 2, messagesDelivered: 3, messagesTotal: 5 });
   const discard = vi.spyOn(api, "teamPendingDiscard").mockResolvedValue();
+  const count = vi.spyOn(api, "teamPendingCount").mockResolvedValue({ tasks: 6, messages: 9 });
   renderWithApi(<LostSessions />, api);
   await act(async () => { await useSessions.getState().load(api); await useHosts.getState().load(api); });
   const lead = (await api.sessionsList()).find(s => s.id === "team-lead")!;
@@ -156,12 +158,16 @@ test("team_report_lists_all_members_counts_and_confirms_discard_twice", async ()
   expect(result).toHaveTextContent("không chắc đã giao");
   expect(result).toHaveTextContent("2 tin nhắn chưa giao");
   const dismiss = within(result).getByRole("button", { name: "Bỏ qua" });
+  expect(count).not.toHaveBeenCalled();
   fireEvent.click(dismiss);
+  await act(async () => {});
   expect(discard).not.toHaveBeenCalled();
-  const confirm = within(result).getByRole("button", { name: `Bỏ qua Nhóm ${lead.title}: 2 việc và 2 tin nhắn?` });
+  // The counts are the backend's, read when the confirm opens: exactly what the discard deletes.
+  expect(count).toHaveBeenCalledExactlyOnceWith("team-lead");
+  const confirm = within(result).getByRole("button", { name: `Bỏ qua Nhóm ${lead.title}: 6 việc và 9 tin nhắn?` });
   fireEvent.click(confirm); fireEvent.click(confirm);
   await act(async () => {});
-  expect(discard).toHaveBeenCalledExactlyOnceWith("team-lead");
+  expect(discard).toHaveBeenCalledExactlyOnceWith("team-lead", { tasks: 6, messages: 9 });
 });
 
 // S-UB-5
@@ -290,20 +296,42 @@ test.each(["vi", "en"] as const)("list_load_failure_is_translated_%s", async lan
 });
 
 // S-UB-5
-test.each([0, 1])("discard_confirmation_includes_current_queue_%s", async queuedCount => {
+test("discard_pending_changed_shows_message_and_rereads_count", async () => {
   const api = new FakeApi(teamSeed());
-  const view = await api.teamView("team-lead");
-  vi.spyOn(api, "teamView").mockResolvedValue({ ...view, queued: [] });
   vi.spyOn(api, "lostList").mockResolvedValue([{ ...entry("team-lead", "local"), teamLeadId: "team-lead" }]);
   vi.spyOn(api, "teamRestore").mockResolvedValue({ leadId: "team-lead", members: [], queueTotal: 1, queueRestored: 1, messagesTotal: 3, messagesDelivered: 1 });
-  const discard = vi.spyOn(api, "teamPendingDiscard").mockResolvedValue();
+  const count = vi.spyOn(api, "teamPendingCount").mockResolvedValueOnce({ tasks: 4, messages: 2 }).mockResolvedValue({ tasks: 1, messages: 0 });
+  const discard = vi.spyOn(api, "teamPendingDiscard").mockRejectedValueOnce(new Error("pending_changed")).mockResolvedValue();
   renderWithApi(<LostSessions />, api);
   fireEvent.click(await screen.findByRole("button", { name: "Khôi phục nhóm" }));
-  await screen.findByRole("region", { name: "Kết quả khôi phục nhóm" });
-  await act(async () => { api.emit("team-changed", { ...view, queued: view.queued.slice(0, queuedCount) }); });
-  fireEvent.click(screen.getByRole("button", { name: "Bỏ qua" }));
-  expect(screen.getByRole("button", { name: /Bỏ qua Nhóm/ })).toHaveTextContent(`: ${queuedCount} việc và 2 tin nhắn?`);
-  expect(discard).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "Bỏ qua" }));
+  fireEvent.click(await screen.findByRole("button", { name: /: 4 việc và 2 tin nhắn\?$/ }));
+  await act(async () => {});
+  expect(discard).toHaveBeenCalledExactlyOnceWith("team-lead", { tasks: 4, messages: 2 });
+  expect(screen.getByRole("alert")).toHaveTextContent("Hàng chờ của nhóm đã thay đổi");
+  expect(screen.getByRole("alert")).not.toHaveTextContent("pending_changed");
+  // Read again; the new counts need their own press.
+  expect(count).toHaveBeenCalledTimes(2);
+  const again = screen.getByRole("button", { name: /: 1 việc và 0 tin nhắn\?$/ });
+  act(() => setLanguage("en"));
+  expect(screen.getByRole("alert")).toHaveTextContent("The team's queue changed");
+  fireEvent.click(again);
+  await act(async () => {});
+  expect(discard).toHaveBeenLastCalledWith("team-lead", { tasks: 1, messages: 0 });
+});
+
+// S-UB-2
+test("session_card_menu_keeps_restore_for_dismissed_lost_session", async () => {
+  const api = new FakeApi();
+  const lost = (await api.lostList()).find(e => e.teamLeadId === null)!;
+  await api.lostDismiss([lost.sessionId]);
+  expect((await api.lostList()).some(e => e.sessionId === lost.sessionId)).toBe(false);
+  const session = (await api.sessionsList()).find(s => s.id === lost.sessionId)!;
+  const restore = vi.spyOn(api, "lostRestore");
+  renderWithApi(<SessionMenu session={session} x={10} y={10} onClose={() => {}} />, api);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Khôi phục" }));
+  await act(async () => {});
+  expect(restore).toHaveBeenCalledExactlyOnceWith([lost.sessionId], false);
 });
 
 // S-UB-5
@@ -317,7 +345,7 @@ test.each(["restore", "discard"] as const)("team_%s_failure_never_displays_raw_e
   fireEvent.click(await screen.findByRole("button", { name: "Khôi phục nhóm" }));
   if (action === "discard") {
     fireEvent.click(await screen.findByRole("button", { name: "Bỏ qua" }));
-    fireEvent.click(screen.getByRole("button", { name: /Bỏ qua Nhóm/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Bỏ qua Nhóm/ }));
   }
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Không thể khôi phục phiên");
