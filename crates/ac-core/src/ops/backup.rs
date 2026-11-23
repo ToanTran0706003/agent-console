@@ -80,18 +80,21 @@ pub const WORK_BACKUP_SCRIPT: &str = r#"export LC_ALL=C
 export GIT_OPTIONAL_LOCKS=0
 case "$1" in
 status)
-    config=$(git -C "$2" config --get-regexp '^(filter[.].*|core[.]fsmonitor)$'); code=$?
+    config=$(git -C "$2" config --show-scope --get-regexp '^(filter[.].*|core[.]fsmonitor)$'); code=$?
     case "$code" in
-        0) echo @@skipped; echo @@end; exit 0 ;;
+        0)
+            unsafe=$(printf '%s' "$config" | awk '$1 != "global" && $1 != "system" { print "unsafe"; exit }') || exit 97
+            if [ -n "$unsafe" ]; then echo @@skipped; echo @@end; exit 0; fi
+            ;;
         1) ;;
         *) exit 97 ;;
     esac
     status=$(git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain) || exit 97
     if [ -z "$status" ]; then count=0; else count=$(printf '%s' "$status" | awk 'END { print NR }'); fi
     if git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null rev-parse --verify -q HEAD > /dev/null; then
-        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count HEAD --branches --not --remotes) || exit 97
+        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count HEAD --not --remotes) || exit 97
     else
-        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count --branches --not --remotes) || exit 97
+        ahead=0
     fi
     echo "@@uncommitted $count"; echo "@@ahead $ahead"; echo @@end
     ;;
@@ -125,11 +128,15 @@ skipped|untracked)
     ;;
 bundle)
     if git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null rev-parse --verify -q HEAD > /dev/null; then
-        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count HEAD --branches --not --remotes) || exit 97
-        if [ "$ahead" -ne 0 ]; then git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null bundle create - HEAD --branches --not --remotes; fi
-    else
-        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count --branches --not --remotes) || exit 97
-        if [ "$ahead" -ne 0 ]; then git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null bundle create - --branches --not --remotes; fi
+        ahead=$(git -C "$2" -c core.fsmonitor=false rev-list --count HEAD --not --remotes) || exit 97
+        if [ "$ahead" -ne 0 ]; then
+            branch=$(git -C "$2" symbolic-ref -q HEAD); code=$?
+            case "$code" in
+                0) git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null bundle create - HEAD "$branch" --not --remotes ;;
+                1) git -C "$2" -c core.fsmonitor=false -c core.hooksPath=/dev/null bundle create - HEAD --not --remotes ;;
+                *) exit 97 ;;
+            esac
+        fi
     fi
     ;;
 *) exit 2 ;;
@@ -207,12 +214,16 @@ pub(crate) fn require_backup(
             },
         )
         .optional()?;
-    let usable = row.is_some_and(|(host, complete, created, manifest)| {
+    if let Some((_, _, _, manifest)) = &row {
+        let worktrees: Vec<WorktreeBackup> = serde_json::from_str(manifest)
+            .map_err(|_| CoreError::Conflict("backup_not_usable".into()))?;
+        if worktrees.iter().any(|w| w.status_skipped.is_some()) {
+            return Err(CoreError::Conflict("backup_has_skipped".into()));
+        }
+    }
+    let usable = row.is_some_and(|(host, complete, created, _)| {
         host.as_deref() == Some(host_id)
             && complete
-            && (need != BackupNeed::Required
-                || serde_json::from_str::<Vec<WorktreeBackup>>(&manifest)
-                    .is_ok_and(|worktrees| worktrees.iter().all(|w| w.status_skipped.is_none())))
             // ponytail: created_at is the start time; a backup taking over ten minutes is not fresh.
             && chrono::DateTime::parse_from_rfc3339(&created)
                 .ok()
@@ -792,7 +803,10 @@ mod tests {
         OpsService,
         Host,
     ) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("ac-m14-fixb-")
+            .tempdir()
+            .unwrap();
         let core = crate::Core::open(dir.path(), Arc::new(NullSink)).unwrap();
         let host = core.hosts.add_ssh("demo").unwrap();
         let runner = Arc::new(RecordingRunner::default());
@@ -1106,11 +1120,12 @@ mod tests {
     fn work_backup_script_constant_read_only() {
         assert_eq!(
             WORK_BACKUP_SCRIPT
-                .matches("rev-list --count HEAD --branches --not --remotes")
+                .matches("rev-list --count HEAD --not --remotes")
                 .count(),
             2
         );
-        assert!(WORK_BACKUP_SCRIPT.contains("bundle create - HEAD --branches --not --remotes"));
+        assert!(!WORK_BACKUP_SCRIPT.contains("--branches"));
+        assert!(WORK_BACKUP_SCRIPT.contains("symbolic-ref -q HEAD"));
         assert!(WORK_BACKUP_SCRIPT.contains("rev-parse --verify -q HEAD"));
         assert!(WORK_BACKUP_SCRIPT.contains("diff --binary --no-ext-diff --no-textconv --cached"));
         let skipped = WORK_BACKUP_SCRIPT
@@ -1488,15 +1503,36 @@ mod tests {
             require_backup(&core.db, &host.id, BackupNeed::Required, Some("fresh"), now).is_ok()
         );
         core.db.conn().execute("UPDATE backups SET manifest=?1 WHERE id='fresh'", [r#"[{"path":"/work/a","sessionId":null,"patchBytes":0,"untrackedFiles":0,"skippedFiles":[],"bundleCommits":0,"statusSkipped":"git_config_unsafe"}]"#]).unwrap();
-        assert!(
-            require_backup(&core.db, &host.id, BackupNeed::Offered, Some("fresh"), now).is_ok()
-        );
         assert_eq!(
             require_backup(&core.db, &host.id, BackupNeed::Required, Some("fresh"), now)
                 .unwrap_err()
                 .to_string(),
-            "backup_not_usable"
+            "backup_has_skipped"
         );
+    }
+    // S-OPS-7
+    #[test]
+    fn offered_backup_with_skipped_worktree_not_usable() {
+        let (_dir, core, runner, ops, host) = setup();
+        worktree(&core, "a", "/work/a");
+        status(&runner, "@@skipped\n@@end\n");
+        let job = ops
+            .backup_create(&host.id, BackupReason::BeforeCleanup)
+            .unwrap();
+        assert_eq!(finished(&ops, &job.id).phase, JobPhase::Done);
+        let backup = ops.backup_list().unwrap().remove(0);
+        assert!(backup.complete);
+        assert_eq!(backup.worktrees[0].path, "/work/a");
+        assert_eq!(
+            backup.worktrees[0].status_skipped.as_deref(),
+            Some("git_config_unsafe")
+        );
+        for need in [BackupNeed::Offered, BackupNeed::None, BackupNeed::Required] {
+            assert!(
+                matches!(require_backup(&core.db, &host.id, need, Some(&backup.id), SystemTime::now()),
+                Err(CoreError::Conflict(key)) if key == "backup_has_skipped")
+            );
+        }
     }
     // S-OPS-7
     #[test]
