@@ -326,6 +326,13 @@ pub struct Busy {
     pub held: bool,
 }
 impl Busy {
+    fn conflict(&self, host: &str, kind: OpKind) -> CoreError {
+        gate::ops_log(host, None, kind.action(), "busy");
+        CoreError::Conflict(format!(
+            "ops_busy:{}",
+            serde_json::to_string(self).expect("busy serializes")
+        ))
+    }
     pub fn from_error(error: &str) -> Option<Self> {
         serde_json::from_str(error.strip_prefix("ops_busy:")?).ok()
     }
@@ -502,11 +509,7 @@ impl OpsService {
             None
         };
         if let Some(busy) = busy {
-            gate::ops_log(host, None, kind.action(), "busy");
-            return Err(CoreError::Conflict(format!(
-                "ops_busy:{}",
-                serde_json::to_string(&busy).expect("busy serializes")
-            )));
+            return Err(busy.conflict(host, kind));
         }
         for key in &keys {
             slots.insert(key.clone(), kind);

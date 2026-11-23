@@ -8,6 +8,7 @@ it("fake_wsl_list_start_stop", async () => {
   expect(rows).toHaveLength(2);
   const running = rows.find(d => d.state === "running")!;
   const stopped = rows.find(d => d.state === "stopped")!;
+  await expect(api.wslStop(stopped.name, 0, null)).rejects.toThrow("distro_not_running");
   expect(running.sessions).toBe(2);
   await expect(api.wslStart("-x")).rejects.toThrow("distro_name");
   await expect(api.wslStart("missing")).rejects.toThrow("distro");
@@ -17,6 +18,7 @@ it("fake_wsl_list_start_stop", async () => {
   await expect(api.wslStop(running.name, 1, null)).rejects.toThrow("count_changed");
   await api.wslStop(running.name, 2, null);
   expect((await api.wslDistros()).find(d => d.name === running.name)?.state).toBe("stopped");
+  await expect(api.wslStop(running.name, 2, null)).rejects.toThrow("distro_not_running");
   rows[0]!.sessions = 999;
   expect((await api.wslDistros())[0]!.sessions).toBe(2);
 });

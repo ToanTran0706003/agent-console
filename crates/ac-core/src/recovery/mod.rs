@@ -456,6 +456,10 @@ impl RecoveryService {
         }
         Ok(())
     }
+    pub(crate) fn detect_stopped(&self, host: &Host) -> Result<()> {
+        let now = self.read_boot(host, Some(false), false)?;
+        self.detect_host_with(host, &now, Some(false), &mut |_, _| None)
+    }
 }
 
 /// What a restore that ended with `result` reports. A spent budget is a timeout whichever step spent it: the gate's own

@@ -310,6 +310,7 @@ export class FakeApi implements Api {
   async wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void> {
     this.log("wslStop");
     const distro = this.wslDistro(name);
+    if (distro.state !== "running") throw new Error("distro_not_running");
     this.wslGuard(distro);
     if (confirmedSessions !== distro.sessions) throw new Error("count_changed");
     if (backupId !== null) {

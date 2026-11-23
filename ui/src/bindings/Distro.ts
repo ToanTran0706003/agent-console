@@ -3,7 +3,8 @@ import type { DistroState } from "./DistroState";
 
 export type Distro = { name: string, state: DistroState, version: number | null, isDefault: boolean, hostId: string | null, 
 /**
- * Starting, Working, NeedsPermission, WaitingInput, Sleeping and Disconnected;
- * Exited, Done and Error sessions are excluded.
+ * All terminal and chat sessions except Exited and Error, including Done
+ * (its tmux is still alive). Lost detection then records the terminal ones;
+ * chat sessions are cut too and shown as disconnected.
  */
 sessions: number, working: number, };

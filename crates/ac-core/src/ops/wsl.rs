@@ -20,8 +20,9 @@ pub struct Distro {
     pub version: Option<u8>,
     pub is_default: bool,
     pub host_id: Option<String>,
-    /// Starting, Working, NeedsPermission, WaitingInput, Sleeping and Disconnected;
-    /// Exited, Done and Error sessions are excluded.
+    /// All terminal and chat sessions except Exited and Error, including Done
+    /// (its tmux is still alive). Lost detection then records the terminal ones;
+    /// chat sessions are cut too and shown as disconnected.
     pub sessions: u32,
     pub working: u32,
 }
@@ -40,11 +41,7 @@ fn cut_sessions(host: &str, sessions: &[Session]) -> u32 {
     sessions
         .iter()
         .filter(|s| {
-            s.host_id == host
-                && !matches!(
-                    s.state,
-                    SessionState::Exited | SessionState::Done | SessionState::Error
-                )
+            s.host_id == host && !matches!(s.state, SessionState::Exited | SessionState::Error)
         })
         .count() as u32
 }
@@ -181,13 +178,17 @@ impl OpsService {
                 .host_id
                 .clone()
                 .unwrap_or_else(|| format!("wsl:{}", distro.name));
+            if distro.state != DistroState::Running {
+                return Err(CoreError::Conflict("distro_not_running".into()));
+            }
             let _slot = self.guard(&host, Some(&distro.name), OpKind::DistroStop)?;
             if confirmed_sessions != cut_sessions(&host, &self.sessions.list()?) {
                 return Err(CoreError::Conflict("count_changed".into()));
             }
-            // Reading status on a stopped distro would boot it. An unregistered
-            // host has no app worktrees to back up.
-            let need = if distro.host_id.is_some() && distro.state == DistroState::Running {
+            // An unregistered host has no app worktrees to back up.
+            // ponytail: if the distro stops between the list and the backup status
+            // read, entering it for that read can start it again.
+            let need = if distro.host_id.is_some() {
                 self.backup_need(&host, OpKind::DistroStop)?
             } else {
                 backup::BackupNeed::None
@@ -200,6 +201,22 @@ impl OpsService {
                 std::time::SystemTime::now(),
             )?;
             let _hold = maintenance::hold_for_op(&host);
+            let sessions = self.sessions.list()?;
+            let queued = self.team.queued_leads()?;
+            let working = maintenance::working_on(&host, &sessions, &queued);
+            if !working.is_empty() {
+                return Err(Busy {
+                    working,
+                    op_running: None,
+                    held: false,
+                }
+                .conflict(&host, OpKind::DistroStop));
+            }
+            if confirmed_sessions != cut_sessions(&host, &sessions) {
+                return Err(CoreError::Conflict("count_changed".into()));
+            }
+            // ponytail: a timeout or failure returns without lost detection;
+            // the monitor records the stopped distro on its next read.
             let out = self.runner.local(
                 &std::path::PathBuf::from("wsl.exe"),
                 &["--terminate", &distro.name].map(OsString::from),
@@ -210,12 +227,8 @@ impl OpsService {
             }
             if let Some(id) = distro.host_id {
                 let row = crate::hosts::HostService::new(self.sessions.db.clone()).get(&id)?;
-                crate::recovery::RecoveryService::new(self.sessions.db.clone()).detect_host_with(
-                    &row,
-                    &crate::hosts::boot::BootId::default(),
-                    Some(false),
-                    &mut |_, _| None,
-                )?;
+                crate::recovery::RecoveryService::new(self.sessions.db.clone())
+                    .detect_stopped(&row)?;
             }
             Ok(())
         })();
@@ -335,7 +348,7 @@ mod tests {
         let rows = s.ops.wsl_distros().unwrap();
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].host_id.as_deref(), Some("wsl:ac-demo-running"));
-        assert_eq!((rows[0].sessions, rows[0].working), (6, 3));
+        assert_eq!((rows[0].sessions, rows[0].working), (7, 3));
         assert!(rows[0].is_default);
         assert_eq!(rows[0].state, DistroState::Running);
         assert_eq!(rows[1].state, DistroState::Stopped);
@@ -424,18 +437,124 @@ mod tests {
         let s = setup();
         lists(&s);
         output(&s, String::new());
-        s.ops.wsl_stop("ac-demo-stopped", 0, None).unwrap();
+        s.ops.wsl_stop("ac-demo-running", 0, None).unwrap();
         let calls = s.runner.calls.lock().unwrap();
         assert_eq!(calls.len(), 3);
         for (call, expected, secs) in [
             (&calls[0], vec!["-l", "-v"], 3),
             (&calls[1], vec!["-l", "-q", "--running"], 3),
-            (&calls[2], vec!["--terminate", "ac-demo-stopped"], 60),
+            (&calls[2], vec!["--terminate", "ac-demo-running"], 60),
         ] {
             assert!(
                 matches!(call,RecordedCall::Local(_,args,timeout) if args==&expected.into_iter().map(OsString::from).collect::<Vec<_>>() && *timeout==Duration::from_secs(secs)),
                 "unexpected local call"
             );
+        }
+    }
+    // S-OPS-3
+    #[test]
+    fn stop_rechecks_after_hold() {
+        for new_session in [false, true] {
+            let s = setup();
+            session(&s, "a", "sleeping");
+            lists(&s);
+            output(&s, String::new());
+            let permit = maintenance::permit("wsl:ac-demo-running").unwrap();
+            let ops = &s.ops;
+            let result = std::thread::scope(|scope| {
+                let stopping =
+                    std::thread::Scope::spawn(scope, || ops.wsl_stop("ac-demo-running", 1, None));
+                maintenance::wait_until_held("wsl:ac-demo-running");
+                if new_session {
+                    session(&s, "new", "done");
+                } else {
+                    s.core
+                        .db
+                        .conn()
+                        .execute("UPDATE sessions SET state='working' WHERE id='a'", [])
+                        .unwrap();
+                }
+                drop(permit);
+                stopping.join().unwrap()
+            });
+            assert_eq!(
+                local_count(&s),
+                2,
+                "must refuse before terminate after hold"
+            );
+            let error = result.unwrap_err().to_string();
+            if new_session {
+                assert_eq!(error, "count_changed");
+            } else {
+                assert_eq!(Busy::from_error(&error).unwrap().working, vec!["a"]);
+            }
+            assert!(!maintenance::held("wsl:ac-demo-running"));
+        }
+    }
+    // S-OPS-3
+    #[test]
+    fn stop_restore_stop_stays_restorable() {
+        let s = setup();
+        session(&s, "a", "sleeping");
+        let recovery = crate::recovery::RecoveryService::new(s.core.db.clone());
+        for linux in ["first-boot", "restored-boot"] {
+            s.core.db.conn().execute("INSERT OR REPLACE INTO host_boots(host_id,boot_id,read_at) VALUES ('wsl:ac-demo-running',?1,'now')", [format!("-/{linux}")]).unwrap();
+            lists(&s);
+            output(&s, String::new());
+            s.ops.wsl_stop("ac-demo-running", 1, None).unwrap();
+            let lost = recovery.lost_list().unwrap();
+            assert_eq!(lost.len(), 1);
+            assert_eq!(lost[0].reason, crate::recovery::LostReason::WslStopped);
+            let outcome = recovery.restore(vec!["a".into()], false)[0].outcome.clone();
+            assert!(
+                matches!(outcome, crate::recovery::RestoreOutcome::Failed { ref reason } if reason == "restore_unavailable"),
+                "lost session must reach restore, got {outcome:?}"
+            );
+            // Simulate successful recovery finalization, including its per-boot ledger.
+            s.core.db.conn().execute_batch("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'recovery.restored:' || id,json_quote(lost_boot_id) FROM sessions WHERE id='a'; UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id='a';").unwrap();
+        }
+    }
+    // S-OPS-3
+    #[test]
+    fn stop_counts_done_and_chat_sessions() {
+        let s = setup();
+        session(&s, "done", "done");
+        session(&s, "chat", "sleeping");
+        s.core
+            .db
+            .conn()
+            .execute("UPDATE sessions SET mode='chat' WHERE id='chat'", [])
+            .unwrap();
+        lists(&s);
+        output(&s, String::new());
+        s.ops.wsl_stop("ac-demo-running", 2, None).unwrap();
+        let lost = crate::recovery::RecoveryService::new(s.core.db.clone())
+            .lost_list()
+            .unwrap();
+        assert_eq!(lost.len(), 1);
+        assert_eq!(lost[0].session_id, "done");
+    }
+    // S-OPS-3
+    #[test]
+    fn stop_only_running_distro() {
+        for name in ["ac-demo-stopped", "ac-demo-installing", "ac-demo-running"] {
+            let s = setup();
+            // A single empty running-list read must fail closed, even for the default distro.
+            lists(&s);
+            s.runner
+                .results
+                .lock()
+                .unwrap()
+                .back_mut()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .stdout
+                .clear();
+            output(&s, String::new());
+            let result = s.ops.wsl_stop(name, 0, None);
+            assert_eq!(local_count(&s), 2, "must refuse before terminate");
+            assert_eq!(result.unwrap_err().to_string(), "distro_not_running");
         }
     }
     // S-OPS-3
@@ -489,10 +608,15 @@ mod tests {
         // never awakened for the backup status read.
         output(&s, "NAME STATE VERSION\nac-demo-running Stopped 2\n".into());
         output(&s, String::new());
-        output(&s, String::new());
-        s.ops.wsl_stop("ac-demo-running", 1, None).unwrap();
+        assert_eq!(
+            s.ops
+                .wsl_stop("ac-demo-running", 1, None)
+                .unwrap_err()
+                .to_string(),
+            "distro_not_running"
+        );
         let calls = s.runner.calls.lock().unwrap();
-        assert_eq!(calls.len(), 6);
+        assert_eq!(calls.len(), 5);
         assert!(calls[3..]
             .iter()
             .all(|call| matches!(call, RecordedCall::Local(..))));
