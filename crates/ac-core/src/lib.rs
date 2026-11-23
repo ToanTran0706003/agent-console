@@ -71,6 +71,7 @@ use usage::UsageTracker;
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
 /// and other services can hold clones of the ones they need.
 pub struct Core {
+    pub(crate) reboots: hosts::reboot::RebootRuns,
     ops: OnceLock<ops::OpsService>,
     recovery: OnceLock<recovery::RecoveryService>,
     monitor: OnceLock<std::io::Result<monitor::service::MonitorService>>,
@@ -107,6 +108,7 @@ impl Core {
                 Arc::new(ops::ProcRunner),
                 self.sessions.clone(),
                 self.team.clone(),
+                self.data_dir.clone(),
             )
         })
     }
@@ -285,6 +287,7 @@ impl Core {
         // Token files of a run that did not end cleanly (S-TEAM-10); no agent of this run exists yet.
         team::launch::remove_stale(data_dir);
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
+        ops::backup::sweep_incomplete(&db, data_dir)?;
         sessions::queue::QueueStore::backfill(&db)?;
         #[cfg(windows)]
         let backend = Box::new(power::Win32Power::new());
@@ -386,6 +389,7 @@ impl Core {
             pty.clone(),
         );
         let core = Core {
+            reboots: Default::default(),
             recovery: OnceLock::new(),
             ops: OnceLock::new(),
             monitor: OnceLock::new(),
@@ -588,6 +592,7 @@ impl Core {
         self.cleanup.stop();
         // First: nothing new starts and every waiting team call is released while the agents are stopped.
         self.team.shutdown();
+        self.reboots.shutdown();
         // A deliberate exit is not a chat crash; leave its state for restart recovery.
         self.chat.begin_shutdown();
         self.sessions.stop_running();
@@ -606,6 +611,7 @@ impl Drop for Core {
     fn drop(&mut self) {
         self.cleanup.stop();
         self.team.shutdown();
+        self.reboots.shutdown();
         if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
             rt.shutdown_background();
         }

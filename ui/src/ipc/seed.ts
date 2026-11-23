@@ -92,6 +92,8 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  */
 export type Seed = {
   opsJobs?: import("../bindings/OpJob").OpJob[];
+  backups?: import("../bindings/Backup").Backup[];
+  dirtyBackupHosts?: string[];
   /** Deterministic launch failures for the team recovery preview. */
   teamRestoreFailures?: Record<string, string>;
   teamRestoreQueued?: Record<string, string>;
@@ -121,6 +123,7 @@ export type Seed = {
   watchdogReport: Omit<import("../bindings/WatchdogReport").WatchdogReport, "hostId">;
   rebootCheck: Pick<import("../bindings/RebootCheck").RebootCheck,
     "permission" | "sudoersHint" | "liveTmux" | "dirty" | "rebootRequired" | "updates" | "securityUpdates">;
+  rebootPhases?: import("../bindings/Phase").Phase[];
   /** What `sshAliases` returns: the `Host` names of a pretend `~/.ssh/config`. */
   sshAliases: string[];
   sshKeys?: import("../bindings/SshKey").SshKey[];
@@ -395,6 +398,8 @@ export function defaultSeed(): Seed {
   return {
     ...demoDbSeed(),
     opsJobs: [],
+    backups: [],
+    dirtyBackupHosts: [],
     scrollStates: {},
     restoreOutcomes: {},
     // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).
@@ -491,6 +496,7 @@ export function defaultSeed(): Seed {
       permission: "sudo", sudoersHint: "demo ALL=(root) NOPASSWD: /usr/sbin/reboot",
       liveTmux: 0, dirty: [], rebootRequired: true, updates: 12, securityUpdates: 5,
     },
+    rebootPhases: ["following", "back"],
     sshAliases: ["build-box", "staging"],
     sessions: seedSessions(projects),
     // System default is virtual; only explicitly added isolated logins are stored.

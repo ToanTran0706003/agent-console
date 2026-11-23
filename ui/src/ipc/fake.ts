@@ -281,6 +281,33 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  async backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> {
+    this.log("backupNeed", hostId, action);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    return host?.enabled && (host.kind === "ssh" || host.kind === "wsl") &&
+      ["distro_stop", "cleanup", "reboot"].includes(action) && this.seed.dirtyBackupHosts?.includes(hostId) ? "offered" : "none";
+  }
+  async backupCreate(hostId: string, reason: import("../bindings/BackupReason").BackupReason): Promise<import("../bindings/OpJob").OpJob> {
+    this.log("backupCreate", hostId, reason);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host?.enabled || !(host.kind === "ssh" || host.kind === "wsl")) throw new Error("backup_host_unsupported");
+    const id = crypto.randomUUID();
+    const job: import("../bindings/OpJob").OpJob = { id: crypto.randomUUID(), kind: "backup", hostId, distro: null, phase: "running", bytesDone: null, elapsedS: 0, error: null, backupId: id };
+    (this.seed.opsJobs ??= []).push(job);
+    // Complete the fake job before publishing the backup, matching the core's complete-only transition.
+    job.phase = "done";
+    (this.seed.backups ??= []).unshift({ id, hostId, hostName: host?.name ?? hostId, kind: "work", reason,
+      path: `C:/demo/backups/${id}`, bytes: 0, complete: true, createdAt: new Date().toISOString(), worktrees: [] });
+    return structuredClone(job);
+  }
+  async backupList(): Promise<import("../bindings/Backup").Backup[]> {
+    this.log("backupList");
+    return structuredClone(this.seed.backups ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  async backupDelete(id: string): Promise<void> {
+    this.log("backupDelete", id);
+    this.seed.backups = (this.seed.backups ?? []).filter(b => b.id !== id);
+  }
   async opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> {
     this.log("opsJobs");
     return structuredClone(this.seed.opsJobs ?? []);
@@ -362,6 +389,62 @@ export class FakeApi implements Api {
       sessions: sessions.map(s => s.id), working: sessions.filter(s => s.state === "working").map(s => s.id) };
   }
 
+  private reboots = new Map<string, { status: import("../bindings/Maintenance").Maintenance; next: import("../bindings/Phase").Phase[]; finished: boolean; stopFollow: boolean }>();
+  private rebootStarting = new Set<string>();
+  async rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance> {
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host || typedName.trim() !== host.name) throw new Error("reboot_name_mismatch");
+    const active = this.reboots.get(hostId);
+    if (this.rebootStarting.has(hostId) || (active && !active.finished)) throw new Error("reboot_running");
+    this.rebootStarting.add(hostId);
+    const status: import("../bindings/Maintenance").Maintenance = {
+      hostId, phase: "waiting", mode: structuredClone(mode), working: [], waitedS: 0, sinceSendS: null, error: null, askedAgain: false,
+    };
+    const run = { status, next: [] as import("../bindings/Phase").Phase[], finished: false, stopFollow: false };
+    this.reboots.set(hostId, run);
+    try {
+      const check = await this.rebootCheck(hostId);
+      if (status.phase === "cancelled") return structuredClone(status);
+      if (!check.allowed) throw new Error("reboot_refused");
+      const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission", "sleeping", "disconnected"].includes(s.state)).map(s => s.id);
+      if (("Now" in mode && mode.Now.confirmed_cut !== working.length) ||
+        ("AfterTurns" in mode && (mode.AfterTurns.max_wait_min < 1 || mode.AfterTurns.max_wait_min > 240))) throw new Error("reboot_mode_invalid");
+      status.working = working;
+      run.next = [...(this.seed.rebootPhases ?? ["following", "back"])];
+      return structuredClone(status);
+    } catch (error) {
+      if (status.phase === "cancelled") return structuredClone(status);
+      status.phase = "failed";
+      run.finished = true;
+      throw error;
+    } finally {
+      this.rebootStarting.delete(hostId);
+      if (status.phase === "cancelled") run.finished = true;
+    }
+  }
+  async rebootCancel(hostId: string): Promise<void> {
+    const run = this.reboots.get(hostId);
+    if (run && ["waiting", "sending", "following"].includes(run.status.phase)) {
+      if (run.status.sinceSendS !== null) {
+        run.stopFollow = true;
+        run.status.error = "reboot_already_sent";
+      } else {
+        run.status.phase = "cancelled";
+        run.finished = !this.rebootStarting.has(hostId);
+      }
+      run.next = [];
+    }
+  }
+  async rebootStatus(hostId: string): Promise<import("../bindings/Maintenance").Maintenance | null> {
+    const run = this.reboots.get(hostId);
+    if (!run) return null;
+    if (run.stopFollow) run.finished = true;
+    const next = run.next.shift();
+    if (next) run.status.phase = next;
+    if (run.status.phase === "following") run.status.sinceSendS = 0;
+    if (!["waiting", "sending", "following"].includes(run.status.phase)) run.finished = true;
+    return structuredClone(run.status);
+  }
   // M13-T16: no process text enters the fake call log.
   async watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
     this.log("watchdogReport", hostId);

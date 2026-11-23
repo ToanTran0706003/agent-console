@@ -238,7 +238,7 @@ Song song với M12 (∥M12, không chung file và không chờ task M12 nào đ
 - [x] M13-T12 Tự nối lại 5/15/30/60 s, thẻ "đã kết nối nhưng không có dữ liệu", `monitor_reopen`, khối cài đặt `hosts_ops`
 - [x] M13-T13 Kiểm tra trước khi khởi động lại: phiên, tmux, git chưa commit/push, `sudo -n -l reboot` (review bảo mật)
 - [x] M13-T14 Bảo trì biết agent: máy trạng thái thuần, chặn tạo/gõ/khôi phục/worker, dừng hàng chờ nhóm (review bảo mật, mất dữ liệu)
-- [ ] M13-T15 Khởi động lại và theo dõi đến khi mã boot đổi: `reboot_start`, `reboot_cancel`, `reboot_status` (review bảo mật, mất dữ liệu)
+- [x] M13-T15 Khởi động lại và theo dõi đến khi mã boot đổi: `reboot_start`, `reboot_cancel`, `reboot_status` (review bảo mật, mất dữ liệu)
 - [x] M13-T16 Watchdog: quét process, luật, process thuộc phiên nào, `watchdog_report` (review bảo mật)
 - [ ] M13-T17 Giới hạn theo phiên và theo nhóm, chỉ cảnh báo (review bảo mật, mất dữ liệu)
 - [ ] M13-T18 Hành động watchdog: đóng băng / chạy tiếp / dừng / buộc dừng, khớp pid + giờ chạy + dòng lệnh (review bảo mật, mất dữ liệu)
@@ -260,7 +260,7 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [ ] M14-T01 Spike S5 trên máy dùng một lần: `wsl --export/--import/--terminate`, `ss -ltnp`, `du`, git bundle ra stdout, sudo trong PTY. BLOCKED: chưa có máy dùng một lần
 - [x] M14-T02 Migration (số trống kế tiếp): bảng `backups`
 - [x] M14-T03 `OpsService`, runner tiêm vào, chặn khi agent đang chạy, giữ máy, job, `ops_jobs`, `ops_job_cancel` (review bảo mật)
-- [ ] M14-T04 Sao lưu công việc (patch, file chưa theo dõi, bundle), luật sao lưu trước thao tác rủi ro, danh sách, xoá, dọn bản dở (mất dữ liệu)
+- [x] M14-T04 Sao lưu công việc (patch, file chưa theo dõi, bundle), luật sao lưu trước thao tác rủi ro, danh sách, xoá, dọn bản dở (mất dữ liệu)
 - [ ] M14-T05 Distro WSL: danh sách, khởi động, dừng có xác nhận số phiên (review bảo mật, mất dữ liệu)
 - [ ] M14-T06 Xuất, nhập, nhân bản distro: không ghi đè, không thay thế, huỷ không để lại gì (review bảo mật, mất dữ liệu)
 - [ ] M14-T07 Chuẩn bị máy: script kiểm tra chỉ đọc, terminal cài tmux/git/thư mục làm việc, sudo do người dùng gõ (review bảo mật)
