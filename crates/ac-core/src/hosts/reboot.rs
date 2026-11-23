@@ -408,11 +408,10 @@ fn run_reboot_inner(job: &RunJob, io: &mut impl RebootIo) -> crate::Result<()> {
         .expect("admitted send");
     job.apply(MaintInput::Sent, sent);
     let mut next_read = sent + FOLLOW_INTERVAL;
+    let deadline = sent + NOT_BACK_AFTER;
     while job.active() {
-        let now = io.now();
-        let deadline = sent + NOT_BACK_AFTER;
         let mark = next_read.min(deadline);
-        let mut now = now;
+        let mut now = io.now();
         while job.active() && now < mark {
             io.wait(job, mark.saturating_duration_since(now));
             now = io.now();
@@ -420,29 +419,24 @@ fn run_reboot_inner(job: &RunJob, io: &mut impl RebootIo) -> crate::Result<()> {
         if !job.active() {
             break;
         }
-        if now >= deadline {
-            job.apply(
-                MaintInput::Tick(WorkSnapshot {
-                    working: vec![],
-                    frozen: vec![],
-                    read_at: now,
-                }),
-                now,
-            );
-            job.apply(MaintInput::NotBack, now);
-            break;
-        }
-        // The 3-minute boundary caps a read even when the previous sample was offline.
-        let read_deadline = sent
-            + if now < sent + NOT_REBOOTED_AFTER {
-                NOT_REBOOTED_AFTER
-            } else {
-                NOT_BACK_AFTER
-            };
-        let budget = CHECK_TIMEOUT.min(read_deadline.saturating_duration_since(now));
+        // A deadline concludes only from a read that STARTED at or after it; a read that started earlier and
+        // returned late schedules one more. The start is taken before the gate wait, so it is never later than the
+        // real spawn.
+        let started = now;
+        let past_three = started >= sent + NOT_REBOOTED_AFTER;
+        let past_ten = started >= deadline;
+        // The 3-minute boundary caps a read even when the previous sample was offline; the read after 10 minutes
+        // gets a full budget.
+        let read_deadline = if past_ten {
+            started + CHECK_TIMEOUT
+        } else if past_three {
+            deadline
+        } else {
+            sent + NOT_REBOOTED_AFTER
+        };
+        let budget = CHECK_TIMEOUT.min(read_deadline.saturating_duration_since(started));
         let boot = io.boot(budget).ok().flatten();
         let now = io.now();
-        let elapsed = now.saturating_duration_since(sent);
         job.apply(
             MaintInput::Tick(WorkSnapshot {
                 working: vec![],
@@ -455,16 +449,16 @@ fn run_reboot_inner(job: &RunJob, io: &mut impl RebootIo) -> crate::Result<()> {
             break;
         }
         match boot {
-            _ if elapsed >= NOT_BACK_AFTER => {
-                job.apply(MaintInput::NotBack, now);
-                break;
-            }
             Some(linux) if linux != before => {
                 job.back(now, || io.back(&linux));
                 break;
             }
-            Some(_) if elapsed >= NOT_REBOOTED_AFTER => {
+            Some(_) if past_three => {
                 job.apply(MaintInput::NotRebooted, now);
+                break;
+            }
+            _ if past_ten => {
+                job.apply(MaintInput::NotBack, now);
                 break;
             }
             _ => {}
@@ -1431,6 +1425,8 @@ mod tests {
         gate: Option<Arc<HostGate>>,
         core_back: Option<CoreRebootIo>,
         read_budgets: Vec<Duration>,
+        /// Added once to the next follow read past its budget (gate or transport slack).
+        read_overrun: Duration,
     }
     impl FakeRun {
         fn new(reads: &[Option<&str>], elapsed: u64) -> Self {
@@ -1456,6 +1452,7 @@ mod tests {
                 gate: None,
                 core_back: None,
                 read_budgets: vec![],
+                read_overrun: Duration::ZERO,
             }
         }
     }
@@ -1510,6 +1507,7 @@ mod tests {
             self.read_budgets.push(budget);
             if self.read_starts.len() > 1 {
                 self.now += self.read_delay.min(budget);
+                self.now += std::mem::take(&mut self.read_overrun);
                 if self.read_delay > budget {
                     return Ok(None);
                 }
@@ -1882,8 +1880,15 @@ mod tests {
         let job = run_fake(&mut io);
         let sent = job.state.lock().unwrap().send_started.unwrap();
         assert_eq!(job.status().phase, Phase::NotBack);
-        assert_eq!(io.now.duration_since(sent), NOT_BACK_AFTER);
-        for (&start, &budget) in io.read_starts[1..].iter().zip(&io.read_budgets[1..]) {
+        // NotBack comes only from a read started at the 10-minute mark, bounded by one full read budget.
+        assert_eq!(*io.read_starts.last().unwrap(), sent + NOT_BACK_AFTER);
+        assert_eq!(*io.read_budgets.last().unwrap(), CHECK_TIMEOUT);
+        assert_eq!(io.now.duration_since(sent), NOT_BACK_AFTER + CHECK_TIMEOUT);
+        let follow = 1..io.read_starts.len() - 1;
+        for (&start, &budget) in io.read_starts[follow.clone()]
+            .iter()
+            .zip(&io.read_budgets[follow])
+        {
             let elapsed = start.duration_since(sent);
             assert_eq!(elapsed.as_secs() % 5, 0);
             let deadline = if elapsed < NOT_REBOOTED_AFTER {
@@ -1909,6 +1914,33 @@ mod tests {
             io.now.duration_since(sent),
             NOT_REBOOTED_AFTER + io.read_delay
         );
+    }
+
+    // S-UB-7: a read that started at 2:59 and returned at 3:01 with the old boot never concludes NotRebooted.
+    #[test]
+    fn late_read_started_before_three_minutes_needs_another_read() {
+        let mut io = FakeRun::new(&[Some("old"); 3], 179);
+        io.read_overrun = Duration::from_secs(2);
+        let job = run_fake(&mut io);
+        let sent = job.state.lock().unwrap().send_started.unwrap();
+        assert_eq!(io.read_starts[1].duration_since(sent).as_secs(), 179);
+        assert_eq!(io.read_starts.len(), 3, "concluded from the 2:59 read");
+        assert!(io.read_starts[2] >= sent + NOT_REBOOTED_AFTER);
+        assert_eq!(job.status().phase, Phase::NotRebooted);
+    }
+
+    // S-UB-7: likewise an unanswered read that started at 9:59 and returned at 10:01 never concludes NotBack.
+    #[test]
+    fn late_read_started_before_ten_minutes_needs_another_read() {
+        let mut io = FakeRun::new(&[Some("old"), None, None], 599);
+        io.read_overrun = Duration::from_secs(2);
+        let job = run_fake(&mut io);
+        let sent = job.state.lock().unwrap().send_started.unwrap();
+        assert_eq!(io.read_starts[1].duration_since(sent).as_secs(), 599);
+        assert_eq!(io.read_starts.len(), 3, "concluded from the 9:59 read");
+        assert!(io.read_starts[2] >= sent + NOT_BACK_AFTER);
+        assert_eq!(io.read_budgets[2], CHECK_TIMEOUT);
+        assert_eq!(job.status().phase, Phase::NotBack);
     }
 
     // S-UB-7, S-UB-8
