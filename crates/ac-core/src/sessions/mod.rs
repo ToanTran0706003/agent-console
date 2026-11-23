@@ -277,7 +277,7 @@ impl SessionService {
         } else {
             None
         };
-        self.create_inner(input, team, None, &|| true)
+        self.create_inner(input, team, None, &|_| true)
     }
 
     // Consumed by TeamService in M10-T14; deliberately unavailable over IPC.
@@ -288,7 +288,7 @@ impl SessionService {
         lead_id: &str,
         mode: PermissionMode,
     ) -> Result<Session> {
-        self.create_worker_if(input, lead_id, mode, &|| true)
+        self.create_worker_if(input, lead_id, mode, &|_| true)
     }
 
     /// `create_worker`, except that its agent starts only if `may_start` still says so in the last moment before the
@@ -299,7 +299,7 @@ impl SessionService {
         input: CreateSessionInput,
         lead_id: &str,
         mode: PermissionMode,
-        may_start: &dyn Fn() -> bool,
+        may_start: &dyn Fn(&Session) -> bool,
     ) -> Result<Session> {
         if mode == PermissionMode::Bypass {
             return Err(CoreError::Invalid(
@@ -321,7 +321,7 @@ impl SessionService {
         input: CreateSessionInput,
         team: Option<TeamRole>,
         worker_mode: Option<PermissionMode>,
-        may_start: &dyn Fn() -> bool,
+        may_start: &dyn Fn(&Session) -> bool,
     ) -> Result<Session> {
         let mut project = self.projects.get(&input.project_id)?;
         project.config.workflow = project.config.workflow.normalized()?;
@@ -657,11 +657,17 @@ impl SessionService {
             }
         }
         // The last look before a process exists: nothing that takes time is left between it and the spawn.
-        if !may_start() {
+        let started = self.runtime.start_if(&session, &mut || {
+            if !may_start(&session) {
+                return Ok(false);
+            }
+            hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
+            Ok(true)
+        });
+        if matches!(started, Ok(false)) {
             return self.set_state_input(&session.id, StateInput::Slept);
         }
-        hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
-        if let Err(error) = self.runtime.start(&session) {
+        if let Err(error) = started {
             hooks::lifecycle::clear_team_live(&self.db.conn(), &session.id)?;
             // ChatRuntime reports its own translated spawn error. Terminal and
             // other runtimes may only report Exited or return an error.

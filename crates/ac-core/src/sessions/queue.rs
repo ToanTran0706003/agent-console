@@ -38,8 +38,30 @@ impl QueueStore {
         text: &str,
         attachments: &[String],
     ) -> Result<QueuedMessage> {
+        self.push_claimed(session_id, text, attachments, None)
+    }
+
+    /// Move a claimed worker task into the message ledger in the same commit.
+    pub(crate) fn push_claimed(
+        &self,
+        session_id: &str,
+        text: &str,
+        attachments: &[String],
+        claim: Option<(&str, &str)>,
+    ) -> Result<QueuedMessage> {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
+        if let Some((id, owner)) = claim {
+            if tx.execute(
+                "DELETE FROM team_pending WHERE id=?1 AND owner=?2 AND kind='worker'",
+                params![id, owner],
+            )? == 0
+            {
+                return Err(crate::CoreError::Conflict(
+                    "worker claim was withdrawn".into(),
+                ));
+            }
+        }
         let position = tx.query_row(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM queued_messages WHERE session_id = ?1",
             [session_id],
@@ -86,6 +108,30 @@ impl QueueStore {
         self.delivered(session_id, id)
     }
 
+    pub(crate) fn is_sending(&self, id: &str) -> Result<bool> {
+        Ok(self.db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM settings WHERE key='team.sending:' || ?1)",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn is_team_message(&self, id: &str) -> Result<bool> {
+        Ok(self.db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM team_pending WHERE kind='message' AND id=?1)",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Commit before handing stored work to a runtime. An uncertain send is never retried automatically.
+    pub(crate) fn mark_sending(&self, id: &str) -> Result<bool> {
+        Ok(self.db.conn().execute(
+            "INSERT OR IGNORE INTO settings(key,value_json) VALUES ('team.sending:' || ?1,'true')",
+            [id],
+        )? != 0)
+    }
+
     /// Successful delivery and explicit user removal both retire the work atomically.
     pub(crate) fn delivered(&self, session_id: &str, id: &str) -> Result<()> {
         let mut conn = self.db.conn();
@@ -98,6 +144,7 @@ impl QueueStore {
             "DELETE FROM team_pending WHERE kind='message' AND worker_id=?1 AND id=?2",
             params![session_id, id],
         )?;
+        tx.execute("DELETE FROM settings WHERE key='team.sending:' || ?2 AND NOT EXISTS(SELECT 1 FROM queued_messages WHERE id=?2) AND NOT EXISTS(SELECT 1 FROM team_pending WHERE id=?2)", params![session_id, id])?;
         tx.commit()?;
         Ok(())
     }
@@ -122,6 +169,7 @@ impl QueueStore {
     pub fn clear(&self, session_id: &str) -> Result<()> {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
+        tx.execute("DELETE FROM settings WHERE key IN (SELECT 'team.sending:' || id FROM queued_messages WHERE session_id=?1)", [session_id])?;
         tx.execute(
             "DELETE FROM queued_messages WHERE session_id = ?1",
             [session_id],

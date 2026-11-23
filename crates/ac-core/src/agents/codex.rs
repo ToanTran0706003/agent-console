@@ -517,6 +517,17 @@ pub struct CodexHandle {
 }
 
 impl CodexHandle {
+    #[cfg(test)]
+    pub(crate) fn test_without_thread() -> Self {
+        Self {
+            process: Arc::new(Mutex::new(None)),
+            state: Arc::new(Mutex::new(CodexParseState::default())),
+            next_id: AtomicU64::new(1),
+            model: None,
+            effort: None,
+            mode: PermissionMode::Ask,
+        }
+    }
     pub fn spawn(opts: SpawnOptions, on_inbound: InboundFn) -> Result<CodexHandle> {
         Self::spawn_with_args(opts, on_inbound, Vec::new())
     }
@@ -674,6 +685,16 @@ impl CodexHandle {
     }
 
     fn turn(&self, text: &str, attachments: &[String], steer: bool) -> Result<()> {
+        self.turn_gated(text, attachments, steer, &mut || Ok(()))
+    }
+
+    fn turn_gated(
+        &self,
+        text: &str,
+        attachments: &[String],
+        steer: bool,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
         let thread_id = self.thread_id()?;
         let active_turn = self
             .state
@@ -702,11 +723,36 @@ impl CodexHandle {
             }
             "turn/start"
         };
-        self.request(method, params)
+        gate()?;
+        self.request_acked(method, params)
+    }
+
+    /// Like `request`, but returns when the writer thread has written the line or could not: the `Ok` of a turn says the
+    /// agent has it, and `agents::is_unsent` tells an `Err` that put nothing in the pipe from one that may be a cut line.
+    fn request_acked(&self, method: &str, params: Value) -> Result<()> {
+        let line = encode_request(self.next_id.fetch_add(1, Ordering::Relaxed), method, params);
+        // The lock goes before the wait: the reader of the agent's output takes it to answer the agent.
+        let pending = self
+            .process
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("spawned process")
+            .submit(&line)?;
+        pending.wait()
     }
 }
 
 impl AgentHandle for CodexHandle {
+    fn send_gated(
+        &mut self,
+        text: &str,
+        attachments: &[String],
+        steer: bool,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
+        self.turn_gated(text, attachments, steer, gate)
+    }
     fn send(&mut self, text: &str, attachments: &[String]) -> Result<()> {
         self.turn(text, attachments, false)
     }
@@ -784,6 +830,10 @@ impl AgentHandle for CodexHandle {
     }
 
     fn shutdown(&mut self) {
+        #[cfg(test)]
+        if self.process.lock().unwrap().is_none() {
+            return;
+        }
         self.process
             .lock()
             .unwrap()
@@ -1373,5 +1423,48 @@ mod tests {
             done[0] < asks[0] && asks[0] < done[1],
             "it belongs to the second turn"
         );
+    }
+
+    // S-UB-5: the stdin write of a turn reports what became of it. A pipe that is closed when the writer thread gets to the
+    // line is not a delivered task, and nothing of it went out.
+    #[test]
+    fn a_turn_the_pipe_refuses_is_an_error_and_unsent() {
+        let (exited, exit_rx) = std::sync::mpsc::channel();
+        let process = LineProcess::spawn(
+            &std::env::current_exe().unwrap(),
+            // runs no test and ends at once
+            &[
+                "--exact".into(),
+                "agents::codex::tests::no_such_test".into(),
+            ],
+            &std::env::temp_dir(),
+            &[],
+            Box::new(|_| {}),
+            Box::new(move |_| {
+                let _ = exited.send(());
+            }),
+        )
+        .unwrap();
+        exit_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        let state = CodexParseState {
+            thread_id: Some("thread".into()),
+            ..Default::default()
+        };
+        let mut handle = CodexHandle {
+            process: Arc::new(Mutex::new(Some(process))),
+            state: Arc::new(Mutex::new(state)),
+            next_id: AtomicU64::new(1),
+            model: None,
+            effort: None,
+            mode: PermissionMode::Ask,
+        };
+        let mut asked = 0;
+        let result = handle.send_gated("task", &[], false, &mut || {
+            asked += 1;
+            Ok(())
+        });
+        assert_eq!(asked, 1);
+        let error = result.expect_err("the pipe was closed: the task was not delivered");
+        assert!(crate::agents::is_unsent(&error), "{error}");
     }
 }
