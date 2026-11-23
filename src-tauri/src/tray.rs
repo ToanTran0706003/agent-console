@@ -18,15 +18,19 @@ fn settings(app: &AppHandle) -> Option<ac_core::model::Settings> {
         .ok()
 }
 
-/// Whether closing `window` should hide it to the tray instead of quitting.
-pub fn hides_on_close(window: &Window) -> bool {
-    settings(window.app_handle()).is_some_and(|s| s.appearance.minimize_to_tray_on_close)
+/// If closing should hide the window, return the menu language from the same settings read.
+pub fn hides_on_close(window: &Window) -> Option<Language> {
+    let settings = settings(window.app_handle())?;
+    settings
+        .appearance
+        .minimize_to_tray_on_close
+        .then(|| settings.language.resolved())
 }
 
-pub fn hide(window: &Window) -> tauri::Result<()> {
+pub fn hide(window: &Window, language: Language) -> tauri::Result<()> {
     let app = window.app_handle();
     if app.tray_by_id(ID).is_none() {
-        let vi = settings(app).is_none_or(|s| s.language.resolved() == Language::Vi);
+        let vi = language == Language::Vi;
         let open = MenuItem::with_id(
             app,
             "open",

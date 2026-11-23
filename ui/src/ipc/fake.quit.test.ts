@@ -22,12 +22,15 @@ test("fake_quit_pending_cancel_and_force", async () => {
 
   expect(await api.appQuitPending()).toBeNull();
   await api.appQuit(false);
+  expect(await api.appQuitPending()).toBeNull();
+  expect(asked).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith(work));
   expect(await api.appQuitPending()).toEqual(work);
-  expect(asked).toHaveBeenCalledExactlyOnceWith(work);
   await api.appQuitCancel();
   expect(await api.appQuitPending()).toBeNull();
 
   await api.appQuit(false);
+  await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
   expect(await api.appQuitPending()).toEqual(work);
   await api.appQuit(true);
   expect(await api.appQuitPending()).toBeNull();
@@ -39,7 +42,12 @@ test("fake_quit_pending_cancel_and_force", async () => {
   const repeated = new FakeApi();
   repeated.sessions.find(session => session.mode === "chat")!.state = "working";
   await setConfirmQuit(repeated, true);
+  const repeatedAsk = vi.fn();
+  repeated.on("app://quit-requested", repeatedAsk);
   await repeated.appQuit(false);
+  await repeated.appQuit(false);
+  expect(await repeated.appQuitPending()).toBeNull();
+  await vi.waitFor(() => expect(repeatedAsk).toHaveBeenCalledTimes(1));
   expect(await repeated.appQuitPending()).not.toBeNull();
   await repeated.appQuit(false);
   expect(await repeated.appQuitPending()).toBeNull();

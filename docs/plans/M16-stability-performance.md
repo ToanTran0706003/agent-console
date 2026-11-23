@@ -339,7 +339,7 @@ pub(crate) fn request_quit(app: &AppHandle, force: bool);   // close button (no 
 ```
 - Windows ending the session (shutdown, sign-out) is never held: `RunEvent::ExitRequested` without a user request exits.
 
-- [ ] **Failing tests** (`// S-SE-10`):
+- [x] **Failing tests** (`// S-SE-10`):
   - `crates/ac-core/src/lib.rs`: `running_work_counts_busy_chats`, `running_work_reports_uncounted_sessions` (ported);
   - `src-tauri/src/quit.rs`: `quit_confirmation_respects_setting_and_running_work`, `quit_force_always_exits`,
     `quit_two_force_requests_exit_exactly_once`, `quit_second_request_exits`, `quit_cancel_then_request_asks_again`,
@@ -348,7 +348,7 @@ pub(crate) fn request_quit(app: &AppHandle, force: bool);   // close button (no 
     `quit_request_finishing_work_read_after_exit_does_nothing`, `quit_ask_decided_before_exit_is_not_published_after_exit`
     (ported), `close_hides_to_tray_without_asking` (new);
   - `ui/src/ipc/fake.quit.test.ts`: `fake_quit_pending_cancel_and_force`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features running_work`; `cargo test -p agent-console quit`;
+- [x] **Verify:** `cargo test -p ac-core --all-features running_work`; `cargo test -p agent-console quit`;
   `npm --prefix ui test -- src/ipc/fake.quit.test.ts`; `npm run check`.
 
 **Review:** code; data loss: every path that ends the app (close, Alt+F4, tray Quit, a second launch's quit, Windows
@@ -371,10 +371,10 @@ the focus. A hint under the body: "Tắt hỏi trong Cài đặt › Chung". The
 **Benchmark:** VS Code asks only for dirty editors/running tasks and names them; Conductor quits silently. M16 names the
 counts and defaults to staying.
 
-- [ ] **Failing tests** (`QuitConfirm.test.tsx`, `// S-SE-10`): `asks_with_counts_and_defaults_to_stay`,
+- [x] **Failing tests** (`QuitConfirm.test.tsx`, `// S-SE-10`): `asks_with_counts_and_defaults_to_stay`,
   `zero_counts_are_dropped`, `uncounted_uses_generic_sentence`, `quit_calls_app_quit_force`,
   `stay_cancels_and_closes`, `failed_quit_keeps_dialog_and_focus`, `pending_request_at_mount_is_shown`.
-- [ ] **Verify:** `npm --prefix ui test -- src/app/QuitConfirm.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/app/QuitConfirm.test.tsx`; `npm run check`.
 
 **Review:** code; wording (vi + en, counts per S-GL-1 plural rule); UX (focus trap, Esc = stay, screen reader reads the
 title and body, reduced motion).
