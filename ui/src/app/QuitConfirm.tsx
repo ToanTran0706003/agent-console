@@ -7,6 +7,7 @@ import { errorText } from "../ipc/errorText";
 import { ErrorState } from "../ui/ErrorState";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
+import { composing } from "../ui/hotkeys";
 import { Modal } from "../ui/Modal";
 
 function describeWork(t: ReturnType<typeof useT>, { sessions, terminals, uncounted }: RunningWork) {
@@ -79,7 +80,7 @@ export function QuitConfirm() {
       <button ref={stayButton} type="button" className="btn btn-outline" autoFocus disabled={busy} aria-busy={busy} onClick={() => void answer(false)}>{t("quit.stay")}</button>
       <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy}
         // Enter always means stay (S-SE-10); Space or a click on this button quits
-        onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void answer(false); } }}
+        onKeyDown={event => { if (event.key === "Enter" && !composing(event)) { event.preventDefault(); void answer(false); } }}
         onClick={() => void answer(true)}><Icon name="stop" size={14} />{t("quit.quit")}</button>
     </>}>
     <p className="modal-description"><small>{t("quit.hint")}</small></p>
