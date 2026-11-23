@@ -5,6 +5,23 @@ use ac_core::sessions::terminal::{ScrollOp, ScrollState};
 use tauri::AppHandle;
 
 #[tauri::command]
+pub async fn monitor_reopen(app: AppHandle, host_id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || {
+        core.monitor_watch(&host_id)?;
+        core.monitor()?.monitor_reopen(host_id);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn session_reconnect_stop(app: AppHandle, id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.terminal.session_reconnect_stop(id)).await
+}
+
+#[tauri::command]
 pub async fn reboot_check(
     app: AppHandle,
     host_id: String,

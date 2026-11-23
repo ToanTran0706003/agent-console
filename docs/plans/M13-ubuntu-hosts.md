@@ -817,7 +817,7 @@ session_reconnect_stop(id: String) -> ();   // "Dừng tự nối"
 - No retry after an app restart, and none when `auto_reconnect` is off.
 - A probe with no block for 30 s, or two unreadable blocks in a row, gives `NoData`.
 
-- [ ] **Failing tests** (`// S-UB-13`):
+- [x] **Failing tests** (`// S-UB-13`):
   - `backoff_5_15_30_60_then_60_until_30min`;
   - `auto_reconnect_attach_only`;
   - `stops_when_tmux_gone_or_user_stops`;
@@ -826,7 +826,7 @@ session_reconnect_stop(id: String) -> ();   // "Dừng tự nối"
   - `no_data_after_30s_or_two_bad_blocks`;
   - `reopen_replaces_probe_process`;
   - `fake_monitor_reopen_and_reconnect_stop`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- backoff_5_15_30_60_then_60_until_30min auto_reconnect_attach_only stops_when_tmux_gone_or_user_stops never_after_restart setting_off_no_retry no_data_after_30s_or_two_bad_blocks reopen_replaces_probe_process`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- backoff_5_15_30_60_then_60_until_30min auto_reconnect_attach_only stops_when_tmux_gone_or_user_stops never_after_restart setting_off_no_retry no_data_after_30s_or_two_bad_blocks reopen_replaces_probe_process`;
   `npm --prefix ui test -- src/ipc/fake.reconnect.test.ts`; `npm run check`.
 
 ---

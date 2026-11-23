@@ -151,6 +151,8 @@ export interface Api {
   hostInfo(hostId: string): Promise<HostInfo>;
   /** Renews a 30 second watch lease. */
   monitorWatch(hostId: string): Promise<void>;
+  monitorReopen(hostId: string): Promise<void>;
+  sessionReconnectStop(id: string): Promise<void>;
   /** The machines sessions can run on: this computer first, then WSL distros (disabled until set up). */
   hostsList(): Promise<Host[]>;
   /** Looks for WSL distros and adds the new ones as disabled hosts; resolves with the whole list. */

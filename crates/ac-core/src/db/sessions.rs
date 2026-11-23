@@ -41,6 +41,7 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
         None => None,
     };
     Ok(Session {
+        reconnect: None,
         team: match (
             row.get::<_, Option<String>>(30)?.as_deref(),
             row.get::<_, Option<String>>(31)?,

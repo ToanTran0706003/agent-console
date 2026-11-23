@@ -66,6 +66,7 @@ mod tests {
 
     fn session(state: SessionState) -> Session {
         Session {
+            reconnect: None,
             id: "w".into(),
             project_id: "p".into(),
             worktree: None,

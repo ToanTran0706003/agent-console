@@ -27,10 +27,12 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 /** Settings blocks as Rust defaults them (S-SE-2). Each settings package replaces its own entry with its defaults. */
 export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   "terminal" | "network" | "agents_launch" | "chat" | "appearance" | "statusbar" | "notifications" | "general"
-  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background" | "team"> = {
+  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background" | "team" | "hosts_ops"> = {
+  hosts_ops: { auto_reconnect: true },
   team: { max_workers_per_session: 4, max_workers_global: 8, min_free_ram_mb: 1536, min_free_disk_gb: 5, token_budget: 0 },
   background: { file: "", source_name: "", animated: false, width: 0, height: 0, bytes: 0, fit: "cover", dim: 40, blur: false, paused: false, pause_inactive: true, panel_transparency: 0 },
   terminal: {
+    select_without_shift: true,
     font_size: 13, font_family: "Cascadia Mono, Consolas, monospace", font_weight: 400, font_weight_bold: 700,
     line_height: 1, cursor_style: "block", cursor_blink: false, scrollback: 10000, scroll_sensitivity: 1,
     fast_scroll_sensitivity: 5, scroll_on_input: true, copy_on_select: true, copy_trims_gutter: true,

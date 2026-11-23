@@ -386,6 +386,20 @@ export class FakeApi implements Api {
     this.log("monitorWatch", hostId);
     this.monitorLeases.set(hostId, Date.now() + 30_000);
   }
+
+  async monitorReopen(hostId: string): Promise<void> {
+    this.log("monitorReopen", hostId);
+    if (!this.seed.hosts.some(h => h.id === hostId)) throw new Error("Host not found");
+    this.monitorLeases.set(hostId, Date.now() + 30_000);
+    this.seed.monitorSnapshots = this.seed.monitorSnapshots.filter(s => s.host_id !== hostId);
+  }
+
+  async sessionReconnectStop(id: string): Promise<void> {
+    this.log("sessionReconnectStop", id);
+    const session = this.sessionById(id);
+    session.reconnect = null;
+    this.emit("session-changed", structuredClone(session));
+  }
   private sessionsCreated = 0;
   private readonly trackingSince = new Date().toISOString();
   private readonly reportedAgentModels = new Map<AgentKind, Map<string, AgentModel>>();
@@ -1220,6 +1234,7 @@ export class FakeApi implements Api {
       throw new Error("Session cannot reconnect");
     }
     this.startRemotePty(session);
+    session.reconnect = null;
     this.moveTo(id, "waiting_input");
   }
 
