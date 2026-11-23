@@ -168,6 +168,8 @@ fn main() {
             commands::hosts::host_open_vscode,
             commands::hosts::ssh_aliases,
             commands::monitor::monitor_snapshot,
+            commands::ops::ops_jobs,
+            commands::ops::ops_job_cancel,
             commands::monitor::monitor_history,
             commands::monitor::monitor_sessions,
             commands::monitor::host_info,

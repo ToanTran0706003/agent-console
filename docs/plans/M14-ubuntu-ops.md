@@ -357,7 +357,7 @@ ops_job_cancel(id: String) -> ();  // kills the job's process tree; the job's ow
 - `guard` holds a per-host (and per-distro) slot for the whole action: a second action is refused with `Busy.op_running`.
 - `hold_for_op` returns an RAII `HoldGuard`; every M13 hold point sees `held(host_id)` as true while it lives.
 
-- [ ] **Failing tests** (`// S-OPS-8`):
+- [x] **Failing tests** (`// S-OPS-8`):
   - `guard_refuses_while_working` (a pretend Working session and a team with a queued worker);
   - `second_op_on_host_refused`;
   - `hold_released_on_error_and_panic`;
@@ -367,12 +367,10 @@ ops_job_cancel(id: String) -> ();  // kills the job's process tree; the job's ow
     `ops/devservers.rs`, and only as runner arguments);
   - `ops_log_keys_fixed` (captured log lines hold no path and no free text);
   - `fake_ops_jobs_and_cancel` (`ui/src/ipc/fake.ops.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops:: holds_block_create_while_op_runs`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops:: holds_block_create_while_op_runs`;
   `npm --prefix ui test -- src/ipc/fake.ops.test.ts`; `npm run check`.
 
 **Review:** security: no process of `ops/` starts outside the runner; a hold can never leak (RAII, panic).
-
-> BLOCKED: waits M13-T14 (`hold_for_op`, `working_on` in `hosts/maintenance.rs`). Every later R and U task waits T03.
 
 ### Task M14-T04 (R): Work backup and the backup-before rule
 

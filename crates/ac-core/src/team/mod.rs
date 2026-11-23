@@ -673,6 +673,29 @@ pub struct TeamService {
 }
 
 impl TeamService {
+    /// Includes persisted pending workers, even before their lead is listening again.
+    pub(crate) fn queued_leads(&self) -> Result<Vec<String>> {
+        let mut leads = {
+            let db = self.sessions.db.conn();
+            let mut statement =
+                db.prepare("SELECT DISTINCT lead_id FROM team_pending WHERE kind='worker'")?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        };
+        leads.extend(
+            self.state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .queue
+                .iter()
+                .map(|q| q.lead_id.clone()),
+        );
+        leads.sort();
+        leads.dedup();
+        Ok(leads)
+    }
     fn claim(&self, queue_id: &str) -> Result<Option<Claim<'_>>> {
         use rusqlite::OptionalExtension;
         let owner = format!("{}/{}", self.run_id, new_id());

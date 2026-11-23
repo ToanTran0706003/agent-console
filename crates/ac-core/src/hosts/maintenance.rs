@@ -278,6 +278,38 @@ pub fn check(host_id: &str) -> crate::Result<()> {
     }
 }
 
+/// Working turns and leads whose queued workers can be admitted onto this host.
+pub fn working_on(
+    host_id: &str,
+    sessions: &[crate::model::Session],
+    queued_leads: &[String],
+) -> Vec<String> {
+    use crate::model::{SessionState, TeamRole};
+    let mut ids: Vec<String> = sessions
+        .iter()
+        .filter(|s| {
+            s.host_id == host_id
+                && matches!(
+                    s.state,
+                    SessionState::Starting | SessionState::Working | SessionState::NeedsPermission
+                )
+        })
+        .map(|s| s.id.clone())
+        .collect();
+    for lead in queued_leads {
+        if sessions.iter().any(|s| {
+            s.host_id == host_id
+                && (s.id == *lead
+                    || matches!(&s.team, Some(TeamRole::Worker{lead_id}) if lead_id==lead))
+        }) {
+            ids.push(lead.clone());
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 pub fn step(m: &Maintenance, input: MaintInput, now: Instant) -> (Maintenance, Vec<MaintEffect>) {
     if !matches!(m.phase, Phase::Waiting | Phase::Sending | Phase::Following) {
         return (m.clone(), vec![]);
