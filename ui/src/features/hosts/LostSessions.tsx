@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState } from "react";
+import type { LostEntry } from "../../bindings/LostEntry";
+import type { RestoreOutcome } from "../../bindings/RestoreOutcome";
+import type { TeamRestoreReport } from "../../bindings/TeamRestoreReport";
+import { formatDateTime, useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { errorText } from "../../ipc/errorText";
+import { useHosts } from "../../state/hosts";
+import { useMonitor } from "../../state/monitor";
+import { useProjects } from "../../state/projects";
+import { useSessions } from "../../state/sessions";
+
+// Local invalidation after actions; no additional core event or snapshot polling.
+const changes = new EventTarget();
+const invalidate = () => changes.dispatchEvent(new Event("change"));
+const lossKey = (entry: LostEntry) => JSON.stringify([entry.sessionId, entry.hostId, entry.foundAt, entry.reason]);
+
+export function useLostEntries() {
+  const api = useApi();
+  const hosts = useHosts(s => JSON.stringify(s.hosts));
+  const states = useMonitor(s => JSON.stringify(Object.values(s.snapshots).map(h => [h.host_id, h.state]).sort()));
+  const [entries, setEntries] = useState<LostEntry[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    let version = 0;
+    const refresh = () => {
+      const request = ++version;
+      void api.lostList().then(rows => { if (active && request === version) { setEntries(rows); setError(""); } }, e => {
+        if (active && request === version) setError(errorText(e));
+      });
+    };
+    refresh();
+    const offs = [api.on("session-changed", refresh), api.on("session-removed", refresh), api.on("team-changed", refresh)];
+    changes.addEventListener("change", refresh);
+    return () => { active = false; offs.forEach(off => off()); changes.removeEventListener("change", refresh); };
+  }, [api, hosts, states]);
+  return { entries, error };
+}
+
+function TeamEntry({ leadId, entries, onRestore }: { leadId: string; entries: LostEntry[]; onRestore: (entries: LostEntry[]) => void }) {
+  const api = useApi();
+  const t = useT();
+  const sessions = useSessions(s => s.byId);
+  const [report, setReport] = useState<TeamRestoreReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const [error, setError] = useState("");
+  const workers = Object.values(sessions).filter(s => s.team?.role === "worker" && s.team.lead_id === leadId);
+  const title = t("ub21.team", { lead: sessions[leadId]?.title ?? leadId });
+  async function restore() {
+    if (pending.current) return;
+    pending.current = true; setBusy(true); setError("");
+    try {
+      onRestore(entries);
+      const result = await api.teamRestore(leadId);
+      setReport(result);
+      invalidate();
+    } catch (e) { setError(errorText(e)); }
+    finally { pending.current = false; setBusy(false); }
+  }
+  return <article aria-label={title} style={{ borderBottom: "1px solid var(--border)", paddingBlock: "var(--space-2)", overflowWrap: "anywhere" }}>
+    <h4>{title}</h4>
+    <p>{t("ub21.workers", { n: workers.length })}</p>
+    {entries.map(entry => <SessionFacts key={entry.sessionId} entry={entry} />)}
+    <button type="button" className="btn btn-default btn-sm" disabled={busy} aria-busy={busy} onClick={() => void restore()}>{t("ub21.restoreTeam")}</button>{" "}
+    {/* IPC exposes report totals only, not current durable pending counts. Never confirm deletion with guessed counts. */}
+    <button type="button" className="btn btn-ghost btn-sm" disabled title={t("ub21.discardUnavailable")}>{t("ub21.dismiss")}</button>
+    <p>{t("ub21.discardUnavailable")}</p>
+    {error && <p role="alert">{t("ub21.error", { reason: error })}</p>}
+    {report && <section aria-label={t("ub21.teamReport")}>
+      <h4>{t("ub21.teamReport")}</h4>
+      <p>{t("ub21.queueReport", { n: report.queueRestored, m: report.queueTotal })}</p>
+      <p>{t("ub21.messageReport", { n: report.messagesDelivered, m: report.messagesTotal })}</p>
+      <ul>{report.members.map(([id, outcome]) => <li key={id}>
+        {sessions[id]?.title ?? id}{" · "}{outcome.kind === "NotRestored" ? outcome.reason === "delivery_uncertain" ? t("ub21.uncertain") : t("ub21.notRestored", { reason: outcome.reason }) : t(`ub21.member.${outcome.kind}`)}
+      </li>)}</ul>
+    </section>}
+  </article>;
+}
+
+function SessionFacts({ entry }: { entry: LostEntry }) {
+  const t = useT();
+  const session = useSessions(s => s.byId[entry.sessionId]);
+  const host = useHosts(s => s.hosts.find(h => h.id === entry.hostId));
+  const project = useProjects(s => s.projects.find(p => p.id === session?.project_id));
+  return <div>
+    <p>{[session?.title ?? entry.sessionId, project?.name ?? session?.project_id, session ? t(`ub21.agent.${session.agent}`) : t("ub21.unknown"), host?.name ?? entry.hostId].filter(Boolean).join(" · ")}</p>
+    <p>{t(`ub21.reason.${entry.reason}`)}</p>
+    <p>{t("ub21.found", { at: formatDateTime(entry.foundAt) })}</p>
+    <p>{t(entry.conversation === null ? "ub21.conversationUnknown" : entry.conversation ? "ub21.conversationFound" : "ub21.conversationMissing")}</p>
+  </div>;
+}
+
+export function LostSessions({ hostId }: { hostId?: string }) {
+  const api = useApi();
+  const t = useT();
+  const { entries, error } = useLostEntries();
+  const sessions = useSessions(s => s.byId);
+  const hosts = useHosts(s => s.hosts);
+  const [retained, setRetained] = useState<Record<string, LostEntry>>({});
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [results, setResults] = useState<Record<string, RestoreOutcome>>({});
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string[]>([]);
+  const pending = useRef(new Set<string>());
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const rows = [...new Map([...Object.values(retained), ...entries].map(e => [e.sessionId, e])).values()].filter(e => (!hostId || e.hostId === hostId) && !dismissed.includes(lossKey(e)));
+  const groups = [...new Set(rows.map(e => e.hostId))].sort();
+  const outcomeFor = (entry: LostEntry) => retained[entry.sessionId] && lossKey(retained[entry.sessionId]!) === lossKey(entry) ? results[entry.sessionId] : undefined;
+  const finished = (entry: LostEntry) => ["Restored", "AlreadyRunning"].includes(outcomeFor(entry)?.kind ?? "");
+  async function restore(items: LostEntry[], fresh = false) {
+    // Do not partially repeat a batch while any of its sessions is still pending.
+    if (items.some(e => pending.current.has(e.sessionId))) return;
+    const selected = items.filter(e => !finished(e));
+    if (!selected.length) return;
+    const ids = selected.map(e => e.sessionId);
+    ids.forEach(id => pending.current.add(id)); setBusy([...pending.current]);
+    setResults(old => Object.fromEntries(Object.entries(old).filter(([id]) => !ids.includes(id))));
+    setRetained(old => ({ ...old, ...Object.fromEntries(selected.map(e => [e.sessionId, e])) }));
+    try {
+      const restored = await api.lostRestore(ids, fresh);
+      setResults(old => ({ ...old, ...Object.fromEntries(restored.map(r => [r.sessionId, r.outcome])) }));
+      invalidate();
+    } catch (e) {
+      setResults(old => ({ ...old, ...Object.fromEntries(ids.map(id => [id, { kind: "Failed", reason: errorText(e) } as RestoreOutcome])) }));
+    } finally { ids.forEach(id => pending.current.delete(id)); setBusy([...pending.current]); }
+  }
+  async function dismissOne(entry: LostEntry) {
+    if (pending.current.has(entry.sessionId)) return;
+    pending.current.add(entry.sessionId); setBusy([...pending.current]);
+    setActionErrors(old => ({ ...old, [lossKey(entry)]: "" }));
+    try { await api.lostDismiss([entry.sessionId]); setDismissed(old => [...old, lossKey(entry)]); invalidate(); }
+    catch (e) { setActionErrors(old => ({ ...old, [lossKey(entry)]: errorText(e) })); }
+    finally { pending.current.delete(entry.sessionId); setBusy([...pending.current]); }
+  }
+  return <section className="host-panel" aria-label={t("ub21.title")}>
+    <h3>{t("ub21.title")}</h3>
+    {error && <p role="alert">{t("ub21.error", { reason: error })}</p>}
+    {rows.length === 0 && !error && <p>{t("ub21.empty")}</p>}
+    {groups.map(id => {
+      const host = hosts.find(h => h.id === id);
+      const name = host?.name ?? id;
+      const group = rows.filter(e => e.hostId === id);
+      const teams = [...new Set(group.flatMap(e => e.teamLeadId ? [e.teamLeadId] : []))];
+      const singles = group.filter(e => !e.teamLeadId);
+      const items = [...teams.map(leadId => ({ key: leadId, team: true })), ...singles.map(e => ({ key: e.sessionId, team: false }))];
+      const page = Math.min(pages[id] ?? 0, Math.max(0, Math.ceil(items.length / 50) - 1));
+      const anyBusy = group.some(e => busy.includes(e.sessionId));
+      return <section key={id} aria-label={t("ub21.hostCount", { host: name, n: group.length })}>
+        <h4>{t("ub21.hostCount", { host: name, n: group.length })}</h4>
+        {singles.length > 0 && <>
+          {singles.some(e => e.reason === "wsl_stopped") && <p>{t("ub21.startWsl", { distro: host?.distro ?? name })}</p>}
+          <button type="button" className="btn btn-default btn-sm" disabled={anyBusy || singles.every(finished)} aria-busy={anyBusy} onClick={() => void restore(singles)}>{t("ub21.restoreAll")}</button>
+        </>}
+        {items.slice(page * 50, (page + 1) * 50).map(item => {
+          if (item.team) return <TeamEntry key={item.key} leadId={item.key} entries={group.filter(e => e.teamLeadId === item.key)} onRestore={items => setRetained(old => ({ ...old, ...Object.fromEntries(items.map(e => [e.sessionId, e])) }))} />;
+          const entry = singles.find(e => e.sessionId === item.key)!;
+          const session = sessions[entry.sessionId];
+          const outcome = outcomeFor(entry);
+          const title = session?.title ?? entry.sessionId;
+          return <article key={entry.sessionId} aria-label={title} style={{ borderBottom: "1px solid var(--border)", paddingBlock: "var(--space-2)", overflowWrap: "anywhere" }}>
+            <h4>{title}</h4>
+            <SessionFacts entry={entry} />
+            <button type="button" className="btn btn-default btn-sm" disabled={busy.includes(entry.sessionId) || finished(entry)} aria-busy={busy.includes(entry.sessionId)} onClick={() => void restore([entry])}>{t(entry.reason === "wsl_stopped" ? "ub21.startWsl" : "ub21.restore", { distro: host?.distro ?? name })}</button>{" "}
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void dismissOne(entry)}>{t("ub21.dismiss")}</button>
+            {outcome && <p role="status">{outcome.kind === "Failed" ? t("ub21.notRestored", { reason: outcome.reason }) : t(`ub21.outcome.${outcome.kind}`)}</p>}
+            {actionErrors[lossKey(entry)] && <p role="alert">{t("ub21.error", { reason: actionErrors[lossKey(entry)]! })}</p>}
+            {outcome?.kind === "NoConversation" && <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void restore([entry], true)}>{t("ub21.fresh")}</button>}
+          </article>;
+        })}
+        {items.length > 50 && <nav aria-label={t("ub21.paging")}>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={page === 0} onClick={() => setPages(old => ({ ...old, [id]: page - 1 }))}>{t("ub21.previous")}</button>
+          <span>{t("ub21.page", { n: page + 1, m: Math.ceil(items.length / 50) })}</span>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={(page + 1) * 50 >= items.length} onClick={() => setPages(old => ({ ...old, [id]: page + 1 }))}>{t("ub21.next")}</button>
+        </nav>}
+      </section>;
+    })}
+  </section>;
+}

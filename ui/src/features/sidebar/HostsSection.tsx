@@ -8,6 +8,7 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
 import { HostPanel, monitorHostId } from "../hosts/HostPanel";
+import { useLostEntries } from "../hosts/LostSessions";
 
 /**
  * The machines sessions run on: a heading and one row per enabled host, always, also when this computer is the only one
@@ -17,18 +18,19 @@ import { HostPanel, monitorHostId } from "../hosts/HostPanel";
 export function HostsSection() {
   const t = useT();
   const enabled = useHosts(s => s.hosts).filter(h => h.enabled);
+  const { entries } = useLostEntries();
   if (enabled.length === 0) return null;
   return (
     <>
       <div className="nsec">{t("sidebar.hosts")}</div>
       <div className="ngrp">
-        {enabled.map(h => <HostRow key={h.id} h={h} />)}
+        {enabled.map(h => <HostRow key={h.id} h={h} lost={entries.filter(e => e.hostId === h.id).length} />)}
       </div>
     </>
   );
 }
 
-function HostRow({ h }: { h: Host }) {
+function HostRow({ h, lost }: { h: Host; lost: number }) {
   const t = useT();
   const filter = useUi(s => s.hostFilter);
   const sessions = useSessions(s => s.byId);
@@ -45,6 +47,7 @@ function HostRow({ h }: { h: Host }) {
   const open = Object.values(sessions).filter(s => s.host_id === h.id && s.state !== "done").length;
   const health = snapshot?.state === "running" && (h.kind === "wsl" || h.kind === "ssh") ? snapshot.health : null;
   const badges = [
+    ...(lost > 0 ? [t("ub21.badge", { n: lost })] : []),
     ...(health?.rebootRequired ? [t("ub20.reboot")] : []),
     ...(health?.updates ? [t("ub20.updatesBadge", { n: health.updates })] : []),
     ...(health?.failedUnits?.length ? [t("ub20.failedBadge", { n: health.failedUnits.length })] : []),

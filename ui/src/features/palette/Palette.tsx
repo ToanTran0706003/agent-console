@@ -16,13 +16,19 @@ import { statusVisual } from "../sidebar/status";
 import { useSessionSearchSource } from "../usage/useSessionSearchSource";
 import { buildResults, type Group, type PaletteItem } from "./search";
 import "./palette.css";
+import { LostSessions } from "../hosts/LostSessions";
 
 const FILE_LIMIT = 50;
 
 export function Palette() {
   const open = useUi(s => s.paletteOpen);
+  const t = useT();
+  const [lost, setLost] = useState(false);
   useHotkey("mod+p", () => useUi.getState().setPaletteOpen(true, "files"), { allowInInput: true });
-  return open ? <OpenPalette /> : null;
+  return <>
+    {open && <OpenPalette onLost={() => setLost(true)} />}
+    {lost && <Modal title={t("ub21.title")} onClose={() => setLost(false)} size="list"><LostSessions /></Modal>}
+  </>;
 }
 
 function useFileSearch(sessionId: string | undefined, query: string) {
@@ -43,7 +49,7 @@ function useFileSearch(sessionId: string | undefined, query: string) {
   return result && result.sessionId === sessionId && result.query === query ? result.data : undefined;
 }
 
-function OpenPalette() {
+function OpenPalette({ onLost }: { onLost: () => void }) {
   const t = useT();
   const byId = useSessions(s => s.byId);
   const projects = useProjects(s => s.projects);
@@ -95,6 +101,7 @@ function OpenPalette() {
       ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
     }, "Ctrl+B"),
     goToFile,
+    action("lost-sessions", t("ub21.title"), "terminal", onLost),
     action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
   ];
   const groups: Group[] = filesMode ? [] : buildResults(query, {

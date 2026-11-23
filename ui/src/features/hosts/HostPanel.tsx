@@ -20,6 +20,7 @@ import { FOCUSABLE, Modal } from "../../ui/Modal";
 import { Sparkline } from "../../ui/Sparkline";
 import { Tooltip } from "../../ui/Tooltip";
 import { HostHealth } from "./HostHealth";
+import { LostSessions } from "./LostSessions";
 import "./host-panel.css";
 import "@xterm/xterm/css/xterm.css";
 
@@ -232,6 +233,7 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
     }
   }
   return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" terminalKeys>
+    <LostSessions key={`lost-${hostId}`} hostId={hostId} />
     {host && host.kind !== "local" && <HostActions key={host.id} host={host} eligible={host.enabled && (host.kind === "docker" || snapshot?.state === "running")} />}
     {!snapshot ? <p>{t("vm09.loading")}</p> : snapshot.state === "no_data" ? <section className="host-panel" aria-label={t("ub20.noData")}>
       <h3>{t("ub20.noData")}</h3>
