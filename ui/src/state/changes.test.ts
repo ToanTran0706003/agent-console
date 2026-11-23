@@ -54,6 +54,30 @@ test("leaving cancels a refresh that was already waiting for its second", async 
 });
 
 // S-CG-4
+test("refreshes_one_second_after_turn_completed", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const stop = watchChanges(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  const turnCompleted = (session_id: string) => api.emit("transcript-appended", {
+    session_id,
+    item: { seq: 10, at: "", event: { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null } },
+  });
+  turnCompleted("other");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(calls(api, "gitStatus")).toHaveLength(1);
+
+  api.seed.gitStatusBySession[SID] = status(file("bash.txt", "?", "?"));
+  turnCompleted(SID);
+  await vi.advanceTimersByTimeAsync(999);
+  expect(calls(api, "gitStatus")).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(calls(api, "gitStatus")).toHaveLength(2);
+  expect(entry()?.status?.files).toEqual([file("bash.txt", "?", "?")]);
+  stop();
+});
+
+// S-CG-4
 test("another session's files and the agent's other events refresh nothing", async () => {
   vi.useFakeTimers();
   const api = new FakeApi();

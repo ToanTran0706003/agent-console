@@ -869,6 +869,8 @@ async fn first_turn_persists_transcript_and_states() {
             "permission_requested",
             "permission_resolved",
             "tool_finished",
+            // M16-T02: the recorded Write succeeds, so it is reported as a file change (S-CH-13)
+            "file_changed",
             "thinking",
             "assistant_text",
             "turn_completed"

@@ -167,6 +167,33 @@ mod tests {
     };
     use serde_json::json;
 
+    // S-CH-13
+    #[test]
+    fn claude_edits_reach_the_draft_prompt() {
+        use crate::agents::{claude, fixtures, Inbound};
+
+        let mut state = claude::ClaudeParseState::default();
+        let items: Vec<_> = fixtures::cli_to_host(fixtures::CLAUDE_EDIT)
+            .iter()
+            .flat_map(|line| claude::parse_line(line, &mut state))
+            .filter_map(|inbound| match inbound {
+                Inbound::Event(event) => Some(event),
+                _ => None,
+            })
+            .enumerate()
+            .map(|(i, event)| TranscriptItem {
+                seq: i as i64 + 1,
+                at: String::new(),
+                event,
+            })
+            .collect();
+        let prompt = build_draft_prompt(&items, "", DEFAULT_LEDGER_TEMPLATE);
+        assert!(
+            prompt.contains(r"[file modify] C:\work\edit.txt"),
+            "the ledger prompt must include the Claude edit"
+        );
+    }
+
     // S-SE-3: inspect the draft command without starting a CLI.
     #[test]
     fn draft_spec_receives_launch_env() {
