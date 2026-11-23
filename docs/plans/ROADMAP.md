@@ -332,7 +332,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [ ] M16-T10 Lỗi lúc khởi động chỉ báo ở phần bị lỗi, có Thử lại; lỗi mở dữ liệu có Khởi động lại app + Sao chép chi tiết
 - [ ] M16-T11a Mở phiên chỉ đọc trang mới nhất (+ yêu cầu đang chờ), `sessionTranscriptPage`
 - [ ] M16-T11b UI transcript theo trang, giải phóng phiên ẩn, gom chữ stream theo khung hình, nhóm lại chỉ lượt cuối
-- [ ] M16-T12a Core chỉ báo `session-changed` khi trường hiển thị đổi
+- [x] M16-T12a Core chỉ báo `session-changed` khi trường hiển thị đổi
 - [ ] M16-T12b UI thẻ phiên ghi nhớ, đếm phiên con một lần, kiểm tra phiên bản chỉ khi đổi đường dẫn CLI
 - [x] M16-T13 Chỉ mục tìm kiếm Ctrl K / Cài đặt dựng một lần mỗi ngôn ngữ
 - [ ] M16-T14a Nháp sổ ticket: tắt công cụ, 1 lượt, model rẻ cài được, dùng lại bản nháp, đọc dòng hữu ích của cả transcript (tốn tiền)
