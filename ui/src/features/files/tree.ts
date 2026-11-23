@@ -120,7 +120,7 @@ export function isImage(path: string): boolean {
 /** `1023 B`, `4.0 KB`, `5.0 MB`: one decimal, the decimal sign of the language. */
 export function formatSize(bytes: number, language: UiLanguage): string {
   if (bytes < 1024) return `${bytes} B`;
-  const [value, unit] = bytes < 1048576 ? [bytes / 1024, "KB"] : [bytes / 1048576, "MB"];
+  const [value, unit] = bytes < 1048576 ? [bytes / 1024, "KB"] : bytes < 1073741824 ? [bytes / 1048576, "MB"] : [bytes / 1073741824, "GB"];
   const text = value.toLocaleString(language === "vi" ? "vi-VN" : "en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return `${text} ${unit}`;
 }

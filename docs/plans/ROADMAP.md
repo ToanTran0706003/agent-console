@@ -280,7 +280,7 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [ ] M14-T12 Quét đĩa: script chỉ đọc, 50 thư mục lớn nhất, mục dọn được (review bảo mật)
 - [ ] M14-T13 Dọn đĩa: chỉ mục trong danh sách cho phép, kiểm tra lại trên máy, xác nhận tổng dung lượng (review bảo mật, mất dữ liệu)
 - [ ] M14-T14 UI Chuẩn bị máy trong bảng máy chủ
-- [ ] M14-T15 UI Cài đặt › Máy chủ › WSL: danh sách, dừng, xuất, nhập, nhân bản, tiến độ job
+- [x] M14-T15 UI Cài đặt › Máy chủ › WSL: danh sách, dừng, xuất, nhập, nhân bản, tiến độ job
 - [ ] M14-T16 UI Sao lưu và bước sao lưu trong hộp thoại dừng, dọn đĩa, khởi động lại
 - [ ] M14-T17 UI gợi ý máy khi tạo worktree, chip dev server trên thẻ phiên, Chi tiết, bảng máy chủ
 - [ ] M14-T18 UI tab Đĩa: quét, mục lớn, hộp thoại dọn, báo cáo

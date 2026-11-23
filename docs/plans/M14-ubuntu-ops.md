@@ -717,10 +717,10 @@ Terminal nhanh; the check runs again when the terminal ends; a Busy refusal list
 sends the count; the backup step slot is filled by T16); S-OPS-4 Xuất (folder picker optional); S-OPS-5 Nhập and Nhân
 bản (name validated inline, existing names refused); `JobProgress` polls `opsJobs` every 1 s while on screen, with Huỷ.
 
-- [ ] **Failing tests:** `WslDistros.test.tsx` (new; `// S-OPS-3`, `// S-OPS-4`, `// S-OPS-5`): stop needs two presses and
+- [x] **Failing tests:** `WslDistros.test.tsx` (new; `// S-OPS-3`, `// S-OPS-4`, `// S-OPS-5`): stop needs two presses and
   sends the shown count; a Busy refusal shows the sessions; an invalid or existing name is an inline error; job progress
   and Huỷ.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts src/features/ops`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts src/features/ops`; `npm run check`.
 
 ### Task M14-T16 (U): Backups pane and the backup step
 
