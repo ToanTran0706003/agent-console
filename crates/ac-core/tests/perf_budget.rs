@@ -10,7 +10,7 @@ use ac_core::files::{find_files, list_dir};
 use ac_core::git::run_git;
 use ac_core::model::{AddMode, AddProjectInput, CreateSessionInput};
 use ac_core::sessions::runtime::NoopRuntime;
-use ac_core::testing::{temp_dir, TestRepo};
+use ac_core::testing::{temp_dir, TestDir, TestRepo};
 use ac_core::Core;
 
 // A chat session starts its agent CLI on create: with `Core::open` each of the 500 sessions spawned the real
@@ -23,7 +23,7 @@ fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
-fn folder_core() -> (tempfile::TempDir, tempfile::TempDir, Core, String) {
+fn folder_core() -> (TestDir, TestDir, Core, String) {
     let data = temp_dir();
     let folder = temp_dir();
     let core = open_core(data.path());

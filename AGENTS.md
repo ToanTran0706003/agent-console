@@ -48,6 +48,7 @@ Agent Console: a Windows desktop app (Tauri 2: Rust backend + React/TypeScript U
 - Every user-visible string goes through `t()` with keys in both `ui/src/i18n/vi.ts` and `ui/src/i18n/en.ts`.
 - No new dependency unless ARCHITECTURE.md §1 lists it. If you need one, stop and ask.
 - Never run destructive git commands on the user's repositories from tests: tests create their own repos in temp folders (`tempfile::TempDir`).
+- Tests drop the Core before its temp folder; never `mem::forget` a value that owns a TempDir.
 - Tests that need the real `claude`/`codex` CLI run only when `AC_LIVE=1`; they are `#[ignore]`d otherwise.
 - Keep changes inside the files the task lists. Touching another file needs a reason in the commit message.
 - Windows is the target. Use `std::path::PathBuf`, never string-join paths; spawn processes with `CREATE_NO_WINDOW`.

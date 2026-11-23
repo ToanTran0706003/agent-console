@@ -1,11 +1,29 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
 use crate::git::run_git;
 
+pub struct TestDir(Option<TempDir>);
+
+impl TestDir {
+    pub fn path(&self) -> &Path {
+        self.0.as_ref().unwrap().path()
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let dir = self.0.take().unwrap();
+        let path = dir.path().to_path_buf();
+        if dir.close().is_err() && !std::thread::panicking() {
+            panic!("temp folder still in use: {}", path.display());
+        }
+    }
+}
+
 pub struct TestRepo {
-    pub dir: TempDir,
+    pub dir: TestDir,
     pub path: PathBuf,
 }
 
@@ -23,6 +41,10 @@ impl TestRepo {
         run_git(&path, &["commit", "-m", "init"]).unwrap();
         run_git(&path, &["branch", "develop"]).unwrap();
         TestRepo { dir, path }
+    }
+
+    pub fn into_parts(self) -> (TestDir, PathBuf) {
+        (self.dir, self.path)
     }
 
     pub fn commit_file(&self, rel: &str, content: &str) {
@@ -51,6 +73,39 @@ impl Default for TestRepo {
     }
 }
 
-pub fn temp_dir() -> TempDir {
-    tempfile::tempdir().unwrap()
+pub fn temp_dir() -> TestDir {
+    TestDir(Some(tempfile::tempdir().unwrap()))
+}
+
+/// Extend a fixture with zeros. The file lives in a `TestDir`, so it goes away with the test.
+// ponytail: plain set_len (no sparse-file ioctl: that needs windows-sys features ARCHITECTURE §1 does not list); the
+// few large fixtures are deleted with their TestDir.
+pub fn extend_sparse(file: &std::fs::File, len: u64) -> std::io::Result<()> {
+    file.set_len(len)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::{fs, os::windows::fs::OpenOptionsExt, panic::catch_unwind};
+
+    #[test]
+    fn checked_temp_dir_panics_when_not_removed() {
+        let dir = temp_dir();
+        let path = dir.path().to_path_buf();
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(path.join("locked"))
+            .unwrap();
+
+        let result = catch_unwind(|| drop(dir));
+        drop(file);
+        fs::remove_dir_all(&path).unwrap();
+
+        let message = result.expect_err("dropping an in-use temp folder must panic");
+        let expected = format!("temp folder still in use: {}", path.display());
+        assert_eq!(message.downcast_ref::<String>(), Some(&expected));
+    }
 }

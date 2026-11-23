@@ -3,6 +3,7 @@ use ac_core::meeting::evidence::{
     sweep_orphans, MAX_FILE_BYTES, MAX_IMAGE_BYTES, MAX_PER_MESSAGE,
 };
 use ac_core::model::FileBody;
+use ac_core::testing::extend_sparse;
 use std::{fs, path::Path};
 use tempfile::tempdir;
 
@@ -11,7 +12,7 @@ fn paths(files: &[&Path]) -> Vec<String> {
 }
 
 fn sparse(path: &Path, len: u64) {
-    fs::File::create(path).unwrap().set_len(len).unwrap();
+    extend_sparse(&fs::File::create(path).unwrap(), len).unwrap();
 }
 
 // S-MEET-9
@@ -150,7 +151,7 @@ fn limits_reject_before_any_copy() {
         assert!(stage(root, "m1", &paths(&[&good, invalid])).is_err());
     }
     let medium = root.join("medium.txt");
-    fs::write(&medium, vec![b'x'; 9 * 1024 * 1024]).unwrap();
+    sparse(&medium, 9 * 1024 * 1024);
     assert!(stage(root, "m1", &paths(&[medium.as_path(); 4])).is_err());
     #[cfg(windows)]
     {

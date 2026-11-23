@@ -6,12 +6,12 @@ use ac_core::{
     git::run_git,
     model::*,
     sessions::runtime::NoopRuntime,
-    testing::{temp_dir, TestRepo},
+    testing::{temp_dir, TestDir, TestRepo},
     Core,
 };
 use serde_json::json;
 
-fn setup() -> (Core, tempfile::TempDir, TestRepo, Session) {
+fn setup() -> (TestDir, TestRepo, Core, Session) {
     let data = temp_dir();
     let core = Core::open_with_runtime(
         data.path(),
@@ -37,7 +37,7 @@ fn setup() -> (Core, tempfile::TempDir, TestRepo, Session) {
             ..Default::default()
         })
         .unwrap();
-    (core, data, repo, session)
+    (data, repo, core, session)
 }
 
 fn patch(core: &Core, block: serde_json::Value) {
@@ -49,7 +49,7 @@ fn patch(core: &Core, block: serde_json::Value) {
 // S-SE-12
 #[test]
 fn g1_block_defaults_and_validation() {
-    let (core, _data, _repo, _) = setup();
+    let (_data, _repo, core, _) = setup();
     let value = serde_json::to_value(core.settings.get().unwrap().source_control).unwrap();
     assert_eq!(
         value,
@@ -92,7 +92,7 @@ fn g1_block_defaults_and_validation() {
 // S-SE-12
 #[test]
 fn g1_rename_once_persists_and_keeps_live_worktree_path() {
-    let (core, data, _repo, s) = setup();
+    let (data, _repo, core, s) = setup();
     core.sessions
         .rename_from_first_message(&s.id, "Sửa lỗi Đơn hàng #42!")
         .unwrap();
@@ -130,7 +130,7 @@ fn g1_rename_once_persists_and_keeps_live_worktree_path() {
 #[test]
 fn g1_manual_branch_rename_wins_even_if_renamed_back() {
     for back in [false, true] {
-        let (core, _data, _repo, s) = setup();
+        let (_data, _repo, core, s) = setup();
         let cwd = Path::new(&s.cwd);
         run_git(cwd, &["branch", "-m", "manual-name"]).unwrap();
         if back {
@@ -152,7 +152,7 @@ fn g1_manual_branch_rename_wins_even_if_renamed_back() {
 #[test]
 fn g1_never_rename_upstream_or_pushed_branch() {
     for upstream in [false, true] {
-        let (core, _data, _repo, s) = setup();
+        let (_data, _repo, core, s) = setup();
         let cwd = Path::new(&s.cwd);
         let branch = &s.worktree.as_ref().unwrap().branch;
         run_git(
@@ -205,7 +205,7 @@ fn g1_never_rename_upstream_or_pushed_branch() {
 // S-SE-12: pushing without -u to a differently named remote ref is still a push.
 #[test]
 fn g1_never_rename_after_push_to_a_different_remote_name() {
-    let (core, _data, _repo, s) = setup();
+    let (_data, _repo, core, s) = setup();
     let cwd = Path::new(&s.cwd);
     // The sandbox cannot start Git's receive-pack shell. Reproduce the local
     // tracking ref and reflog that a successful push writes, without a transport.
@@ -237,7 +237,7 @@ fn g1_never_rename_after_push_to_a_different_remote_name() {
 // S-SE-12
 #[test]
 fn g1_name_and_branch_switches_are_independent() {
-    let (core, _data, _repo, s) = setup();
+    let (_data, _repo, core, s) = setup();
     patch(&core, json!({"auto_name_session":false}));
     core.sessions
         .rename_from_first_message(&s.id, "fix this bug now please")
@@ -254,7 +254,7 @@ fn g1_name_and_branch_switches_are_independent() {
         .unwrap();
     assert_eq!(core.sessions.get(&s.id).unwrap().title, s.title);
 
-    let (core, _data, _repo, s) = setup();
+    let (_data, _repo, core, s) = setup();
     patch(&core, json!({"auto_rename_branch":false}));
     core.sessions
         .rename_from_first_message(&s.id, "fix this bug now please")
@@ -374,7 +374,7 @@ fn fake_agent(core: &Core, s: &Session, result: serde_json::Value) {
 // S-SE-12
 #[tokio::test]
 async fn g1_suggest_fake_agent_and_failure_does_not_change_index() {
-    let (core, _data, _repo, s) = setup();
+    let (_data, _repo, core, s) = setup();
     let cwd = Path::new(&s.cwd);
     std::fs::write(cwd.join("new file.txt"), "staged content\n").unwrap();
     run_git(cwd, &["add", "--", "new file.txt"]).unwrap();
@@ -462,7 +462,7 @@ fn g1_branch_recipe_validates_one_segment_and_falls_back() {
         ("bad..name", "fix-this"),
         ("prefix/name", "fix-this"),
     ] {
-        let (core, _data, _repo, s) = setup();
+        let (_data, _repo, core, s) = setup();
         fake_agent(&core, &s, json!({"result":output}));
         core.sessions
             .rename_from_first_message(&s.id, "fix this")
@@ -477,7 +477,7 @@ fn g1_branch_recipe_validates_one_segment_and_falls_back() {
 // S-SE-12
 #[test]
 fn g1_slug_collision_uses_a_free_branch_and_manual_title_wins() {
-    let (core, _data, repo, s) = setup();
+    let (_data, repo, core, s) = setup();
     repo.branch("test-user/fix-this");
     core.sessions
         .update(
@@ -499,7 +499,7 @@ fn g1_slug_collision_uses_a_free_branch_and_manual_title_wins() {
 // S-SE-12
 #[test]
 fn g1_branch_recipe_does_not_expand_git_checkout_expressions() {
-    let (core, _data, _repo, s) = setup();
+    let (_data, _repo, core, s) = setup();
     let cwd = Path::new(&s.cwd);
     run_git(cwd, &["checkout", "-b", "other"]).unwrap();
     run_git(cwd, &["checkout", &s.worktree.as_ref().unwrap().branch]).unwrap();
@@ -517,7 +517,7 @@ fn g1_branch_recipe_does_not_expand_git_checkout_expressions() {
 #[test]
 fn g1_branch_recipe_prefers_session_account_and_falls_back_to_default() {
     for session_provider in [Some(Provider::Claude), None, Some(Provider::Codex)] {
-        let (core, data, _repo, s) = setup();
+        let (data, _repo, core, s) = setup();
         let default_dir = data.path().join("default-config");
         let session_dir = data.path().join("session-config");
         std::fs::create_dir(&default_dir).unwrap();
@@ -567,7 +567,7 @@ fn g1_branch_recipe_prefers_session_account_and_falls_back_to_default() {
 #[test]
 fn g1_branch_recipe_caps_first_prompt_on_utf8_boundary() {
     for template in ["{basePrompt}", "Task: {firstPrompt}"] {
-        let (core, _data, _repo, s) = setup();
+        let (_data, _repo, core, s) = setup();
         fake_agent(&core, &s, json!({"result":"bounded-name"}));
         patch(
             &core,
@@ -593,7 +593,7 @@ fn g1_branch_recipe_caps_first_prompt_on_utf8_boundary() {
 #[test]
 fn g1_branch_recipe_custom_template_args_and_disabled_ai() {
     for enabled in [true, false] {
-        let (core, _data, _repo, s) = setup();
+        let (_data, _repo, core, s) = setup();
         fake_agent(&core, &s, json!({"result":"recipe-name"}));
         patch(
             &core,
