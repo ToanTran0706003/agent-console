@@ -60,6 +60,14 @@ pub trait SessionRuntime: Send + Sync {
         false
     }
     fn start(&self, session: &Session) -> Result<()>;
+    /// The caller owns admission through persistence of the operation's result.
+    fn start_admitted(
+        &self,
+        session: &Session,
+        _permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<()> {
+        self.start(session)
+    }
     fn stop(&self, session_id: &str) -> Result<()>;
     /// Lifecycle checks again immediately before sleep. Stateful runtimes serialize this with sends.
     fn sleep_if(&self, session_id: &str, prepare: &mut dyn FnMut() -> Result<bool>) -> Result<()> {

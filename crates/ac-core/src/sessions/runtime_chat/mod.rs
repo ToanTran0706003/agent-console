@@ -49,8 +49,9 @@ pub enum Delivery {
 
 #[derive(Clone, Copy)]
 enum QueueDelivery<'a> {
-    Turn(&'a str),
-    Released,
+    Turn(&'a str, &'a str),
+    Released(&'a str),
+    Immediate(&'a str),
 }
 
 #[derive(Default)]
@@ -91,6 +92,10 @@ pub struct ChatRuntime {
     shutting_down: AtomicBool,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
+    #[cfg(test)]
+    test_drain_done: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    #[cfg(test)]
+    test_before_ack: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl ChatRuntime {
@@ -130,6 +135,10 @@ impl ChatRuntime {
             shutting_down: AtomicBool::new(false),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            test_drain_done: Mutex::new(None),
+            #[cfg(test)]
+            test_before_ack: Mutex::new(None),
         })
     }
 
@@ -553,13 +562,23 @@ impl ChatRuntime {
         text: &str,
         gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
+        self.send_gated_admitted(id, text, &[], gate)
+    }
+
+    pub(crate) fn send_gated_admitted(
+        &self,
+        id: &str,
+        text: &str,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+        gate: &mut dyn FnMut(Delivery) -> Result<()>,
+    ) -> Result<SendOutcome> {
         self.sessions()?.get(id)?;
         let agent = self.agent(id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.send_locked(id, text, Vec::new(), false, None, gate)
+        self.send_locked_admitted(id, text, Vec::new(), false, None, gate, permits)
     }
 
     fn send_locked(
@@ -571,8 +590,22 @@ impl ChatRuntime {
         queue_delivery: Option<QueueDelivery<'_>>,
         gate: &mut dyn FnMut(Delivery) -> Result<()>,
     ) -> Result<SendOutcome> {
+        self.send_locked_admitted(id, text, attachments, steer, queue_delivery, gate, &[])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_locked_admitted(
+        &self,
+        id: &str,
+        text: &str,
+        attachments: Vec<String>,
+        steer: bool,
+        queue_delivery: Option<QueueDelivery<'_>>,
+        gate: &mut dyn FnMut(Delivery) -> Result<()>,
+        inherited: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<SendOutcome> {
         let drain_generation = match queue_delivery {
-            Some(QueueDelivery::Turn(generation)) => Some(generation),
+            Some(QueueDelivery::Turn(generation, _)) => Some(generation),
             _ => None,
         };
         if text.trim().is_empty() && attachments.is_empty() {
@@ -594,12 +627,15 @@ impl ChatRuntime {
             },
             _ => None,
         };
-        let mut permits = Vec::new();
+        let mut permits = inherited.to_vec();
         let mut blocked_host = None;
-        for host in std::iter::once(&session.host_id).chain(lead.as_ref().map(|lead| &lead.host_id))
-        {
-            match crate::hosts::maintenance::permit(host) {
-                Ok(permit) => permits.push(permit),
+        for host in std::iter::once(&session.host_id).chain(
+            lead.as_ref()
+                .filter(|lead| lead.host_id != session.host_id)
+                .map(|lead| &lead.host_id),
+        ) {
+            match crate::hosts::maintenance::permits_for_hosts([host.as_str()], &permits) {
+                Ok(admitted) => permits = admitted,
                 Err(_) => {
                     blocked_host = Some(host);
                     break;
@@ -627,7 +663,7 @@ impl ChatRuntime {
         }
         let _permits = permits;
         // A new send cannot bypass an older message whose drain was paused.
-        if !steer && queue_delivery.is_none() && !self.queue.list(id)?.is_empty() {
+        if queue_delivery.is_none() && !self.queue.list(id)?.is_empty() {
             gate(Delivery::Queue(self.queue.list(id)?.len()))?;
             let queued = self.queue.push(id, text, &attachments)?;
             self.emit_queue(id)?;
@@ -640,6 +676,11 @@ impl ChatRuntime {
         let agent = self.agent(id);
         {
             let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(queue_delivery, Some(QueueDelivery::Released(_)))
+                && (!state.active || sessions.get(id)?.state != SessionState::WaitingInput)
+            {
+                return Err(CoreError::Conflict("queued turn is no longer ready".into()));
+            }
             if let Some(generation) = drain_generation {
                 if !state.active
                     || state.generation != generation
@@ -664,7 +705,9 @@ impl ChatRuntime {
             }
         }
         if !self.is_running(id) {
-            if drain_generation.is_some() {
+            if drain_generation.is_some()
+                || matches!(queue_delivery, Some(QueueDelivery::Released(_)))
+            {
                 return Err(CoreError::Conflict("agent exited".into()));
             }
             gate(Delivery::Wake)?;
@@ -722,6 +765,17 @@ impl ChatRuntime {
             sessions.set_state_input(id, StateInput::Agent(&event))?;
             return Err(error);
         }
+        if let Some(delivery) = queue_delivery {
+            let queued_id = match delivery {
+                QueueDelivery::Turn(_, id)
+                | QueueDelivery::Released(id)
+                | QueueDelivery::Immediate(id) => id,
+            };
+            #[cfg(test)]
+            self.test_ack_point();
+            self.queue.delivered(id, queued_id)?;
+            self.emit_queue(id)?;
+        }
         Ok(SendOutcome::Sent)
     }
 
@@ -751,10 +805,9 @@ impl ChatRuntime {
             &message.text,
             message.attachments,
             true,
-            None,
+            Some(QueueDelivery::Immediate(queued_id)),
             &mut |_| Ok(()),
         )?;
-        self.queue.delivered(id, queued_id)?;
         self.emit_queue(id)
     }
 
@@ -886,13 +939,12 @@ impl ChatRuntime {
                         message.attachments,
                         false,
                         Some(match generation.as_deref() {
-                            Some(generation) => QueueDelivery::Turn(generation),
-                            None => QueueDelivery::Released,
+                            Some(generation) => QueueDelivery::Turn(generation, &message.id),
+                            None => QueueDelivery::Released(&message.id),
                         }),
                         &mut |_| Ok(()),
                     )? == SendOutcome::Sent
                     {
-                        runtime.queue.delivered(&id, &message.id)?;
                         runtime.emit_queue(&id)?;
                     }
                 }
@@ -901,6 +953,10 @@ impl ChatRuntime {
             if let Err(error) = result {
                 tracing::debug!(%id, %error, "queued message retained");
             }
+            #[cfg(test)]
+            if let Some(done) = runtime.test_drain_done.lock().unwrap().as_ref() {
+                let _ = done.send(());
+            };
         });
     }
 
@@ -1725,12 +1781,166 @@ mod tests {
         events::RecordingSink,
         model::{AddMode, AddProjectInput, CreateSessionInput},
     };
+    use std::time::Duration;
 
     struct FailingHandle {
         failed: bool,
         messages: Arc<Mutex<Vec<String>>>,
     }
+    fn maintenance_rig() -> (tempfile::TempDir, crate::Core, Session) {
+        let data = tempfile::tempdir().unwrap();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let mut session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                ..Default::default()
+            })
+            .unwrap();
+        let host = core.hosts.add_ssh(&format!("chat-{}", session.id)).unwrap();
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                [&host.id, &session.id],
+            )
+            .unwrap();
+        session.host_id = host.id;
+        (data, core, session)
+    }
+
+    // S-UB-8
+    #[test]
+    fn release_drain_never_wakes_stopped_worker() {
+        let (_data, core, session) = maintenance_rig();
+        core.queue.push(&session.id, "old", &[]).unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::UserStopped)
+            .unwrap();
+        let mut wakes = 0;
+        let result = core.chat.send_locked(
+            &session.id,
+            "old",
+            vec![],
+            false,
+            Some(QueueDelivery::Released("unused")),
+            &mut |delivery| {
+                if delivery == Delivery::Wake {
+                    wakes += 1;
+                }
+                Err(CoreError::Conflict("test refuses wake".into()))
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(wakes, 0, "release must not request a process start");
+        assert_eq!(core.queue.list(&session.id).unwrap().len(), 1);
+    }
+
+    // S-UB-8
+    #[test]
+    fn released_backlog_precedes_normal_and_steer() {
+        for steer in [false, true] {
+            let (_data, core, session) = maintenance_rig();
+            let received = core.chat.test_successful_handle(&session.id);
+            core.sessions
+                .set_state_input(&session.id, StateInput::Spawned)
+                .unwrap();
+            let agent = core.chat.agent(&session.id);
+            let _operation = agent.operation.lock().unwrap();
+            let hold = crate::hosts::maintenance::hold_for_op(&session.host_id);
+            core.chat
+                .send_locked(&session.id, "old", vec![], false, None, &mut |_| Ok(()))
+                .unwrap();
+            // The operation lock deliberately delays every release drain.
+            drop(hold);
+            let outcome = core
+                .chat
+                .send_locked(&session.id, "new", vec![], steer, None, &mut |_| Ok(()))
+                .unwrap();
+            assert!(matches!(outcome, SendOutcome::Queued { .. }));
+            assert!(received.lock().unwrap().is_empty());
+            assert_eq!(
+                core.queue
+                    .list(&session.id)
+                    .unwrap()
+                    .iter()
+                    .map(|m| m.text.as_str())
+                    .collect::<Vec<_>>(),
+                ["old", "new"]
+            );
+        }
+    }
+
+    // S-UB-8
+    #[test]
+    fn queue_send_now_holds_permit_through_ack() {
+        let (_data, core, session) = maintenance_rig();
+        core.chat.test_successful_handle(&session.id);
+        let message = core.queue.push(&session.id, "old", &[]).unwrap();
+        let host = session.host_id.clone();
+        *core.chat.test_before_ack.lock().unwrap() = Some(Box::new(move || {
+            assert_eq!(
+                crate::hosts::maintenance::active_permits(&host),
+                1,
+                "delivery admission ended before durable acknowledgement"
+            );
+        }));
+        core.chat.queue_send_now(&session.id, &message.id).unwrap();
+        assert!(core.queue.list(&session.id).unwrap().is_empty());
+    }
+
+    // S-UB-8
+    #[test]
+    fn queued_drain_holds_permit_through_ack() {
+        let (_data, core, session) = maintenance_rig();
+        core.chat.test_successful_handle(&session.id);
+        core.sessions
+            .set_state_input(&session.id, StateInput::Spawned)
+            .unwrap();
+        core.queue.push(&session.id, "old", &[]).unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::TerminalReady)
+            .unwrap();
+        let host = session.host_id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        *core.chat.test_before_ack.lock().unwrap() = Some(Box::new(move || {
+            tx.send(crate::hosts::maintenance::active_permits(&host))
+                .unwrap();
+        }));
+        let drains = core.chat.test_watch_drains();
+        core.chat.retry_held(&session.id);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            1,
+            "drain admission ended before durable acknowledgement"
+        );
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(core.queue.list(&session.id).unwrap().is_empty());
+    }
     impl ChatRuntime {
+        pub(crate) fn test_ack_point(&self) {
+            if let Some(hook) = self.test_before_ack.lock().unwrap().take() {
+                hook();
+            }
+        }
+        pub(crate) fn test_watch_drains(&self) -> std::sync::mpsc::Receiver<()> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            *self.test_drain_done.lock().unwrap() = Some(tx);
+            rx
+        }
         pub(crate) fn test_turn_completed(self: &Arc<Self>, id: &str) {
             self.on_inbound(
                 id,

@@ -582,6 +582,9 @@ pub fn on_hook(team: &TeamService, session_id: &str, body: &[u8]) -> HttpReply {
         }
     }
     if text(&payload, "hook_event_name") == "UserPromptSubmit" {
+        if let Ok(terminal) = team.terminal() {
+            terminal.acknowledge_team_task(session_id);
+        }
         team.terminal_delivered(session_id);
     }
     super::empty_reply(200)

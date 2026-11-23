@@ -487,7 +487,11 @@ impl Drop for Retrying<'_> {
     }
 }
 
-type Picked<'a> = (Queued, Held<'a>);
+type Picked<'a> = (
+    Queued,
+    Held<'a>,
+    Vec<crate::hosts::maintenance::OperationPermit>,
+);
 
 /// What a team lead is started with besides what every chat agent gets: command-line arguments, and environment
 /// pairs for the child process only.
@@ -522,6 +526,8 @@ pub struct TeamService {
     /// Testing seam: runs right before a worker's agent would be started.
     #[cfg(any(test, feature = "testing"))]
     before_spawn: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    before_pending_write: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl TeamService {
@@ -694,6 +700,8 @@ impl TeamService {
             weak_self: weak.clone(),
             #[cfg(any(test, feature = "testing"))]
             before_spawn: Mutex::new(None),
+            #[cfg(test)]
+            before_pending_write: Mutex::new(None),
         })
     }
 
@@ -1489,19 +1497,9 @@ impl TeamService {
 
     /// Starts what the limits now allow of the queued workers, oldest first.
     fn drain(&self) -> Result<()> {
-        while let Some((job, reservation)) = self.pick()? {
+        while let Some((job, reservation, permits)) = self.pick()? {
             let lead_id = job.lead_id.clone();
-            let admission = self
-                .sessions
-                .get(&lead_id)
-                .and_then(|lead| crate::hosts::maintenance::permit(&lead.host_id));
-            let (_permit, result) = match admission {
-                Ok(permit) => (Some(permit), self.start_job(&job, reservation)),
-                Err(error) => {
-                    drop(reservation);
-                    (None, Err(error))
-                }
-            };
+            let result = self.start_job_admitted(&job, reservation, &permits);
             if matches!(&result, Err(CoreError::Conflict(key)) if key == "host_maintenance") {
                 // A hold may start after pick. Keep the exact job instead of
                 // treating this temporary refusal as a failed worker start.
@@ -2281,15 +2279,23 @@ impl TeamService {
         let mut disks: HashMap<&str, Option<u64>> = HashMap::new();
         let mut refused = Vec::new();
         let mut chosen = None;
+        let mut admissions = HashMap::new();
         // First come, first served. `admit` asks the lead's own cap first, so an entry of a lead at its cap is refused
         // with `session_limit` here and does not hold up the entries of other leads. (`admit::next_admissible` is the
         // same rule without the reasons; it stays T12's API, unused here.)
         for (queue_id, lead_id) in &waiting {
             let host_id = self.sessions.get(lead_id)?.host_id;
-            if crate::hosts::maintenance::held(&host_id) {
-                self.retry_after_release(&host_id);
-                continue;
-            }
+            let permits = match crate::hosts::maintenance::permits_for_hosts(
+                [host_id.as_str(), "local"],
+                &[],
+            ) {
+                Ok(permits) => permits,
+                Err(_) => {
+                    self.retry_after_release(&host_id);
+                    continue;
+                }
+            };
+            admissions.insert(queue_id.clone(), permits);
             if paused.contains(lead_id.as_str()) {
                 continue;
             }
@@ -2343,7 +2349,10 @@ impl TeamService {
         };
         let picked = picked.map(|job| {
             let reservation = self.reserve(&job.lead_id);
-            (job, reservation)
+            let permits = admissions
+                .remove(&job.queue_id)
+                .expect("picked job owns admission");
+            (job, reservation, permits)
         });
         changed.sort();
         changed.dedup();
@@ -2354,6 +2363,10 @@ impl TeamService {
     }
 
     fn save_pending_job(&self, job: &Queued) -> Result<()> {
+        #[cfg(test)]
+        if let Some(hook) = self.before_pending_write.lock().unwrap().clone() {
+            hook();
+        }
         self.sessions.db.conn().execute(
             "UPDATE team_pending SET payload=?2 WHERE kind='worker' AND id=?1",
             rusqlite::params![
@@ -2374,7 +2387,17 @@ impl TeamService {
     /// Creates the worker's session in a worktree of the lead's branch and hands it its task. The reservation ends as
     /// soon as the worker's agent runs and is counted as running.
     /// True acknowledges chat delivery; terminal delivery is acknowledged by its PTY tracker later.
+    #[cfg(test)]
     fn start_job(&self, job: &Queued, reservation: Held<'_>) -> Result<bool> {
+        self.start_job_admitted(job, reservation, &[])
+    }
+
+    fn start_job_admitted(
+        &self,
+        job: &Queued,
+        reservation: Held<'_>,
+        inherited: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<bool> {
         if self.is_stopped() {
             return Err(CoreError::Invalid("the app is closing".into()));
         }
@@ -2384,7 +2407,10 @@ impl TeamService {
         } else {
             self.live_lead(&job.lead_id)?
         };
-        let _permit = crate::hosts::maintenance::permit(&lead.host_id)?;
+        let permits = crate::hosts::maintenance::permits_for_hosts(
+            [lead.host_id.as_str(), "local"],
+            inherited,
+        )?;
         // The team was stopped, or its lead's agent was replaced, after the call that asked for this worker began.
         if !self.still_wanted(job) {
             return Err(CoreError::Conflict(STOPPED.into()));
@@ -2403,9 +2429,13 @@ impl TeamService {
         let mode = launch::worker_mode(lead.permission_mode, lead.agent, job.agent, job.edit);
         // The last look is the session service's, right before the agent would start: the user may stop the team any
         // time until then.
-        let created = self
-            .sessions
-            .create_worker_if(input, &lead.id, mode, &|| self.may_start(job));
+        let created = self.sessions.create_worker_if_admitted(
+            input,
+            &lead.id,
+            mode,
+            &|| self.may_start(job),
+            &permits,
+        );
         drop(reservation);
         let worker = created?;
         if !self.still_wanted(job) {
@@ -2427,7 +2457,7 @@ impl TeamService {
             // Until it has its task a worker that waits for input is not done.
             state.delivering.insert(worker.id.clone());
         }
-        let delivered = self.deliver(&worker.id, job);
+        let delivered = self.deliver_admitted(&worker.id, job, &permits);
         if worker.mode == SessionMode::Chat || delivered.is_err() {
             self.lock().delivering.remove(&worker.id);
         }
@@ -2466,26 +2496,39 @@ impl TeamService {
     }
 
     /// Hands a new worker its task. The task never starts an agent: a worker that does not run is not delivered to.
-    fn deliver(&self, worker_id: &str, job: &Queued) -> Result<()> {
+    fn deliver_admitted(
+        &self,
+        worker_id: &str,
+        job: &Queued,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+    ) -> Result<()> {
         if self.sessions.get(worker_id)?.mode == SessionMode::Terminal {
             self.lock().delivering.insert(worker_id.into());
-            return self
-                .terminal()?
-                .queue_team_task(worker_id, &job.task, Some(&job.queue_id));
+            return self.terminal()?.queue_team_task_admitted(
+                worker_id,
+                &job.task,
+                Some(&job.queue_id),
+                permits,
+            );
         }
         let mut not_running = false;
         let sent = self
             .chat
-            .send_gated(worker_id, &job.task, &mut |delivery| match delivery {
-                Delivery::Wake => {
-                    not_running = true;
-                    Err(CoreError::Process(format!(
-                        "worker {} could not start: see its session",
-                        job.handle()
-                    )))
-                }
-                Delivery::Queue(_) => Ok(()),
-            });
+            .send_gated_admitted(
+                worker_id,
+                &job.task,
+                permits,
+                &mut |delivery| match delivery {
+                    Delivery::Wake => {
+                        not_running = true;
+                        Err(CoreError::Process(format!(
+                            "worker {} could not start: see its session",
+                            job.handle()
+                        )))
+                    }
+                    Delivery::Queue(_) => Ok(()),
+                },
+            );
         match sent {
             Ok(_) => Ok(()),
             Err(error) if not_running => Err(error),
@@ -2548,7 +2591,8 @@ impl TeamService {
         generation: u64,
         user: bool,
     ) -> Result<Value> {
-        let _permit = crate::hosts::maintenance::permit(&lead.host_id)?;
+        let permits =
+            crate::hosts::maintenance::permits_for_hosts([lead.host_id.as_str(), "local"], &[])?;
         let settings = self.settings.get()?;
         let n = self.pick_number(lead, repo_of(project, lead))?;
         let job = Queued {
@@ -2633,7 +2677,7 @@ impl TeamService {
                 Ok(json!({"worker": handle, "status": "queued", "position": position}))
             }
             Verdict::Start(reservation) => {
-                self.start_job(&job, reservation)?;
+                self.start_job_admitted(&job, reservation, &permits)?;
                 self.emit_changed(&lead.id);
                 Ok(json!({"worker": handle, "status": "started"}))
             }
@@ -3845,6 +3889,31 @@ enabled = false
             .spawn(&r.lead, &project, args_of(task), generation, false)
     }
 
+    // S-UB-8
+    #[test]
+    fn team_drain_admitted_before_first_queue_write() {
+        let r = pending_rig();
+        queue_job(&r, "admitted task").unwrap();
+        let host = r.core.hosts.add_ssh("drain-before-write").unwrap();
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                [&host.id, &r.lead.id],
+            )
+            .unwrap();
+        *r.core.team.before_pending_write.lock().unwrap() = Some(Arc::new(move || {
+            assert_eq!(
+                crate::hosts::maintenance::active_permits(&host.id),
+                1,
+                "queue mutation must already own one host admission"
+            );
+        }));
+        r.core.team.lock().starting.clear();
+        r.core.team.drain().unwrap();
+    }
+
     fn message_worker(r: &Rig) -> Session {
         message_worker_n(r, 1)
     }
@@ -3915,8 +3984,20 @@ enabled = false
 
     // S-UB-8
     #[test]
+    fn pending_terminal_exit_after_enter_keeps_row() {
+        pending_terminal_scenario(SessionMode::Terminal, "exit_after_enter");
+    }
+
+    // S-UB-8
+    #[test]
     fn terminal_task_delivery_pauses_on_both_hosts() {
         pending_terminal_scenario(SessionMode::Terminal, "hold");
+    }
+
+    // S-UB-8
+    #[test]
+    fn terminal_team_job_keeps_admission_before_paste() {
+        pending_terminal_scenario(SessionMode::Terminal, "admitted");
     }
 
     // S-UB-8
@@ -3934,26 +4015,24 @@ enabled = false
             )
             .unwrap();
         let received = r.core.chat.test_successful_handle(&worker.id);
+        let drains = r.core.chat.test_watch_drains();
         let hold = crate::hosts::maintenance::hold_for_op(&host.id);
         r.core.chat.send(&worker.id, "old", vec![], false).unwrap();
         r.core.chat.test_turn_completed(&worker.id);
+        // The turn's retry must finish while the hold still refuses admission.
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
         drop(hold);
+        // Release alone must deliver the backlog, without a new-send retry.
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        // Both the initial held send and the refused turn drain registered a
+        // release callback. Consume both completions before starting new work.
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(*received.lock().unwrap(), ["old"]);
         r.core.chat.send(&worker.id, "new", vec![], false).unwrap();
-        for _ in 0..100 {
-            if !received.lock().unwrap().is_empty() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
         assert_eq!(*received.lock().unwrap(), ["old"]);
         assert_eq!(r.core.queue.list(&worker.id).unwrap()[0].text, "new");
         r.core.chat.test_turn_completed(&worker.id);
-        for _ in 0..100 {
-            if received.lock().unwrap().len() == 2 {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        drains.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(*received.lock().unwrap(), ["old", "new"]);
     }
 
@@ -4121,6 +4200,16 @@ enabled = false
             if mode == SessionMode::Chat {
                 core.db.conn().execute_batch("CREATE TRIGGER reject_worker_ack BEFORE DELETE ON team_pending WHEN OLD.kind='worker' BEGIN SELECT RAISE(ABORT,'reject ack'); END;").unwrap();
             }
+            if delivery == "admitted" {
+                let host = core.hosts.add_ssh("terminal-inherited-admission").unwrap();
+                core.db
+                    .conn()
+                    .execute(
+                        "UPDATE sessions SET host_id=?1 WHERE id=?2",
+                        [&host.id, &lead.id],
+                    )
+                    .unwrap();
+            }
             core.team.lock().starting.clear();
             core.team.drain().unwrap();
             assert!(
@@ -4140,6 +4229,37 @@ enabled = false
                 .find(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
                 .unwrap();
             if mode == SessionMode::Terminal {
+                if delivery == "admitted" {
+                    assert!(
+                        crate::hosts::maintenance::active_permits(
+                            &core.sessions.get(&lead.id).unwrap().host_id
+                        ) == 1,
+                        "team job released admission before terminal delivery"
+                    );
+                    let host = core.sessions.get(&lead.id).unwrap().host_id;
+                    std::thread::scope(|scope| {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let held_host = &host;
+                        let holding = scope.spawn(move || {
+                            let guard = crate::hosts::maintenance::hold_for_op(held_host);
+                            tx.send(()).unwrap();
+                            guard
+                        });
+                        crate::hosts::maintenance::wait_until_held(&host);
+                        assert!(rx.try_recv().is_err());
+                        assert_eq!(core.terminal.test_write_worker(&worker.id, true).len(), 1);
+                        assert_eq!(core.terminal.test_write_worker(&worker.id, true), ["\r"]);
+                        assert_eq!(pending(&core, &lead.id, "worker").len(), 1);
+                        core.terminal.test_prepare_reenter(&worker.id);
+                        core.terminal
+                            .test_output(&worker.id, b"\x1b]7501;state=working:app=codex\x1b\\");
+                        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                        drop(holding.join().unwrap());
+                    });
+                    assert!(pending(&core, &lead.id, "worker").is_empty());
+                    core.shutdown();
+                    return;
+                }
                 if delivery == "hold" {
                     for id in [&lead.id, &worker.id] {
                         let host = core.hosts.add_ssh(&format!("held-{id}")).unwrap();
@@ -4153,22 +4273,32 @@ enabled = false
                         drop(hold);
                     }
                     assert_eq!(core.terminal.test_write_worker(&worker.id, true).len(), 1);
-                    let host = core.sessions.get(&lead.id).unwrap().host_id;
-                    let hold = crate::hosts::maintenance::hold_for_op(&host);
-                    assert!(core.terminal.test_write_worker(&worker.id, true).is_empty());
-                    assert_eq!(pending(&core, &lead.id, "worker").len(), 1);
-                    drop(hold);
                     assert_eq!(core.terminal.test_write_worker(&worker.id, true), ["\r"]);
-                    assert!(pending(&core, &lead.id, "worker").is_empty());
+                    assert_eq!(
+                        pending(&core, &lead.id, "worker").len(),
+                        1,
+                        "first Enter does not prove the agent took the task"
+                    );
                     core.terminal.test_prepare_reenter(&worker.id);
-                    for id in [&lead.id, &worker.id] {
-                        let host = core.sessions.get(id).unwrap().host_id;
-                        let hold = crate::hosts::maintenance::hold_for_op(&host);
-                        assert!(core.terminal.test_write_worker(&worker.id, true).is_empty());
-                        drop(hold);
-                    }
-                    assert_eq!(core.terminal.test_write_worker(&worker.id, true), ["\r"]);
-                    assert!(core.terminal.test_write_worker(&worker.id, true).is_empty());
+                    let host = core.sessions.get(&lead.id).unwrap().host_id;
+                    std::thread::scope(|scope| {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let held_host = &host;
+                        let holding = scope.spawn(move || {
+                            let guard = crate::hosts::maintenance::hold_for_op(held_host);
+                            tx.send(()).unwrap();
+                            guard
+                        });
+                        crate::hosts::maintenance::wait_until_held(&host);
+                        assert!(rx.try_recv().is_err(), "hold returned during delivery");
+                        assert_eq!(core.terminal.test_write_worker(&worker.id, true), ["\r"]);
+                        assert_eq!(pending(&core, &lead.id, "worker").len(), 1);
+                        core.terminal
+                            .test_output(&worker.id, b"\x1b]7501;state=working:app=codex\x1b\\");
+                        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                        drop(holding.join().unwrap());
+                    });
+                    assert!(pending(&core, &lead.id, "worker").is_empty());
                     core.shutdown();
                     return;
                 }
@@ -4192,8 +4322,11 @@ enabled = false
                             "paste must not acknowledge a task before Enter"
                         );
                     }
-                    if delivery == "enter_error" || delivery == "success" {
-                        let succeeds = delivery == "success";
+                    if matches!(
+                        delivery,
+                        "enter_error" | "success" | "admitted" | "exit_after_enter"
+                    ) {
+                        let succeeds = delivery != "enter_error";
                         let writes = core.terminal.test_write_worker(&worker.id, succeeds);
                         assert_eq!(
                             writes,
@@ -4203,6 +4336,14 @@ enabled = false
                                 vec![]
                             }
                         );
+                        if matches!(delivery, "success" | "admitted") {
+                            assert_eq!(pending(&core, &lead.id, "worker").len(), 1);
+                            core.terminal.test_prepare_reenter(&worker.id);
+                            core.terminal.test_output(
+                                &worker.id,
+                                b"\x1b]7501;state=working:app=codex\x1b\\",
+                            );
+                        }
                     }
                     core.terminal.test_worker_exit(&worker.id);
                     assert_eq!(

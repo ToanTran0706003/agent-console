@@ -551,11 +551,6 @@ impl Core {
     /// Starts it again: a chat session resumes its agent conversation, a terminal session gets a new PTY.
     pub fn wake_session(&self, id: &str) -> Result<Session> {
         let session = self.sessions.get(id)?;
-        let lead = match &session.team {
-            Some(model::TeamRole::Worker { lead_id }) => Some(self.sessions.get(lead_id)?),
-            _ => None,
-        };
-        let _permits = hosts::maintenance::session_permits(&session, lead.as_ref())?;
         match session.mode {
             SessionMode::Chat => self.chat.wake(id),
             SessionMode::Terminal => {
