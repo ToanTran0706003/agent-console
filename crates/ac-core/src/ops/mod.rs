@@ -1,5 +1,6 @@
 //! Explicit host operations, with injected process execution.
 pub mod backup;
+pub mod wsl;
 use crate::{
     hosts::{
         gate::{self, HostGate, Priority},
@@ -79,6 +80,8 @@ impl OpsRunner for ProcRunner {
     fn local(&self, program: &Path, args: &[OsString], timeout: Duration) -> Result<Captured> {
         let mut command = crate::proc::cmd(program);
         command.args(args);
+        // Captured is text; request UTF-8 from local WSL listings before decoding.
+        command.env("WSL_UTF8", "1");
         crate::proc::run_capture(command, timeout)
             .ok_or_else(|| CoreError::Process("op_process_failed".into()))
     }
@@ -656,8 +659,8 @@ impl OpKind {
     fn action(self) -> &'static str {
         match self {
             Self::Reboot => "op_reboot",
-            Self::DistroStart => "op_distro_start",
-            Self::DistroStop => "op_distro_stop",
+            Self::DistroStart => "wsl_start",
+            Self::DistroStop => "wsl_stop",
             Self::DistroExport => "op_distro_export",
             Self::DistroImport => "op_distro_import",
             Self::DistroClone => "op_distro_clone",
