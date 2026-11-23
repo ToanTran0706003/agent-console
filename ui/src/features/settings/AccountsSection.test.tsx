@@ -1,11 +1,47 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
+import { useAccounts } from "../../state/accounts";
+import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { SettingsPage } from "./SettingsPage";
 
 beforeEach(() => setLanguage("en"));
+
+// S-SE-2 S-AC-10
+it("accounts_jump_scrolls_only_the_settings_pane", async () => {
+  const { container } = renderWithApi(<SettingsPage initialSection="accounts" />);
+  const provider = await screen.findByRole("region", { name: "Codex" });
+  const content = container.querySelector<HTMLElement>(".settings-content")!;
+  const originalScroll = Element.prototype.scrollIntoView;
+  const documentRoot = document.documentElement;
+  const originalTop = documentRoot.scrollTop;
+  const scroll = vi.fn(() => {
+    container.scrollTop = 90;
+    documentRoot.scrollTop = 90;
+  });
+  Element.prototype.scrollIntoView = scroll;
+  const contentRect = vi.spyOn(content, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 800, 400));
+  const providerRect = vi.spyOn(provider, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 520, 800, 200));
+  // Match the pane-only jump to Accounts, which resets the content scroll to the top.
+  Object.defineProperty(content, "scrollTo", { value: () => { content.scrollTop = 0; } });
+  try {
+    act(() => {
+      useAccounts.setState({ targetProvider: "codex" });
+      useUi.getState().openSettings("accounts");
+    });
+    expect(container.scrollTop).toBe(0);
+    expect(documentRoot.scrollTop).toBe(0);
+    await waitFor(() => expect(content.scrollTop).toBe(420));
+    expect(scroll).not.toHaveBeenCalled();
+  } finally {
+    Element.prototype.scrollIntoView = originalScroll;
+    documentRoot.scrollTop = originalTop;
+    contentRect.mockRestore();
+    providerRect.mockRestore();
+  }
+});
 
 // S-AC-1 S-AC-10
 it("renders virtual System default first in both provider cards without an extra empty-state paragraph (CEO 02:04)", async () => {

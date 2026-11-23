@@ -2477,7 +2477,7 @@ export class FakeApi implements Api {
     if (!this.busy(this.sessionById(id))) return;
     this.cancelTurn(id);
     for (const request_id of this.unanswered(id)) {
-      this.appendItem(id, { type: "permission_resolved", request_id, decision: { type: "deny", reason: "stopped" }, auto: true });
+      this.appendItem(id, { type: "permission_resolved", request_id, decision: { type: "deny", reason: "stopped" }, auto: true, app_closed: false });
     }
     this.appendItem(id, { type: "notice", text: "notice.stopped" });
     this.moveTo(id, "waiting_input");
@@ -2528,7 +2528,7 @@ export class FakeApi implements Api {
     if (!this.unanswered(id).includes(requestId)) throw new Error("This request was already answered");
     const request = this.seed.transcripts[id]?.map(i => i.event).find(e => e.type === "permission_requested" && e.request_id === requestId);
     if (decision.type !== "allow" && decision.type !== "deny" && (request?.type !== "permission_requested" || !request.choices?.some(c => c.type === decision.type))) throw new Error("This permission decision was not offered");
-    this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false });
+    this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false, app_closed: false });
     this.moveTo(id, "working");
     this.cancelTurn(id);
     this.turns.set(
@@ -2856,7 +2856,7 @@ export class FakeApi implements Api {
       throw new Error("every question needs an answer");
     }
     const kept = answers && answers.map((a, i) => (questions[i]!.secret ? ["••••••"] : a));
-    this.appendItem(id, { type: "question_resolved", request_id: requestId, answers: kept, auto: false });
+    this.appendItem(id, { type: "question_resolved", request_id: requestId, answers: kept, auto: false, app_closed: false });
     this.moveTo(id, "working");
     this.cancelTurn(id);
     this.turns.set(

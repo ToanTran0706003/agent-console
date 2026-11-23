@@ -151,7 +151,7 @@ test("peek_drops_a_stale_trust_notice", async () => {
   const notice = (text: string): AgentEvent => ({ type: "notice", text });
   const user: AgentEvent = { type: "user_message", text: "the task", attachments: [], steered: false };
   const ask: AgentEvent = { type: "permission_requested", request_id: "r", tool: "Bash", input: { command: "ls" }, reason: null, deadline: "2026-11-17T10:00:00Z" };
-  const resolved: AgentEvent = { type: "permission_resolved", request_id: "r", decision: { type: "allow" }, auto: false };
+  const resolved: AgentEvent = { type: "permission_resolved", request_id: "r", decision: { type: "allow" }, auto: false, app_closed: false };
   const words: AgentEvent[] = [{ type: "assistant_text", id: "m", text: "hi" }, { type: "error", message: "boom" }];
   const last = async (...events: AgentEvent[]) => {
     api.seed.transcripts["s-start"] = events.map((event, index) => ({ seq: index + 1, at: "t", event }));

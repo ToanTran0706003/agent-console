@@ -716,6 +716,7 @@ mod tests {
                     request_id: "req-1".into(),
                     decision: PermissionDecision::Allow,
                     auto: false,
+                    app_closed: false,
                 },
             ),
             item(
@@ -911,6 +912,7 @@ mod tests {
             request_id: "r".into(),
             decision: PermissionDecision::Allow,
             auto: false,
+            app_closed: false,
         };
         let last = |events: Vec<AgentEvent>| {
             let items: Vec<_> = events
@@ -1042,6 +1044,7 @@ mod tests {
             request_id: id.into(),
             decision: PermissionDecision::Deny { reason: None },
             auto: true,
+            app_closed: false,
         };
         let open = peek_from_items(
             "s",

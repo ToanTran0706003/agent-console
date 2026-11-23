@@ -8,6 +8,7 @@ import { useApi } from "../../../../ipc/context";
 import { errorText } from "../../../../ipc/errorText";
 import { Modal } from "../../../../ui/Modal";
 import { JobProgress, opsErrorText } from "../../../ops/JobProgress";
+import { BackupStep, type BackupStepHandle } from "../../../ops/BackupStep";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 
@@ -30,11 +31,13 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
   const [folder, setFolder] = useState<string | null>(null);
   const [tar, setTar] = useState("");
   const [armed, setArmed] = useState(false);
+  const [backs, setBacks] = useState(false);
   const [busy, setBusy] = useState(false);
   const [readingDialog, setReadingDialog] = useState(false);
   const [dialogReady, setDialogReady] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const lock = useRef(false);
+  const backup = useRef<BackupStepHandle>(null);
   const alive = useRef(false);
   const readSequence = useRef(0);
   const previousJobs = useRef<OpJob[]>([]);
@@ -89,7 +92,7 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
     if (lock.current) return;
     lock.current = true; setBusy(true); setActionError(""); setDialogError("");
     let succeeded = false;
-    try { await work(); succeeded = true; }
+    try { succeeded = (await work()) !== false; }
     catch (e) {
       let current = sessions;
       if (errorText(e).startsWith("ops_busy:")) {
@@ -113,6 +116,7 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
     }
   }
   function open(next: Action) {
+    setBacks(false);
     const proposed = `${next.distro}-copy`;
     setAction(next); setDialogError(""); setName(next.kind === "clone" && validName(proposed) && !distros.some(d => d.name.toLowerCase() === proposed.toLowerCase()) ? proposed : ""); setFolder(null); setTar(""); setArmed(false);
     if (next.kind === "stop") void readDialog();
@@ -130,12 +134,23 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
   const workingNames = sessions.filter(s => s.host_id === targetHost && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.title || s.creature);
   const blocked = busy || readingDialog || (action?.kind === "stop" && (!dialogReady || !!target?.working || workingNames.length > 0)) || !!targetReason || (isNamed && (!name || !!nameError)) || (action?.kind === "import" && !tar);
   const verb = action?.kind === "stop" ? "stop" : action?.kind === "export" ? "export" : action?.kind === "clone" ? "clone" : "import";
+  const confirmKey = busy ? "op15.actionBusy" : action?.kind === "stop" && backs
+    ? armed ? "op16.confirmArmed.distro_stop" : "op16.confirm.distro_stop"
+    : armed ? "op15.stopArmed" : `op15.${verb}`;
   function submit() {
     if (!action || blocked || lock.current) return;
     if (action.kind === "stop" && target?.sessions !== cut.length) { void readDialog(); return; }
     if (action.kind === "stop" && !armed) { setArmed(true); return; }
     void run(async () => {
-      if (action.kind === "stop") { setPending({ name: action.distro!, kind: "stop" }); await api.wslStop(action.distro!, target!.sessions, null); }
+      if (action.kind === "stop") {
+        setPending({ name: action.distro!, kind: "stop" });
+        // Unconfigured distros have no app worktrees or backup host, matching core wsl_stop.
+        if (!target!.hostId) { await api.wslStop(action.distro!, target!.sessions, null); return; }
+        return backup.current?.execute(async id => {
+          try { await api.wslStop(action.distro!, target!.sessions, id); }
+          catch (e) { await refresh(); throw e; }
+        }) ?? false;
+      }
       else {
         const job = action.kind === "export" ? await api.wslExport(action.distro!, folder)
           : action.kind === "clone" ? await api.wslClone(action.distro!, name) : await api.wslImport(name, tar, folder);
@@ -193,17 +208,17 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
     </SettingsGroup>
     <JobProgress visible={visible} statusRef={jobStatus} refreshKey={refreshKey} onJobs={onJobs} sessions={sessions} />
     {action && <Modal title={t(`op15.${verb}Title`, { name: action.distro ?? "" })} role={action.kind === "stop" ? "alertdialog" : "dialog"} size={action.kind === "stop" ? "confirm" : "form"}
-      description={action.kind === "stop" ? t("op15.stopWarning", { name: action.distro! }) : undefined} onClose={() => setAction(undefined)} footer={<>
-      <button type="button" className="btn btn-outline" onClick={() => setAction(undefined)}>{t("common.cancel")}</button>
-      <button type="submit" form={`${nameId}-form`} className={action.kind === "stop" ? "btn btn-destructive" : "btn btn-primary"} disabled={blocked}>{t(busy ? "op15.actionBusy" : armed ? "op15.stopArmed" : `op15.${verb}`)}</button>
+      description={action.kind === "stop" ? t("op15.stopWarning", { name: action.distro! }) : undefined} onClose={() => { if (backup.current?.requestClose() !== false) setAction(undefined); }} footer={<>
+      <button type="button" className="btn btn-outline" onClick={() => { if (backup.current?.requestClose() !== false) setAction(undefined); }}>{t("common.cancel")}</button>
+      <button type="submit" form={`${nameId}-form`} className={action.kind === "stop" ? "btn btn-destructive" : "btn btn-primary"} disabled={blocked}>{t(confirmKey)}</button>
     </>}>
       <form id={`${nameId}-form`} onSubmit={event => { event.preventDefault(); submit(); }}>
       {action.kind === "stop" ? <>
         <p>{t(cut.length ? "op15.stopLost" : "op15.stopNone", { n: cut.length })}</p>
         {readingDialog ? <p role="status">{t("op15.loading")}</p> : cut.length > 0 && <><h3>{t("op15.stopListTitle")}</h3><ul style={{ maxHeight: 180, overflowY: "auto" }}>{cut.map(s => <li key={s.id}>{s.title || s.creature}</li>)}</ul></>}
         {(!!target?.working || workingNames.length > 0) && <p role="status">{t("op15.stopWorking", { names: workingNames.join(", ") || t("op15.unnamedSession") })}</p>}
-        <p className="sr-only" role="status">{armed ? t("op15.stopConfirm") : ""}</p>
-        <div data-backup-step>{backupStep}</div>
+        <p className="sr-only" role="status">{armed ? t(confirmKey === "op15.stopArmed" ? "op15.stopConfirm" : confirmKey) : ""}</p>
+        <div data-backup-step>{backupStep ?? (target?.hostId && <BackupStep ref={backup} hostId={target.hostId} distro={action.distro} action="distro_stop" onPlan={setBacks} onSkip={() => { setFocusAfter(action.distro); setAction(undefined); void refresh().catch(e => setListError(opsErrorText(e))); }} />)}</div>
       </> : <>
         <p>{t(action.kind === "export" ? "op15.exportIntro" : action.kind === "clone" ? "op15.cloneIntro" : "op15.importDescription", { name: action.distro ?? "" })}</p>
         {isNamed && <SettingsRow id={nameId} label={t("op15.name")} hint={t("op15.nameHint")} error={nameError}>

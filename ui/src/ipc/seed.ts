@@ -426,8 +426,17 @@ export function defaultSeed(): Seed {
       { name: "Ubuntu", state: "running", version: 2, isDefault: true, hostId: "wsl:Ubuntu", sessions: 2, working: 0 },
       { name: "Debian", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
     ],
-    backups: [],
-    dirtyBackupHosts: [],
+    backups: [
+      { id: "demo-work-complete", hostId: "wsl:Ubuntu", hostName: "Ubuntu", kind: "work", reason: "manual", path: "C:/demo/backups/ubuntu/20261124-090000", bytes: 5308416, complete: true, createdAt: new Date(now - 3 * 3600000).toISOString(), worktrees: [
+        { path: "/home/demo/work/api", sessionId: null, patchBytes: 4096, untrackedFiles: 3, skippedFiles: ["recordings/demo-video.mp4"], bundleCommits: 2, statusSkipped: null },
+        { path: "/home/demo/work/web", sessionId: null, patchBytes: 12288, untrackedFiles: 2, skippedFiles: [], bundleCommits: 1, statusSkipped: null },
+      ] },
+      { id: "demo-work-missing", hostId: "wsl:Ubuntu", hostName: "Ubuntu", kind: "work", reason: "before_stop", path: "C:/demo/backups/ubuntu/20261123-150000", bytes: 0, complete: true, createdAt: new Date(now - 11 * 3600000).toISOString(), worktrees: [
+        { path: "/home/demo/work/legacy", sessionId: null, patchBytes: 0, untrackedFiles: 0, skippedFiles: [], bundleCommits: 0, statusSkipped: "git_config_unsafe" },
+      ] },
+      { id: "demo-distro-debian", hostId: null, hostName: "Debian", kind: "distro", reason: "manual", path: "C:/demo/backups/wsl/Debian.tar", bytes: 1288490189, complete: true, createdAt: new Date(now - 2 * 86400000).toISOString(), worktrees: [] },
+    ],
+    dirtyBackupHosts: ["wsl:Ubuntu"],
     scrollStates: {},
     restoreOutcomes: {},
     // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).

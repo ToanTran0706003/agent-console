@@ -447,12 +447,12 @@ QuestionResolved   { request_id, answers, auto, #[serde(default)] app_closed: bo
 - **Benchmark:** Claude desktop marks an interrupted reply "Response interrupted"; Cursor shows "Stopped". M16 also says
   why and what to do, and closes the stale request instead of leaving a live-looking button.
 
-- [ ] **Failing tests** (`// S-CH-14`):
+- [x] **Failing tests** (`// S-CH-14`):
   - `recovery.rs`: `restart_closes_open_permission_and_question`, `restart_appends_interrupted_notice_once`
     (a second start adds nothing), `notice_precedes_auto_resume` (with `auto_resume_on_restart`), `sleeping_session_gets_no_notice`;
   - `event.rs`: `resolved_without_app_closed_reads_false`;
   - `group.restart.test.ts`: `closed_by_restart_card_cannot_be_answered` (no pending id, card text), `notice_key_translates`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test recovery`; `cargo test -p ac-core --all-features event::`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test recovery`; `cargo test -p ac-core --all-features event::`;
   `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 **Review:** code; data loss: nothing is re-sent, a resolved request is never resolved twice, the transaction writes all

@@ -74,7 +74,7 @@
 .tr-sys.no > span {
   color: var(--destructive-text);
 }
-.tr-sys.ok .i, .tr-sys.no .i {
+.tr-sys.ok .i, .tr-sys.no .i, .tr-sys.closed .i {
   margin-right: 4px;
   vertical-align: middle;
 }

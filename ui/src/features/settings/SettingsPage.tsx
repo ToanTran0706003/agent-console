@@ -16,6 +16,7 @@ import { capSettingsQuery, searchSettings, settingsIndexFor, settingsPanesFor } 
 import { settingsRegistry, type SettingsRegistry } from "./registry";
 import { SettingsGroup } from "./primitives/SettingsGroup";
 import { SettingsNav } from "./SettingsNav";
+import { scrollWithin } from "./scrollWithin";
 import { displayCombo, shortcutActions } from "./panes/shortcuts/actions";
 import "./settings.css";
 
@@ -98,7 +99,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       el.dispatchEvent(new CustomEvent("settings-target-reveal", { bubbles: true, detail: jump }));
       highlighted = el;
       el.classList.add("settings-target-highlight");
-      const scroll = () => { el.scrollIntoView?.({ block: "center" }); };
+      const scroll = () => scrollWithin(root, el, "center");
       scroll();
       const control = [...el.querySelectorAll<HTMLElement>('select, input, textarea, button, [role="switch"], [tabindex]:not([tabindex="-1"])')]
         .find(node => node.tabIndex >= 0 && !node.matches(":disabled, [type=hidden]") && !node.closest("[hidden], [inert]"));

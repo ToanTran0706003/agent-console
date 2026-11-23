@@ -105,7 +105,7 @@ export default {
   "op15.stopNone": "The app has no sessions in this distro.",
   "op15.stopListTitle": "Sessions that will disconnect",
   "op15.stopWorking": "Can't stop yet: {names} working. Wait until they finish, then try again.",
-  "op15.stopConfirm": "Press Stop again to confirm",
+  "op15.stopConfirm": "Press again to stop",
   "op15.exportIntro": "Save the distro as a .tar file. The distro is not changed.",
   "op15.cloneIntro": "Create an independent copy of {name} under a new name. This can take a few minutes.",
   "op15.nameHint": "Letters (no accents), digits, . _ - ; up to 64 characters.",
