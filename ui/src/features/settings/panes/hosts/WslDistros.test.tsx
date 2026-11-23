@@ -24,6 +24,25 @@ async function stopDialog() {
   return within(await screen.findByRole("alertdialog"));
 }
 // S-OPS-7
+it.each(["vi", "en"] as const)("stop wording follows the backup plan in %s, including live confirmation", async language => {
+  const { api, user } = setup();
+  vi.spyOn(api, "backupNeed").mockResolvedValue("offered");
+  const dialog = await stopDialog();
+  await dialog.findByRole("checkbox", { name: "Sao lưu công việc trước" });
+  await act(async () => setLanguage(language));
+  const backs = language === "vi" ? "Sao lưu rồi dừng" : "Back up, then stop";
+  const armed = language === "vi" ? "Bấm lần nữa để sao lưu và dừng" : "Press again to back up and stop";
+  await user.click(dialog.getByRole("button", { name: backs }));
+  expect(dialog.getByRole("button", { name: armed })).toBeEnabled();
+  expect(dialog.getAllByRole("status").some(node => node.textContent === armed)).toBe(true);
+  await user.click(dialog.getByRole("checkbox", { name: language === "vi" ? "Sao lưu công việc trước" : "Back up work first" }));
+  const plainArmed = language === "vi" ? "Bấm lần nữa để dừng" : "Press again to stop";
+  expect(dialog.getByRole("button", { name: plainArmed })).toBeEnabled();
+  expect(dialog.getAllByRole("status").some(node => node.textContent === plainArmed)).toBe(true);
+  await user.click(dialog.getByRole("checkbox", { name: language === "vi" ? "Xuất toàn bộ distro" : "Export the entire distro" }));
+  expect(dialog.getByRole("button", { name: armed })).toBeEnabled();
+});
+// S-OPS-7
 it("an unconfigured distro stops without querying a missing backup host", async () => {
   const seed = defaultSeed();
   seed.sessions = [];
@@ -198,10 +217,10 @@ it("the default fake can stop a distro with the sessions actually shown", async 
   await screen.findByText("Ubuntu");
   await user.click(screen.getAllByRole("button", { name: /^Dừng/ }).find(button => !button.hasAttribute("disabled"))!);
   const dialog = within(screen.getByRole("alertdialog"));
-  await waitFor(() => expect(dialog.getByRole("button", { name: /^Dừng/ })).toBeEnabled());
-  await user.click(dialog.getByRole("button", { name: /^Dừng/ }));
-  await user.click(dialog.getByRole("button", { name: "Bấm lần nữa để dừng" }));
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Sao lưu rồi dừng" })).toBeEnabled());
+  await user.click(dialog.getByRole("button", { name: "Sao lưu rồi dừng" }));
+  await user.click(dialog.getByRole("button", { name: "Bấm lần nữa để sao lưu và dừng" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull(), { timeout: 2500 });
 });
 
 // S-OPS-5
@@ -283,7 +302,7 @@ it("stop success focuses its distro row after the stop trigger disappears", asyn
   const dialog = await stopDialog();
   await dialog.findByText("Phiên cần giữ");
   await user.click(dialog.getByRole("button", { name: /^Dừng/ }));
-  expect(dialog.getByRole("status")).toHaveTextContent("Bấm Dừng lần nữa để xác nhận");
+  expect(dialog.getByRole("status")).toHaveTextContent("Bấm lần nữa để dừng");
   await user.click(dialog.getByRole("button", { name: "Bấm lần nữa để dừng" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(screen.getByText("Ubuntu").closest("[tabindex]" )).toHaveFocus();

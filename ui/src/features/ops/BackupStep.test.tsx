@@ -47,6 +47,48 @@ it("distro export default off and only for WSL", async () => {
   await screen.findByRole("checkbox", { name: "Sao lưu công việc trước" });
   expect(screen.queryByRole("checkbox", { name: "Xuất toàn bộ distro" })).toBeNull();
 });
+
+// S-OPS-7
+it("checkboxes explain the work and whole-system tradeoffs", async () => {
+  setup();
+  const work = await screen.findByRole("checkbox", { name: "Sao lưu công việc trước" });
+  expect(work).toHaveAccessibleDescription("Có thay đổi chưa commit hoặc commit chưa đẩy lên remote. Sao lưu để không mất.");
+  expect(screen.getByRole("checkbox", { name: "Xuất toàn bộ distro" })).toHaveAccessibleDescription("Chậm và nặng (có thể vài GB). Dùng khi cần giữ cả hệ thống.");
+});
+
+// S-OPS-7
+it("onPlan follows need, work and distro export choices", async () => {
+  const api = new FakeApi(defaultSeed());
+  vi.spyOn(api, "backupNeed").mockResolvedValueOnce("offered").mockResolvedValue("none");
+  const onPlan = vi.fn();
+  const { user, rerender } = renderWithApi(<BackupStep hostId="wsl:Ubuntu" distro="Ubuntu" action="distro_stop" onPlan={onPlan} />, api);
+  await screen.findByRole("checkbox", { name: "Sao lưu công việc trước" });
+  await waitFor(() => expect(onPlan).toHaveBeenLastCalledWith(true));
+  await user.click(screen.getByRole("checkbox", { name: "Sao lưu công việc trước" }));
+  await waitFor(() => expect(onPlan).toHaveBeenLastCalledWith(false));
+  await user.click(screen.getByRole("checkbox", { name: "Xuất toàn bộ distro" }));
+  await waitFor(() => expect(onPlan).toHaveBeenLastCalledWith(true));
+  rerender(<BackupStep hostId="wsl:Debian" distro="Debian" action="distro_stop" onPlan={onPlan} />);
+  await waitFor(() => {
+    expect(onPlan).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+});
+
+// S-OPS-7
+it("backup_has_skipped with no backup made explains the refusal and requires an explicit skip", async () => {
+  const { user, action, api } = setup();
+  action.mockRejectedValueOnce(new Error("backup_has_skipped"));
+  await user.click(await screen.findByRole("checkbox", { name: "Sao lưu công việc trước" }));
+  await user.click(screen.getByText("Confirm"));
+  expect(action).toHaveBeenCalledWith(null);
+  expect(api.backupCreate).not.toHaveBeenCalled();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Chưa tạo bản sao lưu. Máy từ chối thao tác vì bản sao lưu có worktree bị bỏ qua. Sao lưu lại hoặc chọn bỏ qua sao lưu.");
+  await user.click(screen.getByText("Confirm"));
+  expect(action).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Bỏ qua sao lưu và dừng" }));
+  expect(action).toHaveBeenCalledTimes(2);
+});
 // S-OPS-7
 it("the action waits for the job and receives the backup id", async () => {
   const { user, action, jobs } = setup();

@@ -105,7 +105,7 @@ export default {
   "op15.stopNone": "App không có phiên nào trong distro này.",
   "op15.stopListTitle": "Phiên sẽ mất kết nối",
   "op15.stopWorking": "Chưa dừng được vì {names} đang làm việc. Chờ xong rồi thử lại.",
-  "op15.stopConfirm": "Bấm Dừng lần nữa để xác nhận",
+  "op15.stopConfirm": "Bấm lần nữa để dừng",
   "op15.exportIntro": "Lưu distro thành một file .tar. Distro không bị thay đổi.",
   "op15.cloneIntro": "Tạo bản sao độc lập của {name} với tên mới. Có thể mất vài phút.",
   "op15.nameHint": "Chữ không dấu, số, . _ - ; tối đa 64 ký tự.",

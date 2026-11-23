@@ -31,6 +31,7 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
   const [folder, setFolder] = useState<string | null>(null);
   const [tar, setTar] = useState("");
   const [armed, setArmed] = useState(false);
+  const [backs, setBacks] = useState(false);
   const [busy, setBusy] = useState(false);
   const [readingDialog, setReadingDialog] = useState(false);
   const [dialogReady, setDialogReady] = useState(false);
@@ -115,6 +116,7 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
     }
   }
   function open(next: Action) {
+    setBacks(false);
     const proposed = `${next.distro}-copy`;
     setAction(next); setDialogError(""); setName(next.kind === "clone" && validName(proposed) && !distros.some(d => d.name.toLowerCase() === proposed.toLowerCase()) ? proposed : ""); setFolder(null); setTar(""); setArmed(false);
     if (next.kind === "stop") void readDialog();
@@ -132,6 +134,9 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
   const workingNames = sessions.filter(s => s.host_id === targetHost && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.title || s.creature);
   const blocked = busy || readingDialog || (action?.kind === "stop" && (!dialogReady || !!target?.working || workingNames.length > 0)) || !!targetReason || (isNamed && (!name || !!nameError)) || (action?.kind === "import" && !tar);
   const verb = action?.kind === "stop" ? "stop" : action?.kind === "export" ? "export" : action?.kind === "clone" ? "clone" : "import";
+  const confirmKey = busy ? "op15.actionBusy" : action?.kind === "stop" && backs
+    ? armed ? "op16.confirmArmed.distro_stop" : "op16.confirm.distro_stop"
+    : armed ? "op15.stopArmed" : `op15.${verb}`;
   function submit() {
     if (!action || blocked || lock.current) return;
     if (action.kind === "stop" && target?.sessions !== cut.length) { void readDialog(); return; }
@@ -205,15 +210,15 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
     {action && <Modal title={t(`op15.${verb}Title`, { name: action.distro ?? "" })} role={action.kind === "stop" ? "alertdialog" : "dialog"} size={action.kind === "stop" ? "confirm" : "form"}
       description={action.kind === "stop" ? t("op15.stopWarning", { name: action.distro! }) : undefined} onClose={() => { if (backup.current?.requestClose() !== false) setAction(undefined); }} footer={<>
       <button type="button" className="btn btn-outline" onClick={() => { if (backup.current?.requestClose() !== false) setAction(undefined); }}>{t("common.cancel")}</button>
-      <button type="submit" form={`${nameId}-form`} className={action.kind === "stop" ? "btn btn-destructive" : "btn btn-primary"} disabled={blocked}>{t(busy ? "op15.actionBusy" : armed ? "op15.stopArmed" : `op15.${verb}`)}</button>
+      <button type="submit" form={`${nameId}-form`} className={action.kind === "stop" ? "btn btn-destructive" : "btn btn-primary"} disabled={blocked}>{t(confirmKey)}</button>
     </>}>
       <form id={`${nameId}-form`} onSubmit={event => { event.preventDefault(); submit(); }}>
       {action.kind === "stop" ? <>
         <p>{t(cut.length ? "op15.stopLost" : "op15.stopNone", { n: cut.length })}</p>
         {readingDialog ? <p role="status">{t("op15.loading")}</p> : cut.length > 0 && <><h3>{t("op15.stopListTitle")}</h3><ul style={{ maxHeight: 180, overflowY: "auto" }}>{cut.map(s => <li key={s.id}>{s.title || s.creature}</li>)}</ul></>}
         {(!!target?.working || workingNames.length > 0) && <p role="status">{t("op15.stopWorking", { names: workingNames.join(", ") || t("op15.unnamedSession") })}</p>}
-        <p className="sr-only" role="status">{armed ? t("op15.stopConfirm") : ""}</p>
-        <div data-backup-step>{backupStep ?? (target?.hostId && <BackupStep ref={backup} hostId={target.hostId} distro={action.distro} action="distro_stop" onSkip={() => { setFocusAfter(action.distro); setAction(undefined); void refresh().catch(e => setListError(opsErrorText(e))); }} />)}</div>
+        <p className="sr-only" role="status">{armed ? t(confirmKey === "op15.stopArmed" ? "op15.stopConfirm" : confirmKey) : ""}</p>
+        <div data-backup-step>{backupStep ?? (target?.hostId && <BackupStep ref={backup} hostId={target.hostId} distro={action.distro} action="distro_stop" onPlan={setBacks} onSkip={() => { setFocusAfter(action.distro); setAction(undefined); void refresh().catch(e => setListError(opsErrorText(e))); }} />)}</div>
       </> : <>
         <p>{t(action.kind === "export" ? "op15.exportIntro" : action.kind === "clone" ? "op15.cloneIntro" : "op15.importDescription", { name: action.distro ?? "" })}</p>
         {isNamed && <SettingsRow id={nameId} label={t("op15.name")} hint={t("op15.nameHint")} error={nameError}>

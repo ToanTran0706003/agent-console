@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { OpKind } from "../../bindings/OpKind";
 import type { BackupNeed } from "../../bindings/BackupNeed";
 import type { OpJob } from "../../bindings/OpJob";
@@ -9,11 +9,12 @@ import { JobProgress, opsErrorText } from "./JobProgress";
 
 const kinds: OpKind[] = ["backup", "distro_export"];
 export type BackupStepHandle = { execute: (action: (id: string | null) => Promise<void>) => Promise<boolean>; requestClose: () => boolean };
-export function BackupStep({ hostId, distro, action, ref, onSkip }: {
-  hostId: string; distro?: string; action: OpKind; ref?: Ref<BackupStepHandle>; onSkip?: () => void;
+export function BackupStep({ hostId, distro, action, ref, onSkip, onPlan }: {
+  hostId: string; distro?: string; action: OpKind; ref?: Ref<BackupStepHandle>; onSkip?: () => void; onPlan?: (backs: boolean) => void;
 }) {
   const api = useApi();
   const t = useT();
+  const descriptionId = useId();
   const [need, setNeed] = useState<BackupNeed>();
   const [work, setWork] = useState(true);
   const [exportDistro, setExportDistro] = useState(false);
@@ -29,6 +30,9 @@ export function BackupStep({ hostId, distro, action, ref, onSkip }: {
   const skipAction = useRef<((id: string | null) => Promise<void>) | null>(null);
   const cancelTrigger = useRef<HTMLElement | null>(null);
   const [readKey, setReadKey] = useState(0);
+  useEffect(() => {
+    onPlan?.(need !== undefined && need !== "none" && (work || (!!distro && exportDistro)));
+  }, [need, work, exportDistro, distro, onPlan]);
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; cancelled.current = true; };
@@ -97,7 +101,8 @@ export function BackupStep({ hostId, distro, action, ref, onSkip }: {
     } catch (e) {
       if (errorText(e).startsWith("backup_has_skipped")) {
         try { if (id) await validate(id); } catch { /* The details, when available, are shown with the refusal. */ }
-        fail(e);
+        if (id === null) setError(t("op16.skippedWithoutBackup"));
+        else fail(e);
         return false;
       }
       skipAction.current = null;
@@ -132,10 +137,12 @@ export function BackupStep({ hostId, distro, action, ref, onSkip }: {
   return <div aria-busy={running}>
     {need === undefined && !error && <p role="status">{t("op16.checking")}</p>}
     {need !== undefined && need !== "none" && <>
-      <label className="settings-description"><input type="checkbox" className="checkbox" checked={work} disabled={running || need === "required"}
+      <label className="settings-description" style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="checkbox" className="checkbox" aria-describedby={`${descriptionId}-work`} checked={work} disabled={running || need === "required"}
         title={running ? t("op16.running") : need === "required" ? t("op16.required") : undefined} onChange={e => setWork(e.currentTarget.checked)} /> {t("op16.workFirst")}</label>
-      {distro && <div><label className="settings-description"><input type="checkbox" className="checkbox" checked={exportDistro} disabled={running}
-        title={running ? t("op16.running") : undefined} onChange={e => setExportDistro(e.currentTarget.checked)} /> {t("op16.exportDistro")}</label></div>}
+      <p id={`${descriptionId}-work`} className="settings-description">{t("op16.workReason")}</p>
+      {distro && <div><label className="settings-description" style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="checkbox" className="checkbox" aria-describedby={`${descriptionId}-distro`} checked={exportDistro} disabled={running}
+        title={running ? t("op16.running") : undefined} onChange={e => setExportDistro(e.currentTarget.checked)} /> {t("op16.exportDistro")}</label>
+        <p id={`${descriptionId}-distro`} className="settings-description">{t("op16.distroReason")}</p></div>}
       {need === "required" && <p>{t("op16.required")}</p>}
     </>}
     {running && <p role="status" aria-live="polite">{t("op16.running")}</p>}

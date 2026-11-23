@@ -73,7 +73,8 @@ it("Máy chủ: host types stay visible and detecting is the group action (findi
   const local = screen.getByText(api.seed.hosts.find(h => h.kind === "local")!.name).closest("[data-settings-row]")!;
   expect(local.querySelector(".settings-description")).toHaveTextContent("Máy cục bộ");
   expect(local.querySelector(".badge")).toHaveTextContent("Đã bật");
-  expect(document.body.textContent).not.toMatch(/—/);
+  // Host types keep their descriptions; a zero-byte backup elsewhere uses an unknown-size dash.
+  expect(local.closest(".settings-group")!.textContent).not.toMatch(/—/);
   const detect = screen.getByRole("button", { name: "Dò lại" });
   expect(detect.closest(".settings-group-heading")).not.toBeNull();
   await user.click(detect);
