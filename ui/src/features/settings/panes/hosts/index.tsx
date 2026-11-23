@@ -11,6 +11,7 @@ import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsPane } from "../../registry";
 import { WslDistros } from "./WslDistros";
+import { Backups } from "./Backups";
 
 type AddKind = "ssh" | "docker";
 type Run = (action: () => Promise<void>) => void;
@@ -150,13 +151,14 @@ export function HostsSection({ visible }: SectionProps) {
       </form>}
     </div>}
     {error && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}
-  </SettingsGroup>{visible("hosts.wsl") && <WslDistros />}</>;
+  </SettingsGroup>{visible("hosts.wsl") && <WslDistros />}{visible("hosts.backups") && <Backups />}</>;
 }
 
 export const pane = {
   id: "hosts", group: "advanced", icon: "server", order: 0,
   titleKey: "settings.section.hosts", descKey: "settings.pane.hosts.description",
   entries: [
+    { id: "hosts.backups", titleKey: "op16.title", descKey: "op16.description", keywords: ["backup", "restore", "sao lưu", "khôi phục"] },
     { id: "hosts.wsl", titleKey: "op15.title", descKey: "op15.description", keywords: ["WSL", "distro", "Ubuntu", "export", "import", "clone", "xuất", "nhập", "dừng", "nhân bản"] },
     { id: "hosts.list", titleKey: "settings.hosts.list", descKey: "vm21.workFolderDescription", keywords: ["WSL", "local", "SSH", "Docker"] },
     { id: "hosts.detect", titleKey: "settings.a.detect", keywords: ["detect", "phát hiện"] },

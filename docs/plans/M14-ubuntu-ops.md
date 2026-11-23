@@ -724,6 +724,8 @@ bản (name validated inline, existing names refused); `JobProgress` polls `opsJ
 
 ### Task M14-T16 (U): Backups pane and the backup step
 
+> NOTE: reboot backup step waits M13-T22 (not merged on 2026-11-24)
+
 **Files:** `ui/src/features/settings/panes/hosts/Backups.tsx` (new), `ui/src/features/ops/BackupStep.tsx` (new),
 `ui/src/features/settings/panes/hosts/WslDistros.tsx` (the stop dialog uses `BackupStep`), the M13 reboot dialog (after
 M13-T22; the dev reads its file first), `ui/src/i18n/settings/op16.{vi,en}.ts` (new).
@@ -735,9 +737,9 @@ M13-T22; the dev reads its file first), `ui/src/i18n/settings/op16.{vi,en}.ts` (
 "Xuất toàn bộ distro" for WSL, off; runs the backup job and passes `backup_id` to the action; a failure stops it and offers
 Bỏ qua sao lưu as a second choice. If M13-T22 is not merged, the reboot step is left out, with a `> NOTE:` under this task.
 
-- [ ] **Failing tests:** `Backups.test.tsx`, `BackupStep.test.tsx` (new; `// S-OPS-6`, `// S-OPS-7`): default on only when
+- [x] **Failing tests:** `Backups.test.tsx`, `BackupStep.test.tsx` (new; `// S-OPS-6`, `// S-OPS-7`): default on only when
   dirty; the action waits for the job; a failure stops it; Bỏ qua needs its own press; delete takes two presses.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts src/features/ops`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts src/features/ops`; `npm run check`.
 
 ### Task M14-T17 (U): Host suggestion and dev server chips
 

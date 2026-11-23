@@ -12,6 +12,7 @@ import { formatSize } from "../files/tree";
 import { useUi } from "../../state/ui";
 
 export const opsErrorKeys = [
+  "op_backup_status_failed", "op_backup_failed", "op_backup_too_big", "op_backup_archive_invalid", "backup_host_unsupported", "backup_manifest_invalid", "backup_path_refused", "backup_required", "backup_nothing_to_save", "backup_not_found",
   "distro_not_running", "distro_not_stopped", "count_changed", "distro_exists", "distro_name",
   "not_enough_space", "distro_size_unknown", "folder_in_use", "import_left_registered", "op_cancelled",
   "ops_busy", "wsl_path_refused", "file_exists", "free_space_unknown", "import_folder_not_empty",
