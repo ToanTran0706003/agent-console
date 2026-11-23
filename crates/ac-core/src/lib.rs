@@ -124,7 +124,7 @@ impl Core {
             .get_or_init(|| {
                 let settings = self.settings.clone();
                 let hosts = self.hosts.clone();
-                monitor::service::MonitorService::start(
+                let service = monitor::service::MonitorService::start(
                     self.db.clone(),
                     move || match settings.get() {
                         Ok(settings) => {
@@ -143,7 +143,34 @@ impl Core {
                             Vec::new()
                         }
                     },
-                )
+                )?;
+                let (db, pty, chat, sessions) = (
+                    self.db.clone(),
+                    self.pty.clone(),
+                    self.chat.clone(),
+                    self.sessions.clone(),
+                );
+                let mut marks = monitor::CpuMarks::default();
+                let mut limits = hosts::watchdog::LimitHistory::default();
+                let epoch = std::time::Instant::now();
+                service.set_limits_sampler(Box::new(move || {
+                    let mut raw = pty.usage_all();
+                    let (agents, busy) = chat.usage_all();
+                    raw.extend(agents);
+                    let now = std::time::Instant::now();
+                    let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+                    let rows = monitor::by_session(monitor::session_usage(
+                        &mut marks, now, cores, raw, &busy,
+                    ));
+                    let _ = hosts::watchdog::evaluate_limits(
+                        &db,
+                        &mut limits,
+                        rows,
+                        now.duration_since(epoch).as_millis() as u64,
+                        |f| sessions.notify_limit(f),
+                    );
+                }));
+                Ok(service)
             })
             .as_ref()
             .map_err(|error| std::io::Error::new(error.kind(), error.to_string()).into())

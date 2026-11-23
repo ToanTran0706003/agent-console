@@ -8,7 +8,8 @@ const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.pare
     s.title, s.creature, s.auto_named, s.agent, s.mode, s.state, s.work_status, \
     s.note, s.pinned, s.ticket, s.last_seq > s.seen_seq, s.created_at, s.updated_at, \
     w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path), \
-    s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd, s.last_seen_seq, s.team_role, s.team_lead_id \
+    s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd, s.last_seen_seq, s.team_role, s.team_lead_id, \
+    s.ram_limit_mb, s.cpu_limit_pct, s.team_ram_limit_mb, s.team_cpu_limit_pct \
     FROM sessions s JOIN projects p ON p.id = s.project_id \
     LEFT JOIN worktrees w ON w.id = s.worktree_id";
 
@@ -41,6 +42,20 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
         None => None,
     };
     Ok(Session {
+        limits: Some(
+            crate::model::SessionLimits {
+                ram_mb: row.get(32)?,
+                cpu_pct: row.get(33)?,
+            }
+            .normalized(),
+        ),
+        team_limits: Some(
+            crate::model::SessionLimits {
+                ram_mb: row.get(34)?,
+                cpu_pct: row.get(35)?,
+            }
+            .normalized(),
+        ),
         reconnect: None,
         team: match (
             row.get::<_, Option<String>>(30)?.as_deref(),

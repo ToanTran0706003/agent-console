@@ -471,6 +471,12 @@ pub struct Worktree {
 #[ts(export)]
 pub struct Session {
     #[serde(default)]
+    #[ts(optional)]
+    pub limits: Option<SessionLimits>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub team_limits: Option<SessionLimits>,
+    #[serde(default)]
     #[ts(optional = nullable)]
     pub reconnect: Option<ReconnectPlan>,
     pub id: String,
@@ -513,6 +519,22 @@ pub struct Session {
 pub struct ReconnectPlan {
     pub attempt: u32,
     pub next_in_s: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionLimits {
+    pub ram_mb: Option<u32>,
+    pub cpu_pct: Option<u32>,
+}
+
+impl SessionLimits {
+    pub fn normalized(self) -> Self {
+        Self {
+            ram_mb: self.ram_mb.filter(|v| *v > 0),
+            cpu_pct: self.cpu_pct.filter(|v| *v > 0),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

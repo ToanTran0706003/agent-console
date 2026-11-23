@@ -826,6 +826,11 @@ pub struct MonitorService {
 }
 
 impl MonitorService {
+    pub(crate) fn set_limits_sampler(&self, sample: Box<dyn FnMut() + Send>) {
+        if let Some(watchdog) = &self.watchdog {
+            watchdog.lock().unwrap().limits = Some(sample);
+        }
+    }
     pub fn watchdog_report(&self, host_id: &str) -> crate::hosts::watchdog::WatchdogReport {
         self.watchdog
             .as_ref()

@@ -4,6 +4,26 @@ use ac_core::recovery::{LostEntry, RestoreResult, TeamRestoreReport};
 use ac_core::sessions::terminal::{ScrollOp, ScrollState};
 use tauri::AppHandle;
 
+#[tauri::command]
+pub async fn session_set_limits(
+    app: AppHandle,
+    id: String,
+    limits: ac_core::model::SessionLimits,
+) -> Result<ac_core::model::Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.session_set_limits(id, limits)).await
+}
+
+#[tauri::command]
+pub async fn team_set_limits(
+    app: AppHandle,
+    lead_id: String,
+    limits: ac_core::model::SessionLimits,
+) -> Result<ac_core::model::Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.team_set_limits(lead_id, limits)).await
+}
+
 // M13-T16: read-only watchdog IPC.
 #[tauri::command]
 pub async fn watchdog_report(

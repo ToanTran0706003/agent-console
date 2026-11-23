@@ -18,6 +18,11 @@ pub enum CoreEvent {
     /// A terminal session rang its bell (S-NT-1, `notifications.5`), with the session as stored. Only the desktop
     /// notifier hears of it: it decides whether a toast is due, and nothing is sent to the window.
     TerminalBell(Session),
+    /// Desktop-only notice, never emitted as a new IPC event.
+    ResourceLimit {
+        session: Session,
+        rule: crate::hosts::watchdog::Rule,
+    },
     SessionRemoved {
         id: String,
     },
@@ -62,6 +67,7 @@ impl CoreEvent {
             CoreEvent::ProjectsChanged(_) => "projects-changed",
             CoreEvent::SessionChanged(_) => "session-changed",
             CoreEvent::TerminalBell(_) => "terminal-bell",
+            CoreEvent::ResourceLimit { .. } => "resource-limit",
             CoreEvent::SessionRemoved { .. } => "session-removed",
             CoreEvent::TranscriptAppended { .. } => "transcript-appended",
             CoreEvent::AssistantDelta { .. } => "assistant-delta",
@@ -82,6 +88,9 @@ impl CoreEvent {
             CoreEvent::ProjectsChanged(p) => to_json(p),
             CoreEvent::SessionChanged(s) => to_json(s),
             CoreEvent::TerminalBell(s) => to_json(s),
+            CoreEvent::ResourceLimit { session, rule } => {
+                serde_json::json!({ "session": session, "rule": rule })
+            }
             CoreEvent::SessionRemoved { id } => serde_json::json!({ "id": id }),
             CoreEvent::TranscriptAppended { session_id, item } => {
                 serde_json::json!({ "session_id": session_id, "item": item })

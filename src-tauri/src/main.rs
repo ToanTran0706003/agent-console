@@ -178,6 +178,8 @@ fn main() {
             commands::ubuntu::reboot_check,
             // M13-T16: read-only watchdog (separate from SSH-key commands).
             commands::ubuntu::watchdog_report,
+            commands::ubuntu::session_set_limits,
+            commands::ubuntu::team_set_limits,
             commands::ubuntu::session_scroll,
             commands::ubuntu::session_clear_history,
             commands::ubuntu::monitor_reopen,

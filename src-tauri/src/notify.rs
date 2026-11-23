@@ -224,6 +224,27 @@ fn toast_for(
     settings: impl FnOnce() -> Option<Settings>,
     now: Instant,
 ) -> Option<(String, String)> {
+    if let CoreEvent::ResourceLimit { session, rule } = ev {
+        if notifier.shutting_down.load(Ordering::Acquire) {
+            return None;
+        }
+        let settings = settings()?;
+        if !settings.notifications.enabled {
+            return None;
+        }
+        let ram = matches!(
+            rule,
+            ac_core::hosts::watchdog::Rule::SessionRam | ac_core::hosts::watchdog::Rule::TeamRam
+        );
+        let body = match (settings.language.resolved(), ram) {
+            (Language::Vi, true) => "Vượt giới hạn RAM",
+            (Language::Vi, false) => "Vượt giới hạn CPU",
+            (_, true) => "RAM limit exceeded",
+            (_, false) => "CPU limit exceeded",
+        };
+        *lock(&notifier.pending_open) = Some((session.id.clone(), now));
+        return Some((session.title.clone(), body.into()));
+    }
     let (earned, session) = match ev {
         CoreEvent::SessionChanged(session) => {
             (notifier.on_session(session, settings, now), session)
@@ -265,7 +286,7 @@ impl EventSink for NotifyingSink {
         match &ev {
             CoreEvent::SessionRemoved { id } => self.notifier.forget(id),
             // For the notifier alone: the window has no use for it, and a flood of bells must not flood its queue.
-            CoreEvent::TerminalBell(_) => return,
+            CoreEvent::TerminalBell(_) | CoreEvent::ResourceLimit { .. } => return,
             _ => {}
         }
         self.inner.emit(ev);
@@ -290,6 +311,8 @@ mod tests {
 
     fn session(id: &str, state: SessionState, unread: bool) -> Session {
         Session {
+            limits: Default::default(),
+            team_limits: Default::default(),
             reconnect: None,
             team: None,
             id: id.into(),
@@ -323,6 +346,40 @@ mod tests {
 
     fn settings() -> Option<Settings> {
         Some(Settings::default())
+    }
+
+    // S-UB-11
+    #[test]
+    fn limit_notification_is_desktop_only_and_localized() {
+        let notifier = Notifier::new(false);
+        let session = session("demo", SessionState::Working, false);
+        let ev = CoreEvent::ResourceLimit {
+            session: session.clone(),
+            rule: ac_core::hosts::watchdog::Rule::TeamRam,
+        };
+        for (language, body) in [
+            (Language::Vi, "Vượt giới hạn RAM"),
+            (Language::En, "RAM limit exceeded"),
+        ] {
+            assert_eq!(
+                toast_for(
+                    &notifier,
+                    &ev,
+                    || Some(Settings {
+                        language,
+                        ..Default::default()
+                    }),
+                    Instant::now()
+                ),
+                Some((session.title.clone(), body.into()))
+            );
+        }
+        let mut disabled = Settings::default();
+        disabled.notifications.enabled = false;
+        assert!(toast_for(&notifier, &ev, || Some(disabled), Instant::now()).is_none());
+        notifier.begin_shutdown();
+        assert!(toast_for(&notifier, &ev, settings, Instant::now()).is_none());
+        assert_eq!(session.state, SessionState::Working);
     }
 
     fn kind(got: Option<(NotifyKind, Language)>) -> Option<NotifyKind> {

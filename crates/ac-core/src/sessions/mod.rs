@@ -585,6 +585,8 @@ impl SessionService {
             });
         let now = now_rfc3339();
         let session = Session {
+            limits: Some(Default::default()),
+            team_limits: Some(Default::default()),
             reconnect: None,
             team,
             id: new_id(),
@@ -1049,6 +1051,63 @@ impl SessionService {
             self.sink.emit(CoreEvent::SessionChanged(session));
         }
         Ok(())
+    }
+
+    pub fn session_set_limits(
+        &self,
+        id: String,
+        limits: crate::model::SessionLimits,
+    ) -> Result<Session> {
+        self.set_limits(&id, limits, false)
+    }
+
+    pub fn team_set_limits(
+        &self,
+        lead_id: String,
+        limits: crate::model::SessionLimits,
+    ) -> Result<Session> {
+        self.set_limits(&lead_id, limits, true)
+    }
+
+    fn set_limits(
+        &self,
+        id: &str,
+        limits: crate::model::SessionLimits,
+        team: bool,
+    ) -> Result<Session> {
+        let limits = limits.normalized();
+        let session = {
+            let conn = self.db.conn();
+            let session = queries::get(&conn, id)?;
+            if team && session.team != Some(TeamRole::Lead) {
+                return Err(CoreError::Invalid("session is not a team lead".into()));
+            }
+            let sql = if team {
+                "UPDATE sessions SET team_ram_limit_mb=?2,team_cpu_limit_pct=?3,updated_at=?4 WHERE id=?1"
+            } else {
+                "UPDATE sessions SET ram_limit_mb=?2,cpu_limit_pct=?3,updated_at=?4 WHERE id=?1"
+            };
+            conn.execute(
+                sql,
+                rusqlite::params![id, limits.ram_mb, limits.cpu_pct, now_rfc3339()],
+            )?;
+            queries::get(&conn, id)?
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        Ok(session)
+    }
+
+    pub(crate) fn notify_limit(&self, finding: &crate::hosts::watchdog::Finding) {
+        if let Some(session) = finding
+            .session_id
+            .as_deref()
+            .and_then(|id| self.get(id).ok())
+        {
+            self.sink.emit(CoreEvent::ResourceLimit {
+                session,
+                rule: finding.rule.clone(),
+            });
+        }
     }
 
     pub fn update(&self, id: &str, patch: SessionPatch) -> Result<Session> {

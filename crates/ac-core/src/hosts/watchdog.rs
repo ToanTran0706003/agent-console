@@ -550,6 +550,7 @@ fn running_hosts(db: &crate::db::Db) -> BTreeSet<String> {
 
 /// One bounded read at a time per host; the sampler thread never waits for a scan.
 pub(crate) struct Sampler {
+    pub(crate) limits: Option<Box<dyn FnMut() + Send>>,
     db: Arc<crate::db::Db>,
     epoch: Instant,
     cadence: Cadence,
@@ -560,6 +561,7 @@ pub(crate) struct Sampler {
 impl Sampler {
     pub(crate) fn new(db: Arc<crate::db::Db>) -> Self {
         Self {
+            limits: None,
             reports: db.2.clone(),
             db,
             epoch: Instant::now(),
@@ -584,6 +586,9 @@ impl Sampler {
             .unwrap_or_else(|| unknown(host))
     }
     pub(crate) fn tick(&mut self, now: Instant, watched: Watched) {
+        if let Some(sample) = &mut self.limits {
+            sample();
+        }
         let config = settings(&self.db);
         let running = running_hosts(&self.db);
         let hosts = super::HostService::new(self.db.clone())
@@ -734,15 +739,449 @@ fn collect_at(
 }
 
 impl crate::Core {
+    pub fn session_set_limits(
+        &self,
+        id: String,
+        limits: crate::model::SessionLimits,
+    ) -> crate::Result<crate::model::Session> {
+        self.sessions.session_set_limits(id, limits)
+    }
+    pub fn team_set_limits(
+        &self,
+        lead_id: String,
+        limits: crate::model::SessionLimits,
+    ) -> crate::Result<crate::model::Session> {
+        self.sessions.team_set_limits(lead_id, limits)
+    }
     pub fn watchdog_report(&self, host_id: String) -> crate::Result<WatchdogReport> {
         self.hosts.get(&host_id)?;
         Ok(self.monitor()?.watchdog_report(&host_id))
     }
 }
 
+/// Warn-only evaluator. It has no runtime/process handle and receives a monotonic clock.
+#[derive(Default)]
+pub(crate) struct LimitHistory {
+    windows: BTreeMap<(String, bool), CpuWindow>,
+    above: BTreeMap<(String, bool, bool), u64>,
+}
+
+#[derive(Default)]
+struct CpuWindow {
+    last: Option<u64>,
+    spans: std::collections::VecDeque<(u64, u64, f64)>,
+}
+const LIMIT_CPU_WINDOW_MS: u64 = 60_000;
+impl CpuWindow {
+    fn average(&mut self, now: u64, pct: f64) -> Option<f64> {
+        if self.last.is_some_and(|previous| now <= previous) {
+            return None;
+        }
+        let previous = self.last.replace(now)?;
+        if now - previous > CPU_MAX_GAP_MS {
+            self.spans.clear();
+            return None;
+        }
+        self.spans.push_back((previous, now, pct));
+        let start = now.saturating_sub(LIMIT_CPU_WINDOW_MS);
+        while self.spans.front().is_some_and(|(_, end, _)| *end <= start) {
+            self.spans.pop_front();
+        }
+        if now < LIMIT_CPU_WINDOW_MS || self.spans.front().is_none_or(|(at, _, _)| *at > start) {
+            return None;
+        }
+        Some(
+            self.spans
+                .iter()
+                .map(|(at, end, pct)| (end - (*at).max(start)) as f64 * pct)
+                .sum::<f64>()
+                / LIMIT_CPU_WINDOW_MS as f64,
+        )
+    }
+}
+
+/// Local rows originate in JobGuard; remote rows can only originate in an owned T16 tree.
+pub(crate) fn evaluate_limits(
+    db: &Arc<crate::db::Db>,
+    history: &mut LimitHistory,
+    local: Vec<crate::monitor::SessionUsage>,
+    now: u64,
+    mut notify: impl FnMut(&Finding),
+) -> crate::Result<()> {
+    let sessions = crate::db::sessions::list(&db.conn())?;
+    let config = settings(db);
+    let enabled: BTreeSet<String> = super::HostService::new(db.clone())
+        .list()?
+        .into_iter()
+        .filter(|h| h.enabled && !config.off_hosts.contains(&h.id))
+        .map(|h| h.id)
+        .collect();
+    let mut reports = db.2.lock().unwrap();
+    let mut usage: BTreeMap<String, (u64, f64, Vec<u32>)> = BTreeMap::new();
+    for s in &sessions {
+        if !enabled.contains(&s.host_id) {
+            continue;
+        }
+        if s.host_id == "local" {
+            if let Some(row) = local.iter().find(|r| r.session_id == s.id) {
+                usage.insert(s.id.clone(), (row.ram_mb, f64::from(row.cpu_pct), vec![]));
+            }
+        } else if let Some((_, report)) = reports.get(&s.host_id).filter(|(_, r)| r.ok) {
+            let mut total = (0u64, 0.0, vec![]);
+            for p in &report.procs {
+                if report.owner.contains(&(p.pid, s.id.clone())) {
+                    total.0 = total.0.saturating_add(p.rss_mb);
+                    total.1 += f64::from(p.cpu_pct);
+                    total.2.push(p.pid);
+                }
+            }
+            usage.insert(s.id.clone(), total);
+        }
+    }
+    // Findings are replaced, never accumulated, and host-level T16 findings remain untouched.
+    for (_, report) in reports.values_mut() {
+        report.findings.retain(|f| {
+            !matches!(
+                f.rule,
+                Rule::SessionRam | Rule::SessionCpu | Rule::TeamRam | Rule::TeamCpu
+            )
+        });
+    }
+    if enabled.contains("local") {
+        reports.entry("local".into()).or_insert_with(|| {
+            let mut r = unknown("local");
+            r.ok = true;
+            (History::default(), r)
+        });
+    }
+    let mut notices = vec![];
+    let mut evaluated = BTreeSet::new();
+    for s in &sessions {
+        for team in [false, true] {
+            if team && s.team != Some(crate::model::TeamRole::Lead) {
+                continue;
+            }
+            let limits = if team { &s.team_limits } else { &s.limits }
+                .clone()
+                .unwrap_or_default();
+            let key = (s.id.clone(), team);
+            evaluated.insert(key.clone());
+            let members: Vec<_> = sessions.iter().filter(|m| m.id == s.id || (team && matches!(&m.team, Some(crate::model::TeamRole::Worker { lead_id }) if lead_id == &s.id))).collect();
+            let mut total = (0u64, 0.0, vec![]);
+            let mut known = true;
+            for m in members {
+                if let Some((ram, cpu, pids)) = usage.get(&m.id) {
+                    total.0 = total.0.saturating_add(*ram);
+                    total.1 += cpu;
+                    if m.host_id == s.host_id {
+                        total.2.extend(pids);
+                    }
+                } else if matches!(
+                    m.state,
+                    crate::model::SessionState::Starting
+                        | crate::model::SessionState::Working
+                        | crate::model::SessionState::NeedsPermission
+                        | crate::model::SessionState::WaitingInput
+                        | crate::model::SessionState::Disconnected
+                ) {
+                    known = false;
+                }
+            }
+            if !known {
+                history.windows.remove(&key);
+                continue; // Unknown cannot re-arm an existing crossing.
+            }
+            let average = history
+                .windows
+                .entry(key)
+                .or_default()
+                .average(now, total.1);
+            for cpu in [false, true] {
+                let threshold = if cpu { limits.cpu_pct } else { limits.ram_mb }.filter(|v| *v > 0);
+                let crossing = (s.id.clone(), team, cpu);
+                let Some(threshold) = threshold else {
+                    history.above.remove(&crossing);
+                    continue;
+                };
+                let value = if cpu { average } else { Some(total.0 as f64) };
+                let Some(value) = value else {
+                    continue;
+                };
+                if value <= f64::from(threshold) {
+                    history.above.remove(&crossing);
+                    continue;
+                }
+                let fresh = !history.above.contains_key(&crossing);
+                let first = *history.above.entry(crossing).or_insert(now);
+                let finding = Finding {
+                    rule: match (team, cpu) {
+                        (false, false) => Rule::SessionRam,
+                        (false, true) => Rule::SessionCpu,
+                        (true, false) => Rule::TeamRam,
+                        (true, true) => Rule::TeamCpu,
+                    },
+                    pids: total.2.clone(),
+                    session_id: Some(s.id.clone()),
+                    first_seen_ms: first,
+                };
+                if let Some((_, r)) = reports.get_mut(&s.host_id) {
+                    r.findings.push(finding.clone());
+                }
+                if fresh {
+                    notices.push(finding);
+                }
+            }
+        }
+    }
+    history.windows.retain(|key, _| evaluated.contains(key));
+    history
+        .above
+        .retain(|(id, team, _), _| evaluated.contains(&(id.clone(), *team)));
+    drop(reports); // Notifications may read sessions; never call a sink holding cache/DB locks.
+    for finding in &notices {
+        notify(finding);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn limit_db() -> Arc<crate::db::Db> {
+        let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
+        db.conn().execute_batch("INSERT INTO hosts(id,kind,name,enabled) VALUES ('local','local','PC',1); INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','Demo','/demo','folder','blue','0'); INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at,team_role,team_lead_id,ram_limit_mb,team_ram_limit_mb,cpu_limit_pct) VALUES ('lead','p','local','Lead','demo','blank','terminal','working','0','0','lead',NULL,100,150,50), ('worker','p','local','Worker','demo','blank','terminal','working','0','0','worker','lead',NULL,NULL,NULL);").unwrap();
+        db
+    }
+    fn limit_service(
+        db: Arc<crate::db::Db>,
+        sink: Arc<crate::events::RecordingSink>,
+    ) -> Arc<crate::sessions::SessionService> {
+        crate::sessions::SessionService::new(
+            db.clone(),
+            sink.clone(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+            Arc::new(crate::settings::SettingsService::new(
+                db.clone(),
+                sink.clone(),
+            )),
+            Arc::new(crate::projects::ProjectService::new(db, sink)),
+        )
+    }
+    fn usage(id: &str, ram_mb: u64, cpu_pct: f32) -> crate::monitor::SessionUsage {
+        crate::monitor::SessionUsage {
+            session_id: id.into(),
+            ram_mb,
+            cpu_pct,
+            processes: 1,
+        }
+    }
+    fn limits_pass(
+        db: &Arc<crate::db::Db>,
+        history: &mut LimitHistory,
+        rows: Vec<crate::monitor::SessionUsage>,
+        now: u64,
+    ) -> Vec<Finding> {
+        let mut notifications = vec![];
+        evaluate_limits(db, history, rows, now, |f| notifications.push(f.clone())).unwrap();
+        notifications
+    }
+    // S-UB-11
+    #[test]
+    fn session_limit_warns_only() {
+        let db = limit_db();
+        let before: Vec<String> = crate::db::sessions::list(&db.conn())
+            .unwrap()
+            .iter()
+            .map(|s| serde_json::to_string(s).unwrap())
+            .collect();
+        let mut h = LimitHistory::default();
+        let notes = limits_pass(&db, &mut h, vec![usage("lead", 101, 0.0)], 0);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].rule, Rule::SessionRam);
+        assert_eq!(
+            db.2.lock().unwrap()["local"].1.findings[0].rule,
+            Rule::SessionRam
+        );
+        let after: Vec<String> = crate::db::sessions::list(&db.conn())
+            .unwrap()
+            .iter()
+            .map(|s| serde_json::to_string(s).unwrap())
+            .collect();
+        assert_eq!(
+            before, after,
+            "limits cannot change state or persisted session data"
+        );
+        let source = include_str!("watchdog.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        let tokens = super::super::gate::tests::rust_tokens(source);
+        for banned in ["kill", "signal", "stop", "watchdog_act", "run_capture"] {
+            assert!(!tokens.contains(&banned));
+        }
+    }
+    // S-UB-11
+    #[test]
+    fn team_limit_sums_lead_and_workers() {
+        let db = limit_db();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET team_cpu_limit_pct=70 WHERE id='lead'",
+                [],
+            )
+            .unwrap();
+        let mut history = LimitHistory::default();
+        let notes = limits_pass(
+            &db,
+            &mut history,
+            vec![usage("lead", 80, 40.0), usage("worker", 80, 40.0)],
+            0,
+        );
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].rule, Rule::TeamRam);
+        assert_eq!(notes[0].session_id.as_deref(), Some("lead"));
+        for t in [20_000, 40_000, 60_000] {
+            let notes = limits_pass(
+                &db,
+                &mut history,
+                vec![usage("lead", 80, 40.0), usage("worker", 80, 40.0)],
+                t,
+            );
+            assert_eq!(notes.len(), usize::from(t == 60_000));
+            if t == 60_000 {
+                assert_eq!(notes[0].rule, Rule::TeamCpu);
+            }
+        }
+    }
+    // S-UB-11
+    #[test]
+    fn cpu_limit_uses_60s_average() {
+        let db = limit_db();
+        let mut h = LimitHistory::default();
+        for t in [0, 10_000, 30_000, 50_000] {
+            assert!(limits_pass(&db, &mut h, vec![usage("lead", 0, 100.0)], t).is_empty());
+        }
+        // Weighted mean: 50 seconds at 100%, ten at zero = 83.33%.
+        let n = limits_pass(&db, &mut h, vec![usage("lead", 0, 0.0)], 60_000);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].rule, Rule::SessionCpu);
+        for t in [80_000, 100_000, 120_000] {
+            limits_pass(&db, &mut h, vec![usage("lead", 0, 0.0)], t);
+        }
+        assert!(db.2.lock().unwrap()["local"].1.findings.is_empty());
+    }
+    // S-UB-11
+    #[test]
+    fn zero_is_off() {
+        let db = limit_db();
+        let sink = crate::events::RecordingSink::new();
+        let service = limit_service(db.clone(), sink.clone());
+        let configured = crate::model::SessionLimits {
+            ram_mb: Some(1024),
+            cpu_pct: Some(75),
+        };
+        service
+            .session_set_limits("lead".into(), configured.clone())
+            .unwrap();
+        service
+            .team_set_limits("lead".into(), configured.clone())
+            .unwrap();
+        let reloaded = limit_service(db.clone(), sink.clone()).get("lead").unwrap();
+        assert_eq!(reloaded.limits, Some(configured.clone()));
+        assert_eq!(reloaded.team_limits, Some(configured));
+        let zero = crate::model::SessionLimits {
+            ram_mb: Some(0),
+            cpu_pct: Some(0),
+        };
+        service
+            .session_set_limits("lead".into(), zero.clone())
+            .unwrap();
+        let saved = service.team_set_limits("lead".into(), zero).unwrap();
+        assert_eq!(saved.limits, Some(crate::model::SessionLimits::default()));
+        assert_eq!(
+            saved.team_limits,
+            Some(crate::model::SessionLimits::default())
+        );
+        assert!(service
+            .team_set_limits("worker".into(), crate::model::SessionLimits::default())
+            .is_err());
+        assert!(service
+            .session_set_limits("missing".into(), crate::model::SessionLimits::default())
+            .is_err());
+        assert_eq!(sink.events().len(), 4);
+        assert_eq!(service.get("lead").unwrap(), saved);
+        let mut h = LimitHistory::default();
+        for t in (0..=100_000).step_by(20_000) {
+            assert!(limits_pass(&db, &mut h, vec![usage("lead", u64::MAX, 999.0)], t).is_empty());
+        }
+    }
+    // S-UB-11
+    #[test]
+    fn one_notification_per_crossing() {
+        let db = limit_db();
+        let sink = crate::events::RecordingSink::new();
+        let service = limit_service(db.clone(), sink.clone());
+        let mut h = LimitHistory::default();
+        for (t, ram, count) in [
+            (0, 101, 1),
+            (1, 102, 0),
+            (2, 100, 0),
+            (3, 101, 1),
+            (4, 101, 0),
+        ] {
+            let notes = limits_pass(&db, &mut h, vec![usage("lead", ram, 0.0)], t);
+            assert_eq!(notes.len(), count);
+            for f in &notes {
+                service.notify_limit(f);
+            }
+        }
+        // Unknown usage is not proof that it fell below the limit.
+        limits_pass(&db, &mut h, vec![], 5);
+        assert!(limits_pass(&db, &mut h, vec![usage("lead", 101, 0.0)], 6).is_empty());
+        assert_eq!(
+            sink.events()
+                .iter()
+                .filter(|e| matches!(e, crate::events::CoreEvent::ResourceLimit { .. }))
+                .count(),
+            2
+        );
+    }
+    // S-UB-11
+    #[test]
+    fn local_and_remote_usage_sources() {
+        let db = limit_db();
+        db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:demo','ssh','Demo','demo',1); UPDATE sessions SET host_id='ssh:demo' WHERE id='worker'; UPDATE sessions SET ram_limit_mb=100 WHERE id='worker'").unwrap();
+        let mut p = proc(11, 10);
+        p.rss_mb = 120;
+        let mut r = History::default().report("ssh:demo", Some(scan(vec![p])), &[], 0);
+        r.owner = vec![(11, "worker".into())];
+        db.2.lock()
+            .unwrap()
+            .insert("ssh:demo".into(), (History::default(), r));
+        let raw = vec![(
+            "lead".into(),
+            crate::proc::JobUsage {
+                ram_bytes: 40 * 1024 * 1024,
+                cpu_100ns: 0,
+                processes: 1,
+            },
+        )];
+        let mut rows = crate::monitor::by_session(crate::monitor::session_usage(
+            &mut Default::default(),
+            Instant::now(),
+            1,
+            raw,
+            &[],
+        ));
+        rows.push(usage("worker", 999, 0.0)); // A Windows row cannot override remote ownership.
+        let n = limits_pass(&db, &mut LimitHistory::default(), rows, 0);
+        assert_eq!(n.len(), 2);
+        assert!(n
+            .iter()
+            .any(|f| f.rule == Rule::SessionRam && f.session_id.as_deref() == Some("worker")));
+        assert!(n.iter().any(|f| f.rule == Rule::TeamRam));
+    }
     const FIXTURE: &str = include_str!("../../../../fixtures/protocol/ubuntu/ps-2204.txt");
     const SESSION: &str = "11111111-1111-4111-8111-111111111111";
     // S-UB-9
