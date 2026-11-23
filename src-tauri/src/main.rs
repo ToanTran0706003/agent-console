@@ -7,11 +7,12 @@ mod clipboard;
 mod commands;
 mod logging;
 mod notify;
+mod quit;
 mod state;
 mod tray;
 mod window_visible;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ac_core::Core;
@@ -30,6 +31,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(notifier.clone())
+        .manage(Mutex::new(quit::QuitGate::default()))
         .manage(window_visible::WindowVisible::default())
         .register_asynchronous_uri_scheme_protocol("acbg", background_scheme::handle)
         .on_window_event(|window, event| {
@@ -59,16 +61,9 @@ fn main() {
                         }
                     }
                 }
-                // Hidden to the tray when the setting asks for it (S-SE-8); a tray that fails quits as before.
                 WindowEvent::CloseRequested { api, .. } => {
-                    match tray::hides_on_close(window).then(|| tray::hide(window)) {
-                        Some(Ok(())) => api.prevent_close(),
-                        Some(Err(e)) => {
-                            tracing::warn!("could not hide to the tray: {e}");
-                            shutdown(window.app_handle());
-                        }
-                        None => shutdown(window.app_handle()),
-                    }
+                    api.prevent_close();
+                    quit::close(window);
                 }
                 _ => {}
             }
@@ -116,6 +111,9 @@ fn main() {
             commands::auth::login_close,
             commands::auth::session_set_account,
             commands::app::app_info,
+            commands::app::app_quit,
+            commands::app::app_quit_pending,
+            commands::app::app_quit_cancel,
             commands::app::settings_get,
             commands::app::settings_set,
             commands::background::background_import,
@@ -284,6 +282,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Agent Console")
         .run(|app, event| {
+            // Let OS session-end requests proceed without a confirmation.
             if matches!(
                 event,
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
@@ -302,10 +301,12 @@ fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, Stri
 }
 
 fn shutdown(app: &AppHandle) {
+    if !quit::gate(app).start_shutdown() {
+        return;
+    }
     if let Some(notifier) = app.try_state::<Arc<Notifier>>() {
         notifier.begin_shutdown();
     }
-    // Core::shutdown is idempotent; close and exit events may both reach this hook.
     if let Some(state) = app.try_state::<state::AppState>() {
         state.core.shutdown();
     }

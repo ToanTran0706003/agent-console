@@ -68,6 +68,14 @@ use sessions::{
 use settings::SettingsService;
 use usage::UsageTracker;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct RunningWork {
+    pub sessions: u32,
+    pub terminals: u32,
+    pub uncounted: bool,
+}
+
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
 /// and other services can hold clones of the ones they need.
 pub struct Core {
@@ -102,6 +110,36 @@ pub struct Core {
 }
 
 impl Core {
+    pub fn running_work(&self) -> RunningWork {
+        let mut uncounted = false;
+        let sessions = self
+            .sessions
+            .list()
+            .map(|sessions| {
+                sessions
+                    .into_iter()
+                    .filter(|session| {
+                        session.mode == SessionMode::Chat
+                            && matches!(
+                                session.state,
+                                model::SessionState::Working | model::SessionState::NeedsPermission
+                            )
+                    })
+                    .count() as u32
+            })
+            .unwrap_or_else(|_| {
+                // If the state cannot be read, keep the confirmation rather than silently stopping work.
+                tracing::warn!("could not count running sessions");
+                uncounted = true;
+                0
+            });
+        RunningWork {
+            sessions,
+            terminals: self.pty.list().len() as u32,
+            uncounted,
+        }
+    }
+
     pub fn ops(&self) -> &ops::OpsService {
         self.ops.get_or_init(|| {
             ops::OpsService::new(
@@ -648,6 +686,169 @@ fn worktree_drive(root: &str) -> Option<String> {
             _ => None,
         },
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod quit_tests {
+    use super::*;
+    use crate::events::RecordingSink;
+    use crate::model::{AddMode, AddProjectInput, CreateSessionInput, SessionState};
+    use crate::sessions::state::StateInput;
+
+    // S-SE-10
+    // A failed session read is unknown work, never a fabricated count.
+    #[test]
+    fn running_work_reports_uncounted_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+            .unwrap();
+        core.db
+            .conn()
+            .execute_batch("ALTER TABLE sessions RENAME TO unavailable_sessions")
+            .unwrap();
+        assert!(core.sessions.list().is_err());
+        assert_eq!(
+            serde_json::to_value(core.running_work()).unwrap(),
+            serde_json::json!({
+                "sessions": 0, "terminals": 0, "uncounted": true
+            })
+        );
+    }
+
+    // S-SE-10
+    // general.7b counts busy chats, not idle processes or terminal session states.
+    #[test]
+    fn running_work_counts_busy_chats() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: dir.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                mode: SessionMode::Chat,
+                ..Default::default()
+            })
+            .unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::UserSent)
+            .unwrap();
+        assert_eq!(core.running_work().sessions, 1);
+        for event in [
+            agents::event::AgentEvent::PermissionRequested {
+                request_id: "permission".into(),
+                tool: "Bash".into(),
+                input: serde_json::json!({}),
+                reason: None,
+                choices: None,
+                deadline: "later".into(),
+            },
+            agents::event::AgentEvent::QuestionAsked {
+                request_id: "question".into(),
+                questions: Vec::new(),
+                deadline: "later".into(),
+            },
+        ] {
+            core.sessions
+                .set_state_input(&session.id, StateInput::UserStopped)
+                .unwrap();
+            core.sessions
+                .set_state_input(&session.id, StateInput::UserSent)
+                .unwrap();
+            core.sessions
+                .set_state_input(&session.id, StateInput::Agent(&event))
+                .unwrap();
+            assert_eq!(
+                core.sessions.get(&session.id).unwrap().state,
+                SessionState::NeedsPermission
+            );
+            assert_eq!(core.running_work().sessions, 1);
+        }
+        for input in [StateInput::UserStopped, StateInput::Slept] {
+            core.sessions.set_state_input(&session.id, input).unwrap();
+            assert_eq!(core.running_work(), RunningWork::default());
+        }
+    }
+
+    // S-SE-10
+    // Include auxiliary PTYs even when they have no session row; exclude exited PTYs.
+    #[cfg(windows)]
+    #[test]
+    fn running_work_counts_live_terminals() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: dir.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                mode: SessionMode::Chat,
+                ..Default::default()
+            })
+            .unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::UserSent)
+            .unwrap();
+        core.pty
+            .open(
+                "auxiliary",
+                pty::PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: dir.path().to_path_buf(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                pty::PtyHooks::none(),
+            )
+            .unwrap();
+        assert_eq!(
+            core.running_work(),
+            RunningWork {
+                sessions: 1,
+                terminals: 1,
+                uncounted: false,
+            }
+        );
+        core.sessions
+            .set_state_input(&session.id, StateInput::UserStopped)
+            .unwrap();
+        assert_eq!(
+            core.running_work(),
+            RunningWork {
+                sessions: 0,
+                terminals: 1,
+                uncounted: false,
+            }
+        );
+        core.pty.write("auxiliary", "exit\r\n").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while core.pty.is_alive("auxiliary") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "terminal did not exit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(core.running_work(), RunningWork::default());
     }
 }
 
