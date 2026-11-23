@@ -2934,6 +2934,134 @@ impl TerminalRuntime {
         Ok(id)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn host_provision_terminal(
+        &self,
+        host: &Host,
+        keys: &[&str],
+        cols: u16,
+        rows: u16,
+        on_data: Box<dyn Fn(String) + Send>,
+        keep: Box<dyn Send>,
+        #[cfg(test)] pretend: Option<PtySpec>,
+    ) -> Result<String> {
+        use crate::hosts::gate::ops_log;
+        if keys.is_empty()
+            || keys
+                .iter()
+                .any(|key| !["git", "tmux", "work_root"].contains(key))
+        {
+            return Err(CoreError::Invalid("provision_key".into()));
+        }
+        let host_operation = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_host_operation(&host.id)?;
+        let _host_operation = host_operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let validate = || -> Result<()> {
+            let fresh = self
+                .reporter()
+                .ok_or_else(remote_refused)?
+                .terminal_host(&host.id)?;
+            if fresh != *host
+                || !host.enabled
+                || !matches!(host.kind, HostKind::Wsl | HostKind::Ssh)
+                || crate::ops::provision::terminal_ready(
+                    host,
+                    crate::monitor::remote::read_wsl_running,
+                )
+                .is_err()
+                || self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            Ok(())
+        };
+        validate()?;
+        let build_spec = || -> Result<PtySpec> {
+            let (program, args) = crate::ops::provision::terminal_argv(host, keys)?;
+            let program = program
+                .to_str()
+                .and_then(crate::proc::resolve_program)
+                .ok_or_else(remote_refused)?;
+            Ok(PtySpec {
+                program: program.to_string_lossy().into_owned(),
+                args: args
+                    .into_iter()
+                    .map(|a| a.into_string().map_err(|_| remote_refused()))
+                    .collect::<Result<Vec<_>>>()?,
+                cwd: std::env::temp_dir(),
+                env: vec![],
+                cols,
+                rows,
+            })
+        };
+        #[cfg(test)]
+        let spec = match pretend {
+            Some(spec) => spec,
+            None => build_spec()?,
+        };
+        #[cfg(not(test))]
+        let spec = build_spec()?;
+        let id = format!("host-provision:{}", uuid::Uuid::new_v4());
+        let keep = Arc::new(Mutex::new(Some(keep)));
+        ops_log(&host.id, None, "provision_install", "started");
+        {
+            let mut quick = self.quick.lock().unwrap();
+            validate()?;
+            let runtime = self.weak_self.clone();
+            let exit_id = id.clone();
+            let exit_host = host.id.clone();
+            let exit_keep = keep.clone();
+            if self
+                .pty
+                .open(
+                    &id,
+                    spec,
+                    PtyHooks {
+                        on_bytes: Box::new(|_| {}),
+                        on_exit: Box::new(move |code| {
+                            if let Some(runtime) = runtime.upgrade() {
+                                runtime.quick.lock().unwrap().remove(&exit_id);
+                                let _ = runtime.pty.forget(&exit_id);
+                            }
+                            ops_log(
+                                &exit_host,
+                                None,
+                                "provision_install",
+                                if code == Some(0) { "done" } else { "failed" },
+                            );
+                            drop(
+                                exit_keep
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .take(),
+                            );
+                        }),
+                    },
+                )
+                .is_err()
+            {
+                ops_log(&host.id, None, "provision_install", "failed");
+                return Err(remote_refused());
+            }
+            // The host hold belongs to this PTY. Input takes a permit keyed by the ephemeral id, like key install.
+            quick.insert(id.clone(), id.clone());
+        }
+        if self.pty.watch(&id, on_data).is_err() {
+            self.quick.lock().unwrap().remove(&id);
+            let _ = self.pty.forget(&id);
+            drop(keep.lock().unwrap_or_else(PoisonError::into_inner).take());
+            ops_log(&host.id, None, "provision_install", "failed");
+            return Err(remote_refused());
+        }
+        Ok(id)
+    }
+
     /// Password-only key installation is an ephemeral PTY, so typed bytes use quick_write directly and never
     /// enter session tracking or operation logs. PtyManager owns the transport's Windows JobGuard.
     pub fn ssh_key_install_terminal(

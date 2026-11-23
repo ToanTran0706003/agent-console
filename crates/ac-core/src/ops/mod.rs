@@ -1,5 +1,6 @@
 //! Explicit host operations, with injected process execution.
 pub mod backup;
+pub mod provision;
 pub mod wsl;
 use crate::{
     hosts::{
@@ -690,7 +691,7 @@ impl OpKind {
             Self::Backup => "backup_create",
             Self::DiskScan => "op_disk_scan",
             Self::Cleanup => "op_cleanup",
-            Self::Provision => "op_provision",
+            Self::Provision => "provision_install",
         }
     }
 }
