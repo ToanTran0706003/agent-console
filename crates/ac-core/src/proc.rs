@@ -143,7 +143,7 @@ mod job_query {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 
     use windows_sys::Win32::Foundation::{
-        GetLastError, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, STILL_ACTIVE,
+        GetLastError, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::System::JobObjects::{
         IsProcessInJob, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
@@ -154,7 +154,7 @@ mod job_query {
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
     use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
 
     use super::JobUsage;
@@ -287,27 +287,34 @@ mod job_query {
     // ponytail: a page shared by two processes counts in both. Count exactly if it ever shows.
     pub(super) fn working_set(job: RawHandle, pid: u32) -> Option<u64> {
         // SAFETY: a plain call; a null result is handled, and any other handle is owned below.
-        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        let process = unsafe {
+            OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                0,
+                pid,
+            )
+        };
         if process.is_null() {
             // SAFETY: a plain call, right after the failed open.
             return (unsafe { GetLastError() } == ERROR_INVALID_PARAMETER).then_some(0);
         }
         // SAFETY: `process` is a live handle that nothing else owns; OwnedHandle closes it once.
         let process = unsafe { OwnedHandle::from_raw_handle(process) };
+        // The signaled state, not the exit code (an exit code may be 259 = STILL_ACTIVE), says it ended. Asked again
+        // after a failed read: a process that ended in between is gone, a living one that cannot be read is unknown.
+        // SAFETY: the handle is live and was opened with SYNCHRONIZE; a zero timeout never blocks.
+        let ended = || unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } == WAIT_OBJECT_0;
+        let gone_or_unknown = || ended().then_some(0);
+        if ended() {
+            return Some(0);
+        }
         let mut inside = 0;
         // SAFETY: both handles are live (`job` is its caller's) and `inside` is a writable BOOL.
         let asked = unsafe { IsProcessInJob(process.as_raw_handle(), job, &mut inside) };
         if asked == 0 {
-            return None;
+            return gone_or_unknown();
         }
         if inside == 0 {
-            return Some(0);
-        }
-        let mut code = 0;
-        // SAFETY: the handle is live and `code` is a writable u32.
-        if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) } != 0
-            && code != STILL_ACTIVE as u32
-        {
             return Some(0);
         }
         let mut counters = PROCESS_MEMORY_COUNTERS {
@@ -317,8 +324,11 @@ mod job_query {
         // SAFETY: the handle is live; `counters` is a writable PROCESS_MEMORY_COUNTERS and `cb` is its size.
         let ok =
             unsafe { K32GetProcessMemoryInfo(process.as_raw_handle(), &mut counters, counters.cb) };
+        if ok == 0 {
+            return gone_or_unknown();
+        }
         // SAFETY: field read only, no union: a usize that the successful call filled in.
-        (ok != 0).then_some(counters.WorkingSetSize as u64)
+        Some(counters.WorkingSetSize as u64)
     }
 }
 
@@ -916,6 +926,22 @@ pub(crate) mod tests {
             ram.is_some_and(|b| b > 0),
             "an exited pid made the job unknown: {ram:?}"
         );
+    }
+
+    // S-VM-4, S-UB-11 (CEO ruling): a job member that exited is gone even when its exit code is 259 (STILL_ACTIVE) and a
+    // handle still holds it: the signaled state decides, not the exit code.
+    #[cfg(windows)]
+    #[test]
+    fn exited_member_with_code_259_is_gone() {
+        use std::os::windows::io::AsRawHandle;
+        let mut short = cmd("cmd");
+        short.args(["/c", "ping -n 2 127.0.0.1 >nul & exit 259"]);
+        let mut short = short.spawn().unwrap();
+        let job = JobGuard::new(&short);
+        assert_eq!(short.wait().unwrap().code(), Some(259));
+        let raw = job.handle.as_ref().unwrap().as_raw_handle();
+        let read = job_query::working_set(raw, short.id());
+        assert_eq!(read, Some(0), "an exited member counts 0 bytes");
     }
 
     // S-VM-4: a job that holds more processes than the room made for their ids still lists all of them.
