@@ -137,7 +137,8 @@ test("team_report_lists_all_members_counts_and_confirms_discard_twice", async ()
   const row = await screen.findByRole("article", { name: `Nhóm ${lead.title}` });
   expect(screen.getAllByRole("article")).toHaveLength(1);
   expect(within(row).queryByRole("button", { name: "Bỏ qua" })).toBeNull();
-  expect(row).toHaveTextContent("1 worker đang xếp hàng");
+  expect(row).not.toHaveTextContent("worker đang xếp hàng");
+  expect(row).not.toHaveTextContent("tin nhắn");
   fireEvent.click(within(row).getByRole("button", { name: "Khôi phục nhóm" }));
   await act(async () => {});
   expect(report).toHaveBeenCalledExactlyOnceWith("team-lead");
@@ -157,7 +158,7 @@ test("team_report_lists_all_members_counts_and_confirms_discard_twice", async ()
   const dismiss = within(result).getByRole("button", { name: "Bỏ qua" });
   fireEvent.click(dismiss);
   expect(discard).not.toHaveBeenCalled();
-  const confirm = within(result).getByRole("button", { name: `Bỏ qua Nhóm ${lead.title}: 1 việc và 2 tin nhắn?` });
+  const confirm = within(result).getByRole("button", { name: `Bỏ qua Nhóm ${lead.title}: 2 việc và 2 tin nhắn?` });
   fireEvent.click(confirm); fireEvent.click(confirm);
   await act(async () => {});
   expect(discard).toHaveBeenCalledExactlyOnceWith("team-lead");
@@ -198,12 +199,12 @@ test("groups_hosts_and_translates_reason_and_conversation_values", async () => {
   expect(screen.getByRole("region", { name: "Ubuntu · 2" })).toHaveTextContent("Máy đã khởi động lại");
   const other = screen.getByRole("region", { name: "ssh:other · 1" });
   expect(other).toHaveTextContent("WSL đã khởi động lại");
-  expect(other).toHaveTextContent("Hội thoại: chưa kiểm tra");
+  expect(other).not.toHaveTextContent(/hội thoại/i);
   expect(screen.getByText("Không tìm thấy hội thoại cũ")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Mở agent mới trong worktree này" })).toBeNull();
   act(() => setLanguage("en"));
   expect(screen.getByText("Host restarted")).toBeInTheDocument();
-  expect(screen.getByText("Conversation: not checked")).toBeInTheDocument();
+  expect(other).not.toHaveTextContent(/conversation/i);
   expect(screen.getByText("Previous conversation not found")).toBeInTheDocument();
 });
 
@@ -261,7 +262,69 @@ test("dismiss_failure_keeps_the_entry_and_shows_the_error", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Bỏ qua" }));
   await act(async () => {});
   expect(screen.getByRole("article")).toHaveTextContent("Task 0");
-  expect(screen.getByRole("alert")).toHaveTextContent("ledger unavailable");
+  expect(screen.getByRole("alert")).toHaveTextContent("Không thể bỏ qua phiên");
+  expect(screen.getByRole("alert")).not.toHaveTextContent("ledger unavailable");
+  act(() => setLanguage("en"));
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not dismiss the session");
+  expect(screen.getByRole("alert")).not.toHaveTextContent("ledger unavailable");
+});
+
+// S-UB-2
+test.each(["vi", "en"] as const)("null_conversation_has_no_line_%s", async language => {
+  const { api, rows } = await setup();
+  rows[0]!.conversation = null;
+  await act(async () => { api.emit("session-changed", useSessions.getState().byId["lost-0"]!); });
+  act(() => setLanguage(language));
+  expect(screen.getByRole("article")).not.toHaveTextContent(/hội thoại|conversation/i);
+});
+
+// S-UB-2
+test.each(["vi", "en"] as const)("list_load_failure_is_translated_%s", async language => {
+  const api = new FakeApi();
+  vi.spyOn(api, "lostList").mockRejectedValue(new Error("ledger unavailable"));
+  setLanguage(language);
+  renderWithApi(<LostSessions />, api);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(language === "vi" ? "Không thể tải danh sách phiên đã mất" : "Could not load lost sessions");
+  expect(alert).not.toHaveTextContent("ledger unavailable");
+});
+
+// S-UB-5
+test.each([0, 1])("discard_confirmation_includes_current_queue_%s", async queuedCount => {
+  const api = new FakeApi(teamSeed());
+  const view = await api.teamView("team-lead");
+  vi.spyOn(api, "teamView").mockResolvedValue({ ...view, queued: [] });
+  vi.spyOn(api, "lostList").mockResolvedValue([{ ...entry("team-lead", "local"), teamLeadId: "team-lead" }]);
+  vi.spyOn(api, "teamRestore").mockResolvedValue({ leadId: "team-lead", members: [], queueTotal: 1, queueRestored: 1, messagesTotal: 3, messagesDelivered: 1 });
+  const discard = vi.spyOn(api, "teamPendingDiscard").mockResolvedValue();
+  renderWithApi(<LostSessions />, api);
+  fireEvent.click(await screen.findByRole("button", { name: "Khôi phục nhóm" }));
+  await screen.findByRole("region", { name: "Kết quả khôi phục nhóm" });
+  await act(async () => { api.emit("team-changed", { ...view, queued: view.queued.slice(0, queuedCount) }); });
+  fireEvent.click(screen.getByRole("button", { name: "Bỏ qua" }));
+  expect(screen.getByRole("button", { name: /Bỏ qua Nhóm/ })).toHaveTextContent(`: ${queuedCount} việc và 2 tin nhắn?`);
+  expect(discard).not.toHaveBeenCalled();
+});
+
+// S-UB-5
+test.each(["restore", "discard"] as const)("team_%s_failure_never_displays_raw_error", async action => {
+  const api = new FakeApi(teamSeed());
+  vi.spyOn(api, "lostList").mockResolvedValue([{ ...entry("team-lead", "local"), teamLeadId: "team-lead" }]);
+  const restore = vi.spyOn(api, "teamRestore").mockResolvedValue({ leadId: "team-lead", members: [], queueTotal: 0, queueRestored: 0, messagesTotal: 0, messagesDelivered: 0 });
+  vi.spyOn(api, "teamPendingDiscard").mockRejectedValue(new Error("ledger unavailable"));
+  if (action === "restore") restore.mockRejectedValue(new Error("ledger unavailable"));
+  renderWithApi(<LostSessions />, api);
+  fireEvent.click(await screen.findByRole("button", { name: "Khôi phục nhóm" }));
+  if (action === "discard") {
+    fireEvent.click(await screen.findByRole("button", { name: "Bỏ qua" }));
+    fireEvent.click(screen.getByRole("button", { name: /Bỏ qua Nhóm/ }));
+  }
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Không thể khôi phục phiên");
+  expect(alert).not.toHaveTextContent("ledger unavailable");
+  act(() => setLanguage("en"));
+  expect(alert).toHaveTextContent("Could not restore the session");
+  expect(alert).not.toHaveTextContent("ledger unavailable");
 });
 
 // S-UB-3

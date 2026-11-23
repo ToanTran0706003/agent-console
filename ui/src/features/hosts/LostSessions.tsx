@@ -125,7 +125,6 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
   return <article aria-label={title} style={{ borderBottom: "1px solid var(--border)", paddingBlock: "var(--space-2)", overflowWrap: "anywhere" }}>
     <h4>{title}</h4>
     <p>{t("ub21.workers", { n: workers.length })}</p>
-    <p>{t("ub21.queued", { n: queued ?? t("ub21.unknown") })}</p>
     {entries.map(entry => <SessionFacts key={entry.sessionId} entry={entry} />)}
     <button type="button" className="btn btn-default btn-sm" disabled={busy} aria-busy={busy} onClick={() => void restore()}>{t(startDistro ? "ub21.startWslTeam" : "ub21.restoreTeam", { distro: startDistro ?? "" })}</button>
     {result?.error && <p role="alert">{t("ub21.error", { reason: restoreError(t, result.error) })}</p>}
@@ -137,7 +136,7 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
       <ul>{report.members.map(([id, outcome]) => <li key={id}>
         {sessions[id]?.title ?? id}{" · "}{outcome.kind === "NotRestored" ? outcome.reason === "delivery_uncertain" ? t("ub21.uncertain") : t("ub21.notRestored", { reason: restoreError(t, outcome.reason) }) : t(`ub21.member.${outcome.kind}`)}
       </li>)}</ul>
-      {!result?.discarded && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void discard()}>{confirm === report ? t("ub21.confirmDiscard", { team: title, tasks: report.queueTotal - report.queueRestored, messages: report.messagesTotal - report.messagesDelivered }) : t("ub21.dismiss")}</button>}
+      {!result?.discarded && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void discard()}>{confirm === report ? t("ub21.confirmDiscard", { team: title, tasks: report.queueTotal - report.queueRestored + (queued ?? 0), messages: report.messagesTotal - report.messagesDelivered }) : t("ub21.dismiss")}</button>}
     </section>}
   </article>;
 }
@@ -151,7 +150,7 @@ function SessionFacts({ entry }: { entry: LostEntry }) {
     <p>{[session?.title ?? entry.sessionId, project?.name ?? session?.project_id, session ? t(`ub21.agent.${session.agent}`) : t("ub21.unknown"), host?.name ?? entry.hostId].filter(Boolean).join(" · ")}</p>
     <p>{t(`ub21.reason.${entry.reason}`)}</p>
     <p>{t("ub21.found", { at: formatDateTime(entry.foundAt) })}</p>
-    <p>{t(entry.conversation === null ? "ub21.conversationUnknown" : entry.conversation ? "ub21.conversationFound" : "ub21.conversationMissing")}</p>
+    {entry.conversation !== null && <p>{t(entry.conversation ? "ub21.conversationFound" : "ub21.conversationMissing")}</p>}
   </div>;
 }
 
@@ -200,7 +199,7 @@ export function LostSessions({ hostId }: { hostId?: string }) {
   }
   return <section className="host-panel" aria-label={t("ub21.title")}>
     <h3>{t("ub21.title")}</h3>
-    {error && <p role="alert">{t("ub21.error", { reason: error })}</p>}
+    {error && <p role="alert">{t("ub21.loadFailed")}</p>}
     {rows.length === 0 && !error && <p>{t("ub21.empty")}</p>}
     {groups.map(id => {
       const host = hosts.find(h => h.id === id);
@@ -229,7 +228,7 @@ export function LostSessions({ hostId }: { hostId?: string }) {
             <button type="button" className="btn btn-default btn-sm" disabled={busy.includes(entry.sessionId) || finished(entry)} aria-busy={busy.includes(entry.sessionId)} onClick={() => void restore([entry])}>{t(startDistro ? "ub21.startWsl" : "ub21.restore", { distro: startDistro ?? "" })}</button>{" "}
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void dismissOne(entry)}>{t("ub21.dismiss")}</button>
             {outcome && <p role="status">{outcome.kind === "Failed" ? t("ub21.notRestored", { reason: restoreError(t, outcome.reason) }) : t(`ub21.outcome.${outcome.kind}`)}</p>}
-            {actionErrors[lossKey(entry)] && <p role="alert">{t("ub21.error", { reason: actionErrors[lossKey(entry)]! })}</p>}
+            {actionErrors[lossKey(entry)] && <p role="alert">{t("ub21.dismissFailed")}</p>}
             {outcome?.kind === "NoConversation" && <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void restore([entry], true)}>{t("ub21.fresh")}</button>}
           </article>;
         })}
