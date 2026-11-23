@@ -306,7 +306,25 @@ pub(crate) fn preflight_via(
 impl HostService {
     /// [`preflight`] of the host `id`; `NotFound` when there is no such host.
     pub fn preflight(&self, id: &str) -> Result<Preflight> {
-        preflight(&self.get(id)?)
+        let host = self.get(id)?;
+        let result = preflight(&host)?;
+        self.last_preflight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id.into(), (host, result.clone()));
+        Ok(result)
+    }
+
+    /// The last explicit preflight, only while the host configuration still matches it. Never starts a probe.
+    pub fn latest_preflight(&self, id: &str) -> Result<Option<Preflight>> {
+        let host = self.get(id)?;
+        Ok(self
+            .last_preflight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(id)
+            .filter(|(checked, _)| *checked == host)
+            .map(|(_, result)| result.clone()))
     }
 }
 

@@ -306,6 +306,8 @@ fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) 
 /// except the harmless `wsl.exe -l -q` of `detect`.
 pub struct HostService {
     db: Arc<Db>,
+    last_preflight:
+        std::sync::Mutex<std::collections::HashMap<String, (Host, crate::monitor::Preflight)>>,
     /// The ssh forwards that this app has open (M11-T19, S-VM-12): in memory only, none is ever made again at start.
     forwards: ports::Forwards,
 }
@@ -314,6 +316,7 @@ impl HostService {
     pub fn new(db: Arc<Db>) -> HostService {
         HostService {
             db,
+            last_preflight: Default::default(),
             forwards: ports::Forwards::default(),
         }
     }

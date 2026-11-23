@@ -7,6 +7,39 @@ use ac_core::ops::{
 use tauri::AppHandle;
 
 #[tauri::command]
+pub async fn provision_check(
+    app: AppHandle,
+    host_id: String,
+) -> Result<ac_core::ops::provision::ProvisionReport, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.provision_check(&host_id)).await
+}
+
+#[tauri::command]
+pub async fn provision_terminal(
+    app: AppHandle,
+    host_id: String,
+    items: Vec<ac_core::ops::provision::ProvisionKey>,
+    cols: u16,
+    rows: u16,
+    on_data: tauri::ipc::Channel<ac_core::model::PtyChunk>,
+) -> Result<String, String> {
+    let core = state::core(&app)?;
+    blocking(move || {
+        core.provision_terminal(
+            &host_id,
+            items,
+            cols,
+            rows,
+            Box::new(move |data| {
+                let _ = on_data.send(ac_core::model::PtyChunk { data });
+            }),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn wsl_export(
     app: AppHandle,
     name: String,
