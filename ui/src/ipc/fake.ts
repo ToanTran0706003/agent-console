@@ -406,9 +406,9 @@ export class FakeApi implements Api {
     this.log("sessionClearHistory", id);
     this.tmuxSession(id);
   }
-  async lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
+  async lostList(includeDismissed = false): Promise<import("../bindings/LostEntry").LostEntry[]> {
     this.log("lostList");
-    return structuredClone(this.seed.lostEntries.filter(e => !this.dismissedLost.has(e.sessionId) && this.sessions.some(s => s.id === e.sessionId))).sort((a, b) =>
+    return structuredClone(this.seed.lostEntries.filter(e => (includeDismissed || !this.dismissedLost.has(e.sessionId)) && this.sessions.some(s => s.id === e.sessionId))).sort((a, b) =>
       a.hostId.localeCompare(b.hostId) || a.foundAt.localeCompare(b.foundAt));
   }
 
@@ -1396,10 +1396,24 @@ export class FakeApi implements Api {
     return structuredClone(report);
   }
 
-  async teamPendingDiscard(leadId: string): Promise<void> {
-    this.log("teamPendingDiscard", leadId);
-    const lead = this.sessionById(leadId);
-    if (lead.team?.role !== "lead") throw new Error("not a team lead");
+  async teamPendingCount(leadId: string): Promise<import("../bindings/PendingCount").PendingCount> {
+    this.log("teamPendingCount", leadId);
+    return this.pendingCount(leadId);
+  }
+
+  // Same rows as Rust's pending_discard: the lead's saved tasks and its workers' waiting messages.
+  private pendingCount(leadId: string): import("../bindings/PendingCount").PendingCount {
+    if (this.sessionById(leadId).team?.role !== "lead") throw new Error("not a team lead");
+    return {
+      tasks: (this.seed.teamQueued ?? []).filter(q => q.lead_id === leadId).length,
+      messages: this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId).reduce((n, w) => n + (this.queues.get(w.id)?.length ?? 0), 0),
+    };
+  }
+
+  async teamPendingDiscard(leadId: string, expected: import("../bindings/PendingCount").PendingCount): Promise<void> {
+    this.log("teamPendingDiscard", leadId, expected);
+    const now = this.pendingCount(leadId);
+    if (now.tasks !== expected.tasks || now.messages !== expected.messages) throw new Error("pending_changed");
     for (const q of this.seed.teamQueued ?? []) {
       if (q.lead_id !== leadId) continue;
       if (this.seed.teamRestoreQueued) delete this.seed.teamRestoreQueued[q.queue_id];

@@ -1114,8 +1114,8 @@ that lists host commands), `ui/src/i18n/settings/ub21.{vi,en}.ts` (new).
   - the report lists every member and the queue and message counts;
   - discarding takes two presses and names the counts.
 
-- [ ] **Failing tests:** `LostSessions.test.tsx` (new; `// S-UB-2`, `// S-UB-3`, `// S-UB-5`).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
+- [x] **Failing tests:** `LostSessions.test.tsx` (new; `// S-UB-2`, `// S-UB-3`, `// S-UB-5`).
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
 
 ### Task M13-T22 (U): Reboot dialog, waiting banner, follow
 
