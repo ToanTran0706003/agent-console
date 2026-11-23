@@ -105,6 +105,8 @@ export interface Api {
   wslClone(source: string, name: string): Promise<import("../bindings/OpJob").OpJob>;
   wslStart(name: string): Promise<void>;
   wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void>;
+  provisionCheck(hostId: string): Promise<import("../bindings/ProvisionReport").ProvisionReport>;
+  provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string>;
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]>;
   opsJobCancel(id: string): Promise<void>;
   backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed>;

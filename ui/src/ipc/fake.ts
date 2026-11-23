@@ -394,6 +394,34 @@ export class FakeApi implements Api {
     this.log("backupDelete", id);
     this.seed.backups = (this.seed.backups ?? []).filter(b => b.id !== id);
   }
+  async provisionCheck(hostId: string): Promise<import("../bindings/ProvisionReport").ProvisionReport> {
+    this.log("provisionCheck");
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host?.enabled || !["wsl", "ssh"].includes(host.kind)) throw new Error("provision_host");
+    const report = this.seed.provisionReports?.[hostId];
+    if (report) return structuredClone(report);
+    const keys: import("../bindings/ProvisionKey").ProvisionKey[] = ["git", "tmux", "work_root", "git_identity", "claude", "codex", "claude_signed_in", "codex_signed_in", "disk", "apt", "sudo"];
+    return { hostId, ready: false, items: keys.map(key => ({ key, state: "unknown", detail: null, fixable: false, copyCommand: null })) };
+  }
+  private provisionPtys = new Map<string, string>();
+  async provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    this.log("provisionTerminal");
+    if (!items.length || items.some(key => !["git", "tmux", "work_root"].includes(key))) throw new Error("provision_key");
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host?.enabled || !["wsl", "ssh"].includes(host.kind) || !host.work_root || !validWorkRoot(host.work_root)) throw new Error("provision_host");
+    const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
+    const opRunning = this.seed.opsJobs?.find(j => j.hostId === hostId && j.phase === "running")?.kind ?? null;
+    const held = Array.from(this.provisionPtys.values()).includes(hostId) || !!this.reboots.get(hostId) && !this.reboots.get(hostId)!.finished;
+    if (working.length || opRunning || held) throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held })}`);
+    const limit = this.seed.settings.terminal.max_terminals;
+    if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+    const key = `host-provision:${crypto.randomUUID()}`;
+    this.provisionPtys.set(key, hostId);
+    this.ptys.set(key, onData);
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
+    onData("provision ready\r\n");
+    return key;
+  }
   async opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> {
     this.log("opsJobs");
     return structuredClone(this.seed.opsJobs ?? []);
@@ -1695,7 +1723,7 @@ export class FakeApi implements Api {
   }
 
   async ptyWrite(sessionId: string, data: string): Promise<void> {
-    if (sessionId.startsWith("ssh-key-install:")) { this.log("ptyWrite", sessionId); return; }
+    if (sessionId.startsWith("ssh-key-install:") || sessionId.startsWith("host-provision:")) { this.log("ptyWrite", sessionId); return; }
     this.log("ptyWrite", sessionId, data);
     this.ptys.get(sessionId)?.(data.replace(/\r/g, "\r\n> "));
   }
@@ -1711,6 +1739,7 @@ export class FakeApi implements Api {
 
   async ptyKill(id: string): Promise<void> {
     this.log("ptyKill", id);
+    this.provisionPtys.delete(id);
     if (!this.ptys.has(id)) return;
     if (this.seed.sessions.some(s => s.id === id)) this.ptyExit(id, null);
     else { this.ptys.delete(id); this.ptyInfos.delete(id); }
@@ -1718,6 +1747,7 @@ export class FakeApi implements Api {
 
   async ptyKillAll(): Promise<number> {
     this.log("ptyKillAll");
+    this.provisionPtys.clear();
     let count = 0;
     for (const id of [...this.ptyInfos.keys()]) {
       if (!this.ptys.has(id)) continue;

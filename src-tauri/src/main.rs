@@ -169,6 +169,8 @@ fn main() {
             commands::hosts::ssh_aliases,
             commands::monitor::monitor_snapshot,
             commands::ops::ops_jobs,
+            commands::ops::provision_check,
+            commands::ops::provision_terminal,
             commands::ops::wsl_distros,
             commands::ops::wsl_export,
             commands::ops::wsl_import,
