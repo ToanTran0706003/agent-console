@@ -1185,9 +1185,15 @@ impl ChatRuntime {
                 tracing::debug!(%id, %error, "queued message retained");
             }
             #[cfg(test)]
-            if let Some(done) = runtime.test_drain_done.lock().unwrap().as_ref() {
-                let _ = done.send(());
-            };
+            {
+                let done = runtime.test_drain_done.lock().unwrap().clone();
+                drop(_operation);
+                drop(agent);
+                drop(runtime);
+                if let Some(done) = done {
+                    let _ = done.send(());
+                }
+            }
         });
     }
 
@@ -2079,8 +2085,8 @@ mod tests {
         unsent: bool,
         messages: Arc<Mutex<Vec<String>>>,
     }
-    fn maintenance_rig() -> (tempfile::TempDir, crate::Core, Session) {
-        let data = tempfile::tempdir().unwrap();
+    fn maintenance_rig() -> (crate::testing::TestDir, crate::Core, Session) {
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             RecordingSink::new(),
@@ -2147,12 +2153,13 @@ mod tests {
     fn released_backlog_precedes_normal_and_steer() {
         for steer in [false, true] {
             let (_data, core, session) = maintenance_rig();
+            let drains = core.chat.test_watch_drains();
             let received = core.chat.test_successful_handle(&session.id);
             core.sessions
                 .set_state_input(&session.id, StateInput::Spawned)
                 .unwrap();
             let agent = core.chat.agent(&session.id);
-            let _operation = agent.operation.lock().unwrap();
+            let operation = agent.operation.lock().unwrap();
             let hold = crate::hosts::maintenance::hold_for_op(&session.host_id);
             core.chat
                 .send_locked(&session.id, "old", vec![], false, None, None, &mut |_| {
@@ -2178,6 +2185,11 @@ mod tests {
                     .collect::<Vec<_>>(),
                 ["old", "new"]
             );
+            drop(operation);
+            // Releasing the hold and queuing the new message each schedule a drain.
+            for _ in 0..2 {
+                drains.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
         }
     }
 

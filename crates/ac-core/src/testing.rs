@@ -77,6 +77,31 @@ pub fn temp_dir() -> TestDir {
     TestDir(Some(tempfile::tempdir().unwrap()))
 }
 
+#[cfg(all(test, windows))]
+pub(crate) fn running_process(pid: u32) -> std::os::windows::io::OwnedHandle {
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::{
+        Foundation::WAIT_TIMEOUT,
+        System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+    };
+    // SAFETY: OpenProcess returns a new handle owned by this test when it succeeds.
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    assert!(!handle.is_null(), "could not open descendant {pid}");
+    let process = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(handle) };
+    // SAFETY: the handle is live and the zero timeout only checks whether the process has ended.
+    assert_eq!(unsafe { WaitForSingleObject(handle, 0) }, WAIT_TIMEOUT);
+    process
+}
+
+#[cfg(all(test, windows))]
+pub(crate) fn wait_for_process_exit(process: &std::os::windows::io::OwnedHandle) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
+    // SAFETY: the caller owns a live process handle with SYNCHRONIZE access.
+    let result = unsafe { WaitForSingleObject(process.as_raw_handle(), 2_000) };
+    assert_eq!(result, WAIT_OBJECT_0, "descendant did not finish cleanup");
+}
+
 /// Extend a fixture with zeros. The file lives in a `TestDir`, so it goes away with the test.
 // ponytail: plain set_len (no sparse-file ioctl: that needs windows-sys features ARCHITECTURE §1 does not list); the
 // few large fixtures are deleted with their TestDir.

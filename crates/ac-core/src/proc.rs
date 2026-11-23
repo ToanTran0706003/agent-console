@@ -90,6 +90,48 @@ impl JobGuard {
         false
     }
 
+    fn terminate_capture(&mut self, child: &mut Child) {
+        #[cfg(windows)]
+        if let Some(job) = &self.handle {
+            use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+            use std::time::{Duration, Instant};
+            use windows_sys::Win32::System::{
+                JobObjects::TerminateJobObject,
+                Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+            };
+
+            let handle = job.as_raw_handle();
+            // Keep handles to the descendants so their termination can be awaited even after they leave the job list.
+            let processes: Vec<_> = job_query::ids(handle)
+                .into_iter()
+                .filter_map(|pid| {
+                    // SAFETY: a non-null return is a newly owned process handle.
+                    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+                    (!process.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(process) })
+                })
+                .collect();
+            // SAFETY: the handle belongs to this capture's job and is live throughout cleanup.
+            if unsafe { TerminateJobObject(handle, 1) } != 0 {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                for process in processes {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    // SAFETY: each handle is owned here and was opened with SYNCHRONIZE access.
+                    unsafe {
+                        WaitForSingleObject(process.as_raw_handle(), remaining.as_millis() as u32)
+                    };
+                }
+                self.close();
+                let _ = child.wait();
+                return;
+            }
+        }
+        if self.close() {
+            let _ = child.wait();
+        } else {
+            kill_tree(child);
+        }
+    }
+
     #[cfg(windows)]
     pub(crate) fn is_assigned(&self) -> bool {
         self.handle.is_some()
@@ -167,7 +209,11 @@ mod job_query {
     /// The accounting of `job` and the working set of each process it holds; `None` when the query fails or nothing in
     /// the job runs.
     pub(super) fn usage(job: RawHandle) -> Option<JobUsage> {
-        usage_with_ram(job, |job| process_ids(job, FIRST_IDS), working_set)
+        usage_with_ram(job, ids, working_set)
+    }
+
+    pub(super) fn ids(job: RawHandle) -> Vec<u32> {
+        process_ids(job, FIRST_IDS)
     }
 
     pub(super) fn usage_with_ram(
@@ -590,11 +636,7 @@ fn capture_child(
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             _ => {
-                if job.close() {
-                    let _ = child.wait();
-                } else {
-                    kill_tree(&mut child);
-                }
+                job.terminate_capture(&mut child);
                 return None;
             }
         }
@@ -605,11 +647,7 @@ fn capture_child(
             .ok()
             .flatten()
             .or_else(|| {
-                if job.close() {
-                    let _ = child.wait();
-                } else {
-                    kill_tree(&mut child);
-                }
+                job.terminate_capture(&mut child);
                 None
             })
     };
@@ -1001,13 +1039,12 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn capture_deadline_includes_descendant_pipes() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         release_tree(dir.path());
+        let mut command = tree_command(dir.path());
+        command.current_dir(dir.path());
         let start = std::time::Instant::now();
-        let result = run_capture(
-            tree_command(dir.path()),
-            std::time::Duration::from_millis(500),
-        );
+        let result = run_capture(command, std::time::Duration::from_millis(500));
         assert!(
             start.elapsed() < std::time::Duration::from_secs(10),
             "pipe readers exceeded deadline: {:?}",
