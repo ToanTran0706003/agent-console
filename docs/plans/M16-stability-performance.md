@@ -403,7 +403,7 @@ fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Ve
 ```
 - UI: `watchChanges` also reloads one second after `turn_completed` of the session (catches Bash edits).
 
-- [ ] **Failing tests** (`// S-CH-13`; `// S-CG-4` for the UI one):
+- [x] **Failing tests** (`// S-CH-13`; `// S-CG-4` for the UI one):
   - `claude::tests::claude_edit_write_multiedit_notebook_report_file_changed` (one fixture line each);
   - `claude::tests::claude_failed_or_denied_edit_reports_nothing` (`is_error`, string `tool_use_result` like
     "User rejected tool use" in `claude-deny.jsonl`);
@@ -411,7 +411,7 @@ fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Ve
   - `claude::tests::structured_patch_renders_unified_diff`;
   - `ledger::draft::tests::claude_edits_reach_the_draft_prompt` (replay → `build_draft_prompt` contains `[file modify]`);
   - `changes.test.ts`: `refreshes_one_second_after_turn_completed`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- claude:: ledger::draft`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- claude:: ledger::draft`;
   `npm --prefix ui test -- src/state/changes.test.ts`; `npm run check`.
 
 **Review:** code; that the turn-diff block (group.ts) now shows Claude's line counts in the fake UI (`npm --prefix ui run

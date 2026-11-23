@@ -202,7 +202,8 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         break;
       }
       case "file_changed": {
-        const owner = startedIn.get(e.id); // a change a tool already reported is not another edit
+        // A change a tool already reported is not another edit; adapters name it after the tool (`<tool id>:<n>`).
+        const owner = startedIn.get(e.id) ?? startedIn.get(e.id.replace(/:\d+$/, ""));
         const block = owner ?? current();
         block.items.push(item);
         if (!owner) block.edits++;

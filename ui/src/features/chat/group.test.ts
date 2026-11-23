@@ -164,6 +164,14 @@ test("the Windows shell tool is a command, any other tool is a tool, and a file 
   expect(toolSummary(tools(b[0]), t)).toBe("Ran 2 commands, edited 3 files, used 1 tool");
 });
 
+// S-CH-13
+test("a Claude file change (`<tool id>:0`, after the tool finished) belongs to its Edit and is not counted twice", () => {
+  const b = groupTranscript([tool("edit", "Edit"), done("edit", true), fileChanged("edit:0", "x.ts"), tool("w", "Write"), done("w", true), fileChanged("w:0", "y.ts")]);
+  expect(b).toHaveLength(1);
+  expect(b[0]).toMatchObject({ edits: 2 });
+  expect(toolSummary(tools(b[0]), t)).toBe("Edited 2 files");
+});
+
 test("turn_completed ends a run, thinking and text break it, and rate limits and deltas are invisible", () => {
   const rate = at({ type: "rate_limit", window: "five_hour", used_percent: 3, resets_at: null });
   const delta = at({ type: "assistant_delta", id: "m", delta: "x" });
