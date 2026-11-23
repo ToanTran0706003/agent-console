@@ -276,6 +276,7 @@ test("a prefilled parent opens Advanced with it picked, and a prefilled name fil
 
 test("while a host is picked in the sidebar the session starts on it", async () => {
   const api = new FakeApi();
+  api.seed.hosts.find(h => h.id === "wsl:Ubuntu")!.enabled = false; // a switched-off WSL host is not offered
   api.seed.hosts.push({ id: "wsl:Debian", kind: "wsl", name: "Debian", distro: "Debian", enabled: true, target: null, work_root: "/srv/worktrees" });
   await api.hostSetRepoPath("wsl:Debian", "a-api", "/srv/repos/api");
   api.seed.monitorSnapshots.push({ ...api.seed.monitorSnapshots[0]!, host_id: "wsl:Debian", state: "running" });
@@ -287,7 +288,7 @@ test("while a host is picked in the sidebar the session starts on it", async () 
   });
   await waitFor(() => expect(screen.getByRole("button", { name: /^Tạo/ })).toBeEnabled());
   const host = screen.getByLabelText(/Chạy trên/) as HTMLSelectElement;
-  expect(within(host).getAllByRole("option").map(o => o.textContent)).toEqual(["Máy này", "Ubuntu", "Debian"]);
+  expect(within(host).getAllByRole("option").map(o => o.textContent)).toEqual(["Máy này", "Debian"]); // the disabled WSL host is not offered
   expect(host.value).toBe("wsl:Debian");
   await submit(r.user);
   expect(lastCreate(api).host_id).toBe("wsl:Debian");

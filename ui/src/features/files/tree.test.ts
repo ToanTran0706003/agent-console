@@ -130,6 +130,8 @@ test("a size reads in bytes, KB or MB with one decimal, the decimal sign of the 
   expect(formatSize(1048576 + 1, "en")).toBe("1.0 MB");
   expect(formatSize(5 * 1048576, "vi")).toBe("5,0 MB");
   expect(formatSize(1536 * 1024, "en")).toBe("1.5 MB");
+  expect(formatSize(1073741824 - 1, "en")).toBe("1,024.0 MB");
+  expect(formatSize(4.5 * 1073741824, "vi")).toBe("4,5 GB"); // a distro export
 });
 
 // S-DT-10
