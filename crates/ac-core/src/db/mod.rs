@@ -111,6 +111,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0021_repo_hosts.sql")),
         M::up(include_str!("migrations/0022_ubuntu_hosts.sql")),
         M::up(include_str!("migrations/0023_team_pending_worker_link.sql")),
+        M::up(include_str!("migrations/0024_host_ops.sql")),
     ])
 }
 

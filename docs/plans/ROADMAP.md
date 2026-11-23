@@ -258,7 +258,7 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 
 - [x] M14-T00 Docs: SPEC §22 S-OPS, ARCHITECTURE §16, plan (Q1–Q11 chờ CEO), roadmap, accepted gaps
 - [ ] M14-T01 Spike S5 trên máy dùng một lần: `wsl --export/--import/--terminate`, `ss -ltnp`, `du`, git bundle ra stdout, sudo trong PTY. BLOCKED: chưa có máy dùng một lần
-- [ ] M14-T02 Migration (số trống kế tiếp): bảng `backups`
+- [x] M14-T02 Migration (số trống kế tiếp): bảng `backups`
 - [ ] M14-T03 `OpsService`, runner tiêm vào, chặn khi agent đang chạy, giữ máy, job, `ops_jobs`, `ops_job_cancel` (review bảo mật)
 - [ ] M14-T04 Sao lưu công việc (patch, file chưa theo dõi, bundle), luật sao lưu trước thao tác rủi ro, danh sách, xoá, dọn bản dở (mất dữ liệu)
 - [ ] M14-T05 Distro WSL: danh sách, khởi động, dừng có xác nhận số phiên (review bảo mật, mất dữ liệu)
