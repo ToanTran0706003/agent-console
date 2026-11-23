@@ -353,6 +353,36 @@ export class FakeApi implements Api {
       sessions: sessions.map(s => s.id), working: sessions.filter(s => s.state === "working").map(s => s.id) };
   }
 
+  private reboots = new Map<string, { status: import("../bindings/Maintenance").Maintenance; next: import("../bindings/Phase").Phase[] }>();
+  async rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance> {
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host || typedName.trim() !== host.name) throw new Error("reboot_name_mismatch");
+    const active = this.reboots.get(hostId);
+    if (active && ["waiting", "sending", "following"].includes(active.status.phase)) throw new Error("reboot_running");
+    const check = await this.rebootCheck(hostId);
+    if (!check.allowed) throw new Error("reboot_refused");
+    const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working"].includes(s.state)).map(s => s.id);
+    if (("Now" in mode && mode.Now.confirmed_cut !== working.length) ||
+      ("AfterTurns" in mode && (mode.AfterTurns.max_wait_min < 1 || mode.AfterTurns.max_wait_min > 240))) throw new Error("reboot_mode_invalid");
+    const status: import("../bindings/Maintenance").Maintenance = {
+      hostId, phase: "waiting", mode: structuredClone(mode), working, waitedS: 0, sinceSendS: null, error: null, askedAgain: false,
+    };
+    this.reboots.set(hostId, { status, next: [...(this.seed.rebootPhases ?? ["following", "back"])] });
+    return structuredClone(status);
+  }
+  async rebootCancel(hostId: string): Promise<void> {
+    const run = this.reboots.get(hostId);
+    if (run && ["waiting", "sending", "following"].includes(run.status.phase)) { run.status.phase = "cancelled"; run.next = []; }
+  }
+  async rebootStatus(hostId: string): Promise<import("../bindings/Maintenance").Maintenance | null> {
+    const run = this.reboots.get(hostId);
+    if (!run) return null;
+    const next = run.next.shift();
+    if (next) run.status.phase = next;
+    if (run.status.phase === "following") run.status.sinceSendS = 0;
+    return structuredClone(run.status);
+  }
+
   async lostDismiss(sessionIds: string[]): Promise<void> {
     this.log("lostDismiss", sessionIds);
     for (const id of sessionIds) {

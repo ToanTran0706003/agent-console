@@ -1,6 +1,21 @@
 import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
 
+// S-UB-7, S-UB-8
+it("fake_reboot_flow", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  await expect(api.rebootStart("ssh:demo", "wrong", { AfterTurns: { max_wait_min: 30 } })).rejects.toThrow();
+  expect(await api.rebootStatus("ssh:demo")).toBeNull();
+  expect((await api.rebootStart("ssh:demo", " demo ", { AfterTurns: { max_wait_min: 30 } })).phase).toBe("waiting");
+  await expect(api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } })).rejects.toThrow();
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("following");
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("back");
+  await api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } });
+  await api.rebootCancel("ssh:demo");
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("cancelled");
+});
+
 // S-UB-7
 it("fake_reboot_check_shape", async () => {
   const api = new FakeApi();

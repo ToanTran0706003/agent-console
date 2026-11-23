@@ -96,6 +96,9 @@ export type EventName = keyof EventPayload;
 /** Everything the UI can ask of the backend. Components reach it through `useApi()`. */
 export interface Api {
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck>;
+  rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance>;
+  rebootCancel(hostId: string): Promise<void>;
+  rebootStatus(hostId: string): Promise<import("../bindings/Maintenance").Maintenance | null>;
   sessionScroll(id: string, op: import("../bindings/ScrollOp").ScrollOp, lines: number): Promise<import("../bindings/ScrollState").ScrollState>;
   sessionClearHistory(id: string): Promise<void>;
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]>;

@@ -79,6 +79,13 @@ export class TauriApi implements Api {
   rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
     return invoke("reboot_check", { hostId });
   }
+  rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance> {
+    return invoke("reboot_start", { hostId, typedName, mode });
+  }
+  rebootCancel(hostId: string): Promise<void> { return invoke("reboot_cancel", { hostId }); }
+  rebootStatus(hostId: string): Promise<import("../bindings/Maintenance").Maintenance | null> {
+    return invoke("reboot_status", { hostId });
+  }
   lostList(): Promise<import("../bindings/LostEntry").LostEntry[]> {
     return invoke("lost_list");
   }

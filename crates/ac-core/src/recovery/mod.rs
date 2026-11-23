@@ -342,6 +342,11 @@ impl RecoveryService {
         self.detect_host_with(host, now, running, &mut has_session)
     }
 
+    /// A successful User boot read has already established SSH reachability.
+    pub(crate) fn detect_rebooted_host(&self, host: &Host, now: &BootId) -> Result<()> {
+        self.detect_host_with(host, now, Some(true), &mut has_session)
+    }
+
     pub(crate) fn reconnect(&self, host: &Host) -> Result<()> {
         let ready = running(host);
         let now = self.read_boot(host, ready, true)?;
@@ -557,6 +562,30 @@ mod tests {
     use crate::hosts::boot::{BootId, BootVerdict};
     use crate::model::Host;
     use std::sync::Arc;
+
+    // S-UB-7: follow delegates to the existing conservative lost detector.
+    #[test]
+    fn reboot_back_marks_lost_only_when_tmux_is_missing() {
+        for present in [Some(true), None, Some(false)] {
+            let (service, host) = fixture();
+            service
+                .detect_host_with(
+                    &host,
+                    &BootId {
+                        windows: None,
+                        linux: Some("new".into()),
+                    },
+                    Some(true),
+                    &mut |_, _| present,
+                )
+                .unwrap();
+            let lost = service.lost_list().unwrap();
+            assert_eq!(lost.len(), usize::from(present == Some(false)));
+            if let Some(entry) = lost.first() {
+                assert_eq!(entry.reason, LostReason::HostRebooted);
+            }
+        }
+    }
 
     // S-UB-3
     #[test]
