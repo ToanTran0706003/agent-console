@@ -667,6 +667,7 @@ fn state_restore_failure_records_auto_deny_not_allow() {
                 request_id,
                 decision,
                 auto,
+                ..
             } if request_id == &ids[0] => Some((decision, *auto)),
             _ => None,
         })
