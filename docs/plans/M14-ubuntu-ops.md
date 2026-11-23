@@ -472,7 +472,7 @@ wsl_clone(source: String, name: String) -> OpJob;            // export to a temp
 - Cancel or failure deletes the partial `.tar` and the import folder. A file is never overwritten.
 - If T01 shows that export stops a running distro, export takes the guard and confirm of `wsl_stop`.
 
-- [ ] **Failing tests** (`// S-OPS-4`, `// S-OPS-5`; the recording runner):
+- [x] **Failing tests** (`// S-OPS-4`, `// S-OPS-5`; the recording runner):
   - `export_argv_and_default_path`;
   - `export_needs_free_space`;
   - `export_never_overwrites`;
@@ -484,7 +484,7 @@ wsl_clone(source: String, name: String) -> OpJob;            // export to a temp
   - `cancel_leaves_no_folder`;
   - `clone_is_export_then_import_then_temp_deleted`;
   - `fake_wsl_jobs` (`ui/src/ipc/fake.wsl.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::wsl`; `npm --prefix ui test -- src/ipc/fake.wsl.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::wsl`; `npm --prefix ui test -- src/ipc/fake.wsl.test.ts`;
   `npm run check`.
 
 **Review:** data loss: nothing is replaced or overwritten, and failures clean up; security: paths are `PathBuf` arguments.
