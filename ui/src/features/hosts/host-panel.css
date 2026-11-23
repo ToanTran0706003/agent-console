@@ -18,3 +18,17 @@
 .host-session-title { display: block; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .host-sessions li > span:last-child { text-align: right; white-space: nowrap; }
 .host-sessions-empty { color: var(--muted-foreground); }
+.prepare-host { display: grid; gap: 16px; padding-block: 16px; border-block: 1px solid var(--border); }
+.prepare-host section { display: grid; gap: 0; }
+.prepare-host h3, .prepare-host h4, .prepare-host p { margin: 0; }
+.prepare-host h4 { color: var(--muted-foreground); padding-block: 8px; }
+.prepare-row { display: grid; gap: 8px; padding-block: 12px; border-bottom: 1px solid var(--border); min-width: 0; }
+.prepare-row:last-child { border-bottom: 0; }
+.prepare-row-title, .prepare-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.prepare-row-title { justify-content: space-between; }
+.prepare-description { color: var(--muted-foreground); overflow-wrap: anywhere; }
+.prepare-command { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--hover-fill); font-family: var(--font-mono); }
+.prepare-summary, .prepare-install { padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.prepare-install { display: grid; gap: 8px; }
+
+.prepare-summary.ready { color: var(--status-success); }

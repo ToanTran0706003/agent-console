@@ -439,10 +439,9 @@ export function defaultSeed(): Seed {
     dirtyBackupHosts: ["wsl:Ubuntu"],
     scrollStates: {},
     restoreOutcomes: {},
-    // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).
+    // A lost entry always belongs to a session that exists (Rust reads it from the row).
     lostEntries: [
       { sessionId: "s-sleep", hostId: "ssh:build-box", teamLeadId: "demo-team-lead", reason: "host_rebooted", foundAt: new Date(now).toISOString(), conversation: null },
-      { sessionId: "s-exit", hostId: "wsl:Ubuntu", teamLeadId: null, reason: "wsl_stopped", foundAt: new Date(now).toISOString(), conversation: null },
     ],
     monitorSnapshots: [
       {
@@ -453,7 +452,7 @@ export function defaultSeed(): Seed {
         net_rx_bps: 125_000, net_tx_bps: 24_000, uptime_s: 86_400, alerts: [],
       },
       {
-        host_id: "wsl:Ubuntu", state: "stopped", sample: null, per_core: [], disks: [],
+        host_id: "wsl:Ubuntu", state: "running", sample: history[719]!, per_core: [12, 18, 8, 21], disks: [{ mount: "/", free_gb: 50, total_gb: 100 }],
         health: null,
         net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [],
       },
@@ -526,7 +525,7 @@ export function defaultSeed(): Seed {
     },
     hosts: [
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
-      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true, target: null, work_root: null },
+      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true, target: null, work_root: "/home/demo/work" },
     ],
     watchdogReport: { ok: true, procs: [], owner: [], findings: [], skipped: 0 },
     rebootCheck: {
