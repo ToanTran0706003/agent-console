@@ -173,6 +173,8 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   </section>;
 }
 
+const REOPEN_TIMEOUT_MS = 30_000;
+
 export function HostPanel({ hostId, name, onClose }: { hostId: string; name: string; onClose: () => void }) {
   const t = useT();
   const api = useApi();
@@ -187,8 +189,24 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const [failed, setFailed] = useState(false);
   const [infoFailed, setInfoFailed] = useState(false);
   const [reopening, setReopening] = useState(false);
-  const reopenPending = useRef(false);
+  const reopenPending = useRef<object | null>(null);
   const [reopenError, setReopenError] = useState("");
+  useEffect(() => {
+    reopenPending.current = null; setReopening(false); setReopenError("");
+    return () => { reopenPending.current = null; };
+  }, [hostId]);
+  useEffect(() => {
+    if (snapshot?.state !== "no_data") {
+      reopenPending.current = null; setReopening(false);
+    }
+  }, [snapshot?.state]);
+  useEffect(() => {
+    if (!reopening) return;
+    const timer = setTimeout(() => {
+      reopenPending.current = null; setReopening(false);
+    }, REOPEN_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [reopening]);
   useMonitorPolling({ sessions: hostId === "local" });
   useMonitorWatch(hostId);
   useEffect(() => {
@@ -204,19 +222,23 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const ubuntu = host?.kind === "wsl" || host?.kind === "ssh";
   async function reopen() {
     if (reopenPending.current) return;
-    reopenPending.current = true; setReopening(true); setReopenError("");
+    const request = {};
+    reopenPending.current = request; setReopening(true); setReopenError("");
     try { await api.monitorReopen(hostId); }
-    catch (e) { setReopenError(errorText(e)); }
-    finally { reopenPending.current = false; setReopening(false); }
+    catch (e) {
+      if (reopenPending.current !== request) return;
+      setReopenError(errorText(e));
+      reopenPending.current = null; setReopening(false);
+    }
   }
   return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" terminalKeys>
     {host && host.kind !== "local" && <HostActions key={host.id} host={host} eligible={host.enabled && (host.kind === "docker" || snapshot?.state === "running")} />}
     {!snapshot ? <p>{t("vm09.loading")}</p> : snapshot.state === "no_data" ? <section className="host-panel" aria-label={t("ub20.noData")}>
       <h3>{t("ub20.noData")}</h3>
       <button type="button" className="btn btn-ghost btn-sm" disabled={reopening} aria-busy={reopening} onClick={() => void reopen()}>{t("ub20.reopen")}</button>
-      {reopenError && <p className="modal-error" role="alert">{reopenError}</p>}
+      {reopenError && <p className="modal-error" role="alert">{t("ub20.reopenFailed", { detail: reopenError })}</p>}
     </section> : snapshot.state !== "running" ? <p>{t(snapshot.state === "stopped" ? "vm09.stoppedDescription" : "vm09.unavailable")}</p> : <div className="host-panel">
-      {ubuntu && <HostHealth health={snapshot.health} />}
+      {ubuntu && <HostHealth health={snapshot.health} disks={snapshot.disks} />}
       {hostId.startsWith("wsl:") && <p>{t("vm09.sharedWsl")}</p>}
       <section><h3>{t("vm09.cpu")}</h3><div className="host-core-grid">
         {snapshot.per_core.map((value, index) => <div key={index}>

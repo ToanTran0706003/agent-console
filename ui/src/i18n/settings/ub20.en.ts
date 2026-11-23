@@ -14,7 +14,7 @@ export default {
   "ub20.stale": "Stale reading · {n} seconds ago",
   "ub20.updatesBadge": "Updates · {n}",
   "ub20.failedBadge": "Failed units · {n}",
-  "ub20.lostBadge": "Lost sessions · {n}",
   "ub20.noData": "Connected but no data",
   "ub20.reopen": "Close and reopen",
+  "ub20.reopenFailed": "Could not close and reopen: {detail}",
 };

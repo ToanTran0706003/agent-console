@@ -79,8 +79,8 @@
 .wsh .hf { margin-left: 4px; color: var(--muted-foreground); }
 .wsh > .nl { padding-left: 8px; }
 .nv.nh { height: 36px; }
-.nv.nh.host-has-badges { height: auto; min-height: 36px; padding-block: 4px; }
-.host-row-badges { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
+.nv.nh.host-has-badges { height: auto; min-height: 36px; padding-block: var(--space-1); }
+.host-row-badges { display: flex; flex-wrap: wrap; gap: var(--space-1); padding-top: var(--space-1); }
 .host-row { display: flex; align-items: center; min-width: 0; }
 .host-row > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
 .host-row .nv .nl { display: grid; text-align: left; }

@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Host } from "../../bindings/Host";
-import type { LostEntry } from "../../bindings/LostEntry";
-import { useApi } from "../../ipc/context";
 import { useT } from "../../i18n";
 import { useHosts } from "../../state/hosts";
 import { useSessions } from "../../state/sessions";
@@ -18,27 +16,19 @@ import { HostPanel, monitorHostId } from "../hosts/HostPanel";
  */
 export function HostsSection() {
   const t = useT();
-  const api = useApi();
-  const snapshots = useMonitor(s => s.snapshots);
-  const [lost, setLost] = useState<LostEntry[]>([]);
-  useEffect(() => {
-    let live = true;
-    void api.lostList().then(entries => { if (live) setLost(entries); }, () => { /* Keep the last known counts. */ });
-    return () => { live = false; };
-  }, [api, snapshots]);
   const enabled = useHosts(s => s.hosts).filter(h => h.enabled);
   if (enabled.length === 0) return null;
   return (
     <>
       <div className="nsec">{t("sidebar.hosts")}</div>
       <div className="ngrp">
-        {enabled.map(h => <HostRow key={h.id} h={h} lostCount={lost.filter(entry => entry.hostId === h.id).length} />)}
+        {enabled.map(h => <HostRow key={h.id} h={h} />)}
       </div>
     </>
   );
 }
 
-function HostRow({ h, lostCount }: { h: Host; lostCount: number }) {
+function HostRow({ h }: { h: Host }) {
   const t = useT();
   const filter = useUi(s => s.hostFilter);
   const sessions = useSessions(s => s.byId);
@@ -53,12 +43,11 @@ function HostRow({ h, lostCount }: { h: Host; lostCount: number }) {
   const usage = snapshot?.state === "stopped" ? t("vm09.stopped") : sample ? t("vm09.row", { cpu: Math.round(sample.cpu_pct), ram: sample.ram_total_mb > 0 ? Math.round(sample.ram_used_mb / sample.ram_total_mb * 100) : 0 }) : t("vm09.noData");
   const on = filter === h.id;
   const open = Object.values(sessions).filter(s => s.host_id === h.id && s.state !== "done").length;
-  const health = h.kind === "wsl" || h.kind === "ssh" ? snapshot?.health : null;
+  const health = snapshot?.state === "running" && (h.kind === "wsl" || h.kind === "ssh") ? snapshot.health : null;
   const badges = [
     ...(health?.rebootRequired ? [t("ub20.reboot")] : []),
     ...(health?.updates ? [t("ub20.updatesBadge", { n: health.updates })] : []),
     ...(health?.failedUnits?.length ? [t("ub20.failedBadge", { n: health.failedUnits.length })] : []),
-    ...(lostCount > 0 ? [t("ub20.lostBadge", { n: lostCount })] : []),
   ];
   const label = [h.kind === "local" ? t("host.local") : h.name, t("host.sessions", { n: open }), ...(snapshot?.state === "running" ? [t("host.running")] : []), sample || snapshot?.state === "stopped" ? usage : t("vm09.noData"), ...badges].join(" · ");
   const infoLabel = h.kind === "local" ? t("vm09.infoButtonLocal") : t("vm09.infoButton", { name: h.name });

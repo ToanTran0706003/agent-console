@@ -14,7 +14,7 @@ export default {
   "ub20.stale": "Số liệu cũ · {n} giây trước",
   "ub20.updatesBadge": "Bản cập nhật · {n}",
   "ub20.failedBadge": "Dịch vụ lỗi · {n}",
-  "ub20.lostBadge": "Phiên đã mất · {n}",
   "ub20.noData": "Đã kết nối nhưng không có dữ liệu",
   "ub20.reopen": "Đóng và mở lại",
+  "ub20.reopenFailed": "Không thể đóng và mở lại: {detail}",
 };

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { HostHealth as Health } from "../../bindings/HostHealth";
+import type { DiskUsage } from "../../bindings/DiskUsage";
 import { useT } from "../../i18n";
 
-export function HostHealth({ health }: { health: Health | null }) {
+export function HostHealth({ health, disks: probeDisks }: { health: Health | null; disks: DiskUsage[] }) {
   const t = useT();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -10,6 +11,7 @@ export function HostHealth({ health }: { health: Health | null }) {
     return () => clearInterval(timer);
   }, []);
   const unknown = t("ub20.unknown");
+  const disks = health?.disks.length ? health.disks : probeDisks;
   const age = health ? Math.max(0, Math.floor((now - health.readAtMs) / 1000)) : 0;
   const other = health?.updates != null && health.securityUpdates != null ? Math.max(0, health.updates - health.securityUpdates) : null;
   return <section aria-label={t("ub20.health")}>
@@ -27,6 +29,6 @@ export function HostHealth({ health }: { health: Health | null }) {
       <dt>{t("ub20.failed")}</dt><dd>{health?.failedUnits == null ? unknown : health.failedUnits.length === 0 ? 0 : <ul>{health.failedUnits.map(unit => <li key={unit}>{unit}</li>)}</ul>}</dd>
     </dl>
     <h3>{t("ub20.disks")}</h3>
-    {!health || health.disks.length === 0 ? <p>{unknown}</p> : health.disks.map(disk => <p key={disk.mount}>{t("ub20.disk", { mount: disk.mount, free: Math.round(disk.free_gb * 10) / 10, total: Math.round(disk.total_gb * 10) / 10 })}</p>)}
+    {disks.length === 0 ? <p>{unknown}</p> : disks.map(disk => <p key={disk.mount}>{t("ub20.disk", { mount: disk.mount, free: Math.round(disk.free_gb * 10) / 10, total: Math.round(disk.total_gb * 10) / 10 })}</p>)}
   </section>;
 }

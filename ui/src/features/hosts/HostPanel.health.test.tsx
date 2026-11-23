@@ -2,6 +2,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { HostHealth } from "../../bindings/HostHealth";
+import type { DiskUsage } from "../../bindings/DiskUsage";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import { useHosts } from "../../state/hosts";
@@ -13,19 +14,28 @@ const host = { id: "health-host", kind: "wsl", name: "Ubuntu", distro: "Ubuntu",
 const health = (): HostHealth => ({ readAtMs: Date.now() - 120000, bootId: null, os: "Ubuntu 24.04 LTS", rebootRequired: true, rebootPackages: ["linux-image", "libc6"], updates: 9, securityUpdates: 3, failedUnits: ["example.service"], disks: [{ mount: "/", free_gb: 12, total_gb: 80 }, { mount: "/data", free_gb: 40, total_gb: 100 }] });
 beforeEach(() => { vi.useFakeTimers(); vi.spyOn(document, "hidden", "get").mockReturnValue(false); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
-async function setup(value: HostHealth | null = health(), state: "running" | "no_data" | "stopped" = "running", rows = false, kind: "wsl" | "ssh" = "wsl") {
+async function setup(value: HostHealth | null = health(), state: "running" | "no_data" | "stopped" = "running", rows = false, kind: "wsl" | "ssh" = "wsl", disks: DiskUsage[] = []) {
   const api = new FakeApi();
-  api.seed.monitorSnapshots = [{ ...api.seed.monitorSnapshots[0]!, host_id: host.id, health: value, state }];
+  api.seed.hosts.push({ ...host, kind });
+  api.seed.monitorSnapshots = [{ ...api.seed.monitorSnapshots[0]!, host_id: host.id, health: value, state, disks }];
   const reopen = vi.spyOn(api, "monitorReopen");
-  vi.spyOn(api, "lostList").mockResolvedValue([{ sessionId: "lost", hostId: host.id, teamLeadId: null, reason: "host_rebooted", foundAt: "2026-11-23T00:00:00Z", conversation: null }]);
   renderWithApi(rows ? <HostsSection /> : <HostPanel hostId={host.id} name={host.name} onClose={() => {}} />, api);
   await act(async () => { useHosts.setState({ hosts: [{ ...host, kind }] }); });
   return { api, reopen };
 }
 
+function field(label: string) {
+  return screen.getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
+}
+
 test.each(["wsl", "ssh"] as const)("every health field and stale age on running %s", async kind => {
   await setup(health(), "running", false, kind);
-  for (const text of ["Ubuntu 24.04 LTS", "Cần khởi động lại", "linux-image", "libc6", "example.service", "Bảo mật: 3", "Khác: 6", "/ 12/80 GB", "/data 40/100 GB", "Số liệu cũ · 120 giây trước"]) expect(screen.getByText(text)).toBeInTheDocument();
+  expect(field("Hệ điều hành")).toHaveTextContent(/^Ubuntu 24.04 LTS$/);
+  expect(within(field("Cần khởi động lại")).getByText("Có", { exact: false })).toBeInTheDocument();
+  expect(within(field("Cần khởi động lại")).getAllByRole("listitem").map(row => row.textContent)).toEqual(["linux-image", "libc6"]);
+  expect(field("Bản cập nhật").firstChild?.textContent).toBe("9");
+  expect(within(field("Dịch vụ lỗi")).getByText("example.service")).toBeInTheDocument();
+  for (const text of ["Bảo mật: 3", "Khác: 6", "/ 12/80 GB", "/data 40/100 GB", "Số liệu cũ · 120 giây trước"]) expect(screen.getByText(text)).toBeInTheDocument();
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
   expect(screen.getByText("Số liệu cũ · 125 giây trước")).toBeInTheDocument();
 });
@@ -33,7 +43,9 @@ test.each(["wsl", "ssh"] as const)("every health field and stale age on running 
 test("None health values show dashes rather than zero", async () => {
   await setup({ ...health(), os: null, rebootRequired: null, updates: null, securityUpdates: null, failedUnits: null, disks: [] });
   const section = screen.getByRole("region", { name: "Sức khỏe Ubuntu" });
-  expect(within(section).getAllByText("—").length).toBeGreaterThanOrEqual(5);
+  for (const label of ["Hệ điều hành", "Cần khởi động lại", "Dịch vụ lỗi"]) expect(field(label)).toHaveTextContent(/^—$/);
+  expect(field("Bản cập nhật").firstChild?.textContent).toBe("—");
+  expect(screen.getByText("Ổ đĩa (trống / tổng)").nextElementSibling).toHaveTextContent(/^—$/);
   expect(within(section).getByText("Bảo mật: —")).toBeInTheDocument();
   expect(within(section).getByText("Khác: —")).toBeInTheDocument();
 });
@@ -74,10 +86,25 @@ test("known zero and false are displayed without warning badges", async () => {
   expect(within(row).queryByText("Dịch vụ lỗi · 0")).toBeNull();
 });
 
-test("Hosts row shows reboot update failed-unit and lost-count badges", async () => {
+test.each(["stopped", "no_data"] as const)("Hosts row hides stale health badges when %s", async state => {
+  await setup(health(), state, true);
+  expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ }).querySelector(".host-row-badges")).toBeNull();
+});
+
+test("Hosts row hides badges for null health fields", async () => {
+  await setup({ ...health(), rebootRequired: null, updates: null, securityUpdates: null, failedUnits: null }, "running", true);
+  expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ }).querySelector(".host-row-badges")).toBeNull();
+});
+
+test.each([null, { ...health(), disks: [] }])("probe disks are shown when health has no disks: %j", async value => {
+  await setup(value, "running", false, "wsl", [{ mount: "/probe", free_gb: 25, total_gb: 90 }]);
+  expect(screen.getByText("/probe 25/90 GB")).toBeInTheDocument();
+});
+
+test("Hosts row shows reboot update and failed-unit badges", async () => {
   await setup(health(), "running", true);
   const row = screen.getByRole("button", { name: /Ubuntu.*phiên/ });
-  for (const text of ["Cần khởi động lại", "Bản cập nhật · 9", "Dịch vụ lỗi · 1", "Phiên đã mất · 1"]) {
+  for (const text of ["Cần khởi động lại", "Bản cập nhật · 9", "Dịch vụ lỗi · 1"]) {
     expect(within(row).getByText(text)).toBeInTheDocument();
     expect(row).toHaveAccessibleName(new RegExp(text));
   }
@@ -85,14 +112,37 @@ test("Hosts row shows reboot update failed-unit and lost-count badges", async ()
 
 // S-UB-13
 test("no-data card calls monitorReopen and translates to English", async () => {
-  const { reopen } = await setup(health(), "no_data");
+  const { api, reopen } = await setup(health(), "no_data");
+  const noData = api.seed.monitorSnapshots[0]!;
   expect(screen.getByText("Đã kết nối nhưng không có dữ liệu")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Đóng và mở lại" }));
-  await act(async () => { await Promise.resolve(); });
-  expect(reopen).toHaveBeenCalledExactlyOnceWith(host.id);
   act(() => setLanguage("en"));
   expect(screen.getByText("Connected but no data")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Close and reopen" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close and reopen" }));
+  await act(async () => { await Promise.resolve(); });
+  expect(reopen).toHaveBeenCalledExactlyOnceWith(host.id);
+  expect(api.seed.monitorSnapshots.some(snapshot => snapshot.host_id === host.id)).toBe(false);
+  expect(screen.getByRole("button", { name: "Close and reopen" })).toBeDisabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(screen.queryByRole("region", { name: "Connected but no data" })).toBeNull();
+  api.seed.monitorSnapshots = [noData];
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(screen.getByRole("button", { name: "Close and reopen" })).toBeEnabled();
+});
+
+// S-UB-13
+test("accepted reopen stays disabled until timeout while snapshot is still no-data", async () => {
+  const { reopen } = await setup(health(), "no_data");
+  reopen.mockResolvedValue(undefined);
+  const button = screen.getByRole("button", { name: "Đóng và mở lại" });
+  fireEvent.click(button);
+  await act(async () => { await Promise.resolve(); });
+  expect(button).toBeDisabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(29999); });
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(reopen).toHaveBeenCalledTimes(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(button).toBeEnabled();
 });
 
 // S-UB-13
@@ -107,6 +157,9 @@ test("reopen prevents duplicate requests and allows retry after failure", async 
   expect(reopen).toHaveBeenCalledTimes(1);
   await act(async () => { fail(new Error("reopen failed")); });
   expect(screen.getByRole("alert")).toHaveTextContent("reopen failed");
+  expect(screen.getByRole("alert")).toHaveTextContent("Không thể đóng và mở lại");
+  act(() => setLanguage("en"));
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not close and reopen");
   expect(button).toBeEnabled();
   fireEvent.click(button);
   await act(async () => { await Promise.resolve(); });
