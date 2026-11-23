@@ -81,6 +81,9 @@ export class TauriApi implements Api {
     return invoke("watchdog_report", { hostId });
   }
   wslDistros(): Promise<import("../bindings/Distro").Distro[]> { return invoke("wsl_distros"); }
+  wslExport(name: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob> { return invoke("wsl_export", { name, folder }); }
+  wslImport(name: string, tarPath: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob> { return invoke("wsl_import", { name, tarPath, folder }); }
+  wslClone(source: string, name: string): Promise<import("../bindings/OpJob").OpJob> { return invoke("wsl_clone", { source, name }); }
   wslStart(name: string): Promise<void> { return invoke("wsl_start", { name }); }
   wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void> { return invoke("wsl_stop", { name, confirmedSessions, backupId }); }
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> { return invoke("ops_jobs"); }

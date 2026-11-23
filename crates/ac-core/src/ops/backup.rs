@@ -299,14 +299,38 @@ fn sweep_incomplete_with(
 ) -> Result<()> {
     let rows = {
         let conn = db.conn();
-        let mut stmt = conn.prepare("SELECT id,path FROM backups WHERE complete=0")?;
+        let mut stmt = conn.prepare("SELECT id,path,kind FROM backups WHERE complete=0")?;
         let rows = stmt
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         rows
     };
-    for (id, path) in rows {
-        if let Ok(path) = work_path(&data_dir.join("backups"), Path::new(&path)) {
+    for (id, path, kind) in rows {
+        let path = Path::new(&path);
+        if kind == "distro" {
+            // A picked export folder may be outside app data. Remove only the recorded tar,
+            // never a folder or a reparse point, and keep the row when removal fails.
+            if !path.is_absolute()
+                || path.components().any(|c| c == Component::ParentDir)
+                || !path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("tar"))
+            {
+                continue;
+            }
+            match std::fs::symlink_metadata(path) {
+                Ok(meta) if !meta.is_file() || distro_reparse(&meta) => continue,
+                Ok(_) if remove(path).is_err() => continue,
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
+                _ => {}
+            }
+        } else if let Ok(path) = work_path(&data_dir.join("backups"), path) {
             match std::fs::symlink_metadata(&path) {
                 Ok(_) if remove(&path).is_err() => continue,
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
@@ -317,6 +341,18 @@ fn sweep_incomplete_with(
             .execute("DELETE FROM backups WHERE id=?1 AND complete=0", [id])?;
     }
     Ok(())
+}
+
+fn distro_reparse(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
 }
 
 fn slug(text: &str, prefix: &str) -> String {
@@ -689,7 +725,10 @@ impl OpsService {
                         return Err(refused());
                     }
                     let metadata = std::fs::symlink_metadata(path).map_err(|_| refused())?;
-                    if !metadata.is_file() || metadata.len() != backup.bytes {
+                    if !metadata.is_file()
+                        || distro_reparse(&metadata)
+                        || metadata.len() != backup.bytes
+                    {
                         return Err(refused());
                     }
                     std::fs::remove_file(path)?;

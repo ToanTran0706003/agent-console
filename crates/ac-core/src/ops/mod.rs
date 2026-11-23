@@ -579,6 +579,10 @@ impl OpsService {
                 if matches!(&result, Ok(Err(error)) if error.to_string() == "op_backup_too_big") {
                     finalizer.error = "op_backup_too_big";
                 }
+                if matches!(&result, Ok(Err(error)) if error.to_string() == "import_left_registered")
+                {
+                    finalizer.error = "import_left_registered";
+                }
                 let (cancelled, handle) = {
                     let mut state = control
                         .state
@@ -664,9 +668,9 @@ impl OpKind {
             Self::Reboot => "op_reboot",
             Self::DistroStart => "wsl_start",
             Self::DistroStop => "wsl_stop",
-            Self::DistroExport => "op_distro_export",
-            Self::DistroImport => "op_distro_import",
-            Self::DistroClone => "op_distro_clone",
+            Self::DistroExport => "wsl_export",
+            Self::DistroImport => "wsl_import",
+            Self::DistroClone => "wsl_clone",
             Self::Backup => "backup_create",
             Self::DiskScan => "op_disk_scan",
             Self::Cleanup => "op_cleanup",

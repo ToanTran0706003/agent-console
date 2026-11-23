@@ -98,6 +98,9 @@ export interface Api {
   // M13-T16: read-only watchdog reports.
   watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport>;
   wslDistros(): Promise<import("../bindings/Distro").Distro[]>;
+  wslExport(name: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob>;
+  wslImport(name: string, tarPath: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob>;
+  wslClone(source: string, name: string): Promise<import("../bindings/OpJob").OpJob>;
   wslStart(name: string): Promise<void>;
   wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void>;
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]>;
