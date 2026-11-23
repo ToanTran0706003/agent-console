@@ -4,6 +4,16 @@ use ac_core::recovery::{LostEntry, RestoreResult, TeamRestoreReport};
 use ac_core::sessions::terminal::{ScrollOp, ScrollState};
 use tauri::AppHandle;
 
+// M13-T16: read-only watchdog IPC.
+#[tauri::command]
+pub async fn watchdog_report(
+    app: AppHandle,
+    host_id: String,
+) -> Result<ac_core::hosts::watchdog::WatchdogReport, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.watchdog_report(host_id)).await
+}
+
 #[tauri::command]
 pub async fn ssh_key_create(
     app: AppHandle,

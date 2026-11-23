@@ -1,0 +1,1606 @@
+//! Read-only process watchdog. Reports and command fingerprints stay in memory.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+use ts_rs::TS;
+
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+const SCAN_TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const SCAN_PERIOD: Duration = Duration::from_secs(20);
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+// One period plus one bounded scan; a longer hole proves no continuity.
+const CPU_MAX_GAP_MS: u64 = 40_000;
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+const CLOCK_TICKS_PER_SECOND: u64 = 100;
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+const TMUX_SOCKET_PREFIX: &str = "ac-";
+
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+pub const SCAN_SCRIPT: &str = r#"export LC_ALL=C
+proc_root="${1:-/proc}"
+rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1
+records=$(printf '%s
+' "$rows" | while read -r pid ppid uid rss elapsed args; do
+  [ -n "$pid" ] || exit 1
+  if [ ! -r "$proc_root/$pid/stat" ]; then
+    [ ! -d "$proc_root/$pid" ] && continue
+    exit 1
+  fi
+  stat=$(cat "$proc_root/$pid/stat") || continue
+  row=$(ps -p "$pid" -o pid=,ppid=,uid=,rss=,etimes=,args=) || continue
+  read -r sample_pid ppid uid rss elapsed args <<AC_WATCHDOG_PS
+$row
+AC_WATCHDOG_PS
+  [ "$sample_pid" = "$pid" ] || continue
+  fields=${stat##*) }
+  [ "$fields" != "$stat" ] || exit 1
+  comm=${stat%)*}
+  comm=${comm#*(}
+  comm=$(printf '%s' "$comm" | tr '
+	' '??') || exit 1
+  set -- $fields
+  [ "$#" -ge 20 ] || exit 1
+  stat_ppid=$2
+  shift 11
+  utime=$1
+  stime=$2
+  shift 8
+  start=$1
+  [ "$stat_ppid" = "$ppid" ] || continue
+  fingerprint=$(sha256sum "$proc_root/$pid/cmdline") || continue
+  fingerprint=${fingerprint%% *}
+  after=$(cat "$proc_root/$pid/stat") || continue
+  fields=${after##*) }
+  [ "$fields" != "$after" ] || continue
+  set -- $fields
+  [ "$#" -ge 20 ] || continue
+  shift 19
+  end_start=$1
+  [ "$start" = "$end_start" ] || continue
+  printf 'P %s	%s	%s	%s	%s	%s	%s
+' "$pid" "$ppid" "$uid" "$rss" "$elapsed" "$comm" "$args"
+  printf '%s
+' "S $pid $stat_ppid $start $utime $stime $end_start" "C $pid $fingerprint"
+done) || exit 1
+echo @@ps
+printf '%s
+' "$records" | sed -n 's/^P //p' || exit 1
+echo @@stat
+printf '%s
+' "$records" | sed -n 's/^S //p' || exit 1
+echo @@cmdline
+printf '%s
+' "$records" | sed -n 's/^C //p' || exit 1
+echo @@servers
+uid=$(id -u) || exit 1
+for socket in "${TMUX_TMPDIR:-/tmp}/tmux-$uid"/ac-*; do
+  [ -S "$socket" ] || continue
+  server=$(tmux -S "$socket" display-message -p '#{pid} #{socket_path}') || exit 1
+  case "$records" in *"
+S ${server%% *} "*) printf '%s
+' "$server" ;; esac
+done
+echo @@end
+"#;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProcInfo {
+    pub pid: u32,
+    pub ppid: u32,
+    pub uid: u32,
+    #[ts(type = "number")]
+    pub start_ticks: u64,
+    #[ts(type = "number")]
+    pub rss_mb: u64,
+    pub cpu_pct: f32,
+    #[ts(type = "number")]
+    pub elapsed_s: u64,
+    pub comm: String,
+    pub args: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Rule {
+    RamMb(#[ts(type = "number")] u64),
+    CpuPctFor { pct: u32, secs: u32 },
+    CompilerCount { names: Vec<String>, max: u32 },
+    SessionRam,
+    SessionCpu,
+    TeamRam,
+    TeamCpu,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Finding {
+    pub rule: Rule,
+    pub pids: Vec<u32>,
+    pub session_id: Option<String>,
+    #[ts(type = "number")]
+    pub first_seen_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WatchdogReport {
+    pub host_id: String,
+    pub ok: bool,
+    pub procs: Vec<ProcInfo>,
+    pub owner: Vec<(u32, String)>,
+    pub findings: Vec<Finding>,
+    /// Records dropped from this scan: a PID that changed or ended mid-scan, an unreadable line.
+    pub skipped: u32,
+}
+
+pub fn owner_of(procs: &[ProcInfo], tmux_servers: &[(u32, String)]) -> Vec<(u32, String)> {
+    let parents: BTreeMap<_, _> = procs.iter().map(|p| (p.pid, p.ppid)).collect();
+    let servers: BTreeMap<_, _> = tmux_servers.iter().map(|(pid, id)| (*pid, id)).collect();
+    procs
+        .iter()
+        .filter_map(|p| {
+            if servers.contains_key(&p.pid) {
+                return None;
+            }
+            let mut seen = BTreeSet::from([p.pid]);
+            let mut ancestor = p.ppid;
+            while seen.insert(ancestor) {
+                if let Some(id) = servers.get(&ancestor) {
+                    return Some((p.pid, (*id).clone()));
+                }
+                ancestor = *parents.get(&ancestor)?;
+            }
+            None
+        })
+        .collect()
+}
+
+fn section<'a>(lines: &mut std::str::Lines<'a>, end: &str) -> Option<Vec<&'a str>> {
+    let mut records = Vec::new();
+    loop {
+        let line = lines.next()?;
+        if line == end {
+            return Some(records);
+        }
+        records.push(line);
+    }
+}
+
+/// Complete, ordered sections only, else no scan. Inside them a record that does not parse, or
+/// whose PID lacks one matching record in every section, is skipped and counted.
+fn parse_scan(text: &str) -> Option<Scan> {
+    let mut lines = text.lines();
+    if lines.next()? != "@@ps" {
+        return None;
+    }
+    let ps = section(&mut lines, "@@stat")?;
+    let stat = section(&mut lines, "@@cmdline")?;
+    let cmdline = section(&mut lines, "@@servers")?;
+    let server_lines = section(&mut lines, "@@end")?;
+    if lines.any(|l| !l.trim().is_empty()) {
+        return None;
+    }
+    // A PID with two records in one section has no single identity.
+    let mut bad = BTreeSet::new();
+    let mut stats = BTreeMap::new();
+    for line in &stat {
+        let record = (|| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.len() != 6 {
+                return None;
+            }
+            let start = fields[2].parse::<u64>().ok()?;
+            (start == fields[5].parse::<u64>().ok()?).then_some(())?;
+            let ticks = fields[3]
+                .parse::<u64>()
+                .ok()?
+                .checked_add(fields[4].parse::<u64>().ok()?)?;
+            Some((
+                fields[0].parse::<u32>().ok()?,
+                (fields[1].parse::<u32>().ok()?, start, ticks),
+            ))
+        })();
+        if let Some((pid, value)) = record {
+            if stats.insert(pid, value).is_some() {
+                bad.insert(pid);
+            }
+        }
+    }
+    let mut hashes = BTreeMap::new();
+    for line in &cmdline {
+        let Some((pid, hash)) = line.split_once(' ') else {
+            continue;
+        };
+        let Ok(pid) = pid.parse::<u32>() else {
+            continue;
+        };
+        if hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            && hashes.insert(pid, hash.to_ascii_lowercase()).is_some()
+        {
+            bad.insert(pid);
+        }
+    }
+    let mut procs = Vec::new();
+    let mut cpu_ticks = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    for line in &ps {
+        let record = (|| {
+            let mut columns = line.splitn(7, '\t');
+            let mut column = || columns.next();
+            let pid = column()?.parse::<u32>().ok()?;
+            let ppid = column()?.parse::<u32>().ok()?;
+            let uid = column()?.parse::<u32>().ok()?;
+            let rss_kb = column()?.parse::<u64>().ok()?;
+            let elapsed_s = column()?.parse::<u64>().ok()?;
+            let comm = column()?;
+            let args = column()?;
+            (pid != 0 && hashes.contains_key(&pid)).then_some(())?;
+            let &(stat_ppid, start_ticks, ticks) = stats.get(&pid)?;
+            (ppid == stat_ppid).then_some(())?;
+            Some((
+                ProcInfo {
+                    pid,
+                    ppid,
+                    uid,
+                    start_ticks,
+                    rss_mb: rss_kb / 1024,
+                    cpu_pct: 0.0,
+                    elapsed_s,
+                    comm: comm.into(),
+                    args: args.chars().take(200).collect(),
+                },
+                ticks,
+            ))
+        })();
+        if let Some((p, ticks)) = record {
+            if !seen.insert(p.pid) {
+                bad.insert(p.pid);
+            }
+            cpu_ticks.insert((p.pid, p.start_ticks), ticks);
+            procs.push(p);
+        }
+    }
+    procs.retain(|p| !bad.contains(&p.pid));
+    cpu_ticks.retain(|(pid, _), _| !bad.contains(pid));
+    hashes.retain(|pid, _| procs.iter().any(|p| p.pid == *pid));
+    let mut servers: Vec<(u32, String)> = Vec::new();
+    for line in &server_lines {
+        let record = (|| {
+            let (pid, path) = line.split_once(' ')?;
+            let pid = pid.parse::<u32>().ok()?;
+            let id = path.rsplit('/').next()?.strip_prefix(TMUX_SOCKET_PREFIX)?;
+            (super::conversation::valid_conversation_id(id)
+                && hashes.contains_key(&pid)
+                && !servers.iter().any(|(p, _)| *p == pid))
+            .then(|| (pid, id.to_owned()))
+        })();
+        servers.extend(record);
+    }
+    if procs.is_empty() {
+        return None;
+    }
+    // Each kept process used one record in each of three sections, each kept server one.
+    let skipped = (ps.len() + stat.len() + cmdline.len() + server_lines.len()
+        - 3 * procs.len()
+        - servers.len()) as u32;
+    Some(Scan {
+        procs,
+        servers,
+        hashes,
+        cpu_ticks,
+        skipped,
+    })
+}
+struct Scan {
+    procs: Vec<ProcInfo>,
+    servers: Vec<(u32, String)>,
+    hashes: BTreeMap<u32, String>,
+    cpu_ticks: BTreeMap<(u32, u64), u64>,
+    skipped: u32,
+}
+
+#[derive(Default)]
+pub(crate) struct History {
+    cpu: BTreeMap<(usize, u32, u64), u64>,
+    hashes: BTreeMap<u32, String>,
+    samples: BTreeMap<(u32, u64), u64>,
+    last_ms: Option<u64>,
+    last_rules: Vec<Rule>,
+}
+impl History {
+    fn report(
+        &mut self,
+        host: &str,
+        scan: Option<Scan>,
+        rules: &[Rule],
+        now: u64,
+    ) -> WatchdogReport {
+        let Some(mut scan) = scan else {
+            self.cpu.clear();
+            self.hashes.clear();
+            self.samples.clear();
+            self.last_ms = None;
+            return unknown(host);
+        };
+        if self
+            .last_ms
+            .is_some_and(|last| now < last || now - last > CPU_MAX_GAP_MS)
+            || self.last_rules != rules
+        {
+            self.cpu.clear();
+        }
+        let elapsed = self
+            .last_ms
+            .and_then(|last| now.checked_sub(last))
+            .filter(|ms| *ms > 0 && *ms <= CPU_MAX_GAP_MS);
+        let mut measured = BTreeSet::new();
+        if let Some(ms) = elapsed {
+            for p in &mut scan.procs {
+                let key = (p.pid, p.start_ticks);
+                if let Some(delta) = self
+                    .samples
+                    .get(&key)
+                    .and_then(|prev| scan.cpu_ticks.get(&key)?.checked_sub(*prev))
+                {
+                    p.cpu_pct = (delta as f64 * 100_000.0
+                        / (CLOCK_TICKS_PER_SECOND as f64 * ms as f64))
+                        as f32;
+                    measured.insert(key);
+                }
+            }
+        }
+        let interval_start = self.last_ms.unwrap_or(now);
+        self.samples = scan.cpu_ticks;
+        self.last_ms = Some(now);
+        self.last_rules = rules.to_vec();
+        self.hashes = scan.hashes;
+        let owner = owner_of(&scan.procs, &scan.servers);
+        let mut findings = Vec::new();
+        let mut above = BTreeSet::new();
+        for (index, rule) in rules.iter().enumerate() {
+            let mut finding = |pids: Vec<u32>, first_seen_ms| {
+                let session_id = pids
+                    .first()
+                    .and_then(|pid| owner.iter().find(|(p, _)| p == pid))
+                    .map(|(_, id)| id.clone());
+                let session_id = session_id
+                    .filter(|id| pids.iter().all(|pid| owner.contains(&(*pid, id.clone()))));
+                findings.push(Finding {
+                    rule: rule.clone(),
+                    pids,
+                    session_id,
+                    first_seen_ms,
+                });
+            };
+            match rule {
+                Rule::RamMb(mb) => {
+                    for p in &scan.procs {
+                        if p.rss_mb >= *mb {
+                            finding(vec![p.pid], now);
+                        }
+                    }
+                }
+                Rule::CpuPctFor { pct, secs } => {
+                    for p in &scan.procs {
+                        if measured.contains(&(p.pid, p.start_ticks)) && p.cpu_pct >= *pct as f32 {
+                            let key = (index, p.pid, p.start_ticks);
+                            above.insert(key);
+                            let first = *self.cpu.entry(key).or_insert(interval_start);
+                            if now.saturating_sub(first) >= u64::from(*secs) * 1000 {
+                                finding(vec![p.pid], first);
+                            }
+                        }
+                    }
+                }
+                Rule::CompilerCount { names, max } => {
+                    for name in names.iter().collect::<BTreeSet<_>>() {
+                        let pids: Vec<_> = scan
+                            .procs
+                            .iter()
+                            .filter(|p| &p.comm == name)
+                            .map(|p| p.pid)
+                            .collect();
+                        if pids.len() > *max as usize {
+                            finding(pids, now);
+                        }
+                    }
+                }
+                // T17 supplies the session/team limit evaluation; T16 never acts.
+                _ => {}
+            }
+        }
+        self.cpu.retain(|key, _| above.contains(key));
+        WatchdogReport {
+            host_id: host.into(),
+            ok: true,
+            procs: scan.procs,
+            owner,
+            findings,
+            skipped: scan.skipped,
+        }
+    }
+}
+
+pub fn default_rules() -> Vec<Rule> {
+    vec![
+        Rule::RamMb(6144),
+        Rule::CpuPctFor {
+            pct: 350,
+            secs: 120,
+        },
+        Rule::CompilerCount {
+            names: ["cc1", "cc1plus", "clang", "rustc", "javac", "dotnet"]
+                .map(str::to_owned)
+                .to_vec(),
+            max: 6,
+        },
+    ]
+}
+fn unknown(host: &str) -> WatchdogReport {
+    WatchdogReport {
+        host_id: host.into(),
+        ok: false,
+        procs: vec![],
+        owner: vec![],
+        findings: vec![],
+        skipped: 0,
+    }
+}
+#[derive(Default)]
+struct Cadence(BTreeMap<String, u64>);
+impl Cadence {
+    fn run(
+        &mut self,
+        host: &str,
+        now: u64,
+        watched: bool,
+        running: bool,
+        off: bool,
+        runner: impl FnOnce(),
+    ) {
+        if off || (!watched && !running) {
+            self.0.remove(host);
+            return;
+        }
+        if self
+            .0
+            .get(host)
+            .is_some_and(|last| now.saturating_sub(*last) < SCAN_PERIOD.as_millis() as u64)
+        {
+            return;
+        }
+        self.0.insert(host.into(), now);
+        runner();
+    }
+}
+
+type ReadScan = Arc<dyn Fn(&crate::model::Host, &dyn Fn() -> bool) -> Option<Scan> + Send + Sync>;
+pub(crate) type Watched = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+fn read_scan(host: &crate::model::Host, allowed: &dyn Fn() -> bool) -> Option<Scan> {
+    read_scan_via(
+        host,
+        allowed,
+        crate::monitor::remote::read_wsl_running,
+        |command, ready| {
+            super::gate::HostGate::global()
+                .run_if(
+                    &host.id,
+                    super::gate::Priority::Background,
+                    Some(SCAN_PERIOD),
+                    ready,
+                    command,
+                    SCAN_TIMEOUT,
+                )
+                .ok()
+                .flatten()
+        },
+    )
+}
+
+fn read_scan_via(
+    host: &crate::model::Host,
+    allowed: &dyn Fn() -> bool,
+    running: impl FnOnce() -> Option<Vec<String>>,
+    run: impl FnOnce(
+        std::process::Command,
+        Box<dyn FnOnce() -> bool + '_>,
+    ) -> Option<crate::proc::Captured>,
+) -> Option<Scan> {
+    let (program, args) =
+        super::exec::host_argv(host, None, "sh", &["-c", SCAN_SCRIPT, "sh"]).ok()?;
+    let mut command = crate::proc::cmd(program);
+    command.args(args);
+    let result = run(
+        command,
+        Box::new(|| crate::recovery::wsl_ready(host, running) && allowed()),
+    )?;
+    result.success.then(|| parse_scan(&result.stdout)).flatten()
+}
+
+fn settings(db: &crate::db::Db) -> crate::settings_blocks::hosts_ops::WatchdogSettings {
+    let raw: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT value_json FROM settings WHERE key='hosts_ops'",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    raw.and_then(|s| serde_json::from_str::<crate::settings_blocks::HostsOpsSettings>(&s).ok())
+        .unwrap_or_default()
+        .watchdog
+}
+fn running_hosts(db: &crate::db::Db) -> BTreeSet<String> {
+    let conn = db.conn();
+    let Ok(mut statement) = conn.prepare("SELECT DISTINCT host_id FROM sessions WHERE state IN ('starting','working','needs_permission','waiting_input','disconnected')") else { return BTreeSet::new(); };
+    statement
+        .query_map([], |r| r.get(0))
+        .ok()
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+}
+
+/// One bounded read at a time per host; the sampler thread never waits for a scan.
+pub(crate) struct Sampler {
+    db: Arc<crate::db::Db>,
+    epoch: Instant,
+    cadence: Cadence,
+    jobs: BTreeMap<String, JoinHandle<()>>,
+    reports: Arc<Mutex<Reports>>,
+    read: ReadScan,
+}
+impl Sampler {
+    pub(crate) fn new(db: Arc<crate::db::Db>) -> Self {
+        Self {
+            reports: db.2.clone(),
+            db,
+            epoch: Instant::now(),
+            cadence: Cadence::default(),
+            jobs: BTreeMap::new(),
+            read: Arc::new(read_scan),
+        }
+    }
+    pub(crate) fn report(&self, host: &str) -> WatchdogReport {
+        if settings(&self.db).off_hosts.iter().any(|id| id == host)
+            || !super::HostService::new(self.db.clone())
+                .get(host)
+                .is_ok_and(|h| h.enabled)
+        {
+            return unknown(host);
+        }
+        self.reports
+            .lock()
+            .unwrap()
+            .get(host)
+            .map(|(_, r)| r.clone())
+            .unwrap_or_else(|| unknown(host))
+    }
+    pub(crate) fn tick(&mut self, now: Instant, watched: Watched) {
+        let config = settings(&self.db);
+        let running = running_hosts(&self.db);
+        let hosts = super::HostService::new(self.db.clone())
+            .list()
+            .unwrap_or_default();
+        let now_ms = now.saturating_duration_since(self.epoch).as_millis() as u64;
+        for host in hosts.into_iter().filter(|h| {
+            matches!(
+                h.kind,
+                crate::model::HostKind::Ssh | crate::model::HostKind::Wsl
+            )
+        }) {
+            let wanted = watched(&host.id) || running.contains(&host.id);
+            let off = !host.enabled || config.off_hosts.contains(&host.id);
+            if off || !wanted {
+                self.reports.lock().unwrap().remove(&host.id);
+            }
+            if self.jobs.get(&host.id).is_some_and(|j| !j.is_finished()) {
+                continue;
+            }
+            if let Some(job) = self.jobs.remove(&host.id) {
+                let _ = job.join();
+            }
+            let (db, read, reports, watched) = (
+                self.db.clone(),
+                self.read.clone(),
+                self.reports.clone(),
+                watched.clone(),
+            );
+            let mut job = None;
+            let mut attempted = false;
+            let epoch = self.epoch;
+            self.cadence.run(
+                &host.id,
+                now_ms,
+                watched(&host.id),
+                running.contains(&host.id),
+                off,
+                || {
+                    attempted = true;
+                    let host = host.clone();
+                    let generation = reports.lock().unwrap().generation(&host.id);
+                    job = std::thread::Builder::new()
+                        .name("ac-watchdog".into())
+                        .spawn(move || {
+                            collect_at(&db, &host, &read, &reports, &*watched, generation, || {
+                                epoch.elapsed().as_millis() as u64
+                            });
+                        })
+                        .ok();
+                },
+            );
+            if let Some(job) = job {
+                self.jobs.insert(host.id, job);
+            } else if attempted {
+                // Thread creation failed: an old clean report is no longer evidence.
+                self.reports.lock().unwrap().remove(&host.id);
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Reports {
+    entries: BTreeMap<String, (History, WatchdogReport)>,
+    generations: BTreeMap<String, u64>,
+}
+impl Reports {
+    fn generation(&self, host: &str) -> u64 {
+        self.generations.get(host).copied().unwrap_or_default()
+    }
+    pub(crate) fn invalidate(&mut self, host: &str) {
+        self.entries.remove(host);
+        *self.generations.entry(host.into()).or_default() += 1;
+    }
+}
+impl std::ops::Deref for Reports {
+    type Target = BTreeMap<String, (History, WatchdogReport)>;
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+impl std::ops::DerefMut for Reports {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.entries
+    }
+}
+
+#[cfg(test)]
+fn collect(
+    db: &Arc<crate::db::Db>,
+    host: &crate::model::Host,
+    read: &ReadScan,
+    reports: &Mutex<Reports>,
+    watched: &dyn Fn(&str) -> bool,
+    clock: impl FnOnce() -> u64,
+) {
+    let generation = reports.lock().unwrap().generation(&host.id);
+    collect_at(db, host, read, reports, watched, generation, clock);
+}
+
+fn collect_at(
+    db: &Arc<crate::db::Db>,
+    host: &crate::model::Host,
+    read: &ReadScan,
+    reports: &Mutex<Reports>,
+    watched: &dyn Fn(&str) -> bool,
+    generation: u64,
+    clock: impl FnOnce() -> u64,
+) {
+    if reports.lock().unwrap().generation(&host.id) != generation {
+        return;
+    }
+    let allowed = || {
+        let config = settings(db);
+        let enabled = super::HostService::new(db.clone())
+            .get(&host.id)
+            .is_ok_and(|h| h.enabled && h == *host);
+        enabled
+            && !config.off_hosts.contains(&host.id)
+            && (watched(&host.id) || running_hosts(db).contains(&host.id))
+    };
+    let scan = read(host, &allowed).and_then(|mut scan| {
+        let conn = db.conn();
+        let mut statement = conn
+            .prepare("SELECT id FROM sessions WHERE host_id=?1")
+            .ok()?;
+        let sessions: BTreeSet<String> = statement
+            .query_map([&host.id], |r| r.get(0))
+            .ok()?
+            .collect::<rusqlite::Result<_>>()
+            .ok()?;
+        scan.servers.retain(|(_, id)| sessions.contains(id));
+        Some(scan)
+    });
+    let mut entries = reports.lock().unwrap();
+    if entries.generation(&host.id) != generation {
+        return;
+    }
+    if !allowed() {
+        entries.remove(&host.id);
+        return;
+    }
+    let (history, report) = entries
+        .entry(host.id.clone())
+        .or_insert_with(|| (History::default(), unknown(&host.id)));
+    *report = history.report(&host.id, scan, &settings(db).rules, clock());
+}
+
+impl crate::Core {
+    pub fn watchdog_report(&self, host_id: String) -> crate::Result<WatchdogReport> {
+        self.hosts.get(&host_id)?;
+        Ok(self.monitor()?.watchdog_report(&host_id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const FIXTURE: &str = include_str!("../../../../fixtures/protocol/ubuntu/ps-2204.txt");
+    const SESSION: &str = "11111111-1111-4111-8111-111111111111";
+    // S-UB-9
+    #[test]
+    fn cpu_recent_load_crosses_after_120s_and_stopped_load_resets() {
+        let mut h = History::default();
+        for t in (0..=140_000).step_by(20_000) {
+            let mut text = FIXTURE.to_owned();
+            text = text.replace("11 10 420 0 0", &format!("11 10 420 {} 0", t * 400 / 1000));
+            let r = h.report("demo", parse_scan(&text), &default_rules(), t);
+            let cpu: Vec<_> = r
+                .findings
+                .iter()
+                .filter(|f| matches!(f.rule, Rule::CpuPctFor { .. }))
+                .collect();
+            assert_eq!(cpu.len(), usize::from(t >= 120_000), "CPU delta at {t}");
+            if t > 0 {
+                assert_eq!(r.procs[1].cpu_pct, 400.0);
+            }
+        }
+        // The lifetime average can remain high, but a stopped load has no
+        // additional ticks and must clear the finding on the very next scan.
+        for t in (160_000..=300_000).step_by(20_000) {
+            let text = FIXTURE.replace("11 10 420 0 0", "11 10 420 56000 0");
+            let r = h.report("demo", parse_scan(&text), &default_rules(), t);
+            assert_eq!(r.procs[1].cpu_pct, 0.0);
+            assert!(r
+                .findings
+                .iter()
+                .all(|f| !matches!(f.rule, Rule::CpuPctFor { .. })));
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn stopped_cpu_load_does_not_keep_counting() {
+        let mut h = History::default();
+        for t in (0..=140_000).step_by(20_000) {
+            let r = h.report("demo", parse_scan(FIXTURE), &default_rules(), t);
+            assert!(
+                r.findings
+                    .iter()
+                    .all(|f| !matches!(f.rule, Rule::CpuPctFor { .. })),
+                "stopped load at {t}"
+            );
+            assert_eq!(r.procs[1].cpu_pct, 0.0);
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn cmdline_argument_boundaries_have_distinct_fingerprints() {
+        // SHA-256 of argv ["tool", "a b", "c"] and ["tool", "a", "b c"],
+        // with each argument NUL-terminated (identical display, different bytes).
+        let a = "7fc96b2a22e37bd082c9b8b526907a255ab9b3050c323ad93ff193deb1692138";
+        let b = "c6ed64da3caef66865e90017f0806155b1c9369518c8756308c7a7245a189809";
+        let text = FIXTURE
+            .replace(
+                "90bf56cdb5a96d1695f576d800f10a07bf9be5c2462196509ec852ef94f0eab8",
+                a,
+            )
+            .replace("demo-task", "tool a b c");
+        let left = parse_scan(&text).expect("framed cmdline fingerprints");
+        let right = parse_scan(&text.replace(&format!("11 {a}"), &format!("11 {b}"))).unwrap();
+        assert_eq!(left.procs[1].args, right.procs[1].args);
+        assert_ne!(left.hashes[&11], right.hashes[&11]);
+    }
+    // S-UB-9
+    #[test]
+    fn foreign_host_socket_owns_nothing_here() {
+        let (sampler, _) = sampler();
+        sampler.db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:other','ssh','Other','other',1); INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('demo','Demo','/demo','folder','blue','0')").unwrap();
+        sampler.db.conn().execute("INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES (?1,'demo','ssh:other','Demo','demo','blank','terminal','working','0','0')", [SESSION]).unwrap();
+        let host = super::super::HostService::new(sampler.db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        collect(
+            &sampler.db,
+            &host,
+            &sampler.read,
+            &sampler.reports,
+            &|_| true,
+            || 0,
+        );
+        assert!(sampler.report("ssh:demo").owner.is_empty());
+        sampler
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id='ssh:demo' WHERE id=?1",
+                [SESSION],
+            )
+            .unwrap();
+        collect(
+            &sampler.db,
+            &host,
+            &sampler.read,
+            &sampler.reports,
+            &|_| true,
+            || 20_000,
+        );
+        assert_eq!(
+            sampler.report("ssh:demo").owner,
+            [(11, SESSION.into()), (12, SESSION.into())]
+        );
+    }
+    // S-UB-9
+    #[test]
+    fn stat_comm_newlines_never_enter_record_framing() {
+        assert!(
+            !SCAN_SCRIPT.contains("\"S $stat\""),
+            "raw comm can contain newline and parentheses"
+        );
+        assert!(SCAN_SCRIPT.contains("${stat##*) }"));
+        for fixture in [
+            FIXTURE,
+            include_str!("../../../../fixtures/protocol/ubuntu/ps-2404.txt"),
+        ] {
+            let text = fixture.replace("demo-worker", "demo )?worker");
+            let parsed = parse_scan(&text).expect("normalized newline in comm preserves framing");
+            assert_eq!(parsed.procs[1].comm, "demo )?worker");
+            assert_eq!(parsed.procs[1].start_ticks, 420);
+            assert_eq!(parsed.procs[2].comm, "odd )?comm");
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn reused_pid_inside_scan_is_not_merged() {
+        // PID 10 is also the tmux server: its records go, the rest of the scan stays.
+        for stat in ["10 1 100 0 0 999", "10 1 100 0 0"] {
+            let parsed = parse_scan(&FIXTURE.replace("10 1 100 0 0 100", stat))
+                .expect("one bad record must not reject the scan");
+            assert_eq!(
+                parsed.procs.iter().map(|p| p.pid).collect::<Vec<_>>(),
+                [11, 12],
+                "a changed or single stat read cannot establish identity"
+            );
+            assert!(parsed.servers.is_empty() && !parsed.hashes.contains_key(&10));
+            assert_eq!(parsed.skipped, 4);
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn deleted_readded_alias_has_no_old_watchdog_data() {
+        let (mut sampler, _) = sampler();
+        pass(&mut sampler, 0, true);
+        assert!(sampler.report("ssh:demo").ok);
+        let hosts = super::super::HostService::new(sampler.db.clone());
+        hosts.remove("ssh:demo").unwrap();
+        hosts.add_ssh("demo").unwrap();
+        assert!(
+            !sampler.report("ssh:demo").ok,
+            "re-added alias must not inherit its old report"
+        );
+        assert!(sampler.reports.lock().unwrap().is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn changed_host_discards_cache_and_inflight_scan() {
+        let (mut sampler, _) = sampler();
+        sampler
+            .db
+            .conn()
+            .execute("UPDATE hosts SET name='demo' WHERE id='ssh:demo'", [])
+            .unwrap();
+        pass(&mut sampler, 0, true);
+        let db = sampler.db.clone();
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let read: ReadScan = Arc::new(move |_, _| {
+            let hosts = super::super::HostService::new(db.clone());
+            hosts.remove("ssh:demo").unwrap();
+            hosts.add_ssh("demo").unwrap();
+            parse_scan(FIXTURE)
+        });
+        collect(&sampler.db, &host, &read, &sampler.reports, &|_| true, || 1);
+        assert!(
+            !sampler.report("ssh:demo").ok,
+            "old scan must not publish after replacement"
+        );
+        pass(&mut sampler, 20_000, true);
+        assert!(sampler.report("ssh:demo").ok);
+        super::super::HostService::new(sampler.db.clone())
+            .update(
+                "ssh:demo",
+                super::super::HostPatch {
+                    enabled: None,
+                    work_root: Some(Some("/new-root".into())),
+                },
+            )
+            .unwrap();
+        assert!(!sampler.report("ssh:demo").ok);
+        assert!(sampler.reports.lock().unwrap().is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn real_scan_script_normalizes_stat_comm() {
+        let parsed = fake_scan(
+            &[(
+                "11",
+                "11 (odd )\n\t(comm) S 10 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n",
+            )],
+            &[("ps", "printf '11 10 1000 1024 200 demo\n'")],
+            &[],
+        )
+        .expect("real script framing");
+        assert_eq!(parsed.procs.len(), 1);
+        assert_eq!(parsed.procs[0].start_ticks, 420);
+        assert_eq!(parsed.procs[0].comm, "odd )??(comm");
+    }
+    // S-UB-9
+    #[test]
+    fn reused_tmux_server_pid_drops_only_that_pid() {
+        let parsed = fake_scan(
+            &[
+                ("11", "11 (demo) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n"),
+                ("12", "12 (tmux) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 500 0\n"),
+            ],
+            &[
+                (
+                    "ps",
+                    "case \"$2\" in 11) echo '11 1 1000 1024 200 demo';; 12) echo '12 1 1000 1024 200 tmux';; *) printf '11 1 1000 1024 200 demo\n12 1 1000 1024 200 tmux\n';; esac",
+                ),
+                // The second read of 12's stat belongs to a new process with the same PID.
+                (
+                    "cat",
+                    "case \"$1\" in */12/stat) [ -e seen-12 ] && { sed 's/ 500 0$/ 501 0/' \"$1\"; exit 0; }; : > seen-12;; esac\nwhile IFS= read -r line; do printf '%s\n' \"$line\"; done < \"$1\"",
+                ),
+                ("tmux", "echo \"12 $2\""),
+            ],
+            &[&format!("ac-{SESSION}")],
+        )
+        .expect("one reused PID must not invalidate the scan");
+        assert_eq!(parsed.procs.iter().map(|p| p.pid).collect::<Vec<_>>(), [11]);
+        assert!(parsed.servers.is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn stable_pid_read_late_in_slow_scan_is_kept() {
+        // `ps -eo` ran at uptime 204 s; this PID's own row is read 15 s later.
+        let parsed = fake_scan(
+            &[("11", "11 (demo) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n")],
+            &[(
+                "ps",
+                "case \"$1\" in -p) echo '11 1 1000 1024 215 demo';; *) echo '11 1 1000 1024 200 demo';; esac",
+            )],
+            &[],
+        )
+        .expect("a stable PID read late must be kept");
+        assert_eq!(parsed.procs.len(), 1);
+        assert_eq!(parsed.procs[0].elapsed_s, 215);
+    }
+    // S-UB-9
+    #[test]
+    fn old_scan_write_and_host_replace_are_atomic() {
+        let (sampler, _) = sampler();
+        let db = sampler.db.clone();
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let mut replacer = None;
+        let mut deleted_during_write = false;
+        collect(
+            &db,
+            &host,
+            &sampler.read,
+            &sampler.reports,
+            &|_| true,
+            || {
+                // The old scan has passed its checks and is about to write its report.
+                let other = db.clone();
+                replacer = Some(std::thread::spawn(move || {
+                    let hosts = super::super::HostService::new(other);
+                    hosts.remove("ssh:demo").unwrap();
+                    hosts.add_ssh("demo").unwrap();
+                }));
+                std::thread::sleep(Duration::from_millis(300));
+                deleted_during_write = super::super::HostService::new(db.clone())
+                    .get("ssh:demo")
+                    .is_err();
+                0
+            },
+        );
+        replacer.unwrap().join().unwrap();
+        assert!(
+            !deleted_during_write,
+            "host row changed while an old scan held the report cache"
+        );
+        assert!(
+            !sampler.report("ssh:demo").ok,
+            "old scan data on re-added alias"
+        );
+        assert!(sampler.reports.lock().unwrap().is_empty());
+    }
+    /// Runs the real `SCAN_SCRIPT` on a fake proc tree: `procs` are (pid, stat), `bins` are fake
+    /// commands first on PATH (`id` prints 1000), `sockets` are tmux socket names in tmux-1000.
+    fn fake_scan(procs: &[(&str, &str)], bins: &[(&str, &str)], sockets: &[&str]) -> Option<Scan> {
+        let dir = crate::testing::temp_dir();
+        let root = dir.path().join("proc tree");
+        for (pid, stat) in procs {
+            std::fs::create_dir_all(root.join(pid)).unwrap();
+            std::fs::write(root.join(pid).join("stat"), stat).unwrap();
+            std::fs::write(root.join(pid).join("cmdline"), b"demo\0").unwrap();
+        }
+        std::fs::write(root.join("uptime"), "204.20 0\n").unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        for (name, body) in [("id", "echo 1000")].iter().chain(bins) {
+            std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
+        }
+        let tmux = dir.path().join("tmux-1000");
+        std::fs::create_dir(&tmux).unwrap();
+        for name in sockets {
+            let path = tmux.join(name);
+            // msys reports a system-attribute file with this header as a socket.
+            #[cfg(windows)]
+            {
+                use std::io::Write;
+                use std::os::windows::fs::OpenOptionsExt;
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .attributes(0x4)
+                    .open(&path)
+                    .unwrap()
+                    .write_all(b"!<socket >1 s 00000000-00000000-00000000-00000000")
+                    .unwrap();
+            }
+            #[cfg(unix)]
+            std::os::unix::net::UnixListener::bind(&path).unwrap();
+        }
+        let output = super::super::conversation::tests::run_sh(
+            dir.path(),
+            r#"if command -v cygpath >/dev/null 2>&1; then FAKE_BIN=$(cygpath -u "$FAKE_BIN"); PROC_ROOT=$(cygpath -u "$PROC_ROOT"); TMUX_TMPDIR=$(cygpath -u "$TMUX_TMPDIR"); fi
+PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#,
+            &[
+                ("FAKE_BIN", bin.to_str().unwrap()),
+                ("PROC_ROOT", root.to_str().unwrap()),
+                ("SCAN", SCAN_SCRIPT),
+                ("TMUX_TMPDIR", dir.path().to_str().unwrap()),
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "local script failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        parse_scan(&String::from_utf8(output.stdout).unwrap())
+    }
+    fn proc(pid: u32, ppid: u32) -> ProcInfo {
+        ProcInfo {
+            pid,
+            ppid,
+            uid: 1000,
+            start_ticks: 42,
+            rss_mb: 1,
+            cpu_pct: 0.0,
+            elapsed_s: 200,
+            comm: "demo".into(),
+            args: String::new(),
+        }
+    }
+    fn scan(procs: Vec<ProcInfo>) -> Scan {
+        Scan {
+            cpu_ticks: procs
+                .iter()
+                .map(|p| ((p.pid, p.start_ticks), p.cpu_pct as u64))
+                .collect(),
+            procs,
+            servers: vec![(10, SESSION.into())],
+            hashes: BTreeMap::new(),
+            skipped: 0,
+        }
+    }
+
+    fn sampler() -> (Sampler, Arc<std::sync::atomic::AtomicUsize>) {
+        let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
+        db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:demo','ssh','Demo','demo',1)").unwrap();
+        let mut sampler = Sampler::new(db);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = calls.clone();
+        sampler.read = Arc::new(move |_, allowed| {
+            assert!(allowed());
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            parse_scan(FIXTURE)
+        });
+        (sampler, calls)
+    }
+    fn pass(sampler: &mut Sampler, ms: u64, watched: bool) {
+        sampler.tick(
+            sampler.epoch + Duration::from_millis(ms),
+            Arc::new(move |_| watched),
+        );
+        for job in std::mem::take(&mut sampler.jobs).into_values() {
+            job.join().unwrap();
+        }
+    }
+
+    // S-UB-9
+    #[test]
+    fn parse_ps_fixture() {
+        for text in [
+            FIXTURE,
+            include_str!("../../../../fixtures/protocol/ubuntu/ps-2404.txt"),
+        ] {
+            let parsed = parse_scan(text).expect("complete synthetic ps scan");
+            assert_eq!(parsed.procs.len(), 3);
+            assert_eq!(parsed.procs[1].start_ticks, 420);
+            assert_eq!(parsed.procs[1].rss_mb, 7000);
+            assert_eq!(parsed.servers, [(10, SESSION.into())]);
+        }
+        // Parenthesized comm can contain spaces and closing parentheses.
+        let odd = FIXTURE.replace("demo-worker", "demo ) worker");
+        assert_eq!(parse_scan(&odd).unwrap().procs[1].start_ticks, 420);
+        // Linux comm may start with whitespace or be empty. Column padding must
+        // not prevent a complete read-only scan of those processes.
+        for comm in [" demo ) worker", "", "   "] {
+            let text = FIXTURE.replace("demo-worker", comm);
+            let parsed = parse_scan(&text).expect("valid comm must not invalidate the scan");
+            assert_eq!(parsed.procs[1].comm, comm);
+            assert_eq!(parsed.procs[1].start_ticks, 420);
+            assert!(parsed.hashes[&11] == parse_scan(FIXTURE).unwrap().hashes[&11]);
+        }
+        for text in [
+            "",
+            "@@ps\n@@stat\n@@servers\n",
+            "@@ps\nbad\n@@stat\n@@servers\n@@end\n",
+        ] {
+            assert!(parse_scan(text).is_none());
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn scan_script_constant_read_only() {
+        assert!(SCAN_SCRIPT.contains("ps -eo pid=,ppid=,uid=,rss=,etimes=,args="));
+        assert!(SCAN_SCRIPT.contains("${1:-/proc}") && SCAN_SCRIPT.contains("@@end"));
+        assert!(SCAN_SCRIPT.contains("##*) }") && SCAN_SCRIPT.contains("exit"));
+        for token in ["\\", "sudo", "kill ", "pkill", "rm ", "tee ", "eval", ">"] {
+            assert!(!SCAN_SCRIPT.contains(token), "unsafe scan token");
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn rule_ram_6gb() {
+        let mut p = proc(11, 10);
+        let mut h = History::default();
+        for (mb, count) in [(6143, 0), (6144, 1), (6145, 1), (1, 0)] {
+            p.rss_mb = mb;
+            let r = h.report("demo", Some(scan(vec![p.clone()])), &default_rules(), 0);
+            assert_eq!(r.findings.len(), count);
+            if count == 1 {
+                assert_eq!(r.findings[0].session_id.as_deref(), Some(SESSION));
+            }
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn rule_cpu_350_for_120s() {
+        let mut p = proc(11, 10);
+        let mut h = History::default();
+        for t in (0..=120_000).step_by(20_000) {
+            p.cpu_pct = (t * 350 / 1000) as f32;
+            let r = h.report("demo", Some(scan(vec![p.clone()])), &default_rules(), t);
+            assert_eq!(r.findings.len(), usize::from(t == 120_000));
+            if t == 120_000 {
+                assert_eq!(r.findings[0].first_seen_ms, 0);
+            }
+        }
+        p.cpu_pct += 6980.0;
+        assert!(h
+            .report(
+                "demo",
+                Some(scan(vec![p.clone()])),
+                &default_rules(),
+                140_000
+            )
+            .findings
+            .is_empty());
+        p.cpu_pct += 7000.0;
+        assert!(h
+            .report(
+                "demo",
+                Some(scan(vec![p.clone()])),
+                &default_rules(),
+                160_000
+            )
+            .findings
+            .is_empty());
+        // A missing scan, gap, or reused PID breaks continuity.
+        h.report("demo", None, &default_rules(), 180_000);
+        assert!(h
+            .report(
+                "demo",
+                Some(scan(vec![p.clone()])),
+                &default_rules(),
+                300_000
+            )
+            .findings
+            .is_empty());
+        p.start_ticks += 1;
+        assert!(h
+            .report(
+                "demo",
+                Some(scan(vec![p.clone()])),
+                &default_rules(),
+                320_000
+            )
+            .findings
+            .is_empty());
+        assert!(h
+            .report("demo", Some(scan(vec![p])), &default_rules(), 500_000)
+            .findings
+            .is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn rule_compiler_count() {
+        let mut h = History::default();
+        for n in [6, 7] {
+            let procs = (0..n)
+                .map(|i| {
+                    let mut p = proc(20 + i, 10);
+                    p.comm = "rustc".into();
+                    p
+                })
+                .collect();
+            let r = h.report("demo", Some(scan(procs)), &default_rules(), 0);
+            assert_eq!(r.findings.len(), usize::from(n > 6));
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn compiler_counts_are_per_name() {
+        let procs = (0..12)
+            .map(|i| {
+                let mut p = proc(20 + i, 10);
+                p.comm = if i < 6 { "rustc" } else { "clang" }.into();
+                p
+            })
+            .collect();
+        assert!(History::default()
+            .report("demo", Some(scan(procs)), &default_rules(), 0)
+            .findings
+            .is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn process_maps_to_session_by_tmux_socket() {
+        assert_eq!(
+            owner_of(
+                &[proc(12, 11), proc(10, 1), proc(11, 10)],
+                &[(10, SESSION.into())]
+            ),
+            [(12, SESSION.into()), (11, SESSION.into())]
+        );
+    }
+    // S-UB-9
+    #[test]
+    fn outside_app_when_no_session() {
+        assert!(owner_of(
+            &[proc(1, 1), proc(4, 5), proc(5, 4), proc(8, 99)],
+            &[(10, SESSION.into())]
+        )
+        .is_empty());
+    }
+    // S-UB-9
+    #[test]
+    fn watchdog_never_acts_by_itself() {
+        assert!(
+            scan_commands_allowed(SCAN_SCRIPT),
+            "scan command outside read-only allowlist"
+        );
+        for command in [
+            "kill 11",
+            "tmux kill-server",
+            "tmux -S x send-keys x",
+            "rm x",
+            "cat /proc/1/stat; kill 1",
+        ] {
+            assert!(!scan_commands_allowed(&format!("{SCAN_SCRIPT}\n{command}")));
+        }
+        let source = include_str!("watchdog.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        let tokens = super::super::gate::tests::rust_tokens(source);
+        for banned in [
+            "kill",
+            "signal",
+            "stop",
+            "watchdog_act",
+            "run_capture",
+            "run_capture_with_code",
+        ] {
+            assert!(!tokens.contains(&banned));
+        }
+        let compact: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(compact.contains("HostGate::global().run_if"));
+    }
+    // Deliberately exact command forms: shell arguments and substitutions are
+    // executable syntax too. An unreviewed form must fail closed.
+    fn scan_commands_allowed(script: &str) -> bool {
+        let allowed = [
+            "export LC_ALL=C",
+            "proc_root=\"${1:-/proc}\"",
+            "rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1",
+            "records=$(printf '%s",
+            "' \"$rows\" | while read -r pid ppid uid rss elapsed args; do",
+            "[ -n \"$pid\" ] || exit 1",
+            "if [ ! -r \"$proc_root/$pid/stat\" ]; then",
+            "[ ! -d \"$proc_root/$pid\" ] && continue",
+            "exit 1",
+            "fi",
+            "stat=$(cat \"$proc_root/$pid/stat\") || continue",
+            "row=$(ps -p \"$pid\" -o pid=,ppid=,uid=,rss=,etimes=,args=) || continue",
+            "read -r sample_pid ppid uid rss elapsed args <<AC_WATCHDOG_PS",
+            "$row",
+            "AC_WATCHDOG_PS",
+            "[ \"$sample_pid\" = \"$pid\" ] || continue",
+            "fields=${stat##*) }",
+            "[ \"$fields\" != \"$stat\" ] || exit 1",
+            "set -- $fields",
+            "comm=${stat%)*}",
+            "comm=${comm#*(}",
+            "comm=$(printf '%s' \"$comm\" | tr '",
+            "' '??') || exit 1",
+            "[ \"$#\" -ge 20 ] || exit 1",
+            "stat_ppid=$2",
+            "shift 11",
+            "utime=$1",
+            "stime=$2",
+            "shift 8",
+            "start=$1",
+            "[ \"$stat_ppid\" = \"$ppid\" ] || continue",
+            "fingerprint=$(sha256sum \"$proc_root/$pid/cmdline\") || continue",
+            "fingerprint=${fingerprint%% *}",
+            "after=$(cat \"$proc_root/$pid/stat\") || continue",
+            "fields=${after##*) }",
+            "[ \"$fields\" != \"$after\" ] || continue",
+            "[ \"$#\" -ge 20 ] || continue",
+            "shift 19",
+            "end_start=$1",
+            "[ \"$start\" = \"$end_start\" ] || continue",
+            "printf 'P %s\t%s\t%s\t%s\t%s\t%s\t%s",
+            "' \"$pid\" \"$ppid\" \"$uid\" \"$rss\" \"$elapsed\" \"$comm\" \"$args\"",
+            "printf '%s",
+            "' \"S $pid $stat_ppid $start $utime $stime $end_start\" \"C $pid $fingerprint\"",
+            "done) || exit 1",
+            "echo @@ps",
+            "' \"$records\" | sed -n 's/^P //p' || exit 1",
+            "echo @@stat",
+            "' \"$records\" | sed -n 's/^S //p' || exit 1",
+            "echo @@cmdline",
+            "' \"$records\" | sed -n 's/^C //p' || exit 1",
+            "echo @@servers",
+            "uid=$(id -u) || exit 1",
+            "for socket in \"${TMUX_TMPDIR:-/tmp}/tmux-$uid\"/ac-*; do",
+            "[ -S \"$socket\" ] || continue",
+            "server=$(tmux -S \"$socket\" display-message -p '#{pid} #{socket_path}') || exit 1",
+            "case \"$records\" in *\"",
+            "S ${server%% *} \"*) printf '%s",
+            "' \"$server\" ;; esac",
+            "done",
+            "echo @@end",
+        ];
+        script.lines().all(|line| allowed.contains(&line.trim()))
+    }
+    // S-UB-9
+    #[test]
+    fn cmdline_never_logged_or_stored() {
+        let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
+        db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:demo','ssh','Demo','demo',1)").unwrap();
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let changes = || {
+            db.conn()
+                .query_row("SELECT total_changes()", [], |r| r.get::<_, u64>(0))
+                .unwrap()
+        };
+        let before = changes();
+        let marker = "private-demo-token".repeat(30);
+        let text = FIXTURE.replace("demo-task", &marker).replace(
+            "90bf56cdb5a96d1695f576d800f10a07bf9be5c2462196509ec852ef94f0eab8",
+            &"ab".repeat(32),
+        );
+        assert!(parse_scan(&text).is_some(), "sensitive fixture must parse");
+        let read: ReadScan = Arc::new(move |host, allowed| {
+            read_scan_via(
+                host,
+                allowed,
+                || panic!("SSH must not read WSL"),
+                |_, ready| {
+                    assert!(ready());
+                    Some(crate::proc::Captured {
+                        success: true,
+                        stdout: text.clone(),
+                        stderr: String::new(),
+                    })
+                },
+            )
+        });
+        let reports = Mutex::new(Reports::default());
+        let logs = super::super::gate::log_capture::capture(|| {
+            collect(&db, &host, &read, &reports, &|_| true, || 0)
+        });
+        assert!(logs.is_empty());
+        assert!(before == changes(), "the scan must not write database rows");
+        let entries = reports.lock().unwrap();
+        let (history, report) = &entries["ssh:demo"];
+        assert!(report.ok);
+        assert_eq!(report.procs[1].args.chars().count(), 200);
+        assert_ne!(
+            history.hashes[&11],
+            parse_scan(FIXTURE).unwrap().hashes[&11]
+        );
+        let prefix = "é".repeat(200);
+        let a = parse_scan(&FIXTURE.replace("demo-task", &format!("{prefix}a"))).unwrap();
+        let b = parse_scan(
+            &FIXTURE.replace("demo-task", &format!("{prefix}b")).replace(
+                "90bf56cdb5a96d1695f576d800f10a07bf9be5c2462196509ec852ef94f0eab8",
+                &"cd".repeat(32),
+            ),
+        )
+        .unwrap();
+        assert!(a.procs[1].args == b.procs[1].args);
+        assert_eq!(a.procs[1].args.chars().count(), 200);
+        assert_ne!(a.hashes[&11], b.hashes[&11]);
+    }
+    // S-UB-9
+    #[test]
+    fn failed_scan_is_unknown_not_clean() {
+        assert!(
+            !History::default()
+                .report("demo", None, &default_rules(), 0)
+                .ok
+        );
+        let host = crate::model::Host {
+            id: "wsl:demo".into(),
+            kind: crate::model::HostKind::Wsl,
+            name: "Demo".into(),
+            distro: Some("ac-test-demo".into()),
+            target: None,
+            work_root: None,
+            enabled: true,
+        };
+        assert!(read_scan_via(
+            &host,
+            &|| true,
+            || Some(vec![]),
+            |_, ready| {
+                assert!(!ready());
+                None
+            }
+        )
+        .is_none());
+        assert!(read_scan_via(
+            &host,
+            &|| false,
+            || Some(vec!["ac-test-demo".into()]),
+            |_, ready| {
+                assert!(!ready());
+                None
+            }
+        )
+        .is_none());
+        for (success, stdout) in [(false, FIXTURE), (true, "@@ps")] {
+            assert!(read_scan_via(
+                &host,
+                &|| true,
+                || Some(vec!["ac-test-demo".into()]),
+                |_, ready| {
+                    assert!(ready());
+                    Some(crate::proc::Captured {
+                        success,
+                        stdout: stdout.into(),
+                        stderr: String::new(),
+                    })
+                }
+            )
+            .is_none());
+        }
+    }
+    // S-UB-9
+    #[test]
+    fn scan_cadence_watched_or_running() {
+        let mut cadence = Cadence::default();
+        let mut calls = 0;
+        for (t, watched, running) in [
+            (0, false, false),
+            (1, true, false),
+            (19_999, true, false),
+            (20_001, false, true),
+            (40_001, false, true),
+            (60_001, false, false),
+        ] {
+            cadence.run("demo", t, watched, running, false, || calls += 1);
+        }
+        assert_eq!(calls, 3);
+        let (mut sampler, calls) = sampler();
+        pass(&mut sampler, 0, false);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        pass(&mut sampler, 1, true);
+        pass(&mut sampler, 19_999, true);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        sampler.db.conn().execute_batch("INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('demo','Demo','/demo','folder','blue','0'); INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES ('demo-session','demo','ssh:demo','Demo','demo','blank','terminal','working','0','0')").unwrap();
+        pass(&mut sampler, 20_001, false);
+        pass(&mut sampler, 40_001, false);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+        sampler
+            .db
+            .conn()
+            .execute("UPDATE sessions SET state='exited'", [])
+            .unwrap();
+        pass(&mut sampler, 60_001, false);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert!(!sampler.report("ssh:demo").ok);
+    }
+    // S-UB-9
+    #[test]
+    fn host_switched_off_not_scanned() {
+        let mut cadence = Cadence::default();
+        cadence.run("demo", 0, true, true, true, || {
+            panic!("disabled host scanned")
+        });
+        let mut called = false;
+        cadence.run("demo", 1, true, false, false, || called = true);
+        assert!(called);
+        let (mut sampler, calls) = sampler();
+        let mut block = crate::settings_blocks::HostsOpsSettings::default();
+        block.watchdog.off_hosts.push("ssh:demo".into());
+        sampler
+            .db
+            .conn()
+            .execute(
+                "INSERT INTO settings(key,value_json) VALUES ('hosts_ops',?1)",
+                [serde_json::to_string(&block).unwrap()],
+            )
+            .unwrap();
+        pass(&mut sampler, 0, true);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(!sampler.report("ssh:demo").ok);
+        block.watchdog.off_hosts.clear();
+        sampler
+            .db
+            .conn()
+            .execute(
+                "UPDATE settings SET value_json=?1 WHERE key='hosts_ops'",
+                [serde_json::to_string(&block).unwrap()],
+            )
+            .unwrap();
+        pass(&mut sampler, 1, true);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(sampler.report("ssh:demo").ok);
+    }
+}

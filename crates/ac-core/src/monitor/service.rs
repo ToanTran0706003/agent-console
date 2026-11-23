@@ -273,6 +273,7 @@ type ReadHealth = Arc<dyn Fn(&HostRow, &dyn Fn() -> bool) -> Option<HostHealth> 
 
 /// What the probes ask of the outside world; tests put a pretend host here, so no WSL is ever started by a test.
 struct Env {
+    watchdog: Option<Arc<Mutex<crate::hosts::watchdog::Sampler>>>,
     health: ReadHealth,
     /// `wsl.exe -l -q --running`; `None` when it could not be read.
     running: ReadRunning,
@@ -286,6 +287,9 @@ struct Env {
 impl Env {
     fn real(db: std::sync::Arc<crate::db::Db>) -> Self {
         Self {
+            watchdog: Some(Arc::new(Mutex::new(crate::hosts::watchdog::Sampler::new(
+                db.clone(),
+            )))),
             health: Arc::new(move |host, watched| {
                 let health = crate::hosts::health::read_background(host, watched)
                     .ok()
@@ -815,12 +819,21 @@ pub fn probe_candidates(list: Vec<HostRow>) -> Vec<HostRow> {
 
 /// A single local sampler. Dropping it wakes and joins its thread.
 pub struct MonitorService {
+    watchdog: Option<Arc<Mutex<crate::hosts::watchdog::Sampler>>>,
     state: Arc<Mutex<State>>,
     stop: mpsc::Sender<()>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl MonitorService {
+    pub fn watchdog_report(&self, host_id: &str) -> crate::hosts::watchdog::WatchdogReport {
+        self.watchdog
+            .as_ref()
+            .expect("production monitor has a watchdog")
+            .lock()
+            .unwrap()
+            .report(host_id)
+    }
     pub fn monitor_reopen(&self, host_id: String) {
         let mut state = lock(&self.state);
         state.leases.watch(&host_id, Instant::now());
@@ -847,6 +860,7 @@ impl MonitorService {
     ) -> std::io::Result<Self> {
         let state = Arc::new(Mutex::new(State::default()));
         let shared = Arc::clone(&state);
+        let watchdog = env.watchdog.clone();
         let (stop, receiver) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("ac-monitor".into())
@@ -890,9 +904,23 @@ impl MonitorService {
                     let deps = deps();
                     lock(&shared).tick(&mut prev, |_| sample, reading, disks, uptime, deps);
                     remote_pass(&shared, &mut probes, &hosts, Instant::now());
+                    if let Some(watchdog) = &probes.env.watchdog {
+                        let state = shared.clone();
+                        watchdog.lock().unwrap().tick(
+                            Instant::now(),
+                            Arc::new(move |id| {
+                                lock(&state)
+                                    .leases
+                                    .watched(Instant::now())
+                                    .iter()
+                                    .any(|host| host == id)
+                            }),
+                        );
+                    }
                 }
             })?;
         Ok(Self {
+            watchdog,
             state,
             stop,
             thread: Some(thread),
@@ -1119,6 +1147,7 @@ mod tests {
         // Exercise the service boundary without a sampler or a real remote process.
         let (stop, _receiver) = mpsc::channel();
         let service = MonitorService {
+            watchdog: None,
             state: Arc::new(Mutex::new(State::default())),
             stop,
             thread: None,
@@ -1508,6 +1537,7 @@ mod tests {
     fn fake_env(fake: &Arc<Fake>) -> Env {
         let (for_read, for_spawn) = (Arc::clone(fake), Arc::clone(fake));
         Env {
+            watchdog: None,
             health: Arc::new(|_, _| None),
             running: Box::new(move || {
                 for_read.reads.fetch_add(1, SeqCst);

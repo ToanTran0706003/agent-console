@@ -4123,6 +4123,7 @@ mod tests {
                 .set(crate::model::SettingsPatch {
                     hosts_ops: Some(crate::settings_blocks::HostsOpsSettings {
                         auto_reconnect: false,
+                        ..Default::default()
                     }),
                     ..Default::default()
                 })
@@ -4584,6 +4585,7 @@ mod tests {
                         .set(crate::model::SettingsPatch {
                             hosts_ops: Some(crate::settings_blocks::HostsOpsSettings {
                                 auto_reconnect: false,
+                                ..Default::default()
                             }),
                             ..Default::default()
                         })
@@ -4748,6 +4750,7 @@ mod tests {
             .set(crate::model::SettingsPatch {
                 hosts_ops: Some(crate::settings_blocks::HostsOpsSettings {
                     auto_reconnect: false,
+                    ..Default::default()
                 }),
                 ..Default::default()
             })
