@@ -362,6 +362,62 @@ export class FakeApi implements Api {
       sessions: sessions.map(s => s.id), working: sessions.filter(s => s.state === "working").map(s => s.id) };
   }
 
+  private reboots = new Map<string, { status: import("../bindings/Maintenance").Maintenance; next: import("../bindings/Phase").Phase[]; finished: boolean; stopFollow: boolean }>();
+  private rebootStarting = new Set<string>();
+  async rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance> {
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host || typedName.trim() !== host.name) throw new Error("reboot_name_mismatch");
+    const active = this.reboots.get(hostId);
+    if (this.rebootStarting.has(hostId) || (active && !active.finished)) throw new Error("reboot_running");
+    this.rebootStarting.add(hostId);
+    const status: import("../bindings/Maintenance").Maintenance = {
+      hostId, phase: "waiting", mode: structuredClone(mode), working: [], waitedS: 0, sinceSendS: null, error: null, askedAgain: false,
+    };
+    const run = { status, next: [] as import("../bindings/Phase").Phase[], finished: false, stopFollow: false };
+    this.reboots.set(hostId, run);
+    try {
+      const check = await this.rebootCheck(hostId);
+      if (status.phase === "cancelled") return structuredClone(status);
+      if (!check.allowed) throw new Error("reboot_refused");
+      const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission", "sleeping", "disconnected"].includes(s.state)).map(s => s.id);
+      if (("Now" in mode && mode.Now.confirmed_cut !== working.length) ||
+        ("AfterTurns" in mode && (mode.AfterTurns.max_wait_min < 1 || mode.AfterTurns.max_wait_min > 240))) throw new Error("reboot_mode_invalid");
+      status.working = working;
+      run.next = [...(this.seed.rebootPhases ?? ["following", "back"])];
+      return structuredClone(status);
+    } catch (error) {
+      if (status.phase === "cancelled") return structuredClone(status);
+      status.phase = "failed";
+      run.finished = true;
+      throw error;
+    } finally {
+      this.rebootStarting.delete(hostId);
+      if (status.phase === "cancelled") run.finished = true;
+    }
+  }
+  async rebootCancel(hostId: string): Promise<void> {
+    const run = this.reboots.get(hostId);
+    if (run && ["waiting", "sending", "following"].includes(run.status.phase)) {
+      if (run.status.sinceSendS !== null) {
+        run.stopFollow = true;
+        run.status.error = "reboot_already_sent";
+      } else {
+        run.status.phase = "cancelled";
+        run.finished = !this.rebootStarting.has(hostId);
+      }
+      run.next = [];
+    }
+  }
+  async rebootStatus(hostId: string): Promise<import("../bindings/Maintenance").Maintenance | null> {
+    const run = this.reboots.get(hostId);
+    if (!run) return null;
+    if (run.stopFollow) run.finished = true;
+    const next = run.next.shift();
+    if (next) run.status.phase = next;
+    if (run.status.phase === "following") run.status.sinceSendS = 0;
+    if (!["waiting", "sending", "following"].includes(run.status.phase)) run.finished = true;
+    return structuredClone(run.status);
+  }
   // M13-T16: no process text enters the fake call log.
   async watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
     this.log("watchdogReport", hostId);

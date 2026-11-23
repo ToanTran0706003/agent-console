@@ -1,5 +1,74 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { FakeApi } from "./fake";
+
+// S-UB-7, S-UB-8
+it("fake_reboot_cancel_during_check_schedules_nothing", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  const check = await api.rebootCheck("ssh:demo");
+  let release!: () => void;
+  vi.spyOn(api, "rebootCheck").mockImplementation(async () => {
+    await new Promise<void>(resolve => { release = resolve; });
+    return check;
+  });
+  const start = api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } });
+  await api.rebootCancel("ssh:demo");
+  release();
+  expect((await start).phase).toBe("cancelled");
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("cancelled");
+});
+
+// S-UB-7, S-UB-8
+it("fake_reboot_cancel_wins_over_late_check_error", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  let reject!: (error: Error) => void;
+  vi.spyOn(api, "rebootCheck").mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
+  const start = api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } });
+  await api.rebootCancel("ssh:demo");
+  reject(new Error("check failed"));
+  expect((await start).phase).toBe("cancelled");
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("cancelled");
+});
+
+// S-UB-7, S-UB-8
+it("fake_reboot_cancel_after_sent_keeps_sent_until_run_ends", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  await api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } });
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("following");
+  await api.rebootCancel("ssh:demo");
+  await expect(api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } })).rejects.toThrow("reboot_running");
+  expect(await api.rebootStatus("ssh:demo")).toMatchObject({ phase: "following", error: "reboot_already_sent", sinceSendS: 0 });
+  await api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } });
+});
+
+// S-UB-7
+it("fake_reboot_concurrent_start_reserves_host", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  const results = await Promise.allSettled([
+    api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } }),
+    api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } }),
+  ]);
+  expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+  expect(results.filter(r => r.status === "rejected")).toHaveLength(1);
+});
+
+// S-UB-7, S-UB-8
+it("fake_reboot_flow", async () => {
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  await expect(api.rebootStart("ssh:demo", "wrong", { AfterTurns: { max_wait_min: 30 } })).rejects.toThrow();
+  expect(await api.rebootStatus("ssh:demo")).toBeNull();
+  expect((await api.rebootStart("ssh:demo", " demo ", { AfterTurns: { max_wait_min: 30 } })).phase).toBe("waiting");
+  await expect(api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } })).rejects.toThrow();
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("following");
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("back");
+  await api.rebootStart("ssh:demo", "demo", { Now: { confirmed_cut: 0 } });
+  await api.rebootCancel("ssh:demo");
+  expect((await api.rebootStatus("ssh:demo"))?.phase).toBe("cancelled");
+});
 
 // S-UB-7
 it("fake_reboot_check_shape", async () => {

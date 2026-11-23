@@ -2,8 +2,10 @@
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub enum WaitMode {
     AfterTurns { max_wait_min: u32 },
     Now { confirmed_cut: u32 },
@@ -15,8 +17,9 @@ impl Default for WaitMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum Phase {
     Waiting,
     Sending,
@@ -28,7 +31,9 @@ pub enum Phase {
     Failed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct Maintenance {
     pub host_id: String,
     pub phase: Phase,
@@ -37,14 +42,26 @@ pub struct Maintenance {
     pub waited_s: u32,
     pub since_send_s: Option<u32>,
     pub error: Option<String>,
+    #[serde(skip)]
+    #[ts(skip)]
     started_at: Instant,
+    #[serde(skip)]
+    #[ts(skip)]
     quiet_since: Option<Instant>,
+    #[serde(skip)]
+    #[ts(skip)]
     sent_at: Option<Instant>,
-    asked_again: bool,
+    pub asked_again: bool,
+    #[serde(skip)]
+    #[ts(skip)]
     started: bool,
     /// The hold finished waiting for the admitted operations (`MaintInput::Drained`): only from then on does a snapshot
     /// decide anything.
+    #[serde(skip)]
+    #[ts(skip)]
     drained: bool,
+    #[serde(skip)]
+    #[ts(skip)]
     observed_at: Instant,
 }
 
@@ -234,6 +251,14 @@ impl Drop for HoldGuard {
     }
 }
 pub fn hold_for_op(host_id: &str) -> HoldGuard {
+    hold_for_op_until(host_id, &|| false).expect("unconditional maintenance hold")
+}
+
+/// Reboot cancellation also releases a hold while an admitted delivery is draining.
+/// The admitted operation retains its permit and is never interrupted.
+pub(crate) fn hold_for_op_until(host_id: &str, cancelled: &dyn Fn() -> bool) -> Option<HoldGuard> {
+    // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+    const CANCEL_POLL: Duration = Duration::from_millis(50);
     let host = admission(host_id);
     let mut state = host
         .state
@@ -241,14 +266,29 @@ pub fn hold_for_op(host_id: &str) -> HoldGuard {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     state.holds += 1;
     host.changed.notify_all();
+    let guard = HoldGuard { host: host.clone() };
     while state.active != 0 {
+        // Do not invoke the runner while the admission mutex is held: Cancel
+        // drops its guard and callbacks may acquire admission again.
+        drop(state);
+        if cancelled() {
+            drop(guard);
+            return None;
+        }
         state = host
-            .changed
-            .wait(state)
+            .state
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.active != 0 {
+            state = host
+                .changed
+                .wait_timeout(state, CANCEL_POLL)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
     }
     drop(state);
-    HoldGuard { host }
+    Some(guard)
 }
 pub fn held(host_id: &str) -> bool {
     admission(host_id)

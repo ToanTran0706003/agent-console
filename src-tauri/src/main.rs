@@ -176,6 +176,9 @@ fn main() {
             commands::monitor::monitor_watch,
             commands::ubuntu::lost_list,
             commands::ubuntu::reboot_check,
+            commands::ubuntu::reboot_start,
+            commands::ubuntu::reboot_cancel,
+            commands::ubuntu::reboot_status,
             // M13-T16: read-only watchdog (separate from SSH-key commands).
             commands::ubuntu::watchdog_report,
             commands::ubuntu::session_scroll,

@@ -238,7 +238,7 @@ Song song với M12 (∥M12, không chung file và không chờ task M12 nào đ
 - [x] M13-T12 Tự nối lại 5/15/30/60 s, thẻ "đã kết nối nhưng không có dữ liệu", `monitor_reopen`, khối cài đặt `hosts_ops`
 - [x] M13-T13 Kiểm tra trước khi khởi động lại: phiên, tmux, git chưa commit/push, `sudo -n -l reboot` (review bảo mật)
 - [x] M13-T14 Bảo trì biết agent: máy trạng thái thuần, chặn tạo/gõ/khôi phục/worker, dừng hàng chờ nhóm (review bảo mật, mất dữ liệu)
-- [ ] M13-T15 Khởi động lại và theo dõi đến khi mã boot đổi: `reboot_start`, `reboot_cancel`, `reboot_status` (review bảo mật, mất dữ liệu)
+- [x] M13-T15 Khởi động lại và theo dõi đến khi mã boot đổi: `reboot_start`, `reboot_cancel`, `reboot_status` (review bảo mật, mất dữ liệu)
 - [x] M13-T16 Watchdog: quét process, luật, process thuộc phiên nào, `watchdog_report` (review bảo mật)
 - [ ] M13-T17 Giới hạn theo phiên và theo nhóm, chỉ cảnh báo (review bảo mật, mất dữ liệu)
 - [ ] M13-T18 Hành động watchdog: đóng băng / chạy tiếp / dừng / buộc dừng, khớp pid + giờ chạy + dòng lệnh (review bảo mật, mất dữ liệu)

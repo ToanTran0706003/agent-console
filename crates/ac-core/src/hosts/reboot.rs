@@ -1,18 +1,628 @@
-//! Read-only SSH reboot preflight. No reboot is sent here.
+//! SSH reboot preflight and explicitly requested maintenance runner.
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::maintenance::{
+    self, MaintEffect, MaintInput, Maintenance, Phase, WaitMode, WorkSnapshot,
+};
 use super::{
     exec::host_argv,
     gate::{HostGate, Priority},
 };
 use crate::model::{Host, HostKind, Session, SessionMode, SessionState};
+use std::sync::{Arc, Condvar, Mutex};
 use std::{
     cell::RefCell,
     path::Path,
     sync::OnceLock,
     time::{Duration, Instant},
 };
+
+const CHECK_MAX_AGE_MS: u64 = 60_000;
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+const WAIT_INTERVAL: Duration = Duration::from_secs(1);
+const FOLLOW_INTERVAL: Duration = Duration::from_secs(5);
+const NOT_REBOOTED_AFTER: Duration = Duration::from_secs(180);
+const NOT_BACK_AFTER: Duration = Duration::from_secs(600);
+// assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
+const SSH_DISCONNECTED: i32 = 255;
+
+struct RunState {
+    maintenance: Maintenance,
+    hold: Option<maintenance::HoldGuard>,
+    finished: bool,
+    send_started: Option<Instant>,
+    stop_follow: bool,
+    back_pending: bool,
+}
+struct RunJob {
+    state: Mutex<RunState>,
+    wake: Condvar,
+}
+impl RunJob {
+    fn new(maintenance: Maintenance) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(RunState {
+                maintenance,
+                hold: None,
+                finished: false,
+                send_started: None,
+                stop_follow: false,
+                back_pending: false,
+            }),
+            wake: Condvar::new(),
+        })
+    }
+    fn status(&self) -> Maintenance {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .maintenance
+            .clone()
+    }
+    fn apply(&self, input: MaintInput, now: Instant) -> Vec<MaintEffect> {
+        let key = match &input {
+            MaintInput::Start(_) => "start",
+            MaintInput::Drained(_) => "drained",
+            MaintInput::Tick(_) => "tick",
+            MaintInput::Cancel => "cancel",
+            MaintInput::Sent => "sent",
+            MaintInput::Back => "back",
+            MaintInput::NotBack => "not_back",
+            MaintInput::NotRebooted => "not_rebooted",
+            MaintInput::Failed(_) => "failed",
+            MaintInput::Observe { .. } => "observe",
+        };
+        let (effects, hold) = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (next, effects) = maintenance::step(&state.maintenance, input, now);
+            super::gate::ops_log(&next.host_id, None, "reboot", key);
+            state.maintenance = next;
+            let hold = if effects.contains(&MaintEffect::Release) {
+                state.hold.take()
+            } else {
+                None
+            };
+            (effects, hold)
+        };
+        drop(hold);
+        effects
+    }
+    fn cancel(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.back_pending {
+            return;
+        }
+        if state.send_started.is_some() {
+            // The one send cannot be undone. Cancel only ends its follow.
+            if matches!(state.maintenance.phase, Phase::Sending | Phase::Following) {
+                state.stop_follow = true;
+                state.maintenance.error = Some("reboot_already_sent".into());
+                super::gate::ops_log(&state.maintenance.host_id, None, "reboot", "already_sent");
+            }
+        } else {
+            let (next, _) =
+                maintenance::step(&state.maintenance, MaintInput::Cancel, Instant::now());
+            state.maintenance = next;
+            super::gate::ops_log(&state.maintenance.host_id, None, "reboot", "cancel");
+            let hold = state.hold.take();
+            drop(state);
+            drop(hold);
+            self.wake.notify_all();
+            return;
+        }
+        drop(state);
+        self.wake.notify_all();
+    }
+    /// Called only by the gate predicate, after admission and immediately before spawn.
+    fn admit_send(
+        &self,
+        checked_at_ms: u64,
+        age_ms: impl FnOnce() -> u64,
+    ) -> std::result::Result<std::sync::MutexGuard<'_, RunState>, SendOutcome> {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.maintenance.phase != Phase::Sending || state.send_started.is_some() {
+            return Err(SendOutcome::Cancelled);
+        }
+        if age_ms().saturating_sub(checked_at_ms) > CHECK_MAX_AGE_MS {
+            return Err(SendOutcome::Stale);
+        }
+        Ok(state)
+    }
+    fn back(&self, now: Instant, detect: impl FnOnce() -> crate::Result<()>) {
+        {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.maintenance.phase != Phase::Following || state.stop_follow {
+                return;
+            }
+            // This transition arbitrates Back vs Cancel. Keep the hold through T06.
+            state.maintenance = maintenance::step(&state.maintenance, MaintInput::Back, now).0;
+            state.back_pending = true;
+        }
+        let result = detect();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.back_pending = false;
+        if result.is_err() {
+            state.maintenance.phase = Phase::Failed;
+            state.maintenance.error = Some("reboot_lost_detection_failed".into());
+        }
+        super::gate::ops_log(
+            &state.maintenance.host_id,
+            None,
+            "reboot",
+            if result.is_ok() { "back" } else { "failed" },
+        );
+        let hold = state.hold.take();
+        drop(state);
+        drop(hold);
+    }
+    fn active(&self) -> bool {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        matches!(
+            state.maintenance.phase,
+            Phase::Waiting | Phase::Sending | Phase::Following
+        ) && !state.stop_follow
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct RebootRuns {
+    jobs: Mutex<(bool, std::collections::HashMap<String, Arc<RunJob>>)>,
+    threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
+}
+impl RebootRuns {
+    fn reserve(&self, maintenance: Maintenance) -> crate::Result<Arc<RunJob>> {
+        let mut jobs = self
+            .jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if jobs.0
+            || jobs.1.get(&maintenance.host_id).is_some_and(|job| {
+                job.active()
+                    || !job
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .finished
+            })
+        {
+            return Err(crate::CoreError::Conflict("reboot_running".into()));
+        }
+        let job = RunJob::new(maintenance);
+        jobs.1.insert(job.status().host_id, job.clone());
+        Ok(job)
+    }
+    pub(crate) fn shutdown(&self) {
+        {
+            let mut jobs = self
+                .jobs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            jobs.0 = true;
+            for job in jobs.1.values() {
+                job.cancel();
+            }
+        }
+        for thread in self
+            .threads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain(..)
+        {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn validate_start(host: &Host, typed_name: &str, mode: &WaitMode) -> crate::Result<()> {
+    if host.kind != HostKind::Ssh || !host.enabled || typed_name.trim() != host.name {
+        return Err(crate::CoreError::Invalid(
+            "reboot_name_or_host_invalid".into(),
+        ));
+    }
+    if matches!(mode, WaitMode::AfterTurns { max_wait_min } if !(1..=240).contains(max_wait_min)) {
+        return Err(crate::CoreError::Invalid("reboot_mode_invalid".into()));
+    }
+    Ok(())
+}
+fn reboot_argv(
+    host: &Host,
+    permission: RebootPermission,
+) -> crate::Result<(std::path::PathBuf, Vec<std::ffi::OsString>)> {
+    match permission {
+        RebootPermission::Root => host_argv(host, None, "reboot", &[]),
+        RebootPermission::Sudo => host_argv(host, None, "sudo", &["-n", "reboot"]),
+        _ => Err(crate::CoreError::Invalid(
+            "reboot_permission_refused".into(),
+        )),
+    }
+}
+trait RebootIo {
+    fn now(&self) -> Instant;
+    fn age_ms(&self) -> u64;
+    fn snapshot(&mut self) -> crate::Result<WorkSnapshot>;
+    fn check(&mut self) -> crate::Result<RebootCheck>;
+    fn boot(&mut self, budget: Duration) -> crate::Result<Option<String>>;
+    fn send(&mut self, job: &RunJob, check: &RebootCheck) -> crate::Result<SendOutcome>;
+    fn back(&mut self, linux: &str) -> crate::Result<()>;
+    fn wait(&mut self, job: &RunJob, duration: Duration);
+}
+
+enum SendOutcome {
+    Cancelled,
+    Stale,
+    Sent(Option<i32>),
+}
+
+fn run_reboot(job: &RunJob, io: &mut impl RebootIo) {
+    // This guard owns cleanup even if an injected or production transport panics.
+    struct Finish<'a>(&'a RunJob);
+    impl Drop for Finish<'_> {
+        fn drop(&mut self) {
+            if self.0.active() {
+                self.0.apply(
+                    MaintInput::Failed("reboot_runner_stopped".into()),
+                    Instant::now(),
+                );
+            }
+            let hold = {
+                let mut s = self
+                    .0
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                s.finished = true;
+                if s.back_pending {
+                    s.maintenance.phase = Phase::Failed;
+                    s.maintenance.error = Some("reboot_lost_detection_failed".into());
+                    s.back_pending = false;
+                }
+                s.hold.take()
+            };
+            drop(hold);
+        }
+    }
+    let _finish = Finish(job);
+    if run_reboot_inner(job, io).is_err() {
+        job.apply(MaintInput::Failed("reboot_io_failed".into()), io.now());
+    }
+}
+fn run_reboot_inner(job: &RunJob, io: &mut impl RebootIo) -> crate::Result<()> {
+    if !job.active() {
+        return Ok(());
+    }
+    let mut check = io.check()?;
+    if !check.allowed {
+        job.apply(MaintInput::Failed("reboot_check_refused".into()), io.now());
+        return Ok(());
+    }
+    let snapshot = io.snapshot()?;
+    let now = snapshot.read_at;
+    let effects = job.apply(MaintInput::Start(snapshot), now);
+    if !effects.contains(&MaintEffect::Hold) {
+        job.apply(
+            MaintInput::Failed("reboot_confirmation_changed".into()),
+            io.now(),
+        );
+        return Ok(());
+    }
+    let Some(hold) = maintenance::hold_for_op_until(&job.status().host_id, &|| !job.active())
+    else {
+        return Ok(());
+    };
+    {
+        let mut state = job
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.maintenance.phase == Phase::Cancelled {
+            drop(state);
+            drop(hold);
+            return Ok(());
+        }
+        state.hold = Some(hold);
+    }
+    // Always capture after the permit wait; never reuse Start's snapshot.
+    let snapshot = io.snapshot()?;
+    let now = snapshot.read_at;
+    let mut effects = job.apply(MaintInput::Drained(snapshot), now);
+    loop {
+        if !job.active() {
+            return Ok(());
+        }
+        if effects.contains(&MaintEffect::AskAgain) {
+            super::gate::ops_log(&job.status().host_id, None, "reboot", "ask_again");
+        }
+        if effects.contains(&MaintEffect::Send) {
+            break;
+        }
+        io.wait(job, WAIT_INTERVAL);
+        if !job.active() {
+            return Ok(());
+        }
+        let snapshot = io.snapshot()?;
+        let now = snapshot.read_at;
+        effects = job.apply(MaintInput::Tick(snapshot), now);
+    }
+    let Some(before) = io.boot(CHECK_TIMEOUT)? else {
+        job.apply(MaintInput::Failed("reboot_boot_unknown".into()), io.now());
+        return Ok(());
+    };
+    if io.age_ms().saturating_sub(check.checked_at_ms) > CHECK_MAX_AGE_MS
+        || matches!(job.status().mode, WaitMode::AfterTurns { .. })
+    {
+        check = io.check()?;
+    }
+    if !check.allowed || io.age_ms().saturating_sub(check.checked_at_ms) > CHECK_MAX_AGE_MS {
+        job.apply(MaintInput::Failed("reboot_check_refused".into()), io.now());
+        return Ok(());
+    }
+    loop {
+        match io.send(job, &check)? {
+            SendOutcome::Cancelled => return Ok(()),
+            SendOutcome::Stale => {
+                // No process started: release the slot, refresh T13, then re-enter the gate.
+                if !job.active() {
+                    return Ok(());
+                }
+                check = io.check()?;
+                if !check.allowed
+                    || io.age_ms().saturating_sub(check.checked_at_ms) > CHECK_MAX_AGE_MS
+                {
+                    job.apply(MaintInput::Failed("reboot_check_refused".into()), io.now());
+                    return Ok(());
+                }
+            }
+            SendOutcome::Sent(code) => {
+                if !matches!(code, None | Some(0)) && code != Some(SSH_DISCONNECTED) {
+                    job.apply(MaintInput::Failed("reboot_send_refused".into()), io.now());
+                    return Ok(());
+                }
+                break;
+            }
+        }
+    }
+    let sent = job
+        .state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .send_started
+        .expect("admitted send");
+    job.apply(MaintInput::Sent, sent);
+    let mut next_read = sent + FOLLOW_INTERVAL;
+    let deadline = sent + NOT_BACK_AFTER;
+    while job.active() {
+        let mark = next_read.min(deadline);
+        let mut now = io.now();
+        while job.active() && now < mark {
+            io.wait(job, mark.saturating_duration_since(now));
+            now = io.now();
+        }
+        if !job.active() {
+            break;
+        }
+        // A deadline concludes only from a read that STARTED at or after it; a read that started earlier and
+        // returned late schedules one more. The start is taken before the gate wait, so it is never later than the
+        // real spawn.
+        let started = now;
+        let past_three = started >= sent + NOT_REBOOTED_AFTER;
+        let past_ten = started >= deadline;
+        // The 3-minute boundary caps a read even when the previous sample was offline; the read after 10 minutes
+        // gets a full budget.
+        let read_deadline = if past_ten {
+            started + CHECK_TIMEOUT
+        } else if past_three {
+            deadline
+        } else {
+            sent + NOT_REBOOTED_AFTER
+        };
+        let budget = CHECK_TIMEOUT.min(read_deadline.saturating_duration_since(started));
+        let boot = io.boot(budget).ok().flatten();
+        let now = io.now();
+        job.apply(
+            MaintInput::Tick(WorkSnapshot {
+                working: vec![],
+                frozen: vec![],
+                read_at: now,
+            }),
+            now,
+        );
+        if !job.active() {
+            break;
+        }
+        match boot {
+            Some(linux) if linux != before => {
+                job.back(now, || io.back(&linux));
+                break;
+            }
+            Some(_) if past_three => {
+                job.apply(MaintInput::NotRebooted, now);
+                break;
+            }
+            _ if past_ten => {
+                job.apply(MaintInput::NotBack, now);
+                break;
+            }
+            _ => {}
+        }
+        // Skip missed marks instead of overlapping reads or accumulating a backlog.
+        next_read += FOLLOW_INTERVAL;
+        while next_read < now {
+            next_read += FOLLOW_INTERVAL;
+        }
+    }
+    Ok(())
+}
+
+struct CoreRebootIo {
+    host: Host,
+    sessions: Arc<crate::sessions::SessionService>,
+    db: Arc<crate::db::Db>,
+    job: Option<std::sync::Weak<RunJob>>,
+    tmux: fn(&Host, &str) -> Option<bool>,
+}
+impl CoreRebootIo {
+    fn send_with(
+        &self,
+        job: &RunJob,
+        check: &RebootCheck,
+        gate: &HostGate,
+        admitted: impl FnOnce(),
+        clock: impl Fn() -> (Instant, u64),
+        spawn: impl FnOnce(std::process::Command) -> std::io::Result<std::process::Child>,
+    ) -> crate::Result<SendOutcome> {
+        let (program, args) = reboot_argv(&self.host, check.permission)?;
+        let mut command = crate::proc::cmd(program);
+        command.args(args).stdin(std::process::Stdio::null());
+        let mut skipped = SendOutcome::Cancelled;
+        let result = gate.run_if_guarded_with_code(
+            &self.host.id,
+            admitted,
+            || match job.admit_send(check.checked_at_ms, || clock().1) {
+                Err(outcome) => {
+                    skipped = outcome;
+                    None
+                }
+                Ok(guard) => Some(guard),
+            },
+            |guard| {
+                guard.send_started = Some(clock().0);
+                crate::hosts::gate::ops_log(&guard.maintenance.host_id, None, "reboot", "sending");
+            },
+            command,
+            CHECK_TIMEOUT,
+            spawn,
+        )?;
+        Ok(result.map_or(skipped, |(_, code)| SendOutcome::Sent(code)))
+    }
+}
+impl RebootIo for CoreRebootIo {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn age_ms(&self) -> u64 {
+        monotonic_ms()
+    }
+    fn snapshot(&mut self) -> crate::Result<WorkSnapshot> {
+        let sessions = self.sessions.list()?;
+        let leads: std::collections::HashSet<_> = sessions
+            .iter()
+            .filter(|s| s.host_id == self.host.id && s.team == Some(crate::model::TeamRole::Lead))
+            .map(|s| s.id.as_str())
+            .collect();
+        let mut working = vec![];
+        for s in &sessions {
+            let belongs = s.host_id == self.host.id
+                || matches!(&s.team, Some(crate::model::TeamRole::Worker { lead_id }) if leads.contains(lead_id.as_str()));
+            if !belongs {
+                continue;
+            }
+            if matches!(
+                s.state,
+                SessionState::Starting
+                    | SessionState::Working
+                    | SessionState::NeedsPermission
+                    | SessionState::Sleeping
+                    | SessionState::Disconnected
+            ) {
+                working.push(s.id.clone());
+            }
+        }
+        // Queued deliveries are held, not running turns: waiting on them would
+        // deadlock maintenance because the hold deliberately prevents their start.
+        working.sort();
+        working.dedup();
+        Ok(WorkSnapshot {
+            working,
+            frozen: vec![],
+            read_at: self.now(),
+        })
+    }
+    fn check(&mut self) -> crate::Result<RebootCheck> {
+        Ok(reboot_check_with(
+            &self.host,
+            &self.sessions.list()?,
+            |command, priority| {
+                if self
+                    .job
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+                    .is_some_and(|job| !job.active())
+                {
+                    return Ok(None);
+                }
+                HostGate::global().run_with_code(
+                    &self.host.id,
+                    priority,
+                    None,
+                    command,
+                    CHECK_TIMEOUT,
+                )
+            },
+        ))
+    }
+    fn boot(&mut self, budget: Duration) -> crate::Result<Option<String>> {
+        let _deadline = super::gate::CommandDeadline::new(budget);
+        Ok(super::health::read_now(&self.host)?
+            .and_then(|h| h.boot_id)
+            .and_then(|s| super::boot::parse_linux_boot_id(&s)))
+    }
+    fn send(&mut self, job: &RunJob, check: &RebootCheck) -> crate::Result<SendOutcome> {
+        self.send_with(
+            job,
+            check,
+            HostGate::global(),
+            || {},
+            || (self.now(), self.age_ms()),
+            |mut command| command.spawn(),
+        )
+    }
+    fn back(&mut self, linux: &str) -> crate::Result<()> {
+        crate::recovery::RecoveryService::new(self.db.clone()).detect_rebooted_host(
+            &self.host,
+            &super::boot::BootId {
+                windows: None,
+                linux: Some(linux.into()),
+            },
+            &mut self.tmux,
+        )
+    }
+    fn wait(&mut self, job: &RunJob, duration: Duration) {
+        let state = job
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(
+            state.maintenance.phase,
+            Phase::Waiting | Phase::Sending | Phase::Following
+        ) && !state.stop_follow
+        {
+            drop(
+                job.wake
+                    .wait_timeout(state, duration)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -443,6 +1053,89 @@ fn reboot_check_with(
 }
 
 impl crate::Core {
+    pub fn reboot_start(
+        &self,
+        host_id: String,
+        typed_name: String,
+        mode: WaitMode,
+    ) -> crate::Result<Maintenance> {
+        let host = self.hosts.get(&host_id)?;
+        validate_start(&host, &typed_name, &mode)?;
+        let mut io = CoreRebootIo {
+            host,
+            sessions: self.sessions.clone(),
+            db: self.db.clone(),
+            job: None,
+            tmux: crate::recovery::has_session,
+        };
+        let snapshot = io.snapshot()?;
+        if matches!(mode, WaitMode::Now { confirmed_cut } if confirmed_cut != snapshot.working.len() as u32)
+        {
+            return Err(crate::CoreError::Invalid(
+                "reboot_confirmation_changed".into(),
+            ));
+        }
+        let mut threads = self
+            .reboots
+            .threads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Reap completed workers before storing the next one.
+        let mut at = 0;
+        while at < threads.len() {
+            if threads[at].is_finished() {
+                let _ = threads.swap_remove(at).join();
+            } else {
+                at += 1;
+            }
+        }
+        let initial = Maintenance::new(host_id, mode, snapshot.working, snapshot.read_at);
+        let job = self.reboots.reserve(initial.clone())?;
+        io.job = Some(Arc::downgrade(&job));
+        let run = job.clone();
+        match std::thread::Builder::new()
+            .name("host-reboot".into())
+            .spawn(move || run_reboot(&run, &mut io))
+        {
+            Ok(thread) => threads.push(thread),
+            Err(error) => {
+                job.apply(
+                    MaintInput::Failed("reboot_thread_failed".into()),
+                    Instant::now(),
+                );
+                job.state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .finished = true;
+                return Err(error.into());
+            }
+        }
+        Ok(initial)
+    }
+    pub fn reboot_cancel(&self, host_id: String) -> crate::Result<()> {
+        let job = self
+            .reboots
+            .jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .1
+            .get(&host_id)
+            .cloned();
+        if let Some(job) = job {
+            job.cancel();
+        }
+        Ok(())
+    }
+    pub fn reboot_status(&self, host_id: String) -> crate::Result<Option<Maintenance>> {
+        Ok(self
+            .reboots
+            .jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .1
+            .get(&host_id)
+            .map(|job| job.status()))
+    }
     pub fn reboot_check(&self, host_id: String) -> crate::Result<RebootCheck> {
         let host = self.hosts.get(&host_id)?;
         let sessions = self.sessions.list()?;
@@ -456,6 +1149,946 @@ impl crate::Core {
 mod tests {
     use super::*;
     use crate::model::{HostKind, SessionState};
+
+    // S-UB-7, S-UB-8: production command construction, gate and spawn arbitration.
+    #[test]
+    fn production_cancel_and_shutdown_at_spawn_boundary() {
+        for shutdown in [false, true] {
+            for cancel_before_spawn in [false, true] {
+                let io = core_io_fixture();
+                let runs = RebootRuns::default();
+                let job = runs
+                    .reserve(Maintenance::new(
+                        io.host.id.clone(),
+                        WaitMode::Now { confirmed_cut: 0 },
+                        vec![],
+                        io.now(),
+                    ))
+                    .unwrap();
+                job.state.lock().unwrap().maintenance.phase = Phase::Sending;
+                let mut fake = FakeRun::new(&[], 5);
+                let mut check = fake.check().unwrap();
+                check.checked_at_ms = 0;
+                let now = Instant::now();
+                let mut spawns = 0;
+                let result = io
+                    .send_with(
+                        &job,
+                        &check,
+                        &HostGate::default(),
+                        || {
+                            if cancel_before_spawn {
+                                if shutdown {
+                                    runs.shutdown();
+                                } else {
+                                    job.cancel();
+                                }
+                            }
+                        },
+                        || (now, 0),
+                        |_| {
+                            assert!(job.state.try_lock().is_err(), "job guard must span spawn");
+                            spawns += 1;
+                            let mut harmless = crate::proc::cmd("cmd.exe");
+                            harmless.args(["/D", "/C", "exit", "0"]);
+                            harmless
+                                .stdout(std::process::Stdio::piped())
+                                .stderr(std::process::Stdio::piped());
+                            harmless.spawn()
+                        },
+                    )
+                    .unwrap();
+                if cancel_before_spawn {
+                    assert!(matches!(result, SendOutcome::Cancelled));
+                    assert_eq!(spawns, 0);
+                    assert!(job.state.lock().unwrap().send_started.is_none());
+                    assert_eq!(job.status().phase, Phase::Cancelled);
+                } else {
+                    assert!(matches!(result, SendOutcome::Sent(Some(0))));
+                    assert_eq!(spawns, 1);
+                    assert_eq!(job.state.lock().unwrap().send_started, Some(now));
+                    if shutdown {
+                        runs.shutdown();
+                    } else {
+                        job.cancel();
+                    }
+                    assert_eq!(job.status().error.as_deref(), Some("reboot_already_sent"));
+                    assert!(matches!(
+                        io.send_with(
+                            &job,
+                            &check,
+                            &HostGate::default(),
+                            || {},
+                            || (now, 0),
+                            |_| panic!("must never retry")
+                        )
+                        .unwrap(),
+                        SendOutcome::Cancelled
+                    ));
+                }
+            }
+        }
+    }
+
+    // S-UB-7: admission and even the final decision are not evidence of a spawn.
+    #[test]
+    fn production_failed_or_expired_spawn_is_not_sent() {
+        for expire in [false, true] {
+            let io = core_io_fixture();
+            let job = RunJob::new(Maintenance::new(
+                io.host.id.clone(),
+                WaitMode::Now { confirmed_cut: 0 },
+                vec![],
+                io.now(),
+            ));
+            job.state.lock().unwrap().maintenance.phase = Phase::Sending;
+            let mut fake = FakeRun::new(&[], 5);
+            let check = fake.check().unwrap();
+            let result = io.send_with(
+                &job,
+                &check,
+                &HostGate::default(),
+                || {},
+                || {
+                    if expire {
+                        std::mem::forget(super::super::gate::CommandDeadline::new(Duration::ZERO));
+                    }
+                    (io.now(), 0)
+                },
+                |_| {
+                    assert!(!expire, "expiry after decision must not spawn");
+                    Err(std::io::Error::other("injected spawn failure"))
+                },
+            );
+            assert!(result.is_err());
+            assert!(job.state.lock().unwrap().send_started.is_none());
+            job.cancel();
+            assert_eq!(job.status().phase, Phase::Cancelled);
+            assert!(job.status().error.is_none());
+        }
+    }
+
+    // S-UB-7, S-UB-8: cancellation must acquire the job lock while capture still waits.
+    #[test]
+    fn production_cancel_after_spawn_does_not_wait_for_output() {
+        for shutdown in [false, true] {
+            let io = core_io_fixture();
+            let runs = Arc::new(RebootRuns::default());
+            let job = runs
+                .reserve(Maintenance::new(
+                    io.host.id.clone(),
+                    WaitMode::Now { confirmed_cut: 0 },
+                    vec![],
+                    io.now(),
+                ))
+                .unwrap();
+            job.state.lock().unwrap().maintenance.phase = Phase::Sending;
+            let mut fake = FakeRun::new(&[], 5);
+            let check = fake.check().unwrap();
+            let dir = tempfile::TempDir::new().unwrap();
+            let release = dir.path().join("release");
+            let (spawned, got) = std::sync::mpsc::channel();
+            let other = job.clone();
+            let other_runs = runs.clone();
+            let marker = release.clone();
+            let cancel = std::thread::spawn(move || {
+                got.recv_timeout(Duration::from_secs(5)).unwrap();
+                if shutdown {
+                    other_runs.shutdown();
+                } else {
+                    other.cancel();
+                }
+                assert_eq!(other.status().error.as_deref(), Some("reboot_already_sent"));
+                std::fs::write(marker, "release").unwrap();
+            });
+            let result = io
+                .send_with(
+                    &job,
+                    &check,
+                    &HostGate::default(),
+                    || {},
+                    || (io.now(), 0),
+                    |_| {
+                        let mut command = crate::proc::cmd(std::env::current_exe().unwrap());
+                        command
+                            .args([
+                                "--exact",
+                                "hosts::reboot::tests::reboot_spawn_wait_fixture",
+                                "--nocapture",
+                            ])
+                            .env("AC_REBOOT_SPAWN_RELEASE", &release)
+                            .stdout(std::process::Stdio::piped())
+                            .stderr(std::process::Stdio::piped());
+                        let child = command.spawn()?;
+                        spawned.send(()).unwrap();
+                        Ok(child)
+                    },
+                )
+                .unwrap();
+            cancel.join().unwrap();
+            assert!(matches!(result, SendOutcome::Sent(Some(0))));
+            assert!(matches!(
+                io.send_with(
+                    &job,
+                    &check,
+                    &HostGate::default(),
+                    || {},
+                    || (io.now(), 0),
+                    |_| panic!("must never retry")
+                )
+                .unwrap(),
+                SendOutcome::Cancelled
+            ));
+        }
+    }
+
+    #[test]
+    fn reboot_spawn_wait_fixture() {
+        let Some(marker) = std::env::var_os("AC_REBOOT_SPAWN_RELEASE") else {
+            return;
+        };
+        let marker = std::path::PathBuf::from(marker);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !marker.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "guard held while waiting for process output"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn core_io_fixture() -> CoreRebootIo {
+        let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
+        db.conn().execute_batch("INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','.','folder','blue','now');
+            INSERT INTO repos(id,project_id,name,path,default_branch) VALUES ('r','p','r','.','main');
+            INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:demo','ssh','Demo','demo',1);
+            INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at,remote_repo_path) VALUES ('wt','r','/srv/work','b','main','now','/srv/repo');
+            INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,boot_id) VALUES
+            ('019a9c20-1234-7000-8000-000000000001','p','wt','ssh:demo','demo','otter','claude','terminal','needs_permission','now','now','-/old');").unwrap();
+        let sink = Arc::new(crate::events::NullSink);
+        let sessions = crate::sessions::SessionService::new(
+            db.clone(),
+            sink.clone(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+            Arc::new(crate::settings::SettingsService::new(
+                db.clone(),
+                sink.clone(),
+            )),
+            Arc::new(crate::projects::ProjectService::new(db.clone(), sink)),
+        );
+        CoreRebootIo {
+            host: crate::hosts::HostService::new(db.clone())
+                .get("ssh:demo")
+                .unwrap(),
+            sessions,
+            db,
+            job: None,
+            tmux: |_, _| Some(false),
+        }
+    }
+
+    // S-UB-8
+    #[test]
+    fn permission_blocked_team_turn_counts_as_working() {
+        let mut io = core_io_fixture();
+        io.db
+            .conn()
+            .execute_batch("UPDATE sessions SET team_role='lead';")
+            .unwrap();
+        assert_eq!(
+            io.snapshot().unwrap().working,
+            ["019a9c20-1234-7000-8000-000000000001"]
+        );
+    }
+
+    // S-UB-7, S-UB-8: all I/O and time are injected; never contact a host.
+    struct FakeRun {
+        now: Instant,
+        wall: std::time::SystemTime,
+        reads: std::collections::VecDeque<Option<String>>,
+        elapsed: u64,
+        checks: usize,
+        sends: usize,
+        lost: usize,
+        code: Option<i32>,
+        refused: bool,
+        refuse_refresh: bool,
+        cancel_wait: bool,
+        panic_wait: bool,
+        job: Option<Arc<RunJob>>,
+        back_error: bool,
+        cancel_send: bool,
+        read_delay: Duration,
+        read_starts: Vec<Instant>,
+        clock: Arc<std::sync::atomic::AtomicU64>,
+        gate: Option<Arc<HostGate>>,
+        core_back: Option<CoreRebootIo>,
+        read_budgets: Vec<Duration>,
+        /// Added once to the next follow read past its budget (gate or transport slack).
+        read_overrun: Duration,
+    }
+    impl FakeRun {
+        fn new(reads: &[Option<&str>], elapsed: u64) -> Self {
+            Self {
+                now: Instant::now(),
+                wall: std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000),
+                reads: reads.iter().map(|s| s.map(str::to_owned)).collect(),
+                elapsed,
+                checks: 0,
+                sends: 0,
+                lost: 0,
+                code: Some(0),
+                refused: false,
+                refuse_refresh: false,
+                cancel_wait: false,
+                panic_wait: false,
+                job: None,
+                back_error: false,
+                cancel_send: false,
+                read_delay: Duration::ZERO,
+                read_starts: vec![],
+                clock: Arc::new(std::sync::atomic::AtomicU64::new(61_000)),
+                gate: None,
+                core_back: None,
+                read_budgets: vec![],
+                read_overrun: Duration::ZERO,
+            }
+        }
+    }
+    impl RebootIo for FakeRun {
+        fn now(&self) -> Instant {
+            self.now
+        }
+        fn age_ms(&self) -> u64 {
+            self.clock.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn snapshot(&mut self) -> crate::Result<WorkSnapshot> {
+            self.now += Duration::from_nanos(1);
+            Ok(WorkSnapshot {
+                working: vec![],
+                frozen: vec![],
+                read_at: self.now,
+            })
+        }
+        fn check(&mut self) -> crate::Result<RebootCheck> {
+            self.checks += 1;
+            let mut c = check_with(
+                &host(HostKind::Ssh),
+                &[],
+                || {
+                    (
+                        "@@uid\n0\n@@user\nroot\n@@sudo\n\n@@code\n0\n@@end\n".into(),
+                        Some(0),
+                    )
+                },
+                |_, _| None,
+                |_| false,
+                || None,
+            );
+            c.allowed = !(self.refused || self.refuse_refresh && self.checks > 1);
+            c.checked_at_ms = if self.checks > 1 { self.age_ms() } else { 0 };
+            c.sudoers_hint = Some("fake-secret-key".into());
+            c.dirty.push(DirtyWorktree {
+                session_id: None,
+                path: "fake-secret-path".into(),
+                uncommitted: 1,
+                not_on_remote: None,
+                status_skipped: Some("fake-secret-output".into()),
+            });
+            Ok(c)
+        }
+        fn boot(&mut self, budget: Duration) -> crate::Result<Option<String>> {
+            assert!(
+                self.read_starts.len() < 130,
+                "follow ignored the injected monotonic deadline"
+            );
+            self.read_starts.push(self.now);
+            self.read_budgets.push(budget);
+            if self.read_starts.len() > 1 {
+                self.now += self.read_delay.min(budget);
+                self.now += std::mem::take(&mut self.read_overrun);
+                if self.read_delay > budget {
+                    return Ok(None);
+                }
+            }
+            Ok(self.reads.pop_front().flatten())
+        }
+        fn send(&mut self, job: &RunJob, check: &RebootCheck) -> crate::Result<SendOutcome> {
+            let gate = self.gate.clone().unwrap_or_default();
+            Ok(gate
+                .run_with(&job.status().host_id, Priority::User, None, || {
+                    let mut guard = match job.admit_send(check.checked_at_ms, || self.age_ms()) {
+                        Ok(guard) => guard,
+                        Err(outcome) => return outcome,
+                    };
+                    guard.send_started = Some(self.now());
+                    crate::hosts::gate::ops_log(
+                        &guard.maintenance.host_id,
+                        None,
+                        "reboot",
+                        "sending",
+                    );
+                    drop(guard);
+                    assert_eq!(check.permission, RebootPermission::Root);
+                    self.sends += 1;
+                    if self.cancel_send {
+                        job.cancel();
+                    }
+                    SendOutcome::Sent(self.code)
+                })
+                .unwrap())
+        }
+        fn back(&mut self, linux: &str) -> crate::Result<()> {
+            if let Some(job) = self.job.as_ref().filter(|_| self.back_error) {
+                assert!(
+                    maintenance::held(&job.status().host_id),
+                    "hold released before T06"
+                );
+                job.cancel();
+                assert_eq!(job.status().phase, Phase::Back, "Back already won");
+            }
+            self.lost += 1;
+            if self.back_error && self.core_back.is_none() {
+                return Err(crate::CoreError::Process("fake-secret-output".into()));
+            }
+            if let Some(core) = &mut self.core_back {
+                core.back(linux)?;
+            }
+            Ok(())
+        }
+        fn wait(&mut self, job: &RunJob, duration: Duration) {
+            assert!(!self.panic_wait, "injected transport panic");
+            if self.cancel_wait {
+                job.cancel();
+            }
+            self.now += if self.elapsed == 5 {
+                duration
+            } else {
+                Duration::from_secs(self.elapsed)
+            };
+        }
+    }
+    fn run_fake(io: &mut FakeRun) -> std::sync::Arc<RunJob> {
+        let job = RunJob::new(Maintenance::new(
+            format!("test:{}", uuid::Uuid::new_v4()),
+            WaitMode::Now { confirmed_cut: 0 },
+            vec![],
+            io.now,
+        ));
+        io.job = Some(job.clone());
+        run_reboot(&job, io);
+        job
+    }
+    // S-UB-7
+    #[test]
+    fn typed_name_must_match_exactly() {
+        let h = host(HostKind::Ssh);
+        for name in ["demo", "Demo!", "", "Demo\nextra"] {
+            assert!(validate_start(&h, name, &WaitMode::default()).is_err());
+        }
+        assert!(validate_start(&h, "  Demo  ", &WaitMode::default()).is_ok());
+    }
+    // S-UB-7
+    #[test]
+    fn stale_check_redone_before_send() {
+        let mut io = FakeRun::new(&[Some("old"), Some("new")], 5);
+        assert_eq!(run_fake(&mut io).status().phase, Phase::Back);
+        assert_eq!((io.checks, io.sends), (2, 1));
+        let mut io = FakeRun::new(&[], 5);
+        io.refused = true;
+        assert_eq!(run_fake(&mut io).status().phase, Phase::Failed);
+        assert_eq!(io.sends, 0);
+        let mut io = FakeRun::new(&[Some("old")], 5);
+        io.refuse_refresh = true;
+        let job = run_fake(&mut io);
+        assert_eq!(job.status().phase, Phase::Failed);
+        assert_eq!((io.checks, io.sends), (2, 0));
+        assert!(!maintenance::held(&job.status().host_id));
+    }
+    // S-UB-7
+    #[test]
+    fn sudo_n_reboot_argv() {
+        for (permission, expected) in [
+            (RebootPermission::Root, vec!["reboot"]),
+            (RebootPermission::Sudo, vec!["sudo", "-n", "reboot"]),
+        ] {
+            let (program, args) = reboot_argv(&host(HostKind::Ssh), permission).unwrap();
+            let (want_program, want_args) =
+                host_argv(&host(HostKind::Ssh), None, expected[0], &expected[1..]).unwrap();
+            assert!(program == want_program && args == want_args);
+        }
+        assert!(reboot_argv(&host(HostKind::Ssh), RebootPermission::Unknown).is_err());
+    }
+    // S-UB-7
+    #[test]
+    fn connection_drop_after_send_is_expected() {
+        for code in [Some(255), None] {
+            let mut io = FakeRun::new(&[Some("old"), Some("new")], 5);
+            io.code = code;
+            assert_eq!(run_fake(&mut io).status().phase, Phase::Back);
+            assert_eq!(io.sends, 1);
+        }
+    }
+    // S-UB-7
+    #[test]
+    fn follow_until_linux_boot_changes() {
+        let mut io = FakeRun::new(&[Some("old"), Some("old"), Some("new")], 5);
+        assert_eq!(run_fake(&mut io).status().phase, Phase::Back);
+        assert_eq!(io.sends, 1);
+    }
+    // S-UB-7
+    #[test]
+    fn same_boot_after_3min_not_rebooted() {
+        let mut io = FakeRun::new(&[Some("old"); 37], 5);
+        assert_eq!(run_fake(&mut io).status().phase, Phase::NotRebooted);
+        assert_eq!(io.lost, 0);
+        assert_eq!(io.read_starts.len(), 37);
+    }
+    // S-UB-7
+    #[test]
+    fn boot_changes_at_three_minute_mark() {
+        let mut reads = vec![Some("old"); 36];
+        reads.push(Some("new"));
+        let mut io = FakeRun::new(&reads, 5);
+        io.core_back = Some(core_io_fixture());
+        assert_eq!(run_fake(&mut io).status().phase, Phase::Back);
+        assert_eq!(io.read_starts.len(), 37);
+        assert_eq!(io.lost, 1);
+        assert_eq!(
+            crate::recovery::RecoveryService::new(io.core_back.as_ref().unwrap().db.clone())
+                .lost_list()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    // S-UB-7: neither absent samples nor an unanswered boundary read confirm the old boot.
+    #[test]
+    fn no_answer_at_three_minute_mark_keeps_following() {
+        let mut reads = vec![Some("old"); 36];
+        reads.extend([None, Some("new")]);
+        let mut io = FakeRun::new(&reads, 5);
+        assert_eq!(run_fake(&mut io).status().phase, Phase::Back);
+        assert_eq!(io.read_starts.len(), 38);
+        let mut io = FakeRun::new(&[Some("old"), Some("new")], 180);
+        assert_eq!(run_fake(&mut io).status().phase, Phase::Back);
+        assert_eq!(io.read_starts.len(), 2);
+    }
+    // S-UB-7
+    #[test]
+    fn not_back_after_10min() {
+        let mut io = FakeRun::new(&[Some("old"), None], 5);
+        assert_eq!(run_fake(&mut io).status().phase, Phase::NotBack);
+        assert_eq!(io.lost, 0);
+    }
+    // S-UB-7
+    #[test]
+    fn offline_mid_reboot_keeps_waiting() {
+        let mut io = FakeRun::new(&[Some("old"), None, None, Some("new")], 5);
+        assert_eq!(run_fake(&mut io).status().phase, Phase::Back);
+        assert_eq!(io.sends, 1);
+    }
+    // S-UB-7
+    #[test]
+    fn follow_uses_monotonic_clock() {
+        let mut io = FakeRun::new(&[Some("old"); 37], 5);
+        // Skew wall time independently; advancing the monotonic fake never writes it.
+        io.wall -= Duration::from_secs(3600);
+        let wall = io.wall;
+        let monotonic = io.now;
+        let job = run_fake(&mut io);
+        assert_eq!(job.status().phase, Phase::NotRebooted);
+        assert_eq!(job.status().since_send_s, Some(180));
+        assert_eq!(io.wall, wall);
+        assert_eq!(io.read_starts.len(), 37);
+        assert!(io.now.duration_since(monotonic) >= NOT_REBOOTED_AFTER);
+    }
+
+    // S-UB-7, S-UB-8
+    #[test]
+    fn cancel_can_win_while_send_waits_for_gate() {
+        for shutdown in [false, true] {
+            with_busy_gate(|gate, host_id, releases| {
+                let runs = Arc::new(RebootRuns::default());
+                let mut io = FakeRun::new(&[Some("old")], 5);
+                io.gate = Some(gate.clone());
+                let job = runs
+                    .reserve(Maintenance::new(
+                        host_id.clone(),
+                        WaitMode::Now { confirmed_cut: 0 },
+                        vec![],
+                        io.now,
+                    ))
+                    .unwrap();
+                let runner = job.clone();
+                let (sent, got) = std::sync::mpsc::channel();
+                runs.threads
+                    .lock()
+                    .unwrap()
+                    .push(std::thread::spawn(move || {
+                        run_reboot(&runner, &mut io);
+                        sent.send(io.sends).unwrap();
+                    }));
+                wait_queued(&gate, &host_id);
+                let other = job.clone();
+                let cancel = std::thread::spawn(move || {
+                    if shutdown {
+                        runs.shutdown();
+                    } else {
+                        other.cancel();
+                    }
+                });
+                let deadline = Instant::now() + Duration::from_secs(2);
+                let cancelled = loop {
+                    if job
+                        .state
+                        .try_lock()
+                        .is_ok_and(|s| s.maintenance.phase == Phase::Cancelled)
+                    {
+                        break true;
+                    }
+                    if Instant::now() >= deadline {
+                        break false;
+                    }
+                    std::thread::yield_now();
+                };
+                releases.clear();
+                cancel.join().unwrap();
+                assert!(cancelled, "job.state held across gate wait");
+                assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), 0);
+            });
+        }
+    }
+
+    // S-UB-7
+    #[test]
+    fn stale_check_after_gate_admission_is_redone() {
+        with_busy_gate(|gate, host_id, releases| {
+            let mut io = FakeRun::new(&[Some("old"), Some("new")], 5);
+            io.gate = Some(gate.clone());
+            io.clock.store(59_000, std::sync::atomic::Ordering::SeqCst);
+            let clock = io.clock.clone();
+            let job = RunJob::new(Maintenance::new(
+                host_id.clone(),
+                WaitMode::Now { confirmed_cut: 0 },
+                vec![],
+                io.now,
+            ));
+            let runner = std::thread::spawn(move || {
+                run_reboot(&job, &mut io);
+                (io.checks, io.sends)
+            });
+            wait_queued(&gate, &host_id);
+            clock.store(61_000, std::sync::atomic::Ordering::SeqCst);
+            releases.clear();
+            assert_eq!(runner.join().unwrap(), (2, 1));
+        });
+    }
+
+    fn wait_queued(gate: &HostGate, host_id: &str) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while gate.users(host_id) != 1 {
+            assert!(Instant::now() < deadline, "send did not queue");
+            std::thread::yield_now();
+        }
+    }
+
+    fn with_busy_gate(
+        test: impl FnOnce(Arc<HostGate>, String, &mut Vec<std::sync::mpsc::Sender<()>>),
+    ) {
+        let gate = Arc::new(HostGate::default());
+        let host_id = format!("test:{}", uuid::Uuid::new_v4());
+        std::thread::scope(|scope| {
+            let mut releases = vec![];
+            for _ in 0..4 {
+                let (release, wait) = std::sync::mpsc::channel();
+                let (started, ready) = std::sync::mpsc::channel();
+                let gate = gate.clone();
+                let host_id = host_id.clone();
+                releases.push(release);
+                scope.spawn(move || {
+                    gate.run_with(&host_id, Priority::User, None, || {
+                        started.send(()).unwrap();
+                        let _ = wait.recv_timeout(Duration::from_secs(5));
+                    })
+                });
+                ready.recv_timeout(Duration::from_secs(2)).unwrap();
+            }
+            test(gate, host_id, &mut releases);
+        });
+    }
+
+    // S-UB-7, S-UB-8
+    #[test]
+    fn cancel_between_boot_read_and_back_skips_lost_detection() {
+        let mut io = FakeRun::new(&[Some("new")], 5);
+        let mut maintenance = Maintenance::new(
+            format!("test:{}", uuid::Uuid::new_v4()),
+            WaitMode::Now { confirmed_cut: 0 },
+            vec![],
+            io.now,
+        );
+        maintenance.phase = Phase::Following;
+        let job = RunJob::new(maintenance);
+        job.state.lock().unwrap().send_started = Some(io.now);
+        let boot = io.boot(CHECK_TIMEOUT).unwrap().unwrap();
+        assert!(job.active());
+        // Cancel lands after the runner's active check, immediately before the Back transition.
+        job.cancel();
+        job.back(io.now(), || io.back(&boot));
+        assert_eq!(io.lost, 0);
+    }
+
+    // S-UB-7, S-UB-8
+    #[test]
+    fn back_keeps_hold_until_lost_detection_and_reports_error() {
+        let mut io = FakeRun::new(&[Some("old"), Some("new")], 5);
+        io.back_error = true;
+        let core = core_io_fixture();
+        core.db.conn().execute_batch("CREATE TRIGGER fail_lost BEFORE UPDATE OF lost_reason ON sessions BEGIN SELECT RAISE(ABORT,'fake-secret-output'); END;").unwrap();
+        io.core_back = Some(core);
+        let job = run_fake(&mut io);
+        assert_eq!(job.status().phase, Phase::Failed);
+        assert_eq!(
+            job.status().error.as_deref(),
+            Some("reboot_lost_detection_failed")
+        );
+        assert!(!maintenance::held(&job.status().host_id));
+    }
+
+    // S-UB-7
+    #[test]
+    fn slow_reads_follow_send_marks_without_overlapping() {
+        for (delay, interval) in [(3, 5), (5, 5), (12, 15)] {
+            let mut io = FakeRun::new(&[Some("old"), Some("old"), Some("new")], 5);
+            io.read_delay = Duration::from_secs(delay);
+            run_fake(&mut io);
+            assert_eq!(
+                io.read_starts[2].duration_since(io.read_starts[1]),
+                Duration::from_secs(interval)
+            );
+        }
+    }
+
+    // S-UB-7
+    #[test]
+    fn slow_reads_cannot_overrun_follow_deadlines() {
+        let mut io = FakeRun::new(&[Some("old")], 5);
+        io.read_delay = Duration::from_secs(30);
+        let job = run_fake(&mut io);
+        let sent = job.state.lock().unwrap().send_started.unwrap();
+        assert_eq!(job.status().phase, Phase::NotBack);
+        // NotBack comes only from a read started at the 10-minute mark, bounded by one full read budget.
+        assert_eq!(*io.read_starts.last().unwrap(), sent + NOT_BACK_AFTER);
+        assert_eq!(*io.read_budgets.last().unwrap(), CHECK_TIMEOUT);
+        assert_eq!(io.now.duration_since(sent), NOT_BACK_AFTER + CHECK_TIMEOUT);
+        let follow = 1..io.read_starts.len() - 1;
+        for (&start, &budget) in io.read_starts[follow.clone()]
+            .iter()
+            .zip(&io.read_budgets[follow])
+        {
+            let elapsed = start.duration_since(sent);
+            assert_eq!(elapsed.as_secs() % 5, 0);
+            let deadline = if elapsed < NOT_REBOOTED_AFTER {
+                NOT_REBOOTED_AFTER
+            } else {
+                NOT_BACK_AFTER
+            };
+            assert!(budget <= CHECK_TIMEOUT.min(deadline - elapsed));
+        }
+    }
+
+    // S-UB-7
+    #[test]
+    fn same_boot_slow_read_stops_at_three_minutes() {
+        let mut io = FakeRun::new(&[Some("old"); 50], 5);
+        io.read_delay = Duration::from_secs(3);
+        let job = run_fake(&mut io);
+        let sent = job.state.lock().unwrap().send_started.unwrap();
+        assert_eq!(job.status().phase, Phase::NotRebooted);
+        // A fresh read starts at the boundary; its bounded transport may finish later.
+        assert_eq!(*io.read_starts.last().unwrap(), sent + NOT_REBOOTED_AFTER);
+        assert_eq!(
+            io.now.duration_since(sent),
+            NOT_REBOOTED_AFTER + io.read_delay
+        );
+    }
+
+    // S-UB-7: a read that started at 2:59 and returned at 3:01 with the old boot never concludes NotRebooted.
+    #[test]
+    fn late_read_started_before_three_minutes_needs_another_read() {
+        let mut io = FakeRun::new(&[Some("old"); 3], 179);
+        io.read_overrun = Duration::from_secs(2);
+        let job = run_fake(&mut io);
+        let sent = job.state.lock().unwrap().send_started.unwrap();
+        assert_eq!(io.read_starts[1].duration_since(sent).as_secs(), 179);
+        assert_eq!(io.read_starts.len(), 3, "concluded from the 2:59 read");
+        assert!(io.read_starts[2] >= sent + NOT_REBOOTED_AFTER);
+        assert_eq!(job.status().phase, Phase::NotRebooted);
+    }
+
+    // S-UB-7: likewise an unanswered read that started at 9:59 and returned at 10:01 never concludes NotBack.
+    #[test]
+    fn late_read_started_before_ten_minutes_needs_another_read() {
+        let mut io = FakeRun::new(&[Some("old"), None, None], 599);
+        io.read_overrun = Duration::from_secs(2);
+        let job = run_fake(&mut io);
+        let sent = job.state.lock().unwrap().send_started.unwrap();
+        assert_eq!(io.read_starts[1].duration_since(sent).as_secs(), 599);
+        assert_eq!(io.read_starts.len(), 3, "concluded from the 9:59 read");
+        assert!(io.read_starts[2] >= sent + NOT_BACK_AFTER);
+        assert_eq!(io.read_budgets[2], CHECK_TIMEOUT);
+        assert_eq!(job.status().phase, Phase::NotBack);
+    }
+
+    // S-UB-7, S-UB-8
+    #[test]
+    fn cancel_after_admission_does_not_undo_or_retry_send() {
+        let mut io = FakeRun::new(&[Some("old")], 5);
+        io.cancel_send = true;
+        let job = run_fake(&mut io);
+        assert_eq!(io.sends, 1);
+        assert_eq!(job.status().phase, Phase::Following);
+        assert_eq!(job.status().error.as_deref(), Some("reboot_already_sent"));
+        assert!(!maintenance::held(&job.status().host_id));
+    }
+    // S-UB-7
+    #[test]
+    fn back_marks_lost_and_offers_restore() {
+        let mut io = FakeRun::new(&[Some("old"), Some("new")], 5);
+        let core = core_io_fixture();
+        let recovery = crate::recovery::RecoveryService::new(core.db.clone());
+        assert!(recovery.lost_list().unwrap().is_empty());
+        io.core_back = Some(core);
+        assert_eq!(run_fake(&mut io).status().phase, Phase::Back);
+        let lost = recovery.lost_list().unwrap();
+        assert_eq!(lost.len(), 1);
+        assert_eq!(lost[0].session_id, "019a9c20-1234-7000-8000-000000000001");
+        assert_eq!(lost[0].reason, crate::recovery::LostReason::HostRebooted);
+    }
+    // S-UB-7
+    #[test]
+    fn second_start_is_refused() {
+        let runs = RebootRuns::default();
+        let m = Maintenance::new("one".into(), WaitMode::default(), vec![], Instant::now());
+        let first = runs.reserve(m.clone()).unwrap();
+        assert!(matches!(
+            runs.reserve(m.clone()),
+            Err(crate::CoreError::Conflict(_))
+        ));
+        first.cancel();
+        first.state.lock().unwrap().finished = true;
+        assert!(runs.reserve(m).is_ok());
+    }
+    // S-UB-7, S-UB-8
+    #[test]
+    fn every_step_logged_without_secrets() {
+        for fail_back in [false, true] {
+            let mut io = FakeRun::new(
+                &[
+                    Some("fake-secret-old-boot"),
+                    None,
+                    Some("fake-secret-new-boot"),
+                ],
+                5,
+            );
+            io.back_error = fail_back;
+            let events = super::super::gate::log_capture::capture_global(|| {
+                run_fake(&mut io);
+            });
+            let host_id = io.job.as_ref().unwrap().status().host_id;
+            let ops: Vec<_> = events
+                .iter()
+                .filter(|e| e.target == "ac::ops" && e.fields.get("host") == Some(&host_id))
+                .collect();
+            let outcomes: Vec<_> = ops.iter().map(|e| e.fields["outcome"].as_str()).collect();
+            assert_eq!(
+                outcomes,
+                [
+                    "start",
+                    "drained",
+                    "sending",
+                    "sent",
+                    "tick",
+                    "tick",
+                    if fail_back { "failed" } else { "back" }
+                ]
+            );
+            for event in ops {
+                assert_eq!(event.fields["action"], "reboot");
+                assert!(event
+                    .fields
+                    .keys()
+                    .all(|k| ["host", "session", "action", "outcome"].contains(&k.as_str())));
+                for value in event.fields.values() {
+                    for secret in [
+                        "fake-secret-key",
+                        "fake-secret-path",
+                        "fake-secret-output",
+                        "fake-secret-old-boot",
+                        "fake-secret-new-boot",
+                    ] {
+                        assert!(!value.contains(secret), "secret leaked in operation field");
+                    }
+                }
+            }
+        }
+    }
+
+    // S-UB-8: cancelling a drain never interrupts an admitted delivery.
+    #[test]
+    fn cancel_during_drain_releases_hold_without_interrupting_delivery() {
+        let host_id = format!("test:{}", uuid::Uuid::new_v4());
+        let permit = maintenance::permit(&host_id).unwrap();
+        let mut io = FakeRun::new(&[], 5);
+        let job = RunJob::new(Maintenance::new(
+            host_id.clone(),
+            WaitMode::Now { confirmed_cut: 0 },
+            vec![],
+            io.now,
+        ));
+        let other = job.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            run_reboot(&other, &mut io);
+            tx.send(io.sends).unwrap();
+        });
+        maintenance::wait_until_held(&host_id);
+        job.cancel();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), 0);
+        assert!(!maintenance::held(&host_id));
+        assert_eq!(maintenance::active_permits(&host_id), 1);
+        drop(permit);
+        thread.join().unwrap();
+    }
+
+    // S-UB-7, S-UB-8
+    #[test]
+    fn cancel_and_panic_end_follow_and_release_hold() {
+        let mut io = FakeRun::new(&[Some("old")], 5);
+        io.cancel_wait = true;
+        let job = run_fake(&mut io);
+        assert_eq!(job.status().phase, Phase::Following);
+        assert_eq!(job.status().error.as_deref(), Some("reboot_already_sent"));
+        assert_eq!(io.sends, 1);
+        assert!(!maintenance::held(&job.status().host_id));
+        let mut io = FakeRun::new(&[Some("old")], 5);
+        io.panic_wait = true;
+        let job = RunJob::new(Maintenance::new(
+            format!("test:{}", uuid::Uuid::new_v4()),
+            WaitMode::Now { confirmed_cut: 0 },
+            vec![],
+            io.now,
+        ));
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_reboot(&job, &mut io)))
+                .is_err()
+        );
+        assert_eq!(job.status().phase, Phase::Failed);
+        assert!(!maintenance::held(&job.status().host_id));
+    }
 
     // Independent security expectations: do not derive these from production constants.
     const EXPECTED_PROBE: &str = "export LC_ALL=C\nuid=$(id -u) || exit 97\nuser=$(id -un) || exit 97\necho @@uid; echo \"$uid\"\necho @@user; echo \"$user\"\necho @@sudo\nif [ \"$uid\" = 0 ]; then code=0; else sudo -n -l 2>&1; code=$?; fi\necho; echo @@code; echo \"$code\"; echo @@end\n";

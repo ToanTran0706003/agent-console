@@ -342,6 +342,16 @@ impl RecoveryService {
         self.detect_host_with(host, now, running, &mut has_session)
     }
 
+    /// A successful User boot read has already established SSH reachability.
+    pub(crate) fn detect_rebooted_host(
+        &self,
+        host: &Host,
+        now: &BootId,
+        has: &mut dyn FnMut(&Host, &str) -> Option<bool>,
+    ) -> Result<()> {
+        self.detect_host_with(host, now, Some(true), has)
+    }
+
     pub(crate) fn reconnect(&self, host: &Host) -> Result<()> {
         let ready = running(host);
         let now = self.read_boot(host, ready, true)?;
@@ -504,7 +514,7 @@ const HAS_SESSION_TIMEOUT: Duration = Duration::from_secs(20);
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
 const HAS_SESSION_SCRIPT: &str =
     "export LC_ALL=C\ntmux -L \"$1\" has-session -t \"$2\"; code=$?; echo; echo @@ac-has:$code";
-fn has_session(host: &Host, id: &str) -> Option<bool> {
+pub(crate) fn has_session(host: &Host, id: &str) -> Option<bool> {
     use crate::hosts::{
         exec::host_argv,
         gate::{HostGate, Priority},
@@ -557,6 +567,30 @@ mod tests {
     use crate::hosts::boot::{BootId, BootVerdict};
     use crate::model::Host;
     use std::sync::Arc;
+
+    // S-UB-7: follow delegates to the existing conservative lost detector.
+    #[test]
+    fn reboot_back_marks_lost_only_when_tmux_is_missing() {
+        for present in [Some(true), None, Some(false)] {
+            let (service, host) = fixture();
+            service
+                .detect_host_with(
+                    &host,
+                    &BootId {
+                        windows: None,
+                        linux: Some("new".into()),
+                    },
+                    Some(true),
+                    &mut |_, _| present,
+                )
+                .unwrap();
+            let lost = service.lost_list().unwrap();
+            assert_eq!(lost.len(), usize::from(present == Some(false)));
+            if let Some(entry) = lost.first() {
+                assert_eq!(entry.reason, LostReason::HostRebooted);
+            }
+        }
+    }
 
     // S-UB-3
     #[test]
