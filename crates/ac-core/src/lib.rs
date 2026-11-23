@@ -778,6 +778,78 @@ mod quit_tests {
             assert_eq!(core.running_work(), RunningWork::default());
         }
     }
+
+    // S-SE-10
+    // Include auxiliary PTYs even when they have no session row; exclude exited PTYs.
+    #[cfg(windows)]
+    #[test]
+    fn running_work_counts_live_terminals() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: dir.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                mode: SessionMode::Chat,
+                ..Default::default()
+            })
+            .unwrap();
+        core.sessions
+            .set_state_input(&session.id, StateInput::UserSent)
+            .unwrap();
+        core.pty
+            .open(
+                "auxiliary",
+                pty::PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: dir.path().to_path_buf(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                pty::PtyHooks::none(),
+            )
+            .unwrap();
+        assert_eq!(
+            core.running_work(),
+            RunningWork {
+                sessions: 1,
+                terminals: 1,
+                uncounted: false,
+            }
+        );
+        core.sessions
+            .set_state_input(&session.id, StateInput::UserStopped)
+            .unwrap();
+        assert_eq!(
+            core.running_work(),
+            RunningWork {
+                sessions: 0,
+                terminals: 1,
+                uncounted: false,
+            }
+        );
+        core.pty.write("auxiliary", "exit\r\n").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while core.pty.is_alive("auxiliary") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "terminal did not exit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(core.running_work(), RunningWork::default());
+    }
 }
 
 #[cfg(test)]

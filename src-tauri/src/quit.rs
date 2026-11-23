@@ -30,58 +30,101 @@ fn decide_quit(
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum QuitRequest {
+    Prepare(u64),
+    Exit,
+    Ignore,
+}
+
+#[derive(Default)]
+enum QuitPhase {
+    #[default]
+    Idle,
+    Preparing,
+    Ready(RunningWork),
+    Published(RunningWork),
+    Exiting,
+}
+
 #[derive(Default)]
 pub(crate) struct QuitGate {
     generation: u64,
-    pending: Option<RunningWork>,
-    exiting: bool,
+    phase: QuitPhase,
     shutdown_started: bool,
 }
 
 impl QuitGate {
-    fn request(
+    fn request(&mut self, force: bool) -> QuitRequest {
+        if matches!(self.phase, QuitPhase::Exiting) {
+            QuitRequest::Ignore
+        } else if force || matches!(self.phase, QuitPhase::Published(_)) {
+            self.phase = QuitPhase::Exiting;
+            QuitRequest::Exit
+        } else if matches!(self.phase, QuitPhase::Idle) {
+            self.generation += 1;
+            self.phase = QuitPhase::Preparing;
+            QuitRequest::Prepare(self.generation)
+        } else {
+            QuitRequest::Ignore
+        }
+    }
+
+    fn is_preparing(&self, generation: u64) -> bool {
+        self.generation == generation && matches!(self.phase, QuitPhase::Preparing)
+    }
+
+    fn finish_preparing(
         &mut self,
-        force: bool,
+        generation: u64,
         confirm: Result<bool, String>,
         work: RunningWork,
     ) -> QuitAction {
-        let action = decide_quit(force || self.pending.is_some(), confirm, work, self.exiting);
+        if !self.is_preparing(generation) {
+            return QuitAction::Ignore;
+        }
+        let action = decide_quit(false, confirm, work, false);
         match &action {
-            QuitAction::Exit => self.begin_exit(),
-            QuitAction::Ask(work) => {
-                self.generation += 1;
-                self.pending = Some(work.clone());
-            }
+            QuitAction::Exit => self.phase = QuitPhase::Exiting,
+            QuitAction::Ask(work) => self.phase = QuitPhase::Ready(work.clone()),
             QuitAction::Ignore => {}
         }
         action
     }
 
+    fn ready_work(&self, generation: u64) -> Option<RunningWork> {
+        match &self.phase {
+            QuitPhase::Ready(work) if self.generation == generation => Some(work.clone()),
+            _ => None,
+        }
+    }
+
+    fn finish_publishing(&mut self, generation: u64, emitted: bool) {
+        if let Some(work) = self.ready_work(generation) {
+            self.phase = if emitted {
+                QuitPhase::Published(work)
+            } else {
+                QuitPhase::Idle
+            };
+        }
+    }
+
     pub(crate) fn pending_work(&self) -> Option<RunningWork> {
-        self.pending.clone()
+        match &self.phase {
+            QuitPhase::Published(work) => Some(work.clone()),
+            _ => None,
+        }
     }
 
     pub(crate) fn cancel(&mut self) {
-        self.pending = None;
-    }
-
-    fn begin_exit(&mut self) {
-        self.exiting = true;
-        self.pending = None;
+        if !matches!(self.phase, QuitPhase::Exiting) {
+            self.phase = QuitPhase::Idle;
+        }
     }
 
     pub(crate) fn start_shutdown(&mut self) -> bool {
-        self.begin_exit();
+        self.phase = QuitPhase::Exiting;
         !std::mem::replace(&mut self.shutdown_started, true)
-    }
-
-    // Hold the gate through publication so cancel or exit cannot overtake it.
-    fn publish(&self, generation: u64, emit: impl FnOnce(&RunningWork)) {
-        if !self.exiting && self.generation == generation {
-            if let Some(work) = &self.pending {
-                emit(work);
-            }
-        }
     }
 }
 
@@ -92,22 +135,55 @@ pub(crate) fn gate(app: &AppHandle) -> MutexGuard<'_, QuitGate> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
+// ponytail: a tray Quit landing in the few ms while a close reads the tray setting is dropped if that close hides to
+// the tray (the user clicks Quit again); track a queued quit in the gate if that ever shows up.
 pub(crate) fn close(window: &Window) {
-    close_or_request(
-        || {
-            if !tray::hides_on_close(window) {
-                return false;
+    let request = gate(window.app_handle()).request(false);
+    if request == QuitRequest::Ignore {
+        return;
+    }
+    let window = window.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle();
+        let generation = match request {
+            QuitRequest::Prepare(generation) => generation,
+            QuitRequest::Exit => return shutdown_and_exit(app),
+            QuitRequest::Ignore => return,
+        };
+        let Some(language) = tray::hides_on_close(&window) else {
+            check_work(app, generation);
+            return;
+        };
+        let owner = window.clone();
+        if let Err(error) = app.run_on_main_thread(move || {
+            let app = owner.app_handle();
+            if !gate(app).is_preparing(generation) {
+                return;
             }
-            match tray::hide(window) {
-                Ok(()) => true,
-                Err(error) => {
-                    tracing::warn!(%error, "could not hide to the tray");
-                    false
-                }
-            }
-        },
-        || request_quit(window.app_handle(), false),
-    );
+            close_or_request(
+                || match tray::hide(&owner, language) {
+                    Ok(()) => {
+                        let mut current = gate(app);
+                        if current.is_preparing(generation) {
+                            current.cancel();
+                        }
+                        true
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "could not hide to the tray");
+                        false
+                    }
+                },
+                || {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || check_work(&app, generation));
+                },
+            );
+        }) {
+            tracing::warn!(%error, "could not schedule hiding to the tray");
+            check_work(app, generation);
+        }
+    });
 }
 
 fn close_or_request(hide: impl FnOnce() -> bool, request: impl FnOnce()) {
@@ -117,71 +193,70 @@ fn close_or_request(hide: impl FnOnce() -> bool, request: impl FnOnce()) {
 }
 
 pub(crate) fn request_quit(app: &AppHandle, force: bool) {
-    let immediate = {
-        let mut current = gate(app);
-        // A force or repeated request can proceed while another request is reading work.
-        (current.exiting || force || current.pending.is_some())
-            .then(|| current.request(force, Ok(true), RunningWork::default()))
-    };
-    if let Some(action) = immediate {
-        if action == QuitAction::Exit {
-            exit(app);
-        }
+    let request = gate(app).request(force);
+    if request == QuitRequest::Ignore {
         return;
     }
-
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let (confirm, work) = match app.try_state::<state::AppState>() {
-            Some(state) => (
-                state
-                    .core
-                    .settings
-                    .get()
-                    .map(|settings| settings.general.confirm_close_running)
-                    .map_err(|error| error.to_string()),
-                state.core.running_work(),
-            ),
-            None => (Ok(true), RunningWork::default()),
-        };
-        let (action, generation) = {
-            let mut current = gate(&app);
-            let action = current.request(false, confirm, work);
-            (action, current.generation)
-        };
-        match action {
-            QuitAction::Ignore => {}
-            QuitAction::Exit => exit(&app),
-            QuitAction::Ask(_) => {
-                let owner = app.clone();
-                // Tray and window operations use the event loop. Acquire the gate there
-                // so shutdown on that thread cannot deadlock waiting for publication.
-                if let Err(error) = app.run_on_main_thread(move || {
-                    gate(&owner).publish(generation, |work| {
-                        tray::show(&owner);
-                        if let Err(error) = owner.emit("app://quit-requested", work) {
-                            tracing::warn!(%error, "could not emit quit request");
-                        }
-                    });
-                }) {
-                    tracing::warn!(%error, "could not schedule quit request");
-                }
-            }
-        }
+    tauri::async_runtime::spawn_blocking(move || match request {
+        QuitRequest::Prepare(generation) => check_work(&app, generation),
+        QuitRequest::Exit => shutdown_and_exit(&app),
+        QuitRequest::Ignore => {}
     });
 }
 
-fn exit(app: &AppHandle) {
+fn check_work(app: &AppHandle, generation: u64) {
+    if !gate(app).is_preparing(generation) {
+        return;
+    }
+    let (confirm, work) = match app.try_state::<state::AppState>() {
+        Some(state) => (
+            state
+                .core
+                .settings
+                .get()
+                .map(|settings| settings.general.confirm_close_running)
+                .map_err(|error| error.to_string()),
+            state.core.running_work(),
+        ),
+        None => (Ok(true), RunningWork::default()),
+    };
+    let action = gate(app).finish_preparing(generation, confirm, work);
+    match action {
+        QuitAction::Ignore => {}
+        QuitAction::Exit => shutdown_and_exit(app),
+        QuitAction::Ask(_) => {
+            let owner = app.clone();
+            if let Err(error) = app.run_on_main_thread(move || publish(&owner, generation)) {
+                gate(app).finish_publishing(generation, false);
+                tracing::warn!(%error, "could not schedule quit request");
+            }
+        }
+    }
+}
+
+fn publish(app: &AppHandle, generation: u64) {
+    if gate(app).ready_work(generation).is_none() {
+        return;
+    }
+    tray::show(app);
+    // Showing the window can dispatch callbacks. Check the generation again before emitting.
+    let work = gate(app).ready_work(generation);
+    let Some(work) = work else { return };
+    let result = app.emit("app://quit-requested", &work);
+    gate(app).finish_publishing(generation, result.is_ok());
+    if let Err(error) = result {
+        tracing::warn!(%error, "could not emit quit request");
+    }
+}
+
+// ponytail: a Windows sign-out that arrives while this worker is shutting down finds shutdown started and does not
+// wait for it; give session end a bounded wait on the worker if quits ever race sign-outs in practice.
+fn shutdown_and_exit(app: &AppHandle) {
+    // AppHandle::exit can exit directly if its event cannot be queued.
+    crate::shutdown(app);
     let owner = app.clone();
-    // Run shutdown before AppHandle::exit, which can exit directly if its event cannot be queued.
-    if app
-        .run_on_main_thread(move || {
-            crate::shutdown(&owner);
-            owner.exit(0);
-        })
-        .is_err()
-    {
-        crate::shutdown(app);
+    if app.run_on_main_thread(move || owner.exit(0)).is_err() {
         app.exit(0);
     }
 }
@@ -190,12 +265,50 @@ fn exit(app: &AppHandle) {
 mod quit_tests {
     use super::*;
 
+    fn prepare_ask(gate: &mut QuitGate, work: RunningWork) -> u64 {
+        let QuitRequest::Prepare(generation) = gate.request(false) else {
+            panic!("expected a new quit request");
+        };
+        assert_eq!(
+            gate.finish_preparing(generation, Ok(true), work.clone()),
+            QuitAction::Ask(work)
+        );
+        generation
+    }
+
+    // S-SE-10
+    #[test]
+    fn quit_two_normal_requests_before_publish_ask_once_without_exiting() {
+        let mut gate = QuitGate::default();
+        let work = RunningWork {
+            sessions: 1,
+            ..Default::default()
+        };
+
+        assert_eq!(gate.request(false), QuitRequest::Prepare(1));
+        assert_eq!(gate.request(false), QuitRequest::Ignore);
+        assert_eq!(
+            gate.finish_preparing(1, Ok(true), work.clone()),
+            QuitAction::Ask(work.clone())
+        );
+        assert_eq!(
+            gate.request(false),
+            QuitRequest::Ignore,
+            "a normal request before publication joins the first request"
+        );
+        assert_eq!(gate.pending_work(), None);
+        assert_eq!(gate.ready_work(1), Some(work.clone()));
+        gate.finish_publishing(1, true);
+        assert_eq!(gate.ready_work(1), None);
+        assert_eq!(gate.pending_work(), Some(work));
+    }
+
     // S-SE-10
     #[test]
     fn quit_two_force_requests_exit_exactly_once() {
         let mut gate = QuitGate::default();
         let exits = (0..2)
-            .filter(|_| gate.request(true, Ok(true), Default::default()) == QuitAction::Exit)
+            .filter(|_| gate.request(true) == QuitRequest::Exit)
             .count();
         assert_eq!(exits, 1);
         assert!(gate.start_shutdown());
@@ -210,12 +323,9 @@ mod quit_tests {
             sessions: 1,
             ..Default::default()
         };
-        assert_eq!(
-            gate.request(true, Ok(true), Default::default()),
-            QuitAction::Exit
-        );
-        let late = gate.request(false, Ok(true), work);
-        assert!(!matches!(late, QuitAction::Ask(_) | QuitAction::Exit));
+        assert_eq!(gate.request(false), QuitRequest::Prepare(1));
+        assert_eq!(gate.request(true), QuitRequest::Exit);
+        assert_eq!(gate.finish_preparing(1, Ok(true), work), QuitAction::Ignore);
     }
 
     // S-SE-10
@@ -226,18 +336,10 @@ mod quit_tests {
             sessions: 1,
             ..Default::default()
         };
-        assert_eq!(
-            gate.request(false, Ok(true), work.clone()),
-            QuitAction::Ask(work)
-        );
-        let generation = gate.generation;
-        assert_eq!(
-            gate.request(true, Ok(true), Default::default()),
-            QuitAction::Exit
-        );
-        let mut emitted = 0;
-        gate.publish(generation, |_| emitted += 1);
-        assert_eq!(emitted, 0);
+        let generation = prepare_ask(&mut gate, work);
+        assert_eq!(gate.request(true), QuitRequest::Exit);
+        assert_eq!(gate.ready_work(generation), None);
+        gate.finish_publishing(generation, true);
         assert_eq!(gate.pending_work(), None);
     }
 
@@ -249,68 +351,51 @@ mod quit_tests {
             terminals: 1,
             ..Default::default()
         };
-        gate.request(false, Ok(true), work.clone());
-        let cancelled = gate.generation;
-        assert_eq!(gate.pending_work(), Some(work.clone()));
+        let cancelled = prepare_ask(&mut gate, work.clone());
+        assert_eq!(gate.ready_work(cancelled), Some(work.clone()));
         gate.cancel();
+        assert_eq!(gate.ready_work(cancelled), None);
+
+        let generation = prepare_ask(&mut gate, work.clone());
+        assert_eq!(gate.ready_work(cancelled), None);
+        gate.finish_publishing(cancelled, true);
         assert_eq!(gate.pending_work(), None);
-        let mut emitted = Vec::new();
-        gate.publish(cancelled, |work| emitted.push(work.clone()));
-        assert!(emitted.is_empty());
-        assert_eq!(
-            gate.request(false, Ok(true), work.clone()),
-            QuitAction::Ask(work.clone())
-        );
-        gate.publish(cancelled, |work| emitted.push(work.clone()));
-        assert!(emitted.is_empty());
-        gate.publish(gate.generation, |work| emitted.push(work.clone()));
-        assert_eq!(emitted, vec![work]);
+        assert_eq!(gate.ready_work(generation), Some(work.clone()));
+        gate.finish_publishing(generation, true);
+        assert_eq!(gate.pending_work(), Some(work));
     }
 
     // S-SE-10
     #[test]
     fn quit_shutdown_suppresses_requests_and_publication() {
         let mut gate = QuitGate::default();
-        gate.request(
-            false,
-            Ok(true),
-            RunningWork {
-                uncounted: true,
-                ..Default::default()
-            },
-        );
-        let generation = gate.generation;
+        let work = RunningWork {
+            uncounted: true,
+            ..Default::default()
+        };
+        let generation = prepare_ask(&mut gate, work);
         assert!(gate.start_shutdown());
         gate.cancel();
         assert_eq!(gate.pending_work(), None);
-        gate.publish(generation, |_| panic!("published after shutdown"));
+        assert_eq!(gate.ready_work(generation), None);
         for force in [false, true] {
-            assert_eq!(
-                gate.request(force, Ok(true), Default::default()),
-                QuitAction::Ignore
-            );
+            assert_eq!(gate.request(force), QuitRequest::Ignore);
         }
     }
 
     // S-SE-10
     #[test]
     fn quit_second_request_exits() {
+        let mut gate = QuitGate::default();
         let work = RunningWork {
             sessions: 1,
-            terminals: 0,
             ..Default::default()
         };
-        let mut gate = QuitGate::default();
-        assert_eq!(
-            gate.request(false, Ok(true), work.clone()),
-            QuitAction::Ask(work.clone())
-        );
-        assert_eq!(gate.pending_work(), Some(work.clone()));
-        assert_eq!(
-            gate.request(false, Err("settings unavailable".into()), work),
-            QuitAction::Exit
-        );
-        assert_eq!(gate.pending, None);
+        let generation = prepare_ask(&mut gate, work.clone());
+        gate.finish_publishing(generation, true);
+        assert_eq!(gate.pending_work(), Some(work));
+        assert_eq!(gate.request(false), QuitRequest::Exit);
+        assert_eq!(gate.pending_work(), None);
     }
 
     // S-SE-10
@@ -352,12 +437,9 @@ mod quit_tests {
             );
         }
         let mut gate = QuitGate::default();
-        assert_eq!(
-            gate.request(false, Ok(true), work.clone()),
-            QuitAction::Ask(work.clone())
-        );
-        assert_eq!(gate.request(true, Ok(true), work), QuitAction::Exit);
-        assert_eq!(gate.pending, None);
+        prepare_ask(&mut gate, work);
+        assert_eq!(gate.request(true), QuitRequest::Exit);
+        assert_eq!(gate.pending_work(), None);
     }
 
     // S-SE-10
@@ -404,21 +486,18 @@ mod quit_tests {
     // S-SE-10
     #[test]
     fn quit_cancel_then_request_asks_again() {
+        let mut gate = QuitGate::default();
         let work = RunningWork {
             terminals: 1,
             ..Default::default()
         };
-        let mut gate = QuitGate::default();
-        assert_eq!(
-            gate.request(false, Ok(true), work.clone()),
-            QuitAction::Ask(work.clone())
-        );
+        let generation = prepare_ask(&mut gate, work.clone());
+        gate.finish_publishing(generation, true);
         gate.cancel();
-        assert_eq!(gate.pending, None);
-        assert_eq!(
-            gate.request(false, Ok(true), work.clone()),
-            QuitAction::Ask(work.clone())
-        );
+        assert_eq!(gate.pending_work(), None);
+
+        let generation = prepare_ask(&mut gate, work.clone());
+        gate.finish_publishing(generation, true);
         assert_eq!(gate.pending_work(), Some(work));
     }
 

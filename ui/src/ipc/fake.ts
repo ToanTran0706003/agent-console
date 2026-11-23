@@ -768,22 +768,27 @@ export class FakeApi implements Api {
   }
 
   private pendingQuit: RunningWork | null = null;
+  private quitTimer: ReturnType<typeof setTimeout> | null = null;
   private exiting = false;
 
   async appQuit(force: boolean): Promise<void> {
     this.log("appQuit", force);
     if (this.exiting) return;
+    if (!force && this.quitTimer !== null) return;
     const sessions = this.sessions.filter(
       session => session.mode === "chat" && (session.state === "working" || session.state === "needs_permission"),
     ).length;
     const terminals = this.ptyInfos.size;
     if (force || this.pendingQuit || !this.seed.settings.general.confirm_close_running || (!sessions && !terminals)) {
-      this.pendingQuit = null;
+      this.clearQuitRequest();
       this.exiting = true;
       return;
     }
-    this.pendingQuit = { sessions, terminals, uncounted: false };
-    this.emit("app://quit-requested", { ...this.pendingQuit });
+    this.quitTimer = setTimeout(() => {
+      this.quitTimer = null;
+      this.pendingQuit = { sessions, terminals, uncounted: false };
+      this.emit("app://quit-requested", { ...this.pendingQuit });
+    }, 0);
   }
 
   async appQuitPending(): Promise<RunningWork | null> {
@@ -793,6 +798,12 @@ export class FakeApi implements Api {
 
   async appQuitCancel(): Promise<void> {
     this.log("appQuitCancel");
+    this.clearQuitRequest();
+  }
+
+  private clearQuitRequest(): void {
+    if (this.quitTimer !== null) clearTimeout(this.quitTimer);
+    this.quitTimer = null;
     this.pendingQuit = null;
   }
 
