@@ -126,7 +126,7 @@ impl Core {
             .get_or_init(|| {
                 let settings = self.settings.clone();
                 let hosts = self.hosts.clone();
-                monitor::service::MonitorService::start(
+                let service = monitor::service::MonitorService::start(
                     self.db.clone(),
                     move || match settings.get() {
                         Ok(settings) => {
@@ -145,7 +145,26 @@ impl Core {
                             Vec::new()
                         }
                     },
-                )
+                )?;
+                let (pty, chat, sessions) =
+                    (self.pty.clone(), self.chat.clone(), self.sessions.clone());
+                let mut marks = monitor::CpuMarks::default();
+                service.set_limits_sampler(
+                    Box::new(move |epoch| {
+                        let (mut raw, mut busy) = pty.usage_with_unknown();
+                        let (agents, chat_busy) = chat.usage_all();
+                        busy.extend(chat_busy);
+                        raw.extend(agents);
+                        let now = std::time::Instant::now();
+                        let cores =
+                            std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+                        hosts::watchdog::local_limit_usage(
+                            &mut marks, epoch, now, cores, raw, &busy,
+                        )
+                    }),
+                    Arc::new(move |f| sessions.notify_limit(f)),
+                );
+                Ok(service)
             })
             .as_ref()
             .map_err(|error| std::io::Error::new(error.kind(), error.to_string()).into())

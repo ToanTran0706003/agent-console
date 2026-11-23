@@ -562,6 +562,10 @@ impl PtyManager {
     /// whose program is in no job, is not listed. The registry lock is held to copy the list only, never across a
     /// reading of a job.
     pub(crate) fn usage_all(&self) -> Vec<(String, crate::proc::JobUsage)> {
+        self.usage_with_unknown().0
+    }
+
+    pub(crate) fn usage_with_unknown(&self) -> (Vec<(String, crate::proc::JobUsage)>, Vec<String>) {
         let live: Vec<_> = {
             let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
             entries
@@ -569,17 +573,26 @@ impl PtyManager {
                 .filter_map(|(key, slot)| Some((key.clone(), slot.entry()?.clone())))
                 .collect()
         };
-        live.into_iter()
+        let mut unknown = Vec::new();
+        let rows = live
+            .into_iter()
             .filter(|(_, entry)| entry.alive.load(Ordering::Acquire))
             .filter_map(|(key, entry)| {
-                let usage = entry
-                    .job
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .usage()?;
-                Some((key, usage))
+                let usage = match entry.job.try_lock() {
+                    Ok(job) => job.usage(),
+                    Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner().usage(),
+                    Err(std::sync::TryLockError::WouldBlock) => None,
+                };
+                match usage {
+                    Some(usage) => Some((key, usage)),
+                    None => {
+                        unknown.push(key);
+                        None
+                    }
+                }
             })
-            .collect()
+            .collect();
+        (rows, unknown)
     }
 
     pub fn kill_all(&self) {

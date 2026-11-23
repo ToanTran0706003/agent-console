@@ -77,6 +77,12 @@ import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
   // M13-T16: kept apart from the SSH-key commands.
+  sessionSetLimits(id: string, limits: import("../bindings/SessionLimits").SessionLimits): Promise<Session> {
+    return invoke("session_set_limits", { id, limits });
+  }
+  teamSetLimits(leadId: string, limits: import("../bindings/SessionLimits").SessionLimits): Promise<Session> {
+    return invoke("team_set_limits", { leadId, limits });
+  }
   watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
     return invoke("watchdog_report", { hostId });
   }

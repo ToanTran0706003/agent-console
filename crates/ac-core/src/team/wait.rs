@@ -66,6 +66,8 @@ mod tests {
 
     fn session(state: SessionState) -> Session {
         Session {
+            limits: Default::default(),
+            team_limits: Default::default(),
             reconnect: None,
             id: "w".into(),
             project_id: "p".into(),

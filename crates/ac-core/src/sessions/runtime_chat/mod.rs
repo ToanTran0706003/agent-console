@@ -487,7 +487,13 @@ impl ChatRuntime {
                         return None;
                     }
                 };
-                Some((id, handle.as_ref()?.usage()?))
+                match handle.as_ref().and_then(|handle| handle.usage()) {
+                    Some(usage) => Some((id, usage)),
+                    None => {
+                        busy.push(id);
+                        None
+                    }
+                }
             })
             .collect();
         (read, busy)
