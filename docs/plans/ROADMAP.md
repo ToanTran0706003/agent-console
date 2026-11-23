@@ -244,7 +244,7 @@ Song song với M12 (∥M12, không chung file và không chờ task M12 nào đ
 - [ ] M13-T18 Hành động watchdog: đóng băng / chạy tiếp / dừng / buộc dừng, khớp pid + giờ chạy + dòng lệnh (review bảo mật, mất dữ liệu)
 - [x] M13-T19 Trợ giúp khoá SSH: tạo ed25519, lệnh cài, khối config, terminal cài bằng mật khẩu một lần (review bảo mật)
 - [x] M13-T20 UI bảng máy chủ: sức khoẻ, huy hiệu, thẻ không có dữ liệu
-- [ ] M13-T21 UI phiên đã mất, khôi phục, báo cáo khôi phục nhóm
+- [x] M13-T21 UI phiên đã mất, khôi phục, báo cáo khôi phục nhóm
 - [ ] M13-T22 UI hộp thoại khởi động lại, băng chờ, theo dõi
 - [ ] M13-T23 UI watchdog, xác nhận hai lần, luật, giới hạn trong Chi tiết và ô phiên chính
 - [ ] M13-T24 UI terminal: lọc báo cáo chuột, cuộn tmux, xoá lịch sử cuộn, thẻ tự nối lại
