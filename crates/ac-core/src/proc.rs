@@ -142,7 +142,9 @@ impl Drop for JobGuard {
 mod job_query {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_MORE_DATA};
+    use windows_sys::Win32::Foundation::{
+        GetLastError, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, STILL_ACTIVE,
+    };
     use windows_sys::Win32::System::JobObjects::{
         IsProcessInJob, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
         QueryInformationJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
@@ -151,7 +153,9 @@ mod job_query {
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
 
     use super::JobUsage;
 
@@ -277,23 +281,34 @@ mod job_query {
         ))
     }
 
-    /// The working set of process `pid` in bytes; `None` when it cannot be opened (it ended, or it is not ours to
-    /// read) or is not in `job`: a pid that ended and was taken by a new process between the list and this open is not
-    /// ours either. Such a reading makes the job's RAM unknown.
+    /// The working set of process `pid` in bytes. A process that ended between the list and this read is gone and
+    /// counts 0, and so does a pid a process outside `job` has taken since. `None` only when a living process of `job`
+    /// cannot be read (access denied, a failed query): the job's RAM is then unknown.
     // ponytail: a page shared by two processes counts in both. Count exactly if it ever shows.
     pub(super) fn working_set(job: RawHandle, pid: u32) -> Option<u64> {
         // SAFETY: a plain call; a null result is handled, and any other handle is owned below.
         let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if process.is_null() {
-            return None;
+            // SAFETY: a plain call, right after the failed open.
+            return (unsafe { GetLastError() } == ERROR_INVALID_PARAMETER).then_some(0);
         }
         // SAFETY: `process` is a live handle that nothing else owns; OwnedHandle closes it once.
         let process = unsafe { OwnedHandle::from_raw_handle(process) };
         let mut inside = 0;
         // SAFETY: both handles are live (`job` is its caller's) and `inside` is a writable BOOL.
         let asked = unsafe { IsProcessInJob(process.as_raw_handle(), job, &mut inside) };
-        if asked == 0 || inside == 0 {
+        if asked == 0 {
             return None;
+        }
+        if inside == 0 {
+            return Some(0);
+        }
+        let mut code = 0;
+        // SAFETY: the handle is live and `code` is a writable u32.
+        if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) } != 0
+            && code != STILL_ACTIVE as u32
+        {
+            return Some(0);
         }
         let mut counters = PROCESS_MEMORY_COUNTERS {
             cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
@@ -877,6 +892,32 @@ pub(crate) mod tests {
         assert!(!root_left, "the root survived the job");
     }
 
+    // S-VM-4, S-UB-11 (CEO ruling): a process that exited between the id list and its read is gone, not unknown: the job's
+    // RAM is the total of the rest. Only a living process whose numbers cannot be read makes the job unknown.
+    #[cfg(windows)]
+    #[test]
+    fn exited_process_in_list_counts_as_gone() {
+        let (_dir, mut root, mut job, child) = held_tree();
+        let mut short = cmd("cmd");
+        short.args(["/c", "exit"]);
+        let mut short = short.spawn().unwrap();
+        let gone = short.id();
+        short.wait().unwrap();
+        drop(short);
+        let reading = job.usage_with_ram(
+            |_| vec![root.id(), child, gone],
+            super::job_query::working_set,
+        );
+        let ram = reading.map(|u| u.ram_bytes);
+        assert!(job.close());
+        let _ = root.kill();
+        let _ = root.wait();
+        assert!(
+            ram.is_some_and(|b| b > 0),
+            "an exited pid made the job unknown: {ram:?}"
+        );
+    }
+
     // S-VM-4: a job that holds more processes than the room made for their ids still lists all of them.
     #[cfg(windows)]
     #[test]
@@ -897,7 +938,7 @@ pub(crate) mod tests {
     }
 
     // S-VM-4: a pid the job lists is read only if that process is still in the job: a pid that ended and was taken by a
-    // new process between the list and the open is not ours.
+    // new process between the list and the open is not ours: it counts 0 (gone), not unknown (CEO ruling, M13-T17).
     #[cfg(windows)]
     #[test]
     fn working_set_skips_a_process_that_is_not_in_the_job() {
@@ -911,7 +952,7 @@ pub(crate) mod tests {
         );
         let stranger = job_query::working_set(raw, std::process::id());
         assert!(
-            stranger.is_none(),
+            stranger == Some(0),
             "this process is in no such job: {stranger:?}"
         );
         drop(job);
