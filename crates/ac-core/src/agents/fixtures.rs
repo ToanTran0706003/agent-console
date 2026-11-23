@@ -64,6 +64,7 @@ pub fn kind_name(inbound: &super::Inbound) -> &'static str {
             AgentEvent::Notice { .. } => "notice",
             AgentEvent::Error { .. } => "error",
             AgentEvent::Exited { .. } => "exited",
+            AgentEvent::Unknown { .. } => "unknown",
         },
     }
 }

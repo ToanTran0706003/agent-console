@@ -13,4 +13,4 @@ run_id?: string | null, } | { "type": "user_message", text: string, attachments:
  * The launch that ended (see `session_started.run_id`): an old process's exit can be stored after its
  * replacement started, so it ends only the tasks of its own run.
  */
-run_id?: string | null, };
+run_id?: string | null, } | { "type": "unknown", raw: string, };

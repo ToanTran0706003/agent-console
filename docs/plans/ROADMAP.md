@@ -320,7 +320,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [ ] M16-T01b UI hộp thoại "Thoát Agent Console?" (mất dữ liệu)
 - [x] M16-T02 Claude Edit/Write/MultiEdit/NotebookEdit phát FileChanged; Thay đổi làm mới khi hết lượt
 - [x] M16-T03 Mở lại sau khi app tắt: ghi "Lượt bị ngắt vì app đã đóng", đóng thẻ xin quyền/câu hỏi đã chết (mất dữ liệu)
-- [ ] M16-T04 `AgentEvent::Unknown`: một dòng không đọc được không chặn mở phiên (mất dữ liệu)
+- [x] M16-T04 `AgentEvent::Unknown`: một dòng không đọc được không chặn mở phiên (mất dữ liệu)
 - [ ] M16-T05 Giữ bản nháp ô chat qua khởi động lại; ghi chú Chi tiết lưu khi ngừng gõ (mất dữ liệu)
 - [x] M16-T06a Đếm token Claude gồm cache (tốn tiền)
 - [ ] M16-T06b Ngân sách token theo từng nhóm, `team_budget_set` + FakeApi (tốn tiền)
