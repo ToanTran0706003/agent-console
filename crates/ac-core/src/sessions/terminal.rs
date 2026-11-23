@@ -7130,6 +7130,30 @@ impl crate::Core {
 mod sshkey_install_tests {
     // S-UB-14
     #[test]
+    fn password_never_logged_ipc_pass_through() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../src-tauri/src/commands/pty.rs"),
+        )
+        .unwrap();
+        let handler = source.split_once("pub async fn pty_write(").unwrap().1;
+        let body = handler
+            .split_once('{')
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+        // Exact allowlist also excludes log/trace/print macros and any extra calls.
+        assert!(
+            compact == "letcore=state::core(&app)?;blocking(move||core.pty_write(&session_id,&data)).await",
+            "pty_write IPC handler must only pass through to core without logging"
+        );
+    }
+
+    // S-UB-14
+    #[test]
     fn password_never_logged() {
         use std::sync::mpsc;
         use std::time::{Duration, Instant};
@@ -7180,9 +7204,24 @@ mod sshkey_install_tests {
             }
         });
         assert!(!events.is_empty());
-        let logged = format!("{events:?}");
-        assert!(!logged.contains("test-secret-password"));
-        assert!(!logged.contains("ssh-ed25519"));
+        for event in &events {
+            let logged = format!("{event:?}");
+            assert!(!logged.contains("test-secret-password"));
+            assert!(!logged.contains("ssh-ed25519"));
+            let compact: String = logged.chars().filter(|c| !c.is_whitespace()).collect();
+            for typed in ["test-secret-password", "test-secret-password\r"] {
+                let decimal = typed
+                    .as_bytes()
+                    .iter()
+                    .map(u8::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                assert!(
+                    !compact.contains(&decimal),
+                    "typed bytes appeared in captured log"
+                );
+            }
+        }
         core.pty.kill_all();
     }
 

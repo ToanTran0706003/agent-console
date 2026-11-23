@@ -252,12 +252,13 @@ fn config_snippet_value(alias: &str, host: &str, user: &str, path: &Path) -> Res
 
 /// Generate in a private staging name, then publish with no-clobber hard links. Even a competing creator cannot
 /// cause keygen to overwrite a destination or cause cleanup to delete somebody else's files.
+/// Return the operation guard so the caller can describe the published key under the same lock.
 fn create_with(
     root: &Path,
     name: &str,
     generate: impl FnOnce(&Path) -> Result<()>,
     acl: impl Fn(&Path) -> Result<()>,
-) -> Result<()> {
+) -> Result<MutexGuard<'static, ()>> {
     create_with_cleanup(
         root,
         name,
@@ -275,7 +276,7 @@ fn create_with_cleanup(
     acl: impl Fn(&Path) -> Result<()>,
     remove: impl FnOnce(&Path) -> std::io::Result<()>,
     after_public: impl FnOnce(),
-) -> Result<()> {
+) -> Result<MutexGuard<'static, ()>> {
     if !valid_name(name) {
         return Err(refused());
     }
@@ -353,7 +354,7 @@ fn create_with_cleanup(
         ));
     }
     result?;
-    Ok(())
+    Ok(_operation)
 }
 
 fn read_public(path: &Path) -> Result<String> {
@@ -454,6 +455,7 @@ impl Core {
                 }
             },
             fingerprint,
+            || {},
         )
     }
 
@@ -464,6 +466,7 @@ impl Core {
         generate: impl FnOnce(&Path) -> Result<()>,
         acl: impl Fn(&Path) -> Result<()>,
         fingerprint: fn(&Path) -> Result<String>,
+        after_publish: impl FnOnce(),
     ) -> Result<SshKey> {
         if !valid_name(&name) {
             return Err(refused());
@@ -476,7 +479,7 @@ impl Core {
         let root = self.data_dir.join("ssh");
         target_parts(&format!("{user}@{host_name}"))?;
         config_snippet_value(&alias, &host_name, &user, &root.join(&name))?;
-        create_with(
+        let _operation = create_with(
             &root,
             &name,
             |path| {
@@ -495,7 +498,7 @@ impl Core {
             },
             acl,
         )?;
-        let _operation = key_operation();
+        after_publish();
         let _root = open_checked(&root, true)?;
         let config = key_config_path();
         describe(
@@ -904,6 +907,7 @@ mod tests {
                 Ok(())
             },
         )
+        .map(drop)
         .unwrap();
     }
 
@@ -931,6 +935,7 @@ mod tests {
                     release_rx.recv().unwrap();
                 },
             )
+            .map(drop)
         });
         ready_rx.recv_timeout(Duration::from_secs(10)).unwrap();
         let (done_tx, done_rx) = mpsc::channel();
@@ -947,6 +952,68 @@ mod tests {
         assert!(!premature, "delete completed while create was publishing");
         assert!(!dir.path().join("ssh/key").exists());
         assert!(!dir.path().join("ssh/key.pub").exists());
+    }
+
+    // S-UB-14
+    #[test]
+    fn create_delete_serialized_until_described() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let core = std::sync::Arc::new(
+            Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap(),
+        );
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let creating = core.clone();
+        let creator = std::thread::spawn(move || {
+            creating.ssh_key_create_with(
+                "key".into(),
+                KeyTarget {
+                    alias: "work".into(),
+                    host_name: "host".into(),
+                    user: "user".into(),
+                },
+                generate_fixture,
+                |_| Ok(()),
+                |_| Ok("SHA256:fixture".into()),
+                || {
+                    ready_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                },
+            )
+        });
+        ready_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        let competing = core.clone();
+        let competitor = std::thread::spawn(move || {
+            competing.ssh_key_delete("key".into()).unwrap();
+            competing
+                .ssh_key_create_with(
+                    "key".into(),
+                    KeyTarget {
+                        alias: "other".into(),
+                        host_name: "other".into(),
+                        user: "other".into(),
+                    },
+                    generate_fixture,
+                    |_| Ok(()),
+                    |_| Ok("SHA256:other".into()),
+                    || {},
+                )
+                .unwrap();
+            done_tx.send(()).unwrap();
+        });
+        let premature = done_rx.recv_timeout(Duration::from_millis(300)).is_ok();
+        release_tx.send(()).unwrap();
+        let created = creator.join().unwrap().unwrap();
+        competitor.join().unwrap();
+        assert!(
+            !premature,
+            "delete/create completed between publication and describe"
+        );
+        assert!(created.config_snippet.contains("Host work"));
+        assert!(created.config_snippet.contains("HostName host"));
     }
 
     // S-UB-14
@@ -1087,6 +1154,7 @@ mod tests {
                 generate_fixture,
                 |_| Ok(()),
                 |_| Ok("SHA256:fixture".into()),
+                || {},
             )
             .unwrap();
         let listed = core
@@ -1169,27 +1237,41 @@ mod tests {
     // S-UB-14
     #[test]
     fn install_terminal_argv_password_auth_key_as_argument() {
-        let args = install_argv("user@host:2222", KEY).unwrap();
-        assert!(args.windows(2).any(|w| w == ["-p", "2222"]));
-        assert!(args.contains(&"PubkeyAuthentication=no".into()));
-        assert!(args.contains(&"PreferredAuthentications=password,keyboard-interactive".into()));
-        for option in [
-            "BatchMode=no",
-            "PubkeyAuthentication=no",
-            "PreferredAuthentications=password,keyboard-interactive",
-            "ControlMaster=no",
-            "ControlPath=none",
-        ] {
-            assert_eq!(
-                args.windows(2)
-                    .filter(|w| w[0] == "-o" && w[1] == option)
-                    .count(),
-                1,
-                "{option}"
+        // Independent expectation: neither host_argv nor sh_quote constructs this command.
+        let remote = format!("'sh' '-c' '{INSTALL_SCRIPT}' 'sh' '{KEY}'");
+        for (target, port) in [("user@host", None), ("user@host:2222", Some("2222"))] {
+            let mut expected = vec![
+                "-o",
+                "BatchMode=no",
+                "-o",
+                "PubkeyAuthentication=no",
+                "-o",
+                "PreferredAuthentications=password,keyboard-interactive",
+            ];
+            if let Some(port) = port {
+                expected.extend(["-p", port]);
+            }
+            expected.extend([
+                "-o",
+                "ConnectTimeout=8",
+                "-o",
+                "ServerAliveInterval=10",
+                "-o",
+                "ServerAliveCountMax=3",
+                "-o",
+                "ControlMaster=no",
+                "-o",
+                "ControlPath=none",
+                "--",
+                "user@host",
+                &remote,
+            ]);
+            // Do not print process arguments even when the assertion fails.
+            assert!(
+                install_argv(target, KEY).unwrap() == expected,
+                "install argv differs"
             );
         }
-        assert!(!args.iter().any(|a| a == "BatchMode=yes"));
-        assert!(args.last().unwrap().contains(KEY));
     }
     // S-UB-14
     #[test]
@@ -1205,6 +1287,7 @@ mod tests {
             },
             |_| Ok(()),
         )
+        .map(drop)
         .unwrap();
         for file in ["key", "key.pub"] {
             let other = tempfile::tempdir().unwrap();
