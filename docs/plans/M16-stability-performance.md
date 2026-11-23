@@ -889,9 +889,9 @@ palette re-renders on every session event.
 identity; the palette reads sessions through a selector returning the searchable rows (title, branch, ticket, project,
 needs-you state) with an equality that ignores other fields.
 
-- [ ] **Failing tests** (`// S-GL-14`; `// S-PA-2`): `index_built_once_per_language`, `language_switch_rebuilds_index`,
+- [x] **Failing tests** (`// S-GL-14`; `// S-PA-2`): `index_built_once_per_language`, `language_switch_rebuilds_index`,
   `palette_ignores_unrelated_session_changes`, `palette_updates_when_title_changes`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/palette src/features/settings`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/palette src/features/settings`; `npm run check`.
 
 **Review:** code; results identical to before (existing palette/settings search tests stay green).
 

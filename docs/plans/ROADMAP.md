@@ -334,7 +334,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [ ] M16-T11b UI transcript theo trang, giải phóng phiên ẩn, gom chữ stream theo khung hình, nhóm lại chỉ lượt cuối
 - [ ] M16-T12a Core chỉ báo `session-changed` khi trường hiển thị đổi
 - [ ] M16-T12b UI thẻ phiên ghi nhớ, đếm phiên con một lần, kiểm tra phiên bản chỉ khi đổi đường dẫn CLI
-- [ ] M16-T13 Chỉ mục tìm kiếm Ctrl K / Cài đặt dựng một lần mỗi ngôn ngữ
+- [x] M16-T13 Chỉ mục tìm kiếm Ctrl K / Cài đặt dựng một lần mỗi ngôn ngữ
 - [ ] M16-T14a Nháp sổ ticket: tắt công cụ, 1 lượt, model rẻ cài được, dùng lại bản nháp, đọc dòng hữu ích của cả transcript (tốn tiền)
 - [ ] M16-T14b UI cài đặt model soạn sổ, hộp thoại ghi rõ file và "chưa commit", Soạn lại
 - [ ] M16-T15 `team_wait` theo sự kiện, chờ lâu hơn, báo cáo có cấu trúc (tốn tiền)
