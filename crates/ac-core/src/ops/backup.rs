@@ -297,9 +297,14 @@ fn sweep_incomplete_with(
     data_dir: &Path,
     remove: impl Fn(&Path) -> std::io::Result<()>,
 ) -> Result<()> {
-    let clone_root = data_dir.join("backups/wsl");
+    let clone_root = data_dir.join("backups").join("wsl");
     if std::fs::symlink_metadata(&clone_root).is_ok_and(|m| m.is_dir() && !distro_reparse(&m)) {
-        for entry in std::fs::read_dir(&clone_root)?.flatten() {
+        // An unreadable folder skips this sweep, never the row sweep below.
+        for entry in std::fs::read_dir(&clone_root)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let name = entry.file_name();
             if name
                 .to_str()
