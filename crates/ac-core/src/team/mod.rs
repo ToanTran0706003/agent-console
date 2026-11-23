@@ -5813,6 +5813,25 @@ enabled = false
         assert!(r.core.queue.list(&worker.id).unwrap().is_empty());
     }
 
+    // S-TEAM-11
+    #[test]
+    fn old_rows_keep_their_count() {
+        let r = rig_with_endpoint(false);
+        r.core
+            .sessions
+            .append_event(
+                &r.lead.id,
+                AgentEvent::TurnCompleted {
+                    input_tokens: Some(100),
+                    output_tokens: Some(5),
+                    cost_usd: None,
+                    duration_ms: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(r.core.team.tokens_used(&r.lead.id).unwrap(), 105);
+    }
+
     // S-UB-5
     #[test]
     fn paused_budget_stays_paused() {
