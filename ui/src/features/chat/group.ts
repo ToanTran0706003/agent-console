@@ -49,8 +49,9 @@ const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
  */
 export function groupTranscript(items: TranscriptItem[], turnDiffs = false, lastSeen: number | null = null): Block[] {
   const blocks: Block[] = [];
-  const asked = new Map<string, PermissionBlock>();
-  const questions = new Map<string, QuestionBlock>();
+  // A resolution closes every still-open card of its kind and id, even if the id was repeated.
+  const asked = new Map<string, PermissionBlock[]>();
+  const questions = new Map<string, QuestionBlock[]>();
   const startedIn = new Map<string, ToolsBlock>();
   const tasks = new Map<string, TaskBlock>();
   const closed = new Map<string, TaskBlock>();
@@ -202,7 +203,8 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         break;
       }
       case "file_changed": {
-        const owner = startedIn.get(e.id); // a change a tool already reported is not another edit
+        // A change a tool already reported is not another edit; adapters name it after the tool (`<tool id>:<n>`).
+        const owner = startedIn.get(e.id) ?? startedIn.get(e.id.replace(/:\d+$/, ""));
         const block = owner ?? current();
         block.items.push(item);
         if (!owner) block.edits++;
@@ -218,24 +220,28 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       }
       case "permission_requested": {
         const block: PermissionBlock = { kind: "permission", request: item };
-        asked.set(e.request_id, block);
+        const open = asked.get(e.request_id) ?? [];
+        open.push(block);
+        asked.set(e.request_id, open);
         push(block);
         break;
       }
       case "permission_resolved": {
-        const block = asked.get(e.request_id);
-        if (block) block.resolved = item;
+        for (const block of asked.get(e.request_id) ?? []) block.resolved = item;
+        asked.delete(e.request_id);
         break;
       }
       case "question_asked": {
         const block: QuestionBlock = { kind: "question", request: item };
-        questions.set(e.request_id, block);
+        const open = questions.get(e.request_id) ?? [];
+        open.push(block);
+        questions.set(e.request_id, open);
         push(block);
         break;
       }
       case "question_resolved": {
-        const block = questions.get(e.request_id);
-        if (block) block.resolved = item;
+        for (const block of questions.get(e.request_id) ?? []) block.resolved = item;
+        questions.delete(e.request_id);
         break;
       }
       case "turn_completed":

@@ -403,7 +403,7 @@ fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Ve
 ```
 - UI: `watchChanges` also reloads one second after `turn_completed` of the session (catches Bash edits).
 
-- [ ] **Failing tests** (`// S-CH-13`; `// S-CG-4` for the UI one):
+- [x] **Failing tests** (`// S-CH-13`; `// S-CG-4` for the UI one):
   - `claude::tests::claude_edit_write_multiedit_notebook_report_file_changed` (one fixture line each);
   - `claude::tests::claude_failed_or_denied_edit_reports_nothing` (`is_error`, string `tool_use_result` like
     "User rejected tool use" in `claude-deny.jsonl`);
@@ -411,7 +411,7 @@ fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Ve
   - `claude::tests::structured_patch_renders_unified_diff`;
   - `ledger::draft::tests::claude_edits_reach_the_draft_prompt` (replay → `build_draft_prompt` contains `[file modify]`);
   - `changes.test.ts`: `refreshes_one_second_after_turn_completed`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- claude:: ledger::draft`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- claude:: ledger::draft`;
   `npm --prefix ui test -- src/state/changes.test.ts`; `npm run check`.
 
 **Review:** code; that the turn-diff block (group.ts) now shows Claude's line counts in the fake UI (`npm --prefix ui run
@@ -447,12 +447,12 @@ QuestionResolved   { request_id, answers, auto, #[serde(default)] app_closed: bo
 - **Benchmark:** Claude desktop marks an interrupted reply "Response interrupted"; Cursor shows "Stopped". M16 also says
   why and what to do, and closes the stale request instead of leaving a live-looking button.
 
-- [ ] **Failing tests** (`// S-CH-14`):
+- [x] **Failing tests** (`// S-CH-14`):
   - `recovery.rs`: `restart_closes_open_permission_and_question`, `restart_appends_interrupted_notice_once`
     (a second start adds nothing), `notice_precedes_auto_resume` (with `auto_resume_on_restart`), `sleeping_session_gets_no_notice`;
   - `event.rs`: `resolved_without_app_closed_reads_false`;
   - `group.restart.test.ts`: `closed_by_restart_card_cannot_be_answered` (no pending id, card text), `notice_key_translates`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test recovery`; `cargo test -p ac-core --all-features event::`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test recovery`; `cargo test -p ac-core --all-features event::`;
   `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 **Review:** code; data loss: nothing is re-sent, a resolved request is never resolved twice, the transaction writes all
@@ -846,9 +846,9 @@ React profiler numbers before and after.
 one before in any field other than `updated_at`, or when only `updated_at` changed and the last emission for that
 session is older than `ACTIVITY_EMIT_EVERY = 30 s` (the Recent sort, `ui/src/state/sessions.ts:67`).
 
-- [ ] **Failing tests** (`// S-GL-14`): `append_without_card_change_emits_no_session_changed` (100 tool rows → 1 event),
+- [x] **Failing tests** (`// S-GL-14`): `append_without_card_change_emits_no_session_changed` (100 tool rows → 1 event),
   `state_change_always_emits`, `unread_change_always_emits`, `activity_only_change_throttled_30s` (injected clock).
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test session_changed_rate`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test session_changed_rate`; `npm run check`.
 
 **Review:** code; every UI listener of `session-changed` checked (list in the PR).
 
@@ -991,9 +991,9 @@ security (the report holds agent text only, never tool output or secrets beyond 
 (typing echo not delayed); reads that follow within 16 ms are joined and sent when 16 ms have passed or 64 KiB are
 waiting; the backlog (`BACKLOG_CAP`, `pty.rs:11`) is unchanged; the forwarder ends with the PTY.
 
-- [ ] **Failing tests** (`// S-TM-5`): `burst_coalesces_into_one_chunk` (100 writes in 5 ms → ≤ 2 chunks),
+- [x] **Failing tests** (`// S-TM-5`): `burst_coalesces_into_one_chunk` (100 writes in 5 ms → ≤ 2 chunks),
   `first_chunk_after_idle_flushes_at_once`, `chunk_never_exceeds_64k`, `forwarder_ends_with_pty`, `utf8_split_across_reads_is_joined`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features pty::`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features pty::`; `npm run check`.
 
 **Review:** code; no thread outlives its PTY (process-leak flag).
 

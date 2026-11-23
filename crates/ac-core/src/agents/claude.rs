@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 pub struct ClaudeParseState {
     msg_blocks: HashMap<String, usize>,
     stream_msg: Option<String>,
+    pending_tools: HashMap<String, String>,
     /// The session id of the last `init`: the CLI repeats it every turn, and `/clear` is what changes it.
     session_id: Option<String>,
     /// Tool ids of the subagents started (`task_started`): the CLI also sends `task_notification` for a plain tool
@@ -68,6 +69,52 @@ fn reported_mode(name: &Value) -> Option<PermissionMode> {
 
 /// The ids of our `set_permission_mode` requests are this and a number, so a refusal can be told from any other error reply.
 const MODE_REQUEST: &str = "mode";
+
+fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Vec<AgentEvent> {
+    let path = match tool {
+        "Edit" | "Write" | "MultiEdit" => result["filePath"].as_str(),
+        "NotebookEdit" => result["notebook_path"].as_str(),
+        _ => None,
+    };
+    let Some(path) = path.filter(|path| !path.is_empty()) else {
+        return vec![];
+    };
+
+    let hunks: Vec<_> = result["structuredPatch"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|hunk| {
+            let old_start = hunk["oldStart"].as_u64()?;
+            let old_lines = hunk["oldLines"].as_u64()?;
+            let new_start = hunk["newStart"].as_u64()?;
+            let new_lines = hunk["newLines"].as_u64()?;
+            let lines: Vec<_> = hunk["lines"]
+                .as_array()?
+                .iter()
+                .map(Value::as_str)
+                .collect::<Option<_>>()?;
+            let mut text = format!("@@ -{old_start},{old_lines} +{new_start},{new_lines} @@");
+            for line in lines {
+                text.push('\n');
+                text.push_str(line);
+            }
+            Some(text)
+        })
+        .collect();
+
+    vec![AgentEvent::FileChanged {
+        id: format!("{tool_use_id}:0"),
+        path: path.into(),
+        kind: if result["type"] == "create" {
+            "add"
+        } else {
+            "modify"
+        }
+        .into(),
+        diff: (!hunks.is_empty()).then(|| hunks.join("\n")),
+    }]
+}
 
 pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
@@ -270,11 +317,14 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                             summary: None,
                         }),
                         "tool_use" => match (block["id"].as_str(), block["name"].as_str()) {
-                            (Some(id), Some(name)) => Some(AgentEvent::ToolStarted {
-                                id: id.into(),
-                                name: name.into(),
-                                input: block["input"].clone(),
-                            }),
+                            (Some(id), Some(name)) => {
+                                st.pending_tools.insert(id.into(), name.into());
+                                Some(AgentEvent::ToolStarted {
+                                    id: id.into(),
+                                    name: name.into(),
+                                    input: block["input"].clone(),
+                                })
+                            }
                             _ => None,
                         },
                         _ => None,
@@ -285,13 +335,22 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
         }
         "user" => {
             if let Some(blocks) = v["message"]["content"].as_array() {
-                for b in blocks.iter().filter(|b| b["type"] == "tool_result") {
+                let results = blocks.iter().filter(|b| b["type"] == "tool_result");
+                // The top-level result has no tool id; it belongs to a block only if there is exactly one.
+                let unambiguous = results.clone().take(2).count() == 1;
+                for b in results {
                     if let Some(id) = b["tool_use_id"].as_str() {
+                        let ok = !b["is_error"].as_bool().unwrap_or(false);
                         out.push(AgentEvent::ToolFinished {
                             id: id.into(),
-                            ok: !b["is_error"].as_bool().unwrap_or(false),
+                            ok,
                             output_preview: preview(&b["content"]),
                         });
+                        if let Some(tool) =
+                            st.pending_tools.remove(id).filter(|_| ok && unambiguous)
+                        {
+                            out.extend(file_changes(&tool, id, &v["tool_use_result"]));
+                        }
                     }
                 }
             }
@@ -385,6 +444,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
             }
             st.msg_blocks.clear();
             st.stream_msg = None;
+            st.pending_tools.clear();
         }
         _ => {}
     }
@@ -1247,6 +1307,131 @@ mod tests {
     fn ev(lines: &[String], i: usize, st: &mut ClaudeParseState) -> Vec<Inbound> {
         parse_line(&lines[i], st)
     }
+
+    // S-CH-13
+    #[test]
+    fn claude_edit_write_multiedit_notebook_report_file_changed() {
+        let lines = cli_to_host(crate::agents::fixtures::CLAUDE_EDIT);
+        let mut st = ClaudeParseState::default();
+        let expected = [
+            (
+                "edit",
+                r"C:\work\edit.txt",
+                "modify",
+                Some("@@ -1,1 +1,1 @@\n-old\n+new"),
+            ),
+            ("write", r"C:\work\write.txt", "add", None),
+            (
+                "multi",
+                r"C:\work\multi.txt",
+                "modify",
+                Some("@@ -1,1 +1,1 @@\n-a\n+b\n@@ -10,1 +10,1 @@\n-c\n+d"),
+            ),
+            ("notebook", r"C:\work\analysis.ipynb", "modify", None),
+        ];
+        assert_eq!(lines.len(), 2 * expected.len());
+        for (pair, (id, path, kind, diff)) in lines.chunks_exact(2).zip(expected) {
+            parse_line(&pair[0], &mut st);
+            let events = parse_line(&pair[1], &mut st);
+            assert!(
+                matches!(events.first(), Some(Inbound::Event(AgentEvent::ToolFinished {
+                id: finished, ok: true, ..
+            })) if finished == id)
+            );
+            assert_eq!(
+                events.get(1),
+                Some(&Inbound::Event(AgentEvent::FileChanged {
+                    id: format!("{id}:0"),
+                    path: path.into(),
+                    kind: kind.into(),
+                    diff: diff.map(str::to_owned),
+                })),
+                "{id}: FileChanged must immediately follow ToolFinished"
+            );
+            assert_eq!(events.len(), 2);
+        }
+    }
+
+    // S-CH-13
+    #[test]
+    fn claude_failed_or_denied_edit_reports_nothing() {
+        let lines = cli_to_host(crate::agents::fixtures::CLAUDE_EDIT);
+        let original: Value = serde_json::from_str(&lines[1]).unwrap();
+        let mut failure = original.clone();
+        failure["message"]["content"][0]["is_error"] = json!(true);
+        let mut denial = original.clone();
+        denial["tool_use_result"] = json!("User rejected tool use");
+        let mut ambiguous = original.clone();
+        ambiguous["message"]["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"tool_result","tool_use_id":"unknown"}));
+        for (result, kinds) in [
+            (failure, &["tool_finished"][..]),
+            (denial, &["tool_finished"][..]),
+            (ambiguous, &["tool_finished", "tool_finished"][..]),
+        ] {
+            let mut st = ClaudeParseState::default();
+            parse_line(&lines[0], &mut st);
+            let events = parse_line(&result.to_string(), &mut st);
+            assert_eq!(events.iter().map(kind_name).collect::<Vec<_>>(), kinds);
+            let repeated = parse_line(&original.to_string(), &mut st);
+            assert_eq!(
+                repeated.iter().map(kind_name).collect::<Vec<_>>(),
+                ["tool_finished"]
+            );
+        }
+    }
+
+    // S-CH-13
+    #[test]
+    fn claude_write_outside_cwd_still_reported() {
+        let lines = cli_to_host(crate::agents::fixtures::CLAUDE_EDIT);
+        let path = r"C:\other\write.txt";
+        let mut start: Value = serde_json::from_str(&lines[2]).unwrap();
+        start["message"]["content"][0]["input"]["file_path"] = json!(path);
+        let mut result: Value = serde_json::from_str(&lines[3]).unwrap();
+        result["tool_use_result"]["filePath"] = json!(path);
+        let mut st = ClaudeParseState::default();
+        parse_line(
+            r#"{"type":"system","subtype":"init","cwd":"C:\\work"}"#,
+            &mut st,
+        );
+        parse_line(&start.to_string(), &mut st);
+        assert!(
+            parse_line(&result.to_string(), &mut st).contains(&Inbound::Event(
+                AgentEvent::FileChanged {
+                    id: "write:0".into(),
+                    path: path.into(),
+                    kind: "add".into(),
+                    diff: None
+                },
+            )),
+            "a successful Write outside cwd must be reported"
+        );
+    }
+
+    // S-CH-13
+    #[test]
+    fn structured_patch_renders_unified_diff() {
+        let result = json!({
+            "filePath": "demo.txt",
+            "structuredPatch": [
+                {"oldStart": 0, "oldLines": 0, "newStart": 1, "newLines": 2, "lines": ["+first", "+second"]},
+                {"oldStart": 8, "oldLines": 2, "newStart": 10, "newLines": 1, "lines": [" keep", "-drop", "\\ No newline at end of file"]}
+            ]
+        });
+        assert_eq!(
+            file_changes("Edit", "demo", &result),
+            [AgentEvent::FileChanged {
+                id: "demo:0".into(),
+                path: "demo.txt".into(),
+                kind: "modify".into(),
+                diff: Some("@@ -0,0 +1,2 @@\n+first\n+second\n@@ -8,2 +10,1 @@\n keep\n-drop\n\\ No newline at end of file".into()),
+            }],
+            "Claude patches must preserve hunk headers and signed lines"
+        );
+    }
     // cli_to_host() keeps only cli->host rows: index 0 = file row 2 (control_response) … index 10 = file row 13 (result); 11 rows in total
     #[test]
     fn init_emits_session_started() {
@@ -1285,6 +1470,7 @@ mod tests {
                 "rate_limit",
                 "permission_ask",
                 "tool_finished",
+                "file_changed",
                 "thinking",
                 "assistant_text",
                 "turn_completed"
@@ -1333,14 +1519,23 @@ mod tests {
             }
             _ => panic!(),
         }
-        assert!(
-            matches!(&all[5], Inbound::Event(AgentEvent::Thinking { id, summary: None }) if id == "msg_011Ch6jDFDpSPYyS3QXzTEHi:0")
+        assert_eq!(
+            all[5],
+            Inbound::Event(AgentEvent::FileChanged {
+                id: "toolu_019aB53i9BacAtZmbRrkhrEh:0".into(),
+                path: r"C:\work\hello.txt".into(),
+                kind: "add".into(),
+                diff: None,
+            })
         );
         assert!(
-            matches!(&all[6], Inbound::Event(AgentEvent::AssistantText { id, text }) if id == "msg_011Ch6jDFDpSPYyS3QXzTEHi:1" && text.starts_with("Created `hello.txt`"))
+            matches!(&all[6], Inbound::Event(AgentEvent::Thinking { id, summary: None }) if id == "msg_011Ch6jDFDpSPYyS3QXzTEHi:0")
+        );
+        assert!(
+            matches!(&all[7], Inbound::Event(AgentEvent::AssistantText { id, text }) if id == "msg_011Ch6jDFDpSPYyS3QXzTEHi:1" && text.starts_with("Created `hello.txt`"))
         );
         assert_eq!(
-            all[7],
+            all[8],
             Inbound::Event(AgentEvent::TurnCompleted {
                 duration_ms: Some(6083),
                 input_tokens: Some(76_641),

@@ -138,6 +138,7 @@ mod tests {
             request_id: "1".into(),
             decision: PermissionDecision::Allow,
             auto: false,
+            app_closed: false,
         };
         let done = AgentEvent::TurnCompleted {
             duration_ms: None,

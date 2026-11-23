@@ -318,8 +318,8 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [x] M16-T00 Docs: SPEC (S-GL-13, 14, S-CH-13..17, S-TM-5, S-TEAM-15, 16 + sửa đổi có ghi M16), ARCHITECTURE §20, plan, roadmap, accepted gaps
 - [ ] M16-T01a Cổng thoát app: đếm việc đang chạy, đóng cửa sổ / Alt+F4 / Quit ở khay đều hỏi, `app_quit*` + FakeApi (mất dữ liệu)
 - [ ] M16-T01b UI hộp thoại "Thoát Agent Console?" (mất dữ liệu)
-- [ ] M16-T02 Claude Edit/Write/MultiEdit/NotebookEdit phát FileChanged; Thay đổi làm mới khi hết lượt
-- [ ] M16-T03 Mở lại sau khi app tắt: ghi "Lượt bị ngắt vì app đã đóng", đóng thẻ xin quyền/câu hỏi đã chết (mất dữ liệu)
+- [x] M16-T02 Claude Edit/Write/MultiEdit/NotebookEdit phát FileChanged; Thay đổi làm mới khi hết lượt
+- [x] M16-T03 Mở lại sau khi app tắt: ghi "Lượt bị ngắt vì app đã đóng", đóng thẻ xin quyền/câu hỏi đã chết (mất dữ liệu)
 - [ ] M16-T04 `AgentEvent::Unknown`: một dòng không đọc được không chặn mở phiên (mất dữ liệu)
 - [ ] M16-T05 Giữ bản nháp ô chat qua khởi động lại; ghi chú Chi tiết lưu khi ngừng gõ (mất dữ liệu)
 - [x] M16-T06a Đếm token Claude gồm cache (tốn tiền)
@@ -332,13 +332,13 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [ ] M16-T10 Lỗi lúc khởi động chỉ báo ở phần bị lỗi, có Thử lại; lỗi mở dữ liệu có Khởi động lại app + Sao chép chi tiết
 - [ ] M16-T11a Mở phiên chỉ đọc trang mới nhất (+ yêu cầu đang chờ), `sessionTranscriptPage`
 - [ ] M16-T11b UI transcript theo trang, giải phóng phiên ẩn, gom chữ stream theo khung hình, nhóm lại chỉ lượt cuối
-- [ ] M16-T12a Core chỉ báo `session-changed` khi trường hiển thị đổi
+- [x] M16-T12a Core chỉ báo `session-changed` khi trường hiển thị đổi
 - [ ] M16-T12b UI thẻ phiên ghi nhớ, đếm phiên con một lần, kiểm tra phiên bản chỉ khi đổi đường dẫn CLI
 - [x] M16-T13 Chỉ mục tìm kiếm Ctrl K / Cài đặt dựng một lần mỗi ngôn ngữ
 - [ ] M16-T14a Nháp sổ ticket: tắt công cụ, 1 lượt, model rẻ cài được, dùng lại bản nháp, đọc dòng hữu ích của cả transcript (tốn tiền)
 - [ ] M16-T14b UI cài đặt model soạn sổ, hộp thoại ghi rõ file và "chưa commit", Soạn lại
 - [ ] M16-T15 `team_wait` theo sự kiện, chờ lâu hơn, báo cáo có cấu trúc (tốn tiền)
-- [ ] M16-T16a Gom output PTY (~16 ms, gửi ngay chữ đầu sau lúc yên)
+- [x] M16-T16a Gom output PTY (~16 ms, gửi ngay chữ đầu sau lúc yên)
 - [ ] M16-T16b UI giữ 3 terminal gần nhất khi chuyển phiên
 - [ ] M16-T17 Sự kiện `lost-changed`; danh sách phiên mất chỉ nghe sự kiện này
 - [ ] M16-T18 Đóng milestone

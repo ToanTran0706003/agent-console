@@ -4,7 +4,7 @@ import type { Api } from "../ipc/api";
 import { errorText } from "../ipc/errorText";
 import { resetters } from "./registry";
 
-/** How long after the last `file_changed` event the list refreshes (S-CG-4): an agent writes files in bursts. */
+/** Debounce file events and turn completion before refreshing the list (S-CG-4). */
 const REFRESH_AFTER_MS = 1000;
 
 /** What the app knows about one session's worktree: its `git status`, and what is going on with it. */
@@ -80,8 +80,8 @@ export const useChanges = create<ChangesState>()(set => {
 resetters.push(() => useChanges.getState().reset());
 
 /**
- * Keep `id`'s changes fresh while a view needs them (S-CG-4): load now, and again one second after the last file the
- * agent changed. Views of one session share the request and the timer; the last one to let go stops them. Call the
+ * Keep `id`'s changes fresh while a view needs them (S-CG-4): load now, and again one second after a file change or
+ * turn completion. Views of one session share the request and the timer; the last one to let go stops them. Call the
  * returned function to let go.
  */
 export function watchChanges(api: Api, id: string): () => void {
@@ -90,7 +90,7 @@ export function watchChanges(api: Api, id: string): () => void {
     void useChanges.getState().load(api, id);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = api.on("transcript-appended", ({ session_id, item }) => {
-      if (session_id !== id || item.event.type !== "file_changed") return;
+      if (session_id !== id || (item.event.type !== "file_changed" && item.event.type !== "turn_completed")) return;
       clearTimeout(timer);
       timer = setTimeout(() => void useChanges.getState().load(api, id), REFRESH_AFTER_MS);
     });
