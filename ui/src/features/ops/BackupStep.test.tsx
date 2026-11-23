@@ -83,7 +83,7 @@ it("backup_has_skipped with no backup made explains the refusal and requires an 
   await user.click(screen.getByText("Confirm"));
   expect(action).toHaveBeenCalledWith(null);
   expect(api.backupCreate).not.toHaveBeenCalled();
-  expect(await screen.findByRole("alert")).toHaveTextContent("Chưa tạo bản sao lưu. Máy từ chối thao tác vì bản sao lưu có worktree bị bỏ qua. Sao lưu lại hoặc chọn bỏ qua sao lưu.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Chưa tạo bản sao lưu. Thao tác bị từ chối vì bản sao lưu có worktree bị bỏ qua. Sao lưu lại hoặc chọn bỏ qua sao lưu.");
   await user.click(screen.getByText("Confirm"));
   expect(action).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole("button", { name: "Bỏ qua sao lưu và dừng" }));

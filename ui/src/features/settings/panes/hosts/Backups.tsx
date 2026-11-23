@@ -136,13 +136,13 @@ export function Backups() {
       {!loading && !error && !backups.length && <p className="settings-empty settings-description">{t("op16.empty")}</p>}
       {backups.map((backup, index) => {
         const missing = !backup.complete || backup.worktrees.some(w => w.statusSkipped !== null);
-        const size = backup.bytes === 0 ? "—" : formatSize(backup.bytes, language);
+        const size = formatSize(backup.bytes, language);
         const title = `${backup.hostName} · ${t(`op16.kind.${backup.kind}`)}`;
         return <section key={backup.id} className="settings-field" aria-label={title} tabIndex={-1} ref={node => { if (node) rows.current.set(backup.id, node); else rows.current.delete(backup.id); }}>
           <div style={{ minWidth: 0, width: "100%" }}>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><strong>{title}</strong>
               <span className={`badge ${missing ? "badge-warning" : "badge-success"}`}>{t(missing ? "op16.missing" : "op16.complete")}</span></div>
-            <p className="settings-description">{t(`op16.reason.${backup.reason}`)} · {size} · <time dateTime={backup.createdAt} title={new Date(backup.createdAt).toLocaleString(language === "vi" ? "vi-VN" : "en-US")}>{relative(backup.createdAt)}</time></p>
+            <p className="settings-description">{t(`op16.reason.${backup.reason}`)} · {backup.bytes > 0 && `${size} · `}<time dateTime={backup.createdAt} title={new Date(backup.createdAt).toLocaleString(language === "vi" ? "vi-VN" : "en-US")}>{relative(backup.createdAt)}</time></p>
             {missing && <p className="settings-description">{t("op16.missingLine", { n: backup.worktrees.filter(w => w.statusSkipped !== null).length })}</p>}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button type="button" className="btn btn-outline btn-sm" disabled={busy} title={busy ? t("op16.running") : undefined} aria-label={`${t("op15.openFolder")} ${title}`} onClick={() => void run(() => api.openFolder(backupFolder(backup)))}>{t("op15.openFolder")}</button>

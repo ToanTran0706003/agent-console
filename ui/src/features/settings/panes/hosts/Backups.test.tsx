@@ -32,7 +32,7 @@ it("copy restore commands produce the right text for a fixture backup", async ()
   const { user } = setup();
   await user.click(await screen.findByText("Xem 1 worktree"));
   await user.click(screen.getByRole("button", { name: /Sao chép lệnh khôi phục/ }));
-  expect(await navigator.clipboard.readText()).toBe("git fetch '/mnt/c/backups/test/worktree-app/repo.bundle' HEAD\n# git branch <tên-nhánh> FETCH_HEAD\ngit apply '/mnt/c/backups/test/worktree-app/changes.patch'\ntar -xf '/mnt/c/backups/test/worktree-app/untracked.tar'");
+  expect(await navigator.clipboard.readText()).toBe("git fetch '/mnt/c/backups/test/worktree-app/repo.bundle' HEAD\n# chạy trước git apply: git switch -c <tên-nhánh> FETCH_HEAD\ngit apply '/mnt/c/backups/test/worktree-app/changes.patch'\ntar -xf '/mnt/c/backups/test/worktree-app/untracked.tar'");
 });
 // S-OPS-6
 it("a backup with a skipped worktree shows Missing and the plain reason", async () => {
@@ -53,7 +53,7 @@ it("restore commands quote apostrophes and find basename collisions after skippe
   const worktree = backup.worktrees[0]!;
   backup.worktrees = [{ ...worktree, statusSkipped: "git_config_unsafe" }, worktree, { ...worktree, path: "/other/app" }];
   expect(restoreCommands(backup, 0)).toBe("");
-  expect(restoreCommands(backup, 2)).toBe("git fetch '/mnt/c/backups/it'\\''s here/worktree-app-2/repo.bundle' HEAD\n# git branch <tên-nhánh> FETCH_HEAD\ngit apply '/mnt/c/backups/it'\\''s here/worktree-app-2/changes.patch'\ntar -xf '/mnt/c/backups/it'\\''s here/worktree-app-2/untracked.tar'");
+  expect(restoreCommands(backup, 2)).toBe("git fetch '/mnt/c/backups/it'\\''s here/worktree-app-2/repo.bundle' HEAD\n# chạy trước git apply: git switch -c <tên-nhánh> FETCH_HEAD\ngit apply '/mnt/c/backups/it'\\''s here/worktree-app-2/changes.patch'\ntar -xf '/mnt/c/backups/it'\\''s here/worktree-app-2/untracked.tar'");
 });
 
 // S-OPS-6
@@ -80,7 +80,7 @@ it("opens the drive root for a distro export stored there", async () => {
 });
 
 // S-OPS-6
-it("demo backup dates stay relative to now and Missing has unknown size", async () => {
+it("demo backup dates stay relative to now and Missing shows no size", async () => {
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now);
   const seed = defaultSeed();
@@ -88,7 +88,7 @@ it("demo backup dates stay relative to now and Missing has unknown size", async 
   expect(seed.backups!.map(b => now - Date.parse(b.createdAt))).toEqual([3 * 3600000, 11 * 3600000, 2 * 86400000]);
   renderWithApi(<Backups />, new FakeApi(seed));
   const missing = (await screen.findByText("Thiếu")).closest("section")!;
-  expect(within(missing).getByText(/Trước khi dừng · — ·/)).toBeVisible();
+  expect(within(missing).getByText((_, el) => el?.tagName === "P" && /^Trước khi dừng · \d+ giờ trước$/.test(el.textContent ?? ""))).toBeVisible();
 });
 
 // S-OPS-6
@@ -103,7 +103,7 @@ it.each(["X:/a/b", "X:\\a\\b"])("SSH keeps Windows backup path %s and explains c
   const commands = restoreCommands(backup, 0);
   expect(commands).toContain(path);
   expect(commands).not.toContain("/mnt/x");
-  expect(commands).toContain("# git branch <branch-name> FETCH_HEAD");
+  expect(commands).toContain("# run before git apply: git switch -c <branch-name> FETCH_HEAD");
 });
 
 // S-OPS-6
