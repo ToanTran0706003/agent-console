@@ -281,6 +281,91 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 }
 
 export class FakeApi implements Api {
+  private newWslDistro(name: string): import("../bindings/Distro").Distro {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("distro_name");
+    if (this.seed.wslDistros?.some(d => d.name.toLowerCase() === name.toLowerCase())) throw new Error("distro_exists");
+    return { name, state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 };
+  }
+  private wslJob(kind: "distro_export" | "distro_import" | "distro_clone", distro: import("../bindings/Distro").Distro, complete: () => void): import("../bindings/OpJob").OpJob {
+    this.wslGuard(distro);
+    const job: import("../bindings/OpJob").OpJob = { id: crypto.randomUUID(), kind, hostId: null, distro: distro.name, phase: "running", bytesDone: null, elapsedS: 0, error: null, backupId: null };
+    (this.seed.opsJobs ??= []).push(job);
+    setTimeout(() => {
+      if (job.phase !== "running") return;
+      complete();
+      job.phase = "done";
+    }, 0);
+    return job;
+  }
+  async wslExport(name: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob> {
+    this.log("wslExport");
+    const distro = this.wslDistro(name);
+    const id = crypto.randomUUID();
+    const job = this.wslJob("distro_export", distro, () => {
+      (this.seed.backups ??= []).unshift({ id, hostId: distro.hostId, hostName: distro.name, kind: "distro", reason: "manual",
+        path: `${folder ?? `${this.seed.wslDataDir ?? "C:/demo"}/backups/wsl`}/${distro.name}-${id}.tar`, bytes: 0, complete: true, createdAt: new Date().toISOString(), worktrees: [] });
+    });
+    job.backupId = id;
+    return structuredClone(job);
+  }
+  async wslImport(name: string, _tarPath: string, _folder: string | null): Promise<import("../bindings/OpJob").OpJob> {
+    this.log("wslImport");
+    const distro = this.newWslDistro(name);
+    return structuredClone(this.wslJob("distro_import", distro, () => { (this.seed.wslDistros ??= []).push(distro); }));
+  }
+  async wslClone(source: string, name: string): Promise<import("../bindings/OpJob").OpJob> {
+    this.log("wslClone");
+    const sourceDistro = this.wslDistro(source);
+    const distro = this.newWslDistro(name);
+    this.wslGuard(sourceDistro);
+    const job = this.wslJob("distro_clone", distro, () => { (this.seed.wslDistros ??= []).push(distro); this.wslCloneSources.delete(job.id); });
+    this.wslCloneSources.set(job.id, sourceDistro.name.toLowerCase());
+    return structuredClone(job);
+  }
+  private wslCloneSources = new Map<string, string>();
+  async wslDistros(): Promise<import("../bindings/Distro").Distro[]> {
+    this.log("wslDistros");
+    return structuredClone(this.seed.wslDistros ?? []);
+  }
+  private wslDistro(name: string): import("../bindings/Distro").Distro {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("distro_name");
+    const distro = this.seed.wslDistros?.find(d => d.name.toLowerCase() === name.toLowerCase());
+    if (!distro) throw new Error("not found: distro");
+    return distro;
+  }
+  private wslGuard(distro: import("../bindings/Distro").Distro): void {
+    const hostId = distro.hostId ?? `wsl:${distro.name}`;
+    const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
+    const opRunning = this.seed.opsJobs?.find(j => j.phase === "running" && (j.hostId === hostId || j.distro?.toLowerCase() === distro.name.toLowerCase() || this.wslCloneSources.get(j.id) === distro.name.toLowerCase()))?.kind ?? null;
+    const reboot = this.reboots.get(hostId);
+    if (working.length || distro.working || opRunning || (reboot && !reboot.finished)) {
+      throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held: !!reboot && !reboot.finished })}`);
+    }
+  }
+  async wslStart(name: string): Promise<void> {
+    this.log("wslStart");
+    const distro = this.wslDistro(name);
+    if (distro.state !== "stopped") throw new Error("distro_not_stopped");
+    this.wslGuard(distro);
+    distro.state = "running";
+  }
+  async wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void> {
+    this.log("wslStop");
+    const distro = this.wslDistro(name);
+    if (distro.state !== "running") throw new Error("distro_not_running");
+    this.wslGuard(distro);
+    if (confirmedSessions !== distro.sessions) throw new Error("count_changed");
+    if (backupId !== null) {
+      const backup = this.seed.backups?.find(b => b.id === backupId);
+      const age = backup ? Date.now() - Date.parse(backup.createdAt) : NaN;
+      if (!backup?.complete || backup.hostId !== (distro.hostId ?? `wsl:${distro.name}`) || !(age >= 0 && age <= 600_000)) throw new Error("backup_not_usable");
+    }
+    distro.state = "stopped";
+    for (const session of this.sessions.filter(s => s.host_id === distro.hostId && s.mode === "terminal" && !["exited", "error"].includes(s.state))) {
+      this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== session.id);
+      this.seed.lostEntries.push({ sessionId: session.id, hostId: session.host_id, teamLeadId: session.team?.role === "worker" ? session.team.lead_id : null, reason: "wsl_stopped", foundAt: new Date().toISOString(), conversation: null });
+    }
+  }
   async backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> {
     this.log("backupNeed", hostId, action);
     const host = this.seed.hosts.find(h => h.id === hostId);

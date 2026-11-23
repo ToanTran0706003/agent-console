@@ -437,7 +437,7 @@ wsl_stop(name: String, confirmed_sessions: u32, backup_id: Option<String>) -> ()
   now; `require_backup` passes; a `HoldGuard` is held; after the terminate, M13 lost detection runs for that host (S-UB-2).
 - Never `--shutdown`, never `--unregister`.
 
-- [ ] **Failing tests** (`// S-OPS-3`; the recording runner):
+- [x] **Failing tests** (`// S-OPS-3`; the recording runner):
   - `distro_name_table` (`-x`, spaces, `;`, `..`, 65 chars, empty → refused);
   - `list_joins_hosts_and_sessions`;
   - `start_only_listed_stopped`;
@@ -448,7 +448,7 @@ wsl_stop(name: String, confirmed_sessions: u32, backup_id: Option<String>) -> ()
   - `stop_marks_sessions_lost_wsl_stopped`;
   - `never_shutdown_or_unregister` (grep test over `ops/`);
   - `fake_wsl_list_start_stop` (`ui/src/ipc/fake.wsl.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::wsl`; `npm --prefix ui test -- src/ipc/fake.wsl.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::wsl`; `npm --prefix ui test -- src/ipc/fake.wsl.test.ts`;
   `npm run check`.
 
 **Review:** security (name validated and listed, argv fixed); data loss (count check, guard, lost sessions restorable).
@@ -472,7 +472,7 @@ wsl_clone(source: String, name: String) -> OpJob;            // export to a temp
 - Cancel or failure deletes the partial `.tar` and the import folder. A file is never overwritten.
 - If T01 shows that export stops a running distro, export takes the guard and confirm of `wsl_stop`.
 
-- [ ] **Failing tests** (`// S-OPS-4`, `// S-OPS-5`; the recording runner):
+- [x] **Failing tests** (`// S-OPS-4`, `// S-OPS-5`; the recording runner):
   - `export_argv_and_default_path`;
   - `export_needs_free_space`;
   - `export_never_overwrites`;
@@ -484,7 +484,7 @@ wsl_clone(source: String, name: String) -> OpJob;            // export to a temp
   - `cancel_leaves_no_folder`;
   - `clone_is_export_then_import_then_temp_deleted`;
   - `fake_wsl_jobs` (`ui/src/ipc/fake.wsl.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::wsl`; `npm --prefix ui test -- src/ipc/fake.wsl.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::wsl`; `npm --prefix ui test -- src/ipc/fake.wsl.test.ts`;
   `npm run check`.
 
 **Review:** data loss: nothing is replaced or overwritten, and failures clean up; security: paths are `PathBuf` arguments.

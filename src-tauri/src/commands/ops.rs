@@ -7,6 +7,60 @@ use ac_core::ops::{
 use tauri::AppHandle;
 
 #[tauri::command]
+pub async fn wsl_export(
+    app: AppHandle,
+    name: String,
+    folder: Option<String>,
+) -> Result<OpJob, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ops().wsl_export(&name, folder)).await
+}
+
+#[tauri::command]
+pub async fn wsl_import(
+    app: AppHandle,
+    name: String,
+    tar_path: String,
+    folder: Option<String>,
+) -> Result<OpJob, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ops().wsl_import(&name, &tar_path, folder)).await
+}
+
+#[tauri::command]
+pub async fn wsl_clone(app: AppHandle, source: String, name: String) -> Result<OpJob, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ops().wsl_clone(&source, &name)).await
+}
+
+#[tauri::command]
+pub async fn wsl_distros(app: AppHandle) -> Result<Vec<ac_core::ops::wsl::Distro>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ops().wsl_distros()).await
+}
+
+#[tauri::command]
+pub async fn wsl_start(app: AppHandle, name: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ops().wsl_start(&name)).await
+}
+
+#[tauri::command]
+pub async fn wsl_stop(
+    app: AppHandle,
+    name: String,
+    confirmed_sessions: u32,
+    backup_id: Option<String>,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || {
+        core.ops()
+            .wsl_stop(&name, confirmed_sessions, backup_id.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn backup_need(
     app: AppHandle,
     host_id: String,

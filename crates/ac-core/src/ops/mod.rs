@@ -1,5 +1,6 @@
 //! Explicit host operations, with injected process execution.
 pub mod backup;
+pub mod wsl;
 use crate::{
     hosts::{
         gate::{self, HostGate, Priority},
@@ -79,6 +80,8 @@ impl OpsRunner for ProcRunner {
     fn local(&self, program: &Path, args: &[OsString], timeout: Duration) -> Result<Captured> {
         let mut command = crate::proc::cmd(program);
         command.args(args);
+        // Captured is text; request UTF-8 from local WSL listings before decoding.
+        command.env("WSL_UTF8", "1");
         crate::proc::run_capture(command, timeout)
             .ok_or_else(|| CoreError::Process("op_process_failed".into()))
     }
@@ -323,6 +326,13 @@ pub struct Busy {
     pub held: bool,
 }
 impl Busy {
+    fn conflict(&self, host: &str, kind: OpKind) -> CoreError {
+        gate::ops_log(host, None, kind.action(), "busy");
+        CoreError::Conflict(format!(
+            "ops_busy:{}",
+            serde_json::to_string(self).expect("busy serializes")
+        ))
+    }
     pub fn from_error(error: &str) -> Option<Self> {
         serde_json::from_str(error.strip_prefix("ops_busy:")?).ok()
     }
@@ -352,8 +362,15 @@ struct ControlState {
     committed: bool,
     body_finished: bool,
     handle: Option<JobHandle>,
+    error_key: Option<&'static str>,
 }
 impl JobControl {
+    pub fn set_error_key(&self, key: &'static str) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .error_key = Some(key);
+    }
     pub fn cancelled(&self) -> bool {
         self.state
             .lock()
@@ -409,7 +426,15 @@ impl Drop for JobFinalizer {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(entry) = jobs.get_mut(&self.id) {
             entry.job.phase = self.phase;
-            entry.job.error = (self.phase == JobPhase::Failed).then(|| self.error.into());
+            let body_error = entry
+                .control
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .error_key;
+            entry.job.error = body_error
+                .map(str::to_owned)
+                .or_else(|| (self.phase == JobPhase::Failed).then(|| self.error.into()));
             entry.job.elapsed_s = entry.started.elapsed().as_secs().min(u32::MAX as u64) as u32;
             entry.finished = Some(Instant::now());
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -499,11 +524,7 @@ impl OpsService {
             None
         };
         if let Some(busy) = busy {
-            gate::ops_log(host, None, kind.action(), "busy");
-            return Err(CoreError::Conflict(format!(
-                "ops_busy:{}",
-                serde_json::to_string(&busy).expect("busy serializes")
-            )));
+            return Err(busy.conflict(host, kind));
         }
         for key in &keys {
             slots.insert(key.clone(), kind);
@@ -573,13 +594,17 @@ impl OpsService {
                 if matches!(&result, Ok(Err(error)) if error.to_string() == "op_backup_too_big") {
                     finalizer.error = "op_backup_too_big";
                 }
+                if matches!(&result, Ok(Err(error)) if error.to_string() == "import_left_registered")
+                {
+                    finalizer.error = "import_left_registered";
+                }
                 let (cancelled, handle) = {
                     let mut state = control
                         .state
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     state.body_finished = true;
-                    (state.cancelled, state.handle.take())
+                    (state.cancelled && !state.committed, state.handle.take())
                 };
                 let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(handle) = handle {
@@ -589,6 +614,7 @@ impl OpsService {
                 // The clean-up undoes a failed or cancelled job; a finished job keeps what it made.
                 let succeeded = !cancelled && matches!(result, Ok(Ok(()))) && stopped.is_ok();
                 let cleaned = if succeeded {
+                    drop(cleanup);
                     Ok(())
                 } else {
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(cleanup))
@@ -656,11 +682,11 @@ impl OpKind {
     fn action(self) -> &'static str {
         match self {
             Self::Reboot => "op_reboot",
-            Self::DistroStart => "op_distro_start",
-            Self::DistroStop => "op_distro_stop",
-            Self::DistroExport => "op_distro_export",
-            Self::DistroImport => "op_distro_import",
-            Self::DistroClone => "op_distro_clone",
+            Self::DistroStart => "wsl_start",
+            Self::DistroStop => "wsl_stop",
+            Self::DistroExport => "wsl_export",
+            Self::DistroImport => "wsl_import",
+            Self::DistroClone => "wsl_clone",
             Self::Backup => "backup_create",
             Self::DiskScan => "op_disk_scan",
             Self::Cleanup => "op_cleanup",

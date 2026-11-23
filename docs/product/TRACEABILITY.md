@@ -215,9 +215,9 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-UB-15 | crates/ac-core/src/hosts/gate.rs::ops_log_has_no_free_text |
 | S-OPS-1 | **ACCEPTED GAP**: Accepted gap: planned in M14-T07 |
 | S-OPS-2 | **ACCEPTED GAP**: Accepted gap: planned in M14-T07 |
-| S-OPS-3 | **ACCEPTED GAP**: Accepted gap: planned in M14-T05 |
-| S-OPS-4 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
-| S-OPS-5 | **ACCEPTED GAP**: Accepted gap: planned in M14-T06 |
+| S-OPS-3 | ui/src/ipc/fake.wsl.test.ts::fake_wsl_list_start_stop<br>crates/ac-core/src/ops/wsl.rs::distro_name_table<br>crates/ac-core/src/ops/wsl.rs::list_joins_hosts_and_sessions<br>crates/ac-core/src/ops/wsl.rs::start_only_listed_stopped<br>crates/ac-core/src/ops/wsl.rs::stop_needs_listed_distro<br>crates/ac-core/src/ops/wsl.rs::stop_refused_while_working<br>crates/ac-core/src/ops/wsl.rs::stop_refused_on_changed_count<br>crates/ac-core/src/ops/wsl.rs::stop_runs_terminate_argv_only<br>crates/ac-core/src/ops/wsl.rs::stop_rechecks_after_hold<br>crates/ac-core/src/ops/wsl.rs::stop_restore_stop_stays_restorable<br>crates/ac-core/src/ops/wsl.rs::stop_counts_done_and_chat_sessions<br>crates/ac-core/src/ops/wsl.rs::stop_only_running_distro<br>crates/ac-core/src/ops/wsl.rs::stop_marks_sessions_lost_wsl_stopped<br>crates/ac-core/src/ops/wsl.rs::backup_status_only_for_running_distro<br>crates/ac-core/src/ops/wsl.rs::failed_stop_releases_hold_and_never_marks_lost<br>crates/ac-core/src/ops/wsl.rs::never_shutdown_or_unregister |
+| S-OPS-4 | ui/src/ipc/fake.wsl.test.ts::fake_wsl_jobs<br>crates/ac-core/src/ops/wsl.rs::empty_export_is_failed_and_removed<br>crates/ac-core/src/ops/wsl.rs::export_cancel_kills_before_removing_tar_and_row<br>crates/ac-core/src/ops/wsl.rs::export_clone_guard_by_host_row<br>crates/ac-core/src/ops/wsl.rs::export_argv_and_default_path<br>crates/ac-core/src/ops/wsl.rs::export_needs_free_space<br>crates/ac-core/src/ops/wsl.rs::export_never_overwrites<br>crates/ac-core/src/ops/wsl.rs::export_failure_deletes_partial<br>crates/ac-core/src/ops/wsl.rs::export_row_complete_only_on_success<br>crates/ac-core/src/ops/wsl.rs::incomplete_export_swept_including_picked_folder<br>crates/ac-core/src/ops/wsl.rs::export_unknown_size_and_relative_folder_refused |
+| S-OPS-5 | ui/src/ipc/fake.wsl.test.ts::fake_wsl_jobs<br>crates/ac-core/src/ops/wsl.rs::cancel_after_import_keeps_registered_disk<br>crates/ac-core/src/ops/wsl.rs::cancelled_import_reports_registered_and_keeps_disk<br>crates/ac-core/src/ops/wsl.rs::failed_import_with_unknown_registration_keeps_disk<br>crates/ac-core/src/ops/wsl.rs::wsl_paths_refuse_unc_and_strip_drive_prefix<br>crates/ac-core/src/ops/wsl.rs::clone_temp_delete_failure_keeps_new_distro<br>crates/ac-core/src/ops/wsl.rs::imports_refuse_folder_in_use<br>crates/ac-core/src/ops/wsl.rs::startup_sweeps_only_direct_clone_tars<br>crates/ac-core/src/ops/wsl.rs::t06_tests_leave_no_temp_dirs<br>crates/ac-core/src/ops/wsl.rs::import_refuses_existing_name_before_running<br>crates/ac-core/src/ops/wsl.rs::import_refuses_hidden_existing_name<br>crates/ac-core/src/ops/wsl.rs::import_argv_paths_are_arguments<br>crates/ac-core/src/ops/wsl.rs::import_folder_must_be_empty<br>crates/ac-core/src/ops/wsl.rs::cancel_leaves_no_folder<br>crates/ac-core/src/ops/wsl.rs::clone_is_export_then_import_then_temp_deleted<br>crates/ac-core/src/ops/wsl.rs::import_failure_reports_registered_without_unregistering<br>crates/ac-core/src/ops/wsl.rs::failed_import_preserves_existing_empty_folder<br>crates/ac-core/src/ops/wsl.rs::clone_checks_double_space_and_new_name |
 | S-OPS-6 | ui/src/ipc/fake.backup.test.ts::fake_backup_create_list_delete<br>crates/ac-core/src/ops/backup.rs::backup_refused_without_worktrees<br>crates/ac-core/src/ops/backup.rs::startup_sweep_removal_failure_keeps_row_and_opens<br>crates/ac-core/src/ops/backup.rs::nested_repositories_are_skipped<br>crates/ac-core/src/ops/backup.rs::cancel_before_commit_leaves_nothing<br>crates/ac-core/src/ops/backup.rs::cancel_after_commit_keeps_backup<br>crates/ac-core/src/ops/backup.rs::backup_parts_per_worktree<br>crates/ac-core/src/ops/backup.rs::work_backup_script_constant_read_only<br>crates/ac-core/src/ops/backup.rs::cap_and_big_file_skipped<br>crates/ac-core/src/ops/backup.rs::backup_cut_short_never_complete<br>crates/ac-core/src/ops/backup.rs::startup_sweeps_incomplete<br>crates/ac-core/src/ops/backup.rs::skipped_and_unreadable_status_are_dirty<br>crates/ac-core/src/ops/backup.rs::backup_refuses_unsupported_hosts_before_running<br>crates/ac-core/src/ops/backup.rs::backup_host_slug_collisions_stay_separate<br>crates/ac-core/src/ops/backup.rs::delete_only_inside_backups_root<br>crates/ac-core/tests/db_m14.rs::migration_m14_keeps_rows<br>crates/ac-core/tests/db_m14.rs::backup_survives_host_removal<br>crates/ac-core/tests/db_m14.rs::backup_kind_and_reason_checked |
 | S-OPS-7 | crates/ac-core/src/ops/backup.rs::backup_need_table<br>crates/ac-core/src/ops/backup.rs::skipped_and_unreadable_status_are_dirty<br>crates/ac-core/src/ops/backup.rs::required_needs_fresh_complete_backup<br>crates/ac-core/src/ops/backup.rs::failed_backup_stops_action |
 | S-OPS-8 | ui/src/ipc/fake.ops.test.ts::fake_ops_jobs_and_cancel<br>crates/ac-core/src/ops/mod.rs::guard_refuses_while_working<br>crates/ac-core/src/ops/mod.rs::pending_workers_are_read_from_team_service<br>crates/ac-core/src/ops/mod.rs::second_op_on_host_refused<br>crates/ac-core/src/ops/mod.rs::hold_released_on_error_and_panic<br>crates/ac-core/src/ops/mod.rs::holds_block_create_while_op_runs<br>crates/ac-core/src/ops/mod.rs::busy_error_round_trip<br>crates/ac-core/src/ops/mod.rs::cancel_kills_job_and_runs_cleanup<br>crates/ac-core/src/ops/mod.rs::ops_log_keys_fixed<br>crates/ac-core/src/ops/mod.rs::failed_job_stops_handle_before_cleanup<br>crates/ac-core/src/ops/mod.rs::cleanup_skipped_on_success<br>crates/ac-core/src/ops/mod.rs::jobs_keep_recent_results_and_release_after_panic<br>crates/ac-core/src/ops/mod.rs::spawn_to_file_caps_and_never_overwrites<br>crates/ac-core/src/ops/mod.rs::spawn_output_fixture<br>crates/ac-core/src/ops/mod.rs::job_finalizes_after_kill_and_cleanup_panics<br>crates/ac-core/src/ops/mod.rs::cancel_after_body_finishes_preserves_done<br>crates/ac-core/src/ops/mod.rs::no_wsl_exe_outside_runner |
@@ -227,6 +227,22 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-OPS-12 | **ACCEPTED GAP**: Accepted gap: planned in M14-T12 |
 | S-OPS-13 | **ACCEPTED GAP**: Accepted gap: planned in M14-T13 |
 | S-OPS-14 | **ACCEPTED GAP**: Accepted gap: planned in M14-T19 |
+| S-SW-1 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
+| S-SW-2 | **ACCEPTED GAP**: Accepted gap: planned in M15-T11 |
+| S-SW-3 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
+| S-SW-4 | **ACCEPTED GAP**: Accepted gap: planned in M15-T12 |
+| S-SW-5 | **ACCEPTED GAP**: Accepted gap: planned in M15-T13 |
+| S-SW-6 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
+| S-SW-7 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
+| S-SW-8 | **ACCEPTED GAP**: Accepted gap: planned in M15-T07 |
+| S-SW-9 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
+| S-SW-10 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
+| S-SW-11 | **ACCEPTED GAP**: Accepted gap: planned in M15-T03 |
+| S-SW-12 | **ACCEPTED GAP**: Accepted gap: planned in M15-T08 |
+| S-SW-13 | **ACCEPTED GAP**: Accepted gap: planned in M15-T08 |
+| S-SW-14 | **ACCEPTED GAP**: Accepted gap: planned in M15-T09 |
+| S-SW-15 | **ACCEPTED GAP**: Accepted gap: planned in M15-T10 |
+| S-SW-16 | **ACCEPTED GAP**: Accepted gap: planned in M15-T17 |
 
 ## Accepted gaps
 
@@ -270,15 +286,28 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UB-11: Accepted gap: planned in M13-T17
 - S-OPS-1: Accepted gap: planned in M14-T07
 - S-OPS-2: Accepted gap: planned in M14-T07
-- S-OPS-3: Accepted gap: planned in M14-T05
-- S-OPS-4: Accepted gap: planned in M14-T06
-- S-OPS-5: Accepted gap: planned in M14-T06
 - S-OPS-9: Accepted gap: planned in M14-T08
 - S-OPS-10: Accepted gap: planned in M14-T08
 - S-OPS-11: Accepted gap: planned in M14-T10
 - S-OPS-12: Accepted gap: planned in M14-T12
 - S-OPS-13: Accepted gap: planned in M14-T13
 - S-OPS-14: Accepted gap: planned in M14-T19
+- S-SW-1: Accepted gap: planned in M15-T06
+- S-SW-2: Accepted gap: planned in M15-T11
+- S-SW-3: Accepted gap: planned in M15-T06
+- S-SW-4: Accepted gap: planned in M15-T12
+- S-SW-5: Accepted gap: planned in M15-T13
+- S-SW-6: Accepted gap: planned in M15-T04
+- S-SW-7: Accepted gap: planned in M15-T04
+- S-SW-8: Accepted gap: planned in M15-T07
+- S-SW-9: Accepted gap: planned in M15-T06
+- S-SW-10: Accepted gap: planned in M15-T04
+- S-SW-11: Accepted gap: planned in M15-T03
+- S-SW-12: Accepted gap: planned in M15-T08
+- S-SW-13: Accepted gap: planned in M15-T08
+- S-SW-14: Accepted gap: planned in M15-T09
+- S-SW-15: Accepted gap: planned in M15-T10
+- S-SW-16: Accepted gap: planned in M15-T17
 
 ## Checked by hand
 

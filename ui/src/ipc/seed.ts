@@ -91,6 +91,9 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  wslDistros?: import("../bindings/Distro").Distro[];
+  /** Demo app data root for WSL exports/imports; no real filesystem is used. */
+  wslDataDir?: string;
   opsJobs?: import("../bindings/OpJob").OpJob[];
   backups?: import("../bindings/Backup").Backup[];
   dirtyBackupHosts?: string[];
@@ -400,6 +403,10 @@ export function defaultSeed(): Seed {
   return {
     ...demoDbSeed(),
     opsJobs: [],
+    wslDistros: [
+      { name: "ac-demo-running", state: "running", version: 2, isDefault: true, hostId: null, sessions: 2, working: 0 },
+      { name: "ac-demo-stopped", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
+    ],
     backups: [],
     dirtyBackupHosts: [],
     scrollStates: {},

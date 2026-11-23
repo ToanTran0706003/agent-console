@@ -23,6 +23,8 @@ Chữ F: M13 song song với M12, chỉ ở các task đánh dấu ∥M12 trong 
 
 Chữ G: M14 song song với M13, chỉ ở các task đánh dấu ∥M13 trong plan (không chung file, không chờ task M13 nào đang mở).
 
+Chữ H: M15 song song với M13 và M14, chỉ ở các task đánh dấu ∥M13/M14 trong plan (không chung file, không chờ task M13/M14 nào đang mở).
+
 | Milestone | Nội dung | Phụ thuộc | Song song | Plan |
 |---|---|---|---|---|
 | M0 | Nền móng: workspace, Tauri + React, DB, IPC giả, i18n, theme, khung cửa sổ, menu/modal/phím tắt | – | – | [M0-foundation.md](M0-foundation.md) |
@@ -40,6 +42,7 @@ Chữ G: M14 song song với M13, chỉ ở các task đánh dấu ∥M13 trong 
 | M12 | Phòng họp AI: Claude và Codex phân tích một vấn đề như hai bên ngang hàng, chỉ đọc; vòng 1 mù, phản biện, chen lời @Claude/@Codex, biên bản do một bên viết, xuất Markdown, chuyển cho nhóm agent | M10 (đã xong); song song M11 ở các task ∥M11 | E | [M12-ai-meeting.md](M12-ai-meeting.md) |
 | M13 | Máy Ubuntu: khôi phục & an toàn: mã boot, sổ phiên đã mất + khôi phục đúng hội thoại, khôi phục cả nhóm agent, sức khoẻ Ubuntu, khởi động lại máy SSH an toàn (chờ lượt agent xong), watchdog theo host và theo phiên, giới hạn chỉ cảnh báo, tinh chỉnh terminal tmux, tự nối lại SSH, trợ giúp khoá SSH | M11 (T06, T09, T15–T19, T22; khôi phục nhóm trên máy từ xa chờ M11-T23); song song M12 ở các task ∥M12 | F | [M13-ubuntu-hosts.md](M13-ubuntu-hosts.md) |
 | M14 | Vận hành máy Ubuntu: chuẩn bị máy một lần bấm, quản lý distro WSL (khởi động/dừng/xuất/nhập/nhân bản), sao lưu công việc trước thao tác rủi ro, gợi ý máy và giữ worker theo tải, tự nhận dev server, dọn đĩa có xác nhận | M13 (T13, T14, T16, T22), M11 (T04, T05, T16, T18, T19); worker trên máy từ xa chờ M11-T23; song song M13 ở các task ∥M13 | G | [M14-ubuntu-ops.md](M14-ubuntu-ops.md) |
+| M15 | Chuyển agent trong phiên: một phiên Chat đổi Claude ↔ Codex (hoặc đổi tài khoản khi hết hạn mức) mà vẫn là cùng phiên, phiếu bàn giao do app lập (không tốn token, sửa được trước khi gửi, gửi tối đa một lần), map chế độ quyền, nhận biết hết hạn mức và gợi ý theo thứ tự (tài khoản khác → model khác → agent khác → chờ), cảnh báo 90 %, chờ rồi gửi tiếp lúc có lại hạn mức, đề nghị chuyển về | M4, M5, M7 (đã xong); song song M13/M14 ở các task ∥M13/M14 | H | [M15-agent-switch.md](M15-agent-switch.md) |
 
 ## TODO theo task
 
@@ -261,8 +264,8 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [x] M14-T02 Migration (số trống kế tiếp): bảng `backups`
 - [x] M14-T03 `OpsService`, runner tiêm vào, chặn khi agent đang chạy, giữ máy, job, `ops_jobs`, `ops_job_cancel` (review bảo mật)
 - [x] M14-T04 Sao lưu công việc (patch, file chưa theo dõi, bundle), luật sao lưu trước thao tác rủi ro, danh sách, xoá, dọn bản dở (mất dữ liệu)
-- [ ] M14-T05 Distro WSL: danh sách, khởi động, dừng có xác nhận số phiên (review bảo mật, mất dữ liệu)
-- [ ] M14-T06 Xuất, nhập, nhân bản distro: không ghi đè, không thay thế, huỷ không để lại gì (review bảo mật, mất dữ liệu)
+- [x] M14-T05 Distro WSL: danh sách, khởi động, dừng có xác nhận số phiên (review bảo mật, mất dữ liệu)
+- [x] M14-T06 Xuất, nhập, nhân bản distro: không ghi đè, không thay thế, huỷ không để lại gì (review bảo mật, mất dữ liệu)
 - [ ] M14-T07 Chuẩn bị máy: script kiểm tra chỉ đọc, terminal cài tmux/git/thư mục làm việc, sudo do người dùng gõ (review bảo mật)
 - [ ] M14-T08 Gợi ý máy khi tạo worktree; worker chờ khi máy của phiên chính bận CPU (máy này)
 - [ ] M14-T09 Worker chờ khi máy từ xa của phiên chính bận CPU. BLOCKED: chờ M11-T23
@@ -277,6 +280,30 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [ ] M14-T18 UI tab Đĩa: quét, mục lớn, hộp thoại dọn, báo cáo
 - [ ] M14-T19 Test chạy thật (AC_LIVE) trên máy dùng một lần; phần phá huỷ cần opt-in riêng. BLOCKED: chưa có máy dùng một lần
 - [ ] M14-T20 Đóng milestone
+
+### M15 — Chuyển agent trong phiên
+
+Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task M13/M14 nào đang mở): T01, T03, T04, T17. T03 sửa `agents/claude.rs` và `agents/codex.rs`, nên gộp sau M12-T03 (`spawn_read_only`) hoặc rebase lên nó. Các task còn lại dùng chung `model.rs`, `src-tauri/src/main.rs`, `ui/src/ipc/*` hoặc bindings: gộp sau các task IPC đang mở của M13/M14. Migration của T02 lấy số trống kế tiếp lúc gộp. Không test nào chạy CLI thật; test chạy thật (T17) chỉ dùng model rẻ và không bao giờ cố tình làm hết hạn mức. Q1–Q8 đã được người dùng duyệt theo mặc định đề xuất (23/11/2026). Mỗi task UI phải so với Claude desktop, Cursor, Conductor, Codex app, qua review tiếng Việt và review UX ngoài code review; không ship nút chết hay trạng thái làm dở.
+
+- [x] M15-T00 Docs: SPEC §23 S-SW, ARCHITECTURE §17, plan (Q1–Q8 đã duyệt 23/11/2026), roadmap, accepted gaps
+- [ ] M15-T01 Fixture hết hạn mức (tổng hợp từ kiểu dữ liệu của chính CLI, không gọi model) + PROTOCOLS "Usage limits"
+- [ ] M15-T02 Migration (số trống kế tiếp): `session_conversations`, `handoffs`, `scheduled_sends`; kiểu dữ liệu, `Session.switch`, `AgentEvent` mới (DB)
+- [ ] M15-T03 Adapter báo `LimitReached` từ trường có cấu trúc; lượt hết hạn mức không phải Error
+- [ ] M15-T04 Bộ lập phiếu bàn giao (hàm thuần, bảng test) + map chế độ quyền
+- [ ] M15-T05 Dữ kiện git + `handoff_preview` + FakeApi
+- [ ] M15-T06 Chuyển agent: cất hội thoại cũ, resume hoặc mở mới, `session_switch_agent` + FakeApi (mất dữ liệu)
+- [ ] M15-T07 Gửi phiếu tối đa một lần, `handoff_get`, `handoff_send` + FakeApi (mất dữ liệu)
+- [ ] M15-T08 Trạng thái hết hạn mức, cảnh báo 90 %, `limit_actions` + FakeApi
+- [ ] M15-T09 Chờ rồi gửi tiếp: hẹn gửi, bộ hẹn giờ, giữ qua khởi động lại, `scheduled_send_create`, `scheduled_send_cancel` + FakeApi (mất dữ liệu, tốn tiền)
+- [ ] M15-T10 Đề nghị chuyển về khi có lại hạn mức, `switch_back_dismiss` + FakeApi
+- [ ] M15-T11 UI menu pill agent, dấu agent trên thẻ, menu chuột phải, Ctrl K, ô soạn tin
+- [ ] M15-T12 UI hộp thoại xác nhận chuyển (phiếu sửa được, chế độ quyền, nhắc chuyển về)
+- [ ] M15-T13 UI dòng phân cách trong transcript + xem phiếu bàn giao
+- [ ] M15-T14 UI thông báo hết hạn mức (thứ tự hành động) + cảnh báo gần hết
+- [ ] M15-T15 UI thanh hẹn gửi + thông báo chuyển về
+- [ ] M15-T16 UI rà i18n vi/en
+- [ ] M15-T17 Test chạy thật (AC_LIVE): Claude → Codex → Claude
+- [ ] M15-T18 Đóng milestone
 
 ## Sau v1 (chưa lập plan)
 

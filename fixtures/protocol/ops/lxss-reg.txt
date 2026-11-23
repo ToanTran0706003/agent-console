@@ -1,0 +1,7 @@
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Lxss\{demo-other}
+    DistributionName    REG_SZ    ac-demo-other
+    BasePath    REG_SZ    C:\synthetic\unused
+
+HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Lxss\{demo-running}
+    BasePath    REG_SZ    @BASE@
+    DistributionName    REG_SZ    AC-DEMO-RUNNING
