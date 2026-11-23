@@ -287,7 +287,7 @@ test("while a host is picked in the sidebar the session starts on it", async () 
   });
   await waitFor(() => expect(screen.getByRole("button", { name: /^Tạo/ })).toBeEnabled());
   const host = screen.getByLabelText(/Chạy trên/) as HTMLSelectElement;
-  expect(within(host).getAllByRole("option").map(o => o.textContent)).toEqual(["Máy này", "Debian"]); // the disabled WSL host is not offered
+  expect(within(host).getAllByRole("option").map(o => o.textContent)).toEqual(["Máy này", "Ubuntu", "Debian"]);
   expect(host.value).toBe("wsl:Debian");
   await submit(r.user);
   expect(lastCreate(api).host_id).toBe("wsl:Debian");

@@ -404,8 +404,8 @@ export function defaultSeed(): Seed {
     ...demoDbSeed(),
     opsJobs: [],
     wslDistros: [
-      { name: "ac-demo-running", state: "running", version: 2, isDefault: true, hostId: null, sessions: 0, working: 0 },
-      { name: "ac-demo-stopped", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
+      { name: "Ubuntu", state: "running", version: 2, isDefault: true, hostId: "wsl:Ubuntu", sessions: 2, working: 0 },
+      { name: "Debian", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
     ],
     backups: [],
     dirtyBackupHosts: [],
@@ -498,7 +498,7 @@ export function defaultSeed(): Seed {
     },
     hosts: [
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
-      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false, target: null, work_root: null },
+      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true, target: null, work_root: null },
     ],
     watchdogReport: { ok: true, procs: [], owner: [], findings: [], skipped: 0 },
     rebootCheck: {
@@ -507,7 +507,7 @@ export function defaultSeed(): Seed {
     },
     rebootPhases: ["following", "back"],
     sshAliases: ["build-box", "staging"],
-    sessions: seedSessions(projects),
+    sessions: seedSessions(projects).map(session => ["s-wait", "s-ticket"].includes(session.id) ? { ...session, host_id: "wsl:Ubuntu" } : session),
     // System default is virtual; only explicitly added isolated logins are stored.
     accounts: [],
     // both default logins are signed in, as on the machine of someone who has used the CLIs

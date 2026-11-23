@@ -132,9 +132,10 @@ test("project_badge_counts_needs_you", async () => {
 test("host_count_excludes_done", async () => {
   await renderSidebar();
   const host = screen.getByRole("button", { name: /Máy này/ });
-  // nine sessions on this computer, one of them done
-  expect(host.querySelector(".hc")).toHaveTextContent("8");
-  expect(host).toHaveAttribute("aria-label", expect.stringContaining("8"));
+  // Eight local sessions, one done; Ubuntu has one active and one done session.
+  expect(host.querySelector(".hc")).toHaveTextContent("7");
+  expect(host).toHaveAttribute("aria-label", expect.stringContaining("7"));
+  expect(screen.getByRole("button", { name: /^Ubuntu ·/ }).querySelector(".hc")).toHaveTextContent("1");
 });
 
 // S-SB-8

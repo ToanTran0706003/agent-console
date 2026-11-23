@@ -325,7 +325,11 @@ export class FakeApi implements Api {
   private wslCloneSources = new Map<string, string>();
   async wslDistros(): Promise<import("../bindings/Distro").Distro[]> {
     this.log("wslDistros");
-    return structuredClone(this.seed.wslDistros ?? []);
+    return structuredClone((this.seed.wslDistros ?? []).map(distro => ({ ...distro, ...this.wslCounts(distro) })));
+  }
+  private wslCounts(distro: import("../bindings/Distro").Distro) {
+    const sessions = this.sessions.filter(s => s.host_id === (distro.hostId ?? `wsl:${distro.name}`) && !["exited", "error"].includes(s.state));
+    return { sessions: sessions.length, working: sessions.filter(s => ["starting", "working", "needs_permission"].includes(s.state)).length };
   }
   private wslDistro(name: string): import("../bindings/Distro").Distro {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("distro_name");
@@ -338,7 +342,7 @@ export class FakeApi implements Api {
     const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
     const opRunning = this.seed.opsJobs?.find(j => j.phase === "running" && (j.hostId === hostId || j.distro?.toLowerCase() === distro.name.toLowerCase() || this.wslCloneSources.get(j.id) === distro.name.toLowerCase()))?.kind ?? null;
     const reboot = this.reboots.get(hostId);
-    if (working.length || distro.working || opRunning || (reboot && !reboot.finished)) {
+    if (working.length || opRunning || (reboot && !reboot.finished)) {
       throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held: !!reboot && !reboot.finished })}`);
     }
   }
@@ -354,7 +358,7 @@ export class FakeApi implements Api {
     const distro = this.wslDistro(name);
     if (distro.state !== "running") throw new Error("distro_not_running");
     this.wslGuard(distro);
-    if (confirmedSessions !== distro.sessions) throw new Error("count_changed");
+    if (confirmedSessions !== this.wslCounts(distro).sessions) throw new Error("count_changed");
     if (backupId !== null) {
       const backup = this.seed.backups?.find(b => b.id === backupId);
       const age = backup ? Date.now() - Date.parse(backup.createdAt) : NaN;

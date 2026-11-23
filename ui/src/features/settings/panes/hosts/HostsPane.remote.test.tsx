@@ -26,7 +26,9 @@ it.each([
 
 // S-VM-8
 it("enables a detected WSL distro and saves its work folder", async () => {
-  const { api, user } = renderHosts();
+  const seed = defaultSeed();
+  seed.hosts.find(host => host.id === "wsl:Ubuntu")!.enabled = false;
+  const { api, user } = renderHosts(new FakeApi(seed));
   const row = within(await screen.findByRole("group", { name: "Ubuntu" }));
   await user.click(row.getByRole("checkbox", { name: "Enabled" }));
   await waitFor(() => expect(api.calls).toContainEqual({ name: "hostUpdate", args: ["wsl:Ubuntu", { enabled: true }] }));

@@ -12,7 +12,7 @@ import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 
 type Action = { kind: "stop" | "export" | "clone" | "import"; distro?: string };
-export function WslDistros({ backupStep }: { backupStep?: ReactNode } = {}) {
+export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactNode; visible?: boolean } = {}) {
   const api = useApi();
   const t = useT();
   const nameId = useId();
@@ -21,7 +21,9 @@ export function WslDistros({ backupStep }: { backupStep?: ReactNode } = {}) {
   const [hosts, setHosts] = useState<Host[]>([]);
   const [jobs, setJobs] = useState<OpJob[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [listError, setListError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [pending, setPending] = useState<{ name: string; kind: "start" | "stop" }>();
   const [dialogError, setDialogError] = useState("");
   const [action, setAction] = useState<Action>();
   const [name, setName] = useState("");
@@ -37,31 +39,44 @@ export function WslDistros({ backupStep }: { backupStep?: ReactNode } = {}) {
   const readSequence = useRef(0);
   const previousJobs = useRef<OpJob[]>([]);
   const cloneSources = useRef(new Map<string, string>());
+  const rows = useRef(new Map<string, HTMLDivElement>());
+  const jobStatus = useRef<HTMLParagraphElement>(null);
+  const [focusAfter, setFocusAfter] = useState<string>();
+  useEffect(() => {
+    if (!action && focusAfter) {
+      (rows.current.get(focusAfter) ?? jobStatus.current)?.focus();
+      setFocusAfter(undefined);
+    }
+  }, [action, focusAfter]);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 5000);
+    return () => clearTimeout(timer);
+  }, [armed]);
   const refresh = useCallback(async () => {
     const seq = ++readSequence.current;
     const [next, currentSessions, currentHosts] = await Promise.all([api.wslDistros(), api.sessionsList(), api.hostsList()]);
     if (alive.current && seq === readSequence.current) {
-      setDistros(next); setSessions(currentSessions); setHosts(currentHosts); setError("");
+      setDistros(next); setSessions(currentSessions); setHosts(currentHosts); setListError("");
       setArmed(false);
     }
   }, [api]);
   useEffect(() => {
     alive.current = true;
-    void refresh().catch(e => { if (alive.current) setError(opsErrorText(e)); }).finally(() => { if (alive.current) setLoading(false); });
+    void refresh().catch(e => { if (alive.current) setListError(opsErrorText(e)); }).finally(() => { if (alive.current) setLoading(false); });
     return () => { alive.current = false; readSequence.current++; };
   }, [refresh]);
   const onJobs = useCallback((next: OpJob[]) => {
     setJobs(next);
     const ended = next.some(job => job.phase !== "running" && !previousJobs.current.some(old => old.id === job.id && old.phase === job.phase));
     previousJobs.current = next;
-    if (ended) void refresh().catch(e => setError(opsErrorText(e)));
+    if (ended) void refresh().catch(e => setListError(opsErrorText(e)));
   }, [refresh]);
   const target = distros.find(d => d.name === action?.distro);
   const targetHost = target?.hostId ?? (target ? `wsl:${target.name}` : undefined);
   const cut = sessions.filter(s => s.host_id === targetHost && s.state !== "exited" && s.state !== "error");
   const runningJob = (d: Distro) => jobs.some(job => job.phase === "running" && (job.distro?.toLowerCase() === d.name.toLowerCase() || job.hostId === (d.hostId ?? `wsl:${d.name}`) || cloneSources.current.get(job.id)?.toLowerCase() === d.name.toLowerCase()));
   function disabledReason(d: Distro, kind: "start" | "stop" | "transfer") {
-    if (busy) return t("op15.actionBusy");
     if (runningJob(d)) return t("op15.jobBusy");
     // The IPC job names the clone target only. After remount, do not guess its source.
     if (jobs.some(job => job.phase === "running" && job.kind === "distro_clone" && !cloneSources.current.has(job.id))) return t("op15.cloneBusy");
@@ -72,7 +87,7 @@ export function WslDistros({ backupStep }: { backupStep?: ReactNode } = {}) {
   }
   async function run(work: () => Promise<unknown>, inDialog = false) {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(""); setDialogError("");
+    lock.current = true; setBusy(true); setActionError(""); setDialogError("");
     let succeeded = false;
     try { await work(); succeeded = true; }
     catch (e) {
@@ -80,25 +95,26 @@ export function WslDistros({ backupStep }: { backupStep?: ReactNode } = {}) {
       if (errorText(e).startsWith("ops_busy:")) {
         try { current = await api.sessionsList(); if (alive.current) setSessions(current); } catch { /* Keep the last known names. */ }
       }
-      if (alive.current) (inDialog ? setDialogError : setError)(opsErrorText(e, current));
+      if (alive.current) (inDialog ? setDialogError : setActionError)(opsErrorText(e, current));
     }
     finally {
       try { await refresh(); }
       catch (e) {
         if (alive.current) {
           if (inDialog) setDialogReady(false);
-          (inDialog && !succeeded ? setDialogError : setError)(opsErrorText(e, sessions));
+          setListError(opsErrorText(e, sessions));
         }
       }
       lock.current = false;
       if (alive.current) {
-        setBusy(false); setRefreshKey(n => n + 1);
-        if (succeeded && inDialog) setAction(undefined);
+        setBusy(false); setPending(undefined); setRefreshKey(n => n + 1);
+        if (succeeded && inDialog) { setFocusAfter(action?.distro ?? name); setAction(undefined); }
       }
     }
   }
   function open(next: Action) {
-    setAction(next); setDialogError(""); setName(""); setFolder(null); setTar(""); setArmed(false);
+    const proposed = `${next.distro}-copy`;
+    setAction(next); setDialogError(""); setName(next.kind === "clone" && validName(proposed) && !distros.some(d => d.name.toLowerCase() === proposed.toLowerCase()) ? proposed : ""); setFolder(null); setTar(""); setArmed(false);
     if (next.kind === "stop") void readDialog();
   }
   async function readDialog() {
@@ -108,16 +124,18 @@ export function WslDistros({ backupStep }: { backupStep?: ReactNode } = {}) {
     finally { setReadingDialog(false); }
   }
   const isNamed = action?.kind === "clone" || action?.kind === "import";
-  const nameError = !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")
-    ? t("op15.error.distro_name") : distros.some(d => d.name.toLowerCase() === name.toLowerCase()) ? t("op15.error.distro_exists") : "";
+  const validName = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value) && !value.includes("..");
+  const nameError = !name ? "" : !validName(name) ? t("op15.error.distro_name") : distros.some(d => d.name.toLowerCase() === name.toLowerCase()) ? t("op15.error.distro_exists") : "";
   const targetReason = target ? disabledReason(target, action?.kind === "stop" ? "stop" : "transfer") : action?.kind !== "import" ? t("op15.error.not_found") : "";
-  const blocked = busy || readingDialog || (action?.kind === "stop" && !dialogReady) || !!targetReason || (isNamed && !!nameError) || (action?.kind === "import" && !tar);
+  const workingNames = sessions.filter(s => s.host_id === targetHost && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.title || s.creature);
+  const blocked = busy || readingDialog || (action?.kind === "stop" && (!dialogReady || !!target?.working || workingNames.length > 0)) || !!targetReason || (isNamed && (!name || !!nameError)) || (action?.kind === "import" && !tar);
   const verb = action?.kind === "stop" ? "stop" : action?.kind === "export" ? "export" : action?.kind === "clone" ? "clone" : "import";
   function submit() {
     if (!action || blocked || lock.current) return;
+    if (action.kind === "stop" && target?.sessions !== cut.length) { void readDialog(); return; }
     if (action.kind === "stop" && !armed) { setArmed(true); return; }
     void run(async () => {
-      if (action.kind === "stop") await api.wslStop(action.distro!, cut.length, null);
+      if (action.kind === "stop") { setPending({ name: action.distro!, kind: "stop" }); await api.wslStop(action.distro!, target!.sessions, null); }
       else {
         const job = action.kind === "export" ? await api.wslExport(action.distro!, folder)
           : action.kind === "clone" ? await api.wslClone(action.distro!, name) : await api.wslImport(name, tar, folder);
@@ -142,40 +160,54 @@ export function WslDistros({ backupStep }: { backupStep?: ReactNode } = {}) {
     finally { lock.current = false; setBusy(false); }
   }
   return <div data-row="hosts.wsl" data-settings-section="hosts.wsl" data-settings-search-title={t("op15.title")}>
-    <SettingsGroup title={t("op15.title")} description={t("op15.description")} action={<button type="button" className="btn btn-outline btn-sm" disabled={busy || loading}
-      onClick={() => void run(refresh)}>{t("op15.refresh")}</button>}>
-      <SettingsRow label={t("op15.importTitle")} description={t("op15.importDescription")}>
-        <button type="button" className="btn btn-outline btn-sm" disabled={busy || loading || !!error} onClick={() => open({ kind: "import" })}>{t("op15.importOpen")}</button>
-        {(busy || loading || !!error) && <span className="settings-description">{t(busy ? "op15.actionBusy" : loading ? "op15.loading" : "op15.retryFirst")}</span>}
-      </SettingsRow>
+    <SettingsGroup title={t("op15.title")} description={t("op15.description")} action={<div style={{ display: "flex", gap: 8 }}>
+      <button type="button" className="btn btn-outline btn-sm" disabled={busy || loading || !!listError} onClick={() => open({ kind: "import" })}>{t("op15.importOpen")}</button>
+      <button type="button" className="btn btn-outline btn-sm" disabled={busy || loading}
+      onClick={() => void run(async () => {})}>{t("op15.refresh")}</button></div>}>
       {loading && <p className="settings-description" role="status">{t("op15.loading")}</p>}
-      {error && <p className="settings-error" role="alert">{error} <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void run(refresh)}>{t("op15.retry")}</button></p>}
-      {!loading && !error && !distros.length && <p className="settings-empty settings-description">{t("op15.empty")}</p>}
-      {busy && !action && <p role="status">{t("op15.actionBusy")}</p>}
-      {distros.map(d => <SettingsRow key={d.name} label={d.name}
-        description={t("op15.distroDetails", { state: t(`op15.state.${d.state}`), version: d.version ?? t("op15.unknown"), n: d.sessions, k: d.working })}
-        hint={<>{d.isDefault && <span className="badge badge-outline">{t("op15.default")}</span>} {hosts.some(h => h.enabled && h.kind === "wsl" && (h.id === d.hostId || h.id.toLowerCase() === `wsl:${d.name}`.toLowerCase())) && <span className="badge badge-outline">{t("op15.appHost")}</span>}</>}>
-        {(["start", "stop", "export", "clone"] as const).map(kind => {
-          const reason = disabledReason(d, kind === "start" || kind === "stop" ? kind : "transfer");
-          return <span key={kind}><button type="button" className="btn btn-outline btn-sm" disabled={!!reason} aria-describedby={reason ? `${nameId}-${d.name}-${kind}` : undefined}
-            onClick={() => kind === "start" ? void run(() => api.wslStart(d.name)) : open({ kind, distro: d.name })}>{t(`op15.${kind === "export" || kind === "clone" ? `${kind}Open` : kind}`)}</button>
-            {reason && <span id={`${nameId}-${d.name}-${kind}`} className="settings-description">{reason}</span>}</span>;
-        })}
-      </SettingsRow>)}
+      {listError && <p className="settings-error" role="alert">{listError} <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void run(async () => {})}>{t("op15.retry")}</button></p>}
+      {actionError && <p className="settings-error" role="alert">{actionError} <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActionError("")}>{t("op15.dismiss")}</button></p>}
+      {!loading && !listError && !distros.length && <p className="settings-empty settings-description">{t("op15.empty")}</p>}
+      {distros.map(d => {
+        const unavailable = d.state !== "running" && d.state !== "stopped";
+        const jobBusy = runningJob(d);
+        const cloneBusy = jobs.some(j => j.phase === "running" && j.kind === "distro_clone" && !cloneSources.current.has(j.id));
+        return <div key={d.name} className="settings-field" tabIndex={-1} ref={node => { if (node) rows.current.set(d.name, node); else rows.current.delete(d.name); }}>
+          <div className="settings-label"><div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><strong>{d.name}</strong>
+            <span className={`badge ${d.state === "running" ? "badge-success" : d.state === "installing" ? "badge-warning" : "badge-outline"}`}>{t(`op15.state.${d.state}`)}</span>
+            {d.isDefault && <span className="badge badge-outline">{t("op15.default")}</span>}
+            {hosts.some(h => h.enabled && h.id === d.hostId) && <span className="badge badge-outline">{t("op15.appHost")}</span>}</div>
+            <p className="settings-description">{[d.version !== null && t("op15.wslVersion", { version: d.version }), t(d.working > 0 ? "op15.sessionsWorking" : d.sessions === 0 ? "op15.sessions.none" : "op15.sessions", { n: d.sessions, k: d.working })].filter(Boolean).join(" · ")}</p>
+            {pending?.name === d.name && <p role="status">{t(pending.kind === "start" ? "op15.starting" : "op15.stopping", { name: d.name })}</p>}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "nowrap", justifyContent: "flex-end", alignItems: "center" }}>
+            {jobBusy || unavailable ? <p className="settings-description" role="status">{t(jobBusy ? "op15.jobBusy" : "op15.unavailableState")}</p> : <>
+              {([d.state === "stopped" ? "start" : "stop", "export", "clone"] as const).map(kind => <button key={kind} type="button" className="btn btn-outline btn-sm" disabled={busy || cloneBusy}
+                aria-label={`${t(`op15.${kind}`)} ${d.name}${kind === "export" || kind === "clone" ? "…" : ""}`}
+                onClick={() => kind === "start" ? (setPending({ name: d.name, kind }), void run(() => api.wslStart(d.name))) : open({ kind, distro: d.name })}>{t(`op15.${kind === "export" || kind === "clone" ? `${kind}Open` : kind}`)}</button>)}
+              {cloneBusy && <p role="status" className="settings-description">{t("op15.cloneBusy")}</p>}
+            </>}
+          </div>
+        </div>;
+      })}
     </SettingsGroup>
-    <JobProgress refreshKey={refreshKey} onJobs={onJobs} sessions={sessions} />
-    {action && <Modal title={t(`op15.${verb}Title`, { name: action.distro ?? "" })} size="form" onClose={() => setAction(undefined)} footer={<>
-      <button type="button" className="btn btn-outline" onClick={() => setAction(undefined)}>{t("op15.close")}</button>
+    <JobProgress visible={visible} statusRef={jobStatus} refreshKey={refreshKey} onJobs={onJobs} sessions={sessions} />
+    {action && <Modal title={t(`op15.${verb}Title`, { name: action.distro ?? "" })} role={action.kind === "stop" ? "alertdialog" : "dialog"} size={action.kind === "stop" ? "confirm" : "form"}
+      description={action.kind === "stop" ? t("op15.stopWarning", { name: action.distro! }) : undefined} onClose={() => setAction(undefined)} footer={<>
+      <button type="button" className="btn btn-outline" onClick={() => setAction(undefined)}>{t("common.cancel")}</button>
       <button type="submit" form={`${nameId}-form`} className={action.kind === "stop" ? "btn btn-destructive" : "btn btn-primary"} disabled={blocked}>{t(busy ? "op15.actionBusy" : armed ? "op15.stopArmed" : `op15.${verb}`)}</button>
     </>}>
       <form id={`${nameId}-form`} onSubmit={event => { event.preventDefault(); submit(); }}>
       {action.kind === "stop" ? <>
-        <p>{t("op15.stopWarning", { name: action.distro!, n: cut.length })}</p>
-        {readingDialog ? <p role="status">{t("op15.loading")}</p> : <ul>{cut.map(s => <li key={s.id}>{s.title || s.creature}</li>)}</ul>}
+        <p>{t(cut.length ? "op15.stopLost" : "op15.stopNone", { n: cut.length })}</p>
+        {readingDialog ? <p role="status">{t("op15.loading")}</p> : cut.length > 0 && <><h3>{t("op15.stopListTitle")}</h3><ul style={{ maxHeight: 180, overflowY: "auto" }}>{cut.map(s => <li key={s.id}>{s.title || s.creature}</li>)}</ul></>}
+        {(!!target?.working || workingNames.length > 0) && <p role="status">{t("op15.stopWorking", { names: workingNames.join(", ") || t("op15.unnamedSession") })}</p>}
+        <p className="sr-only" role="status">{armed ? t("op15.stopConfirm") : ""}</p>
         <div data-backup-step>{backupStep}</div>
       </> : <>
-        {isNamed && <SettingsRow id={nameId} label={t("op15.name")} error={nameError}>
-          <input id={nameId} value={name} disabled={busy} onChange={e => setName(e.currentTarget.value)} />
+        <p>{t(action.kind === "export" ? "op15.exportIntro" : action.kind === "clone" ? "op15.cloneIntro" : "op15.importDescription", { name: action.distro ?? "" })}</p>
+        {isNamed && <SettingsRow id={nameId} label={t("op15.name")} hint={t("op15.nameHint")} error={nameError}>
+          <input id={nameId} value={name} autoComplete="off" spellCheck={false} disabled={busy} onChange={e => setName(e.currentTarget.value)} />
         </SettingsRow>}
         {action.kind === "import" && <SettingsRow label={t("op15.tar")} description={tar || t("op15.chooseTar")}>
           <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void pick("tar")}>{t("op15.pickTar")}</button>
@@ -185,9 +217,8 @@ export function WslDistros({ backupStep }: { backupStep?: ReactNode } = {}) {
           {folder && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setFolder(null)}>{t("op15.useDefault")}</button>}
         </SettingsRow>}
       </>}
-      {action.kind === "import" && !tar && <p className="settings-description">{t("op15.chooseTar")}</p>}
       {targetReason && <p className="settings-description">{targetReason}</p>}
-      {dialogError && <p className="settings-error" role="alert">{dialogError}</p>}
+      {dialogError && <p className="settings-error" role="alert">{dialogError} <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDialogError("")}>{t("op15.dismiss")}</button></p>}
       {action.kind === "stop" && !dialogReady && !readingDialog && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void readDialog()}>{t("op15.retry")}</button>}
       </form>
     </Modal>}
