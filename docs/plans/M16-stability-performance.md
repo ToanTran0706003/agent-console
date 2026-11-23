@@ -991,9 +991,9 @@ security (the report holds agent text only, never tool output or secrets beyond 
 (typing echo not delayed); reads that follow within 16 ms are joined and sent when 16 ms have passed or 64 KiB are
 waiting; the backlog (`BACKLOG_CAP`, `pty.rs:11`) is unchanged; the forwarder ends with the PTY.
 
-- [ ] **Failing tests** (`// S-TM-5`): `burst_coalesces_into_one_chunk` (100 writes in 5 ms → ≤ 2 chunks),
+- [x] **Failing tests** (`// S-TM-5`): `burst_coalesces_into_one_chunk` (100 writes in 5 ms → ≤ 2 chunks),
   `first_chunk_after_idle_flushes_at_once`, `chunk_never_exceeds_64k`, `forwarder_ends_with_pty`, `utf8_split_across_reads_is_joined`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features pty::`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features pty::`; `npm run check`.
 
 **Review:** code; no thread outlives its PTY (process-leak flag).
 
