@@ -2990,7 +2990,8 @@ impl TerminalRuntime {
                     },
                 )
                 .map_err(|_| remote_refused())?;
-            quick.insert(id.clone());
+            // The install target is not a managed host, so no maintenance hold applies: key the permit by this id.
+            quick.insert(id.clone(), id.clone());
         }
         if self.pty.watch(&id, on_data).is_err() {
             self.quick.lock().unwrap().remove(&id);
