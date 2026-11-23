@@ -297,6 +297,20 @@ fn sweep_incomplete_with(
     data_dir: &Path,
     remove: impl Fn(&Path) -> std::io::Result<()>,
 ) -> Result<()> {
+    let clone_root = data_dir.join("backups/wsl");
+    if std::fs::symlink_metadata(&clone_root).is_ok_and(|m| m.is_dir() && !distro_reparse(&m)) {
+        for entry in std::fs::read_dir(&clone_root)?.flatten() {
+            let name = entry.file_name();
+            if name
+                .to_str()
+                .is_some_and(|n| n.starts_with(".clone-") && n.ends_with(".tar"))
+                && std::fs::symlink_metadata(entry.path())
+                    .is_ok_and(|m| m.is_file() && !distro_reparse(&m))
+            {
+                let _ = remove(&entry.path());
+            }
+        }
+    }
     let rows = {
         let conn = db.conn();
         let mut stmt = conn.prepare("SELECT id,path,kind FROM backups WHERE complete=0")?;

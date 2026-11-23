@@ -7,6 +7,7 @@ const LOG_CAP: u64 = 1024 * 1024;
 #[cfg(test)]
 thread_local! {
     static TEST_FREE_BYTES: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static TEST_VHDX_BYTES: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 fn conflict(key: &str) -> CoreError {
@@ -15,6 +16,22 @@ fn conflict(key: &str) -> CoreError {
 fn absolute_path(path: PathBuf) -> Result<PathBuf> {
     if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
         return Err(conflict("wsl_path_refused"));
+    }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        match path.components().next() {
+            Some(Component::Prefix(prefix)) => match prefix.kind() {
+                Prefix::VerbatimDisk(drive) => {
+                    let mut plain = PathBuf::from(format!("{}:\\", char::from(drive)));
+                    plain.extend(path.components().skip(2));
+                    return Ok(plain);
+                }
+                Prefix::Disk(_) => {}
+                _ => return Err(conflict("wsl_path_refused")),
+            },
+            _ => return Err(conflict("wsl_path_refused")),
+        }
     }
     Ok(path)
 }
@@ -36,7 +53,7 @@ fn folder_path(path: PathBuf) -> Result<PathBuf> {
         return Err(conflict("wsl_path_refused"));
     }
     // Resolve ancestor junctions before passing paths to a process or cleaning up.
-    Ok(path.canonicalize()?)
+    absolute_path(path.canonicalize()?)
 }
 fn export_path(root: &Path, name: &str, stamp: &str) -> Result<PathBuf> {
     for suffix in 1u64.. {
@@ -60,6 +77,7 @@ fn export_path(root: &Path, name: &str, stamp: &str) -> Result<PathBuf> {
     Err(conflict("file_exists"))
 }
 fn free_bytes(path: &Path) -> Result<u64> {
+    let path = absolute_path(path.to_owned())?;
     #[cfg(test)]
     if let Some(bytes) = TEST_FREE_BYTES.get() {
         return Ok(bytes);
@@ -109,7 +127,7 @@ fn distro_base(text: &str, name: &str) -> Option<PathBuf> {
         let line = line.trim();
         if line.starts_with("HKEY_") {
             if distribution.is_some_and(|n: &str| n.eq_ignore_ascii_case(name)) {
-                return base.map(|p: &str| PathBuf::from(p.strip_prefix(r"\\?\").unwrap_or(p)));
+                return base.and_then(|p: &str| absolute_path(PathBuf::from(p)).ok());
             }
             distribution = None;
             base = None;
@@ -168,6 +186,36 @@ impl Drop for JobTemp {
 struct ImportFolder {
     path: PathBuf,
     created: bool,
+    registered: Arc<AtomicBool>,
+}
+fn import_folders() -> &'static Mutex<std::collections::HashSet<PathBuf>> {
+    static FOLDERS: std::sync::OnceLock<Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+    FOLDERS.get_or_init(Default::default)
+}
+fn folder_key(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(path.as_os_str().to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_owned()
+    }
+}
+impl Drop for ImportFolder {
+    fn drop(&mut self) {
+        import_folders()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&folder_key(&self.path));
+    }
+}
+struct CloneTar(PathBuf);
+impl Drop for CloneTar {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 impl ImportFolder {
     fn prepare(path: PathBuf) -> Result<Self> {
@@ -180,12 +228,26 @@ impl ImportFolder {
             Err(e) => return Err(e.into()),
         };
         let path = folder_path(path)?;
+        let mut folders = import_folders()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if folders.contains(&folder_key(&path)) {
+            return Err(conflict("folder_in_use"));
+        }
         if std::fs::read_dir(&path)?.next().is_some() {
             return Err(conflict("import_folder_not_empty"));
         }
-        Ok(Self { path, created })
+        folders.insert(folder_key(&path));
+        Ok(Self {
+            path,
+            created,
+            registered: Arc::new(AtomicBool::new(false)),
+        })
     }
     fn cleanup(&self) {
+        if self.registered.load(Ordering::SeqCst) {
+            return;
+        }
         if std::fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_dir() && !is_link(&m)) {
             if self.created {
                 let _ = std::fs::remove_dir_all(&self.path);
@@ -229,6 +291,7 @@ fn import_transfer(
     folder: &Path,
     tar: &Path,
     log: &Path,
+    registered: &AtomicBool,
 ) -> Result<()> {
     let args = vec![
         "--import".into(),
@@ -238,7 +301,28 @@ fn import_transfer(
         "--version".into(),
         "2".into(),
     ];
-    let result = run_transfer(runner, control, &args, log);
+    if control.cancelled() {
+        return Err(conflict("op_cancelled"));
+    }
+    let handle = runner.spawn_to_file(Path::new("wsl.exe"), &args, log, LOG_CAP)?;
+    // Once started, registration may have happened even if waiting unwinds.
+    registered.store(true, Ordering::SeqCst);
+    control.set_handle(handle.clone());
+    let result = match handle.wait() {
+        Ok(true) => {
+            registered.store(true, Ordering::SeqCst);
+            // A successful import is irreversible: cancellation during wait cannot undo it.
+            let mut state = control
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.committed = true;
+            state.handle = None;
+            Ok(())
+        }
+        Ok(false) => Err(CoreError::Process("wsl_transfer_failed".into())),
+        Err(error) => Err(error),
+    };
     if result.is_err() {
         // Never undo registration: report it to the user for manual recovery.
         let listed = runner.local(
@@ -246,28 +330,19 @@ fn import_transfer(
             &["-l".into(), "-v".into()],
             Duration::from_secs(3),
         );
-        if listed.is_ok_and(|out| {
-            out.success
-                && all_distro_rows(out.stdout.as_bytes())
+        let may_be_registered = listed.map_or(true, |out| {
+            !out.success
+                || all_distro_rows(out.stdout.as_bytes())
                     .iter()
                     .any(|(n, _)| n.eq_ignore_ascii_case(name))
-        }) {
+        });
+        registered.store(may_be_registered, Ordering::SeqCst);
+        if may_be_registered {
+            control.set_error_key("import_left_registered");
             return Err(conflict("import_left_registered"));
         }
     }
     result
-}
-fn commit_transfer(control: &JobControl) -> Result<()> {
-    let mut state = control
-        .state
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if state.cancelled {
-        return Err(conflict("op_cancelled"));
-    }
-    state.committed = true;
-    state.handle = None;
-    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -346,6 +421,10 @@ impl OpsService {
             if let Some(path) = distro_base(&out.stdout, name).filter(|p| p.is_absolute()) {
                 if let Ok(meta) = std::fs::metadata(path.join("ext4.vhdx")) {
                     if meta.is_file() {
+                        #[cfg(test)]
+                        if let Some(bytes) = TEST_VHDX_BYTES.get() {
+                            return Ok(bytes);
+                        }
                         return Ok(meta.len());
                     }
                 }
@@ -367,7 +446,10 @@ impl OpsService {
         let result = (|| {
             let distro = self.listed_distro(name)?;
             let slot = self.guard(
-                &format!("wsl:{}", distro.name),
+                distro
+                    .host_id
+                    .as_deref()
+                    .unwrap_or(&format!("wsl:{}", distro.name)),
                 Some(&distro.name),
                 OpKind::DistroExport,
             )?;
@@ -415,6 +497,9 @@ impl OpsService {
                         &temp.0.join("export.log"),
                     )?;
                     let bytes = std::fs::metadata(&tar)?.len();
+                    if bytes == 0 {
+                        return Err(conflict("wsl_export_failed"));
+                    }
                     let mut state = control
                         .state
                         .lock()
@@ -482,6 +567,7 @@ impl OpsService {
                     .unwrap_or_else(|| self.data_dir.join("wsl").join(name)),
             )?;
             let target_path = target.path.clone();
+            let registered = target.registered.clone();
             let runner = self.runner.clone();
             let name = name.to_owned();
             Ok(self.start_job(
@@ -497,8 +583,8 @@ impl OpsService {
                         &target_path,
                         &tar,
                         &temp.0.join("import.log"),
-                    )?;
-                    commit_transfer(&control)
+                        &registered,
+                    )
                 },
                 move || {
                     let _temp = cleanup_temp;
@@ -519,15 +605,20 @@ impl OpsService {
                 .iter()
                 .find(|d| d.name.eq_ignore_ascii_case(source))
                 .ok_or_else(|| CoreError::NotFound("distro".into()))?
-                .name
                 .clone();
             self.new_distro(name, &listed)?;
-            let mut slot =
-                self.guard(&format!("wsl:{source}"), Some(&source), OpKind::DistroClone)?;
+            let mut slot = self.guard(
+                source
+                    .host_id
+                    .as_deref()
+                    .unwrap_or(&format!("wsl:{}", source.name)),
+                Some(&source.name),
+                OpKind::DistroClone,
+            )?;
             let mut target_slot =
                 self.guard(&format!("wsl:{name}"), Some(name), OpKind::DistroClone)?;
             slot.keys.append(&mut target_slot.keys);
-            let size = self.distro_size(&source)?;
+            let size = self.distro_size(&source.name)?;
             needs_space(
                 &self.data_dir,
                 size.checked_mul(2)
@@ -551,7 +642,8 @@ impl OpsService {
                 }
             };
             let target_path = target.path.clone();
-            let cleanup_tar = tar.clone();
+            let registered = target.registered.clone();
+            let cleanup_tar = CloneTar(tar.clone());
             let runner = self.runner.clone();
             let name = name.to_owned();
             Ok(self.start_job(
@@ -563,11 +655,18 @@ impl OpsService {
                     run_transfer(
                         runner.as_ref(),
                         &control,
-                        &["--export".into(), source.into(), tar.as_os_str().into()],
+                        &[
+                            "--export".into(),
+                            source.name.into(),
+                            tar.as_os_str().into(),
+                        ],
                         &temp.0.join("export.log"),
                     )?;
                     if control.cancelled() {
                         return Err(conflict("op_cancelled"));
+                    }
+                    if std::fs::metadata(&tar)?.len() == 0 {
+                        return Err(conflict("wsl_export_failed"));
                     }
                     import_transfer(
                         runner.as_ref(),
@@ -576,13 +675,14 @@ impl OpsService {
                         &target_path,
                         &tar,
                         &temp.0.join("import.log"),
+                        &registered,
                     )?;
-                    std::fs::remove_file(&tar)?;
-                    commit_transfer(&control)
+                    let _ = std::fs::remove_file(&tar);
+                    Ok(())
                 },
                 move || {
                     let _temp = cleanup_temp;
-                    let _ = std::fs::remove_file(cleanup_tar);
+                    let _tar = cleanup_tar;
                     target.cleanup();
                 },
             ))
@@ -783,17 +883,51 @@ mod tests {
     use std::sync::MutexGuard;
     static SERIAL: Mutex<()> = Mutex::new(());
     struct Setup {
-        _serial: MutexGuard<'static, ()>,
-        _dir: tempfile::TempDir,
         core: crate::Core,
         runner: Arc<RecordingRunner>,
         ops: OpsService,
+        _dir: CheckedTemp,
+        _serial: MutexGuard<'static, ()>,
+    }
+    struct CheckedTemp(Option<tempfile::TempDir>);
+    impl CheckedTemp {
+        fn path(&self) -> &Path {
+            self.0.as_ref().unwrap().path()
+        }
+    }
+    impl Drop for CheckedTemp {
+        fn drop(&mut self) {
+            let dir = self.0.take().unwrap();
+            let path = dir.path().to_owned();
+            dir.close()
+                .expect("T06 temp directory must close after DB handles");
+            assert!(!path.exists());
+        }
+    }
+    impl Drop for Setup {
+        fn drop(&mut self) {
+            let end = Instant::now() + Duration::from_secs(10);
+            while self
+                .ops
+                .ops_jobs()
+                .iter()
+                .any(|j| j.phase == JobPhase::Running)
+            {
+                assert!(Instant::now() < end, "T06 job must finish before teardown");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            TEST_VHDX_BYTES.set(None);
+            TEST_FREE_BYTES.set(None);
+        }
     }
     fn setup() -> Setup {
         let serial = SERIAL
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let dir = crate::testing::temp_dir();
+        let dir = tempfile::Builder::new()
+            .prefix("ac-m14-t06-")
+            .tempdir()
+            .unwrap();
         let core = crate::Core::open(dir.path(), Arc::new(NullSink)).unwrap();
         core.hosts
             .detect_with(Some(b"ac-demo-running\n".to_vec()))
@@ -807,7 +941,7 @@ mod tests {
         );
         Setup {
             _serial: serial,
-            _dir: dir,
+            _dir: CheckedTemp(Some(dir)),
             core,
             runner,
             ops,
@@ -865,10 +999,8 @@ mod tests {
     fn disk(s: &Setup, bytes: u64) {
         let base = s._dir.path().join("demo disk");
         std::fs::create_dir_all(&base).unwrap();
-        std::fs::File::create(base.join("ext4.vhdx"))
-            .unwrap()
-            .set_len(bytes)
-            .unwrap();
+        std::fs::write(base.join("ext4.vhdx"), b"tiny disk").unwrap();
+        TEST_VHDX_BYTES.set(Some(bytes));
         output(
             s,
             include_str!("../../../../fixtures/protocol/ops/lxss-reg.txt")
@@ -908,6 +1040,371 @@ mod tests {
         std::fs::write(&path, b"demo tar").unwrap();
         path
     }
+    // S-OPS-5
+    #[test]
+    fn cancel_after_import_keeps_registered_disk() {
+        let s = setup();
+        lists(&s);
+        let tar = tar(&s);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rx = Mutex::new(rx);
+        let folder = s._dir.path().join("wsl/new-demo");
+        let disk = folder.join("ext4.vhdx");
+        s.runner
+            .handles
+            .lock()
+            .unwrap()
+            .push_back(Ok(JobHandle::from_fns(
+                move || {
+                    let _ = tx.send(());
+                },
+                move || {
+                    std::fs::write(&disk, b"registered disk")?;
+                    ready_tx.send(()).unwrap();
+                    rx.lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                    Ok(true)
+                },
+            )));
+        output(&s, "NAME STATE VERSION\nnew-demo Stopped 2\n".into());
+        let job = s
+            .ops
+            .wsl_import("new-demo", tar.to_str().unwrap(), None)
+            .unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        s.ops.ops_job_cancel(&job.id);
+        assert_eq!(finished(&s, &job).phase, JobPhase::Done);
+        assert_eq!(
+            std::fs::read(folder.join("ext4.vhdx")).unwrap(),
+            b"registered disk"
+        );
+    }
+    // S-OPS-5
+    #[test]
+    fn cancelled_import_reports_registered_and_keeps_disk() {
+        let s = setup();
+        lists(&s);
+        let tar = tar(&s);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rx = Mutex::new(rx);
+        let folder = s._dir.path().join("wsl/new-demo");
+        let disk = folder.join("ext4.vhdx");
+        s.runner
+            .handles
+            .lock()
+            .unwrap()
+            .push_back(Ok(JobHandle::from_fns(
+                move || {
+                    let _ = tx.send(());
+                },
+                move || {
+                    std::fs::write(&disk, b"registered disk")?;
+                    ready_tx.send(()).unwrap();
+                    rx.lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                    Ok(false)
+                },
+            )));
+        output(&s, "NAME STATE VERSION\nnew-demo Stopped 2\n".into());
+        let job = s
+            .ops
+            .wsl_import("new-demo", tar.to_str().unwrap(), None)
+            .unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        s.ops.ops_job_cancel(&job.id);
+        let job = finished(&s, &job);
+        assert_eq!(job.phase, JobPhase::Cancelled);
+        assert_eq!(job.error.as_deref(), Some("import_left_registered"));
+        assert!(folder.join("ext4.vhdx").exists());
+    }
+    // S-OPS-5
+    #[test]
+    fn failed_import_with_unknown_registration_keeps_disk() {
+        let s = setup();
+        lists(&s);
+        transfer(&s, false);
+        s.runner
+            .results
+            .lock()
+            .unwrap()
+            .push_back(Err(conflict("list_failed")));
+        let job = s
+            .ops
+            .wsl_import("new-demo", tar(&s).to_str().unwrap(), None)
+            .unwrap();
+        assert_eq!(
+            finished(&s, &job).error.as_deref(),
+            Some("import_left_registered")
+        );
+        assert!(s._dir.path().join("wsl/new-demo/ext4.vhdx").exists());
+    }
+    // S-OPS-5
+    #[cfg(windows)]
+    #[test]
+    fn wsl_paths_refuse_unc_and_strip_drive_prefix() {
+        assert_eq!(
+            absolute_path(PathBuf::from(r"\\?\C:\demo dir\file.tar")).unwrap(),
+            PathBuf::from(r"C:\demo dir\file.tar")
+        );
+        for path in [r"\\server\share\file.tar", r"\\?\UNC\server\share\file.tar"] {
+            assert!(absolute_path(PathBuf::from(path)).is_err());
+        }
+    }
+    // S-OPS-5
+    #[test]
+    fn clone_temp_delete_failure_keeps_new_distro() {
+        let s = setup();
+        lists(&s);
+        disk(&s, 8);
+        transfer(&s, true);
+        let runner = Arc::downgrade(&s.runner);
+        s.runner
+            .handles
+            .lock()
+            .unwrap()
+            .push_back(Ok(JobHandle::from_fns(
+                || {},
+                move || {
+                    let runner = runner.upgrade().unwrap();
+                    let calls = runner.calls.lock().unwrap();
+                    let Some(RecordedCall::Spawn(_, args, _, _)) = calls.last() else {
+                        panic!("expected import")
+                    };
+                    std::fs::write(PathBuf::from(&args[2]).join("ext4.vhdx"), b"keep")?;
+                    // A directory at the temporary file path makes remove_file fail on every platform.
+                    let tar = PathBuf::from(&args[3]);
+                    std::fs::remove_file(&tar)?;
+                    std::fs::create_dir(&tar)?;
+                    Ok(true)
+                },
+            )));
+        let job = s.ops.wsl_clone("ac-demo-running", "new-demo").unwrap();
+        assert_eq!(finished(&s, &job).phase, JobPhase::Done);
+        assert_eq!(
+            std::fs::read(s._dir.path().join("wsl/new-demo/ext4.vhdx")).unwrap(),
+            b"keep"
+        );
+    }
+    // S-OPS-4
+    #[test]
+    fn empty_export_is_failed_and_removed() {
+        let s = setup();
+        lists(&s);
+        disk(&s, 8);
+        s.runner
+            .handles
+            .lock()
+            .unwrap()
+            .push_back(Ok(JobHandle::from_fns(|| {}, || Ok(true))));
+        let job = s.ops.wsl_export("ac-demo-running", None).unwrap();
+        assert_eq!(finished(&s, &job).phase, JobPhase::Failed);
+        assert!(s.ops.backup_list().unwrap().is_empty());
+    }
+    // S-OPS-4
+    #[test]
+    fn export_cancel_kills_before_removing_tar_and_row() {
+        let s = setup();
+        lists(&s);
+        disk(&s, 8);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rx = Mutex::new(rx);
+        let runner = Arc::downgrade(&s.runner);
+        let killing = runner.clone();
+        let killed = Arc::new(AtomicBool::new(false));
+        let k = killed.clone();
+        s.runner
+            .handles
+            .lock()
+            .unwrap()
+            .push_back(Ok(JobHandle::from_fns(
+                move || {
+                    let r = killing.upgrade().unwrap();
+                    let calls = r.calls.lock().unwrap();
+                    let Some(RecordedCall::Spawn(_, args, _, _)) = calls.last() else {
+                        panic!("expected export")
+                    };
+                    assert!(PathBuf::from(&args[2]).exists(), "kill precedes cleanup");
+                    k.store(true, Ordering::SeqCst);
+                    let _ = tx.send(());
+                },
+                move || {
+                    let r = runner.upgrade().unwrap();
+                    {
+                        let calls = r.calls.lock().unwrap();
+                        let Some(RecordedCall::Spawn(_, args, _, _)) = calls.last() else {
+                            panic!("expected export")
+                        };
+                        std::fs::write(PathBuf::from(&args[2]), b"partial")?;
+                    }
+                    ready_tx.send(()).unwrap();
+                    rx.lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                    Ok(false)
+                },
+            )));
+        let job = s.ops.wsl_export("ac-demo-running", None).unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        s.ops.ops_job_cancel(&job.id);
+        assert_eq!(finished(&s, &job).phase, JobPhase::Cancelled);
+        assert!(killed.load(Ordering::SeqCst));
+        assert!(s.ops.backup_list().unwrap().is_empty());
+        assert_eq!(
+            std::fs::read_dir(s._dir.path().join("backups/wsl"))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+    // S-OPS-5
+    #[test]
+    fn imports_refuse_folder_in_use() {
+        let s = setup();
+        lists(&s);
+        let tar = tar(&s);
+        let folder = s._dir.path().join("shared");
+        std::fs::create_dir(&folder).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rx = Mutex::new(rx);
+        s.runner
+            .handles
+            .lock()
+            .unwrap()
+            .push_back(Ok(JobHandle::from_fns(
+                move || {
+                    let _ = tx.send(());
+                },
+                move || {
+                    let _ = rx.lock().unwrap().recv_timeout(Duration::from_secs(5));
+                    Ok(false)
+                },
+            )));
+        let job = s
+            .ops
+            .wsl_import(
+                "new-demo",
+                tar.to_str().unwrap(),
+                Some(folder.to_str().unwrap().into()),
+            )
+            .unwrap();
+        lists(&s);
+        let error = s
+            .ops
+            .wsl_import(
+                "other-demo",
+                tar.to_str().unwrap(),
+                Some(folder.canonicalize().unwrap().to_str().unwrap().into()),
+            )
+            .unwrap_err();
+        assert_eq!(error.to_string(), "folder_in_use");
+        lists(&s);
+        s.ops.ops_job_cancel(&job.id);
+        assert_eq!(finished(&s, &job).phase, JobPhase::Cancelled);
+        assert!(folder.exists());
+    }
+    // S-OPS-4
+    #[test]
+    fn export_clone_guard_by_host_row() {
+        for clone in [false, true] {
+            let s = setup();
+            session(&s, "working", "working");
+            s.core.db.conn().execute_batch("BEGIN; PRAGMA defer_foreign_keys=ON; UPDATE hosts SET id='custom-host' WHERE id='wsl:ac-demo-running'; UPDATE sessions SET host_id='custom-host' WHERE id='working'; COMMIT;").unwrap();
+            lists(&s);
+            let result = if clone {
+                s.ops.wsl_clone("ac-demo-running", "new-demo")
+            } else {
+                s.ops.wsl_export("ac-demo-running", None)
+            };
+            let error = result.unwrap_err().to_string();
+            assert!(Busy::from_error(&error).is_some_and(|b| b.working == ["working"]));
+            assert_eq!(local_count(&s), 2);
+        }
+    }
+    // S-OPS-5
+    #[test]
+    fn startup_sweeps_only_direct_clone_tars() {
+        let s = setup();
+        let root = s._dir.path().join("backups/wsl");
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        for name in [
+            ".clone-demo.tar",
+            "keep.tar",
+            ".clone-demo.tar.bak",
+            "nested/.clone-demo.tar",
+        ] {
+            std::fs::write(root.join(name), b"tiny").unwrap();
+        }
+        std::fs::create_dir(root.join(".clone-directory.tar")).unwrap();
+        backup::sweep_incomplete(&s.core.db, s._dir.path()).unwrap();
+        assert!(!root.join(".clone-demo.tar").exists());
+        for name in [
+            "keep.tar",
+            ".clone-demo.tar.bak",
+            "nested/.clone-demo.tar",
+            ".clone-directory.tar",
+        ] {
+            assert!(root.join(name).exists());
+        }
+    }
+    // S-OPS-5
+    #[test]
+    fn t06_tests_leave_no_temp_dirs() {
+        let path;
+        {
+            let s = setup();
+            path = s._dir.path().to_owned();
+            lists(&s);
+            disk(&s, 8);
+            transfer(&s, true);
+            let job = s.ops.wsl_export("ac-demo-running", None).unwrap();
+            assert_eq!(finished(&s, &job).phase, JobPhase::Done);
+            lists(&s);
+            transfer(&s, true);
+            let job = s
+                .ops
+                .wsl_import("new-demo", tar(&s).to_str().unwrap(), None)
+                .unwrap();
+            assert_eq!(finished(&s, &job).phase, JobPhase::Done);
+            lists(&s);
+            disk(&s, 8);
+            transfer(&s, true);
+            transfer(&s, true);
+            let job = s.ops.wsl_clone("ac-demo-running", "clone-demo").unwrap();
+            assert_eq!(finished(&s, &job).phase, JobPhase::Done);
+            lists(&s);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let rx = Mutex::new(rx);
+            s.runner
+                .handles
+                .lock()
+                .unwrap()
+                .push_back(Ok(JobHandle::from_fns(
+                    move || {
+                        let _ = tx.send(());
+                    },
+                    move || {
+                        let _ = rx.lock().unwrap().recv_timeout(Duration::from_secs(5));
+                        Ok(false)
+                    },
+                )));
+            lists(&s);
+            let job = s
+                .ops
+                .wsl_import("cancel-demo", tar(&s).to_str().unwrap(), None)
+                .unwrap();
+            s.ops.ops_job_cancel(&job.id);
+            assert_eq!(finished(&s, &job).phase, JobPhase::Cancelled);
+        }
+        assert!(!path.exists());
+    }
     // S-OPS-4
     #[test]
     fn export_argv_and_default_path() {
@@ -922,7 +1419,7 @@ mod tests {
         assert_eq!(rows[0].kind, backup::BackupKind::Distro);
         let path = std::path::Path::new(&rows[0].path);
         assert_eq!(
-            path.parent().unwrap(),
+            path.parent().unwrap().canonicalize().unwrap(),
             s._dir.path().join("backups/wsl").canonicalize().unwrap()
         );
         assert!(path
@@ -1058,14 +1555,14 @@ mod tests {
             .ops
             .wsl_import(
                 "new-demo",
-                tar.to_str().unwrap(),
+                tar.canonicalize().unwrap().to_str().unwrap(),
                 Some(folder.to_str().unwrap().into()),
             )
             .unwrap();
         assert_eq!(finished(&s, &job).phase, JobPhase::Done);
         let calls = s.runner.calls.lock().unwrap();
         assert!(
-            matches!(calls.last(),Some(RecordedCall::Spawn(_,args,_,_)) if args == &vec![OsString::from("--import"),OsString::from("new-demo"),folder.canonicalize().unwrap().into_os_string(),tar.into_os_string(),OsString::from("--version"),OsString::from("2")])
+            matches!(calls.last(),Some(RecordedCall::Spawn(_,args,_,_)) if args == &vec![OsString::from("--import"),OsString::from("new-demo"),folder.into_os_string(),tar.into_os_string(),OsString::from("--version"),OsString::from("2")])
         );
     }
     // S-OPS-5
@@ -1194,7 +1691,7 @@ mod tests {
             .unwrap();
         let job = finished(&s, &job);
         assert_eq!(job.error.as_deref(), Some("import_left_registered"));
-        assert!(!s._dir.path().join("wsl/new-demo").exists());
+        assert!(s._dir.path().join("wsl/new-demo/ext4.vhdx").exists());
         assert_eq!(local_count(&s), 4);
     }
     // S-OPS-5

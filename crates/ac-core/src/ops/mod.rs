@@ -362,8 +362,15 @@ struct ControlState {
     committed: bool,
     body_finished: bool,
     handle: Option<JobHandle>,
+    error_key: Option<&'static str>,
 }
 impl JobControl {
+    pub fn set_error_key(&self, key: &'static str) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .error_key = Some(key);
+    }
     pub fn cancelled(&self) -> bool {
         self.state
             .lock()
@@ -419,7 +426,15 @@ impl Drop for JobFinalizer {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(entry) = jobs.get_mut(&self.id) {
             entry.job.phase = self.phase;
-            entry.job.error = (self.phase == JobPhase::Failed).then(|| self.error.into());
+            let body_error = entry
+                .control
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .error_key;
+            entry.job.error = body_error
+                .map(str::to_owned)
+                .or_else(|| (self.phase == JobPhase::Failed).then(|| self.error.into()));
             entry.job.elapsed_s = entry.started.elapsed().as_secs().min(u32::MAX as u64) as u32;
             entry.finished = Some(Instant::now());
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -589,7 +604,7 @@ impl OpsService {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     state.body_finished = true;
-                    (state.cancelled, state.handle.take())
+                    (state.cancelled && !state.committed, state.handle.take())
                 };
                 let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(handle) = handle {
@@ -599,6 +614,7 @@ impl OpsService {
                 // The clean-up undoes a failed or cancelled job; a finished job keeps what it made.
                 let succeeded = !cancelled && matches!(result, Ok(Ok(()))) && stopped.is_ok();
                 let cleaned = if succeeded {
+                    drop(cleanup);
                     Ok(())
                 } else {
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(cleanup))
