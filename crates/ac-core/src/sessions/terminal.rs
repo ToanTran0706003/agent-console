@@ -2693,7 +2693,14 @@ impl TerminalRuntime {
     }
 
     #[cfg(test)]
-    fn pretend_key_install(&self, cols: u16, rows: u16) -> Result<String> {
+    fn pretend_key_install(
+        &self,
+        cols: u16,
+        rows: u16,
+        receipt: &Path,
+        release: &Path,
+        on_data: Box<dyn Fn(String) + Send>,
+    ) -> Result<String> {
         self.open_key_install_pty(
             PtySpec {
                 program: std::env::current_exe()?.to_string_lossy().into_owned(),
@@ -2703,11 +2710,20 @@ impl TerminalRuntime {
                     "--nocapture".into(),
                 ],
                 cwd: std::env::temp_dir(),
-                env: vec![("AC_SSHKEY_INPUT_FIXTURE".into(), "1".into())],
+                env: vec![
+                    (
+                        "AC_SSHKEY_INPUT_FIXTURE".into(),
+                        receipt.to_string_lossy().into_owned(),
+                    ),
+                    (
+                        "AC_SSHKEY_RELEASE_FIXTURE".into(),
+                        release.to_string_lossy().into_owned(),
+                    ),
+                ],
                 cols,
                 rows,
             },
-            Box::new(|_| {}),
+            on_data,
         )
     }
 
@@ -7099,21 +7115,69 @@ echo "$T_ALT $T_MODE"
     }
 }
 
+impl crate::Core {
+    /// Input routing shared by the IPC command and its regression test.
+    pub fn pty_write(&self, session_id: &str, data: &str) -> Result<()> {
+        if self.terminal.owns_quick(session_id) {
+            return self.terminal.quick_write(session_id, data);
+        }
+        let session = self.sessions.get(session_id)?;
+        self.terminal.write(&session, data)
+    }
+}
+
 #[cfg(test)]
 mod sshkey_install_tests {
     // S-UB-14
     #[test]
     fn password_never_logged() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
         let data = tempfile::tempdir().unwrap();
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
-        let events = crate::hosts::gate::log_capture::capture(|| {
+        let receipt = data.path().join("received");
+        let release = data.path().join("release");
+        let (tx, rx) = mpsc::channel();
+        let events = crate::hosts::gate::log_capture::capture_global(|| {
             crate::hosts::gate::ops_log("local", None, "pretend_key_install", "started");
-            let id = core.terminal.pretend_key_install(80, 24).unwrap();
-            core.terminal
-                .quick_write(&id, "test-secret-password\r")
+            let id = core
+                .terminal
+                .pretend_key_install(
+                    80,
+                    24,
+                    &receipt,
+                    &release,
+                    Box::new(move |text| {
+                        tx.send(text).unwrap();
+                    }),
+                )
                 .unwrap();
+            core.pty_write(&id, "test-secret-password\r").unwrap();
+            let deadline = Instant::now() + Duration::from_secs(15);
+            let mut output = String::new();
+            while !output.contains("FIXTURE_RECEIVED") {
+                output.push_str(
+                    &rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .expect("fixture must acknowledge receiving input"),
+                );
+            }
+            assert_eq!(
+                std::fs::read_to_string(&receipt).unwrap().trim_end(),
+                "test-secret-password"
+            );
+            assert!(
+                core.terminal.owns_quick(&id),
+                "fixture must stay alive until checked"
+            );
             core.terminal.quick_resize(&id, 100, 30).unwrap();
-            core.terminal.kill(&id).unwrap();
+            // Force the write error after routing through the ephemeral-key IPC branch.
+            core.pty.close_writer_for_test(&id).unwrap();
+            assert!(core.pty_write(&id, "test-secret-password\r").is_err());
+            std::fs::write(&release, "release").unwrap();
+            while core.terminal.owns_quick(&id) {
+                assert!(Instant::now() < deadline, "fixture must exit");
+                std::thread::sleep(Duration::from_millis(10));
+            }
         });
         assert!(!events.is_empty());
         let logged = format!("{events:?}");
@@ -7124,9 +7188,21 @@ mod sshkey_install_tests {
 
     #[test]
     fn password_fixture() {
-        if std::env::var_os("AC_SSHKEY_INPUT_FIXTURE").is_some() {
+        if let Some(receipt) = std::env::var_os("AC_SSHKEY_INPUT_FIXTURE") {
+            use std::io::Write;
+            use std::time::{Duration, Instant};
             let mut typed = String::new();
-            let _ = std::io::stdin().read_line(&mut typed);
+            std::io::stdin().read_line(&mut typed).unwrap();
+            std::fs::write(receipt, typed).unwrap();
+            println!("FIXTURE_RECEIVED");
+            std::io::stdout().flush().unwrap();
+            let release =
+                std::path::PathBuf::from(std::env::var_os("AC_SSHKEY_RELEASE_FIXTURE").unwrap());
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while !release.exists() {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 }

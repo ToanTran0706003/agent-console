@@ -178,6 +178,7 @@ pub(crate) fn ssh_aliases_using_key(config: &Path, key: &Path) -> Vec<String> {
         return vec![];
     }
     let text = String::from_utf8_lossy(&bytes);
+    let text = text.trim_start_matches('\u{feff}');
     let home = config
         .parent()
         .and_then(Path::parent)
@@ -185,7 +186,7 @@ pub(crate) fn ssh_aliases_using_key(config: &Path, key: &Path) -> Vec<String> {
     let Ok(key) = key.canonicalize() else {
         return vec![];
     };
-    let aliases = parse_ssh_config(&text);
+    let aliases = parse_ssh_config(text);
     aliases
         .into_iter()
         .filter(|alias| {

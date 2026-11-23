@@ -1,6 +1,79 @@
 use crate::{proc, Core, CoreError, Result};
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+static KEY_OPERATIONS: Mutex<()> = Mutex::new(());
+
+fn key_operation() -> MutexGuard<'static, ()> {
+    KEY_OPERATIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn reject_reparse(metadata: &std::fs::Metadata) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(refused());
+        }
+    }
+    if metadata.file_type().is_symlink() {
+        return Err(refused());
+    }
+    Ok(())
+}
+
+// OPEN_REPARSE_POINT inspects the link itself; withholding delete sharing pins the opened path.
+fn open_checked(path: &Path, directory: bool) -> Result<std::fs::File> {
+    reject_reparse(&std::fs::symlink_metadata(path)?)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::*;
+        options.custom_flags(
+            FILE_FLAG_OPEN_REPARSE_POINT
+                | if directory {
+                    FILE_FLAG_BACKUP_SEMANTICS
+                } else {
+                    0
+                },
+        );
+        options.share_mode(FILE_SHARE_READ | if directory { FILE_SHARE_WRITE } else { 0 });
+    }
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    reject_reparse(&metadata)?;
+    if metadata.is_dir() != directory || (!directory && !metadata.is_file()) {
+        return Err(refused());
+    }
+    Ok(file)
+}
+
+fn check_member(path: &Path) -> Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            reject_reparse(&metadata)?;
+            if !metadata.is_file() {
+                return Err(refused());
+            }
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeyTarget {
+    alias: String,
+    host_name: String,
+    user: String,
+}
 
 fn refused() -> CoreError {
     CoreError::Invalid("SSH key operation refused".into())
@@ -120,7 +193,7 @@ pub fn install_argv(target: &str, key: &str) -> Result<Vec<String>> {
         work_root: None,
     };
     // Reuse the reviewed transport's script validation and remote quoting. Only this password terminal drops
-    // BatchMode; the transport's connection/keepalive options and no-multiplexing policy remain intact.
+    // BatchMode=yes, then explicitly overrides ssh_config with BatchMode=no. Keep transport keepalives and no multiplexing.
     let (_, transport) =
         super::exec::host_argv(&host, None, "sh", &["-c", INSTALL_SCRIPT, "sh", key])?;
     let transport: Vec<String> = transport
@@ -128,6 +201,8 @@ pub fn install_argv(target: &str, key: &str) -> Result<Vec<String>> {
         .map(|s| s.into_string().map_err(|_| refused()))
         .collect::<Result<_>>()?;
     let mut args: Vec<String> = [
+        "-o",
+        "BatchMode=no",
         "-o",
         "PubkeyAuthentication=no",
         "-o",
@@ -181,41 +256,109 @@ fn create_with(
     root: &Path,
     name: &str,
     generate: impl FnOnce(&Path) -> Result<()>,
-    acl: impl FnOnce(&Path) -> Result<()>,
+    acl: impl Fn(&Path) -> Result<()>,
+) -> Result<()> {
+    create_with_cleanup(
+        root,
+        name,
+        generate,
+        acl,
+        |path| std::fs::remove_dir_all(path),
+        || {},
+    )
+}
+
+fn create_with_cleanup(
+    root: &Path,
+    name: &str,
+    generate: impl FnOnce(&Path) -> Result<()>,
+    acl: impl Fn(&Path) -> Result<()>,
+    remove: impl FnOnce(&Path) -> std::io::Result<()>,
+    after_public: impl FnOnce(),
 ) -> Result<()> {
     if !valid_name(name) {
         return Err(refused());
     }
-    std::fs::create_dir_all(root)?;
+    let _operation = key_operation();
+    let _root = match open_checked(root, true) {
+        Ok(root) => root,
+        Err(CoreError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(root)?;
+            open_checked(root, true)?
+        }
+        Err(error) => return Err(error),
+    };
     let private = root.join(name);
     let public = private.with_extension("pub");
-    if private.symlink_metadata().is_ok() || public.symlink_metadata().is_ok() {
+    if check_member(&private)?
+        || check_member(&public)?
+        || check_member(&private.with_extension("target"))?
+    {
         return Err(CoreError::Conflict("SSH key already exists".into()));
     }
     let staging = root.join(format!(".create-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&staging)?;
+    let staging_guard = open_checked(&staging, true)?;
     let staged = staging.join("key");
+    let mut published = Vec::new();
     let result: Result<()> = (|| {
+        acl(&staging)?;
         generate(&staged)?;
+        let _private = open_checked(&staged, false)?;
+        let _public = open_checked(&staged.with_extension("pub"), false)?;
         acl(&staged)?;
+        acl(&staged.with_extension("pub"))?;
         read_public(&staged.with_extension("pub"))?;
-        std::fs::hard_link(staged.with_extension("pub"), &public)?;
-        if let Err(error) = std::fs::hard_link(&staged, &private) {
-            let _ = std::fs::remove_file(&public);
-            return Err(error.into());
+        if check_member(&staged.with_extension("target"))? {
+            let _target = open_checked(&staged.with_extension("target"), false)?;
+            acl(&staged.with_extension("target"))?;
+            std::fs::hard_link(
+                staged.with_extension("target"),
+                private.with_extension("target"),
+            )?;
+            published.push(private.with_extension("target"));
         }
+        std::fs::hard_link(staged.with_extension("pub"), &public)?;
+        published.push(public);
+        after_public();
+        std::fs::hard_link(&staged, &private)?;
+        published.push(private);
         Ok(())
     })();
-    let cleanup = std::fs::remove_dir_all(&staging);
+    let mut cleanup_failed = false;
+    let mut discard = vec![
+        staged.clone(),
+        staged.with_extension("pub"),
+        staged.with_extension("target"),
+    ];
+    if result.is_err() {
+        discard.extend(published);
+    }
+    // Attempt every removal even if an earlier removal fails. Staging stays pinned until its children are gone.
+    for path in discard {
+        if let Err(error) = std::fs::remove_file(path) {
+            cleanup_failed |= error.kind() != std::io::ErrorKind::NotFound;
+        }
+    }
+    drop(staging_guard);
+    let cleanup = remove(&staging);
+    if cleanup_failed || cleanup.is_err() {
+        return Err(CoreError::Invalid(
+            if result.is_err() {
+                "SSH key operation refused; cleanup failed"
+            } else {
+                "SSH key cleanup failed"
+            }
+            .into(),
+        ));
+    }
     result?;
-    cleanup?;
     Ok(())
 }
 
 fn read_public(path: &Path) -> Result<String> {
-    use std::io::Read;
     let mut text = String::new();
-    std::fs::File::open(path)?
+    open_checked(path, false)?
         .take(4096)
         .read_to_string(&mut text)?;
     // OpenSSH writes one line with a final platform newline; internal newlines are always refused.
@@ -262,8 +405,14 @@ fn describe(
     host: &str,
     user: &str,
     config: Option<&Path>,
+    fingerprint: fn(&Path) -> Result<String>,
 ) -> Result<SshKey> {
+    if !valid_name(name) {
+        return Err(refused());
+    }
     let path = root.join(name);
+    let _private = open_checked(&path, false)?;
+    let _public = open_checked(&path.with_extension("pub"), false)?;
     let public_key = read_public(&path.with_extension("pub"))?;
     Ok(SshKey {
         name: name.into(),
@@ -286,38 +435,122 @@ impl Core {
         host_name: String,
         user: String,
     ) -> Result<SshKey> {
+        if !valid_name(&name) {
+            return Err(refused());
+        }
+        self.ssh_key_create_with(
+            name,
+            KeyTarget {
+                alias,
+                host_name,
+                user,
+            },
+            |path| run_keygen(&keygen_argv(path)).map(|_| ()),
+            |path| {
+                if path.is_dir() {
+                    restrict_acl(path)
+                } else {
+                    check_acl(path)
+                }
+            },
+            fingerprint,
+        )
+    }
+
+    fn ssh_key_create_with(
+        &self,
+        name: String,
+        target: KeyTarget,
+        generate: impl FnOnce(&Path) -> Result<()>,
+        acl: impl Fn(&Path) -> Result<()>,
+        fingerprint: fn(&Path) -> Result<String>,
+    ) -> Result<SshKey> {
+        if !valid_name(&name) {
+            return Err(refused());
+        }
+        let KeyTarget {
+            alias,
+            host_name,
+            user,
+        } = target;
         let root = self.data_dir.join("ssh");
         target_parts(&format!("{user}@{host_name}"))?;
         config_snippet_value(&alias, &host_name, &user, &root.join(&name))?;
         create_with(
             &root,
             &name,
-            |path| run_keygen(&keygen_argv(path)).map(|_| ()),
-            check_acl,
+            |path| {
+                generate(path)?;
+                let target = KeyTarget {
+                    alias: alias.clone(),
+                    host_name: host_name.clone(),
+                    user: user.clone(),
+                };
+                let sidecar = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path.with_extension("target"))?;
+                serde_json::to_writer(sidecar, &target).map_err(|_| refused())?;
+                Ok(())
+            },
+            acl,
         )?;
-        let config = super::home_dir().map(|home| super::ssh_config_path(&home));
-        describe(&root, &name, &alias, &host_name, &user, config.as_deref())
+        let _operation = key_operation();
+        let _root = open_checked(&root, true)?;
+        let config = key_config_path();
+        describe(
+            &root,
+            &name,
+            &alias,
+            &host_name,
+            &user,
+            config.as_deref(),
+            fingerprint,
+        )
     }
     pub fn ssh_key_list(&self) -> Result<Vec<SshKey>> {
+        self.ssh_key_list_with(fingerprint)
+    }
+
+    fn ssh_key_list_with(&self, fingerprint: fn(&Path) -> Result<String>) -> Result<Vec<SshKey>> {
+        let _operation = key_operation();
         let root = self.data_dir.join("ssh");
+        let _root = match open_checked(&root, true) {
+            Ok(root) => root,
+            Err(CoreError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(e),
+        };
         let entries = match std::fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
             Err(e) => return Err(e.into()),
         };
-        let config = super::home_dir().map(|home| super::ssh_config_path(&home));
+        let config = key_config_path();
         let mut keys = Vec::new();
         for entry in entries {
             let entry = entry?;
+            reject_reparse(&std::fs::symlink_metadata(entry.path())?)?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if valid_name(&name) && entry.file_type()?.is_file() {
+            if valid_name(&name) {
+                let path = root.join(&name);
+                check_member(&path)?;
+                if !check_member(&path.with_extension("pub"))?
+                    || !check_member(&path.with_extension("target"))?
+                {
+                    continue;
+                }
+                let target: KeyTarget = serde_json::from_reader(
+                    open_checked(&path.with_extension("target"), false)?.take(4096),
+                )
+                .map_err(|_| refused())?;
                 keys.push(describe(
                     &root,
                     &name,
-                    &name,
-                    "host",
-                    "user",
+                    &target.alias,
+                    &target.host_name,
+                    &target.user,
                     config.as_deref(),
+                    fingerprint,
                 )?);
             }
         }
@@ -328,11 +561,24 @@ impl Core {
         if !valid_name(&name) {
             return Err(refused());
         }
+        let _operation = key_operation();
         let result = (|| {
-            for path in [
-                self.data_dir.join("ssh").join(&name),
-                self.data_dir.join("ssh").join(&name).with_extension("pub"),
-            ] {
+            let root = self.data_dir.join("ssh");
+            let _root = match open_checked(&root, true) {
+                Ok(root) => root,
+                Err(CoreError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(e),
+            };
+            let private = root.join(&name);
+            let paths = [
+                private.clone(),
+                private.with_extension("pub"),
+                private.with_extension("target"),
+            ];
+            for path in &paths {
+                check_member(path)?;
+            }
+            for path in paths {
                 match std::fs::remove_file(path) {
                     Ok(()) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -353,8 +599,103 @@ impl Core {
         if !valid_name(name) {
             return Err(refused());
         }
-        read_public(&self.data_dir.join("ssh").join(name).with_extension("pub"))
+        let _operation = key_operation();
+        let root = self.data_dir.join("ssh");
+        let _root = open_checked(&root, true)?;
+        let private = root.join(name);
+        let _private = open_checked(&private, false)?;
+        check_member(&private.with_extension("target"))?;
+        read_public(&private.with_extension("pub"))
     }
+}
+
+fn key_config_path() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    {
+        None
+    }
+    #[cfg(not(test))]
+    {
+        super::home_dir().map(|home| super::ssh_config_path(&home))
+    }
+}
+
+#[cfg(not(windows))]
+fn restrict_acl(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn restrict_acl(path: &Path) -> Result<()> {
+    use std::os::windows::{
+        ffi::OsStrExt,
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    };
+    use windows_sys::Win32::{
+        Security::*,
+        Storage::FileSystem::FILE_ALL_ACCESS,
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
+    };
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: token ownership and aligned buffers outlive all SID/ACL/descriptor pointers; all API results are checked.
+    unsafe {
+        let mut token = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return Err(refused());
+        }
+        let token = OwnedHandle::from_raw_handle(token);
+        let mut needed = 0;
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            std::ptr::null_mut(),
+            0,
+            &mut needed,
+        );
+        if needed == 0 {
+            return Err(refused());
+        }
+        let mut user = vec![0usize; (needed as usize).div_ceil(std::mem::size_of::<usize>())];
+        if GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            user.as_mut_ptr().cast(),
+            needed,
+            &mut needed,
+        ) == 0
+        {
+            return Err(refused());
+        }
+        let sid = (*(user.as_ptr().cast::<TOKEN_USER>())).User.Sid;
+        let size = std::mem::size_of::<ACL>()
+            + std::mem::size_of::<ACCESS_ALLOWED_ACE>()
+            + GetLengthSid(sid) as usize;
+        let mut acl = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
+        let acl = acl.as_mut_ptr().cast();
+        let mut descriptor: SECURITY_DESCRIPTOR = std::mem::zeroed();
+        let descriptor = (&mut descriptor as *mut SECURITY_DESCRIPTOR).cast();
+        if InitializeAcl(acl, size as u32, ACL_REVISION) == 0
+            || AddAccessAllowedAceEx(
+                acl,
+                ACL_REVISION,
+                OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
+                FILE_ALL_ACCESS,
+                sid,
+            ) == 0
+            || InitializeSecurityDescriptor(descriptor, 1) == 0
+            || SetSecurityDescriptorDacl(descriptor, 1, acl, 0) == 0
+            || SetFileSecurityW(
+                wide.as_ptr(),
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                descriptor,
+            ) == 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    check_acl(path)
 }
 
 #[cfg(not(windows))]
@@ -505,6 +846,262 @@ fn check_acl(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA agent-console";
+
+    fn generate_fixture(path: &Path) -> Result<()> {
+        std::fs::write(path, "private")?;
+        std::fs::write(path.with_extension("pub"), KEY)?;
+        Ok(())
+    }
+
+    // S-UB-14
+    #[test]
+    fn acl_failure_reports_cleanup_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = create_with_cleanup(
+            dir.path(),
+            "key",
+            generate_fixture,
+            |path| {
+                if path.is_dir() {
+                    Ok(())
+                } else {
+                    Err(refused())
+                }
+            },
+            |path| {
+                assert!(!path.join("key").exists());
+                assert!(!path.join("key.pub").exists());
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "injected remover failure",
+                ))
+            },
+            || {},
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("cleanup failed"), "{error}");
+    }
+
+    // S-UB-14
+    #[test]
+    fn staging_acl_is_restricted_before_keygen() {
+        let dir = tempfile::tempdir().unwrap();
+        let protected = std::cell::Cell::new(false);
+        create_with(
+            dir.path(),
+            "key",
+            |path| {
+                assert!(
+                    protected.get(),
+                    "keygen must follow staging ACL restriction"
+                );
+                generate_fixture(path)
+            },
+            |path| {
+                if path.is_dir() {
+                    protected.set(true);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+    }
+
+    // S-UB-14
+    #[test]
+    fn create_delete_serialized_until_publication() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let core = std::sync::Arc::new(
+            Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap(),
+        );
+        let root = dir.path().join("ssh");
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let creator = std::thread::spawn(move || {
+            create_with_cleanup(
+                &root,
+                "key",
+                generate_fixture,
+                |_| Ok(()),
+                |path| std::fs::remove_dir_all(path),
+                || {
+                    ready_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                },
+            )
+        });
+        ready_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        let deleting = core.clone();
+        let delete = std::thread::spawn(move || {
+            let result = deleting.ssh_key_delete("key".into());
+            done_tx.send(()).unwrap();
+            result
+        });
+        let premature = done_rx.recv_timeout(Duration::from_millis(150)).is_ok();
+        release_tx.send(()).unwrap();
+        creator.join().unwrap().unwrap();
+        delete.join().unwrap().unwrap();
+        assert!(!premature, "delete completed while create was publishing");
+        assert!(!dir.path().join("ssh/key").exists());
+        assert!(!dir.path().join("ssh/key.pub").exists());
+    }
+
+    // S-UB-14
+    #[test]
+    fn public_lookup_refuses_half_pair() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
+        std::fs::create_dir(dir.path().join("ssh")).unwrap();
+        std::fs::write(dir.path().join("ssh/key.pub"), KEY).unwrap();
+        assert!(core.ssh_key_public("key").is_err());
+    }
+
+    // S-UB-14
+    #[test]
+    fn ssh_aliases_bom_keys_stay_in_their_own_blocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("first");
+        let second = dir.path().join("second");
+        std::fs::write(&first, "never read").unwrap();
+        std::fs::write(&second, "never read").unwrap();
+        let config = dir.path().join("config");
+        std::fs::write(&config, format!("\u{feff}Host first-alias\n IdentityFile \"{}\"\nHost second-alias\n IdentityFile \"{}\"\n", first.display(), second.display())).unwrap();
+        assert_eq!(
+            super::super::ssh_aliases_using_key(&config, &first),
+            ["first-alias"]
+        );
+        assert_eq!(
+            super::super::ssh_aliases_using_key(&config, &second),
+            ["second-alias"]
+        );
+    }
+
+    // S-UB-14
+    #[test]
+    fn name_validation_precedes_path_construction() {
+        let source = include_str!("sshkey.rs");
+        for method in ["ssh_key_create", "ssh_key_delete", "ssh_key_public"] {
+            let body = source.split(&format!("pub fn {method}(")).nth(1).unwrap();
+            let body = body.split("-> Result<").nth(1).unwrap();
+            let body = body.split_once('{').unwrap().1.trim_start();
+            assert!(body.starts_with("if !valid_name("), "{method}");
+        }
+    }
+
+    // S-UB-14
+    #[cfg(windows)]
+    #[test]
+    fn junction_ssh_root_refused_without_reading_or_changing_target() {
+        let data = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("key"), "private sentinel").unwrap();
+        std::fs::write(outside.path().join("key.pub"), KEY).unwrap();
+        let root = data.path().join("ssh");
+        assert!(crate::proc::cmd("cmd.exe")
+            .args(["/c", "mklink", "/J"])
+            .arg(&root)
+            .arg(outside.path())
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let core = Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        let create = create_with(
+            &root,
+            "new",
+            |_| panic!("outside target must not be accessed"),
+            |_| Ok(()),
+        );
+        let listed = core.ssh_key_list();
+        let public = core.ssh_key_public("key");
+        let deleted = core.ssh_key_delete("key".into());
+        std::fs::remove_dir(&root).unwrap();
+        assert!(create.is_err());
+        assert!(listed.is_err());
+        assert!(public.is_err());
+        assert!(deleted.is_err());
+        assert_eq!(
+            std::fs::read_to_string(outside.path().join("key")).unwrap(),
+            "private sentinel"
+        );
+        assert_eq!(
+            std::fs::read_to_string(outside.path().join("key.pub")).unwrap(),
+            KEY
+        );
+    }
+
+    // S-UB-14
+    #[cfg(windows)]
+    #[test]
+    fn key_files_and_staging_refuse_reparse_points() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
+        let root = dir.path().join("ssh");
+        std::fs::create_dir(&root).unwrap();
+        for name in ["key", "key.pub", "key.target", ".create-fixture"] {
+            let junction = root.join(name);
+            assert!(crate::proc::cmd("cmd.exe")
+                .args(["/c", "mklink", "/J"])
+                .arg(&junction)
+                .arg(outside.path())
+                .output()
+                .unwrap()
+                .status
+                .success());
+            assert!(matches!(
+                open_checked(&junction, true),
+                Err(CoreError::Invalid(_))
+            ));
+            assert!(matches!(read_public(&junction), Err(CoreError::Invalid(_))));
+            assert!(matches!(core.ssh_key_list(), Err(CoreError::Invalid(_))));
+            if name != ".create-fixture" {
+                assert!(matches!(
+                    core.ssh_key_delete("key".into()),
+                    Err(CoreError::Invalid(_))
+                ));
+            }
+            std::fs::remove_dir(&junction).unwrap();
+        }
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    // S-UB-14
+    #[cfg(windows)]
+    #[test]
+    fn create_then_list_preserves_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
+        // No real home config is read: the test-only config path is disabled below.
+        let created = core
+            .ssh_key_create_with(
+                "work".into(),
+                KeyTarget {
+                    alias: "production".into(),
+                    host_name: "build.example".into(),
+                    user: "alice".into(),
+                },
+                generate_fixture,
+                |_| Ok(()),
+                |_| Ok("SHA256:fixture".into()),
+            )
+            .unwrap();
+        let listed = core
+            .ssh_key_list_with(|_| Ok("SHA256:fixture".into()))
+            .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(
+            listed[0].install_command == created.install_command,
+            "install command target changed"
+        );
+        assert_eq!(listed[0].config_snippet, created.config_snippet);
+        assert!(dir.path().join("ssh/work.target").is_file());
+        core.ssh_key_delete("work".into()).unwrap();
+        assert!(!dir.path().join("ssh/work.target").exists());
+    }
     // S-UB-14
     #[test]
     fn keygen_argv_no_shell_ed25519() {
@@ -576,7 +1173,22 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["-p", "2222"]));
         assert!(args.contains(&"PubkeyAuthentication=no".into()));
         assert!(args.contains(&"PreferredAuthentications=password,keyboard-interactive".into()));
-        assert!(!args.iter().any(|a| a.contains("BatchMode")));
+        for option in [
+            "BatchMode=no",
+            "PubkeyAuthentication=no",
+            "PreferredAuthentications=password,keyboard-interactive",
+            "ControlMaster=no",
+            "ControlPath=none",
+        ] {
+            assert_eq!(
+                args.windows(2)
+                    .filter(|w| w[0] == "-o" && w[1] == option)
+                    .count(),
+                1,
+                "{option}"
+            );
+        }
+        assert!(!args.iter().any(|a| a == "BatchMode=yes"));
         assert!(args.last().unwrap().contains(KEY));
     }
     // S-UB-14
@@ -644,6 +1256,10 @@ mod tests {
     // S-UB-14
     #[test]
     fn install_command_text() {
+        assert_eq!(
+            INSTALL_SCRIPT,
+            r#"set -eu; mkdir -p ~/.ssh; chmod 700 ~/.ssh; touch ~/.ssh/authorized_keys; if grep -qxF -- "$1" ~/.ssh/authorized_keys; then :; else result=$?; [ "$result" -eq 1 ] || exit "$result"; echo >> ~/.ssh/authorized_keys; echo "$1" >> ~/.ssh/authorized_keys; fi; chmod 600 ~/.ssh/authorized_keys; echo OK"#
+        );
         let command = install_command_text_value("u@host", KEY).unwrap();
         assert!(command.contains(INSTALL_SCRIPT));
         assert!(command.contains(KEY));

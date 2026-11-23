@@ -479,6 +479,12 @@ impl PtyManager {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn close_writer_for_test(&self, key: &str) -> Result<()> {
+        self.entry(key)?.writer.lock().unwrap().take();
+        Ok(())
+    }
+
     pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
         let entry = self.entry(key)?;
         let master = entry.master.lock().unwrap_or_else(PoisonError::into_inner);
