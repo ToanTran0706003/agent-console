@@ -234,6 +234,27 @@ pub fn find_conversation(host: &Host, agent: AgentKind, worktree: &str) -> Resul
         finder_transport(
             HostGate::global(),
             host,
+            Priority::User,
+            crate::monitor::remote::read_wsl_running,
+        ),
+    )
+}
+
+/// [`find_conversation`] as a Background read: what a new lost entry shows (S-UB-2). Skipped, never queued twice, when
+/// it waited longer than its period; a stopped distro is not started.
+pub fn find_conversation_background(
+    host: &Host,
+    agent: AgentKind,
+    worktree: &str,
+) -> Result<Option<String>> {
+    find_conversation_with(
+        host,
+        agent,
+        worktree,
+        finder_transport(
+            HostGate::global(),
+            host,
+            Priority::Background,
             crate::monitor::remote::read_wsl_running,
         ),
     )
@@ -244,13 +265,14 @@ pub fn find_conversation(host: &Host, agent: AgentKind, worktree: &str) -> Resul
 pub(crate) fn finder_transport<'a>(
     gate: &'a HostGate,
     host: &'a Host,
+    priority: Priority,
     read_running: impl FnOnce() -> Option<Vec<String>> + 'a,
 ) -> impl FnOnce(std::process::Command) -> Result<Option<crate::proc::Captured>> + 'a {
     move |command| {
         gate.run_if(
             &host.id,
-            Priority::User,
-            None,
+            priority,
+            (priority == Priority::Background).then_some(std::time::Duration::from_secs(60)),
             || crate::recovery::wsl_ready(host, read_running),
             command,
             std::time::Duration::from_secs(30),

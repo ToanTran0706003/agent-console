@@ -623,7 +623,10 @@ pub(crate) mod tests {
                         )
                         .is_err()),
                         "conversation" => assert!(crate::hosts::conversation::finder_transport(
-                            &gate, &host, reader
+                            &gate,
+                            &host,
+                            Priority::User,
+                            reader
                         )(fake_command())
                         .unwrap()
                         .is_none()),

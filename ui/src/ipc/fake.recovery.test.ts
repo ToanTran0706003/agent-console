@@ -24,8 +24,32 @@ it("fake_team_restore_report", async () => {
   expect(again.members).toContainEqual(["team-w1", { kind: "LeftStopped" }]);
   expect(again.messagesDelivered).toBe(0);
   expect(await api.sessionQueueList("team-w1")).toEqual(messages);
-  await api.teamPendingDiscard("team-lead");
+  await api.teamPendingDiscard("team-lead", await api.teamPendingCount("team-lead"));
   expect((await api.teamView("team-lead")).queued).toEqual([]);
+});
+
+// S-UB-5
+it("fake_team_pending_count_and_stale_discard", async () => {
+  const seed = teamSeed();
+  const api = new FakeApi(seed);
+  await api.sessionSend("team-w1", "turn", [], false);
+  await api.sessionSend("team-w1", "saved", [], false);
+  const count = await api.teamPendingCount("team-lead");
+  expect(count).toEqual({ tasks: (seed.teamQueued ?? []).filter(q => q.lead_id === "team-lead").length, messages: (await api.sessionQueueList("team-w1")).length });
+  expect(count.tasks + count.messages).toBeGreaterThan(0);
+  await expect(api.teamPendingDiscard("team-lead", { ...count, messages: count.messages + 1 })).rejects.toThrow("pending_changed");
+  expect(await api.teamPendingCount("team-lead")).toEqual(count);
+  await api.teamPendingDiscard("team-lead", count);
+  expect(await api.teamPendingCount("team-lead")).toEqual({ tasks: 0, messages: 0 });
+});
+
+// S-UB-2
+it("lost_list_can_include_dismissed", async () => {
+  const api = new FakeApi();
+  const id = (await api.lostList())[0]!.sessionId;
+  await api.lostDismiss([id]);
+  expect((await api.lostList()).some(e => e.sessionId === id)).toBe(false);
+  expect((await api.lostList(true)).some(e => e.sessionId === id)).toBe(true);
 });
 
 // S-UB-3
