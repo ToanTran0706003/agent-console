@@ -4861,7 +4861,9 @@ mod tests {
         std::fs::remove_dir_all(repo.join(".codex")).unwrap();
         write(tmp.path(), own);
         assert!(!codex_config_names_ac_team(&sub, None));
-        // a folder that is no checkout: its own file only
+        // a folder that is no checkout: its own file only. The temp folder may itself sit in a checkout (`npm run check`
+        // keeps TMP under target/), so the file above the repo goes first.
+        std::fs::remove_dir_all(tmp.path().join(".codex")).unwrap();
         let plain = tmp.path().join("plain");
         std::fs::create_dir_all(&plain).unwrap();
         assert!(!codex_config_names_ac_team(&plain, None));
