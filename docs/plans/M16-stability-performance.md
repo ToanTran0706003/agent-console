@@ -767,13 +767,19 @@ lại app** (`app_restart` → `AppHandle::restart`), **Đóng**. `appInfo` fail
 shows in its own section (projects/sessions in Workspaces, hosts in Máy chủ) with Thử lại; the rest works.
 **Benchmark:** VS Code shows a failed extension view in place with Retry; Linear keeps the shell up when one list fails.
 
-- [ ] **Failing tests** (`// S-GL-12`): `sessions_failure_keeps_shell_and_offers_retry`, `hosts_failure_is_local`,
+- [x] **Failing tests** (`// S-GL-12`): `sessions_failure_keeps_shell_and_offers_retry`, `hosts_failure_is_local`,
   `app_info_failure_is_silent`, `settings_failure_offers_restart_and_copy`, `retry_reloads_only_that_store`;
   `fake.test.ts`: `fake_app_restart`.
-- [ ] **Verify:** `npm --prefix ui test -- src/app/App.startup.test.tsx src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/app/App.startup.test.tsx src/features/sidebar`; `npm run check`.
 
 **Review:** code; wording + UX (loading skeleton vs error vs empty for each section; focus lands on Thử lại after a
 failure is announced).
+
+> NOTE (M16-T10, CEO ruling 24/11): `app_info` returns `data_dir` only after `core.health(false)` succeeds
+> (`src-tauri/src/commands/app.rs`). When app info stays unreadable, About keeps **Mở thư mục dữ liệu** disabled with the
+> reason "Chưa đọc được thư mục dữ liệu. Khởi động lại app để thử lại.". Follow-up: return `data_dir` independently of
+> the health check so the folder opens even then. On an `updated_at` tie between a session event and a reload snapshot,
+> the snapshot wins (removals always apply).
 
 ---
 

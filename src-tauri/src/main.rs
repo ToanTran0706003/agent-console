@@ -111,6 +111,7 @@ fn main() {
             commands::auth::login_close,
             commands::auth::session_set_account,
             commands::app::app_info,
+            commands::app::app_restart,
             commands::app::app_quit,
             commands::app::app_quit_pending,
             commands::app::app_quit_cancel,

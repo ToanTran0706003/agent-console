@@ -5,6 +5,7 @@ import type { DiskUsage } from "../../bindings/DiskUsage";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import { useHosts } from "../../state/hosts";
+import { useSessions } from "../../state/sessions";
 import { setLanguage } from "../../i18n";
 import { HostPanel } from "./HostPanel";
 import { HostsSection } from "../sidebar/HostsSection";
@@ -19,7 +20,10 @@ async function setup(value: HostHealth | null = health(), state: "running" | "no
   api.seed.monitorSnapshots = [{ ...api.seed.monitorSnapshots[0]!, host_id: host.id, health: value, state, disks }];
   const reopen = vi.spyOn(api, "monitorReopen");
   renderWithApi(rows ? <HostsSection /> : <HostPanel hostId={host.id} name={host.name} onClose={() => {}} />, api);
-  await act(async () => { useHosts.setState({ hosts: [{ ...host, kind }] }); });
+  await act(async () => {
+    useHosts.setState({ hosts: [{ ...host, kind }] });
+    if (rows) await useSessions.getState().load(api);
+  });
   return { api, reopen };
 }
 

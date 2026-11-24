@@ -5,6 +5,11 @@ use tauri::AppHandle;
 use crate::{quit, state};
 
 #[tauri::command]
+pub async fn app_restart(app: AppHandle) {
+    app.restart();
+}
+
+#[tauri::command]
 pub fn app_quit(app: AppHandle, force: bool) {
     quit::request_quit(&app, force);
 }

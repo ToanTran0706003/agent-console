@@ -1,4 +1,4 @@
-import { ErrorMessage } from "../ui/ErrorState";
+import { CopyErrorDetails, ErrorDetails } from "../ui/ErrorState";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
@@ -22,7 +22,7 @@ import { describeError, type DescribedError } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
-import { useSessions } from "../state/sessions";
+import { sessionsListReady, useSessions } from "../state/sessions";
 import { UI_SCALES, useSettings } from "../state/settings";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
@@ -139,21 +139,21 @@ function AppBody() {
 
   useEffect(() => {
     let live = true;
-    const fail = (e: unknown) => {
-      if (live) setPhase({ name: "failed", error: describeError(e) });
-    };
     api.settingsGet().then(s => {
       if (!live) return;
       useSettings.getState().set(s);
       setLanguage(s.language);
       useUi.setState({ theme: s.theme, sidebarCollapsed: s.sidebar.collapsed });
       setPhase({ name: "ready" });
-    }, fail);
+    }, error => {
+      if (live) setPhase({ name: "failed", error: describeError(error) });
+    });
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).
-    api.appInfo().then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, fail);
-    useProjects.getState().load(api).catch(fail);
-    useHosts.getState().load(api).catch(fail);
-    useSessions.getState().load(api).catch(fail);
+    void api.appInfo().then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, () => undefined);
+    // Each store keeps its own error for the section that can retry it.
+    void useProjects.getState().load(api).catch(() => undefined);
+    void useHosts.getState().load(api).catch(() => undefined);
+    void useSessions.getState().load(api).catch(() => undefined);
     return () => {
       live = false;
     };
@@ -223,20 +223,30 @@ function StartupFailure({ error }: { error: DescribedError }) {
   const api = useApi();
   const t = useT();
   return (
-    <div className="startup-failure" role="alert" data-tauri-drag-region>
-      <h1>{t("app.startupError")}</h1>
-      <ErrorMessage error={error} />
-      {/* the window has no frame: without this the only way out would be Alt+F4 */}
-      <button type="button" className="btn btn-default btn-sm" onClick={() => void api.windowClose()}>
-        {t("common.close")}
-      </button>
-    </div>
+    <section className="error-state error-state-page startup-failure" role="alert" data-tauri-drag-region>
+      <h1 className="error-state-title"><Icon name="alert" /><span>{t("app.startupError")}</span></h1>
+      <p className="startup-failure-description">{error.title}</p>
+      {error.explanation && <p className="startup-failure-description">{error.explanation}</p>}
+      <ErrorDetails detail={error.detail} />
+      <div className="error-state-actions">
+        <button type="button" className="btn btn-default btn-sm" onClick={() => void api.appRestart().catch(e => flash(describeError(e)))}>
+          {t("app.restart")}
+        </button>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => void api.windowClose()}>
+          {t("common.close")}
+        </button>
+        <CopyErrorDetails error={error} outlined />
+      </div>
+    </section>
   );
 }
 
 function ShellEmpty() {
   const t = useT();
-  const noProjects = useProjects(s => !s.projects.some(p => !p.hidden));
+  const projectsReady = useProjects(s => s.loaded && !s.loading && s.error === null);
+  const hasProjects = useProjects(s => s.projects.some(p => !p.hidden));
+  const noProjects = projectsReady && !hasProjects;
+  const sessionsReady = useSessions(sessionsListReady);
   const missingGit = useAccounts(s => s.appInfo?.git_version === null);
   const [checking, setChecking] = useState(false);
   const recheck = async () => {
@@ -252,7 +262,7 @@ function ShellEmpty() {
     </div> : null}
     <Icon name={noProjects ? "folder" : "chat"} size={32} strokeWidth={1.5} />
     <h1>{t(noProjects ? "a2a.firstProject" : "shell.emptyTitle")}</h1>
-    <p>{t(noProjects ? "a2a.firstProjectDescription" : "main.empty")}</p>
+    <p>{t(noProjects ? "a2a.firstProjectDescription" : projectsReady && sessionsReady ? "main.empty" : "shell.createSessionHint")}</p>
     <button type="button" className="btn btn-default btn-sm" onClick={() => noProjects ? useUi.getState().openDialog({ kind: "addProject" }) : useUi.getState().openCreate()}>{t(noProjects ? "sidebar.addProject" : "shell.newSession")}</button>
     {noProjects ? null : <kbd className="kbd">Ctrl N</kbd>}
   </div>;

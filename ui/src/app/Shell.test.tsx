@@ -69,14 +69,16 @@ test("collapse persists sidebar.collapsed", async () => {
   expect((set!.args[0] as { sidebar: { collapsed: boolean } }).sidebar.collapsed).toBe(true);
 });
 
-test("app info failure shows the error panel", async () => {
-  const { FakeApi } = await import("../ipc/fake");
+// S-GL-12
+test("a late app info failure leaves the ready shell visible", async () => {
   const api = new FakeApi();
-  api.appInfo = () => Promise.reject("database is locked");
+  let rejectInfo!: (reason: string) => void;
+  api.appInfo = () => new Promise((_, reject) => { rejectInfo = reject; });
   renderWithApi(<App />, api);
-  const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("Đã xảy ra lỗi");
-  expect(alert).toHaveTextContent("database is locked");
+  const sidebar = await screen.findByRole("navigation");
+  await act(async () => { rejectInfo("[io] Version information is unavailable"); });
+  expect(sidebar).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 // Extras beyond the plan: the App's start-up and the shell's navigation.

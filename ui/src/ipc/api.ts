@@ -137,6 +137,7 @@ export interface Api {
   teamStopAll(leadId: string): Promise<number>;
   teamWorkerRetry(workerId: string, agent: AgentKind | null): Promise<Session>;
   appInfo(): Promise<AppInfo>;
+  appRestart(): Promise<void>;
   appQuit(force: boolean): Promise<void>;
   appQuitPending(): Promise<RunningWork | null>;
   appQuitCancel(): Promise<void>;

@@ -5,7 +5,7 @@ import type { SessionPeek } from "../../bindings/SessionPeek";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
-import { useSessions } from "../../state/sessions";
+import { sessionsListReady, useSessions } from "../../state/sessions";
 import { useTeam } from "../../state/team";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
@@ -90,6 +90,7 @@ export function SplitView() {
   const t = useT();
   const api = useApi();
   const byId = useSessions(s => s.byId);
+  const sessionsReady = useSessions(sessionsListReady);
   const requests = useTeam(s => s.pending);
   const hostId = useUi(s => s.hostFilter);
   const [filter, setFilter] = useState<GridFilter>("all");
@@ -178,13 +179,13 @@ export function SplitView() {
       <div className="gbar">
         <div className="gcount">
           <Icon name="terminal" size={16} />
-          <span>{t("grid.title", { n: counts.all })}</span>
+          <span>{sessionsReady ? t("grid.title", { n: counts.all }) : t("sidebar.splitView")}</span>
         </div>
         <div className="gfs">
           {GRID_FILTERS.map(f => (
             <button key={f} type="button" className={`btn btn-ghost btn-xs gf${filter === f ? " on" : ""}`} aria-pressed={filter === f} onClick={() => choose(f)}>
               {f === "all" ? null : <i className={`d ${f}`} aria-hidden="true" />}
-              {t(`grid.${f}`)} <b>{counts[f]}</b>
+              {t(`grid.${f}`)} {sessionsReady && <b>{counts[f]}</b>}
             </button>
           ))}
         </div>
@@ -193,7 +194,7 @@ export function SplitView() {
         </button></Tooltip>
       </div>
       {shown.length === 0 ? (
-        <p className="gnone">{t("grid.empty")}</p>
+        sessionsReady && <p className="gnone">{t("grid.empty")}</p>
       ) : (
         <div className="gridv" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
           {visible.map((s, i) => (
@@ -201,7 +202,7 @@ export function SplitView() {
               key={s.id}
               session={s}
               peek={peeks[s.id]}
-              team={s.team?.role === "lead" ? teamCounts(all, s.id, requests) : undefined}
+              team={sessionsReady && s.team?.role === "lead" ? teamCounts(all, s.id, requests) : undefined}
               selected={i === index}
               onSelect={() => select(i)}
               onOpen={() => open(s)}
@@ -214,7 +215,7 @@ export function SplitView() {
           ))}
         </div>
       )}
-      {shown.length > limit ? (
+      {sessionsReady && shown.length > limit ? (
         <button type="button" className="btn btn-outline btn-sm gmore" onClick={() => {
           const next = shown[limit]!;
           focusId.current = next.id;

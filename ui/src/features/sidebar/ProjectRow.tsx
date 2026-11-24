@@ -18,8 +18,8 @@ function monogram(name: string): string {
  * worktree" for it. `needsYou` is how many of its sessions wait for the user; it shows nothing at 0.
  * `children` are its session cards, shown while the row is expanded ("No sessions" when there are none).
  */
-export function ProjectRow(props: { project: Project; needsYou?: number; sessionCount?: number; children?: ReactNode; expansion?: { open: boolean; toggle(): void } }) {
-  const { project, needsYou = 0, children } = props;
+export function ProjectRow(props: { project: Project; needsYou?: number; sessionCount?: number; sessionsReady?: boolean; children?: ReactNode; expansion?: { open: boolean; toggle(): void } }) {
+  const { project, needsYou = 0, sessionsReady = true, children } = props;
   const t = useT();
   const savedOpen = useUi(s => s.openProjects.has(project.id));
   const open = props.expansion?.open ?? savedOpen;
@@ -30,7 +30,10 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
   const more = useRef<HTMLButtonElement>(null);
   const options = t("sidebar.projectOptions", { name: project.name });
   const create = t("sidebar.newWorktreeFor", { name: project.name });
-  const label = `${project.name} · ${project.root_path} · ${t("shell.sessionCount", { n: props.sessionCount ?? needsYou })}${needsYou > 0 ? ` · ${t("sidebar.needsYou", { n: needsYou })}` : ""}`;
+  const count = props.sessionCount ?? needsYou;
+  const countLabel = t("shell.sessionCount", { n: count });
+  const label = [project.name, project.root_path, ...(sessionsReady ? [countLabel] : []),
+    ...(sessionsReady && needsYou > 0 ? [t("sidebar.needsYou", { n: needsYou })] : [])].join(" · ");
 
   return (
     <>
@@ -47,9 +50,9 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
             {monogram(project.name)}
           </span>
           <span className="nl">{project.name}</span>
-          <span className="nn" aria-label={t("shell.sessionCount", { n: props.sessionCount ?? needsYou })}>{props.sessionCount ?? needsYou}</span>
-          {collapsed && needsYou > 0 ? <span className="ncount chip-count" aria-hidden="true">{needsYou}</span> : null}
-          {needsYou > 0 ? <span className="srx" aria-label={t("sidebar.needsYou", { n: needsYou })}>{t("sidebar.needsYou", { n: needsYou })}</span> : null}
+          {sessionsReady && <span className="nn" aria-label={countLabel}>{count}</span>}
+          {sessionsReady && collapsed && needsYou > 0 ? <span className="ncount chip-count" aria-hidden="true">{needsYou}</span> : null}
+          {sessionsReady && needsYou > 0 ? <span className="srx" aria-label={t("sidebar.needsYou", { n: needsYou })}>{t("sidebar.needsYou", { n: needsYou })}</span> : null}
           <span className="car">
             <Icon name="chevr" size={14} />
           </span>
@@ -81,7 +84,7 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
         </Tooltip>
         </div>
       </div>
-      {open ? (
+      {open && sessionsReady ? (
         <div className="nss">
           {children ?? <div className="nsempty">{t("sidebar.noSessions")}</div>}
         </div>

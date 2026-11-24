@@ -774,6 +774,10 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.appInfo);
   }
 
+  async appRestart(): Promise<void> {
+    this.log("appRestart");
+  }
+
   private pendingQuit: RunningWork | null = null;
   private quitTimer: ReturnType<typeof setTimeout> | null = null;
   private exiting = false;

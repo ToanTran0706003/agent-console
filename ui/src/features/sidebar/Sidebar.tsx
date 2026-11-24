@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { onSessionListKeyDown } from "../../app/sessionKeys";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
@@ -8,10 +8,11 @@ import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
-import { needsYouCount, useSessions, visibleSessions } from "../../state/sessions";
+import { needsYouCount, sessionsListReady, useSessions, visibleSessions } from "../../state/sessions";
 import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
 import { useTeam } from "../../state/team";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
+import { SidebarLoadError } from "../../ui/ErrorState";
 import { flash } from "../../ui/flash";
 import { composing, isLocalEscape } from "../../ui/hotkeys";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -40,13 +41,14 @@ const CREW_SHOWN = 3;
 
 type KeyboardDialog = { kind: "edit" | "delete"; session: Session } | { kind: "bulkDelete"; sessions: Session[] };
 
-function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; healthIssues?: number; onClick: () => void }) {
+function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; healthIssues?: number; onClick: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
   const t = useT();
   const badgeId = useId();
   const healthId = useId();
   const collapsed = useUi(sidebarIsCollapsed);
   const button = (
     <button
+      ref={props.buttonRef}
       type="button"
       className={`nv${props.active ? " on" : ""}${collapsed ? " btn btn-ghost btn-icon" : ""}`}
       aria-label={props.label}
@@ -85,11 +87,17 @@ export function Sidebar() {
   const openSettings = useUi(s => s.openSettings);
   const setCollapsed = useUi(s => s.setSidebarCollapsed);
   const projects = useProjects(s => s.projects);
+  const projectsError = useProjects(s => s.error);
+  const projectsLoading = useProjects(s => s.loading);
   const host = useHosts(s => s.hosts).find(h => h.id === hostFilter);
   const byId = useSessions(s => s.byId);
+  const sessionsError = useSessions(s => s.error);
+  const sessionsLoading = useSessions(s => s.loading);
+  const sessionsReady = useSessions(sessionsListReady);
   const requests = useTeam(s => s.pending);
   const selected = useUi(s => s.selectedSessions);
   const nav = useRef<HTMLElement>(null);
+  const sidebarToggle = useRef<HTMLButtonElement>(null);
   const rangeAnchor = useRef<HTMLButtonElement | null>(null);
   const filterInput = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState("");
@@ -322,6 +330,7 @@ export function Sidebar() {
 
   /** What one project shows: its sessions, and its finished ones too when the project's menu says so. */
   function projectRow(p: Project) {
+    if (!sessionsReady) return <ProjectRow key={p.id} project={p} sessionsReady={false} />;
     const projectSessions = visibleSessions(
       all.filter(s => s.project_id === p.id && matches(s)),
       { ...prefs, show_done: prefs.show_done || showDoneProjects.has(p.id) },
@@ -389,23 +398,24 @@ export function Sidebar() {
     { ...prefs, show_done: true }, hostFilter,
   );
   const groups = prefs.group_by === "project" ? projects.filter(p => !p.hidden).map(projectRow) : flat(flatSessions);
+  const listsPending = projectsLoading || projectsError !== null || !sessionsReady;
   const noMatches = query && !pinned.length && (Array.isArray(groups) ? groups.every(group => group === null) : groups === null);
   const sleepable = selectedSessions.filter(s => CAN_SLEEP.includes(s.state));
   const unread = selectedSessions.filter(s => s.unread);
 
   return (
-    <nav ref={nav} className="sidebar" aria-label={t("sidebar.label")}>
+    <nav ref={nav} className="sidebar" aria-label={t("sidebar.label")} tabIndex={-1}>
       <div className="side-scroll">
         <NavButton
           icon="grid"
           label={t("sidebar.splitView")}
           active={view === "grid"}
-          badge={needsYouCount(all)}
+          badge={sessionsReady ? needsYouCount(all) : undefined}
           badgeTestId="splitview-badge"
           onClick={() => setView("grid")}
         />
         <NavButton icon="database" label={t("db.title")} active={view === "db"} onClick={() => setView("db")} />
-        <HostsSection />
+        <HostsSection fallbackFocus={sidebarToggle} />
         <WorkspacesHeader hostName={host?.name} />
         {!collapsed && <div className="session-filter">
           <input ref={filterInput} className="input input-compact" type="search"
@@ -425,12 +435,18 @@ export function Sidebar() {
           </Tooltip>
         </div>}
         <div className="ngrp" onKeyDown={event => onSessionListKeyDown(event, openKeyboardDialog)}>
-          {pinned.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
+          {projectsError ? <SidebarLoadError title={t("sidebar.projectsLoadFailed")} error={describeError(projectsError.cause)}
+            collapsed={collapsed} fallbackFocus={sidebarToggle} retrying={projectsLoading} onRetry={() => void useProjects.getState().load(api).catch(() => undefined)} /> : null}
+          {sessionsError ? <SidebarLoadError title={t("sidebar.sessionsLoadFailed")} error={describeError(sessionsError.cause)}
+            collapsed={collapsed} fallbackFocus={sidebarToggle} retrying={sessionsLoading} onRetry={() => void useSessions.getState().load(api).catch(() => undefined)} /> : null}
+          {((projectsLoading && !projectsError) || (sessionsLoading && !sessionsError))
+            && <div className="sidebar-load-placeholder" role="status" aria-label={t("sidebar.workspacesLoading")} />}
+          {sessionsReady && pinned.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
             <div className="wgh pinned-heading">{t("settings.u.pinnedHeading")}</div>
             <div className="nss flat">{cards(pinned, true)}</div>
           </section>}
-          {groups}
-          {noMatches && <div className="nsempty" role="status">{t("sidebar.filter.noMatches")}</div>}
+          {(prefs.group_by === "project" || (sessionsReady && (!listsPending || flatSessions.length > 0))) && groups}
+          {!listsPending && noMatches && <div className="nsempty" role="status">{t("sidebar.filter.noMatches")}</div>}
           {!query && hidden.length > 0 ? (
             <button
               type="button"
@@ -497,6 +513,7 @@ export function Sidebar() {
         <SetupGuideSidebarEntry />
         <NavButton icon="gear" label={t("sidebar.settings")} active={view === "settings"} healthIssues={healthIssues} onClick={() => openSettings()} />
         <NavButton
+          buttonRef={sidebarToggle}
           icon={collapsed ? "chevr" : "chevl"}
           label={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
           onClick={() => setCollapsed(!collapsed)}
