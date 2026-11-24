@@ -842,12 +842,20 @@ export function groupIncremental(prev: GroupCache | null, items: TranscriptItem[
 // permission, question or task before it; only items[cut..] are grouped again
 ```
 
-- [ ] **Failing tests** (`// S-CH-17`; `// S-GL-14`): `open_loads_one_page_then_earlier_from_core`,
+- [x] **Failing tests** (`// S-CH-17`; `// S-GL-14`): `open_loads_one_page_then_earlier_from_core`,
   `evicted_session_is_read_again_on_open`, `appended_item_for_evicted_session_is_ignored`,
   `incremental_grouping_equals_full_for_every_split` (every fixture-like seed transcript, every split point),
   `delta_burst_renders_once_per_frame` (100 deltas in one frame → one draft render), `append_regroups_tail_only`
   (spy on the grouping of earlier items).
-- [ ] **Verify:** `npm --prefix ui test -- src/state src/features/chat`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state src/features/chat`; `npm run check`.
+
+> NOTE (done 24/11): the team panel needs task rows older than the newest page (S-TEAM-3), so the core gained a bounded
+> read `Sessions::task_transcript` / IPC `session_task_transcript` / `Api.sessionTaskTranscript` (200 most recent tasks;
+> per task its start and finish rows of each kind and the last 20 step/progress rows). Older chat pages are read only
+> when the user asks; the button reads "Hiện tin cũ hơn" when the count is not known locally. Evidence (huge scenario,
+> perf-5k, 5 000 rows, Edge headless, 3 runs each): open 303 → 316 ms (same within noise; only 200 rows rendered before
+> too); 100 deltas in one frame: 100 React commits / 239.7 ms → 1 commit / 1.1 ms (Transcript.perf.test.tsx); appends
+> regroup only the tail (5 000 loaded blocks reused).
 
 **Review:** code; UX (scroll position kept when an earlier page is prepended; "Mới" boundary still correct; screen
 reader order unchanged); performance evidence in the PR: a 5 000-row seeded session opened in the fake UI, with the

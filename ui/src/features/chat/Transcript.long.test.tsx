@@ -41,12 +41,12 @@ function show(n: number) {
 }
 
 // S-CH-2, PERF.md: a 5k-event session took 0.7–0.85 s to open and re-parsed every message on each streamed token
-test("a streaming draft re-renders the draft, not every message above it", () => {
+test("a streaming draft re-renders the draft, not every message above it", async () => {
   const api = show(150);
   markdown.renders = 0;
   act(() => api.emit("assistant-delta", { session_id: "s-run", id: "msg_D", delta: "Hel" }));
   act(() => api.emit("assistant-delta", { session_id: "s-run", id: "msg_D", delta: "lo" }));
-  expect(screen.getByText("Hello")).toBeInTheDocument();
+  expect(await screen.findByText("Hello")).toBeInTheDocument();
   // the draft twice, and the last answer once when the draft joins its run
   expect(markdown.renders).toBeLessThanOrEqual(3);
 });

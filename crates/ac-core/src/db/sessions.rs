@@ -338,6 +338,61 @@ pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptIt
     Ok(items)
 }
 
+pub(crate) fn task_transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptItem>> {
+    // ponytail: one session-index scan to rank metadata, then read the payloads for 200 tasks
+    // with their start and finish rows (tool and lifecycle kind each) and the latest 20 step/progress rows, plus session markers.
+    let mut stmt = conn.prepare(
+        "WITH events AS (
+            SELECT seq,
+                   CASE WHEN json_valid(event_json) THEN event_json END AS body
+            FROM transcript WHERE session_id = ?1
+         ), classified AS (
+            SELECT seq, body ->> 'type' AS kind,
+                   CASE WHEN body ->> 'type' = 'task_step'
+                        THEN body ->> 'task_id' ELSE body ->> 'id' END AS task_id,
+                   CASE body ->> 'type'
+                     WHEN 'session_started' THEN 'marker' WHEN 'exited' THEN 'marker'
+                     WHEN 'task_started' THEN 'start' WHEN 'tool_started' THEN 'start'
+                     WHEN 'task_finished' THEN 'finish' WHEN 'tool_finished' THEN 'finish'
+                     ELSE 'detail'
+                   END AS role,
+                   body ->> 'type' IN ('task_started', 'task_progress', 'task_finished', 'task_step') OR
+                     (body ->> 'type' = 'tool_started' AND body ->> 'name' IN ('Agent', 'Task')) AS is_task
+            FROM events
+            WHERE body ->> 'type' IN ('task_started', 'task_progress', 'task_finished', 'task_step',
+                                      'tool_started', 'tool_finished', 'session_started', 'exited')
+         ), by_task AS (
+            SELECT *, MAX(is_task) OVER (PARTITION BY task_id) AS known_task,
+                      MAX(seq) OVER (PARTITION BY task_id) AS latest
+            FROM classified
+            WHERE task_id IS NOT NULL OR role = 'marker'
+         ), ranked AS (
+            SELECT seq, role,
+                   DENSE_RANK() OVER (PARTITION BY role = 'marker' ORDER BY latest DESC) AS task_rank,
+                   ROW_NUMBER() OVER (
+                     -- A tool row and a lifecycle row complete each other (description, agent type): one of each kind.
+                     PARTITION BY task_id, role, CASE WHEN role = 'detail' THEN '' ELSE kind END
+                     ORDER BY CASE WHEN role = 'start' THEN seq ELSE -seq END
+                   ) AS row_rank
+            FROM by_task
+            WHERE known_task OR role = 'marker'
+         )
+         SELECT t.seq, t.at, CAST(t.event_json AS BLOB)
+         FROM ranked AS r CROSS JOIN transcript AS t ON t.session_id = ?1 AND t.seq = r.seq
+         WHERE r.role = 'marker' OR (r.task_rank <= 200 AND r.row_rank <= CASE r.role WHEN 'detail' THEN 20 ELSE 1 END)
+         ORDER BY t.seq",
+    )?;
+    let rows = stmt.query_map([id], |row| {
+        let json: Vec<u8> = row.get(2)?;
+        Ok(TranscriptItem {
+            seq: row.get(0)?,
+            at: row.get(1)?,
+            event: AgentEvent::decode_stored(&json),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub(crate) fn transcript_page(
     conn: &Connection,
     id: &str,

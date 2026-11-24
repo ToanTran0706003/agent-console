@@ -209,6 +209,7 @@ fn main() {
             commands::sessions::session_delete,
             commands::sessions::session_open,
             commands::sessions::session_transcript_page,
+            commands::sessions::session_task_transcript,
             commands::sessions::session_mark_read,
             commands::sessions::session_mark_unread,
             commands::sessions::session_focus,

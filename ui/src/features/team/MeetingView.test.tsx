@@ -22,7 +22,7 @@ test("tile_footer_shows_24_hour_local_time_in_both_languages", () => {
   }
 });
 
-async function ready({ team = true, workers = 2, tasks = true, onWorker = false, liveLead = false } = {}) {
+async function ready({ team = true, workers = 2, tasks = true, onWorker = false, liveLead = false, oldRunningTask = false } = {}) {
   const seed = defaultSeed();
   const lead = seed.sessions.find(s => s.id === "s-wait")!;
   lead.team = team ? { role: "lead" } : null;
@@ -30,17 +30,28 @@ async function ready({ team = true, workers = 2, tasks = true, onWorker = false,
   const items: TranscriptItem[] = [{ seq: 1, at: "2026-11-19T10:00:00Z", event: { type: "task_started", id: "sub", description: "Inspect all files", agent_type: "Explore", background: true } },
     ...Array.from({ length: 5 }, (_, i): TranscriptItem => ({ seq: i + 2, at: `2026-11-19T10:00:0${i + 1}Z`, event: { type: "task_step", task_id: "sub", id: `step${i}`, tool: "Read", text: `file${i}.ts`, ok: true } })),
     { seq: 7, at: "2026-11-19T10:00:06Z", event: { type: "task_finished", id: "sub", status: "completed", summary: "All inspected" } }];
-  seed.transcripts[lead.id] = tasks ? items : [];
+  seed.transcripts[lead.id] = oldRunningTask ? [...items.slice(0, -1), ...Array.from({ length: 205 }, (_, i): TranscriptItem => ({
+    seq: i + 7, at: "2026-11-19T10:01:00Z", event: { type: "notice", text: String(i) },
+  }))] : tasks ? items : [];
   for (let i = 0; i < workers; i++) {
     const id = `worker${i}`;
     seed.sessions.push({ ...lead, id, title: `Worker ${i}`, team: { role: "worker", lead_id: lead.id }, state: i === 1 ? "needs_permission" : "working", created_at: `2026-11-19T09:00:0${i}Z` });
     seed.transcripts[id] = [];
   }
   const api = new FakeApi(seed);
+  if (liveLead) {
+    const open = api.sessionOpen.bind(api);
+    api.sessionOpen = async (id, limit) => {
+      const page = await open(id, limit);
+      if (id === lead.id) api.emit("transcript-appended", {
+        session_id: id, item: { seq: 8, at: "2026-11-19T10:00:07Z", event: { type: "notice", text: "Live update" } },
+      });
+      return page;
+    };
+  }
   const rendered = renderWithApi(<App />, api);
   await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
   act(() => {
-    if (liveLead) useTranscript.getState().append(lead.id, { seq: 8, at: "2026-11-19T10:00:07Z", event: { type: "notice", text: "Live update" } });
     useUi.getState().openSession(onWorker ? "worker0" : lead.id);
   });
   await screen.findByTestId("chat-body");
@@ -48,6 +59,16 @@ async function ready({ team = true, workers = 2, tasks = true, onWorker = false,
 }
 
 const strip = () => document.querySelector<HTMLElement>(".team-strip")!;
+
+// S-TEAM-3
+test("running_subagent_keeps_its_start_and_steps_outside_the_latest_page", async () => {
+  const { lead, user } = await ready({ oldRunningTask: true });
+  const tile = await within(strip()).findByRole("button", { name: /Explore/ });
+  expect(tile).toHaveTextContent("Inspect all files");
+  await user.click(tile);
+  expect(within(document.querySelector<HTMLElement>(".team-stage")!).getByText("file0.ts")).toBeVisible();
+  expect(useTranscript.getState().bySession[lead.id]?.[0]?.seq).toBeGreaterThan(1);
+});
 
 test("esc_closes_details_overlay_before_going_back", async () => {
   const original = window.matchMedia;

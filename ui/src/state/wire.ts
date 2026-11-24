@@ -4,7 +4,7 @@ import { useQueue } from "./queue";
 import { subscribeSessions, useSessions } from "./sessions";
 import { useSettings } from "./settings";
 import { subscribeTeam } from "./team";
-import { subscribeTranscript, useTranscript } from "./transcript";
+import { endsDraft, useTranscript, type Draft } from "./transcript";
 import { useUi } from "./ui";
 import { useUnsent } from "./unsent";
 import { subscribeUsage } from "./usage";
@@ -16,7 +16,34 @@ import { useCommands } from "./commands";
  * runs the returned function on unmount; every later milestone adds its listeners here, never in `App`.
  */
 export function wireStores(api: Api): () => void {
+  const deltas = new Map<string, { id: string; chunks: string[] }>();
+  let scheduled: (() => void) | undefined;
+  const flush = () => {
+    if (!deltas.size) return;
+    const drafts: Record<string, Draft> = Object.fromEntries([...deltas].map(
+      ([sessionId, { id, chunks }]) => [sessionId, { id, text: chunks.join("") }],
+    ));
+    deltas.clear();
+    useTranscript.getState().publishDrafts(drafts);
+  };
+  const schedule = () => {
+    if (scheduled) return;
+    const finish = () => {
+      if (scheduled !== finish) return;
+      scheduled = undefined;
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      flush();
+    };
+    const frame = requestAnimationFrame(finish);
+    const timer = setTimeout(finish, 50);
+    scheduled = finish;
+  };
   const offs = [
+    api.on("session-removed", ({ id }) => {
+      deltas.delete(id);
+      useTranscript.getState().forget(id);
+    }),
     api.on("projects-changed", projects => {
       useProjects.getState().setAll(projects);
       // the core deletes a removed project's sessions with it and says nothing about them
@@ -24,12 +51,28 @@ export function wireStores(api: Api): () => void {
     }),
     api.on("settings-changed", settings => useSettings.getState().set(settings)),
     subscribeSessions(api),
-    subscribeTranscript(api),
+    api.on("transcript-appended", ({ session_id, item }) => {
+      const pending = deltas.get(session_id);
+      const ended = pending !== undefined && endsDraft(pending.id, item.event);
+      if (ended) deltas.delete(session_id);
+      useTranscript.getState().append(session_id, item, ended);
+    }),
     subscribeLedger(api),
     // the agent's text as it is written; the final text arrives as `transcript-appended` and ends the draft
-    api.on("assistant-delta", ({ session_id, id, delta }) => useTranscript.getState().delta(session_id, id, delta)),
+    api.on("assistant-delta", ({ session_id, id, delta }) => {
+      const pending = deltas.get(session_id);
+      if (pending?.id === id) pending.chunks.push(delta);
+      else {
+        // Once a different id arrives, the previous draft is superseded even if its id comes back this frame.
+        const draft = pending ? undefined : useTranscript.getState().drafts[session_id];
+        deltas.set(session_id, { id, chunks: draft?.id === id ? [draft.text, delta] : [delta] });
+      }
+      schedule();
+    }),
     // the messages waiting for the turn to end: queued, deleted, sent when the turn ended
-    api.on("queue-changed", ({ session_id, items }) => useQueue.getState().set(session_id, items)),
+    api.on("queue-changed", ({ session_id, items }) => {
+      useQueue.getState().set(session_id, items);
+    }),
     // the session was deleted: its draft goes (the only way a draft is dropped), and the chat has nothing to show
     // The desktop core sends one per session of a removed project too. A list without a session (projects-changed, a
     // stale or partial load) never deletes a draft: only proof that the session is gone does.
@@ -41,9 +84,12 @@ export function wireStores(api: Api): () => void {
     // a team lead's view and its pending spawn requests
     subscribeTeam(api),
     // what the agent of a session offers as slash commands, each time its process starts
-    api.on("commands-changed", ({ session_id, commands }) => useCommands.getState().set(session_id, commands)),
+    api.on("commands-changed", ({ session_id, commands }) => {
+      useCommands.getState().set(session_id, commands);
+    }),
   ];
   return () => {
     for (const off of offs) off();
+    scheduled?.();
   };
 }

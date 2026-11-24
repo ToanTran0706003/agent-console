@@ -20,8 +20,9 @@ test("load replaces a session's items, fetch asks the core (which marks it read)
   expect(useTranscript.getState().bySession).toEqual({});
 });
 
-test("append adds to the end, starts a list for an unseen session, and ignores a seq it already has", () => {
+test("append adds to a retained session and ignores a seq it already has", () => {
   useTranscript.getState().reset();
+  useTranscript.getState().retain("a");
   useTranscript.getState().append("a", item(1));
   useTranscript.getState().append("a", item(2));
   useTranscript.getState().append("a", item(2, "again"));
@@ -35,6 +36,8 @@ test("append adds to the end, starts a list for an unseen session, and ignores a
 test("a snapshot older than an item that transcript-appended already brought keeps that item, once", () => {
   useTranscript.getState().reset();
   const { append, load } = useTranscript.getState();
+  useTranscript.getState().retain("a");
+  useTranscript.getState().retain("b");
   append("a", item(3, "delivered first"));
   load("a", [item(1), item(2)]);
   expect(seqs("a")).toEqual([1, 2, 3]);
@@ -84,6 +87,8 @@ const done = (seq: number): TranscriptItem => ({ seq, at: "t", event: { type: "t
 test("delta grows one draft per session and starts a new one for another message id", () => {
   useTranscript.getState().reset();
   const { delta } = useTranscript.getState();
+  useTranscript.getState().retain("a");
+  useTranscript.getState().retain("b");
   delta("a", "msg_1", "Hel");
   delta("a", "msg_1", "lo");
   delta("b", "msg_9", "other session");
@@ -97,6 +102,7 @@ test("delta grows one draft per session and starts a new one for another message
 test("the final text of the message ends its draft: Claude's id is `<draft id>:<n>`, Codex's is the draft id itself", () => {
   useTranscript.getState().reset();
   const { delta, append } = useTranscript.getState();
+  useTranscript.getState().retain("a");
   delta("a", "msg_1", "Hel");
   append("a", text(1, "msg_2:0")); // another message: the draft stays
   append("a", text(2, "msg_10:0")); // a longer id that merely starts the same: it is not `msg_1:`
@@ -112,6 +118,7 @@ test("the final text of the message ends its draft: Claude's id is `<draft id>:<
 test("a turn that ends without its text (stopped, failed, exited) does not leave the draft behind", () => {
   for (const event of [done(5).event, { type: "error", message: "x" }, { type: "exited", code: 1 }] as const) {
     useTranscript.getState().reset();
+    useTranscript.getState().retain("a");
     useTranscript.getState().delta("a", "msg_1", "half");
     useTranscript.getState().append("a", { seq: 5, at: "t", event });
     expect(useTranscript.getState().drafts.a, event.type).toBeUndefined();

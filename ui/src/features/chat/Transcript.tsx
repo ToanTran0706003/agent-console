@@ -1,13 +1,16 @@
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { describeError } from "../../ipc/errorText";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
+import { ErrorState } from "../../ui/ErrorState";
 import { Tooltip } from "../../ui/Tooltip";
-import { agentError, groupTranscript, noticeText, type Block } from "./group";
+import { agentError, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
@@ -114,6 +117,19 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
 
 const keyOf = (b: Block) => (b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" || b.kind === "question" ? b.request.seq : b.item.seq);
 
+function scrollAnchor(list: HTMLElement) {
+  const { top, bottom } = list.getBoundingClientRect();
+  for (const child of list.querySelectorAll<HTMLElement>("[data-transcript-row]")) {
+    const rect = child.getBoundingClientRect();
+    if (rect.height > 0 && rect.bottom > top && rect.top < bottom) {
+      return { id: child.dataset.transcriptRow, offset: rect.top - top };
+    }
+  }
+  return null;
+}
+
+type EarlierError = { sessionId: string; before: number; error: unknown };
+
 /** Shared empty-state content for the chat and the shell's no-session slot (P3 owns the slot). */
 export function ChatEmptyState({ transcript = false }: { transcript?: boolean }) {
   const t = useT();
@@ -137,18 +153,29 @@ export function ChatEmptyState({ transcript = false }: { transcript?: boolean })
 
 /**
  * The conversation of one session: the persisted items grouped into bubbles, tool runs, thinking lines, notices and cards
- * (`groupTranscript`), then the agent's draft while it is still writing. It follows the end of the conversation while the
+ * then the agent's draft while it is still writing. It follows the end of the conversation while the
  * reader is at the bottom; a reader who scrolled up is left alone and gets a "Jump to latest" pill instead.
  */
 export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const t = useT();
+  const api = useApi();
   const items = useTranscript(s => s.bySession[props.sessionId]) ?? NONE;
+  const lineage = useTranscript(s => s.lineage[props.sessionId]);
+  const status = useTranscript(s => s.status[props.sessionId]);
+  const hasMore = useTranscript(s => s.hasMore[props.sessionId] === true);
   const draft = useTranscript(s => s.drafts[props.sessionId]);
   const chat = useSettings(s => s.settings?.chat) ?? SETTINGS_BLOCK_DEFAULTS.chat;
   const lastSeen = useTranscript(s => s.lastSeenOnOpen[props.sessionId]) ?? null;
   const boundary = chat.mark_new ? lastSeen : null;
-  const blocks = useMemo(() => groupTranscript(items, chat.turn_diffs, boundary), [items, chat.turn_diffs, boundary]);
-  const firstUnseen = boundary !== null ? blocks.findIndex(block => (block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1;
+  useLayoutEffect(() => useTranscript.getState().retain(props.sessionId), [props.sessionId]);
+  const cache = useRef<GroupCache | null>(null);
+  const group = useMemo(() => groupIncremental(cache.current, items, chat.turn_diffs, boundary, lineage), [items, chat.turn_diffs, boundary, lineage]);
+  useLayoutEffect(() => { cache.current = group; }, [group]);
+  const { blocks } = group;
+  const firstUnseen = useMemo(() => boundary !== null
+    ? blocks.findIndex(block => (block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1, [blocks, boundary]);
+  const firstPending = useMemo(() => blocks.findIndex(block =>
+    (block.kind === "permission" || block.kind === "question") && !block.resolved), [blocks]);
   const listRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [behind, setBehind] = useState<number | null>(null);
@@ -156,7 +183,79 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const sent = useRef(props.sendCount);
   // ponytail: the newest blocks only; a "Mới" line older than them shows once the reader asks for earlier blocks
   const [limit, setLimit] = useState(PAGE);
-  const start = Math.max(0, blocks.length - limit);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [earlierError, setEarlierError] = useState<EarlierError>();
+  const earlierButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const retryFocus = useRef(false);
+  const previousRows = useRef<{ sessionId: string; blocks: Block[]; taskKeys: Map<number, number> }>(null);
+  const anchor = useRef<{
+    top: number; height: number; start: number; first: number | undefined;
+    button: HTMLButtonElement | null; row: ReturnType<typeof scrollAnchor>;
+    applied: boolean; lastScroll?: number;
+  } | null>(null);
+  const observer = useRef<ResizeObserver | null>(null);
+  const first = items[0]?.seq;
+  const prepended = anchor.current !== null && !anchor.current.applied && first !== undefined && first < (anchor.current.first ?? first);
+  const oldRows = previousRows.current?.sessionId === props.sessionId ? previousRows.current : null;
+  const taskKeys = useMemo(() => {
+    const keys = oldRows?.taskKeys ?? new Map<number, number>();
+    if (!prepended || !oldRows) return keys;
+    const tasks = new Map<string, TaskBlock[]>();
+    const currentKeys = new Set(blocks.map(keyOf));
+    const firstBeforePrepend = anchor.current?.first ?? 0;
+    for (const block of oldRows.blocks) {
+      if (block.kind !== "task" || currentKeys.has(block.item.seq)) continue;
+      const matches = tasks.get(block.id) ?? [];
+      matches.push(block);
+      tasks.set(block.id, matches);
+    }
+    const mapped = new Map(keys);
+    for (const block of blocks) {
+      if (block.kind !== "task" || block.item.seq >= firstBeforePrepend) continue;
+      // Retain the key of the card whose opener was absorbed, even if a run reused the task ID.
+      const old = tasks.get(block.id)?.find(task => task.latestSeq <= block.latestSeq);
+      if (old) mapped.set(block.item.seq, keys.get(old.item.seq) ?? old.item.seq);
+    }
+    return mapped;
+  }, [oldRows, blocks, prepended]);
+  const rowKey = (block: Block) => taskKeys.get(keyOf(block)) ?? keyOf(block);
+  useLayoutEffect(() => { previousRows.current = { sessionId: props.sessionId, blocks, taskKeys }; }, [props.sessionId, blocks, taskKeys]);
+  const anchorId = anchor.current?.applied ? anchor.current.row?.id : undefined;
+  const anchorIndex = anchorId === undefined ? -1 : blocks.findIndex(block => String(rowKey(block)) === anchorId);
+  const start = prepended ? 0 : Math.min(firstPending < 0 ? blocks.length : firstPending,
+    anchorIndex < 0 ? blocks.length : anchorIndex, Math.max(0, blocks.length - limit));
+  const before = start === 0 && hasMore ? first : undefined;
+  const currentError = earlierError?.sessionId === props.sessionId && earlierError.before === before ? earlierError : undefined;
+  useLayoutEffect(() => {
+    if (loadingEarlier || !retryFocus.current) return;
+    const button = retryButton.current;
+    const document = button?.ownerDocument;
+    if (document && document.activeElement === document.body) button.focus({ preventScroll: true });
+    retryFocus.current = false;
+  }, [loadingEarlier, currentError]);
+  // When a request brings older blocks into view, keep those blocks visible after the user answers it.
+  useLayoutEffect(() => {
+    if (firstPending >= 0 && blocks.length - firstPending > limit) setLimit(blocks.length - firstPending);
+  }, [blocks.length, firstPending, limit]);
+
+  const releaseAnchor = () => {
+    observer.current?.disconnect();
+    anchor.current = null;
+  };
+  const keepAnchor = () => {
+    const saved = anchor.current;
+    const list = listRef.current;
+    if (!saved?.applied || !list) return;
+    const row = saved.row && list.querySelector<HTMLElement>(`[data-transcript-row="${saved.row.id}"]`);
+    if (row && saved.row) {
+      const offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      list.scrollTop += offset - saved.row.offset;
+    }
+    saved.lastScroll = list.scrollTop;
+    return row;
+  };
+  useLayoutEffect(() => releaseAnchor, []);
 
   // Anything new (an item, a longer draft): stay at the bottom, or tell the reader there is more.
   useLayoutEffect(() => {
@@ -166,10 +265,47 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     previousItems.current = items;
     const sending = sent.current !== props.sendCount;
     sent.current = props.sendCount;
-    if (sending && chat.scroll_on_send) following.current = true;
+    if (sending && chat.scroll_on_send) {
+      releaseAnchor();
+      following.current = true;
+    }
+    const saved = anchor.current;
+    if (saved && !saved.applied && (prepended || start < saved.start)) {
+      if (prepended && blocks.length > limit) setLimit(blocks.length);
+      if (prepended && oldRows) {
+        const shown = new Set(oldRows.blocks.map(block => oldRows.taskKeys.get(keyOf(block)) ?? keyOf(block)));
+        const last = previous.at(-1)?.seq ?? Infinity;
+        const added = blocks.filter(block => keyOf(block) > last && !shown.has(rowKey(block))).length;
+        if (added) setBehind(n => (n ?? 0) + added);
+      }
+      saved.applied = true;
+      following.current = false;
+      const row = keepAnchor();
+      if (row && typeof ResizeObserver !== "undefined") {
+        observer.current ??= new ResizeObserver(keepAnchor);
+        for (const child of list.children) {
+          observer.current.observe(child);
+          if (child === row) break;
+        }
+      } else if (!row) {
+        list.scrollTop = saved.top + list.scrollHeight - saved.height;
+        saved.lastScroll = list.scrollTop;
+      }
+      const { button } = saved;
+      const active = list.ownerDocument.activeElement;
+      if (button && (active === button || (!button.isConnected && active === list.ownerDocument.body))) {
+        const viewport = list.getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        if (!button.isConnected || (rect.height > 0 && (rect.bottom <= viewport.top || rect.top >= viewport.bottom))) {
+          (row ?? list).focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
+    if (saved?.applied) keepAnchor();
     if (following.current) {
       list.scrollTop = list.scrollHeight - list.clientHeight;
-      setBehind(null);
+      if (behind !== null) setBehind(null);
     } else {
       let added = 0;
       // A block's key is the item that opened it. Later events can update that block in place.
@@ -178,48 +314,91 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
         const appended = new Set(items.slice(previous.length).map(item => item.seq));
         for (let i = blocks.length - 1; i >= 0 && appended.has(keyOf(blocks[i]!)); i--) added++;
       }
-      setBehind(n => (n ?? 0) + added);
+      if (added || behind === null) setBehind(n => (n ?? 0) + added);
     }
-  }, [items, blocks, draft?.text, props.sendCount, chat.scroll_on_send]);
+  }, [items, blocks, draft?.text, props.sendCount, chat.scroll_on_send, start, prepended, limit, taskKeys]);
 
   const onScroll = () => {
     const list = listRef.current;
     if (!list) return;
+    if (anchor.current?.applied) {
+      if (Math.abs(list.scrollTop - (anchor.current.lastScroll ?? list.scrollTop)) < 1) return;
+      releaseAnchor();
+    } else if (anchor.current) {
+      anchor.current.top = list.scrollTop;
+      anchor.current.height = list.scrollHeight;
+      anchor.current.row = scrollAnchor(list);
+    }
     following.current = list.scrollHeight - list.scrollTop - list.clientHeight <= NEAR_BOTTOM;
     if (following.current) setBehind(null);
   };
   const jump = () => {
     const list = listRef.current;
     if (!list) return;
+    releaseAnchor();
     list.scrollTop = list.scrollHeight - list.clientHeight;
     following.current = true;
     setBehind(null);
     list.focus({ preventScroll: true }); // the pill goes away with the focus on it: the transcript takes it, not the page
   };
-  const earlier = () => {
-    setLimit(n => n + PAGE);
-    if (start <= PAGE) listRef.current?.focus({ preventScroll: true }); // the last page: the button goes, the transcript keeps the focus
+  const earlier = (retry = false) => {
+    const list = listRef.current;
+    if (!list || loadingEarlier || (start === 0 && before === undefined)) return;
+    const button = retry ? retryButton.current : earlierButton.current;
+    releaseAnchor();
+    const saved = { top: list.scrollTop, height: list.scrollHeight, start, first,
+      button: button === list.ownerDocument.activeElement ? button : null, row: scrollAnchor(list), applied: false };
+    anchor.current = saved;
+    if (start > 0) {
+      setLimit(blocks.length - start + PAGE);
+    } else {
+      setLoadingEarlier(true);
+      void useTranscript.getState().fetchEarlier(api, props.sessionId).then(applied => {
+        if (!applied && anchor.current === saved) releaseAnchor();
+      }, error => {
+        if (anchor.current !== saved) return;
+        const active = list.ownerDocument.activeElement;
+        retryFocus.current = !!saved.button && (active === saved.button || active === list.ownerDocument.body);
+        releaseAnchor();
+        setEarlierError({ sessionId: props.sessionId, before: before!, error });
+      }).finally(() => setLoadingEarlier(false));
+    }
   };
 
   // A bubble belongs to a run when its neighbour is a bubble from the same side; the draft is the agent's next bubble.
   const kindAt = (i: number) => (i < blocks.length ? blocks[i]?.kind : draft ? "assistant" : undefined);
   return (
     <div className="tr" data-testid="transcript">
-      <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} tabIndex={-1} data-testid="transcript-list">
-        {blocks.length === 0 && !draft ? <ChatEmptyState transcript /> : null}
-        {start > 0 ? (
-          <button type="button" className="btn btn-outline btn-sm tr-earlier" onClick={earlier}>
-            {t("transcript.earlier", { n: Math.min(PAGE, start) })}
-          </button>
+      <div className="tr-list" ref={listRef} onScroll={onScroll} style={{ overflowAnchor: "none" }} role="log" aria-label={t("chat.transcript")} tabIndex={-1} data-testid="transcript-list">
+        {status?.kind === "error" && !items.length ? <ErrorState error={describeError(status.error)}
+          onRetry={() => { void useTranscript.getState().fetch(api, props.sessionId).catch(() => {}); }} /> : null}
+        {blocks.length === 0 && !draft && !hasMore && status?.kind === "loaded" ? <ChatEmptyState transcript /> : null}
+        {status?.kind !== "loaded" && status?.kind !== "error" && !items.length
+          ? <p className="tr-earlier" role="status">{t("transcript.loading")}</p> : null}
+        {start > 0 || before !== undefined ? (
+          !loadingEarlier && currentError
+            ? <ErrorState error={describeError(currentError.error)} title={t("transcript.earlierFailed")} retryRef={retryButton} onRetry={() => earlier(true)} />
+            : <button ref={earlierButton} type="button" className="btn btn-outline btn-sm tr-earlier"
+                aria-disabled={loadingEarlier} aria-busy={loadingEarlier}
+                onClick={() => earlier()}>
+                {loadingEarlier ? t("transcript.earlierLoading") : start > 0
+                  ? t("transcript.earlier", { n: Math.min(PAGE, start) }) : t("transcript.earlierUnknown")}
+              </button>
         ) : null}
-        {blocks.map((block, i) => i < start ? null : (
-          <Fragment key={keyOf(block)}>
-            {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
-            <BlockView sessionId={props.sessionId} block={block} listRef={listRef} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
-          </Fragment>
-        ))}
+        {blocks.slice(start).map((block, index) => {
+          const i = start + index;
+          return (
+            <Fragment key={rowKey(block)}>
+              {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
+              <div className="tr-anchor" data-transcript-row={rowKey(block)} tabIndex={-1}>
+                <BlockView sessionId={props.sessionId} block={block} listRef={listRef} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+              </div>
+            </Fragment>
+          );
+        })}
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
       </div>
+      <div className="sr-only" role="status">{draft ? <span key={draft.id}>{t("transcript.writing")}</span> : null}</div>
       {behind !== null ? (
         <button type="button" className="btn btn-default btn-sm tr-jump" onClick={jump}>
           <Icon name="chevd" size={12} />

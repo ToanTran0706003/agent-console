@@ -201,3 +201,81 @@ fn open_still_marks_read() {
     assert!(!session.unread, "open must focus the session");
     assert_eq!(session.last_seen_seq, Some(2));
 }
+
+// S-TEAM-3
+#[test]
+fn task_transcript_keeps_old_task_rows_without_reading_unrelated_history_into_ui() {
+    let dir = temp_dir();
+    let core = session(&dir);
+    core.db.conn().execute_batch(
+        r#"INSERT INTO transcript(session_id,seq,at,event_json) VALUES
+              ('s',1,'now','{"type":"session_started","agent_ref":"test","model":null}'),
+              ('s',2,'now','{"type":"tool_started","id":"task","name":"Agent","input":{"description":"Inspect"}}'),
+              ('s',3,'now','{"type":"task_step","task_id":"task","id":"step","tool":"Read","text":"example","ok":true}'),
+              ('s',4,'now','{"type":"tool_started","id":"unrelated","name":"Read","input":null}'),
+              ('s',5,'now','{"type":"tool_finished","id":"unrelated","ok":true,"output_preview":""}'),
+              ('s',6,'now','{"type":"tool_finished","id":"task","ok":true,"output_preview":""}'),
+              ('s',7,'now','{"type":"exited","code":0}'),
+              ('s',8,'now','{"type":"task_started","id":"running","description":"Keep working","agent_type":null,"background":true}'),
+              ('s',9,'now','{"type":"task_step","task_id":"running","id":"step","tool":"Read","text":"older","ok":true}'),
+              ('s',10,'now','{malformed');
+           WITH RECURSIVE rows(seq) AS (VALUES(11) UNION ALL SELECT seq + 1 FROM rows WHERE seq < 250)
+           INSERT INTO transcript(session_id,seq,at,event_json)
+           SELECT 's',seq,'now','{"type":"notice","text":"ready"}' FROM rows;"#,
+    ).unwrap();
+    let items = core.sessions.task_transcript("s").unwrap();
+    assert_eq!(
+        items.iter().map(|item| item.seq).collect::<Vec<_>>(),
+        [1, 2, 3, 6, 7, 8, 9]
+    );
+    assert!(core.sessions.task_transcript("missing").is_err());
+}
+
+// S-CH-17
+#[test]
+fn task_transcript_limits_recent_tasks_and_their_step_and_progress_rows() {
+    let dir = temp_dir();
+    let core = session(&dir);
+    core.db.conn().execute_batch(
+        r#"WITH RECURSIVE tasks(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM tasks WHERE n<201),
+                        events(k) AS (VALUES(0) UNION ALL SELECT k+1 FROM events WHERE k<31)
+           INSERT INTO transcript(session_id,seq,at,event_json)
+           SELECT 's',n*100+k,'now', CASE
+             WHEN k=0 THEN json_object('type','task_started','id',CAST(n AS TEXT),'description','start','background',json('true'))
+             WHEN k=31 THEN json_object('type','task_finished','id',CAST(n AS TEXT),'status','completed')
+             WHEN k%2=0 THEN json_object('type','task_progress','id',CAST(n AS TEXT),'description','working')
+             ELSE json_object('type','task_step','task_id',CAST(n AS TEXT),'id',CAST(k AS TEXT),'text','step')
+           END FROM tasks CROSS JOIN events;"#,
+    ).unwrap();
+    let items = core.sessions.task_transcript("s").unwrap();
+    assert_eq!(
+        items.len(),
+        200 * 22,
+        "200 tasks with 20 detail rows and both endpoints each"
+    );
+    let expected = (2..=201)
+        .flat_map(|task| std::iter::once(task * 100).chain(task * 100 + 11..=task * 100 + 31));
+    assert!(items.iter().map(|row| row.seq).eq(expected));
+    assert!(items
+        .iter()
+        .all(|row| !matches!(row.event, AgentEvent::Unknown { .. })));
+}
+
+// S-TEAM-3: a task's tool row and its lifecycle row complete each other (description, agent type), so both are kept.
+#[test]
+fn task_transcript_keeps_both_start_and_finish_rows_of_a_task() {
+    let dir = temp_dir();
+    let core = session(&dir);
+    core.db.conn().execute_batch(
+        r#"INSERT INTO transcript(session_id,seq,at,event_json) VALUES
+              ('s',1,'now','{"type":"tool_started","id":"t","name":"Agent","input":{"description":"Inspect","subagent_type":"reviewer"}}'),
+              ('s',2,'now','{"type":"task_started","id":"t","description":"","agent_type":null,"background":true}'),
+              ('s',3,'now','{"type":"task_finished","id":"t","status":"completed"}'),
+              ('s',4,'now','{"type":"tool_finished","id":"t","ok":true,"output_preview":""}');"#,
+    ).unwrap();
+    let items = core.sessions.task_transcript("s").unwrap();
+    assert_eq!(
+        items.iter().map(|item| item.seq).collect::<Vec<_>>(),
+        [1, 2, 3, 4]
+    );
+}

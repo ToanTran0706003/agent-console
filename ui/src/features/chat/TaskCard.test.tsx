@@ -216,7 +216,7 @@ test("reopening marks the original task card new when its result arrived while a
   await act(() => useTranscript.getState().fetch(api, "s-run"));
   const divider = screen.queryByRole("separator", { name: "Mới" });
   expect(divider).toBeInTheDocument();
-  expect(divider?.nextElementSibling).toBe(screen.getByRole("group", { name: `Agent phụ: ${started.description}` }));
+  expect(divider?.nextElementSibling?.firstElementChild).toBe(screen.getByRole("group", { name: `Agent phụ: ${started.description}` }));
 });
 
 // S-CH-12

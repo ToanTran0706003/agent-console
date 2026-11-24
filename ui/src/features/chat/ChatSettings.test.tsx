@@ -95,8 +95,8 @@ describe("S-SE-7 Chat consumers", () => {
         { seq: 4, at: "t", event: { type: "tool_finished", id: "tool", ok: true, output_preview: "done" } },
       ]));
       const divider = screen.getByRole("separator", { name: "New" });
-      expect(divider.previousElementSibling).toHaveClass("tr-tools");
-      expect(divider.nextElementSibling).toHaveClass("tr-tools");
+      expect(divider.previousElementSibling?.firstElementChild).toHaveClass("tr-tools");
+      expect(divider.nextElementSibling?.firstElementChild).toHaveClass("tr-tools");
     } finally { unmount(); off(); }
   });
 
@@ -191,7 +191,7 @@ describe("S-SE-7 Chat consumers", () => {
     expect(within(summary).getByText("a.ts").closest("li")).toHaveTextContent("+3 −2");
     expect(within(summary).getByText("b.ts").closest("li")).not.toHaveTextContent(/[+−]\d/);
     expect(within(summary).queryByText("pending.ts")).toBeNull();
-    expect(container.querySelector(".tr-row.other")?.nextElementSibling).toBe(summary);
+    expect(container.querySelector(".tr-row.other")?.parentElement?.nextElementSibling?.firstElementChild).toBe(summary);
     const api = new FakeApi();
     act(() => useSettings.getState().set({ ...api.seed.settings, chat: { ...api.seed.settings.chat, turn_diffs: false } }));
     expect(screen.queryByRole("region", { name: "Turn changes" })).toBeNull();

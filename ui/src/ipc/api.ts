@@ -247,6 +247,7 @@ export interface Api {
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
   /** Transcript rows strictly before the cursor, or the newest page when the cursor is null. */
   sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage>;
+  sessionTaskTranscript(id: string): Promise<TranscriptItem[]>;
   sessionMarkRead(id: string): Promise<void>;
   sessionMarkUnread(id: string): Promise<void>;
   /** The session whose chat is on screen, or `null`: what arrives for it does not make it unread. */

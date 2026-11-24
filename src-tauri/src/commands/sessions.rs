@@ -1,7 +1,7 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
     AgentCommand, AgentKind, AgentModel, BranchPlan, CreateSessionInput, PermissionMode,
-    QueuedMessage, SendOutcome, Session, SessionPatch, SessionPeek, TranscriptPage,
+    QueuedMessage, SendOutcome, Session, SessionPatch, SessionPeek, TranscriptItem, TranscriptPage,
 };
 use tauri::AppHandle;
 
@@ -95,6 +95,15 @@ pub async fn session_transcript_page(
             .transcript_page(&id, before_seq, limit.unwrap_or(0))
     })
     .await
+}
+
+#[tauri::command]
+pub async fn session_task_transcript(
+    app: AppHandle,
+    id: String,
+) -> Result<Vec<TranscriptItem>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.task_transcript(&id)).await
 }
 
 #[tauri::command]

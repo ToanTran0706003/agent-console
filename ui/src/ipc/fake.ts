@@ -1468,6 +1468,65 @@ export class FakeApi implements Api {
     return { items: structuredClone(items.slice(start, end)), has_more: start > 0 };
   }
 
+  async sessionTaskTranscript(id: string): Promise<TranscriptItem[]> {
+    this.log("sessionTaskTranscript", id);
+    this.sessionById(id);
+    type TaskRows = {
+      start?: TranscriptItem; toolStart?: TranscriptItem; finish?: TranscriptItem; toolFinish?: TranscriptItem; details: TranscriptItem[];
+      known: boolean; latest: number;
+    };
+    const tasks = new Map<string, TaskRows>();
+    const markers: TranscriptItem[] = [];
+    // ponytail: match the core's 200 tasks and 20 step/progress rows per task.
+    for (const row of this.transcriptRows(id)) {
+      const { event } = row;
+      if (event.type === "session_started" || event.type === "exited") {
+        markers.push(row);
+        continue;
+      }
+      switch (event.type) {
+        case "task_started": case "task_progress": case "task_finished": case "task_step":
+        case "tool_started": case "tool_finished":
+          break;
+        default:
+          continue;
+      }
+      const taskId = event.type === "task_step" ? event.task_id : event.id;
+      const task = tasks.get(taskId) ?? { known: false, latest: row.seq, details: [] };
+      tasks.set(taskId, task);
+      task.latest = row.seq;
+      switch (event.type) {
+        // A tool row and a lifecycle row complete each other (description, agent type): one of each kind, like the core.
+        case "tool_started":
+          task.known ||= event.name === "Agent" || event.name === "Task";
+          task.toolStart ??= row;
+          break;
+        case "tool_finished":
+          task.toolFinish = row;
+          break;
+        case "task_started":
+          task.known = true;
+          task.start ??= row;
+          break;
+        case "task_finished":
+          task.known = true;
+          task.finish = row;
+          break;
+        case "task_step": case "task_progress":
+          task.known = true;
+          task.details.push(row);
+          if (task.details.length > 20) task.details.shift();
+          break;
+      }
+    }
+    const selected = [...tasks.values()].filter(task => task.known).sort((a, b) => b.latest - a.latest).slice(0, 200);
+    for (const { start, toolStart, finish, toolFinish, details } of selected) {
+      for (const row of [toolStart, start, finish, toolFinish]) if (row) markers.push(row);
+      markers.push(...details);
+    }
+    return structuredClone(markers.sort((a, b) => a.seq - b.seq));
+  }
+
   private transcriptRows(id: string): TranscriptItem[] {
     return [...(this.seed.transcripts[id] ?? [])].sort((a, b) => a.seq - b.seq);
   }
