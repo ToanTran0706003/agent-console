@@ -560,7 +560,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
         // are not a full UUID (one has a dash where a hex digit belongs) and the file without a cwd, reads only a
         // top-level cwd (not the nested one), and takes the newest matching file although it sorts last by name
         // (`0000aaaa-...` is older and matches too): the answer follows mtime, not the name order of a glob.
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         build_tree(home.path(), &fixture, "files_newest_first");
         assert_eq!(
             run_finder(home.path(), "claude", cwd).trim_end(),
@@ -569,7 +569,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
         // No project folder, or a folder without a transcript of this path: nothing.
         assert_eq!(run_finder(home.path(), "claude", "/home/demo/wt/none"), "");
         assert_eq!(
-            run_finder(tempfile::TempDir::new().unwrap().path(), "claude", cwd),
+            run_finder(crate::testing::temp_dir().path(), "claude", cwd),
             ""
         );
     }
@@ -585,7 +585,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             fixture["colliding_cwd"].as_str().unwrap(),
         );
         assert_eq!(cwd.replace(['/', '.'], "-"), other.replace(['/', '.'], "-"));
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         build_tree(home.path(), &fixture, "files_newest_first");
         assert_eq!(
             run_finder(home.path(), "claude", other).trim_end(),
@@ -596,7 +596,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             run_finder(home.path(), "claude", other)
         );
         // Only the other path's transcripts in the shared folder: nothing verified, nothing printed.
-        let only_other = tempfile::TempDir::new().unwrap();
+        let only_other = crate::testing::temp_dir();
         let first = &fixture["files_newest_first"][0];
         put(
             only_other.path(),
@@ -624,14 +624,14 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
         let user = |cwd: &str| json!({"type": "user", "cwd": cwd});
         // No line cap: the first cwd may come after any number of lines without one (50 was the old cap).
         for before in [50, 2000] {
-            let home = tempfile::TempDir::new().unwrap();
+            let home = crate::testing::temp_dir();
             let mut lines = vec![json!({"type": "progress", "step": 1}); before];
             lines.push(user(CWD));
             put(home.path(), &format!("{FOLDER}/{ID}.jsonl"), &lines, 0);
             assert_eq!(run_finder(home.path(), "claude", CWD), ID, "{before}");
         }
         // The first top-level cwd is another path, a later line has the right one: not accepted, the older file is.
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         put(
             home.path(),
             &format!("{FOLDER}/{ID}.jsonl"),
@@ -663,7 +663,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             "019a9c20_1234-7000-8000-12345678abcd",
             "not-a-uuid",
         ] {
-            let home = tempfile::TempDir::new().unwrap();
+            let home = crate::testing::temp_dir();
             let line = [json!({"type": "user", "cwd": CWD})];
             let file = |name: &str| format!(".claude/projects/-home-demo-wt-a-b/{name}.jsonl");
             put(home.path(), &file(bad), &line, 0);
@@ -672,7 +672,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             assert_eq!(run_finder(home.path(), "claude", CWD), ID, "{bad}");
         }
         // Upper case hex is a UUID too.
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         let upper = ID.to_uppercase();
         put(
             home.path(),
@@ -709,7 +709,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
         // The real script over the fixture tree: the newest rollout has another cwd on line 1 (and a matching
         // session_meta on line 2, which is never read); of the two matching rollouts the newer one wins although its
         // path sorts after the older one's (mtime, not name order).
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         build_tree(home.path(), &fixture, "rollouts_newest_first");
         assert_eq!(
             run_finder(home.path(), "codex", cwd).trim_end(),
@@ -718,7 +718,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
         // No rollout of this cwd: nothing.
         assert_eq!(run_finder(home.path(), "codex", "/home/demo/wt/none"), "");
         assert_eq!(
-            run_finder(tempfile::TempDir::new().unwrap().path(), "codex", cwd),
+            run_finder(crate::testing::temp_dir().path(), "codex", cwd),
             ""
         );
     }
@@ -776,7 +776,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             ("/home/demo/wt/-rf", "/home/demo/wt/-rg"),
         ];
         for (cwd, decoy) in cases {
-            let home = tempfile::TempDir::new().unwrap();
+            let home = crate::testing::temp_dir();
             put_claude_by_sh(home.path(), decoy, DECOY_ID);
             put_claude_by_sh(home.path(), cwd, ID);
             put(
@@ -793,7 +793,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             );
             assert_eq!(run_finder(home.path(), "claude", cwd), ID, "claude {cwd}");
             assert_eq!(run_finder(home.path(), "codex", cwd), ID, "codex {cwd}");
-            let only_decoy = tempfile::TempDir::new().unwrap();
+            let only_decoy = crate::testing::temp_dir();
             put_claude_by_sh(only_decoy.path(), decoy, DECOY_ID);
             put(
                 only_decoy.path(),
@@ -894,7 +894,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             ("codex", ("awk", "echo 'awk: cannot open file' >&2; exit 2")),
             ("codex", ("env", "exit 127")),
         ] {
-            let home = tempfile::TempDir::new().unwrap();
+            let home = crate::testing::temp_dir();
             build_tree(home.path(), &claude, "files_newest_first");
             build_tree(home.path(), &codex, "rollouts_newest_first");
             assert_eq!(
@@ -978,7 +978,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
                 }),
             ),
         ] {
-            let home = tempfile::TempDir::new().unwrap();
+            let home = crate::testing::temp_dir();
             setup(home.path());
             assert_eq!(
                 finder_result(home.path(), agent, CWD, None),
@@ -999,7 +999,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
         let older = "00000001-0000-4000-8000-000000000001";
         let truncated = "{\"type\":\"user\",\"cwd\":";
         // Claude: a newer transcript with a truncated first line hides whether it is this path's: fail.
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         put_raw(home.path(), &claude(ID), truncated, 0);
         put_raw(home.path(), &claude(older), &format!("{user}\n"), 1);
         assert_eq!(
@@ -1007,13 +1007,13 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             (Some(3), String::new())
         );
         // Claude: a corrupt line after the first top-level cwd is never read, and an empty file has no cwd.
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         put_raw(home.path(), &claude(ID), &format!("{user}\n{truncated}"), 0);
         assert_eq!(
             finder_result(home.path(), "claude", CWD, None),
             (Some(0), ID.to_string())
         );
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         put_raw(home.path(), &claude(DECOY_ID), "", 0);
         put_raw(home.path(), &claude(older), &format!("{user}\n"), 1);
         assert_eq!(
@@ -1025,7 +1025,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
             ("truncated", truncated.to_string()),
             ("bad id", format!("{}\n", session_meta("not-a-uuid", CWD))),
         ] {
-            let home = tempfile::TempDir::new().unwrap();
+            let home = crate::testing::temp_dir();
             put_raw(home.path(), &rollout("rollout-new"), &text, 0);
             put(
                 home.path(),
@@ -1044,7 +1044,7 @@ sh -c "$T_SCRIPT" sh "$T_AGENT" "$T_CWD""#,
     // S-UB-3: a call that is not an absolute path of a known agent is a failure, not an empty search.
     #[test]
     fn finder_refuses_unknown_agent_and_relative_path() {
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         for (agent, cwd) in [
             ("gemini", "/home/demo/wt/a.b"),
             ("", "/home/demo/wt/a.b"),

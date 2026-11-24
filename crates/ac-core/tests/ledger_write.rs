@@ -10,16 +10,16 @@ use ac_core::{
 use std::sync::Arc;
 
 fn setup() -> (
-    Core,
-    tempfile::TempDir,
+    ac_core::testing::TestDir,
     TestRepo,
+    Core,
     Session,
     Arc<RecordingSink>,
 ) {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let sink = RecordingSink::new();
-    let core = Core::open_with_runtime(data.path(), sink.clone(), Arc::new(NoopRuntime)).unwrap();
     let repo = TestRepo::new();
+    let core = Core::open_with_runtime(data.path(), sink.clone(), Arc::new(NoopRuntime)).unwrap();
     let p = core
         .projects
         .add(AddProjectInput {
@@ -60,7 +60,7 @@ fn setup() -> (
             ..Default::default()
         })
         .unwrap();
-    (core, data, repo, s, sink)
+    (data, repo, core, s, sink)
 }
 
 fn badge(core: &Core, sid: &str) -> LedgerBadge {
@@ -74,7 +74,7 @@ fn badge(core: &Core, sid: &str) -> LedgerBadge {
 
 #[tokio::test]
 async fn write_creates_file_and_marks_logged() {
-    let (core, _data, repo, s, sink) = setup();
+    let (_data, repo, core, s, sink) = setup();
     let r = core.ledger.draft(&s.id).await.unwrap();
     let body = "## TICKET-12 — Gift\n\n- **Tried, rejected**:\n  - A — evidence: B";
     let d = core.ledger.write(&r.draft.id, body).unwrap();
@@ -103,7 +103,7 @@ async fn write_creates_file_and_marks_logged() {
 
 #[tokio::test]
 async fn write_rereads_file_at_write_time() {
-    let (core, _data, repo, s, _) = setup();
+    let (_data, repo, core, s, _) = setup();
     let r = core.ledger.draft(&s.id).await.unwrap();
     std::fs::create_dir_all(repo.path.join("docs")).unwrap();
     std::fs::write(
@@ -128,7 +128,7 @@ async fn write_rereads_file_at_write_time() {
 
 #[tokio::test]
 async fn write_refuses_path_outside_root() {
-    let (core, _data, _repo, s, _) = setup();
+    let (_data, _repo, core, s, _) = setup();
     let r = core.ledger.draft(&s.id).await.unwrap();
     let mut config = core.projects.get(&s.project_id).unwrap().config;
     config.ledger.as_mut().unwrap().path = "../escape.md".into();
@@ -160,7 +160,7 @@ async fn write_refuses_path_outside_root() {
 
 #[test]
 fn done_unlogged_session_is_not_logged() {
-    let (core, _data, _repo, s, _) = setup();
+    let (_data, _repo, core, s, _) = setup();
     assert!(!badge(&core, &s.id).not_logged);
     core.sessions
         .update(
@@ -190,7 +190,7 @@ fn done_unlogged_session_is_not_logged() {
 
 #[tokio::test]
 async fn discard_keeps_file_and_written_history() {
-    let (core, _data, repo, s, _) = setup();
+    let (_data, repo, core, s, _) = setup();
     core.sessions
         .update(
             &s.id,
@@ -225,7 +225,7 @@ async fn discard_keeps_file_and_written_history() {
 
 #[tokio::test]
 async fn failed_atomic_write_keeps_original_and_draft() {
-    let (core, _data, repo, s, _) = setup();
+    let (_data, repo, core, s, _) = setup();
     let r = core.ledger.draft(&s.id).await.unwrap();
     std::fs::create_dir_all(repo.path.join("docs/LEDGER.md.tmp")).unwrap();
     std::fs::write(repo.path.join("docs/LEDGER.md"), "# Original\n").unwrap();
@@ -243,7 +243,7 @@ async fn failed_atomic_write_keeps_original_and_draft() {
 // S-LG-6
 #[test]
 fn badges_use_exact_ticket_and_require_config() {
-    let (core, _data, repo, s, _) = setup();
+    let (_data, repo, core, s, _) = setup();
     std::fs::create_dir_all(repo.path.join("docs")).unwrap();
     std::fs::write(repo.path.join("docs/LEDGER.md"), "## TICKET-123\n- **Tried, rejected**: A\n\n## TICKET-12\n- **Tried, rejected**:\n  - A\n  - B\n").unwrap();
     assert_eq!(badge(&core, &s.id).tried, 2);

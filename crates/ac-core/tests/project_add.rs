@@ -1,11 +1,11 @@
 use ac_core::{
     events::RecordingSink,
     model::*,
-    testing::{temp_dir, TestRepo},
+    testing::{temp_dir, TestDir, TestRepo},
     Core,
 };
 
-fn core() -> (tempfile::TempDir, Core, std::sync::Arc<RecordingSink>) {
+fn core() -> (TestDir, Core, std::sync::Arc<RecordingSink>) {
     let d = temp_dir();
     let sink = RecordingSink::new();
     let c = Core::open(d.path(), sink.clone()).unwrap();
@@ -34,12 +34,12 @@ fn add_repo_assigns_colour_and_emits() {
 
 #[test]
 fn add_group_and_separate() {
-    let (_d, core, _) = core();
+    // Declared before the Core: dropped after it.
     let root = temp_dir();
+    let (_d, core, _) = core();
     for n in ["api", "web"] {
-        let r = TestRepo::new();
-        std::fs::rename(&r.path, root.path().join(n)).unwrap();
-        std::mem::forget(r);
+        let (_parent, path) = TestRepo::new().into_parts();
+        std::fs::rename(path, root.path().join(n)).unwrap();
     }
     let p = root.path().to_string_lossy().to_string();
     let g = core
@@ -160,19 +160,19 @@ fn duplicate_name_ignores_case_and_adding_a_repo_twice_names_the_repo() {
 // S-AP-5
 #[test]
 fn separate_makes_one_project_per_repo_and_colours_follow_the_count() {
-    let (_d, core, _) = core();
+    // Declared before the Core: dropped after it.
+    let root = temp_dir();
     let first = temp_dir();
+    let (_d, core, _) = core();
     core.projects
         .add(AddProjectInput {
             path: first.path().to_string_lossy().into(),
             mode: AddMode::Folder,
         })
         .unwrap();
-    let root = temp_dir();
     for n in ["api", "web"] {
-        let r = TestRepo::new();
-        std::fs::rename(&r.path, root.path().join(n)).unwrap();
-        std::mem::forget(r);
+        let (_parent, path) = TestRepo::new().into_parts();
+        std::fs::rename(path, root.path().join(n)).unwrap();
     }
     let added = core
         .projects

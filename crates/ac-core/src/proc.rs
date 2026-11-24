@@ -90,6 +90,54 @@ impl JobGuard {
         false
     }
 
+    fn terminate_capture(&mut self, child: &mut Child) {
+        #[cfg(windows)]
+        if let Some(job) = &self.handle {
+            use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+            use std::time::{Duration, Instant};
+            use windows_sys::Win32::System::{
+                JobObjects::TerminateJobObject,
+                Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+            };
+
+            let handle = job.as_raw_handle();
+            // Keep handles to the descendants so their termination can be awaited even after they leave the job list.
+            let processes: Vec<_> = job_query::ids(handle)
+                .into_iter()
+                .filter_map(|pid| {
+                    // SAFETY: a non-null return is a newly owned process handle.
+                    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+                    (!process.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(process) })
+                })
+                .collect();
+            // SAFETY: the handle belongs to this capture's job and is live throughout cleanup.
+            if unsafe { TerminateJobObject(handle, 1) } != 0 {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                // The root and its descendants share one 2 s budget; nothing here waits longer.
+                let root = child.as_raw_handle();
+                for process in processes.iter().map(|p| p.as_raw_handle()).chain([root]) {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    // SAFETY: each handle is live (owned above, or the child's own) and has SYNCHRONIZE access.
+                    unsafe { WaitForSingleObject(process, remaining.as_millis() as u32) };
+                }
+                self.close();
+                // Never block past the budget: TerminateProcess the root if it still runs, then reap without waiting.
+                if !matches!(child.try_wait(), Ok(Some(_))) {
+                    let _ = child.kill();
+                    let _ = child.try_wait();
+                }
+                return;
+            }
+        }
+        // ponytail: this fallback (no job handle, or TerminateJobObject failed) is main's old path and can still wait
+        // on the child without a cap; bound it too if that is ever seen hanging.
+        if self.close() {
+            let _ = child.wait();
+        } else {
+            kill_tree(child);
+        }
+    }
+
     #[cfg(windows)]
     pub(crate) fn is_assigned(&self) -> bool {
         self.handle.is_some()
@@ -167,7 +215,11 @@ mod job_query {
     /// The accounting of `job` and the working set of each process it holds; `None` when the query fails or nothing in
     /// the job runs.
     pub(super) fn usage(job: RawHandle) -> Option<JobUsage> {
-        usage_with_ram(job, |job| process_ids(job, FIRST_IDS), working_set)
+        usage_with_ram(job, ids, working_set)
+    }
+
+    pub(super) fn ids(job: RawHandle) -> Vec<u32> {
+        process_ids(job, FIRST_IDS)
     }
 
     pub(super) fn usage_with_ram(
@@ -590,11 +642,7 @@ fn capture_child(
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             _ => {
-                if job.close() {
-                    let _ = child.wait();
-                } else {
-                    kill_tree(&mut child);
-                }
+                job.terminate_capture(&mut child);
                 return None;
             }
         }
@@ -605,11 +653,7 @@ fn capture_child(
             .ok()
             .flatten()
             .or_else(|| {
-                if job.close() {
-                    let _ = child.wait();
-                } else {
-                    kill_tree(&mut child);
-                }
+                job.terminate_capture(&mut child);
                 None
             })
     };
@@ -784,14 +828,24 @@ pub(crate) mod tests {
             std::thread::sleep(std::time::Duration::from_secs(20));
         } else if let Some(dir) = std::env::var_os("AC_TREE_ROOT") {
             let dir = Path::new(&dir);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             while !dir.join("go").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "tree fixture: no `go` file after 30 s"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             let mut child = cmd(std::env::current_exe().unwrap());
             child.args(["--exact", "proc::tests::tree_fixture", "--nocapture"]);
             child.env_remove("AC_TREE_ROOT").env("AC_TREE_CHILD", dir);
             child.spawn().unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             while !dir.join("pid").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "tree fixture: no `pid` file after 30 s"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             // S-VM-4: with AC_TREE_HOLD the root stays beside its child until `stop` (30 s at most), so a test can read
@@ -813,9 +867,9 @@ pub(crate) mod tests {
     /// A root and its child in one job, both alive until the job closes (`AC_TREE_HOLD`): the folder of the fixture, the
     /// root, the job and the pid of the child.
     #[cfg(windows)]
-    pub(crate) fn held_tree() -> (tempfile::TempDir, std::process::Child, JobGuard, u32) {
+    pub(crate) fn held_tree() -> (crate::testing::TestDir, std::process::Child, JobGuard, u32) {
         use std::time::{Duration, Instant};
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let mut root = tree_command(dir.path());
         root.env("AC_TREE_HOLD", "1")
             .stdout(Stdio::null())
@@ -1001,13 +1055,12 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn capture_deadline_includes_descendant_pipes() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         release_tree(dir.path());
+        let mut command = tree_command(dir.path());
+        command.current_dir(dir.path());
         let start = std::time::Instant::now();
-        let result = run_capture(
-            tree_command(dir.path()),
-            std::time::Duration::from_millis(500),
-        );
+        let result = run_capture(command, std::time::Duration::from_millis(500));
         assert!(
             start.elapsed() < std::time::Duration::from_secs(10),
             "pipe readers exceeded deadline: {:?}",
@@ -1179,7 +1232,7 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn a_cmd_shim_on_path_is_found_by_its_bare_name() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         std::fs::write(dir.path().join("fakecli.cmd"), "@echo fakecli 1.2.3\n").unwrap();
         let path = std::env::join_paths([dir.path()]).unwrap();
         let resolved = resolve_in("fakecli", Some(&path), Some(OsStr::new(".CMD"))).unwrap();

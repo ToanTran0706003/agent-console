@@ -1232,7 +1232,7 @@ mod tests {
     struct Fixture {
         core: Core,
         repo: TestRepo,
-        _data: tempfile::TempDir,
+        _data: crate::testing::TestDir,
         project: String,
     }
     impl Fixture {
@@ -1242,7 +1242,7 @@ mod tests {
         fn with_runtime(runtime: Arc<dyn crate::sessions::runtime::SessionRuntime>) -> Self {
             let repo = TestRepo::new();
             repo.commit_file(".gitignore", ".env\n");
-            let data = tempfile::tempdir().unwrap();
+            let data = crate::testing::temp_dir();
             let core = Core::open_with_runtime(data.path(), RecordingSink::new(), runtime).unwrap();
             let project = core
                 .projects
@@ -2056,7 +2056,7 @@ mod tests {
     // S-SE-13: a repository is a `.git` folder or `.git` file at any depth; `.gitignore` and friends are not one.
     #[test]
     fn cleanup_repository_search_finds_a_git_entry_at_any_depth_and_nothing_else() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::testing::temp_dir();
         let search = |folder: &Path| Walk::new(NESTED_REPO_WALK).may_hold_repository(folder);
         let plain = temp.path().join("plain");
         for file in [
@@ -2195,8 +2195,8 @@ mod tests {
     /// The source repo's dependencies, one package with a repository of its own: what a `linked_paths` junction of a
     /// worktree points at.
     #[cfg(windows)]
-    fn source_dependencies() -> tempfile::TempDir {
-        let source = tempfile::tempdir().unwrap();
+    fn source_dependencies() -> crate::testing::TestDir {
+        let source = crate::testing::temp_dir();
         std::fs::create_dir_all(source.path().join("pkg/.git")).unwrap();
         put(source.path(), "pkg/index.js");
         source
@@ -2207,11 +2207,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn cleanup_does_not_follow_a_link_inside_a_regenerable_folder() {
+        let source = source_dependencies();
         let f = Fixture::new();
         f.repo.commit_file(".gitignore", ".env\nnode_modules/\n");
         let s = f.session();
         let root = Path::new(&s.cwd);
-        let source = source_dependencies();
         f.rules(CleanupSettings {
             unchanged: true,
             keep_when: KeepWhen::AnyLocalFiles,
@@ -2228,11 +2228,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn cleanup_does_not_follow_a_regenerable_folder_that_is_a_link() {
+        let source = source_dependencies();
         let f = Fixture::new();
         f.repo.commit_file(".gitignore", ".env\nnode_modules/\n");
         let s = f.session();
         let root = Path::new(&s.cwd);
-        let source = source_dependencies();
         f.rules(CleanupSettings {
             unchanged: true,
             keep_when: KeepWhen::AnyLocalFiles,

@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn se_open_in_passes_ampersand_folder_as_one_argument() {
         use crate::settings_blocks::general::{GeneralSettings, OpenIn};
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let folder = dir.path().join("x&md,injected");
         std::fs::create_dir(&folder).unwrap();
         let seen = dir.path().join("seen.txt");

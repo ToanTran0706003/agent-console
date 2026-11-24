@@ -605,8 +605,8 @@ mod tests {
     use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    fn core_lead() -> (Core, tempfile::TempDir, Session) {
-        let dir = tempfile::tempdir().unwrap();
+    fn core_lead() -> (crate::testing::TestDir, Core, Session) {
+        let dir = crate::testing::temp_dir();
         let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
             .unwrap();
         let folder = dir.path().join("project");
@@ -627,7 +627,7 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        (core, dir, lead)
+        (dir, core, lead)
     }
 
     /// A terminal worker of `agent` that waits for its task: in the lead's team as `w<n>`, and guarded as `deliver` does.
@@ -667,7 +667,7 @@ mod tests {
     fn codex_worker_working_osc_ends_delivering() {
         use crate::model::{AgentKind, SessionState};
         const WORKING: &[u8] = b"\x1b]7501;state=working:app=codex\x1b\\";
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let codex = terminal_worker(&core, &lead, AgentKind::Codex, 1);
         let claude = terminal_worker(&core, &lead, AgentKind::Claude, 2);
         let delivering = |id: &str| core.team.lock().delivering.contains(id);
@@ -764,7 +764,7 @@ mod tests {
         };
 
         // The words come after the end: by name
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         lead_live(&core, &lead);
         let state = |id: &str| core.sessions.get(id).unwrap().state;
         let worker = ended(&core, &lead, 1);
@@ -787,7 +787,7 @@ mod tests {
         assert_eq!(done["last_message"], "Wrote hello.txt");
 
         // `any` is told once, with the words
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         lead_live(&core, &lead);
         let worker = ended(&core, &lead, 1);
         assert_eq!(
@@ -806,7 +806,7 @@ mod tests {
         );
 
         // No words: done without them at the fallback, and not before it
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         lead_live(&core, &lead);
         let state = |id: &str| core.sessions.get(id).unwrap().state;
         core.terminal.set_team_timing(TeamTerminalTiming {
@@ -836,7 +836,7 @@ mod tests {
         assert_eq!(state(&slow.id), SessionState::WaitingInput);
 
         // The working and the end in one read still take the task up, and the end waits for the words
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let worker = terminal_worker(&core, &lead, AgentKind::Codex, 1);
         core.terminal
             .test_terminal_worker(&worker.id, AgentKind::Codex, true);
@@ -856,7 +856,7 @@ mod tests {
         use crate::model::{AgentKind, SessionState};
         use crate::sessions::terminal::TeamTerminalTiming;
         use crate::team::mcp::TeamOps;
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         // the notice is due at the first look of the tick (20 s without an idle, in the app)
         core.terminal.set_team_timing(TeamTerminalTiming {
             codex_notice_after: Duration::ZERO,
@@ -891,7 +891,7 @@ mod tests {
 
     #[test]
     fn worker_token_is_its_own_and_revoked_on_exit() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let worker = core
             .sessions
             .create_worker(
@@ -940,7 +940,7 @@ mod tests {
 
     #[test]
     fn worker_exit_releases_held_permission_with_empty_reply() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let worker = core
             .sessions
             .create_worker(
@@ -987,7 +987,7 @@ mod tests {
     #[test]
     fn round2_terminal_ready_and_stop_leave_starting() {
         use crate::model::SessionState::{Starting, WaitingInput, Working};
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         assert_eq!(core.sessions.get(&lead.id).unwrap().state, Starting);
         assert_eq!(
             on_hook(
@@ -1017,7 +1017,7 @@ mod tests {
     #[test]
     fn round2_ready_worker_is_not_done_until_terminal_delivered() {
         use crate::model::{PermissionMode, SessionMode, SessionState};
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let worker = core
             .sessions
             .create_worker(
@@ -1091,7 +1091,7 @@ mod tests {
 
     #[test]
     fn terminal_trust_notice_sets_needs_permission() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         core.team.terminal_trust_wait(&lead.id);
         assert_eq!(
             core.sessions.get(&lead.id).unwrap().state,
@@ -1104,7 +1104,7 @@ mod tests {
 
     #[test]
     fn remaining_wait_uses_oldest_request_id() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         // Distinguishable events make selection observable, independent of HashMap iteration order.
         for _ in 0..16 {
             core.sessions
@@ -1190,7 +1190,7 @@ mod tests {
     // S-TEAM-12
     #[tokio::test]
     async fn notify_sets_last_message() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let port = core.team.ensure_server().unwrap();
         let token = core.team.tokens.issue(&lead.id, true);
         let notify = |body: String| {
@@ -1267,7 +1267,7 @@ mod tests {
         // Recorded live (T27, codex-cli 0.171.0): Codex POSTs twice per task, both `agent-turn-complete` with the same
         // seven keys; the second thread's message is the JSON object `{"title":"..."}`, and its POST came before the
         // task's in one run and after it in another. The task's last words must not become the title.
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let port = core.team.ensure_server().unwrap();
         let token = core.team.tokens.issue(&lead.id, true);
         let post = |thread: &str, message: &str| {
@@ -1308,7 +1308,7 @@ mod tests {
     #[tokio::test]
     async fn notify_rejects_wrong_session_token() {
         use crate::model::AgentKind;
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let worker = terminal_worker(&core, &lead, AgentKind::Codex, 1);
         let port = core.team.ensure_server().unwrap();
         let lead_token = core.team.tokens.issue(&lead.id, true);
@@ -1342,7 +1342,7 @@ mod tests {
 
     #[tokio::test]
     async fn team_hook_route_applies_effects() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         // Exercise the real service route and tokens without invoking unrelated Windows ACL setup.
         let port = core.team.ensure_server().unwrap();
         let token = core.team.tokens.issue(&lead.id, true);
@@ -1359,7 +1359,7 @@ mod tests {
 
     #[tokio::test]
     async fn hook_rejects_wrong_session_token() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let other = core
             .sessions
             .create(CreateSessionInput {
@@ -1396,7 +1396,7 @@ mod tests {
 
     #[test]
     fn lead_exit_releases_its_workers_permissions() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let worker = core
             .sessions
             .create_worker(
@@ -1459,7 +1459,7 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_sends_empty_200_to_connected_hook() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         let port = core.team.ensure_server().unwrap();
         let token = core.team.tokens.issue(&lead.id, true);
         let sid = lead.id.clone();
@@ -1494,7 +1494,7 @@ mod tests {
 
     #[tokio::test]
     async fn lead_replacement_revokes_token_before_forgetting_hooks() {
-        let (core, _dir, lead) = core_lead();
+        let (_dir, core, lead) = core_lead();
         core.team.ensure_server().unwrap();
         let old_token = core.team.tokens.issue(&lead.id, true);
         // Block cleanup at the hook-state mutex; revocation must already have happened.

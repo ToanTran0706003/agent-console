@@ -224,7 +224,7 @@ fn missing_program_is_an_error() {
 fn a_default_claude_cmd_on_path_starts_chat() {
     const CHILD: &str = "AC_TEST_CLAUDE_CMD_PATH";
     if std::env::var_os(CHILD).is_none() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = ac_core::testing::temp_dir();
         std::fs::write(
             dir.path().join("claude.cmd"),
             format!("@\"{}\" %*\r\n", env!("CARGO_BIN_EXE_fake-agent")),
@@ -294,7 +294,7 @@ fn kill_tree_ends_the_process() {
 // S-CH-1: a full stdin pipe must not delay enqueueing a prompt or killing the CLI.
 #[test]
 fn nonreading_agent_does_not_block_write_line_or_kill_tree() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let gate = dir.path().join("stdin.gate");
     let mut opts = fake("claude-steer.jsonl", &dir.path().join("stdin.jsonl"));
     opts.extra_env.push((
@@ -341,7 +341,7 @@ fn nonreading_agent_does_not_block_write_line_or_kill_tree() {
 // S-CH-2: queued lines retain call order, including a line larger than a pipe buffer.
 #[test]
 fn write_line_preserves_call_order() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let log = dir.path().join("stdin.jsonl");
     let opts = fake("claude-steer.jsonl", &log);
     let (exit_tx, exit_rx) = channel();

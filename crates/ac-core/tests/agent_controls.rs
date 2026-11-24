@@ -162,7 +162,7 @@ struct Harness {
     fixture: PathBuf,
     log: PathBuf,
     args: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
 }
 
 fn row(dir: &str, msg: Value) -> String {
@@ -192,7 +192,7 @@ fn claude_init() -> Vec<String> {
 // S-SE-5, S-MD-1: Settings can choose defaults before any agent has started.
 #[test]
 fn g2_agent_models_without_sessions_use_offline_fallbacks() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let values = |agent| {
         core.chat
@@ -211,7 +211,7 @@ fn g2_agent_models_without_sessions_use_offline_fallbacks() {
 }
 
 fn setup(kind: AgentKind, rows: Vec<String>) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let root = data.path().join("project");
     std::fs::create_dir(&root).unwrap();

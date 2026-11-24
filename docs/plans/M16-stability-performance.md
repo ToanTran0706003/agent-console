@@ -725,14 +725,21 @@ export function leftovers(root) { … }   // pure over a directory listing, test
   `Get-ChildItem $env:TEMP -Directory -Filter '.tmp*' | Where-Object { (Test-Path (Join-Path $_.FullName 'app.db')) -or (Test-Path (Join-Path $_.FullName 'repo\.git')) } | Remove-Item -Recurse -Force`
   (the user reviews the list first by dropping the last pipe).
 
-- [ ] **Failing tests:** `testing::tests::checked_temp_dir_panics_when_not_removed` (a file held open on Windows),
+- [x] **Failing tests:** `testing::tests::checked_temp_dir_panics_when_not_removed` (a file held open on Windows),
   `scripts/cargo-test-tmp.test.mjs`: `leftover_entries_fail_the_run`, `empty_root_passes`, `only_own_root_is_deleted`.
   Then run the script once: every leftover it lists is a red to fix in this task (or a `> NOTE:` for an owned file).
-- [ ] **Verify:** `node --test scripts/cargo-test-tmp.test.mjs`; `cargo test -p ac-core --all-features testing::`;
+- [x] **Verify:** `node --test scripts/cargo-test-tmp.test.mjs`; `cargo test -p ac-core --all-features testing::`;
   `npm run check` (which now runs the leak check).
 
 **Review:** code; data loss: the script's delete is confined to `target/test-tmp/<run id>` (reviewer reads every
 `rm`/`rmSync`); no test sleeps to "wait for Windows" without a bound.
+> NOTE (lead, 24/11): the lead's clean run listed 74 leftover folders. Each one was fixed in test teardown: drop order,
+> waiting for the processes and threads a test starts, TestDir everywhere. `TestDir` waits at most 2 s for a late release
+> before it panics. One production cause is known: `pty.rs` marks a PTY dead before `on_exit` runs, so a caller that
+> waits on `is_alive` can still find app.db open. It is not changed here. The final run had 0 leftovers.
+> NOTE (CEO, 24/11 13:40): run folders go under `%TEMP%gent-console-tests	est-tmpun-*`, not under `target/test-tmp`. A
+> `target/` inside the repo put every test temp folder inside a checkout. "Not a checkout" tests (S-SE-8 files, the
+> S-TEAM-6 Codex-config walk) then saw the repo above them: gates 8017 and 3731 were red.
 
 ### Task M16-T10 (U): Startup failures stay local
 

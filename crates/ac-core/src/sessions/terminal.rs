@@ -4037,7 +4037,7 @@ mod tests {
         }
         drop_attach(&f);
         let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
-        let marker_dir = tempfile::TempDir::new().unwrap();
+        let marker_dir = crate::testing::temp_dir();
         let marker = marker_dir.path().join("health-ran");
         let io = CommandRetryIo {
             marker: Some(marker.clone()),
@@ -4137,7 +4137,7 @@ mod tests {
                 .unwrap();
             drop_attach(&f);
             let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
-            let marker_dir = tempfile::TempDir::new().unwrap();
+            let marker_dir = crate::testing::temp_dir();
             let marker = marker_dir.path().join("health-ran");
             let transport = SystemRetryTransport(CommandRetryIo {
                 marker: Some(marker.clone()),
@@ -4928,9 +4928,9 @@ mod tests {
     use crate::model::{SessionState, WorkStatus};
 
     /// A lead and its terminal worker (Claude), on a runtime that starts nothing.
-    fn hold_worker_rig() -> (tempfile::TempDir, crate::Core, Session) {
+    fn hold_worker_rig() -> (crate::testing::TestDir, crate::Core, Session) {
         use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -5089,7 +5089,7 @@ mod tests {
     // S-UB-8
     #[test]
     fn quick_input_refused_for_held_host() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -5369,7 +5369,7 @@ mod tests {
                     // must end with a failure code, which is a failed lookup and never "no conversation".
                     "script_read_failure" => {
                         use crate::hosts::conversation::tests::{finder_result, put};
-                        let home = tempfile::TempDir::new().unwrap();
+                        let home = crate::testing::temp_dir();
                         let folder = cwd.replace(['/', '.'], "-");
                         let transcript = "019a9c20-1234-7000-8000-12345678abcd";
                         put(
@@ -5698,7 +5698,7 @@ echo "$T_ALT $T_MODE"
         state: (&str, &str),
         fail: bool,
     ) -> ScrollRun {
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         let output = crate::hosts::conversation::tests::run_sh(
             home.path(),
             r#"sh -c "$T_SCRIPT" sh "$T_NATIVE" ac-sock "$T_TARGET" "$T_OP" "$T_LINES""#,
@@ -5906,7 +5906,7 @@ echo "$T_ALT $T_MODE"
     // S-UB-13
     #[test]
     fn tmux_command_not_started_when_not_ready_after_admission() {
-        let dir = tempfile::TempDir::new().unwrap();
+        let dir = crate::testing::temp_dir();
         let marker = dir.path().join("ran.txt");
         let (program, args) = marker_command(&marker);
         let gate = crate::hosts::gate::HostGate::default();
@@ -5936,7 +5936,7 @@ echo "$T_ALT $T_MODE"
     // S-UB-13: the tmux path itself asks the distro list after admission (a stopped distro runs nothing)
     #[test]
     fn tmux_capture_refuses_a_stopped_distro() {
-        let dir = tempfile::TempDir::new().unwrap();
+        let dir = crate::testing::temp_dir();
         let marker = dir.path().join("ran.txt");
         let (program, args) = marker_command(&marker);
         let (host, _) = resume_fixture();
@@ -6325,7 +6325,7 @@ echo "$T_ALT $T_MODE"
             fn bell(&self, _: &str) {}
             fn exited(&self, _: &str, _: Option<i32>) {}
         }
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6378,7 +6378,7 @@ echo "$T_ALT $T_MODE"
             fn bell(&self, _: &str) {}
             fn exited(&self, _: &str, _: Option<i32>) {}
         }
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6402,7 +6402,7 @@ echo "$T_ALT $T_MODE"
 
     #[test]
     fn round1_late_exit_preserves_new_run() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6462,7 +6462,7 @@ echo "$T_ALT $T_MODE"
     }
 
     fn team_launch_requires_service(expired: bool) {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6501,7 +6501,7 @@ echo "$T_ALT $T_MODE"
 
     #[test]
     fn round1_queue_rejects_unsafe_and_oversize_tasks() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6546,7 +6546,7 @@ echo "$T_ALT $T_MODE"
     // S-UB-5
     #[test]
     fn team_restore_terminal_start_gate_checks_owner_under_operation_lock() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6622,7 +6622,7 @@ echo "$T_ALT $T_MODE"
     #[test]
     fn round1_trust_timeout_then_late_ready_restores_waiting_input() {
         use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6696,7 +6696,7 @@ echo "$T_ALT $T_MODE"
     #[test]
     fn codex_worker_without_an_idle_gets_one_open_the_terminal_notice() {
         use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -7023,7 +7023,7 @@ echo "$T_ALT $T_MODE"
     // S-TEAM-12
     #[test]
     fn codex_readiness_is_the_latest_state_the_tracker_parsed() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -7175,7 +7175,7 @@ echo "$T_ALT $T_MODE"
 
     #[cfg(windows)]
     fn kill_all_with_stale_snapshot(forget: bool) {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
         for key in ["a-live", "b-stale", "c-live"] {
             core.pty
@@ -7222,7 +7222,7 @@ echo "$T_ALT $T_MODE"
             Core,
         };
         use std::sync::mpsc;
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = Core::open(data.path(), RecordingSink::new()).unwrap();
         core.settings
             .set(SettingsPatch {
@@ -7886,7 +7886,7 @@ mod sshkey_install_tests {
     fn password_never_logged() {
         use std::sync::mpsc;
         use std::time::{Duration, Instant};
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
         let receipt = data.path().join("received");
         let release = data.path().join("release");

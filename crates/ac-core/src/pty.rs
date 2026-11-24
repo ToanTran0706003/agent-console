@@ -828,7 +828,7 @@ mod tests {
             Exit(Option<i32>, std::thread::ThreadId),
         }
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let manager = PtyManager::new();
         let (events, received) = std::sync::mpsc::channel();
         let raw = Arc::new(Mutex::new(Vec::new()));
@@ -913,13 +913,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn forgetting_a_terminal_ends_descendants_of_its_exited_program() {
-        use windows_sys::Win32::{
-            Foundation::CloseHandle,
-            System::Threading::{
-                GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-            },
-        };
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let command = crate::proc::tests::tree_command(dir.path());
         let manager = PtyManager::new();
         manager
@@ -960,22 +954,9 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
-        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        assert!(!handle.is_null(), "descendant is not running");
-        let is_running = || {
-            let mut code = 0;
-            assert_ne!(unsafe { GetExitCodeProcess(handle, &mut code) }, 0);
-            code == 259
-        };
-        assert!(is_running(), "descendant ended before the terminal closed");
+        let descendant = crate::testing::running_process(pid);
         manager.forget("tree").unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while is_running() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let survived = is_running();
-        unsafe { CloseHandle(handle) };
-        assert!(!survived, "descendant {pid} survived closing its terminal");
+        crate::testing::wait_for_process_exit(&descendant);
     }
 
     // S-TM-2

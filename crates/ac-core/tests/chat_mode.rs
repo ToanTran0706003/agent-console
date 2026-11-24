@@ -18,7 +18,7 @@ struct Harness {
     session: Session,
     log: PathBuf,
     args: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: TestRepo,
 }
 
@@ -33,7 +33,7 @@ fn recording(fixture: &str) -> String {
 
 /// `replay` is a recording (or lines of one); a row that waits for \`interrupt\` is added so the fake stays alive.
 fn setup(kind: AgentKind, replay: &str, defaults: PermissionMode) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let defaults = AgentDefaults {
         permission_mode: defaults,

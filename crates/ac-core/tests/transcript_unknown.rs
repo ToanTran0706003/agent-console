@@ -7,7 +7,7 @@ use rusqlite::params;
 
 const FUTURE: &str = r#"{ "type": "future_event", "note": "mới" }"#;
 
-fn session(dir: &tempfile::TempDir) -> Core {
+fn session(dir: &ac_core::testing::TestDir) -> Core {
     let core =
         Core::open_with_runtime(dir.path(), Arc::new(NullSink), Arc::new(NoopRuntime)).unwrap();
     core.db.conn().execute_batch(
@@ -31,7 +31,7 @@ fn insert(core: &Core, seq: i64, raw: &str) {
 // S-CH-15
 #[test]
 fn unknown_row_never_blocks_open() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let core = session(&dir);
     insert(&core, 1, FUTURE);
     insert(&core, 2, r#"{"type":"notice","text":"ready"}"#);
@@ -54,7 +54,7 @@ fn unknown_row_never_blocks_open() {
 // S-CH-15
 #[test]
 fn transcript_page_tolerates_unknown_row() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let core = session(&dir);
     insert(&core, 1, FUTURE);
     insert(&core, 2, r#"{"type":"notice","text":"ready"}"#);
@@ -78,7 +78,7 @@ fn transcript_page_tolerates_unknown_row() {
 // S-CH-15
 #[test]
 fn unknown_is_never_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let core = session(&dir);
     let result = core
         .sessions
@@ -98,7 +98,7 @@ fn unknown_is_never_written() {
 // S-CH-15
 #[test]
 fn damaged_row_is_kept_unchanged() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let core = session(&dir);
     let damaged = format!("  {{\"text\": \"{}ệ\r\n", "x".repeat(2048));
     insert(&core, 1, &damaged);

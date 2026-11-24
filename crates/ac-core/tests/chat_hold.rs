@@ -15,12 +15,12 @@ struct Harness {
     core: Core,
     session: Session,
     log: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: TestRepo,
 }
 
 fn setup(fixture: &str, auto: bool, crash: bool) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
     let repo = TestRepo::new();

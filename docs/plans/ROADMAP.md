@@ -328,7 +328,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [x] M16-T07 Danh sách lệnh nguy hiểm: git reset --hard, git clean -f…, git branch -D, git checkout -- ., git restore, iex, -EncodedCommand (review bảo mật)
 - [ ] M16-T08a Mã lỗi ổn định từ core (`ErrorCode`, `ipc_error`) (review bảo mật)
 - [ ] M16-T08b UI tiêu đề lỗi dịch được + chi tiết gốc + Sao chép chi tiết
-- [ ] M16-T09 Test không rò thư mục tạm: `TestDir`, script kiểm tra trong `npm run check`
+- [x] M16-T09 Test không rò thư mục tạm: `TestDir`, script kiểm tra trong `npm run check`
 - [ ] M16-T10 Lỗi lúc khởi động chỉ báo ở phần bị lỗi, có Thử lại; lỗi mở dữ liệu có Khởi động lại app + Sao chép chi tiết
 - [ ] M16-T11a Mở phiên chỉ đọc trang mới nhất (+ yêu cầu đang chờ), `sessionTranscriptPage`
 - [ ] M16-T11b UI transcript theo trang, giải phóng phiên ẩn, gom chữ stream theo khung hình, nhóm lại chỉ lượt cuối

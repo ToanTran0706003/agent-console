@@ -3,10 +3,10 @@ use ac_core::{
     testing::TestRepo, Core,
 };
 
-fn setup(configured: bool, ticket: bool) -> (Core, tempfile::TempDir, TestRepo, Session) {
-    let data = tempfile::tempdir().unwrap();
-    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+fn setup(configured: bool, ticket: bool) -> (ac_core::testing::TestDir, TestRepo, Core, Session) {
+    let data = ac_core::testing::temp_dir();
     let repo = TestRepo::new();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let p = core
         .projects
         .add(AddProjectInput {
@@ -41,13 +41,13 @@ fn setup(configured: bool, ticket: bool) -> (Core, tempfile::TempDir, TestRepo, 
             ..Default::default()
         })
         .unwrap();
-    (core, data, repo, s)
+    (data, repo, core, s)
 }
 
 // S-LG-3
 #[tokio::test]
 async fn draft_falls_back_to_template_when_agent_fails() {
-    let (core, _data, repo, s) = setup(true, true);
+    let (_data, repo, core, s) = setup(true, true);
     core.settings
         .set(SettingsPatch {
             claude_path: Some(Some("does-not-exist-claude.exe".into())),
@@ -78,12 +78,12 @@ async fn draft_falls_back_to_template_when_agent_fails() {
 // S-LG-3
 #[tokio::test]
 async fn draft_requires_ticket_and_config() {
-    let (core, _data, _repo, s) = setup(true, false);
+    let (_data, _repo, core, s) = setup(true, false);
     assert_eq!(
         core.ledger.draft(&s.id).await.unwrap_err().to_string(),
         "Session has no ticket"
     );
-    let (core2, _data2, _repo2, s2) = setup(false, true);
+    let (_data2, _repo2, core2, s2) = setup(false, true);
     assert_eq!(
         core2.ledger.draft(&s2.id).await.unwrap_err().to_string(),
         "Ledger is not configured for this project"
@@ -93,7 +93,7 @@ async fn draft_requires_ticket_and_config() {
 // S-SE-5: legacy/corrupt settings cannot turn a positional base into a diff option.
 #[tokio::test]
 async fn r8_ledger_rejects_option_base_before_drafting() {
-    let (core, _data, _repo, session) = setup(true, true);
+    let (_data, _repo, core, session) = setup(true, true);
     core.db
         .conn()
         .execute(
@@ -116,7 +116,7 @@ async fn r8_ledger_rejects_option_base_before_drafting() {
 // S-LG-3: a busy DB must not stop the async runtime from polling timers.
 #[tokio::test(flavor = "current_thread")]
 async fn draft_database_collection_does_not_block_async_worker() {
-    let (core, _data, _repo, s) = setup(true, true);
+    let (_data, _repo, core, s) = setup(true, true);
     core.settings
         .set(SettingsPatch {
             claude_path: Some(Some("missing-draft-cli.exe".into())),
@@ -148,7 +148,7 @@ async fn draft_database_collection_does_not_block_async_worker() {
 
 #[test]
 fn transcript_tail_is_bounded_and_does_not_mark_seen() {
-    let (core, _data, _repo, s) = setup(true, true);
+    let (_data, _repo, core, s) = setup(true, true);
     for i in 0..5 {
         core.sessions
             .append_event(
@@ -191,6 +191,7 @@ fn main() {
     let mut prompt = String::new();
     io::stdin().read_to_string(&mut prompt).unwrap();
     if std::path::Path::new("spawn-descendant").exists() {
+        fs::write("root.pid", std::process::id().to_string()).unwrap();
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
         child.arg("--descendant");
         #[cfg(windows)] {
@@ -198,7 +199,9 @@ fn main() {
             child.creation_flags(0x08000000);
         }
         child.spawn().unwrap();
-        while !std::path::Path::new("descendant.pid").exists() {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !std::path::Path::new("allow-root-exit").exists() {
+            assert!(std::time::Instant::now() < deadline, "test did not release the root");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
@@ -229,12 +232,9 @@ fn main() {
 #[cfg(windows)]
 #[tokio::test]
 async fn cancelling_draft_ends_descendants() {
+    use ac_core::testing::{running_process, wait_for_process_exit, wait_for_process_exit_within};
     use std::time::{Duration, Instant};
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
-    };
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let exe = fake_program(dir.path());
     std::fs::write(dir.path().join("spawn-descendant"), "").unwrap();
     std::fs::write(dir.path().join("response.json"), r#"{"result":"draft"}"#).unwrap();
@@ -259,31 +259,28 @@ async fn cancelling_draft_ends_descendants() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     };
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    assert!(!handle.is_null());
-    let is_running = || {
-        let mut code = 0;
-        assert_ne!(unsafe { GetExitCodeProcess(handle, &mut code) }, 0);
-        code == 259
-    };
-    assert!(is_running());
+    let descendant = running_process(pid);
+    let root_pid = std::fs::read_to_string(dir.path().join("root.pid"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let root = running_process(root_pid);
+    std::fs::write(dir.path().join("allow-root-exit"), "").unwrap();
+    wait_for_process_exit(&root);
+    assert!(
+        !task.is_finished(),
+        "the descendant still holds the output pipes"
+    );
     task.abort();
     let _ = task.await;
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while is_running() && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let survived = is_running();
-    unsafe {
-        CloseHandle(handle);
-    }
-    assert!(!survived, "draft descendant survived cancellation");
+    // S-LG: the descendant ends within 1 s of the cancel.
+    wait_for_process_exit_within(&descendant, 1_000);
 }
 
 // S-LG-3
 #[tokio::test]
 async fn agent_draft_uses_json_stdin_worktree_and_default_account() {
-    let (core, data, _repo, s) = setup(true, true);
+    let (data, _repo, core, s) = setup(true, true);
     let exe = fake_program(data.path());
     let account = core
         .accounts

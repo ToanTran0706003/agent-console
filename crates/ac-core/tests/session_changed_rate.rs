@@ -13,12 +13,12 @@ struct Fixture {
     sink: Arc<RecordingSink>,
     session: Session,
     ticks: Arc<AtomicU64>,
-    _dir: tempfile::TempDir,
+    _dir: ac_core::testing::TestDir,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = ac_core::testing::temp_dir();
         let sink = RecordingSink::new();
         let core =
             Core::open_with_runtime(dir.path(), sink.clone(), Arc::new(NoopRuntime)).unwrap();

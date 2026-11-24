@@ -1223,7 +1223,7 @@ mod tests {
     // S-SE-14
     #[test]
     fn se_usage_incremental_cache_survives_restart_and_rereads_only_changed_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let db_path = dir.path().join("cache.sqlite");
         let (svc, spy) = service_with_db(Arc::new(Db::open(&db_path).unwrap()));
         svc.settings

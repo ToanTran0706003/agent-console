@@ -1,15 +1,10 @@
 use ac_core::ops::backup::WORK_BACKUP_SCRIPT;
 use std::{path::Path, process::Output};
 
-struct Repo(tempfile::TempDir);
+struct Repo(ac_core::testing::TestDir);
 impl Repo {
     fn new() -> Self {
-        let repo = Self(
-            tempfile::Builder::new()
-                .prefix("ac-m14-fixb-")
-                .tempdir()
-                .unwrap(),
-        );
+        let repo = Self(ac_core::testing::temp_dir());
         std::fs::write(repo.0.path().join("global"), "").unwrap();
         repo.git(&["init", "--initial-branch=main"]);
         repo

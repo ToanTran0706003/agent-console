@@ -22,13 +22,13 @@ struct TestCore {
     core: Core,
     sink: Arc<RecordingSink>,
     project: Project,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: Option<TestRepo>,
 }
 
 impl Drop for TestCore {
     fn drop(&mut self) {
-        self.core.pty.kill_all();
+        self.core.shutdown();
         wait_until(Duration::from_secs(15), || {
             self.core.sessions.list().unwrap().iter().all(|s| {
                 !self.core.pty.is_alive(&s.id)
@@ -39,7 +39,7 @@ impl Drop for TestCore {
 }
 
 fn test_core(repo: bool) -> TestCore {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
     // Chat now starts a real adapter through Core's router; these terminal
@@ -916,11 +916,11 @@ fn a_viewer_that_answers_every_query_does_not_make_the_shell_eat_its_first_key()
         t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
     });
     let (out, collect) = collector();
-    let (pty, key) = (t.core.pty.clone(), s.id.clone());
+    let (pty, key) = (Arc::downgrade(&t.core.pty), s.id.clone());
     // like xterm.js: it replies to each cursor query it is shown, the backlog's too. A second `ESC[1;1R` reaches the
     // shell as the F3 key, and PSReadLine takes the next character as the one to search for.
     let viewer: OnData = Box::new(move |data| {
-        if data.contains("\u{1b}[6n") {
+        if let Some(pty) = pty.upgrade().filter(|_| data.contains("\u{1b}[6n")) {
             pty.write(&key, "\u{1b}[1;1R").unwrap();
         }
         collect(data);
@@ -933,6 +933,15 @@ fn a_viewer_that_answers_every_query_does_not_make_the_shell_eat_its_first_key()
         .unwrap();
     wait_until(Duration::from_secs(10), || {
         out.lock().unwrap().contains("key-ok")
+    });
+    t.core.terminal.kill(&s.id).unwrap();
+    wait_until(Duration::from_secs(10), || {
+        t.core
+            .sessions
+            .open(&s.id)
+            .unwrap()
+            .iter()
+            .any(|entry| matches!(entry.event, AgentEvent::Exited { .. }))
     });
 }
 

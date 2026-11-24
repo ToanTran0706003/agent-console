@@ -19,7 +19,7 @@ use ac_core::{Core, CoreError, Result};
 // S-TEAM-10
 #[test]
 fn migration_0017_on_db_at_0015() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let path = dir.path().join("legacy.sqlite");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
     let migration_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/db/migrations");
@@ -400,7 +400,7 @@ fn g2b_pending_fetch_does_not_block_other_creates() {
         })
         .unwrap()
         .remove(0);
-    let folder = tempfile::tempdir().unwrap();
+    let folder = ac_core::testing::temp_dir();
     let other = projects
         .add(AddProjectInput {
             path: folder.path().to_string_lossy().into(),
@@ -452,13 +452,13 @@ fn g2b_pending_fetch_does_not_block_other_creates() {
 fn folder_with(
     runtime: Arc<dyn SessionRuntime>,
 ) -> (
-    tempfile::TempDir,
+    ac_core::testing::TestDir,
     Arc<SessionService>,
     Arc<RecordingSink>,
     Project,
     Arc<Db>,
 ) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let (svc, sink, projects, db) = services(runtime);
     let p = projects
         .add(AddProjectInput {
@@ -1468,7 +1468,7 @@ fn last_seen_seq_is_null_for_an_empty_transcript() {
 
 #[test]
 fn core_open_wires_noop_sessions() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
     assert!(core.sessions.list().unwrap().is_empty());
     assert!(!NoopRuntime.is_running("missing"));

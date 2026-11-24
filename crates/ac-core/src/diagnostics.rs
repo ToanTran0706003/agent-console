@@ -469,7 +469,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn export_refuses_existing_files_folders_and_links_without_changing_them() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let logs = dir.path().join("logs");
         std::fs::create_dir(&logs).unwrap();
         let file = dir.path().join("file.zip");
@@ -502,7 +502,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn tar_failure_has_a_fixed_message_and_removes_the_temporary_archive() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let error = zip(
             &dir.path().join("private-stage-secret"),
             &dir.path().join("diag.zip"),
@@ -525,7 +525,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn export_writes_zip_with_versions_and_settings() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let logs = dir.path().join("logs");
         std::fs::create_dir_all(&logs).unwrap();
         std::fs::write(

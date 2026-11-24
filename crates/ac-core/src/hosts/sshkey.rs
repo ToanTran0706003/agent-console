@@ -916,7 +916,7 @@ mod tests {
     fn create_delete_serialized_until_publication() {
         use std::sync::mpsc;
         use std::time::Duration;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = std::sync::Arc::new(
             Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap(),
         );
@@ -959,7 +959,7 @@ mod tests {
     fn create_delete_serialized_until_described() {
         use std::sync::mpsc;
         use std::time::Duration;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = std::sync::Arc::new(
             Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap(),
         );
@@ -1019,7 +1019,7 @@ mod tests {
     // S-UB-14
     #[test]
     fn public_lookup_refuses_half_pair() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
         std::fs::create_dir(dir.path().join("ssh")).unwrap();
         std::fs::write(dir.path().join("ssh/key.pub"), KEY).unwrap();
@@ -1062,8 +1062,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn junction_ssh_root_refused_without_reading_or_changing_target() {
-        let data = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
+        let outside = crate::testing::temp_dir();
         std::fs::write(outside.path().join("key"), "private sentinel").unwrap();
         std::fs::write(outside.path().join("key.pub"), KEY).unwrap();
         let root = data.path().join("ssh");
@@ -1104,8 +1104,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn key_files_and_staging_refuse_reparse_points() {
-        let dir = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
+        let outside = crate::testing::temp_dir();
         let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
         let root = dir.path().join("ssh");
         std::fs::create_dir(&root).unwrap();
@@ -1140,7 +1140,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn create_then_list_preserves_target() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
         // No real home config is read: the test-only config path is disabled below.
         let created = core
@@ -1370,7 +1370,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn acl_checked_user_only() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let path = dir.path().join("key");
         std::fs::write(&path, "private").unwrap();
         let user = std::env::var("USERNAME").unwrap();

@@ -1019,7 +1019,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn forward_dies_with_the_app() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let mut app = proc::cmd(std::env::current_exe().unwrap());
         app.args([
             "--exact",

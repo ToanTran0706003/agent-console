@@ -1,7 +1,7 @@
 use ac_core::{events::RecordingSink, model::*, testing::TestRepo, Core};
 
-fn core_with(r: &TestRepo) -> (tempfile::TempDir, Core, Project) {
-    let dir = tempfile::tempdir().unwrap();
+fn core_with(r: &TestRepo) -> (ac_core::testing::TestDir, Core, Project) {
+    let dir = ac_core::testing::temp_dir();
     let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
     let project = core
         .projects

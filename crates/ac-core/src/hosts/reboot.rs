@@ -1288,7 +1288,7 @@ mod tests {
             job.state.lock().unwrap().maintenance.phase = Phase::Sending;
             let mut fake = FakeRun::new(&[], 5);
             let check = fake.check().unwrap();
-            let dir = tempfile::TempDir::new().unwrap();
+            let dir = crate::testing::temp_dir();
             let release = dir.path().join("release");
             let (spawned, got) = std::sync::mpsc::channel();
             let other = job.clone();
@@ -2591,7 +2591,7 @@ mod tests {
     fn no_upstream_counts_commits_not_on_remotes() {
         // A real disposable repository with no remote and no upstream: every local
         // commit must be counted, rather than relying on @{upstream} or branch ahead.
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let runner = crate::git::Runner::Local;
         for args in [
             vec!["init", "--initial-branch=main"],
@@ -2699,8 +2699,8 @@ mod tests {
     // S-UB-7
     #[test]
     fn reboot_git_status_never_runs_post_index_change_hook() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let global = tempfile::TempDir::new().unwrap();
+        let dir = crate::testing::temp_dir();
+        let global = crate::testing::temp_dir();
         let global_config = global.path().join("gitconfig");
         std::fs::write(&global_config, "").unwrap();
         // Isolate the disposable repo from injected Git configuration (the agent
@@ -2924,8 +2924,8 @@ mod tests {
     // S-UB-7
     #[test]
     fn real_git_filter_and_fsmonitor_are_never_run_by_the_reboot_check() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let global = tempfile::TempDir::new().unwrap();
+        let dir = crate::testing::temp_dir();
+        let global = crate::testing::temp_dir();
         let global_config = global.path().join("gitconfig");
         std::fs::write(&global_config, "").unwrap();
         // The machine's own filters (git-lfs) and injected config must not leak in.

@@ -668,6 +668,8 @@ pub struct TeamService {
     test_point: Mutex<Option<Arc<dyn Fn(&str, &str) + Send + Sync>>>,
     #[cfg(test)]
     before_pending_write: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    release_retries: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl TeamService {
@@ -1601,6 +1603,8 @@ impl TeamService {
             test_point: Mutex::new(None),
             #[cfg(test)]
             before_pending_write: Mutex::new(None),
+            #[cfg(test)]
+            release_retries: Mutex::new(Vec::new()),
         })
     }
 
@@ -2650,9 +2654,13 @@ impl TeamService {
         crate::hosts::maintenance::on_release(host_id, move || {
             if let Some(team) = weak.upgrade() {
                 let retry = team.clone();
-                team.rt.spawn_blocking(move || {
+                let task = team.rt.spawn_blocking(move || {
                     let _ = retry.drain();
                 });
+                #[cfg(test)]
+                team.release_retries.lock().unwrap().push(task);
+                #[cfg(not(test))]
+                drop(task);
             }
         });
     }
@@ -4633,7 +4641,7 @@ mod tests {
 
     #[test]
     fn a_project_server_named_ac_team_is_refused_and_others_are_not() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         assert!(check_mcp_name(dir.path()).is_ok(), "no file");
         let write = |text: &str| std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
         // a file that does not parse is not known to be free of the name: the lead does not start
@@ -4651,7 +4659,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_server_name_that_claude_turns_into_ac_team_is_refused_too() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let named = |name: &str| {
             let text = json!({"mcpServers": {"docs": {}, name: {"command": "x"}}}).to_string();
             std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
@@ -4689,7 +4697,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_file_that_cannot_be_read_as_a_whole_is_not_known_to_be_free() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let path = dir.path().join(".mcp.json");
         let checked = |bytes: &[u8]| {
             std::fs::write(&path, bytes).unwrap();
@@ -4726,7 +4734,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_folder_named_mcp_json_is_refused_as_unreadable() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         std::fs::create_dir(dir.path().join(".mcp.json")).unwrap();
         assert_eq!(
             check_mcp_name(dir.path()).unwrap_err().to_string(),
@@ -4835,7 +4843,7 @@ mod tests {
             std::fs::write(dir.join(".codex").join("config.toml"), text).unwrap();
         };
         let own = "[mcp_servers.ac_team]\nenabled = false\n";
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let (repo, sub) = (tmp.path().join("repo"), tmp.path().join("repo").join("sub"));
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::create_dir_all(repo.join(".git")).unwrap();
@@ -4853,7 +4861,9 @@ mod tests {
         std::fs::remove_dir_all(repo.join(".codex")).unwrap();
         write(tmp.path(), own);
         assert!(!codex_config_names_ac_team(&sub, None));
-        // a folder that is no checkout: its own file only
+        // a folder that is no checkout: its own file only. The temp folder may itself sit in a checkout (`npm run check`
+        // keeps TMP under target/), so the file above the repo goes first.
+        std::fs::remove_dir_all(tmp.path().join(".codex")).unwrap();
         let plain = tmp.path().join("plain");
         std::fs::create_dir_all(&plain).unwrap();
         assert!(!codex_config_names_ac_team(&plain, None));
@@ -4875,7 +4885,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_codex_lead_is_told_when_the_project_config_has_an_ac_team_of_its_own() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
                 .unwrap();
@@ -4968,7 +4978,7 @@ enabled = false
     // file of another folder
     #[test]
     fn a_codex_config_that_is_a_link_is_not_read() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let own = "[mcp_servers.ac_team]
 enabled = false
 ";
@@ -5003,7 +5013,7 @@ enabled = false
     #[cfg(windows)]
     #[test]
     fn a_codex_folder_that_is_a_link_is_not_read() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let own = "[mcp_servers.ac_team]\nenabled = false\n";
         let elsewhere = tmp.path().join("elsewhere");
         std::fs::create_dir_all(&elsewhere).unwrap();
@@ -5038,7 +5048,7 @@ enabled = false
         core: Core,
         lead: Session,
         _repo: TestRepo,
-        _data: tempfile::TempDir,
+        _data: crate::testing::TestDir,
     }
 
     fn rig() -> Rig {
@@ -5051,7 +5061,7 @@ enabled = false
 
     fn rig_with_sink(endpoint: bool, sink: Arc<RecordingSink>) -> Rig {
         let repo = TestRepo::new();
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = Core::open_with_runtime(data.path(), sink, Arc::new(NoopRuntime)).unwrap();
         let project = core
             .projects
@@ -5082,8 +5092,8 @@ enabled = false
         }
     }
 
-    fn terminal_worker_rig() -> (Core, tempfile::TempDir, Session, Session) {
-        let data = tempfile::tempdir().unwrap();
+    fn terminal_worker_rig() -> (crate::testing::TestDir, Core, Session, Session) {
+        let data = crate::testing::temp_dir();
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
                 .unwrap();
@@ -5121,12 +5131,12 @@ enabled = false
                 crate::model::PermissionMode::Ask,
             )
             .unwrap();
-        (core, data, lead, worker)
+        (data, core, lead, worker)
     }
 
     #[test]
     fn round1_terminal_send_is_unsupported() {
-        let (core, _data, lead, worker) = terminal_worker_rig();
+        let (_data, core, lead, worker) = terminal_worker_rig();
         let result = core.team.send(&lead.id, "w1", "work");
         core.chat.stop(&worker.id).unwrap();
         assert!(
@@ -5142,7 +5152,7 @@ enabled = false
 
     #[test]
     fn round1_terminal_retry_and_replace_are_unsupported() {
-        let (core, _data, _lead, worker) = terminal_worker_rig();
+        let (_data, core, _lead, worker) = terminal_worker_rig();
         for agent in [None, Some(AgentKind::Claude), Some(AgentKind::Codex)] {
             let result = core.team.retry(&worker.id, agent);
             assert!(
@@ -5155,7 +5165,7 @@ enabled = false
 
     #[cfg(windows)]
     fn stop_terminal_worker(all: bool) {
-        let (core, data, lead, worker) = terminal_worker_rig();
+        let (data, core, lead, worker) = terminal_worker_rig();
         core.pty
             .open(
                 &worker.id,
@@ -6496,7 +6506,7 @@ enabled = false
     // S-UB-5
     #[test]
     fn fresh_team_tokens() {
-        let (core, _data, lead, worker) = terminal_worker_rig();
+        let (_data, core, lead, worker) = terminal_worker_rig();
         core.team.lead_launch(&lead).unwrap();
         core.team.terminal_launch(&worker).unwrap();
         let auth = |id: &str| {
@@ -6750,6 +6760,20 @@ enabled = false
         r
     }
 
+    fn join_release_retries(team: &TeamService) {
+        let tasks = std::mem::take(&mut *team.release_retries.lock().unwrap());
+        assert!(!tasks.is_empty(), "release must retry held workers");
+        team.rt.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                for task in tasks {
+                    task.await.unwrap();
+                }
+            })
+            .await
+            .expect("release retries did not finish");
+        });
+    }
+
     struct Counted(OnceLock<Weak<ChatRuntime>>, Mutex<Vec<String>>);
     impl SessionRuntime for Counted {
         fn start(&self, s: &Session) -> Result<()> {
@@ -6769,7 +6793,7 @@ enabled = false
 
     fn counted_rig() -> (Rig, Arc<Counted>) {
         let repo = TestRepo::new();
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let counted = Arc::new(Counted(OnceLock::new(), Mutex::new(Vec::new())));
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), counted.clone()).unwrap();
@@ -6945,7 +6969,7 @@ enabled = false
     // S-UB-5
     #[test]
     fn team_restore_sleep_before_task_link_never_starts() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = Core::open(data.path(), RecordingSink::new()).unwrap();
         core.chat.set_test_program(
             AgentKind::Claude,
@@ -7225,7 +7249,7 @@ enabled = false
     // S-UB-5
     #[test]
     fn team_restore_terminal_user_sleep_cancels_saved_row() {
-        let (core, _data, lead, worker) = terminal_worker_rig();
+        let (_data, core, lead, worker) = terminal_worker_rig();
         core.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at) VALUES ('saved',?1,'worker',?2,0,'{}','now')", rusqlite::params![lead.id,worker.id]).unwrap();
         core.sleep_session(&worker.id).unwrap();
         assert!(is_user_stopped(&core.db.conn(), &worker.id).unwrap());
@@ -7624,6 +7648,7 @@ enabled = false
         assert_eq!(snapshot(), before, "Cancel itself changes nothing");
         // The Release effect: the hold ends, and what was refused goes out now, in order, once.
         drop(hold);
+        join_release_retries(&r.core.team);
         for _ in 0..2 {
             drains.recv_timeout(Duration::from_secs(5)).unwrap();
         }
@@ -8442,7 +8467,7 @@ enabled = false
             }
         }
         {
-            let data = tempfile::tempdir().unwrap();
+            let data = crate::testing::temp_dir();
             let runtime = Arc::new(PretendRuntime::default());
             let core = Core::open_with_runtime(data.path(), RecordingSink::new(), runtime.clone())
                 .unwrap();
@@ -8884,12 +8909,7 @@ enabled = false
         assert_eq!(messages[0], before_messages[0]);
         assert_eq!(messages[1].2["text"], "new held message");
         drop(hold);
-        for _ in 0..100 {
-            if r.core.team.lock().queue.iter().all(|job| job.starting) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        join_release_retries(&r.core.team);
         assert!(
             r.core.team.lock().queue.iter().all(|job| job.starting),
             "release retries held workers without a manual pick"

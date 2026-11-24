@@ -339,7 +339,7 @@ mod tests {
             "--nocapture",
         ]
         .map(String::from);
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         // the launch settings of the user say 0 (this process may carry the variable itself: the user's own is what counts)
         let env = [
             (
@@ -557,7 +557,7 @@ third
     #[cfg(windows)]
     #[test]
     fn drop_ends_descendants_of_an_exited_root() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let command = crate::proc::tests::tree_command(dir.path());
         let args = command
             .get_args()
@@ -603,33 +603,8 @@ third
             assert!(std::time::Instant::now() < deadline, "no pid");
             thread::sleep(Duration::from_millis(10));
         };
-        use windows_sys::Win32::{
-            Foundation::CloseHandle,
-            System::Threading::{
-                GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-            },
-        };
-        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        assert!(
-            !handle.is_null(),
-            "descendant is not running: {}",
-            std::io::Error::last_os_error()
-        );
-        let is_running = || {
-            let mut code = 0;
-            assert_ne!(unsafe { GetExitCodeProcess(handle, &mut code) }, 0);
-            code == 259
-        };
-        assert!(is_running(), "descendant ended before cleanup");
+        let descendant = crate::testing::running_process(pid);
         drop(process);
-        let deadline = std::time::Instant::now() + Duration::from_secs(1);
-        while is_running() && std::time::Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(10));
-        }
-        let survived = is_running();
-        unsafe {
-            CloseHandle(handle);
-        }
-        assert!(!survived, "descendant {pid} survived dropping LineProcess");
+        crate::testing::wait_for_process_exit(&descendant);
     }
 }

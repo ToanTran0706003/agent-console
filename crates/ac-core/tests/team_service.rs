@@ -75,12 +75,12 @@ struct Fixture {
     data: PathBuf,
     args: PathBuf,
     repo: TestRepo,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
 }
 
 impl Fixture {
     fn new() -> Fixture {
-        let data = tempfile::tempdir().unwrap();
+        let data = ac_core::testing::temp_dir();
         let sink = RecordingSink::new();
         let core = Core::open(data.path(), sink.clone()).unwrap();
         let repo = TestRepo::new();
@@ -980,7 +980,7 @@ fn stop_all_drops_queue_and_denies_requests() {
 // S-TEAM-10
 #[test]
 fn stale_team_dirs_removed_at_start() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let stale = data.path().join("team").join("old-lead");
     std::fs::create_dir_all(&stale).unwrap();
     std::fs::write(stale.join("mcp.json"), "{}").unwrap();
