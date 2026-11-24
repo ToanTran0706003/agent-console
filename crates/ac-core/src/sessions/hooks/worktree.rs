@@ -314,7 +314,7 @@ mod tests {
     fn r8_before_remove_unlinks_without_archive_or_recursion() {
         let repo = crate::testing::TestRepo::new();
         repo.commit_file(".gitignore", "node_modules/\n");
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
         let mut project = core
             .projects
@@ -399,7 +399,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn g2_linked_directory_replaces_checkout_copy() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let repo = dir.path().join("repo");
         let destination = dir.path().join("worktree");
         for path in [&repo, &destination] {

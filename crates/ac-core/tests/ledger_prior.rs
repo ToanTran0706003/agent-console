@@ -12,8 +12,8 @@ use serde_json::Value;
 
 const LEDGER: &str = "# Ledger\n\n## TICKET-12 — Gift\n- **Retest** 2026-11-10. Commit `abc123`.\n- **Tried, rejected**:\n  - merge by product code — same bug\n  - round in view\n\n## TICKET-123 — Other\n";
 
-fn setup() -> (Core, tempfile::TempDir, String) {
-    let dir = tempfile::tempdir().unwrap();
+fn setup() -> (ac_core::testing::TestDir, Core, String) {
+    let dir = ac_core::testing::temp_dir();
     let core = Core::open(&dir.path().join("data"), RecordingSink::new()).unwrap();
     let pid = core
         .projects
@@ -41,13 +41,13 @@ fn setup() -> (Core, tempfile::TempDir, String) {
         )
         .unwrap();
     std::fs::write(dir.path().join("LEDGER.md"), LEDGER).unwrap();
-    (core, dir, pid)
+    (dir, core, pid)
 }
 
 // S-LG-5
 #[test]
 fn prior_for_text_finds_section() {
-    let (core, _dir, pid) = setup();
+    let (_dir, core, pid) = setup();
     let p = core
         .ledger
         .prior_for_text(&pid, "TICKET-12 again")
@@ -62,7 +62,7 @@ fn prior_for_text_finds_section() {
 
 #[test]
 fn prior_context_format() {
-    let (core, _dir, pid) = setup();
+    let (_dir, core, pid) = setup();
     let mut p = core
         .ledger
         .prior_for_text(&pid, "TICKET-12")
@@ -76,7 +76,7 @@ fn prior_context_format() {
 
 #[test]
 fn prior_handles_missing_file_and_disabled_config() {
-    let (core, dir, pid) = setup();
+    let (dir, core, pid) = setup();
     std::fs::remove_file(dir.path().join("LEDGER.md")).unwrap();
     assert!(core.ledger.prior(&pid, "TICKET-12").unwrap().is_none());
     core.projects
@@ -108,7 +108,7 @@ async fn wait_until(condition: impl Fn() -> bool) {
 
 #[tokio::test]
 async fn new_session_gets_notice_and_first_message_prefix() {
-    let (core, dir, pid) = setup();
+    let (dir, core, pid) = setup();
     let log = dir.path().join("stdin.jsonl");
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/protocol/claude-stream-json-permission.jsonl");

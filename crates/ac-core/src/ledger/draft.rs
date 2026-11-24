@@ -265,7 +265,7 @@ mod tests {
     // (Windows names are not case-sensitive).
     #[test]
     fn ledger_draft_spawn_has_no_cwd_search() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         for user_value in [None, Some("0")] {
             let mut settings = crate::model::Settings {
                 claude_path: Some(

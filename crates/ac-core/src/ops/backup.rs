@@ -797,16 +797,13 @@ mod tests {
     };
 
     fn setup() -> (
-        tempfile::TempDir,
+        crate::testing::TestDir,
         crate::Core,
         Arc<RecordingRunner>,
         OpsService,
         Host,
     ) {
-        let dir = tempfile::Builder::new()
-            .prefix("ac-m14-fixb-")
-            .tempdir()
-            .unwrap();
+        let dir = crate::testing::temp_dir();
         let core = crate::Core::open(dir.path(), Arc::new(NullSink)).unwrap();
         let host = core.hosts.add_ssh("demo").unwrap();
         let runner = Arc::new(RecordingRunner::default());

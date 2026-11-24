@@ -24,7 +24,7 @@ fn stub(dir: &Path, body: &str) {
 
 #[test]
 fn open_in_editor_runs_code_through_cmd() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = ac_core::testing::temp_dir();
     let bin = temp.path().join("bin");
     fs::create_dir(&bin).unwrap();
     // a folder with spaces, Vietnamese letters and an ampersand must reach `code` as one argument

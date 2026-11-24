@@ -17,11 +17,11 @@ struct World {
     settings: Arc<SettingsService>,
     sink: Arc<RecordingSink>,
     project: Project,
-    _dir: tempfile::TempDir,
+    _dir: ac_core::testing::TestDir,
 }
 
 fn world() -> World {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let db = Arc::new(Db::open_in_memory().unwrap());
     let sink = RecordingSink::new();
     let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));

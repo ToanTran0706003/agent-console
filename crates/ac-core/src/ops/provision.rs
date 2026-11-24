@@ -655,14 +655,11 @@ mod tests {
     struct Fixture {
         core: crate::Core,
         runner: std::sync::Arc<crate::ops::RecordingRunner>,
-        dir: tempfile::TempDir,
+        dir: crate::testing::TestDir,
     }
     impl Fixture {
         fn new() -> Self {
-            let dir = tempfile::Builder::new()
-                .prefix("ac-m14-t07-")
-                .tempdir()
-                .unwrap();
+            let dir = crate::testing::temp_dir();
             let core = crate::Core::open(dir.path(), std::sync::Arc::new(crate::events::NullSink))
                 .unwrap();
             let runner = std::sync::Arc::new(crate::ops::RecordingRunner::default());

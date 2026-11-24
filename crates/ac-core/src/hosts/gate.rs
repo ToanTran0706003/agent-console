@@ -561,7 +561,7 @@ pub(crate) mod tests {
             "conversation",
             "health",
         ] {
-            let dir = tempfile::TempDir::new().unwrap();
+            let dir = crate::testing::temp_dir();
             let marker = dir.path().join("ran.txt");
             let host = crate::model::Host {
                 id: "host".into(),
@@ -762,7 +762,7 @@ pub(crate) mod tests {
     #[test]
     fn ready_is_rechecked_after_admission_and_a_refused_command_never_starts() {
         use std::sync::atomic::{AtomicBool, Ordering};
-        let dir = tempfile::TempDir::new().unwrap();
+        let dir = crate::testing::temp_dir();
         let marker = dir.path().join("ran.txt");
         let command = || {
             let mut command = proc::cmd("cmd.exe");

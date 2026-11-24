@@ -273,7 +273,7 @@ mod tests {
     // stops that; the user's launch settings do not take it back (Windows names are not case-sensitive).
     #[test]
     fn commit_message_spawn_has_no_cwd_search() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let recipe = Recipe {
             agent: RecipeAgent::Claude,
             ..Default::default()
@@ -306,7 +306,7 @@ mod tests {
     // S-SE-12: containment failure must reject the recipe and reap the spawned parent.
     #[tokio::test]
     async fn recipe_rejects_unassigned_job_and_reaps_child() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let script = dir.path().join("recipe.cmd");
         std::fs::write(&script, "@echo {\"result\":\"must be rejected\"}\r\n").unwrap();
         let settings = Settings {

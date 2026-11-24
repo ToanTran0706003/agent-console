@@ -413,7 +413,7 @@ mod tests {
     // S-VM-10: execute the production guard only against disposable synthetic Git repositories.
     #[test]
     fn remote_remove_preserves_ignored_files() {
-        let temp = tempfile::TempDir::new().unwrap();
+        let temp = crate::testing::temp_dir();
         let script = r#"
             set -eu
             case "$2" in /*) temp=$2 ;; *) temp=$(cygpath -u -- "$2") ;; esac

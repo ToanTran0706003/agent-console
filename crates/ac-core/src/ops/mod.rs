@@ -701,8 +701,8 @@ mod tests {
     use super::*;
     use crate::hosts::maintenance;
     use crate::model::{SessionState, TeamRole};
-    fn service() -> (tempfile::TempDir, crate::Core, OpsService) {
-        let dir = tempfile::tempdir().unwrap();
+    fn service() -> (crate::testing::TestDir, crate::Core, OpsService) {
+        let dir = crate::testing::temp_dir();
         let core = crate::Core::open(dir.path(), Arc::new(crate::events::NullSink)).unwrap();
         let ops = OpsService::new(
             Arc::new(RecordingRunner::default()),
@@ -1205,7 +1205,7 @@ mod tests {
     // S-OPS-8
     #[test]
     fn spawn_to_file_caps_and_never_overwrites() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let out = dir.path().join("output");
         let exe = std::env::current_exe().unwrap();
         let args: Vec<OsString> = [

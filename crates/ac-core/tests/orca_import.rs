@@ -1,5 +1,6 @@
 use std::{fs, path::Path};
 
+use ac_core::testing::TestDir;
 use ac_core::{
     events::RecordingSink,
     model::{Provider, SettingsPatch},
@@ -7,16 +8,15 @@ use ac_core::{
 };
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
-use tempfile::TempDir;
 
 struct Fixture {
-    temp: TempDir,
     root: std::path::PathBuf,
     core: Core,
+    temp: TestDir,
 }
 impl Fixture {
     fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = ac_core::testing::temp_dir();
         let root = temp.path().join("orca");
         fs::create_dir_all(root.join("profiles/local-default")).unwrap();
         let core = Core::open_with_orca_root(

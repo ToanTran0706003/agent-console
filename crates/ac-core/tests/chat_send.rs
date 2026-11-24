@@ -22,6 +22,12 @@ struct Harness {
     _repo: TestRepo,
 }
 
+impl Drop for Harness {
+    fn drop(&mut self) {
+        self.core.shutdown();
+    }
+}
+
 fn setup(fixture: &str, auto: bool, crash: bool) -> Harness {
     let data = temp_dir();
     let sink = RecordingSink::new();

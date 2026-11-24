@@ -381,7 +381,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_claude_check_reads_stdout_whatever_the_exit_code() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let out = fake_cli(
             dir.path(),
             &format!("if \"%1 %2\"==\"auth status\" (echo {CLAUDE_OUT}& exit /b 1)\r\nexit /b 2"),
@@ -409,7 +409,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_codex_check_falls_back_to_login_status() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let cli = fake_cli(
             dir.path(),
             "if \"%1\"==\"app-server\" exit /b 1\r\nif \"%1 %2\"==\"login status\" (echo Logged in using ChatGPT 1>&2& exit /b 0)\r\nexit /b 2",

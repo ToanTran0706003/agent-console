@@ -4641,7 +4641,7 @@ mod tests {
 
     #[test]
     fn a_project_server_named_ac_team_is_refused_and_others_are_not() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         assert!(check_mcp_name(dir.path()).is_ok(), "no file");
         let write = |text: &str| std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
         // a file that does not parse is not known to be free of the name: the lead does not start
@@ -4659,7 +4659,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_server_name_that_claude_turns_into_ac_team_is_refused_too() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let named = |name: &str| {
             let text = json!({"mcpServers": {"docs": {}, name: {"command": "x"}}}).to_string();
             std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
@@ -4697,7 +4697,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_file_that_cannot_be_read_as_a_whole_is_not_known_to_be_free() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let path = dir.path().join(".mcp.json");
         let checked = |bytes: &[u8]| {
             std::fs::write(&path, bytes).unwrap();
@@ -4734,7 +4734,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_folder_named_mcp_json_is_refused_as_unreadable() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         std::fs::create_dir(dir.path().join(".mcp.json")).unwrap();
         assert_eq!(
             check_mcp_name(dir.path()).unwrap_err().to_string(),
@@ -4843,7 +4843,7 @@ mod tests {
             std::fs::write(dir.join(".codex").join("config.toml"), text).unwrap();
         };
         let own = "[mcp_servers.ac_team]\nenabled = false\n";
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let (repo, sub) = (tmp.path().join("repo"), tmp.path().join("repo").join("sub"));
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::create_dir_all(repo.join(".git")).unwrap();
@@ -4883,7 +4883,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_codex_lead_is_told_when_the_project_config_has_an_ac_team_of_its_own() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
                 .unwrap();
@@ -4976,7 +4976,7 @@ enabled = false
     // file of another folder
     #[test]
     fn a_codex_config_that_is_a_link_is_not_read() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let own = "[mcp_servers.ac_team]
 enabled = false
 ";
@@ -5011,7 +5011,7 @@ enabled = false
     #[cfg(windows)]
     #[test]
     fn a_codex_folder_that_is_a_link_is_not_read() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let own = "[mcp_servers.ac_team]\nenabled = false\n";
         let elsewhere = tmp.path().join("elsewhere");
         std::fs::create_dir_all(&elsewhere).unwrap();
@@ -8465,7 +8465,7 @@ enabled = false
             }
         }
         {
-            let data = tempfile::tempdir().unwrap();
+            let data = crate::testing::temp_dir();
             let runtime = Arc::new(PretendRuntime::default());
             let core = Core::open_with_runtime(data.path(), RecordingSink::new(), runtime.clone())
                 .unwrap();

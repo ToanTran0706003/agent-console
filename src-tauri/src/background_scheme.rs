@@ -201,13 +201,6 @@ mod tests {
         }
     }
 
-    struct TestDir(std::path::PathBuf);
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     // S-BG-2: even a correctly shaped stale or foreign name cannot read a file.
     #[test]
     fn background_serves_only_current_file_and_fails_closed_without_state() {
@@ -215,14 +208,13 @@ mod tests {
             background::BackgroundService, db::Db, events::RecordingSink, settings::SettingsService,
         };
         use std::sync::Arc;
-        let dir = TestDir(std::env::temp_dir().join(ac_core::ids::new_id()));
-        std::fs::create_dir(&dir.0).unwrap();
+        let dir = ac_core::testing::temp_dir();
         let settings = Arc::new(SettingsService::new(
             Arc::new(Db::open_in_memory().unwrap()),
             RecordingSink::new(),
         ));
-        let service = BackgroundService::new(dir.0.clone(), settings);
-        let source = dir.0.join("private-source.gif");
+        let service = BackgroundService::new(dir.path().to_path_buf(), settings);
+        let source = dir.path().join("private-source.gif");
         // One complete 1x1 GIF, including a frame and trailer.
         let bytes = b"GIF89a\x01\0\x01\0\0\0\0\x2c\0\0\0\0\x01\0\x01\0\0\x02\x01\0\0\x3b";
         std::fs::write(&source, bytes).unwrap();
@@ -231,7 +223,7 @@ mod tests {
         // Keep unauthorized files present: a missing file must not mask a missing CURRENT check.
         for name in [old.as_str(), CURRENT] {
             std::fs::write(
-                dir.0.join("background").join(name),
+                dir.path().join("background").join(name),
                 b"private old wallpaper",
             )
             .unwrap();

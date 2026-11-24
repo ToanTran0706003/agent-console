@@ -1,9 +1,9 @@
 use ac_core::{events::RecordingSink, model::*, testing::TestRepo, Core};
 
-fn setup() -> (Core, tempfile::TempDir, TestRepo, Project) {
-    let data = tempfile::tempdir().unwrap();
-    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+fn setup() -> (ac_core::testing::TestDir, TestRepo, Core, Project) {
+    let data = ac_core::testing::temp_dir();
     let repo = TestRepo::new();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let project = core
         .projects
         .add(AddProjectInput {
@@ -12,13 +12,13 @@ fn setup() -> (Core, tempfile::TempDir, TestRepo, Project) {
         })
         .unwrap()
         .remove(0);
-    (core, data, repo, project)
+    (data, repo, core, project)
 }
 
 // S-LG-1
 #[test]
 fn invalid_ticket_pattern_rejected() {
-    let (core, _data, _repo, p) = setup();
+    let (_data, _repo, core, p) = setup();
     let err = core
         .projects
         .update(
@@ -39,7 +39,7 @@ fn invalid_ticket_pattern_rejected() {
 // S-LG-1
 #[test]
 fn ledger_path_outside_root_is_rejected() {
-    let (core, _data, _repo, p) = setup();
+    let (_data, _repo, core, p) = setup();
     for bad in ["../LEDGER.md", "C:\\LEDGER.md", "docs/../../x.md"] {
         let err = core
             .projects
@@ -71,8 +71,8 @@ fn patch_ledger(path: &str) -> ProjectPatch {
 #[cfg(windows)]
 #[test]
 fn ledger_path_rejects_junction_escape_even_with_missing_parents() {
-    let root = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
+    let root = ac_core::testing::temp_dir();
+    let outside = ac_core::testing::temp_dir();
     let link = root.path().join("link");
     let output = ac_core::proc::cmd("cmd")
         .args(["/C", "mklink", "/J"])
@@ -123,7 +123,7 @@ fn old_project_config_without_ledger_still_loads() {
 
 #[test]
 fn session_ticket_set_on_create_and_on_first_message() {
-    let (core, _data, _repo, p) = setup();
+    let (_data, _repo, core, p) = setup();
     core.projects
         .update(
             &p.id,
@@ -160,4 +160,5 @@ fn session_ticket_set_on_create_and_on_first_message() {
         core.sessions.get(&s2.id).unwrap().ticket.as_deref(),
         Some("TICKET-40")
     );
+    core.chat.sleep(&s2.id).unwrap();
 }

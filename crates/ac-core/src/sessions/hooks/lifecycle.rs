@@ -490,7 +490,7 @@ mod tests {
     // LaunchProbe replaces every runtime start, so no host/agent can be contacted.
     #[test]
     fn restart_never_reattaches() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let launch = Arc::new(LaunchProbe::default());
         let core =
             Core::open_with_runtime(dir.path(), RecordingSink::new(), launch.clone()).unwrap();

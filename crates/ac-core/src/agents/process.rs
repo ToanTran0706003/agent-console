@@ -339,7 +339,7 @@ mod tests {
             "--nocapture",
         ]
         .map(String::from);
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         // the launch settings of the user say 0 (this process may carry the variable itself: the user's own is what counts)
         let env = [
             (

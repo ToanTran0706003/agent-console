@@ -99,12 +99,12 @@ fn avif(animated: bool) -> Vec<u8> {
     out
 }
 fn service() -> (
-    tempfile::TempDir,
+    crate::testing::TestDir,
     BackgroundService,
     Arc<Db>,
     Arc<RecordingSink>,
 ) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::testing::temp_dir();
     let db = Arc::new(Db::open_in_memory().unwrap());
     let sink = RecordingSink::new();
     let settings = Arc::new(SettingsService::new(db.clone(), sink.clone()));
@@ -504,7 +504,7 @@ fn bg_clear_save_failure_preserves_previous_file() {
 
 #[test]
 fn bg_startup_sweeps_background_folder() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::testing::temp_dir();
     let folder = dir.path().join("background");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("orphan.tmp"), b"temp").unwrap();

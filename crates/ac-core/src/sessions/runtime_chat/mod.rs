@@ -1830,7 +1830,7 @@ mod lifecycle_tests {
     #[test]
     fn usage_all_reads_the_process_tree_of_a_running_agent() {
         for kind in [AgentKind::Claude, AgentKind::Codex] {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = crate::testing::temp_dir();
             let core = Arc::new(Core::open(dir.path(), RecordingSink::new()).unwrap());
             let project = core
                 .projects
@@ -1924,7 +1924,7 @@ mod lifecycle_tests {
     // same held handle of an agent that runs is busy (a send holds it): it exists, it was just not read.
     #[test]
     fn usage_all_skips_a_stopped_agent_whose_handle_is_held() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
         let agent = core.chat.agent("agent");
         assert!(!core.chat.is_running("agent"));
@@ -1948,7 +1948,7 @@ mod lifecycle_tests {
     // S-SB-7, S-CH-10
     #[test]
     fn forget_only_discards_stopped_session_runtime_memory() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
         let chat = &core.chat;
         let agent = chat.agent("session");
@@ -1982,7 +1982,7 @@ mod lifecycle_tests {
     // S-SB-7, S-CH-1
     #[test]
     fn delete_holds_operation_until_row_is_gone_and_waiting_send_is_not_found() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
         let project = core
             .projects
@@ -2437,7 +2437,7 @@ mod tests {
     // S-UB-5
     #[test]
     fn team_restore_exit_before_handoff_keeps_message_claimable() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             RecordingSink::new(),
@@ -2489,7 +2489,7 @@ mod tests {
     // stays in the queue, claimable again by the next restore.
     #[test]
     fn team_restore_unsent_write_keeps_message_claimable() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             RecordingSink::new(),
@@ -2541,7 +2541,7 @@ mod tests {
     // S-UB-5
     #[test]
     fn team_message_delivery_acknowledges_only_success() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             RecordingSink::new(),
@@ -2632,7 +2632,7 @@ mod tests {
     #[test]
     fn failed_send_restores_state_reports_error_and_keeps_prefix() {
         for steer in [false, true] {
-            let data = tempfile::tempdir().unwrap();
+            let data = crate::testing::temp_dir();
             let core = crate::Core::open(data.path(), RecordingSink::new()).unwrap();
             let project = core
                 .projects

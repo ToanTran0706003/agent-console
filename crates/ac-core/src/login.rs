@@ -284,7 +284,7 @@ mod tests {
     }
 
     fn assert_sign_in_env(use_pty: bool) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         for provider in [Provider::Claude, Provider::Codex] {
             for configured in [false, true] {
                 let mut settings = crate::model::Settings::default();
@@ -356,7 +356,7 @@ mod tests {
     // starts a shim); the user's launch settings do not take it back (Windows names are not case-sensitive).
     #[test]
     fn login_spawn_has_no_cwd_search() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let shim = dir.path().join("agent.cmd");
         std::fs::write(&shim, "").unwrap();
         let exe = std::env::current_exe().unwrap();
@@ -409,7 +409,7 @@ mod tests {
     fn hidden_login_cancel_closes_unterminated_url_callbacks() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let script = dir.path().join("waiting.cmd");
         std::fs::write(
             &script,
@@ -461,7 +461,7 @@ mod tests {
     // S-AC-7
     #[test]
     fn hidden_login_deadline_includes_descendant_pipes() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         crate::proc::tests::release_tree(dir.path());
         let start = std::time::Instant::now();
         let result = run_hidden(

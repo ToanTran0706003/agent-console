@@ -18,12 +18,18 @@ struct TestCore {
     session: Session,
     log: PathBuf,
     args: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: TestRepo,
 }
 
+impl Drop for TestCore {
+    fn drop(&mut self) {
+        self.core.shutdown();
+    }
+}
+
 fn rt(fixture: &str, extra_env: Vec<(String, String)>) -> TestCore {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
     let repo = TestRepo::new();
@@ -112,7 +118,7 @@ fn transcript_kinds(core: &Core, id: &str) -> Vec<String> {
 #[tokio::test]
 async fn claude_subagent_events_are_stored_and_broadcast_during_the_turn() {
     use serde_json::json;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let fixture = dir.path().join("replay.jsonl");
     let raw = include_str!("../../../fixtures/protocol/claude-subagent.jsonl");
     let replay = [
@@ -197,7 +203,7 @@ async fn claude_subagent_events_are_stored_and_broadcast_during_the_turn() {
 
 #[tokio::test]
 async fn core_drops_inside_tokio_test() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     assert_eq!(core.rt.as_ref().unwrap().metrics().num_workers(), 2);
     let sessions = Arc::downgrade(&core.sessions);
@@ -210,7 +216,7 @@ async fn core_drops_inside_tokio_test() {
 // S-SB-7, S-CH-10
 #[tokio::test]
 async fn delete_session_forgets_commands_and_ends_the_process() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let fixture = init_only_fixture(dir.path());
     let t = rt(
         "claude-commands.jsonl",
@@ -246,7 +252,7 @@ async fn delete_session_forgets_commands_and_ends_the_process() {
 // S-SB-8, S-CH-10, S-NT-2
 #[tokio::test]
 async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let fixture = init_only_fixture(dir.path());
     let t = rt(
         "claude-commands.jsonl",
@@ -532,7 +538,7 @@ fn init_only_fixture(dir: &Path) -> String {
 // S-CH-10
 #[tokio::test]
 async fn the_commands_of_the_agent_are_announced_kept_while_it_sleeps_and_sent_again_on_wake() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let fixture = init_only_fixture(dir.path());
     let t = rt(
         "claude-commands.jsonl",
@@ -692,7 +698,7 @@ fn blocked_handle_does_not_block_another_session() {
 // S-CH-1: sending to a CLI that never reads stdin must leave Sleep responsive.
 #[tokio::test]
 async fn nonreading_agent_does_not_block_send_or_sleep() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let gate = dir.path().join("stdin.gate");
     let t = rt(
         "claude-steer.jsonl",
@@ -891,7 +897,7 @@ async fn first_turn_persists_transcript_and_states() {
 
 #[tokio::test]
 async fn codex_session_runs_through_chat_runtime() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
     let repo = TestRepo::new();

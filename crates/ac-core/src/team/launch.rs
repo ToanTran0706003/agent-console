@@ -363,7 +363,6 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
-    use tempfile::TempDir;
 
     fn terminal(mode: Option<PermissionMode>, agent: AgentKind) -> TerminalTeamArgs {
         terminal_args(
@@ -460,7 +459,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn writing_and_removing_reject_invalid_session_paths() {
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let invalid = data.path().join("team").join("bad_id");
         let ep = TeamEndpoint {
             port: 43210,
@@ -556,7 +555,7 @@ mod tests {
 
     #[test]
     fn mcp_config_shape() {
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let ep = TeamEndpoint {
             port: 43210,
             token: "quote\"backslash\\token".into(),
@@ -628,7 +627,7 @@ mod tests {
     #[test]
     fn team_urls_use_ipv4_loopback() {
         const LOOPBACK: &str = "http://127.0.0.1:";
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let ep = TeamEndpoint {
             port: 43210,
             token: "secret".into(),
@@ -660,7 +659,7 @@ mod tests {
 
     #[test]
     fn stale_dirs_removed() {
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let root = data.path().join("team");
         let a = root.join("a");
         let b = root.join("b");
@@ -690,8 +689,8 @@ mod tests {
     fn cleanup_does_not_follow_junctions() {
         // Exercise a real Windows junction without requiring symlink privileges.
         use std::os::windows::process::CommandExt;
-        let data = TempDir::new().unwrap();
-        let outside = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
+        let outside = crate::testing::temp_dir();
         fs::write(outside.path().join("keep"), b"must survive").unwrap();
         let root = data.path().join("team");
         let session = root.join("sid");
@@ -734,7 +733,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn cleanup_through_junction_keeps_outside_files() {
-        let temp = TempDir::new().unwrap();
+        let temp = crate::testing::temp_dir();
         let real = temp.path().join("real");
         let link = temp.path().join("link");
         let outside = temp.path().join("outside");
@@ -781,7 +780,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn team_files_are_private_to_owner_and_system() {
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let icacls =
             PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
                 .join("System32")

@@ -828,7 +828,7 @@ mod tests {
             Exit(Option<i32>, std::thread::ThreadId),
         }
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let manager = PtyManager::new();
         let (events, received) = std::sync::mpsc::channel();
         let raw = Arc::new(Mutex::new(Vec::new()));

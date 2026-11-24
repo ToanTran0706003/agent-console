@@ -3,8 +3,8 @@ use ac_core::{events::RecordingSink, model::*, Core};
 // S-SE-14: deletion, failed creates and restart cannot shrink the lifetime counter.
 #[test]
 fn se_lifetime_counter_survives_deletion_and_reopen() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
+    let folder = ac_core::testing::temp_dir();
     let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
     let value = serde_json::to_value(core.usage_stats(None).unwrap()).unwrap();
     assert_eq!(value["sessions_created"], 0);
@@ -49,7 +49,7 @@ fn se_lifetime_counter_survives_deletion_and_reopen() {
 
 #[test]
 fn settings_roundtrip_and_event() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(dir.path(), sink.clone()).unwrap();
     assert_eq!(core.settings.get().unwrap(), Settings::default());
@@ -74,7 +74,7 @@ fn settings_roundtrip_and_event() {
 
 #[test]
 fn settings_ignore_unknown_keys() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
     core.db.conn().execute("INSERT INTO settings(key, value_json) VALUES ('from_the_future', '42'), ('theme', '\"purple\"')", []).unwrap();
     let s = core.settings.get().unwrap();
@@ -83,7 +83,7 @@ fn settings_ignore_unknown_keys() {
 
 #[test]
 fn core_open_reports_unwritable_dir() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let file = dir.path().join("not-a-dir");
     std::fs::write(&file, "x").unwrap();
     let err = Core::open(&file, RecordingSink::new())
@@ -104,7 +104,7 @@ fn schema_has_all_tables() {
 
 #[test]
 fn core_open_reports_corrupt_db() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     std::fs::write(
         dir.path().join("agent-console.db"),
         "this is not a sqlite database, just text".repeat(50),
@@ -118,7 +118,7 @@ fn core_open_reports_corrupt_db() {
 
 #[test]
 fn file_database_uses_wal_with_normal_synchronous_on_every_open() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let path = dir.path().join("db.sqlite");
     for _ in 0..2 {
         let db = ac_core::db::Db::open(&path).unwrap();
@@ -136,7 +136,7 @@ fn file_database_uses_wal_with_normal_synchronous_on_every_open() {
 
 #[test]
 fn opens_a_version_six_database_without_reapplying_migrations() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let path = dir.path().join("v6.sqlite");
     {
         let conn = rusqlite::Connection::open(&path).unwrap();

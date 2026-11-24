@@ -250,8 +250,8 @@ fn map_hook_ignores_unknown_event() {
     }
 }
 
-fn core_session() -> (Core, tempfile::TempDir, String) {
-    let dir = tempfile::tempdir().unwrap();
+fn core_session() -> (ac_core::testing::TestDir, Core, String) {
+    let dir = ac_core::testing::temp_dir();
     let core =
         Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime)).unwrap();
     let folder = dir.path().join("project");
@@ -271,12 +271,12 @@ fn core_session() -> (Core, tempfile::TempDir, String) {
             ..Default::default()
         })
         .unwrap();
-    (core, dir, session.id)
+    (dir, core, session.id)
 }
 
 #[test]
 fn hooks_apply_transcript_state_and_ready() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     hooks::set_permission_wait(&core.team, std::time::Duration::ZERO);
     core.sessions
         .set_state_input(&sid, StateInput::Spawned)
@@ -395,7 +395,7 @@ fn resolved(core: &Core, sid: &str, count: usize, auto: bool) {
 // S-TEAM-12
 #[test]
 fn hook_permission_allow_from_app() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let rx = permission(&core, &sid);
     let ids = pending(&core, &sid, 1);
     assert!(rx.try_recv().is_err(), "HTTP reply must be held");
@@ -434,7 +434,7 @@ fn hook_permission_allow_from_app() {
 
 #[test]
 fn hook_permission_deny_from_app() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let rx = permission(&core, &sid);
     let ids = pending(&core, &sid, 1);
     core.answer_permission(&sid, &ids[0], PermissionDecision::Deny { reason: None })
@@ -459,7 +459,7 @@ fn stop_and_assert_one_resolution(core: &Core, sid: &str, id: &str) {
 // S-TEAM-12
 #[test]
 fn hook_timeout_returns_empty_reply_not_allow() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     hooks::set_permission_wait(&core.team, Duration::from_millis(30));
     let reply = permission(&core, &sid)
         .recv_timeout(Duration::from_secs(2))
@@ -476,7 +476,7 @@ fn hook_timeout_returns_empty_reply_not_allow() {
 #[test]
 fn post_tool_use_cancels_wait() {
     for name in ["PostToolUse", "Stop"] {
-        let (core, _dir, sid) = core_session();
+        let (_dir, core, sid) = core_session();
         let rx = permission(&core, &sid);
         pending(&core, &sid, 1);
         let body = json!({"hook_event_name":name,"tool_use_id":"tool"}).to_string();
@@ -493,7 +493,7 @@ fn post_tool_use_cancels_wait() {
 
 #[test]
 fn answer_from_other_session_does_not_resolve() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let session = core.sessions.get(&sid).unwrap();
     let other = core
         .sessions
@@ -527,7 +527,7 @@ fn answer_from_other_session_does_not_resolve() {
 
 #[test]
 fn held_waits_are_capped() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let mut waits = vec![];
     for n in 1..=8 {
         waits.push(permission(&core, &sid));
@@ -558,7 +558,7 @@ fn held_waits_are_capped() {
 
 #[test]
 fn held_waits_have_a_global_cap() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let project_id = core.sessions.get(&sid).unwrap().project_id;
     let mut waits = vec![];
     for _ in 0..3 {
@@ -591,7 +591,7 @@ fn held_waits_have_a_global_cap() {
 
 #[test]
 fn over_cap_request_appends_nothing() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let mut waits = vec![];
     for n in 1..=8 {
         waits.push(permission(&core, &sid));
@@ -618,7 +618,7 @@ fn over_cap_request_appends_nothing() {
 
 #[test]
 fn oversize_tool_input_is_not_held() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     hooks::set_permission_wait(&core.team, Duration::from_secs(1));
     // The serialized UTF-8 input, including JSON escaping, is the bound.
     for input in [json!("é".repeat(32768)), json!("\n".repeat(32768))] {
@@ -640,7 +640,7 @@ fn oversize_tool_input_is_not_held() {
 
 #[test]
 fn state_restore_failure_records_auto_deny_not_allow() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let first = permission(&core, &sid);
     let ids = pending(&core, &sid, 1);
     let second = permission(&core, &sid);
@@ -681,7 +681,7 @@ fn state_restore_failure_records_auto_deny_not_allow() {
 
 #[test]
 fn shutdown_releases_held_waits() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let rx = permission(&core, &sid);
     pending(&core, &sid, 1);
     core.team.shutdown();
@@ -693,13 +693,13 @@ fn shutdown_releases_held_waits() {
 
 #[tokio::test]
 async fn client_disconnect_ends_wait_with_auto_deny() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let team = core.team.clone();
     let handler: Handler = Arc::new(move |_, sid, body| hooks::on_hook(&team, sid, &body));
     let tokens = Arc::new(Tokens::default());
     let token = tokens.issue(&sid, false);
     let server =
-        LoopbackServer::start(&tokio::runtime::Handle::current(), tokens, handler).unwrap();
+        LoopbackServer::start(&tokio::runtime::Handle::current(), tokens, handler.clone()).unwrap();
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", server.port))
         .await
         .unwrap();
@@ -732,7 +732,21 @@ async fn client_disconnect_ends_wait_with_auto_deny() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     resolved(&core, &sid, 1, true);
+    stop_loopback(server, handler).await;
+}
+
+async fn stop_loopback(server: LoopbackServer, handler: Handler) {
+    use std::time::Duration;
+
     drop(server);
+    // The listener and blocking requests own copies of the handler, which holds the database open.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while Arc::strong_count(&handler) != 1 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("loopback tasks did not release the handler");
 }
 
 async fn exchange(port: u16, token: &str, sid: &str, body: &str, length: usize) -> String {
@@ -748,7 +762,7 @@ async fn exchange(port: u16, token: &str, sid: &str, body: &str, length: usize) 
 
 #[test]
 fn session_start_preserves_running_subagent() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     for name in ["SubagentStart", "SessionStart", "SubagentStop"] {
         let payload = json!({"hook_event_name": name, "agent_id": "child"});
         assert_eq!(
@@ -764,7 +778,7 @@ fn session_start_preserves_running_subagent() {
 
 #[test]
 fn hook_unknown_session_returns_404() {
-    let (core, _dir, _) = core_session();
+    let (_dir, core, _) = core_session();
     let body = br#"{"hook_event_name":"SessionStart"}"#;
     let reply = hooks::on_hook(&core.team, "unknown", body);
     assert_eq!(reply.status, 404);
@@ -774,7 +788,7 @@ fn hook_unknown_session_returns_404() {
 
 #[test]
 fn hook_stopped_service_returns_503() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     core.team.shutdown();
     let body = br#"{"hook_event_name":"SessionStart"}"#;
     let reply = hooks::on_hook(&core.team, &sid, body);
@@ -786,13 +800,13 @@ fn hook_stopped_service_returns_503() {
 
 #[tokio::test]
 async fn oversize_or_bad_json_hook_is_rejected() {
-    let (core, _dir, sid) = core_session();
+    let (_dir, core, sid) = core_session();
     let team = core.team.clone();
     let handler: Handler = Arc::new(move |_, sid, body| hooks::on_hook(&team, sid, &body));
     let tokens = Arc::new(Tokens::default());
     let token = tokens.issue(&sid, false);
     let server =
-        LoopbackServer::start(&tokio::runtime::Handle::current(), tokens, handler).unwrap();
+        LoopbackServer::start(&tokio::runtime::Handle::current(), tokens, handler.clone()).unwrap();
     for (body, length, status) in [
         ("{", 1, 400),
         ("[]", 2, 400),
@@ -808,4 +822,5 @@ async fn oversize_or_bad_json_hook_is_rejected() {
     );
     assert!(!hooks::is_ready(&core.team, &sid));
     assert!(core.sessions.transcript_tail(&sid, 100).unwrap().is_empty());
+    stop_loopback(server, handler).await;
 }

@@ -17,12 +17,12 @@ struct Harness {
     core: Core,
     session: Session,
     log: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: TestRepo,
 }
 
 fn setup(fixture: &str, timeout: u64) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     core.settings
         .set(SettingsPatch {

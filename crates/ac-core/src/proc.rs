@@ -867,9 +867,9 @@ pub(crate) mod tests {
     /// A root and its child in one job, both alive until the job closes (`AC_TREE_HOLD`): the folder of the fixture, the
     /// root, the job and the pid of the child.
     #[cfg(windows)]
-    pub(crate) fn held_tree() -> (tempfile::TempDir, std::process::Child, JobGuard, u32) {
+    pub(crate) fn held_tree() -> (crate::testing::TestDir, std::process::Child, JobGuard, u32) {
         use std::time::{Duration, Instant};
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let mut root = tree_command(dir.path());
         root.env("AC_TREE_HOLD", "1")
             .stdout(Stdio::null())
@@ -1232,7 +1232,7 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn a_cmd_shim_on_path_is_found_by_its_bare_name() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         std::fs::write(dir.path().join("fakecli.cmd"), "@echo fakecli 1.2.3\n").unwrap();
         let path = std::env::join_paths([dir.path()]).unwrap();
         let resolved = resolve_in("fakecli", Some(&path), Some(OsStr::new(".CMD"))).unwrap();

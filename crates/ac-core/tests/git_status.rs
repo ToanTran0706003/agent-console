@@ -52,7 +52,7 @@ fn services() -> (Arc<SessionService>, Arc<ProjectService>) {
 
 #[test]
 fn worktree_path_errors_without_worktree() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let (sessions, projects) = services();
     let project = projects
         .add(AddProjectInput {

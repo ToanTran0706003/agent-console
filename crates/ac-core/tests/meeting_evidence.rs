@@ -3,9 +3,8 @@ use ac_core::meeting::evidence::{
     sweep_orphans, MAX_FILE_BYTES, MAX_IMAGE_BYTES, MAX_PER_MESSAGE,
 };
 use ac_core::model::FileBody;
-use ac_core::testing::extend_sparse;
+use ac_core::testing::{extend_sparse, temp_dir};
 use std::{fs, path::Path};
-use tempfile::tempdir;
 
 fn paths(files: &[&Path]) -> Vec<String> {
     files.iter().map(|p| p.to_str().unwrap().into()).collect()
@@ -18,7 +17,7 @@ fn sparse(path: &Path, len: u64) {
 // S-MEET-9
 #[test]
 fn attachment_source_edit_does_not_change_the_copy() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let app = temp.path().join("app");
     fs::create_dir(&app).unwrap();
     let source = temp.path().join("requirements.txt");
@@ -35,7 +34,7 @@ fn attachment_source_edit_does_not_change_the_copy() {
 // S-MEET-9
 #[test]
 fn stage_is_all_or_nothing_and_leaves_no_orphan() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let source = temp.path().join("sample.txt");
     fs::write(&source, "sample").unwrap();
     let missing = temp.path().join("missing.txt");
@@ -48,7 +47,7 @@ fn stage_is_all_or_nothing_and_leaves_no_orphan() {
 // S-MEET-9
 #[test]
 fn evidence_prefix_reads_the_evidence_folder_only() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let repo = temp.path().join("repo");
     let evidence = temp.path().join("evidence");
     fs::create_dir_all(repo.join("evidence")).unwrap();
@@ -84,7 +83,7 @@ fn try_directory_link(link: &Path, target: &Path) -> bool {
 // S-MEET-9
 #[test]
 fn source_cannot_escape_repo_via_dotdot_absolute_or_link() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let repo = temp.path().join("repo");
     let outside = temp.path().join("outside");
     fs::create_dir(&repo).unwrap();
@@ -131,7 +130,7 @@ fn safe_name_blocks_reserved_and_stream_names() {
 // S-MEET-18
 #[test]
 fn limits_reject_before_any_copy() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let root = temp.path();
     let good = root.join("good.txt");
     fs::write(&good, "sample").unwrap();
@@ -170,7 +169,7 @@ fn limits_reject_before_any_copy() {
 // S-MEET-3
 #[test]
 fn staged_files_are_not_in_evidence_until_delivered() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let source = temp.path().join("demo.md");
     fs::write(&source, "sample").unwrap();
     let first = stage(temp.path(), "m1", &paths(&[&source])).unwrap();
@@ -194,7 +193,7 @@ fn staged_files_are_not_in_evidence_until_delivered() {
 // S-MEET-2
 #[test]
 fn windows_path_forms_are_refused_for_a_repository() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let repo = temp.path().join("repo");
     let data = temp.path().join("data");
     fs::create_dir(&repo).unwrap();
@@ -219,7 +218,7 @@ fn windows_path_forms_are_refused_for_a_repository() {
 // S-MEET-2
 #[test]
 fn data_dir_inside_the_repo_is_refused() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let child = temp.path().join("profile");
     fs::create_dir(&child).unwrap();
     assert!(local_repo_path(temp.path(), &child).is_err());
@@ -229,7 +228,7 @@ fn data_dir_inside_the_repo_is_refused() {
 // S-MEET-12
 #[test]
 fn sweep_removes_only_folders_without_a_row() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let root = temp.path();
     let known = meeting_dir(root, "known");
     let orphan = meeting_dir(root, "orphan");
@@ -252,7 +251,7 @@ fn sweep_removes_only_folders_without_a_row() {
 // S-MEET-9
 #[test]
 fn staging_standard_folders_reject_destinations_redirected_outside_app_data() {
-    let temp = tempdir().unwrap();
+    let temp = temp_dir();
     let root = temp.path();
     let outsider = root.join("outside");
     fs::create_dir(&outsider).unwrap();

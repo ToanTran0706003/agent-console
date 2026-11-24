@@ -700,7 +700,7 @@ mod quit_tests {
     // A failed session read is unknown work, never a fabricated count.
     #[test]
     fn running_work_reports_uncounted_sessions() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
             .unwrap();
         core.db
@@ -720,7 +720,7 @@ mod quit_tests {
     // general.7b counts busy chats, not idle processes or terminal session states.
     #[test]
     fn running_work_counts_busy_chats() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
             .unwrap();
         let project = core
@@ -784,7 +784,7 @@ mod quit_tests {
     #[cfg(windows)]
     #[test]
     fn running_work_counts_live_terminals() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
             .unwrap();
         let project = core
@@ -858,7 +858,7 @@ mod monitor_tests {
 
     #[test]
     fn monitor_is_lazy_and_core_watch_uses_the_same_service() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = Core::open(data.path(), Arc::new(events::NullSink)).unwrap();
         assert!(core.monitor.get().is_none());
         assert_eq!(
@@ -887,7 +887,7 @@ mod monitor_tests {
     #[cfg(windows)]
     #[test]
     fn monitor_sessions_reads_terminals_and_folds_the_shell() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = Core::open(data.path(), Arc::new(events::NullSink)).unwrap();
         assert!(core.monitor_sessions().is_empty());
         let spec = || pty::PtySpec {
