@@ -9,6 +9,7 @@ import { useUi } from "./ui";
 import { useUnsent } from "./unsent";
 import { subscribeUsage } from "./usage";
 import { subscribeLedger } from "./ledger";
+import { useLedgerEdits } from "./ledgerEdits";
 import { useCommands } from "./commands";
 
 /**
@@ -78,6 +79,7 @@ export function wireStores(api: Api): () => void {
     // stale or partial load) never deletes a draft: only proof that the session is gone does.
     api.on("session-removed", ({ id }) => {
       useUnsent.getState().remove(id);
+      useLedgerEdits.getState().remove(id);
       if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
     }),
     subscribeUsage(api),

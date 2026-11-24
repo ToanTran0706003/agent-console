@@ -22,6 +22,8 @@ function focusableIn(dialog: HTMLElement) {
 export function Modal(props: {
   title: string;
   onClose: () => void;
+  /** Esc runs this instead of closing (an inline confirm cancels in place); the X and the backdrop still close. */
+  onDismiss?: () => void;
   width?: number;
   size?: "confirm" | "form" | "list";
   description?: string;
@@ -47,8 +49,12 @@ export function Modal(props: {
   const onClose = useRef(props.onClose);
   const opener = useRef(document.activeElement as HTMLElement | null);
   const exiting = useRef<Animation | null>(null);
-  function close() {
+  function close(escape = false) {
     if (props.closeDisabled || exiting.current) return;
+    if (escape && props.onDismiss) {
+      props.onDismiss();
+      return;
+    }
     const el = dialog.current;
     if (!el?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       onClose.current();
@@ -95,7 +101,7 @@ export function Modal(props: {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        requestClose.current();
+        requestClose.current(true);
       } else if (e.key === "Tab") {
         const el = dialog.current!;
         const items = focusableIn(el);

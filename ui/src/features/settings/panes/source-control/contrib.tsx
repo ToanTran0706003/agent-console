@@ -11,6 +11,7 @@ import { Segmented } from "../../primitives/Segmented";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsContribution, SettingsEntry } from "../../registry";
 import { useSettingsBlock } from "../../useSettingsBlock";
+import { TextRow } from "../terminal/fields";
 import "./source-control.css";
 
 type RecipeId = keyof SourceControlSettings["recipes"];
@@ -93,8 +94,13 @@ function useSourceControlWriter() {
   const [error, setError] = useState<string | DescribedError>(""), [saving, setSaving] = useState(false);
   const write = async (patch: Partial<SourceControlSettings>) => {
     setError(""); setSaving(true);
-    try { await setBlock({ ...currentBlock(block), ...patch }); }
-    catch (e) { setError(describeError(e)); }
+    try {
+      await setBlock({ ...currentBlock(block), ...patch });
+      return true;
+    } catch (e) {
+      setError(describeError(e));
+      return false;
+    }
     finally { setSaving(false); }
   };
   return { block, write, error, saving };
@@ -113,6 +119,8 @@ function SourceControlRows() {
     <SettingsRow id="source_control.auto_rename_branch" label={t("settings.g1.autoRename")} description={t("settings.g1.autoRenameDescription")}>
       <Switch id="source_control.auto_rename_branch" checked={block.auto_rename_branch} disabled={saving} onCheckedChange={auto_rename_branch => void write({ auto_rename_branch })} />
     </SettingsRow>
+    <TextRow id="source_control.ledger_model" label={t("settings.g1.ledgerModel")} description={t("settings.g1.ledgerModelDescription")}
+      value={block.ledger_model} disabled={saving} onCommit={ledger_model => write({ ledger_model })} />
     <Disclosure title={t("settings.g1.advanced")}><RecipeEditor recipe="branch_name" advanced /></Disclosure>
     {error && <div className="settings-error" role="alert"><ErrorMessage error={error} /></div>}
   </>;
@@ -147,6 +155,7 @@ export const contributions: SettingsContribution[] = [
     entry("source_control.group_order", "groupOrder", ["git.4", "staged", "changes", "order", "thứ tự", "stage"]),
     entry("source_control.compare_base", "compareBase", ["git.5", "upstream", "compare", "base", "nhánh gốc", "so sánh"]),
     entry("source_control.auto_rename_branch", "autoRename", ["git.6", "rename", "branch", "worktree", "đổi tên", "nhánh"]),
+    entry("source_control.ledger_model", "ledgerModel", ["ledger", "sổ công việc", "sổ ticket", "haiku", "Claude Code"]),
     entry(templateId("branch_name", true), "branchTemplate", ["git.6a", "git.6b", "git.6c", "git.6d", "git.6e", "advanced", "template", "firstPrompt", "assistantMessage", "mẫu lệnh", "nâng cao"]),
   ] },
   { pane: "git", group: "settings.g1.aiDefaults", order: 40, Rows: AiRows, entries: [

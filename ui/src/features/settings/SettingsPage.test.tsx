@@ -28,6 +28,40 @@ it("S-SE-2 search lists matching rows and opens the selected pane", async () => 
   await waitFor(() => expect(screen.getByRole("button", { name: "Send test notification" })).toHaveFocus());
   expect(screen.queryByLabelText("Theme")).toBeNull();
 });
+// S-LG-3
+it("ledger_model_setting_saves_and_is_searchable", async () => {
+  const { api, user, unmount } = renderWithApi(<SettingsPage />);
+  const label = "Model for ledger drafts";
+  fireEvent.change(screen.getByRole("combobox", { name: "Search settings" }), { target: { value: label } });
+  const result = screen.queryByRole("option", { name: new RegExp(label) });
+  expect(result, "Search must find the ledger model setting in English").toBeInTheDocument();
+  await user.click(result!);
+  const input = await screen.findByRole("textbox", { name: label });
+  expect(input).toHaveValue("haiku");
+  expect(input).toHaveAccessibleDescription("A low-cost model works for ledger drafts. Leave blank to use Claude Code’s default model.");
+  await waitFor(() => expect(input).toHaveFocus());
+  await user.clear(input);
+  await user.type(input, "sonnet");
+  await user.tab();
+  await waitFor(() => expect(api.seed.settings.source_control.ledger_model).toBe("sonnet"));
+  unmount();
+
+  setLanguage("vi");
+  const viView = renderWithApi(<SettingsPage />, api);
+  const viLabel = "Model soạn sổ công việc";
+  const search = screen.getByRole("combobox", { name: "Tìm cài đặt" });
+  for (const keyword of ["ticket", "sổ công việc"]) {
+    fireEvent.change(search, { target: { value: keyword } });
+    expect(await screen.findByRole("option", { name: new RegExp(viLabel) })).toBeInTheDocument();
+  }
+  await viView.user.click(await screen.findByRole("option", { name: new RegExp(viLabel) }));
+  const viInput = await screen.findByRole("textbox", { name: viLabel });
+  expect(viInput).toHaveValue("sonnet");
+  expect(viInput).toHaveAccessibleDescription("Bạn có thể dùng model chi phí thấp. Để trống để dùng model mặc định của Claude Code.");
+  await viView.user.clear(viInput);
+  await viView.user.keyboard("{Enter}");
+  await waitFor(() => expect(api.seed.settings.source_control.ledger_model).toBe(""));
+});
 // S-SE-1
 it("custom_prefix_requires_text", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="git" />);
