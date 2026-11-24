@@ -1,0 +1,17 @@
+export default {
+  "team.budgetUsage": "Budget: {used} / {budget} tokens ({pct}%)",
+  "team.budgetUsage.one": "Budget: {used} / {budget} token ({pct}%)",
+  "team.budgetNoLimit": "Budget: {unlimited}",
+  "team.budgetNumber": "{count}",
+  "team.budgetMillions": "{count} million",
+  "team.budgetUnlimited": "Unlimited",
+  "team.budgetEdit": "Edit",
+  "team.budgetInput": "Token budget",
+  "team.budgetDefault": "Follow global settings",
+  "team.budgetDefaultAmount": "Follow global settings ({amount} tokens)",
+  "team.budgetDefaultAmount.one": "Follow global settings ({amount} token)",
+  "team.budgetDefaultUnlimited": "Follow global settings ({unlimited})",
+  "team.budgetZeroHint": "Enter 0 for no limit.",
+  "team.budgetInvalid": "Enter a non-negative whole number.",
+  "team.budgetResume": "Increase the budget to resume",
+};

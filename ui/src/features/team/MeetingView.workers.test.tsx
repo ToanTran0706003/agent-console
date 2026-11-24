@@ -95,7 +95,8 @@ const rule = (sheet: string, selector: string) => [...sheet.matchAll(/([^{}]+)\{
 // S-TEAM-9
 test("limit_line_and_stop_all_two_step", async () => {
   const { api, setView } = await teamApp({ view: mkView({ tokens_used: 400, token_budget: 1000 }) });
-  expect(within(stage()).getByText("2/4 worker · token 40%")).toBeInTheDocument();
+  expect(within(stage()).getByText("2/4 worker")).toBeInTheDocument();
+  expect(within(stage()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
   const button = stop();
   fireEvent.click(button);
   expect(calls(api, "teamStopAll")).toHaveLength(0);
@@ -106,7 +107,8 @@ test("limit_line_and_stop_all_two_step", async () => {
   fireEvent.click(button);
   await waitFor(() => expect(calls(api, "teamStopAll").map(c => c.args)).toEqual([["s-wait"]]));
   setView(mkView({ running: 0, tokens_used: 400, token_budget: 1000 }));
-  expect(within(stage()).getByText("0/4 worker · token 40%")).toBeInTheDocument();
+  expect(within(stage()).getByText("0/4 worker")).toBeInTheDocument();
+  expect(within(stage()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
 });
 
 // T17-02
@@ -201,14 +203,60 @@ test("limit_line_without_budget_has_no_pct", async () => {
 test("limit_pct_floors_and_follows_team_changed", async () => {
   const { setView } = await teamApp({ view: mkView({ token_budget: 1000 }) });
   setView(mkView({ token_budget: 1000, tokens_used: 999 }));
-  expect(within(stage()).getByText("2/4 worker · token 99%")).toBeInTheDocument();
+  expect(within(stage()).getByText("2/4 worker")).toBeInTheDocument();
+  expect(within(stage()).getByText("Ngân sách: 999 / 1.000 token (99 %)")).toBeInTheDocument();
   setView(mkView({ token_budget: 1000, tokens_used: 1000, paused: true }));
-  expect(within(stage()).getByText("2/4 worker · token 100%")).toBeInTheDocument();
+  expect(within(stage()).getByText("2/4 worker")).toBeInTheDocument();
+  expect(within(stage()).getByText("Ngân sách: 1.000 / 1.000 token (100 %)")).toBeInTheDocument();
   const paused = within(stage()).getByText("Nhóm tạm dừng: hết ngân sách token");
   const candidates = [paused, ...stage().querySelectorAll<HTMLElement>("*")].filter(el => el.contains(paused));
   expect(candidates.some(el => [...el.classList].some(c => /color:\s*var\(--destructive-text\)/.test(rule(css, `.${c}`))))).toBe(true);
   setView(mkView({ token_budget: 1000, tokens_used: 0 }));
-  expect(within(stage()).getByText("2/4 worker · token 0%")).toBeInTheDocument();
+  expect(within(stage()).getByText("2/4 worker")).toBeInTheDocument();
+  expect(within(stage()).getByText("Ngân sách: 0 / 1.000 token (0 %)")).toBeInTheDocument();
+});
+
+// S-TEAM-15
+test("team_changed_keeps_the_draft_and_enter_then_click_saves_once", async () => {
+  const initial = mkView({ token_budget: 1000, budget_custom: true });
+  const { api, user, setView } = await teamApp({ view: initial });
+  let finish!: (view: TeamView) => void;
+  const pending = new Promise<TeamView>(resolve => { finish = resolve; });
+  const setBudget = vi.spyOn(api, "teamBudgetSet").mockReturnValue(pending);
+  await user.click(await screen.findByRole("button", { name: "Sửa" }));
+  const field = screen.getByLabelText("Ngân sách token");
+  const save = screen.getByRole("button", { name: "Lưu" });
+  fireEvent.change(field, { target: { value: "2400" } });
+  setView({ ...initial, token_budget: 1200, tokens_used: 600 });
+  const typedValue = (field as HTMLInputElement).value;
+  fireEvent.keyDown(field, { key: "Enter" });
+  await user.click(save);
+  const callsWhilePending = [...setBudget.mock.calls];
+  await act(async () => finish({ ...initial, token_budget: 2400, tokens_used: 600 }));
+  expect(typedValue).toBe("2400");
+  expect(callsWhilePending).toEqual([["s-wait", 2400]]);
+  expect(screen.getByText("Ngân sách: 600 / 2.400 token (25 %)")).toBeInTheDocument();
+});
+
+// S-TEAM-15
+test.each(["sidebar", "details"] as const)("budget_escape_takes_priority_over_%s", async surface => {
+  if (surface === "details") {
+    const matchMedia = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation(query =>
+      query === "(max-width: 1099px)" ? { ...matchMedia(query), matches: true } : matchMedia(query));
+  }
+  const { lead, user } = await teamApp({ view: mkView({ budget_custom: true }) });
+  const edit = () => screen.queryByRole("button", { name: "Sửa" });
+  await user.click(await screen.findByRole("button", { name: "Sửa" }));
+  act(() => {
+    const ui = useUi.getState();
+    if (surface === "sidebar") ui.toggleSelected(lead.id);
+    else ui.setDetailsOpen(true);
+  });
+  await user.keyboard("{Escape}");
+  expect(edit()).toHaveFocus();
+  if (surface === "sidebar") expect(useUi.getState().selectedSessions.has(lead.id)).toBe(true);
+  else expect(useUi.getState().detailsOpen).toBe(true);
 });
 
 // T17-08
@@ -562,7 +610,9 @@ test("compact_window_hides_tile_actions_and_header_wraps", async () => {
   expect(rule(css, ".team-strip-chips .team-tile-actions")).toMatch(/display:\s*none/);
   const media = css.slice(css.indexOf("@media (max-height: 799px)"));
   expect(rule(media, ".team-tile-actions")).toMatch(/display:\s*none/);
-  expect(rule(css, ".team-header")).toMatch(/flex-wrap:\s*wrap/);
+  expect(rule(css, ".team-header-content")).toMatch(/flex-wrap:\s*wrap/);
+  expect(rule(css, ".team-paused")).toMatch(/flex:\s*none/);
+  expect(rule(css, ".team-stop")).toMatch(/margin-inline-start:\s*auto/);
   const limit = rule(css, ".team-limit");
   for (const declaration of [/overflow-x:\s*clip/, /min-width:\s*0/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) expect(limit).toMatch(declaration);
   expect(rule(css, ".team-stop")).toMatch(/flex:\s*none/);
@@ -630,7 +680,8 @@ test("english_labels", async () => {
     { state: "needs_permission", transcript: [permission("git push origin team/w1")] },
   ], view: mkView({ tokens_used: 400, token_budget: 1000, queued: [mkQueued({ queue_id: "q1", position: 2, reason: "session_limit" })] }) });
   act(() => setLanguage("en"));
-  expect(within(stage()).getByText("2/4 workers · token 40%")).toBeInTheDocument();
+  expect(within(stage()).getByText("2/4 workers")).toBeInTheDocument();
+  expect(within(stage()).getByText("Budget: 400 / 1,000 tokens (40%)")).toBeInTheDocument();
   const button = screen.getByRole("button", { name: "Stop the whole team" });
   await user.click(button);
   expect(button).toHaveAccessibleName("Press again to stop");

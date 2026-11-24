@@ -80,12 +80,17 @@ export function composing(e: KeyboardEvent | { nativeEvent: KeyboardEvent }): bo
   return key.isComposing || key.keyCode === 229;
 }
 
+/** An inline editor can own physical Escape before app shortcuts handle it. */
+export function isLocalEscape(e: KeyboardEvent): boolean {
+  return e.key === "Escape" && e.target instanceof Element && e.target.closest("[data-local-escape]") !== null;
+}
+
 const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const entries: Entry[] = [];
 
 // One listener for the whole app, on the capture phase so no component can swallow a shortcut first.
 function onKeyDown(e: KeyboardEvent) {
-  if (composing(e) || e.defaultPrevented || document.querySelector('[data-settings-key-recorder="armed"]')) return;
+  if (composing(e) || e.defaultPrevented || isLocalEscape(e) || document.querySelector('[data-settings-key-recorder="armed"]')) return;
   const overlay = anyOpen();
   const typing = e.target instanceof Element && e.target.closest(TYPING) !== null;
   const terminal = e.target instanceof Element && e.target.closest(".term-host, .xterm") !== null;

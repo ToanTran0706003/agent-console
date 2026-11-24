@@ -13,7 +13,7 @@ import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
 import { useTeam } from "../../state/team";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
-import { composing } from "../../ui/hotkeys";
+import { composing, isLocalEscape } from "../../ui/hotkeys";
 import { Icon, type IconName } from "../../ui/Icon";
 import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
@@ -131,7 +131,7 @@ export function Sidebar() {
 
   useEffect(() => {
     const dismissSelection = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || composing(e) || anyOpen() || (e.target === filterInput.current && filterInput.current?.value) ||
+      if (e.key !== "Escape" || composing(e) || isLocalEscape(e) || anyOpen() || (e.target === filterInput.current && filterInput.current?.value) ||
           !useUi.getState().selectedSessions.size) return;
       if (e.target instanceof Element && e.target.closest(".term-host, .xterm")) return;
       e.preventDefault();

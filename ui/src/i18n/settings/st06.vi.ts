@@ -1,0 +1,15 @@
+export default {
+  "team.budgetUsage": "Ngân sách: {used} / {budget} token ({pct} %)",
+  "team.budgetNoLimit": "Ngân sách: {unlimited}",
+  "team.budgetNumber": "{count}",
+  "team.budgetMillions": "{count} triệu",
+  "team.budgetUnlimited": "Không giới hạn",
+  "team.budgetEdit": "Sửa",
+  "team.budgetInput": "Ngân sách token",
+  "team.budgetDefault": "Theo cài đặt chung",
+  "team.budgetDefaultAmount": "Theo cài đặt chung ({amount} token)",
+  "team.budgetDefaultUnlimited": "Theo cài đặt chung ({unlimited})",
+  "team.budgetZeroHint": "Nhập 0 để bỏ giới hạn.",
+  "team.budgetInvalid": "Nhập số nguyên không âm.",
+  "team.budgetResume": "Tăng ngân sách để chạy tiếp",
+};
