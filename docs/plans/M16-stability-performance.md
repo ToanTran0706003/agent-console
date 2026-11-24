@@ -963,6 +963,10 @@ ledger_draft(session_id: String, fresh: bool) -> DraftResult;   // !fresh and an
 
 ### Task M16-T14b (U): Ledger model setting and honest destination
 
+> NOTE: The UI keeps edited ledger text per session in localStorage (`ac.ledgerEdits.v2`: `{ draftId, text }`, up to
+> 200 000 characters per stored copy; v1 is dropped). Reopening restores it only when the opened draft has the same id;
+> otherwise the stale edit is dropped (its draft was written or replaced). No core save command is needed.
+
 **Files:** `ui/src/features/settings/panes/source-control/contrib.tsx`,
 `ui/src/features/ledger/LedgerReviewDialog.tsx`, `ui/src/features/ledger/LedgerReviewDialog.test.tsx`,
 `ui/src/i18n/settings/st14.{vi,en}.ts` (new).
@@ -975,9 +979,9 @@ in both languages). Review dialog: "Ghi vào docs/LEDGER.md trong thư mục ch�
 (asks `fresh`, confirms in place when the text was edited: "Bản đang sửa sẽ bị thay"); reopening shows the edited
 text. **Benchmark:** Cursor's commit-message generation lets the user pick the model and keeps edits until committed.
 
-- [ ] **Failing tests** (`// S-LG-3`; `// S-LG-4`): `reopen_shows_edited_draft`, `redraft_confirms_when_edited`,
+- [x] **Failing tests** (`// S-LG-3`; `// S-LG-4`): `reopen_shows_edited_draft`, `redraft_confirms_when_edited`,
   `dialog_names_file_and_uncommitted`, `ledger_model_setting_saves_and_is_searchable`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/ledger src/features/settings`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/ledger src/features/settings`; `npm run check`.
 
 **Review:** code; wording + UX.
 
