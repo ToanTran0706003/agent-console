@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 pub mod boot;
 pub mod conversation;
 pub mod exec;
@@ -287,7 +288,12 @@ fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) 
         "wsl" => HostKind::Wsl,
         "ssh" => HostKind::Ssh,
         "docker" => HostKind::Docker,
-        other => return Err(CoreError::Invalid(format!("unknown host kind {other:?}"))),
+        other => {
+            return Err(CoreError::coded(
+                ErrorCode::UnknownHostKind,
+                format!("unknown host kind {other:?}"),
+            ))
+        }
     };
     Ok(Host {
         id,
@@ -395,7 +401,7 @@ impl HostService {
     /// when it is refused (it may hold a control character).
     fn add_remote(&self, kind: &str, what: &str, target: &str) -> Result<Host> {
         if !valid_target(target) {
-            return Err(CoreError::Invalid(format!(
+            return Err(CoreError::coded(ErrorCode::InvalidHostTarget, format!(
                 "not a valid {what}: use 1 to 64 letters, digits, '.', '_', '@' or '-', starting with a letter or digit"
             )));
         }
@@ -406,9 +412,10 @@ impl HostService {
             params![id, kind, target],
         )?;
         if added == 0 {
-            return Err(CoreError::Conflict(format!(
-                "{what} {target} is already a host"
-            )));
+            return Err(CoreError::coded(
+                ErrorCode::HostAlreadyExists,
+                format!("{what} {target} is already a host"),
+            ));
         }
         self.get(&id)
     }
@@ -426,21 +433,24 @@ impl HostService {
         let HostPatch { enabled, work_root } = patch;
         if let Some(Some(folder)) = &work_root {
             if !valid_work_root(folder) {
-                return Err(CoreError::Invalid(
-                    "a work folder must be an absolute path on the host: it starts with '/', has no '..' segment and no control character, is not the root, and has at most 4096 bytes"
-                        .into(),
+                return Err(CoreError::coded(
+                    ErrorCode::InvalidHostWorkFolder, "a work folder must be an absolute path on the host: it starts with '/', has no '..' segment and no control character, is not the root, and has at most 4096 bytes",
                 ));
             }
         }
         let host = self.get(id)?;
         if host.kind == HostKind::Local {
             if matches!(work_root, Some(Some(_))) {
-                return Err(CoreError::Invalid(
-                    "this computer has no work folder".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::LocalHostHasNoWorkFolder,
+                    "this computer has no work folder",
                 ));
             }
             if enabled == Some(false) {
-                return Err(CoreError::Invalid("this computer is always on".into()));
+                return Err(CoreError::coded(
+                    ErrorCode::LocalHostAlwaysOn,
+                    "this computer is always on",
+                ));
             }
         }
         // Lock order cache -> DB: a watchdog scan writes its report under the cache lock, so the
@@ -455,8 +465,9 @@ impl HostService {
             params![id, enabled, work_root.is_some(), work_root.flatten()],
         )?;
         if changed == 0 {
-            return Err(CoreError::Invalid(
-                "work folder is in use by remote worktrees".into(),
+            return Err(CoreError::coded(
+                ErrorCode::HostWorkFolderInUse,
+                "work folder is in use by remote worktrees",
             ));
         }
         watchdog.invalidate(id);
@@ -488,7 +499,10 @@ impl HostService {
             .optional()?
             .ok_or_else(|| CoreError::NotFound(format!("host {id:?}")))?;
         if kind == "local" {
-            return Err(CoreError::Invalid("this computer is always on".into()));
+            return Err(CoreError::coded(
+                ErrorCode::LocalHostAlwaysOn,
+                "this computer is always on",
+            ));
         }
         let removed = conn.execute(
             "DELETE FROM hosts WHERE id = ?1
@@ -497,8 +511,9 @@ impl HostService {
             [id],
         )?;
         if removed == 0 {
-            return Err(CoreError::Conflict(
-                "this host is used by sessions or projects".into(),
+            return Err(CoreError::coded(
+                ErrorCode::HostInUse,
+                "this host is used by sessions or projects",
             ));
         }
         drop(conn);
@@ -527,9 +542,12 @@ impl HostService {
 
     pub fn repo_branches(&self, repo_id: &str, host_id: &str) -> Result<Vec<String>> {
         let host = self.get(host_id)?;
-        let path = self
-            .repo_path(repo_id, host_id)?
-            .ok_or_else(|| CoreError::Invalid("Remote repository path is missing".into()))?;
+        let path = self.repo_path(repo_id, host_id)?.ok_or_else(|| {
+            CoreError::coded(
+                ErrorCode::RemoteRepositoryPathMissing,
+                "Remote repository path is missing",
+            )
+        })?;
         Ok(crate::git::worktree::list_branches_with_runner(
             &crate::git::Runner::Host(host),
             Path::new(&path),
@@ -539,8 +557,9 @@ impl HostService {
     /// A mapping is configuration only. Creating a session verifies the path on the host.
     pub fn set_repo_path(&self, repo_id: &str, host_id: &str, path: Option<&str>) -> Result<()> {
         if self.get(host_id)?.kind == HostKind::Local {
-            return Err(CoreError::Invalid(
-                "This computer uses the local repository path".into(),
+            return Err(CoreError::coded(
+                ErrorCode::LocalHostUsesLocalRepo,
+                "This computer uses the local repository path",
             ));
         }
         let path = path.map(crate::git::posix_path).transpose()?;
@@ -700,7 +719,11 @@ mod tests {
                 svc.add_ssh(bad).unwrap_err(),
                 svc.add_docker(bad).unwrap_err(),
             ] {
-                let CoreError::Invalid(text) = &err else {
+                let CoreError::Coded {
+                    code: ErrorCode::InvalidHostTarget,
+                    detail: text,
+                } = &err
+                else {
                     panic!("{bad:?}: expected Invalid, got {err:?}");
                 };
                 assert!(
@@ -763,12 +786,18 @@ mod tests {
         .unwrap();
         assert!(matches!(
             svc.add_ssh("build-box"),
-            Err(CoreError::Conflict(_))
+            Err(CoreError::Coded {
+                code: ErrorCode::HostAlreadyExists,
+                ..
+            })
         ));
         assert!(!host(&svc, "ssh:build-box").enabled, "not re-enabled");
         assert!(matches!(
             svc.add_docker("web.1"),
-            Err(CoreError::Conflict(_))
+            Err(CoreError::Coded {
+                code: ErrorCode::HostAlreadyExists,
+                ..
+            })
         ));
         svc.add_docker("build-box").unwrap();
         assert_eq!(svc.list().unwrap().len(), 4);
@@ -864,7 +893,11 @@ mod tests {
                 work_root: Some(Some(bad.to_string())),
             };
             let err = svc.update("docker:ctr", patch).unwrap_err();
-            let CoreError::Invalid(text) = &err else {
+            let CoreError::Coded {
+                code: ErrorCode::InvalidHostWorkFolder,
+                detail: text,
+            } = &err
+            else {
                 panic!("{bad:?}: expected Invalid, got {err:?}");
             };
             assert!(
@@ -904,7 +937,7 @@ mod tests {
             work_root: Some(Some("/home/x".into())),
         };
         let err = svc.update("local", folder).unwrap_err();
-        assert!(matches!(err, CoreError::Invalid(_)), "{err:?}");
+        assert_eq!(err.code(), ErrorCode::LocalHostHasNoWorkFolder);
         assert_eq!(host(&svc, "local").work_root, None);
         let clear = HostPatch {
             enabled: None,
@@ -932,7 +965,11 @@ mod tests {
         };
         for patch in [off.clone(), off_and_clear] {
             let err = svc.update("local", patch).unwrap_err();
-            let CoreError::Invalid(text) = &err else {
+            let CoreError::Coded {
+                code: ErrorCode::LocalHostAlwaysOn,
+                detail: text,
+            } = &err
+            else {
                 panic!("expected Invalid, got {err:?}");
             };
             assert!(
@@ -969,9 +1006,8 @@ mod tests {
         let err = svc.open_vscode("ssh:nope", "/srv/w").unwrap_err();
         assert!(matches!(err, CoreError::NotFound(_)), "{err:?}");
         let err = svc.open_vscode("local", "/srv/w").unwrap_err();
-        let CoreError::Invalid(text) = &err else {
-            panic!("expected Invalid, got {err:?}");
-        };
+        assert_eq!(err.code(), ErrorCode::VsCodeRemoteOpenFailed);
+        let text = err.to_string();
         assert!(
             text.contains("remote") && !text.contains("not implemented"),
             "{text}"

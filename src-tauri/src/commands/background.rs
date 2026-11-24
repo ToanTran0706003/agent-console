@@ -10,7 +10,7 @@ use crate::state;
 
 #[tauri::command]
 pub async fn background_import(app: AppHandle, path: String) -> Result<Settings, BackgroundError> {
-    let core = state::core(&app).map_err(command_error)?;
+    let core = state::core_with_error_detail(&app).map_err(command_error)?;
     tauri::async_runtime::spawn_blocking(move || {
         // SettingsService emits settings-changed through the core sink, just as settings_set does.
         BackgroundService::new(core.data_dir.clone(), core.settings.clone())
@@ -27,8 +27,8 @@ pub async fn background_clear(app: AppHandle) -> Result<Settings, String> {
         BackgroundService::new(core.data_dir.clone(), core.settings.clone()).clear()
     })
     .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
+    .map_err(super::join)?
+    .map_err(|error| error.message)
 }
 
 fn command_error(message: String) -> BackgroundError {

@@ -433,3 +433,14 @@ it("S-SE-13 FakeApi invalidates confirmation on a rule change and caps activity 
   for (let i = 0; i < 22; i++) await api.cleanupRun([]);
   expect(api.seed.settings.cleanup.runs).toHaveLength(20);
 });
+
+// S-GL-13
+it("FakeApi stores the cleanup failure detail in the receipt", async () => {
+  const api = new FakeApi();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, unchanged: true } });
+  const { remove: [candidate] } = await api.cleanupPreview();
+  api.failNext("sessionDelete", "[worktree_dirty] Worktree is dirty");
+  const receipt = await api.cleanupRun([candidate!.session_id]);
+  expect(receipt.errors).toEqual([{ session_id: candidate!.session_id, error: "Worktree is dirty" }]);
+  expect(api.seed.settings.cleanup.runs[0]).toEqual(receipt);
+});

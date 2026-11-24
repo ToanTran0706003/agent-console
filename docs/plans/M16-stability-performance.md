@@ -648,11 +648,11 @@ impl CoreError { pub fn code(&self) -> ErrorCode; pub fn coded(code: ErrorCode, 
 pub fn ipc_error(e: &CoreError) -> String;   // "[<code>] <detail>"  (D5)
 ```
 
-- [ ] **Failing tests** (`// S-GL-13`): `error::tests::every_core_error_has_a_code` (each variant → its generic code),
+- [x] **Failing tests** (`// S-GL-13`): `error::tests::every_core_error_has_a_code` (each variant → its generic code),
   `error::tests::ipc_error_format`, `projects::tests::duplicate_name_is_project_name_taken`,
   `files::tests::outside_path_is_path_outside_worktree`; src-tauri `commands::tests::core_errors_go_through_ipc_error`
   (scans `commands/*.rs` sources: no `e.to_string()` on a `CoreError`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features error::`; `cargo test -p agent-console commands::tests`;
+- [x] **Verify:** `cargo test -p ac-core --all-features error::`; `cargo test -p agent-console commands::tests`;
   `npm run check`.
 
 **Review:** code; security (no new logging of details); the inventory is complete for the files listed (reviewer greps

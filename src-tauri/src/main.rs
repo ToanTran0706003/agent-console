@@ -85,9 +85,9 @@ fn main() {
                     app.manage(state::AppState { core });
                 }
                 // The window still loads; `app_info` returns this message and the UI shows it.
-                Err(message) => {
-                    tracing::error!("could not open the app data: {message}");
-                    app.manage(state::StartupError(message));
+                Err(error) => {
+                    tracing::error!("could not open the app data: {}", error.detail);
+                    app.manage(error);
                 }
             }
             Ok(())
@@ -293,12 +293,15 @@ fn main() {
         });
 }
 
-fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, String> {
-    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, state::StartupError> {
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| state::StartupError::from_detail(error.to_string()))?;
     let sink = bridge::event_sink(app, notifier);
     Core::open(&data_dir, sink)
         .map(Arc::new)
-        .map_err(|e| e.to_string())
+        .map_err(state::StartupError::from_core)
 }
 
 fn shutdown(app: &AppHandle) {

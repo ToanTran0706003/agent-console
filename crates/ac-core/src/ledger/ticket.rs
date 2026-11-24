@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::path::{Component, Path, PathBuf};
 
 use regex::Regex;
@@ -18,13 +19,21 @@ pub fn detect_ticket(
 }
 
 pub fn validate_ticket_pattern(pattern: &str) -> Result<()> {
-    Regex::new(pattern)
-        .map(|_| ())
-        .map_err(|e| CoreError::Invalid(format!("Invalid ticket pattern: {e}")))
+    Regex::new(pattern).map(|_| ()).map_err(|e| {
+        CoreError::coded(
+            ErrorCode::InvalidTicketPattern,
+            format!("Invalid ticket pattern: {e}"),
+        )
+    })
 }
 
 pub fn validate_ledger_path(root: &Path, rel: &str) -> Result<PathBuf> {
-    let invalid = || CoreError::Invalid("Ledger path must stay inside the project folder".into());
+    let invalid = || {
+        CoreError::coded(
+            ErrorCode::LedgerPathOutsideProject,
+            "Ledger path must stay inside the project folder",
+        )
+    };
     let path = Path::new(rel);
     // Recognise Windows roots even when the core is tested on another OS.
     if path.is_absolute() || rel.starts_with(['/', '\\']) || rel.as_bytes().get(1) == Some(&b':') {

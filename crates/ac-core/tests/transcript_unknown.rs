@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use ac_core::{
-    agents::event::AgentEvent, events::NullSink, sessions::runtime::NoopRuntime, Core, CoreError,
+    agents::event::AgentEvent, error::ErrorCode, events::NullSink, sessions::runtime::NoopRuntime,
+    Core,
 };
 use rusqlite::params;
 
@@ -84,7 +85,7 @@ fn unknown_is_never_written() {
         .sessions
         .append_event("s", AgentEvent::Unknown { raw: FUTURE.into() });
     assert!(
-        matches!(result, Err(CoreError::Invalid(_))),
+        matches!(&result, Err(error) if error.code() == ErrorCode::UnknownTranscriptReadOnly),
         "appended a read-only event or returned the wrong error: {result:?}"
     );
     let count: i64 = core

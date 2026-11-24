@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use std::sync::Arc;
 
 use ac_core::db::Db;
@@ -70,7 +71,7 @@ fn worktree_path_errors_without_worktree() {
     assert!(session.worktree.is_none());
     let error = sessions.worktree_path(&session.id).unwrap_err();
     assert!(
-        matches!(error, CoreError::Invalid(ref message) if message == "This session has no worktree")
+        matches!(error, CoreError::Coded { code: ErrorCode::SessionWorktreeMissing, ref detail } if detail == "This session has no worktree")
     );
     assert!(error.to_string().contains("no worktree"));
     assert!(matches!(

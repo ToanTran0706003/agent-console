@@ -85,10 +85,9 @@ fn commit_keeps_multiline_message() {
 #[test]
 fn commit_refuses_empty_message() {
     let r = TestRepo::new();
-    assert!(matches!(
-        commit(&r.path, "   \n"),
-        Err(GitError::Invalid(message)) if message == "Commit message is empty"
-    ));
+    let error = commit(&r.path, "   \n").unwrap_err();
+    assert!(matches!(error, GitError::CommitMessageEmpty), "{error:?}");
+    assert_eq!(error.to_string(), "Commit message is empty");
 }
 
 #[test]
@@ -239,7 +238,9 @@ fn safety_discard_refuses_untracked_path_through_outside_parent() {
     }
     let result = discard(&r.path, &["link/keep.txt".into()]);
     assert!(keep.exists(), "discard deleted the outside file");
-    assert!(matches!(result, Err(GitError::Invalid(message)) if message.contains("inside")));
+    let error = result.unwrap_err();
+    assert!(matches!(error, GitError::PathOutsideWorktree), "{error:?}");
+    assert!(error.to_string().contains("inside"), "{error}");
 }
 
 // S-CG-2

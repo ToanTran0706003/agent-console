@@ -345,7 +345,7 @@ export class FakeApi implements Api {
     const opRunning = this.seed.opsJobs?.find(j => j.phase === "running" && (j.hostId === hostId || j.distro?.toLowerCase() === distro.name.toLowerCase() || this.wslCloneSources.get(j.id) === distro.name.toLowerCase()))?.kind ?? null;
     const reboot = this.reboots.get(hostId);
     if (working.length || opRunning || (reboot && !reboot.finished)) {
-      throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held: !!reboot && !reboot.finished })}`);
+      throw new Error(`[host_busy] ops_busy:${JSON.stringify({ working, opRunning, held: !!reboot && !reboot.finished })}`);
     }
   }
   async wslStart(name: string): Promise<void> {
@@ -419,9 +419,9 @@ export class FakeApi implements Api {
     const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
     const opRunning = this.seed.opsJobs?.find(j => j.hostId === hostId && j.phase === "running")?.kind ?? null;
     const held = Array.from(this.provisionPtys.values()).some(pty => pty.hostId === hostId) || !!this.reboots.get(hostId) && !this.reboots.get(hostId)!.finished;
-    if (working.length || opRunning || held) throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held })}`);
+    if (working.length || opRunning || held) throw new Error(`[host_busy] ops_busy:${JSON.stringify({ working, opRunning, held })}`);
     const limit = this.seed.settings.terminal.max_terminals;
-    if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+    if (this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
     const key = `host-provision:${crypto.randomUUID()}`;
     this.provisionPtys.set(key, { hostId, items: [...items] });
     this.ptys.set(key, onData);
@@ -929,7 +929,7 @@ export class FakeApi implements Api {
         run.freed_bytes = null;
         run.kept_count--;
       } catch (e) {
-        run.errors.push({ session_id: candidate.session_id, error: e instanceof Error ? e.message : String(e) });
+        run.errors.push({ session_id: candidate.session_id, error: errorText(e) });
       }
     }
     this.seed.settings.cleanup = { ...this.seed.settings.cleanup, runs: [run, ...this.seed.settings.cleanup.runs].slice(0, 20) };
@@ -1277,7 +1277,7 @@ export class FakeApi implements Api {
     const name = patch.name?.trim();
     if (name === "") throw new Error("Project name is required");
     if (name !== undefined && this.seed.projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
-      throw new Error(`A project named "${name}" already exists`);
+      throw new Error(`[project_name_taken] A project named "${name}" already exists`);
     }
     if (patch.color !== undefined && !(PROJECT_COLORS as readonly string[]).includes(patch.color)) {
       throw new Error(`Unknown project colour: ${patch.color}`);
@@ -1337,7 +1337,7 @@ export class FakeApi implements Api {
       const base = input.base_ref ?? repo.default_branch;
       const existing = input.branch != null && this.branchExists(repo, input.branch);
       const branch = input.branch ?? branchName(project.config.branch_prefix, slug);
-      if (!existing && this.branchExists(repo, branch)) throw new Error(`fatal: a branch named '${branch}' already exists`);
+      if (!existing && this.branchExists(repo, branch)) throw new Error(`[branch_exists] git: fatal: a branch named '${branch}' already exists`);
       const busy = existing ? this.checkedOutAt(repo, branch) : null;
       if (busy) throw new Error(`fatal: '${branch}' is already used by worktree at '${busy}'`);
       const folder = `${repo.path.replace(/[\\/][^\\/]*$/, "")}\\.worktrees\\${repo.name}\\${slugify(slug) || creature}`;
@@ -1753,7 +1753,7 @@ export class FakeApi implements Api {
     const host = this.seed.hosts.find(h => h.id === session.host_id);
     if (!host?.enabled) throw new Error("Remote terminal operation refused");
     const limit = this.seed.settings.terminal.max_terminals;
-    if (!this.ptys.has(session.id) && this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+    if (!this.ptys.has(session.id) && this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
     this.ptyInfos.set(session.id, { id: session.id, pid: null, started_at: new Date().toISOString(), title: session.title });
     this.ptys.set(session.id, () => {});
   }
@@ -1766,7 +1766,7 @@ export class FakeApi implements Api {
     }
     const key = `host-quick:${crypto.randomUUID()}`;
     const limit = this.seed.settings.terminal.max_terminals;
-    if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+    if (this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
     this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
     this.ptys.set(key, onData);
     onData("fake shell\r\n> ");
@@ -1844,7 +1844,7 @@ export class FakeApi implements Api {
     if (session?.mode === "terminal" && session.state === "disconnected") return;
     if (!this.ptys.has(sessionId)) {
       const limit = this.seed.settings.terminal.max_terminals;
-      if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+      if (this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
       this.ptyInfos.set(sessionId, { id: sessionId, pid: null, started_at: new Date().toISOString(), title: this.seed.sessions.find(s => s.id === sessionId)?.title ?? null });
     }
     this.ptys.set(sessionId, onData);
@@ -2193,7 +2193,7 @@ export class FakeApi implements Api {
   private insertProjects(drafts: { name: string; root_path: string; kind: ProjectKind; repos: ScannedRepo[] }[]): Project[] {
     const taken = new Set(this.seed.projects.map(p => p.name.toLowerCase()));
     for (const d of drafts) {
-      if (taken.has(d.name.toLowerCase())) throw new Error(`A project named "${d.name}" already exists`);
+      if (taken.has(d.name.toLowerCase())) throw new Error(`[project_name_taken] A project named "${d.name}" already exists`);
       taken.add(d.name.toLowerCase());
     }
     const made = drafts.map((d, i): Project => {
@@ -2310,7 +2310,7 @@ export class FakeApi implements Api {
       if (part === "..") return --depth < 0;
       if (part && part !== ".") depth++;
       return false;
-    })) throw new Error("Ledger path must stay inside the project folder");
+    })) throw new Error("[ledger_path_outside_project] Ledger path must stay inside the project folder");
     const files = this.seed.ledgerFiles ??= {};
     const original = files[project.id] ?? "";
     const ending = original.includes("\r\n") ? "\r\n" : "\n";
@@ -2550,7 +2550,7 @@ export class FakeApi implements Api {
   private filesOf(sessionId: string, paths: string[]): { status: GitStatus; files: GitFileStatus[] } {
     const status = this.statusOf(sessionId);
     const files = paths.map(path => {
-      if (path.split(/[\\/]/).includes("..") || /^([a-z]:|[\\/])/i.test(path)) throw new Error("Path must stay inside the worktree");
+      if (path.split(/[\\/]/).includes("..") || /^([a-z]:|[\\/])/i.test(path)) throw new Error("[path_outside_worktree] git: Path must stay inside the worktree");
       const file = status.files.find(f => f.path === path);
       if (!file) throw new Error(`fatal: pathspec '${path}' did not match any files`);
       return file;
@@ -3049,7 +3049,7 @@ export class FakeApi implements Api {
 
   /** `rel` if it stays inside the session's folder, as the core checks it: no `..`, no drive, no leading slash. */
   private inside(rel: string): string {
-    if (rel.split(/[\\/]/).includes("..") || /^([a-zA-Z]:|[\\/])/.test(rel)) throw new Error("Path must stay inside the worktree");
+    if (rel.split(/[\\/]/).includes("..") || /^([a-zA-Z]:|[\\/])/.test(rel)) throw new Error("[path_outside_worktree] Path must stay inside the worktree");
     return rel;
   }
 

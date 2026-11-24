@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::{collections::HashMap, path::Path, process::Stdio, time::Duration};
 
 use tokio::io::AsyncWriteExt;
@@ -97,10 +98,12 @@ pub async fn run_draft(
     let mut child = command.spawn()?;
     #[cfg(windows)]
     let _job = child.raw_handle().map(crate::proc::JobGuard::from_handle);
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| CoreError::Process("Draft agent stdin is unavailable".into()))?;
+    let mut stdin = child.stdin.take().ok_or_else(|| {
+        CoreError::coded(
+            ErrorCode::DraftAgentStdinUnavailable,
+            "Draft agent stdin is unavailable",
+        )
+    })?;
     // Drain stdout and stderr while writing; large prompts must not deadlock on a full pipe.
     let output = tokio::time::timeout(Duration::from_secs(180), async {
         let write = async {
@@ -112,19 +115,34 @@ pub async fn run_draft(
         tokio::try_join!(write, child.wait_with_output()).map(|(_, output)| output)
     })
     .await
-    .map_err(|_| CoreError::Process("Draft agent timed out after 180 seconds".into()))??;
+    .map_err(|_| {
+        CoreError::coded(
+            ErrorCode::DraftAgentTimedOut,
+            "Draft agent timed out after 180 seconds",
+        )
+    })??;
     if !output.status.success() {
-        return Err(CoreError::Process(format!(
-            "Draft agent failed ({}): {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        return Err(CoreError::coded(
+            ErrorCode::DraftAgentFailed,
+            format!(
+                "Draft agent failed ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
     }
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|e| CoreError::Invalid(format!("Invalid draft agent JSON: {e}")))?;
-    let result = value["result"]
-        .as_str()
-        .ok_or_else(|| CoreError::Invalid("Draft agent JSON has no string result".into()))?;
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| {
+        CoreError::coded(
+            ErrorCode::InvalidDraftAgentJson,
+            format!("Invalid draft agent JSON: {e}"),
+        )
+    })?;
+    let result = value["result"].as_str().ok_or_else(|| {
+        CoreError::coded(
+            ErrorCode::DraftAgentResultMissing,
+            "Draft agent JSON has no string result",
+        )
+    })?;
     if value["is_error"].as_bool() == Some(true) {
         return Err(CoreError::Process(result.into()));
     }

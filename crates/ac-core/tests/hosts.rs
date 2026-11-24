@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use ac_core::{events::NullSink, hosts::parse_wsl_list, model::HostKind, testing::temp_dir, Core};
 use std::sync::Arc;
 
@@ -90,7 +91,10 @@ fn remove_host_deletes_only_an_unreferenced_remote_row() {
     );
     assert!(matches!(
         core.hosts.remove(&host.id),
-        Err(ac_core::CoreError::Conflict(_))
+        Err(ac_core::CoreError::Coded {
+            code: ErrorCode::HostInUse,
+            ..
+        })
     ));
     core.hosts.set_repo_path("r", &host.id, None).unwrap();
     core.db.conn().execute(
@@ -100,7 +104,10 @@ fn remove_host_deletes_only_an_unreferenced_remote_row() {
     ).unwrap();
     assert!(matches!(
         core.hosts.remove(&host.id),
-        Err(ac_core::CoreError::Conflict(_))
+        Err(ac_core::CoreError::Coded {
+            code: ErrorCode::HostInUse,
+            ..
+        })
     ));
     assert_eq!(core.hosts.list().unwrap().len(), 2);
     core.db

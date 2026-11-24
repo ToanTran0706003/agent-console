@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::{
     collections::HashMap,
     io::Write,
@@ -146,7 +147,10 @@ impl LedgerService {
         let mut draft = self.saved_draft(draft_id)?;
         let project = self.projects.get(&draft.project_id)?;
         let config = project.config.ledger.ok_or_else(|| {
-            CoreError::Invalid("Ledger is not configured for this project".into())
+            CoreError::coded(
+                ErrorCode::LedgerNotConfigured,
+                "Ledger is not configured for this project",
+            )
         })?;
         let path = validate_ledger_path(Path::new(&project.root_path), &config.path)?;
         let md = match std::fs::read_to_string(&path) {
@@ -263,18 +267,20 @@ impl LedgerService {
         let (session, project, config, fields, prompt, account, settings) =
             tokio::task::spawn_blocking(move || -> Result<_> {
                 let session = sessions.get(&session_id)?;
-                let ticket = session
-                    .ticket
-                    .as_deref()
-                    .ok_or_else(|| CoreError::Invalid("Session has no ticket".into()))?;
+                let ticket = session.ticket.as_deref().ok_or_else(|| {
+                    CoreError::coded(ErrorCode::TicketMissing, "Session has no ticket")
+                })?;
                 let project = projects.get(&session.project_id)?;
                 let config = project.config.ledger.as_ref().ok_or_else(|| {
-                    CoreError::Invalid("Ledger is not configured for this project".into())
+                    CoreError::coded(
+                        ErrorCode::LedgerNotConfigured,
+                        "Ledger is not configured for this project",
+                    )
                 })?;
                 let cwd = Path::new(&session.cwd);
                 if let Some(w) = &session.worktree {
                     crate::git::validate_ref_argument(&w.base_ref)
-                        .map_err(|error| CoreError::Invalid(error.to_string()))?;
+                        .map_err(|error| CoreError::coded(error.code(), error.to_string()))?;
                 }
                 let diff = session
                     .worktree

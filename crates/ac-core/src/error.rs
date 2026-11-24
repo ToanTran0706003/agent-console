@@ -1,6 +1,155 @@
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use ts_rs::TS;
 
-/// Every failure `ac-core` can report. `to_string()` is what the UI shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ErrorCode {
+    Io,
+    Database,
+    Git,
+    NotFound,
+    Conflict,
+    Invalid,
+    Process,
+    Timeout,
+    Internal,
+    AccountConfigMissing,
+    AccountConfigParentTraversal,
+    AccountExists,
+    AccountLabelEmpty,
+    AccountProviderMismatch,
+    AccountRemoving,
+    AttachmentNotFile,
+    BaseRefMissing,
+    BlankSessionHasNoAgent,
+    BlankTerminalCannotLead,
+    BranchCheckedOut,
+    BranchExists,
+    BranchPrefixInvalid,
+    BranchPrefixRequired,
+    BranchPrefixUnsafeCharacters,
+    ClaudeAccountExists,
+    CliMissing,
+    CodexRecipeUnsupported,
+    CommitMessageEmpty,
+    CompactionUnavailable,
+    ConversationLookupFailed,
+    ConversationLookupNeedsAgent,
+    ConversationLookupRefused,
+    ConversationReferenceRefused,
+    CustomRecipeDisabled,
+    DirectoryJunctionFailed,
+    DirectoryJunctionRequiresWindows,
+    DraftAgentFailed,
+    DraftAgentResultMissing,
+    DraftAgentStdinUnavailable,
+    DraftAgentTimedOut,
+    FolderExists,
+    FolderMissing,
+    GitMissing,
+    GitRefStartsWithDash,
+    HostAlreadyExists,
+    HostBusy,
+    HostInUse,
+    HostUnreachable,
+    HostWorkFolderInUse,
+    ImageTooLarge,
+    InvalidBaseUpstream,
+    InvalidConversationResponse,
+    InvalidDraftAgentJson,
+    InvalidGitUrl,
+    InvalidHostTarget,
+    InvalidHostWorkFolder,
+    InvalidProjectName,
+    InvalidRecipeAgentJson,
+    InvalidTerminalWorkerTask,
+    InvalidTicketPattern,
+    LaunchArgRefused,
+    LedgerNotConfigured,
+    LedgerPathOutsideProject,
+    LinkedDestinationOutsideWorktree,
+    LinkedPathContainsWorktree,
+    LinkedSourceOutsideRepo,
+    LocalHostAlwaysOn,
+    LocalHostHasNoWorkFolder,
+    LocalHostRequired,
+    LocalHostUsesLocalRepo,
+    LocalWorktreeRequired,
+    ModelControlsUnavailable,
+    NotGitRepository,
+    NotMultiGitRepository,
+    NotSignedIn,
+    NotSingleGitRepository,
+    OpenFolderFailed,
+    OpenInLaunchFailed,
+    OpenInProgramMissing,
+    PathMissing,
+    PathNotFile,
+    PathNotFolder,
+    PathOutsideWorktree,
+    ProjectAddEmpty,
+    ProjectConfigInvalid,
+    ProjectNameRequired,
+    ProjectNameTaken,
+    ProjectRepositoryChanged,
+    PtyAlreadyAlive,
+    PtyExited,
+    PtyNotFound,
+    PtyStartCancelled,
+    RecipeAgentEmptyResult,
+    RecipeAgentFailed,
+    RecipeAgentJobFailed,
+    RecipeAgentMissing,
+    RecipeAgentResultMissing,
+    RecipeAgentStdinUnavailable,
+    RecipeAgentTimedOut,
+    RemoteGitOperationRefused,
+    RemoteHostPreflightFailed,
+    RemoteRepositoryPathMissing,
+    RemoteRepositoryRequired,
+    RemoteTerminalRefused,
+    RemoteTerminalStartupUnavailable,
+    RemoteTmuxTerminalMissing,
+    RepositoryAlreadyAdded,
+    SessionBusy,
+    SessionChangedDuringDeletion,
+    SessionIsNotTeamLead,
+    SessionModeUnavailable,
+    SessionModelControlsUnavailable,
+    SessionWorktreeMissing,
+    SourceControlAiDisabled,
+    SshKeyCleanupFailed,
+    SshKeyExists,
+    SshKeyRefusalCleanupFailed,
+    SshKeyRefused,
+    TeamLeadMissing,
+    TeamServiceUnavailable,
+    TerminalAlreadyAttached,
+    TerminalLimit,
+    TerminalWorkerNotRunning,
+    TicketMissing,
+    UnknownHostKind,
+    UnknownOpenIn,
+    UnknownProjectColor,
+    UnknownProjectKind,
+    UnknownTranscriptReadOnly,
+    VsCodeCliMissing,
+    VsCodeLaunchFailed,
+    VsCodeNoExitCode,
+    VsCodeOpenFailed,
+    VsCodeRemoteOpenFailed,
+    WorkerBypassRefused,
+    WorktreeDirty,
+    WorktreeRootNotAbsolute,
+    WorktreeScriptFailed,
+    WorktreeScriptUnavailable,
+    WslChangesHostNotRunning,
+    WslFilesHostNotRunning,
+}
+
+/// Every failure `ac-core` can report. Display preserves the original detail.
 #[derive(Error, Debug)]
 pub enum CoreError {
     #[error("remote command deadline exceeded")]
@@ -19,6 +168,121 @@ pub enum CoreError {
     Invalid(String),
     #[error("{0}")]
     Process(String),
+    #[error("{detail}")]
+    Coded { code: ErrorCode, detail: String },
+}
+
+impl ErrorCode {
+    /// A `Conflict`, or a specific code that replaced one (callers that skipped any conflict before T08a still do).
+    pub fn is_conflict(self) -> bool {
+        matches!(
+            self,
+            ErrorCode::Conflict
+                | ErrorCode::AccountRemoving
+                | ErrorCode::AccountExists
+                | ErrorCode::ClaudeAccountExists
+                | ErrorCode::HostAlreadyExists
+                | ErrorCode::HostInUse
+                | ErrorCode::SshKeyExists
+                | ErrorCode::HostBusy
+                | ErrorCode::RepositoryAlreadyAdded
+                | ErrorCode::FolderExists
+                | ErrorCode::ProjectNameTaken
+                | ErrorCode::PtyAlreadyAlive
+                | ErrorCode::PtyStartCancelled
+                | ErrorCode::ProjectRepositoryChanged
+                | ErrorCode::TerminalAlreadyAttached
+                | ErrorCode::TerminalWorkerNotRunning
+        )
+    }
+}
+
+impl CoreError {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::DeadlineExceeded => ErrorCode::Timeout,
+            Self::Io(_) => ErrorCode::Io,
+            Self::Db(_) => ErrorCode::Database,
+            Self::Git(_) => ErrorCode::Git,
+            Self::NotFound(_) => ErrorCode::NotFound,
+            Self::Conflict(_) => ErrorCode::Conflict,
+            Self::Invalid(_) => ErrorCode::Invalid,
+            Self::Process(_) => ErrorCode::Process,
+            Self::Coded { code, .. } => *code,
+        }
+    }
+
+    pub fn coded(code: ErrorCode, detail: impl Into<String>) -> Self {
+        Self::Coded {
+            code,
+            detail: detail.into(),
+        }
+    }
+}
+
+pub fn ipc_error(e: &CoreError) -> String {
+    let code = serde_json::to_string(&e.code()).expect("ErrorCode serializes as a string");
+    format!("[{}] {e}", code.trim_matches('"'))
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_that_replaced_a_conflict_still_read_as_one() {
+        for code in [
+            ErrorCode::Conflict,
+            ErrorCode::AccountRemoving,
+            ErrorCode::TerminalAlreadyAttached,
+            ErrorCode::PtyAlreadyAlive,
+            ErrorCode::PtyStartCancelled,
+            ErrorCode::ProjectRepositoryChanged,
+            ErrorCode::HostBusy,
+        ] {
+            assert!(
+                code.is_conflict(),
+                "{code:?} was a CoreError::Conflict before T08a"
+            );
+        }
+        assert!(!ErrorCode::Invalid.is_conflict());
+        assert!(!ErrorCode::PtyNotFound.is_conflict());
+    }
+
+    // S-GL-13
+    #[test]
+    fn every_core_error_has_a_code() {
+        for (error, expected) in [
+            (CoreError::Io(std::io::Error::other("test")), ErrorCode::Io),
+            (
+                CoreError::Db(rusqlite::Error::InvalidQuery),
+                ErrorCode::Database,
+            ),
+            (CoreError::Git("test".into()), ErrorCode::Git),
+            (CoreError::NotFound("test".into()), ErrorCode::NotFound),
+            (CoreError::Conflict("test".into()), ErrorCode::Conflict),
+            (CoreError::Invalid("test".into()), ErrorCode::Invalid),
+            (CoreError::Process("test".into()), ErrorCode::Process),
+            (CoreError::DeadlineExceeded, ErrorCode::Timeout),
+            (
+                CoreError::coded(ErrorCode::ProjectNameTaken, "test"),
+                ErrorCode::ProjectNameTaken,
+            ),
+        ] {
+            assert_eq!(error.code(), expected, "{error}");
+        }
+    }
+
+    // S-GL-13
+    #[test]
+    fn ipc_error_format() {
+        let error = CoreError::coded(ErrorCode::ProjectNameTaken, "A project already exists");
+        assert_eq!(
+            ipc_error(&error),
+            "[project_name_taken] A project already exists"
+        );
+        assert_eq!(ipc_error(&CoreError::Git("test".into())), "[git] git: test");
+    }
+}

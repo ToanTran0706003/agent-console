@@ -1,7 +1,7 @@
 use ac_core::model::{DraftResult, LedgerBadge, LedgerDraft, PriorAttempts};
 use tauri::AppHandle;
 
-use super::blocking;
+use super::{blocking, ipc_error};
 use crate::state;
 
 #[tauri::command]
@@ -10,7 +10,7 @@ pub async fn ledger_draft(app: AppHandle, session_id: String) -> Result<DraftRes
     core.ledger
         .draft(&session_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|error| ipc_error(&error))
 }
 
 #[tauri::command]

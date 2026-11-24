@@ -155,10 +155,8 @@ fn forget_removes_a_running_pty_and_releases_its_process() {
     assert!(m.is_alive("forget"));
     m.forget("forget").unwrap();
     assert!(!m.is_alive("forget"));
-    assert!(matches!(
-        m.write("forget", "late"),
-        Err(ac_core::CoreError::NotFound(_))
-    ));
+    let error = m.write("forget", "late").unwrap_err();
+    assert_eq!(error.code(), ac_core::error::ErrorCode::PtyNotFound);
     rx.recv_timeout(Duration::from_secs(10)).unwrap();
     m.forget("forget").unwrap();
 }

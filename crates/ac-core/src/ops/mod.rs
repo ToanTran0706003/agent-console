@@ -329,10 +329,17 @@ pub struct Busy {
 impl Busy {
     fn conflict(&self, host: &str, kind: OpKind) -> CoreError {
         gate::ops_log(host, None, kind.action(), "busy");
-        CoreError::Conflict(format!(
-            "ops_busy:{}",
-            serde_json::to_string(self).expect("busy serializes")
-        ))
+        self.error()
+    }
+
+    fn error(&self) -> CoreError {
+        CoreError::coded(
+            crate::error::ErrorCode::HostBusy,
+            format!(
+                "ops_busy:{}",
+                serde_json::to_string(self).expect("busy serializes")
+            ),
+        )
     }
     pub fn from_error(error: &str) -> Option<Self> {
         serde_json::from_str(error.strip_prefix("ops_busy:")?).ok()

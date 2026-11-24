@@ -559,6 +559,10 @@ pub(crate) fn restore_outcome(result: Result<RestoreOutcome>) -> RestoreOutcome 
                 reason: "restore_timed_out".into(),
             }
         }
+        crate::CoreError::Coded {
+            code: crate::error::ErrorCode::TerminalLimit,
+            ..
+        } => RestoreOutcome::Waiting,
         crate::CoreError::Invalid(ref text)
             if text.starts_with("Too many terminals open (limit ") =>
         {
@@ -1040,6 +1044,26 @@ mod tests {
         assert_eq!(
             restore_outcome(Err(CoreError::Invalid("x".into()))),
             timed_out
+        );
+    }
+
+    // S-GL-13
+    #[test]
+    fn restore_coded_terminal_limit_waits() {
+        let terminal_limit = || {
+            Err(crate::CoreError::coded(
+                crate::error::ErrorCode::TerminalLimit,
+                "Too many terminals open (limit 2)",
+            ))
+        };
+        assert_eq!(restore_outcome(terminal_limit()), RestoreOutcome::Waiting);
+
+        let _spent = crate::hosts::gate::CommandDeadline::new(Duration::ZERO);
+        assert_eq!(
+            restore_outcome(terminal_limit()),
+            RestoreOutcome::Failed {
+                reason: "restore_timed_out".into(),
+            }
         );
     }
 

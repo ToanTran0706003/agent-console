@@ -2,6 +2,8 @@
 //! one file for the viewer, and the matches of the filter box. `root` is the session's folder (its worktree, or the
 //! project's folder for a folder session); nothing outside it is ever listed or read.
 
+use crate::error::ErrorCode;
+
 use std::collections::HashSet;
 use std::fs;
 use std::io::{ErrorKind, Read};
@@ -25,7 +27,10 @@ const MAX_WALK: usize = 50_000;
 const BINARY_SNIFF: usize = 8192;
 
 fn outside() -> CoreError {
-    CoreError::Invalid("Path must stay inside the worktree".into())
+    CoreError::coded(
+        ErrorCode::PathOutsideWorktree,
+        "Path must stay inside the worktree",
+    )
 }
 
 /// `rel` (relative to `root`, `/` or `\`, "" for `root` itself) as a real path that is inside `root`. A `..` or an absolute
@@ -96,7 +101,10 @@ pub fn list_dir(root: &Path, dir: &str) -> Result<Vec<FileEntry>> {
     let dir = dir.strip_suffix('/').unwrap_or(dir);
     let at = resolve(root, dir)?;
     if !at.is_dir() {
-        return Err(CoreError::Invalid(format!("{dir} is not a folder")));
+        return Err(CoreError::coded(
+            ErrorCode::PathNotFolder,
+            format!("{dir} is not a folder"),
+        ));
     }
     let mut entries = Vec::new();
     for item in fs::read_dir(&at)? {
@@ -191,7 +199,10 @@ pub fn read_file(root: &Path, path: &str) -> Result<FileRead> {
     let at = resolve(root, path)?;
     let meta = fs::metadata(&at)?;
     if !meta.is_file() {
-        return Err(CoreError::Invalid(format!("{path} is not a file")));
+        return Err(CoreError::coded(
+            ErrorCode::PathNotFile,
+            format!("{path} is not a file"),
+        ));
     }
     read_open_file(fs::File::open(at)?, path)
 }
@@ -199,7 +210,10 @@ pub fn read_file(root: &Path, path: &str) -> Result<FileRead> {
 pub(crate) fn read_open_file(mut file: fs::File, path: &str) -> Result<FileRead> {
     let meta = file.metadata()?;
     if !meta.is_file() {
-        return Err(CoreError::Invalid(format!("{path} is not a file")));
+        return Err(CoreError::coded(
+            ErrorCode::PathNotFile,
+            format!("{path} is not a file"),
+        ));
     }
     let too_large = |size| FileRead {
         path: path.to_string(),
@@ -322,4 +336,18 @@ pub fn find_files(root: &Path, query: &str) -> Result<FileMatches> {
     let truncated = paths.len() > MAX_MATCHES;
     paths.truncate(MAX_MATCHES);
     Ok(FileMatches { paths, truncated })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // S-GL-13
+    #[test]
+    fn outside_path_is_path_outside_worktree() {
+        let root = crate::testing::temp_dir();
+        let error = resolve(root.path(), "../outside").unwrap_err();
+        assert_eq!(error.code(), crate::error::ErrorCode::PathOutsideWorktree);
+        assert_eq!(error.to_string(), "Path must stay inside the worktree");
+    }
 }

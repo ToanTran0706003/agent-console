@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use crate::{proc, Core, CoreError, Result};
 use std::ffi::OsString;
 use std::io::Read;
@@ -76,7 +77,7 @@ struct KeyTarget {
 }
 
 fn refused() -> CoreError {
-    CoreError::Invalid("SSH key operation refused".into())
+    CoreError::coded(ErrorCode::SshKeyRefused, "SSH key operation refused")
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -295,7 +296,10 @@ fn create_with_cleanup(
         || check_member(&public)?
         || check_member(&private.with_extension("target"))?
     {
-        return Err(CoreError::Conflict("SSH key already exists".into()));
+        return Err(CoreError::coded(
+            ErrorCode::SshKeyExists,
+            "SSH key already exists",
+        ));
     }
     let staging = root.join(format!(".create-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&staging)?;
@@ -344,14 +348,14 @@ fn create_with_cleanup(
     drop(staging_guard);
     let cleanup = remove(&staging);
     if cleanup_failed || cleanup.is_err() {
-        return Err(CoreError::Invalid(
-            if result.is_err() {
-                "SSH key operation refused; cleanup failed"
-            } else {
-                "SSH key cleanup failed"
-            }
-            .into(),
-        ));
+        return Err(if result.is_err() {
+            CoreError::coded(
+                ErrorCode::SshKeyRefusalCleanupFailed,
+                "SSH key operation refused; cleanup failed",
+            )
+        } else {
+            CoreError::coded(ErrorCode::SshKeyCleanupFailed, "SSH key cleanup failed")
+        });
     }
     result?;
     Ok(_operation)
@@ -1121,14 +1125,32 @@ mod tests {
                 .success());
             assert!(matches!(
                 open_checked(&junction, true),
-                Err(CoreError::Invalid(_))
+                Err(CoreError::Coded {
+                    code: ErrorCode::SshKeyRefused,
+                    ..
+                })
             ));
-            assert!(matches!(read_public(&junction), Err(CoreError::Invalid(_))));
-            assert!(matches!(core.ssh_key_list(), Err(CoreError::Invalid(_))));
+            assert!(matches!(
+                read_public(&junction),
+                Err(CoreError::Coded {
+                    code: ErrorCode::SshKeyRefused,
+                    ..
+                })
+            ));
+            assert!(matches!(
+                core.ssh_key_list(),
+                Err(CoreError::Coded {
+                    code: ErrorCode::SshKeyRefused,
+                    ..
+                })
+            ));
             if name != ".create-fixture" {
                 assert!(matches!(
                     core.ssh_key_delete("key".into()),
-                    Err(CoreError::Invalid(_))
+                    Err(CoreError::Coded {
+                        code: ErrorCode::SshKeyRefused,
+                        ..
+                    })
                 ));
             }
             std::fs::remove_dir(&junction).unwrap();

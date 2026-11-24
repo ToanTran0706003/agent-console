@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ac_core::agents::event::{AgentEvent, PermissionDecision};
+use ac_core::error::ErrorCode;
 use ac_core::events::RecordingSink;
 use ac_core::model::{
     AddMode, AddProjectInput, AgentDefaults, AgentKind, CreateSessionInput, PermissionMode,
@@ -416,7 +417,7 @@ async fn codex_cannot_be_put_in_plan_mode_and_nothing_changes() {
         .chat
         .set_permission_mode(&t.session.id, PermissionMode::Plan)
         .unwrap_err();
-    assert!(matches!(error, ac_core::CoreError::Invalid(_)), "{error}");
+    assert_eq!(error.code(), ErrorCode::SessionModeUnavailable, "{error}");
     assert_eq!(mode(&t), PermissionMode::Ask);
     assert!(notices(&t).is_empty());
 }

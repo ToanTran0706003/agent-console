@@ -394,7 +394,7 @@ fn log_result(host: &str, action: &'static str, result: &Result<()>) {
     // The shared guard already logs a busy refusal.
     let outcome = match result {
         Ok(()) => "done",
-        Err(CoreError::Conflict(key)) if key.starts_with("ops_busy:") => return,
+        Err(error) if error.code() == crate::error::ErrorCode::HostBusy => return,
         Err(CoreError::Conflict(key)) if key == "count_changed" => "count_changed",
         Err(_) => "failed",
     };
@@ -402,7 +402,7 @@ fn log_result(host: &str, action: &'static str, result: &Result<()>) {
 }
 fn log_refusal(action: &'static str, result: &Result<OpJob>) {
     if let Err(error) = result {
-        if !matches!(error,CoreError::Conflict(key) if key.starts_with("ops_busy:")) {
+        if error.code() != crate::error::ErrorCode::HostBusy {
             gate::ops_log("local", None, action, "refused");
         }
     }

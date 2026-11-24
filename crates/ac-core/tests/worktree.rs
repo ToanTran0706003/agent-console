@@ -18,7 +18,7 @@ fn r8_add_rejects_option_refs() {
         let error =
             add_worktree(&repo.path, &repo.dir.path().join("wt"), branch, base, new).unwrap_err();
         assert!(
-            matches!(error, ac_core::git::GitError::Invalid(_)),
+            matches!(error, ac_core::git::GitError::RefStartsWithDash),
             "{error:?}"
         );
     }

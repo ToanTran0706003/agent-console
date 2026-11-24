@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -523,15 +524,15 @@ fn removal_refuses_send_wake_and_terminal_launch_on_the_leaving_account() {
     let removed = removing.join().unwrap();
     core.shutdown();
     assert!(
-        matches!(&wake, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        matches!(&wake, Err(ac_core::CoreError::Coded { code: ErrorCode::AccountRemoving, detail } ) if detail.contains("being removed")),
         "wake must reject the leaving account: {wake:?}"
     );
     assert!(
-        matches!(&send, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        matches!(&send, Err(ac_core::CoreError::Coded { code: ErrorCode::AccountRemoving, detail } ) if detail.contains("being removed")),
         "send must reject the leaving account: {send:?}"
     );
     assert!(
-        matches!(&terminal_launch, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        matches!(&terminal_launch, Err(ac_core::CoreError::Coded { code: ErrorCode::AccountRemoving, detail } ) if detail.contains("being removed")),
         "terminal launch must reject the leaving account: {terminal_launch:?}"
     );
     removed.unwrap();

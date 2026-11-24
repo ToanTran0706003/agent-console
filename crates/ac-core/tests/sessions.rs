@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -131,7 +132,7 @@ fn blank_cannot_lead_team() {
     value["team"] = true.into();
     let before = sink.events().len();
     assert!(
-        matches!(svc.create(serde_json::from_value(value).unwrap()), Err(CoreError::Invalid(text)) if text == "a blank terminal cannot lead a team")
+        matches!(svc.create(serde_json::from_value(value).unwrap()), Err(CoreError::Coded { code: ErrorCode::BlankTerminalCannotLead, detail } ) if detail == "a blank terminal cannot lead a team")
     );
     assert!(svc.list().unwrap().is_empty());
     assert_eq!(sink.events().len(), before);
@@ -1683,7 +1684,13 @@ fn g2_root_base_defaults_and_overrides() {
             ..Default::default()
         })
         .unwrap_err();
-    assert!(matches!(error, CoreError::Invalid(message) if message.contains("missing-g2")));
+    assert!(matches!(
+        error,
+        CoreError::Coded {
+            code: ErrorCode::BaseRefMissing,
+            detail,
+        } if detail.contains("missing-g2")
+    ));
 }
 
 // S-SE-5: relative project roots resolve from the repository, including its parent.
