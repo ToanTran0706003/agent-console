@@ -895,9 +895,9 @@ session is older than `ACTIVITY_EMIT_EVERY = 30 s` (the Recent sort, `ui/src/sta
 `childCounts: Map<string, number>` and team counts built once per render of the list (`useMemo`); the health effect
 re-runs only when `claude_path`, `codex_path` or the git path setting changes (selector + shallow compare).
 
-- [ ] **Failing tests** (`// S-GL-14`): `unrelated_card_does_not_rerender` (render counter), `child_count_map_matches_filter`,
+- [x] **Failing tests** (`// S-GL-14`): `unrelated_card_does_not_rerender` (render counter), `child_count_map_matches_filter`,
   `zoom_change_does_not_probe_versions`, `claude_path_change_probes_once`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/sidebar`; `npm run check`.
 
 **Review:** code; UX unchanged (keyboard nav, selection, menus behave the same: existing sidebar tests stay green).
 
