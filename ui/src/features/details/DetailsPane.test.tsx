@@ -222,7 +222,7 @@ test("a codex terminal session on another project", async () => {
 });
 
 // S-DT-1
-test("note_saves_on_blur_only_when_changed", async () => {
+test("note_saves_on_blur_when_changed", async () => {
   const { api, user } = await renderDetails(SID);
   const note = await screen.findByRole("textbox", { name: /note|ghi chú/i });
   await user.click(note);
@@ -246,13 +246,13 @@ test("the note shows what the session has, follows a change from elsewhere and s
   off();
 });
 
-test("a failed save of the note is flashed and the text stays", async () => {
+test("a failed save of the note is shown under the field and the text stays", async () => {
   const { api, user } = await renderDetails(SID);
   const note = await screen.findByRole("textbox", { name: "Ghi chú" });
   api.failNext("sessionUpdate", "database is locked");
   await user.type(note, "keep");
   await user.tab();
-  await waitFor(() => expect(useFlash.getState().text).toBe("database is locked"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
   expect(screen.getByRole("textbox", { name: "Ghi chú" })).toHaveValue("keep");
 });
 

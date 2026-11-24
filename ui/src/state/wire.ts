@@ -6,6 +6,7 @@ import { useSettings } from "./settings";
 import { subscribeTeam } from "./team";
 import { subscribeTranscript, useTranscript } from "./transcript";
 import { useUi } from "./ui";
+import { useUnsent } from "./unsent";
 import { subscribeUsage } from "./usage";
 import { subscribeLedger } from "./ledger";
 import { useCommands } from "./commands";
@@ -29,8 +30,11 @@ export function wireStores(api: Api): () => void {
     api.on("assistant-delta", ({ session_id, id, delta }) => useTranscript.getState().delta(session_id, id, delta)),
     // the messages waiting for the turn to end: queued, deleted, sent when the turn ended
     api.on("queue-changed", ({ session_id, items }) => useQueue.getState().set(session_id, items)),
-    // the session on screen was deleted: the chat has nothing to show
+    // the session was deleted: its draft goes (the only way a draft is dropped), and the chat has nothing to show
+    // The desktop core sends one per session of a removed project too. A list without a session (projects-changed, a
+    // stale or partial load) never deletes a draft: only proof that the session is gone does.
     api.on("session-removed", ({ id }) => {
+      useUnsent.getState().remove(id);
       if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
     }),
     subscribeUsage(api),

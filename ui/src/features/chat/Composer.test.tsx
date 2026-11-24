@@ -6,6 +6,7 @@ import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
+import { useUnsent } from "../../state/unsent";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
@@ -241,6 +242,72 @@ test("a send that fails keeps what was typed and says why", async () => {
   await user.type(box(), "keep me{Enter}");
   expect(box()).toHaveValue("keep me");
   expect(useFlash.getState().text).toBe("agent exited");
+});
+
+// S-CH-16
+test("pending_send_survives_reload_until_acknowledged", async () => {
+  const { api } = await renderChat("s-wait");
+  let finish!: () => void;
+  const ack = new Promise<void>(resolve => { finish = resolve; });
+  vi.spyOn(api, "sessionSend").mockImplementationOnce(async () => {
+    await ack;
+    return { type: "sent" };
+  });
+  const reloadedText = async () => {
+    vi.resetModules();
+    const { useUnsent: restored } = await import("../../state/unsent");
+    return restored.getState().bySession["s-wait"]?.text;
+  };
+
+  fireEvent.change(box(), { target: { value: "sending" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(box()).toHaveValue("");
+  expect(await reloadedText()).toBe("sending");
+  fireEvent.change(box(), { target: { value: "sending again" } });
+  expect(await reloadedText()).toBe("sending\nsending again");
+  await act(async () => finish());
+  expect(await reloadedText()).toBe("sending again");
+  expect(box()).toHaveValue("sending again");
+});
+
+// S-CH-16
+test("typing_past_draft_cap_keeps_all_visible_text", async () => {
+  await renderChat("s-wait");
+  const text = "x".repeat(200_000) + "🐙tail";
+  fireEvent.change(box(), { target: { value: text } });
+  expect(box().value.length).toBe(text.length);
+  expect(box()).toHaveValue(text);
+  expect(useUnsent.getState().bySession["s-wait"]?.text).toBe(text);
+});
+
+// S-CH-16
+test("failed_send_restores_full_text_and_new_input_past_draft_cap", async () => {
+  const { api } = await renderChat("s-wait");
+  let fail!: (error: Error) => void;
+  vi.spyOn(api, "sessionSend").mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  const original = "x".repeat(200_000) + "🐙";
+  fireEvent.change(box(), { target: { value: original } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  fireEvent.change(box(), { target: { value: "new input" } });
+  await act(async () => fail(new Error("send failed")));
+  expect(box().value.length).toBe(original.length + 1 + "new input".length);
+  expect(box()).toHaveValue(original + "\nnew input");
+});
+
+// S-CH-16
+test("a send failure does not restore a removed session's draft", async () => {
+  const { api } = await renderChat("s-wait", { wired: true });
+  let fail!: (error: Error) => void;
+  const send = vi.spyOn(api, "sessionSend").mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  fireEvent.change(box(), { target: { value: "removed draft" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(send).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    api.emit("session-removed", { id: "s-wait" });
+    fail(new Error("session removed"));
+  });
+  expect(useUnsent.getState().bySession["s-wait"]).toBeUndefined();
 });
 
 // S-CH-5
