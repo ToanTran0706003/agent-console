@@ -122,19 +122,19 @@ pub async fn run_draft(
         )
     })??;
     if !output.status.success() {
-        return Err(CoreError::coded(
+        return Err(crate::proc::process_exit_error(
             ErrorCode::DraftAgentFailed,
-            format!(
-                "Draft agent failed ({}): {}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr).trim()
-            ),
+            "Draft agent",
+            output.status.code(),
+            &String::from_utf8_lossy(&output.stderr),
         ));
     }
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| {
+        // A serde error can quote a value it read; it goes to the private log only.
+        crate::proc::warn_process_output("Draft agent", &e.to_string());
         CoreError::coded(
             ErrorCode::InvalidDraftAgentJson,
-            format!("Invalid draft agent JSON: {e}"),
+            "Draft agent returned invalid JSON.",
         )
     })?;
     let result = value["result"].as_str().ok_or_else(|| {
@@ -144,7 +144,11 @@ pub async fn run_draft(
         )
     })?;
     if value["is_error"].as_bool() == Some(true) {
-        return Err(CoreError::Process(result.into()));
+        crate::proc::warn_process_output("Draft agent", result);
+        return Err(CoreError::coded(
+            ErrorCode::DraftAgentFailed,
+            "Draft agent reported an error.",
+        ));
     }
     Ok(result.into())
 }

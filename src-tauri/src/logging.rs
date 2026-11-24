@@ -1,5 +1,8 @@
 use std::path::{Path, PathBuf};
 
+use ac_core::proc::PRIVATE_PROCESS_OUTPUT_TARGET;
+use tracing_subscriber::fmt::writer::MakeWriterExt;
+
 pub fn logs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
 }
@@ -30,10 +33,12 @@ pub fn init_logging(data_dir: &Path) -> Option<tracing_appender::non_blocking::W
         }
         Err(error) => {
             eprintln!("could not initialize log files; using stderr: {error}");
+            let writer = std::io::stderr
+                .with_filter(|metadata| metadata.target() != PRIVATE_PROCESS_OUTPUT_TARGET);
             let _ = tracing_subscriber::fmt()
                 .with_ansi(false)
                 .with_max_level(level)
-                .with_writer(std::io::stderr)
+                .with_writer(writer)
                 .try_init();
             None
         }
@@ -50,6 +55,7 @@ mod tests {
         if let Ok(data) = std::env::var("AC_LOGGING_FALLBACK_CHILD") {
             assert!(init_logging(Path::new(&data)).is_none());
             tracing::error!("stderr fallback marker");
+            tracing::warn!(target: PRIVATE_PROCESS_OUTPUT_TARGET, "private output marker");
             return;
         }
         let data = ac_core::testing::temp_dir();
@@ -69,6 +75,10 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(String::from_utf8_lossy(&out.stderr).contains("stderr fallback marker"));
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("private output marker"),
+            "fallback stderr leaked private process output"
+        );
     }
 
     #[test]
@@ -110,6 +120,7 @@ mod tests {
         let data = ac_core::testing::temp_dir();
         let guard = init_logging(data.path());
         tracing::info!("logging regression marker");
+        tracing::warn!(target: PRIVATE_PROCESS_OUTPUT_TARGET, "private output marker");
         drop(guard);
         let files: Vec<_> = std::fs::read_dir(logs_dir(data.path()))
             .unwrap()
@@ -121,8 +132,8 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .starts_with("agent-console.log."));
-        assert!(std::fs::read_to_string(&files[0])
-            .unwrap()
-            .contains("logging regression marker"));
+        let text = std::fs::read_to_string(&files[0]).unwrap();
+        assert!(text.contains("logging regression marker"));
+        assert!(text.contains("private output marker"));
     }
 }

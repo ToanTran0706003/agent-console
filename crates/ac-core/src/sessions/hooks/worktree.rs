@@ -120,17 +120,20 @@ fn run_script(
     timeout: Duration,
     kind: &str,
 ) -> Result<()> {
-    let output = crate::proc::run_capture(script_command(script, repo, session), timeout)
-        .ok_or_else(|| {
-            CoreError::coded(
-                ErrorCode::WorktreeScriptUnavailable,
-                format!("{kind} script could not start or exceeded its timeout"),
-            )
-        })?;
+    let (output, exit_code) =
+        crate::proc::run_capture_with_code(script_command(script, repo, session), timeout)
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::WorktreeScriptUnavailable,
+                    format!("{kind} script could not start or exceeded its timeout"),
+                )
+            })?;
     if !output.success {
-        return Err(CoreError::coded(
+        return Err(crate::proc::process_exit_error(
             ErrorCode::WorktreeScriptFailed,
-            format!("{kind} script failed: {}", output.stderr.trim()),
+            &format!("{kind} script"),
+            exit_code,
+            &output.stderr,
         ));
     }
     Ok(())
