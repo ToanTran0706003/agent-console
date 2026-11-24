@@ -265,12 +265,12 @@ test("open_buttons_call_api_and_flash_errors", async () => {
   await user.click(screen.getByRole("button", { name: "Mở thư mục" }));
   expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: [path] });
   expect(useFlash.getState().text).toBeNull();
-  api.failNext("openInEditor", NOT_FOUND);
+  api.failNext("openInEditor", `[vs_code_cli_missing] ${NOT_FOUND}`);
   await user.click(screen.getByRole("button", { name: "Mở trong VS Code" }));
-  await waitFor(() => expect(useFlash.getState().text).toBe(NOT_FOUND));
-  api.failNext("openFolder", "Path does not exist");
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Không tìm thấy lệnh mở VS Code", detail: NOT_FOUND }));
+  api.failNext("openFolder", "[path_missing] Path does not exist");
   await user.click(screen.getByRole("button", { name: "Mở thư mục" }));
-  await waitFor(() => expect(useFlash.getState().text).toBe("Path does not exist"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Không tìm thấy đường dẫn", detail: "Path does not exist" }));
 });
 
 test("children_links_open_child", async () => {

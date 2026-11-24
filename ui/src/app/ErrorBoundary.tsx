@@ -25,9 +25,7 @@ function ErrorPanel({ error, componentStack }: { error: Error; componentStack: s
   const t = useT();
   return <ErrorState
     size="page"
-    title={t("error.title")}
-    detail={error.message}
-    copyDetail={`${error.stack ?? error.toString()}\n${componentStack}`}
+    error={{ code: null, title: t("error.title"), detail: `${error.stack ?? error.toString()}\n${componentStack}` }}
     onRetry={() => location.reload()}
     retryLabel={t("error.reload")}
   />;

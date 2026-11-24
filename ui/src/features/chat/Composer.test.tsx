@@ -114,7 +114,7 @@ test("a clipboard command rejection flashes its message and permits retry", asyn
   await act(async () => {
     fireEvent.paste(box(), { clipboardData: copiedFiles() });
   });
-  expect(useFlash.getState().text).toBe("the clipboard is busy");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "the clipboard is busy" });
 
   api.clipboardPaths = ["C:\\w\\retry.txt"];
   fireEvent.paste(box(), { clipboardData: copiedFiles() });
@@ -241,7 +241,7 @@ test("a send that fails keeps what was typed and says why", async () => {
   api.failNext("sessionSend", "agent exited");
   await user.type(box(), "keep me{Enter}");
   expect(box()).toHaveValue("keep me");
-  expect(useFlash.getState().text).toBe("agent exited");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "agent exited" });
 });
 
 // S-CH-16
@@ -528,7 +528,7 @@ test("a failed sleep says why and leaves the header as it was", async () => {
   api.failNext("sessionSleep", "session service is closed");
   await user.click(screen.getByRole("button", { name: "Cho ngủ" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dừng và cho ngủ" }));
-  expect(useFlash.getState().text).toBe("session service is closed");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "session service is closed" });
   expect(screen.getByRole("button", { name: "Cho ngủ" })).toBeInTheDocument();
 });
 

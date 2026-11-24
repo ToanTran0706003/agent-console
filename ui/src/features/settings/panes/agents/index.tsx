@@ -1,10 +1,11 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useRef, useState } from "react";
 import type { AgentKind } from "../../../../bindings/AgentKind";
 import type { HealthReport } from "../../../../bindings/HealthReport";
 import type { KeepAwake } from "../../../../bindings/KeepAwake";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { Icon } from "../../../../ui/Icon";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { TextControl, type PreferenceProps } from "../../controls";
@@ -43,7 +44,7 @@ export function AgentsSection(props: PreferenceProps) {
   const api = useApi();
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [busy, setBusy] = useState(true);
-  const [detectError, setDetectError] = useState("");
+  const [detectError, setDetectError] = useState<string | DescribedError>("");
   const mounted = useRef(false);
   const detecting = useRef(false);
   const detect = async () => {
@@ -54,7 +55,7 @@ export function AgentsSection(props: PreferenceProps) {
       const report = await api.healthCheck();
       if (mounted.current) { setHealth(report); setDetectError(""); }
     } catch (error) {
-      if (mounted.current) setDetectError(errorText(error));
+      if (mounted.current) setDetectError(describeError(error));
     } finally {
       detecting.current = false;
       if (mounted.current) setBusy(false);
@@ -93,11 +94,11 @@ export function AgentsSection(props: PreferenceProps) {
           <Tooltip content={version}>
             <span className="agents-version" aria-label={version}>{version}</span>
           </Tooltip>
-          {health && health[agent] === null && <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setDetectError(errorText(e)))}><Icon name="external-link" />{t("settings.a.install", { agent: t(`agent.${agent}`) })}</button>}
+          {health && health[agent] === null && <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setDetectError(describeError(e)))}><Icon name="external-link" />{t("settings.a.install", { agent: t(`agent.${agent}`) })}</button>}
         </div>
       </SettingsRow>;
       })}
-      {detectError && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{detectError}</p>}
+      {detectError && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={detectError} /></div>}
     </SettingsGroup>
     <SettingsGroup title={t("settings.a.paths")}>
       {AGENTS.map(agent => visible(`agents.${agent}`) && <ExecutablePath key={agent} agent={agent} {...props} />)}

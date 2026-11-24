@@ -156,10 +156,11 @@ test("opening a session from the sidebar shows its chat even when this one has a
 test("S-GL-12 a failed diff load shows diagnostics and retries the same diff", async () => {
   const { api, user } = await renderPair();
   await screen.findByRole("group", { name: /staged|đã stage/i });
-  api.failNext("gitDiff", "fatal: bad revision");
+  api.failNext("gitDiff", "[git] fatal: bad revision");
   await pick(user, /^thay đổi/i, "b.txt");
   const alert = within(await screen.findByRole("alert"));
   expect(alert.getByRole("heading", { name: "Không tải được bản so sánh" })).toBeInTheDocument();
+  await user.click(alert.getByText("Chi tiết", { selector: "summary" }));
   expect(alert.getByText("fatal: bad revision")).toHaveClass("raw-detail");
   await user.click(alert.getByRole("button", { name: "Thử lại" }));
   expect(await screen.findByText("second line (edited)")).toBeInTheDocument();

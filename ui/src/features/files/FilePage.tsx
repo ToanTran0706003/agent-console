@@ -5,7 +5,7 @@ import type { FileRead } from "../../bindings/FileRead";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useUi, type Viewer } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { ErrorState } from "../../ui/ErrorState";
@@ -18,7 +18,7 @@ import { ImageView } from "./ImageView";
 import { absolutePath, formatSize, isImage, isMarkdown, isSameFile } from "./tree";
 import "./files.css";
 
-type Shown = { key: string; read: FileRead } | { key: string; error: string };
+type Shown = { key: string; read: FileRead } | { key: string; error: DescribedError };
 
 /** The text as lines: Windows line ends read as one, and the line end that ends the last line does not start another. */
 function linesOf(text: string): string[] {
@@ -79,7 +79,7 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
         .filesRead(session.id, path)
         .then(
           (body): Shown => ({ key: path, read: body }),
-          (e): Shown => ({ key: path, error: errorText(e) }),
+          (e): Shown => ({ key: path, error: describeError(e) }),
         )
         .then(result => {
           flights.current.delete(key);
@@ -122,7 +122,7 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
   const name = path.slice(slash);
   const current = shown !== null && shown.key === path ? shown : null;
   const label = t("files.contents", { name });
-  const openInEditor = () => void api.openInEditor(absolutePath(session.cwd, path)).catch(e => flash(errorText(e)));
+  const openInEditor = () => void api.openInEditor(absolutePath(session.cwd, path)).catch(e => flash(describeError(e)));
 
   const refuse = (text: string) => (
     <div className="fv-refuse">
@@ -138,7 +138,7 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
     if (current === null) return <p className="fv-note">{t("files.reading")}</p>;
     if ("error" in current) {
       return (
-        <ErrorState size="page" title={t("error.fileLoad")} detail={current.error}
+        <ErrorState size="page" title={t("error.fileLoad")} error={current.error}
           onRetry={() => { setShown(null); setAttempt(n => n + 1); }} />
       );
     }

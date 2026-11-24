@@ -1,3 +1,4 @@
+import type { DescribedError } from "../../ipc/errorText";
 import { useEffect, useRef, useState } from "react";
 import type { Settings } from "../../bindings/Settings";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
@@ -10,7 +11,7 @@ import { composing } from "../../ui/hotkeys";
 export type SectionProps = { visible: (id: string) => boolean; projectId?: string };
 export type PreferenceProps = SectionProps & {
   settings: Settings;
-  errors: Record<string, string>;
+  errors: Record<string, string | DescribedError>;
   save: (id: string, patch: SettingsPatch) => Promise<boolean>;
 };
 
@@ -29,7 +30,7 @@ export function TextControl({ id, value, save, multiline, placeholder, label }: 
   return multiline ? <textarea className="textarea" {...props} rows={8} /> : <input className="input" {...props} />;
 }
 
-export function PrefixControl({ id, labelKey, value, save, error }: { id: string; labelKey: Key; value: BranchPrefix; save: (prefix: BranchPrefix) => Promise<boolean>; error?: string }) {
+export function PrefixControl({ id, labelKey, value, save, error }: { id: string; labelKey: Key; value: BranchPrefix; save: (prefix: BranchPrefix) => Promise<boolean>; error?: string | DescribedError }) {
   const t = useT();
   const [custom, setCustom] = useState(typeof value === "object");
   const [text, setText] = useState(typeof value === "object" ? value.custom : "");

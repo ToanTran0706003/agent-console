@@ -331,7 +331,7 @@ test("stop_all_reports_count_and_failure", async () => {
   api.failNext("teamStopAll", "boom");
   fireEvent.click(stop());
   fireEvent.click(armed());
-  await waitFor(() => expect(useFlash.getState().text).toBe("boom"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "boom" }));
   expect(stop()).toBe(button);
   expect(button).not.toHaveClass("team-stop-armed");
 });
@@ -485,7 +485,7 @@ test("failed_card_actions_survive_double_click_and_errors", async () => {
   await act(async () => finish(useSessions.getState().byId.worker0!));
   api.failNext("teamWorkerRetry", "retry failed");
   await user.click(action("worker0", /^Đổi sang Codex:/));
-  await waitFor(() => expect(useFlash.getState().text).toBe("retry failed"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "retry failed" }));
   expect(tile("worker0").querySelector(".team-decision")).not.toBeNull();
   for (const name of [/^Chạy lại:/, /^Đổi sang Codex:/, /^Bỏ qua:/]) {
     expect(action("worker0", name)).not.toHaveAttribute("aria-disabled", "true");

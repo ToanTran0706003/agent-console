@@ -60,7 +60,7 @@ test("a failed save of keep awake is flashed and leaves the label as it was", as
   const { api, user } = renderWithApi(<StatusBar />);
   api.failNext("settingsSet", "database is locked");
   await user.click(screen.getByRole("button", { name: /thức/i }));
-  await waitFor(() => expect(useFlash.getState().text).toBe("database is locked"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "database is locked" }));
   expect(screen.getByRole("button", { name: /thức/i })).toHaveTextContent(/^Tự động$/);
 });
 
@@ -135,12 +135,15 @@ test("popover_lists_accounts_and_manage_link", async () => {
 
 test("S-GL-12 the usage popover shows account load diagnostics and retries from the keyboard", async () => {
   const api = new FakeApi();
-  api.failNext("accountsList", "accounts database is locked");
+  api.failNext("accountsList", "[database] accounts database is locked");
   const { user } = renderWithApi(<StatusBar />, api);
   await user.click(await screen.findByRole("button", { name: /tài khoản Claude/ }));
   const menu = within(await screen.findByRole("menu"));
   const alert = within(await menu.findByRole("alert"));
   expect(alert.getByRole("heading", { name: "Không tải được tài khoản nhà cung cấp." })).toBeInTheDocument();
+  await user.tab();
+  expect(alert.getByText("Chi tiết", { selector: "summary" })).toHaveFocus();
+  await user.keyboard("{Enter}");
   expect(alert.getByText("accounts database is locked")).toHaveClass("raw-detail");
   await user.tab();
   await user.tab();
@@ -177,10 +180,11 @@ test("a failed keyboard retry restores focus to the new usage retry button", asy
 // S-GL-12
 test("usage error details keep their scrolling keys and menu items keep arrow navigation", async () => {
   const api = new FakeApi();
-  api.failNext("accountsList", "accounts database is locked");
+  api.failNext("accountsList", "[database] accounts database is locked");
   const { user } = renderWithApi(<StatusBar />, api);
   await user.click(await screen.findByRole("button", { name: /tài khoản Claude/ }));
   const menu = within(await screen.findByRole("menu"));
+  await user.click(await menu.findByText("Chi tiết", { selector: "summary" }));
   const detail = await menu.findByText("accounts database is locked");
   detail.focus();
   for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {

@@ -3,7 +3,7 @@ import type { Account } from "../../bindings/Account";
 import { formatDateTime, useT, type Key } from "../../i18n";
 import type { Api } from "../../ipc/api";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
 import { useHosts } from "../../state/hosts";
 import { useLedger } from "../../state/ledger";
@@ -50,7 +50,7 @@ const TABS: { key: DetailsTab; label: Key }[] = [
 type NoteView = {
   text: string;
   saved: boolean;
-  error: { detail: string; copyDetail: string } | null;
+  error: DescribedError | null;
 };
 
 type NoteDraft = {
@@ -107,9 +107,7 @@ function SessionNote({ sessionId, note }: { sessionId: string; note: string }) {
       }
     } catch (error) {
       if (draft.view.text === text) {
-        const detail = errorText(error);
-        const copyDetail = typeof error === "string" ? error : error instanceof Error ? error.message : detail;
-        publish({ text, saved: false, error: { detail, copyDetail } });
+        publish({ text, saved: false, error: describeError(error) });
       }
     } finally {
       draft.saving = false;
@@ -171,7 +169,7 @@ function SessionNote({ sessionId, note }: { sessionId: string; note: string }) {
       </small>
       {view.error ? (
         <div ref={errorBlock} id={errorId}>
-          <ErrorState title={t("details.noteSaveFailed")} detail={view.error.detail} copyDetail={view.error.copyDetail} onRetry={() => void save()} />
+          <ErrorState title={t("details.noteSaveFailed")} error={view.error} onRetry={() => void save()} />
         </div>
       ) : null}
     </div>
@@ -239,7 +237,7 @@ export function DetailsPane(props: { sessionId: string }) {
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const account =
     session.account_id === null ? t("details.accountDefault") : accounts === null ? t("details.loading") : (accounts.find(a => a.id === session.account_id)?.label ?? session.account_id);
-  const fail = (e: unknown) => flash(errorText(e));
+  const fail = (e: unknown) => flash(describeError(e));
   const value = (text: string | null | undefined, mono = false, description?: string, empty = false) => {
     const label = text?.trim() ? text : t("details.none");
     return <Tooltip content={description ?? label}><span aria-label={description} className={`dt-value${mono ? " dt-mono" : ""}${!text?.trim() || empty ? " empty" : ""}`}>{label}</span></Tooltip>;

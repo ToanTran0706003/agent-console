@@ -404,7 +404,7 @@ test("a message that fails to go keeps its text and says why", async () => {
   api.failNext("sessionSend", "agent exited");
   await user.type(box, "keep me{Enter}");
   expect(box).toHaveValue("keep me");
-  expect(useFlash.getState().text).toBe("agent exited");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "agent exited" });
 });
 
 test("an Enter that confirms an IME composition is not a send", async () => {

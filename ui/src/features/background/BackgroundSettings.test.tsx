@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { BackgroundError } from "../../bindings/BackgroundError";
 import { computeAccessibleName } from "dom-accessibility-api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundSettings as Block } from "../../bindings/BackgroundSettings";
@@ -227,7 +228,7 @@ describe("choosing an image", () => {
 describe("a refused file", () => {
   const base = { message: "raw detail", limit: null, actual: null, width: null, height: null };
   const MB = 1048576;
-  const cases: [string, object, string, string][] = [
+  const cases: [string, Partial<BackgroundError>, string, string][] = [
     ["too_big", { kind: "too_big", limit: 20 * MB, actual: 24 * MB }, "This file is too big: 24 MB, the limit is 20 MB.", "Tệp quá lớn: 24 MB, giới hạn là 20 MB."],
     ["too_big with a fraction", { kind: "too_big", limit: 20 * MB, actual: 24.5 * MB }, "This file is too big: 24.5 MB, the limit is 20 MB.", "Tệp quá lớn: 24,5 MB, giới hạn là 20 MB."],
     ["too_many_pixels", { kind: "too_many_pixels", limit: 8294400, actual: 24000000, width: 6000, height: 4000 }, "This image is 6000 x 4000 (24 megapixels). The limit is 8.3 megapixels. Resize it and try again.", "Ảnh này là 6000 x 4000 (24 megapixel). Giới hạn là 8,3 megapixel. Hãy thu nhỏ rồi thử lại."],
@@ -236,8 +237,8 @@ describe("a refused file", () => {
     ["corrupt", { kind: "corrupt" }, "The image looks damaged and cannot be read.", "Ảnh có vẻ bị hỏng nên không đọc được."],
     ["not_found", { kind: "not_found" }, "The file was not found. It may have been moved or deleted.", "Không tìm thấy tệp. Có thể tệp đã bị di chuyển hoặc xoá."],
     ["invalid", { kind: "invalid" }, "That path cannot be used.", "Không dùng được đường dẫn này."],
-    ["io", { kind: "io", message: "disk full" }, "The file could not be copied: disk full", "Không sao chép được tệp: disk full"],
-    ["save", { kind: "save", message: "database is locked" }, "The image was copied but the setting could not be saved: database is locked", "Đã sao chép ảnh nhưng không lưu được cài đặt: database is locked"],
+    ["io", { kind: "io", message: "disk full" }, "Couldn\'t copy the file", "Không sao chép được tệp"],
+    ["save", { kind: "save", message: "database is locked" }, "Couldn't save the new background", "Đã sao chép ảnh nhưng không lưu được cài đặt"],
   ];
 
   // S-BG-3
@@ -252,6 +253,7 @@ describe("a refused file", () => {
       await user.click(await ready());
       const alert = await within(imageRow()).findByRole("alert");
       expect(alert, name).toHaveTextContent(language === "en" ? enText : viText);
+      if (error.message && (name === "io" || name === "save")) expect(within(alert).getByText(error.message)).not.toBeVisible();
       expect(alert.querySelector("svg"), name).not.toBeNull();
       expect(alert.closest(".settings-control"), name).toBe(imageRow().querySelector(".settings-control"));
       expect(screen.getByRole("button", { name: chooseName }), name).toBeEnabled();
@@ -285,10 +287,16 @@ describe("a refused file", () => {
     api.nextPickedImage = "C:\\Pictures\\a.png";
     api.failNext("backgroundImport", "the core is gone");
     await user.click(await ready());
-    expect(await within(imageRow()).findByRole("alert")).toHaveTextContent("The background could not be changed: the core is gone");
+    const alert = within(await within(imageRow()).findByRole("alert"));
+    expect(alert.getByText("Something went wrong")).toBeVisible();
+    expect(alert.getByText("the core is gone")).not.toBeVisible();
+    await user.click(alert.getByText("Details", { selector: "summary" }));
+    expect(alert.getByText("the core is gone")).toBeVisible();
     api.failNext("pickImage", "no dialog");
     await user.click(screen.getByRole("button", { name: "Choose another..." }));
-    expect(await within(imageRow()).findByRole("alert")).toHaveTextContent("The background could not be changed: no dialog");
+    const retryError = within(await within(imageRow()).findByRole("alert"));
+    expect(retryError.getByText("Something went wrong")).toBeVisible();
+    expect(retryError.getByText("no dialog")).not.toBeVisible();
     await user.click(screen.getByRole("button", { name: "Choose another..." }));
     await waitFor(() => expect(within(imageRow()).queryByRole("alert")).toBeNull());
     expect(api.seed.settings.background.file).not.toBe("");
@@ -341,7 +349,9 @@ describe("Remove", () => {
     api.failNext("backgroundClear", "the file is locked");
     await ready();
     await user.click(await within(imageRow()).findByRole("button", { name: "Remove" }));
-    expect(await within(imageRow()).findByRole("alert")).toHaveTextContent("The background could not be changed: the file is locked");
+    const alert = within(await within(imageRow()).findByRole("alert"));
+    expect(alert.getByText("Something went wrong")).toBeVisible();
+    expect(alert.getByText("the file is locked")).not.toBeVisible();
     expect(api.seed.settings.background.file).toBe(STILL);
     expect(rowIds()).toContain("background.fit");
   });

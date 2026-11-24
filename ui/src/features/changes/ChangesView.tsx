@@ -1,7 +1,7 @@
 import type { GitStatus } from "../../bindings/GitStatus";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { useUi } from "../../state/ui";
@@ -33,7 +33,7 @@ export function ChangesView(props: { sessionId: string }) {
 
   /** Runs one git command and shows the status it answers with. Rejects with git's message; callers decide where it is shown. */
   const mutate = (command: () => Promise<GitStatus>) => useChanges.getState().run(sessionId, command);
-  const change = (command: () => Promise<GitStatus>) => mutate(command).catch(e => useChanges.getState().fail(sessionId, errorText(e)));
+  const change = (command: () => Promise<GitStatus>) => mutate(command).catch(e => useChanges.getState().fail(sessionId, describeError(e)));
 
   const groups = status ? groupFiles(status) : { staged: [], changes: [], untracked: [] };
   const clean = status !== null && status.files.length === 0;
@@ -74,7 +74,7 @@ export function ChangesView(props: { sessionId: string }) {
       <div className="chg-list">
         {error !== null ? <ErrorState
           title={t(commandFailed ? "error.changesCommand" : "error.changesLoad")}
-          detail={error}
+          error={error}
           retrying={loading}
           retryLabel={commandFailed ? t("changes.refresh") : undefined}
           onRetry={() => void useChanges.getState().load(api, sessionId)}

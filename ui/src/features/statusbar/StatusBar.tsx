@@ -4,7 +4,7 @@ import type { Provider } from "../../bindings/Provider";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTeam } from "../../state/team";
@@ -56,7 +56,7 @@ export function StatusBar() {
       // the store follows the answer, so the label changes even where `settings-changed` is not wired (a test, the bar alone)
       useSettings.getState().set(await api.settingsSet({ keep_awake: NEXT[current] }));
     } catch (e) {
-      flash(errorText(e));
+      flash(describeError(e));
     }
   }
 

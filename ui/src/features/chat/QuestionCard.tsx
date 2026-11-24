@@ -3,7 +3,7 @@ import type { AskQuestion } from "../../bindings/AskQuestion";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -122,7 +122,7 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
     setBusy(true);
     api
       .sessionAnswerQuestion(sessionId, ask.request_id, given)
-      .catch(e => flash(errorText(e)))
+      .catch(e => flash(describeError(e)))
       .finally(() => setBusy(false));
   };
   const name = t("ask.needs", { agent: t(`agent.${agent ?? "claude"}`) });

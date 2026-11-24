@@ -160,7 +160,8 @@ test("shows no matches or the search error and blocks Enter while the list is op
   vi.spyOn(api, "filesFind").mockRejectedValueOnce(new Error("Search failed"));
   type(box, "@app");
   await waitForSearch();
-  expect(screen.getByRole("status")).toHaveTextContent("Search failed");
+  expect(screen.getByRole("alert")).toHaveTextContent("Đã xảy ra lỗi");
+  expect(screen.getByRole("alert")).toHaveTextContent("Search failed");
   key(box, "Enter", { ctrlKey: true });
   expect(box).toHaveValue("@app");
   expect(sends(api)).toEqual([]);

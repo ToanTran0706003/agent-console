@@ -96,7 +96,7 @@ test("each session has its own entry, and a failed status is that entry's messag
   await useChanges.getState().load(api, SID);
   await useChanges.getState().load(api, "s-exit");
   expect(useChanges.getState().bySession[SID]).toMatchObject({ error: null, loading: false, busy: false });
-  expect(useChanges.getState().bySession["s-exit"]).toMatchObject({ status: null, error: "This session has no worktree" });
+  expect(useChanges.getState().bySession["s-exit"]).toMatchObject({ status: null, error: { code: "session_worktree_missing", detail: "This session has no worktree" } });
 });
 
 test("an answer that was overtaken is dropped: a slow status does not undo a command that finished after it began", async () => {

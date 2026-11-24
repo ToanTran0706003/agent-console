@@ -1,3 +1,4 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useRef, useState } from "react";
 import type { Host } from "../../bindings/Host";
 import type { HostInfo } from "../../bindings/HostInfo";
@@ -5,7 +6,7 @@ import type { Sample } from "../../bindings/Sample";
 import type { ListeningPort } from "../../bindings/ListeningPort";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
 import { useUi } from "../../state/ui";
 import { formatGb, formatRam, useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
@@ -34,7 +35,7 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DescribedError | string>("");
   const busyRef = useRef(false);
   const [quick, setQuick] = useState(false);
   const [prepare, setPrepare] = useState(false);
@@ -60,7 +61,7 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   async function act(action: string, run: () => Promise<void>) {
     if (!allowed.current || busyRef.current) return;
     busyRef.current = true; setBusy(action); setError("");
-    try { await run(); } catch (e) { if (stillAllowed()) setError(errorText(e)); }
+    try { await run(); } catch (e) { if (stillAllowed()) setError(describeError(e)); }
     finally { busyRef.current = false; if (live.current) setBusy(null); }
   }
   return <section style={{ display: "grid", gap: 8 }}>
@@ -71,7 +72,7 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
     </div>
     {quick && eligible && <QuickTerminal hostId={host.id} />}
     {prepare && host.enabled && <PrepareHost host={host} eligible={eligible} onQuickTerminal={() => { setQuick(true); requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-modal-terminal] textarea")?.focus()); }} />}
-    {error && <p className="modal-error" role="alert">{error}</p>}
+    {error && <div className="modal-error" role="alert"><ErrorMessage error={error} /></div>}
     <h3>{t("vm22.ports")}</h3>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
     {eligible && (failed ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRetry(n => n + 1)}>{t("vm22.retry")}</button> : ports === null ? <p>{t("vm22.loading")}</p> : ports.length === 0 ? <p>{t("vm22.emptyPorts")}</p> : ports.map(row => <div key={row.port}>
@@ -104,9 +105,9 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const [infoFailed, setInfoFailed] = useState(false);
   const [reopening, setReopening] = useState(false);
   const reopenPending = useRef<object | null>(null);
-  const [reopenError, setReopenError] = useState("");
+  const [reopenError, setReopenError] = useState<DescribedError | null>(null);
   useEffect(() => {
-    reopenPending.current = null; setReopening(false); setReopenError("");
+    reopenPending.current = null; setReopening(false); setReopenError(null);
     return () => { reopenPending.current = null; };
   }, [hostId]);
   useEffect(() => {
@@ -137,11 +138,11 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   async function reopen() {
     if (reopenPending.current) return;
     const request = {};
-    reopenPending.current = request; setReopening(true); setReopenError("");
+    reopenPending.current = request; setReopening(true); setReopenError(null);
     try { await api.monitorReopen(hostId); }
     catch (e) {
       if (reopenPending.current !== request) return;
-      setReopenError(errorText(e));
+      setReopenError(describeError(e));
       reopenPending.current = null; setReopening(false);
     }
   }
@@ -151,7 +152,7 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
     {!snapshot ? <p>{t("vm09.loading")}</p> : snapshot.state === "no_data" ? <section className="host-panel" aria-label={t("ub20.noData")}>
       <h3>{t("ub20.noData")}</h3>
       <button type="button" className="btn btn-ghost btn-sm" disabled={reopening} aria-busy={reopening} onClick={() => void reopen()}>{t("ub20.reopen")}</button>
-      {reopenError && <p className="modal-error" role="alert">{t("ub20.reopenFailed", { detail: reopenError })}</p>}
+      {reopenError && <div className="modal-error" role="alert"><ErrorMessage error={reopenError} title={t("ub20.reopenFailed")} /></div>}
     </section> : snapshot.state !== "running" ? <p>{t(snapshot.state === "stopped" ? "vm09.stoppedDescription" : "vm09.unavailable")}</p> : <div className="host-panel">
       {ubuntu && <HostHealth health={snapshot.health} disks={snapshot.disks} />}
       {hostId.startsWith("wsl:") && <p>{t("vm09.sharedWsl")}</p>}

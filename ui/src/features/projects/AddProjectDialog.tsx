@@ -1,10 +1,11 @@
+import { ErrorState } from "../../ui/ErrorState";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AddProjectInput } from "../../bindings/AddProjectInput";
 import type { Project } from "../../bindings/Project";
 import type { ScanResult } from "../../bindings/ScanResult";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import "./addProject.css";
@@ -28,7 +29,7 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
   const [name, setName] = useState("");
   const [loc, setLoc] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DescribedError | null>(null);
   // a call that finishes after the dialog was closed must not open anything
   const alive = useRef(true);
   useEffect(() => {
@@ -41,11 +42,11 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
   /** Runs one call: busy while it runs, its failure becomes the inline error. */
   async function run<T>(task: () => Promise<T>): Promise<T | undefined> {
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       return await task();
     } catch (e) {
-      if (alive.current) setError(errorText(e));
+      if (alive.current) setError(describeError(e));
       return undefined;
     } finally {
       if (alive.current) setBusy(false);
@@ -83,16 +84,14 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
   }
 
   function goTo(next: Step) {
-    setError("");
+    setError(null);
     setStep(next);
   }
 
   const asFolder = () => (scan ? add({ path: scan.path, mode: "folder" }) : undefined);
   const ready = step === "clone" ? url.trim() !== "" && dest !== "" : name.trim() !== "" && loc !== "";
   const alert = error ? (
-    <div className="modal-error ap-err" role="alert">
-      <Icon name="alert" size={16} />{error}
-    </div>
+    <ErrorState error={error} />
   ) : null;
 
   let title = t("addProject.title");

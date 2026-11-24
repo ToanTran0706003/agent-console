@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { QueuedMessage } from "../../bindings/QueuedMessage";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useQueue } from "../../state/queue";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -31,18 +31,18 @@ export function QueueCards(props: { sessionId: string; onEdit: (text: string, at
     useQueue
       .getState()
       .load(api, id)
-      .catch(e => flash(errorText(e)));
+      .catch(e => flash(describeError(e)));
   }, [api, id]);
 
   if (items.length === 0) return null;
-  const apply = (call: Promise<QueuedMessage[]>) => call.then(list => useQueue.getState().set(id, list), e => flash(errorText(e)));
+  const apply = (call: Promise<QueuedMessage[]>) => call.then(list => useQueue.getState().set(id, list), e => flash(describeError(e)));
   const edit = (m: QueuedMessage) =>
     api.sessionQueueRemove(id, m.id).then(
       list => {
         useQueue.getState().set(id, list);
         onEdit(m.text, m.attachments);
       },
-      e => flash(errorText(e)),
+      e => flash(describeError(e)),
     );
 
   return (

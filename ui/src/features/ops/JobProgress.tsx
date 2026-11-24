@@ -1,3 +1,4 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useRef, useState, type Ref } from "react";
 import type { OpJob } from "../../bindings/OpJob";
 import type { OpKind } from "../../bindings/OpKind";
@@ -5,7 +6,7 @@ import type { Session } from "../../bindings/Session";
 import type { Busy } from "../../bindings/Busy";
 import { t, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, withErrorTitle, type DescribedError } from "../../ipc/errorText";
 import { SettingsGroup } from "../settings/primitives/SettingsGroup";
 import { SettingsRow } from "../settings/primitives/SettingsRow";
 import { formatSize } from "../files/tree";
@@ -21,26 +22,48 @@ export const opsErrorKeys = [
   "ops_job_failed", "op_process_failed", "op_output_limit", "unknown",
 ] as const;
 
+function opsBusyExplanation(raw: string, sessions: Session[]): string {
+  try {
+    const busy = JSON.parse(raw.slice("ops_busy:".length)) as Busy;
+    const names = busy.working.map(id => {
+      const session = sessions.find(s => s.id === id);
+      return session ? session.team?.role === "lead" ? t("op15.team", { name: session.title || session.creature }) : session.title || session.creature : t("op15.unnamedSession");
+    }).join(", ");
+    return [names && t("op15.busyNames", { names }), busy.opRunning && t("op15.jobBusy"), busy.held && t("op15.held")].filter(Boolean).join(" ");
+  } catch { return ""; }
+}
+
 /** Stable core errors only; arbitrary process output is never displayed. */
 export function opsErrorText(error: unknown, sessions: Session[] = []): string {
-  const raw = errorText(error);
+  const raw = describeError(error).detail;
   const key = opsErrorKeys.find(key => raw === key || raw.startsWith(`${key}:`));
   if (key === "not_enough_space") {
     const [, need, free] = raw.split(":");
     if (need && free && /^\d+(\.\d+)?$/.test(need) && /^\d+(\.\d+)?$/.test(free)) return t("op15.error.not_enough_space", { need, free });
   }
   if (key === "ops_busy") {
-    try {
-      const busy = JSON.parse(raw.slice("ops_busy:".length)) as Busy;
-      const names = busy.working.map(id => {
-        const session = sessions.find(s => s.id === id);
-        return session ? session.team?.role === "lead" ? t("op15.team", { name: session.title || session.creature }) : session.title || session.creature : t("op15.unnamedSession");
-      }).join(", ");
-      return [t("op15.error.ops_busy"), names && t("op15.busyNames", { names }), busy.opRunning && t("op15.jobBusy"), busy.held && t("op15.held")].filter(Boolean).join(" ");
-    } catch { return t("op15.error.ops_busy"); }
+    return [t("op15.error.ops_busy"), opsBusyExplanation(raw, sessions)].filter(Boolean).join(" ");
   }
   if (raw === "not found: distro" || raw === "not found: ops job") return t("op15.error.not_found");
   return t(`op15.error.${key && key !== "not_enough_space" ? key : "unknown"}`);
+}
+
+/** Ops also has legacy domain markers. Only retain recognized diagnostics, never unknown process output. */
+export function describeOpsError(e: unknown, sessions: Session[] = []): DescribedError {
+  const error = describeError(e);
+  const raw = error.detail;
+  const marker = opsErrorKeys.find(key => raw === key || raw.startsWith(`${key}:`));
+  const missingResource = raw === "not found: distro" || raw === "not found: ops job";
+  const detail = raw === marker || /^not_enough_space:\d+(?:\.\d+)?:\d+(?:\.\d+)?$/.test(raw)
+    || missingResource ? raw : marker === "ops_busy" ? marker : "";
+  const filtered = { ...error, detail };
+  if (marker === "ops_busy") {
+    const explanation = opsBusyExplanation(raw, sessions);
+    const shown = withErrorTitle(filtered, [t("op15.error.ops_busy"), explanation].filter(Boolean).join(" "));
+    return shown === filtered ? { ...shown, explanation } : shown;
+  }
+  if (!marker && !missingResource && error.code) return filtered;
+  return withErrorTitle(filtered, opsErrorText(e, sessions));
 }
 
 const wslKinds: OpKind[] = ["distro_export", "distro_import", "distro_clone"];
@@ -51,7 +74,7 @@ export function JobProgress({ kinds = wslKinds, visible = true, refreshKey = 0, 
   const api = useApi();
   const t = useT();
   const [jobs, setJobs] = useState<OpJob[]>([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const language = useUi(s => s.language);
   const [announcement, setAnnouncement] = useState("");
   const phases = useRef(new Map<string, OpJob["phase"]>());
@@ -81,7 +104,7 @@ export function JobProgress({ kinds = wslKinds, visible = true, refreshKey = 0, 
         const now = Date.now();
         for (const job of next) if (job.phase !== "running" && !finished.current.has(job.id)) finished.current.set(job.id, now);
         setJobs(next.filter(job => !dismissed.current.has(job.id) && (job.phase === "running" || now - (finished.current.get(job.id) ?? now) < 600_000)));
-      } catch (e) { if (live) setError(opsErrorText(e)); }
+      } catch (e) { if (live) setError(describeOpsError(e)); }
       finally {
         inFlight = false;
         if (live) {
@@ -101,14 +124,14 @@ export function JobProgress({ kinds = wslKinds, visible = true, refreshKey = 0, 
   return <div hidden={!visible}>
     <p ref={statusRef} tabIndex={-1} className="sr-only" role="status">{announcement}</p>
     {(error || jobs.some(job => kinds.includes(job.kind))) && <SettingsGroup title={t("op15.jobs")} description={t("op15.jobsDescription")}>
-      {error && <p className="settings-error" role="alert">{error}</p>}
+      {error && <div className="settings-error" role="alert"><ErrorMessage error={error} /></div>}
       {jobs.filter(job => kinds.includes(job.kind)).map(job => <SettingsRow key={job.id}
         label={t(`op15.kind.${job.kind}`, { name: job.distro ?? t("op15.backupTarget") })}
         description={t("op15.progress", { phase: job.phase === "cancelled" ? "" : t(`op15.phase.${job.phase}`), time: t(job.elapsedS < 60 ? "op15.elapsed.sec" : "op15.elapsed.min", { m: Math.floor(job.elapsedS / 60), s: job.elapsedS % 60 }) }).replace(/^ · /, "")}
         hint={job.bytesDone !== null ? t("op15.bytes", { size: formatSize(job.bytesDone, language) }) : undefined}>
         {job.phase === "done" && <p>{t(job.kind === "distro_export" ? "op15.result.exportDone" : ["distro_import", "distro_clone"].includes(job.kind) ? "op15.result.created" : "op15.phase.done", { name: job.distro ?? "" })}</p>}
         {job.phase === "cancelled" && <p>{t(job.kind === "distro_export" ? "op15.result.exportCancelled" : "op15.phase.cancelled")}</p>}
-        {(job.error || job.phase === "failed") && !(job.phase === "cancelled" && job.error === "op_cancelled") && <p className="settings-error">{opsErrorText(job.error ?? "ops_job_failed", sessions)}</p>}
+        {(job.error || job.phase === "failed") && !(job.phase === "cancelled" && job.error === "op_cancelled") && <div className="settings-error"><ErrorMessage error={describeOpsError(job.error ?? "ops_job_failed", sessions)} /></div>}
         {job.kind === "distro_export" && job.phase === "done" && job.backupId && <button type="button" className="btn btn-outline btn-sm" onClick={() => {
           void api.backupList().then(backups => {
             const path = backups.find(backup => backup.id === job.backupId)?.path;
@@ -117,7 +140,7 @@ export function JobProgress({ kinds = wslKinds, visible = true, refreshKey = 0, 
               const end = separator === 2 && path[1] === ":" ? separator + 1 : separator;
               return api.openFolder(path.slice(0, end));
             }
-          }).catch(e => setError(opsErrorText(e, sessions)));
+          }).catch(e => setError(describeOpsError(e, sessions)));
         }}>{t("op15.openFolder")}</button>}
         {job.phase === "running" ? <button type="button" className="btn btn-outline btn-sm"
           aria-label={`${t(cancelling.has(job.id) ? "op15.cancelling" : "op15.cancel")} ${t(`op15.kind.${job.kind}`, { name: job.distro ?? t("op15.backupTarget") })}`} disabled={cancelling.has(job.id)} onClick={() => {
@@ -125,7 +148,7 @@ export function JobProgress({ kinds = wslKinds, visible = true, refreshKey = 0, 
             cancelLock.current.add(job.id);
             setCancelling(new Set(cancelLock.current));
             void api.opsJobCancel(job.id).catch(e => {
-              setError(opsErrorText(e, sessions));
+              setError(describeOpsError(e, sessions));
               cancelLock.current.delete(job.id);
               setCancelling(new Set(cancelLock.current));
             });

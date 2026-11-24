@@ -1,3 +1,4 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import type { SettingsPane } from "../../registry";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +8,7 @@ import type { ProjectConfig } from "../../../../bindings/ProjectConfig";
 import type { ProjectWorkflow } from "../../../../bindings/ProjectWorkflow";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useProjects } from "../../../../state/projects";
 import { PROJECT_COLORS } from "../../../sidebar/colors";
 import { Field } from "../../Field";
@@ -22,16 +23,16 @@ export function ProjectsSection({ visible, projectId }: SectionProps) {
   const api = useApi();
   const projects = useProjects(s => s.projects);
   const [template, setTemplate] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   useEffect(() => {
     let live = true;
-    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setError(errorText(e)); });
-    api.appInfo().then(i => { if (live) setTemplate(i.default_ledger_template); }, e => { if (live) setError(errorText(e)); });
+    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setError(describeError(e)); });
+    api.appInfo().then(i => { if (live) setTemplate(i.default_ledger_template); }, e => { if (live) setError(describeError(e)); });
     return () => { live = false; };
   }, [api]);
   const project = projects.find(p => p.id === projectId) ?? projects[0];
   return <>
-    {error && <p role="alert">{error}</p>}
+    {error && <div role="alert"><ErrorMessage error={error} /></div>}
     {project && <div id="settings-project-panel" className="g2-settings"><ProjectFields key={project.id} project={project} template={template} visible={visible} /></div>}
   </>;
 }
@@ -39,7 +40,7 @@ export function ProjectsSection({ visible, projectId }: SectionProps) {
 function ProjectFields({ project: p, template, visible }: SectionProps & { project: Project; template: string | null }) {
   const api = useApi();
   const t = useT();
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const queue = useRef(Promise.resolve());
   const [customPrefix, setCustomPrefix] = useState(typeof p.config.branch_prefix === "object");
   const prefixRevision = useRef(0);
@@ -50,7 +51,7 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
         const updated = await api.projectUpdate(p.id, typeof patch === "function" ? patch(latest) : patch);
         useProjects.getState().setAll(useProjects.getState().projects.map(project => project.id === updated.id ? updated : project));
         setErrors(e => ({ ...e, [id]: "" })); return true;
-      } catch (e) { setErrors(old => ({ ...old, [id]: errorText(e) })); return false; }
+      } catch (e) { setErrors(old => ({ ...old, [id]: describeError(e) })); return false; }
     });
     queue.current = result.then(() => {});
     return result;
@@ -74,7 +75,7 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
       {customPrefix && <TextControl id="projects.prefix-custom" label={t("settings.g2.customPrefix")} value={typeof p.config.branch_prefix === "object" ? p.config.branch_prefix.custom : ""} save={async custom => {
         const revision = prefixRevision.current;
         try { if (await api.branchPrefixCheck(custom)) { setErrors(old => ({ ...old, "projects.prefix": t("settings.g2.prefixInvalid") })); return false; } }
-        catch (error) { setErrors(old => ({ ...old, "projects.prefix": errorText(error) })); return false; }
+        catch (error) { setErrors(old => ({ ...old, "projects.prefix": describeError(error) })); return false; }
         if (revision !== prefixRevision.current) return false;
         return config("projects.prefix", { branch_prefix: { custom } });
       }} />}

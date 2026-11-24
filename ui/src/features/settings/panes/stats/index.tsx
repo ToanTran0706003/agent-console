@@ -1,9 +1,10 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useState } from "react";
 import type { UsageStats } from "../../../../bindings/UsageStats";
 import type { UsageSettings } from "../../../../bindings/UsageSettings";
 import { formatDateTime, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSessions } from "../../../../state/sessions";
 import { useUi } from "../../../../state/ui";
 import { Icon } from "../../../../ui/Icon";
@@ -28,21 +29,21 @@ export function StatsPane() {
   const sessions = Object.values(byId).filter(s => s.agent !== "blank");
   const minutes = Math.floor(sessions.reduce((sum, s) => sum + Math.max(0, Date.parse(s.updated_at) - Date.parse(s.created_at) || 0), 0) / 60000);
   const [usage, setUsage] = useSettingsBlock("usage");
-  const [saving, setSaving] = useState(false), [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false), [saveError, setSaveError] = useState<string | DescribedError>("");
   const [provider, setProvider] = useState("overview");
   const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<{ key: string; stats?: UsageStats; error: string }>();
+  const [result, setResult] = useState<{ key: string; stats?: UsageStats; error: string | DescribedError }>();
   const enabled = usage.claude_enabled || usage.codex_enabled;
   const key = JSON.stringify([usage.claude_enabled, usage.codex_enabled, usage.range, usage.scope, refresh]);
   const loading = enabled && result?.key !== key;
   useEffect(() => {
     let active = true;
-    api.usageStats(usage.range).then(stats => { if (active) setResult({ key, stats, error: "" }); }, e => { if (active) setResult(previous => ({ key, stats: previous?.stats, error: errorText(e) })); });
+    api.usageStats(usage.range).then(stats => { if (active) setResult({ key, stats, error: "" }); }, e => { if (active) setResult(previous => ({ key, stats: previous?.stats, error: describeError(e) })); });
     return () => { active = false; };
   }, [api, enabled, key, usage.range]);
   const write = async (patch: Partial<UsageSettings>) => {
     setSaving(true); setSaveError("");
-    try { await setUsage({ ...usage, ...patch }); } catch (e) { setSaveError(errorText(e)); } finally { setSaving(false); }
+    try { await setUsage({ ...usage, ...patch }); } catch (e) { setSaveError(describeError(e)); } finally { setSaving(false); }
   };
   const stats = result?.key === key ? result.stats : undefined;
   const summary = result?.stats;
@@ -90,7 +91,7 @@ export function StatsPane() {
       <div className="usage-card" role="group" aria-label={t("settings.s.agents")}><span><Icon name="users" />{t("settings.s.agents")}</span><strong>{number.format(summary.sessions_created)}</strong>{summary.tracking_since && <p className="settings-description">{t("settings.s.trackingSince", { date: formatDateTime(summary.tracking_since) })}</p>}</div>
       <div className="usage-card" role="group" aria-label={t("settings.s.time")}><span><Icon name="clock" />{t("settings.s.time")}</span><strong>{t("settings.s.duration", { hours: number.format(Math.floor(minutes / 60)), minutes: number.format(minutes % 60) })}</strong><p className="settings-description">{t("settings.s.timeDescription")}</p></div>
     </div>}
-    {!enabled && result?.error && <p role="alert" className="settings-error"><Icon name="alert" size={14} />{result.error}</p>}
+    {!enabled && result?.error && <div role="alert" className="settings-error"><Icon name="alert" size={14} /><ErrorMessage error={result.error} /></div>}
     <SettingsGroup title={t("settings.s.analytics")} description={t("settings.s.privacy")}>
       {(["claude", "codex"] as const).map(p => <SettingsRow key={p} id={`usage.${p}_enabled`} label={t(`settings.s.${p}`)} description={t(`settings.s.${p}Source`)}>
         <Switch id={`usage.${p}_enabled`} checked={usage[`${p}_enabled`]} disabled={saving} onCheckedChange={v => void write({ [`${p}_enabled`]: v })} />
@@ -99,12 +100,12 @@ export function StatsPane() {
       {enabled && <SettingsRow id="usage.range" label={t("settings.s.range")} description={t("settings.s.rangeDescription")}><select id="usage.range" value={usage.range} disabled={saving} onChange={e => void write({ range: e.target.value as typeof usage.range })}>{(["d7", "d30", "d90", "all"] as const).map(value => <option key={value} value={value}>{t(`settings.s.${value}`)}</option>)}</select></SettingsRow>}
       {enabled && <SettingsRow id="usage.scope" label={t("settings.s.scope")} description={t("settings.s.scopeDescription")}><select id="usage.scope" value={usage.scope} disabled={saving} onChange={e => void write({ scope: e.target.value as typeof usage.scope })}><option value="this_app">{t("settings.s.thisApp")}</option><option value="all">{t("settings.s.allLocal")}</option></select></SettingsRow>}
     </SettingsGroup>
-    {saveError && <p role="alert" className="settings-error">{saveError}</p>}
+    {saveError && <div role="alert" className="settings-error"><ErrorMessage error={saveError} /></div>}
     <SettingsGroup title={t("settings.s.total")} action={enabled && <button className="btn btn-outline btn-sm" disabled={loading} onClick={() => setRefresh(n => n + 1)}><Icon name="refresh" size={14} />{t("settings.s.refresh")}</button>}>
       {enabled && <div className="usage-cards usage-token-cards" aria-busy={loading}>
         {cards.map(card => <div key={card.label} className="usage-card" role="group" aria-label={card.label}><span>{card.label}</span><strong>{unavailable ? "-" : card.value}</strong></div>)}
       </div>}
-      {!enabled ? <p className="settings-description settings-empty">{t("settings.s.empty")}</p> : loading ? <p role="status" className="settings-description settings-empty">{t("settings.s.loading")}</p> : result?.error ? <p role="alert" className="settings-error"><Icon name="alert" size={14} />{result.error}</p> : !days.length ? <p className="settings-description settings-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
+      {!enabled ? <p className="settings-description settings-empty">{t("settings.s.empty")}</p> : loading ? <p role="status" className="settings-description settings-empty">{t("settings.s.loading")}</p> : result?.error ? <div role="alert" className="settings-error"><Icon name="alert" size={14} /><ErrorMessage error={result.error} /></div> : !days.length ? <p className="settings-description settings-empty">{t("settings.s.noData")}</p> : <div className="usage-data">
         <strong className="usage-total">{number.format(days.reduce((sum, d) => sum + columns.reduce((n, c) => n + d[c], 0), 0))}</strong>
         <UsageChart days={days} number={number} locale={locale} />
         <div className="usage-table-scroll"><table><caption>{t("settings.s.models")}</caption><thead><tr>{["provider", "model", "input", "output", "cacheRead", "cacheWrite", ...(showReasoning ? ["reasoning"] : [])].map(c => <th key={c} scope="col" className={c === "provider" || c === "model" ? "usage-text" : undefined}>{t(`settings.s.${c}`)}</th>)}</tr></thead>

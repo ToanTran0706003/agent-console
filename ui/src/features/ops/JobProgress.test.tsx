@@ -9,6 +9,48 @@ import { JobProgress } from "./JobProgress";
 beforeEach(() => { setLanguage("vi"); vi.useFakeTimers(); });
 afterEach(() => vi.useRealTimers());
 const job: OpJob = { id: "export-1", kind: "distro_export", distro: "Ubuntu", hostId: "wsl:Ubuntu", phase: "running", elapsedS: 2, bytesDone: 1024, error: null, backupId: null };
+// S-GL-13
+it("uses the host busy code title and explains the filtered blocking state", async () => {
+  vi.useRealTimers();
+  const api = new FakeApi();
+  const session = { ...api.sessions[0]!, id: "busy-session-id", title: "Phiên xuất dữ liệu" };
+  vi.spyOn(api, "opsJobs").mockResolvedValue([{ ...job, phase: "failed",
+    error: '[host_busy] ops_busy:{"working":["busy-session-id","unlisted-session-id"],"opRunning":"distro_export","held":true}' }]);
+  const { container, user } = renderWithApi(<JobProgress sessions={[session]} />, api);
+  const copy = await screen.findByRole("button", { name: "Sao chép chi tiết" });
+  expect(container.querySelector(".settings-error strong")?.textContent).toBe("Máy chủ đang bận");
+  expect(screen.getByText(/Đang làm: Phiên xuất dữ liệu/)).toBeVisible();
+  expect(container).toHaveTextContent("Distro này đang có tác vụ chạy.");
+  expect(container).toHaveTextContent("Máy đang bận với một thao tác khác.");
+  expect(container).not.toHaveTextContent(/busy-session-id|unlisted-session-id|distro_export/);
+  await user.click(copy);
+  expect(await navigator.clipboard.readText()).toBe("Máy chủ đang bận\n\n[host_busy] ops_busy");
+});
+
+// S-GL-13
+it.each(["distro", "ops job"])("uses the missing ops context title for IPC not found: %s", async resource => {
+  vi.useRealTimers();
+  const api = new FakeApi();
+  vi.spyOn(api, "opsJobs").mockRejectedValue(new Error(`[not_found] not found: ${resource}`));
+  const { container, user } = renderWithApi(<JobProgress />, api);
+  const copy = await screen.findByRole("button", { name: "Sao chép chi tiết" });
+  const title = "Không còn tìm thấy distro hoặc tác vụ này. Làm mới danh sách.";
+  expect(container.querySelector(".settings-error strong")?.textContent).toBe(title);
+  await user.click(copy);
+  expect(await navigator.clipboard.readText()).toBe(`${title}\n\n[not_found] not found: ${resource}`);
+});
+
+// S-GL-13
+it.each(["[process] ", "[host_busy] ops_busy:"])("hides untrusted job diagnostics with prefix %j", async prefix => {
+  vi.useRealTimers();
+  const api = new FakeApi();
+  vi.spyOn(api, "opsJobs").mockResolvedValue([{ ...job, phase: "failed", error: `${prefix}sk-test-SECRET-123` }]);
+  const { container, user } = renderWithApi(<JobProgress />, api);
+  const copy = await screen.findByRole("button", { name: "Sao chép chi tiết" });
+  expect(container).not.toHaveTextContent("sk-test-SECRET-123");
+  await user.click(copy);
+  expect(await navigator.clipboard.readText()).not.toContain("sk-test-SECRET-123");
+});
 // S-OPS-4
 it("job progress updates and Huỷ calls opsJobCancel once", async () => {
   const api = new FakeApi();

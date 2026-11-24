@@ -1,8 +1,9 @@
+import { CopyErrorDetails, ErrorDetails, ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useMemo, useState } from "react";
 import type { SessionSearchStatus } from "../../../../bindings/SessionSearchStatus";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useUi } from "../../../../state/ui";
 import { Icon } from "../../../../ui/Icon";
 import { Modal } from "../../../../ui/Modal";
@@ -18,9 +19,9 @@ export function SessionSearchPane() {
   const t = useT(), api = useApi();
   const [usage, setUsage] = useSettingsBlock("usage");
   const [status, setStatus] = useState<SessionSearchStatus>();
-  const [statusError, setStatusError] = useState("");
+  const [statusError, setStatusError] = useState<DescribedError | null>(null);
   useEffect(() => {
-    setStatus(undefined); setStatusError("");
+    setStatus(undefined); setStatusError(null);
     if (!usage.session_search) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -30,13 +31,13 @@ export function SessionSearchPane() {
       try {
         const next = await api.sessionSearchStatus();
         if (!active) return;
-        setStatus(next); setStatusError("");
+        setStatus(next); setStatusError(null);
         pollDelay = next.backfill_complete ? 10000 : 2000;
         retryDelay = 2000;
         delay = pollDelay;
       } catch (e) {
         if (!active) return;
-        setStatusError(errorText(e));
+        setStatusError(describeError(e));
         delay = Math.max(pollDelay, retryDelay);
         retryDelay = Math.min(retryDelay * 2, 30000);
       }
@@ -45,36 +46,37 @@ export function SessionSearchPane() {
     void check();
     return () => { active = false; clearTimeout(timer); };
   }, [api, usage.session_search]);
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState<DescribedError | null>(null);
   const [confirm, setConfirm] = useState(false), [cleared, setCleared] = useState(false);
-  const statusText = !usage.session_search ? t("settings.s.searchOff") : statusError ? t("settings.s.searchStatusError", { error: statusError }) : !status ? t("settings.s.searchChecking") : !status.enabled ? t("settings.s.searchOff") : t(status.backfill_complete ? "settings.s.searchComplete" : "settings.s.searchIndexing", { count: status.searchable_sessions });
+  const statusText = !usage.session_search ? t("settings.s.searchOff") : statusError ? t("settings.s.searchStatusError", { error: statusError.title }) : !status ? t("settings.s.searchChecking") : !status.enabled ? t("settings.s.searchOff") : t(status.backfill_complete ? "settings.s.searchComplete" : "settings.s.searchIndexing", { count: status.searchable_sessions });
   const showStatusError = usage.session_search && !!statusError;
   const statusHint = useMemo(() => <span role="status">{showStatusError && <Icon name="alert" size={12} />}{statusText}</span>, [showStatusError, statusText]);
   const save = async (session_search: boolean, clear = false) => {
-    setBusy(true); setError(""); setCleared(false);
+    setBusy(true); setError(null); setCleared(false);
     try {
       await setUsage({ ...usage, session_search });
       setConfirm(false); setCleared(clear);
-    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    } catch (e) { setError(describeError(e)); } finally { setBusy(false); }
   };
   return <SettingsGroup>
     <SettingsRow id="usage.session_search" label={t("settings.s.searchSwitch")} description={t("settings.s.searchPrivacy")} hint={statusHint}>
       <Switch id="usage.session_search" checked={usage.session_search} disabled={busy} onCheckedChange={value => void save(value)} />
     </SettingsRow>
+    {showStatusError && statusError && <><ErrorDetails detail={statusError.detail} /><CopyErrorDetails error={{ ...statusError, title: statusText }} /></>}
     <SettingsRow id="usage.open_search" label={t("settings.s.openPalette")} description={t(usage.session_search ? "settings.s.searchOn" : "settings.s.searchOff")}>
       <button className="btn btn-outline btn-sm" disabled={!usage.session_search || busy} onClick={() => { useUi.getState().closeSettings(); useUi.getState().setPaletteOpen(true, "contents"); }}><Icon name="search" size={14} />{t("settings.s.openPalette")}</button>
     </SettingsRow>
     <Disclosure title={t("settings.s.advanced")}>
       <SettingsRow id="usage.clear_search" label={t("settings.s.clearData")} description={t("settings.s.clearDescription")}>
-        <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setError(""); setConfirm(true); }}><Icon name="trash" size={14} />{t("settings.s.clear")}</button>
+        <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setError(null); setConfirm(true); }}><Icon name="trash" size={14} />{t("settings.s.clear")}</button>
       </SettingsRow>
     </Disclosure>
     {cleared && <p role="status" className="settings-description">{t("settings.s.cleared")}</p>}
-    {!confirm && error && <p role="alert" className="settings-error">{error}</p>}
+    {!confirm && error && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}
     {confirm && <Modal size="confirm" role="alertdialog" title={t("settings.s.clearTitle")} description={t("settings.s.clearDescription")} onClose={() => { if (!busy) setConfirm(false); }} footer={<>
       <button className="btn btn-outline" autoFocus disabled={busy} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
       <button className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void save(false, true)}><Icon name="trash" />{t("settings.s.clear")}</button>
-    </>}>{error && <p role="alert" className="settings-error">{error}</p>}</Modal>}
+    </>}>{error && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}</Modal>}
   </SettingsGroup>;
 }
 

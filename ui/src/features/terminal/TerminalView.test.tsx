@@ -275,7 +275,7 @@ test("a pty that cannot start is flashed", async () => {
   const api = new FakeApi();
   api.failNext("ptyOpen", "The system cannot find the file specified.");
   renderWithApi(<TerminalView session={terminalSession()} />, api);
-  await waitFor(() => expect(useFlash.getState().text).toBe("The system cannot find the file specified."));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Something went wrong", detail: "The system cannot find the file specified." }));
 });
 
 // S-SE-3: the PTY cap's refusal speaks the interface language (the core's text is English; E2E_SETTINGS.md).

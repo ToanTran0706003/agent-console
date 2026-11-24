@@ -178,7 +178,7 @@ test.each(["en", "vi"] as const)("proxy Rust validation errors are localized in 
   api.failNext("settingsSet", "network.proxy_url must use http, https, socks, socks4, socks5 or socks5h://host[:port] (optional trailing /; no credentials, path, query or fragment)");
   await user.type(input, "ftp://host{Enter}");
   const alert = await screen.findByRole("alert");
-  expect(alert).not.toHaveTextContent("network.proxy_url");
+  expect(within(alert).getByText(/^network\.proxy_url/)).not.toBeVisible();
   expect(alert).toHaveTextContent("socks5h");
   expect(alert).toHaveTextContent(language === "en" ? "Proxy URL must use" : "Địa chỉ proxy phải dùng");
 });
@@ -196,7 +196,7 @@ test.each(["en", "vi"] as const)("proxy length errors are localized for URL and 
     fireEvent.blur(input);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(language === "en" ? "Proxy values must be at most 4096 characters." : "Giá trị proxy không được vượt quá 4096 ký tự.");
-    expect(alert).not.toHaveTextContent("network proxy values");
+    expect(within(alert).getByText(/^network proxy values/)).not.toBeVisible();
     expect(input).toHaveValue("");
     // A later successful save clears this row's error before checking the next field.
     fireEvent.change(input, { target: { value: "https://host" } });

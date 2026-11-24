@@ -3,7 +3,7 @@ import type { Project } from "../../bindings/Project";
 import type { ProjectPatch } from "../../bindings/ProjectPatch";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -16,7 +16,7 @@ export function ProjectMenu(props: { project: Project; anchor?: HTMLElement; onC
   const t = useT();
   const api = useApi();
   const showDone = useUi(s => s.showDoneProjects.has(project.id));
-  const failed = (e: unknown) => flash(errorText(e));
+  const failed = (e: unknown) => flash(describeError(e));
   const update = (patch: ProjectPatch) => void api.projectUpdate(project.id, patch).catch(failed);
 
   const items: MenuItem[] = [

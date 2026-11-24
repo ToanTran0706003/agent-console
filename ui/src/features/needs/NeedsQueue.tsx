@@ -4,7 +4,7 @@ import type { SessionPeek } from "../../bindings/SessionPeek";
 import type { SpawnRequest } from "../../bindings/SpawnRequest";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useTeam } from "../../state/team";
@@ -106,7 +106,7 @@ function NeedsPopover({ byId, requests, anchor, onClose }: { byId: Record<string
     answering.current.add(key);
     api.teamSpawnAnswer(request.request_id, allow).catch(e => {
       answering.current.delete(key);
-      flash(errorText(e));
+      flash(describeError(e));
     });
   };
   const answer = (item: NeedItem, type: "allow" | "deny") => {
@@ -124,7 +124,7 @@ function NeedsPopover({ byId, requests, anchor, onClose }: { byId: Record<string
     api.sessionPermission(item.sessionId, item.requestId, type === "allow" ? { type } : { type, reason: null }).catch(e => {
       answering.current.delete(key);
       setAnswered(now => { const next = new Set(now); next.delete(key); return next; });
-      flash(errorText(e));
+      flash(describeError(e));
     });
   };
   const keys = { enabled: true, allowWithOverlay: true };

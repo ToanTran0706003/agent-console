@@ -1,9 +1,10 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import { WindowControls } from "../../app/WindowControls";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { setLanguage, t as translate, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
 import { useSettings } from "../../state/settings";
 import { useUi, type SettingsTarget } from "../../state/ui";
@@ -36,8 +37,8 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   const [query, setQuery] = useState("");
   const [activeResult, setActiveResult] = useState(-1);
   const [jump, setJump] = useState<SettingsTarget | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [loadError, setLoadError] = useState("");
+  const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
+  const [loadError, setLoadError] = useState<string | DescribedError>("");
   const search = useRef<HTMLInputElement>(null), content = useRef<HTMLDivElement>(null);
   const listId = useId();
   const panes = settingsPanesFor(language, projects, registry);
@@ -62,8 +63,8 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   }, [target]);
   useEffect(() => {
     let live = true;
-    if (!useSettings.getState().settings) api.settingsGet().then(s => { if (live) useSettings.getState().set(s); }, e => { if (live) setLoadError(errorText(e)); });
-    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setLoadError(errorText(e)); });
+    if (!useSettings.getState().settings) api.settingsGet().then(s => { if (live) useSettings.getState().set(s); }, e => { if (live) setLoadError(describeError(e)); });
+    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setLoadError(describeError(e)); });
     if (!initialSection && !useUi.getState().settingsTarget) search.current?.focus();
     return () => { live = false; };
   }, [api, initialSection]);
@@ -133,7 +134,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       if (patch.theme) useUi.setState({ theme: patch.theme });
       setErrors(e => ({ ...e, [id]: "" }));
       return true;
-    } catch (e) { setErrors(old => ({ ...old, [id]: errorText(e) })); return false; }
+    } catch (e) { setErrors(old => ({ ...old, [id]: describeError(e) })); return false; }
   };
   const Component = pane?.Component;
   const pref = settings ? { settings, errors, save, visible: () => true, projectId: pane?.projectId } : null;
@@ -172,7 +173,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       </header>
       <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content}>
         <div className={`settings-column${pane?.id === "setup-guide" ? " settings-column-setup-guide" : ""}`}>
-          {loadError && <p role="alert" className="settings-error">{loadError}</p>}
+          {loadError && <div role="alert" className="settings-error"><ErrorMessage error={loadError} /></div>}
           {!settings && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
             <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2><p className="settings-description">{t(pane.descKey)}</p></header>

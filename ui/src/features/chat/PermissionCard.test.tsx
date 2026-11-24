@@ -268,7 +268,7 @@ test("a failed answer says why and leaves the card as it was", async () => {
   const { user } = await renderChat("s-perm", { api });
   api.failNext("sessionPermission", "This request was already answered");
   await user.click(screen.getByRole("button", { name: /cho phép/i }));
-  expect(useFlash.getState().text).toBe("This request was already answered");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "This request was already answered" });
   expect(screen.getByRole("button", { name: /cho phép/i })).toBeEnabled();
 });
 

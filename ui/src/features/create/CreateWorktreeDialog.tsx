@@ -1,3 +1,4 @@
+import { ErrorMessage, ErrorState } from "../../ui/ErrorState";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentKind } from "../../bindings/AgentKind";
 import type { BranchPlan } from "../../bindings/BranchPlan";
@@ -6,7 +7,7 @@ import type { SessionMode } from "../../bindings/SessionMode";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
@@ -82,7 +83,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const [note, setNote] = useState("");
   const [setupChoice, setSetupChoice] = useState<{ projectId: string; run: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DescribedError | string>("");
   const [planned, setPlanned] = useState<{ key: string; plan: BranchPlan | null } | null>(null);
   const [choicePick, setChoicePick] = useState<{ branch: string; choice: BranchChoice } | null>(null);
   const [newName, setNewName] = useState("");
@@ -141,7 +142,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const mappingKey = JSON.stringify([repoId, hostId]);
   const [mapping, setMapping] = useState<{ key: string; path: string | null } | null>(null);
   const [pathDraft, setPathDraft] = useState("");
-  const [mappingError, setMappingError] = useState("");
+  const [mappingError, setMappingError] = useState<DescribedError | string>("");
   const [savingPath, setSavingPath] = useState(false);
   const [retry, setRetry] = useState(0);
   const currentContext = useRef({ key: "" });
@@ -153,7 +154,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     setMapping(null); setPathDraft(""); setMappingError(""); setSavingPath(false);
     if (remote && repoId) void api.hostRepoPath(hostId, repoId).then(path => {
       if (live) { setMapping({ key: mappingKey, path }); setPathDraft(path ?? ""); }
-    }, e => { if (live) setMappingError(errorText(e)); });
+    }, e => { if (live) setMappingError(describeError(e)); });
     return () => { live = false; };
   }, [api, remote, hostId, repoId, mappingKey, retry]);
   useEffect(() => {
@@ -167,7 +168,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     try {
       await api.hostSetRepoPath(hostId, repoId, pathDraft);
       if (currentContext.current === context) setMapping({ key: mappingKey, path: pathDraft });
-    } catch (e) { if (currentContext.current === context) setMappingError(errorText(e)); }
+    } catch (e) { if (currentContext.current === context) setMappingError(describeError(e)); }
     finally { if (currentContext.current === context) setSavingPath(false); }
   }
   useEffect(() => {
@@ -329,7 +330,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
       ui.closeCreate();
       ui.openSession(session.id);
     } catch (e) {
-      if (valid()) setError(errorText(e));
+      if (valid()) setError(describeError(e));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -365,9 +366,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
         </div>
       </> : null}</div>
       {error ? (
-        <div className="modal-error" role="alert">
-          <Icon name="alert" size={16} />{error}
-        </div>
+        typeof error === "string" ? <div className="modal-error" role="alert"><Icon name="alert" size={16} />{error}</div> : <ErrorState error={error} />
       ) : null}
       <button type="button" className="btn btn-default cw-submit" aria-busy={busy} disabled={busy || !project || blocked || cliBlocked || !remoteReady || (remote && !repo)} onClick={() => void submit()}>
         <Icon name="plus" size={16} />
@@ -464,7 +463,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               {mappingError && <button type="button" className="btn btn-ghost btn-sm" disabled={savingPath} onClick={() => setRetry(n => n + 1)}>{t("vm22.retry")}</button>}
             </div>
             <span className="cw-help" role="status">{t(mapping?.key !== mappingKey ? "vm22.loading" : mapping.path && mapping.path === pathDraft ? "vm22.saved" : "vm22.saveHint")}</span>
-            {mappingError && <p role="alert">{mappingError}</p>}
+            {mappingError && <div role="alert"><ErrorMessage error={mappingError} /></div>}
             {!host?.work_root && <p className="cw-help" role="status">{t("vm21.failure.noWorkRoot")}</p>}
             {wslNeedsStart && <p className="cw-help" role="status">{t("vm22.startWsl")}</p>}
             <p className="cw-help">{t("vm22.terminalOnly")}</p>

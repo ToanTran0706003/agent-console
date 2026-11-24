@@ -1,14 +1,14 @@
 import { create } from "zustand";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Api } from "../ipc/api";
-import { errorText } from "../ipc/errorText";
+import { describeError, type DescribedError } from "../ipc/errorText";
 import { resetters } from "./registry";
 
 /** Debounce file events and turn completion before refreshing the list (S-CG-4). */
 const REFRESH_AFTER_MS = 1000;
 
 /** What the app knows about one session's worktree: its `git status`, and what is going on with it. */
-export type ChangesEntry = { status: GitStatus | null; error: string | null; loading: boolean; busy: boolean; commandFailed?: boolean };
+export type ChangesEntry = { status: GitStatus | null; error: DescribedError | null; loading: boolean; busy: boolean; commandFailed?: boolean };
 
 type ChangesState = {
   bySession: Record<string, ChangesEntry | undefined>;
@@ -16,7 +16,7 @@ type ChangesState = {
   load(api: Api, id: string): Promise<void>;
   /** Runs one git command and keeps the status it answers with. Rejects with git's message; callers decide where it is shown. */
   run(id: string, command: () => Promise<GitStatus>): Promise<void>;
-  fail(id: string, error: string | null): void;
+  fail(id: string, error: DescribedError | null): void;
   reset(): void;
 };
 
@@ -51,7 +51,7 @@ export const useChanges = create<ChangesState>()(set => {
         const status = await api.gitStatus(id);
         if (mine === latest.get(id)) patch(id, { status, error: null, commandFailed: false });
       } catch (e) {
-        if (mine === latest.get(id)) patch(id, { error: errorText(e), commandFailed: false });
+        if (mine === latest.get(id)) patch(id, { error: describeError(e), commandFailed: false });
       } finally {
         if (mine === latest.get(id)) patch(id, { loading: false });
       }

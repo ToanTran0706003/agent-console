@@ -1,7 +1,25 @@
 import { expect, test } from "vitest";
+import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
 import { renderWithApi } from "../test/render";
+import { useFlash } from "../ui/flash";
 import { accountDetail, accountDisplayLabel, useAccounts } from "./accounts";
+
+// S-GL-13
+test.each([
+  ["select", "accountSelect", "internal", "select failed", "Claude account update failed."],
+  ["select", "accountSelect", "account_provider_mismatch", "the account belongs to another provider", "This account uses a different provider"],
+  ["login", "accountLogin", "internal", "login failed", "Claude account update failed."],
+] as const)("flashes the account %s title and keeps %s diagnostics (%s)", async (action, method, code, detail, title) => {
+  setLanguage("en");
+  const api = new FakeApi();
+  renderWithApi(<></>, api);
+  const diagnostic = `[${code}] ${detail}`;
+  api.failNext(method, diagnostic);
+  const store = useAccounts.getState();
+  await expect(action === "select" ? store.select("claude", null) : store.login("claude")).rejects.toThrow(diagnostic);
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: title, code, detail });
+});
 
 // S-AC-1 S-AC-5
 test("loads only managed accounts once and checks both virtual default logins", async () => {

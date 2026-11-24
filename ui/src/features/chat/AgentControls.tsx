@@ -4,7 +4,7 @@ import type { Session } from "../../bindings/Session";
 import { locales, useT } from "../../i18n";
 import { useUi } from "../../state/ui";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { ChipLabel } from "../../ui/ChipLabel";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -41,12 +41,12 @@ export function ModelChips({ session }: { session: Session }) {
     });
     void api.sessionModels(session.id).then(models => {
       if (active && !reported) setCatalog({ id: session.id, models });
-    }).catch(e => { if (active) flash(errorText(e)); });
+    }).catch(e => { if (active) flash(describeError(e)); });
     return () => { active = false; off(); };
   }, [api, session.id]);
   const models = catalog.id === session.id ? catalog.models : [];
   const selected = models.find(m => session.model === null ? m.is_default : m.value === session.model);
-  const save = (model: string | null, effort: string | null) => void api.sessionSetModelSettings(session.id, model, effort).catch(e => flash(errorText(e)));
+  const save = (model: string | null, effort: string | null) => void api.sessionSetModelSettings(session.id, model, effort).catch(e => flash(describeError(e)));
   const defaultLabel = t("controls.default");
   const modelName = (value: string) => value.replace(/\s*\(recommended\)/gi, "").trim();
   const effortName = (value: string) => {
@@ -92,6 +92,6 @@ export function ContextChip({ session }: { session: Session }) {
   const title = t("controls.context.hint", { used: usage.used_tokens, max: usage.max_tokens, cost });
   return <ControlChip kind="context" icon="activity" label={t("controls.context")} value={percent} title={title} warning={usage.percent >= 80} disabled={session.state !== "waiting_input"} items={[
     { kind: "head", label: t("controls.context") },
-    { kind: "item", label: t("controls.compact"), onSelect: () => void api.sessionCompact(session.id).catch(e => flash(errorText(e))) },
+    { kind: "item", label: t("controls.compact"), onSelect: () => void api.sessionCompact(session.id).catch(e => flash(describeError(e))) },
   ]} />;
 }

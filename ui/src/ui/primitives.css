@@ -264,6 +264,8 @@
 }
 .error-state-title > .i { flex: none; color: var(--destructive); }
 .error-state-page .error-state-title { font-size: 18px; line-height: 28px; }
+.error-state-diagnostics { min-width: 0; }
+.error-state-diagnostics > summary { cursor: pointer; }
 .error-state-detail {
   max-height: 6lh;
   overflow: auto;

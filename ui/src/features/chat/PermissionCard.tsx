@@ -4,7 +4,7 @@ import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -135,7 +135,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
     setBusy(true);
     api
       .sessionPermission(sessionId, ask.request_id, decision)
-      .catch(e => flash(errorText(e)))
+      .catch(e => flash(describeError(e)))
       .finally(() => { sending.current = false; setBusy(false); });
   };
   return (

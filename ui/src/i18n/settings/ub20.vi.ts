@@ -16,5 +16,5 @@ export default {
   "ub20.failedBadge": "Dịch vụ lỗi · {n}",
   "ub20.noData": "Đã kết nối nhưng không có dữ liệu",
   "ub20.reopen": "Đóng và mở lại",
-  "ub20.reopenFailed": "Không thể đóng và mở lại: {detail}",
+  "ub20.reopenFailed": "Không thể đóng và mở lại",
 };

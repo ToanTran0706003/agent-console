@@ -84,7 +84,7 @@ import type { DbStatement } from "../bindings/DbStatement";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import { t } from "../i18n";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
-import { errorText } from "./errorText";
+import { describeError } from "./errorText";
 import { FAKE_COMMANDS } from "./fake.commands";
 import { defaultProjectWorkflow, defaultSeed, fakeBigSource, statusKey, type FakeDbObject, type FakeDbRows, type Seed } from "./seed";
 
@@ -284,8 +284,8 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 
 export class FakeApi implements Api {
   private newWslDistro(name: string): import("../bindings/Distro").Distro {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("distro_name");
-    if (this.seed.wslDistros?.some(d => d.name.toLowerCase() === name.toLowerCase())) throw new Error("distro_exists");
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("[invalid] distro_name");
+    if (this.seed.wslDistros?.some(d => d.name.toLowerCase() === name.toLowerCase())) throw new Error("[conflict] distro_exists");
     return { name, state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 };
   }
   private wslJob(kind: "distro_export" | "distro_import" | "distro_clone", distro: import("../bindings/Distro").Distro, complete: () => void): import("../bindings/OpJob").OpJob {
@@ -334,9 +334,9 @@ export class FakeApi implements Api {
     return { sessions: sessions.length, working: sessions.filter(s => ["starting", "working", "needs_permission"].includes(s.state)).length };
   }
   private wslDistro(name: string): import("../bindings/Distro").Distro {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("distro_name");
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("[invalid] distro_name");
     const distro = this.seed.wslDistros?.find(d => d.name.toLowerCase() === name.toLowerCase());
-    if (!distro) throw new Error("not found: distro");
+    if (!distro) throw new Error("[not_found] not found: distro");
     return distro;
   }
   private wslGuard(distro: import("../bindings/Distro").Distro): void {
@@ -351,21 +351,21 @@ export class FakeApi implements Api {
   async wslStart(name: string): Promise<void> {
     this.log("wslStart");
     const distro = this.wslDistro(name);
-    if (distro.state !== "stopped") throw new Error("distro_not_stopped");
+    if (distro.state !== "stopped") throw new Error("[conflict] distro_not_stopped");
     this.wslGuard(distro);
     distro.state = "running";
   }
   async wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void> {
     this.log("wslStop");
     const distro = this.wslDistro(name);
-    if (distro.state !== "running") throw new Error("distro_not_running");
+    if (distro.state !== "running") throw new Error("[conflict] distro_not_running");
     this.wslGuard(distro);
-    if (confirmedSessions !== this.wslCounts(distro).sessions) throw new Error("count_changed");
+    if (confirmedSessions !== this.wslCounts(distro).sessions) throw new Error("[conflict] count_changed");
     if (backupId !== null) {
       const backup = this.seed.backups?.find(b => b.id === backupId);
       const age = backup ? Date.now() - Date.parse(backup.createdAt) : NaN;
-      if (backup?.worktrees.some((w) => w.statusSkipped)) throw new Error("backup_has_skipped");
-      if (!backup?.complete || backup.hostId !== (distro.hostId ?? `wsl:${distro.name}`) || !(age >= 0 && age <= 600_000)) throw new Error("backup_not_usable");
+      if (backup?.worktrees.some((w) => w.statusSkipped)) throw new Error("[conflict] backup_has_skipped");
+      if (!backup?.complete || backup.hostId !== (distro.hostId ?? `wsl:${distro.name}`) || !(age >= 0 && age <= 600_000)) throw new Error("[conflict] backup_not_usable");
     }
     distro.state = "stopped";
     for (const session of this.sessions.filter(s => s.host_id === distro.hostId && s.mode === "terminal" && !["exited", "error"].includes(s.state))) {
@@ -382,7 +382,7 @@ export class FakeApi implements Api {
   async backupCreate(hostId: string, reason: import("../bindings/BackupReason").BackupReason): Promise<import("../bindings/OpJob").OpJob> {
     this.log("backupCreate", hostId, reason);
     const host = this.seed.hosts.find(h => h.id === hostId);
-    if (!host?.enabled || !(host.kind === "ssh" || host.kind === "wsl")) throw new Error("backup_host_unsupported");
+    if (!host?.enabled || !(host.kind === "ssh" || host.kind === "wsl")) throw new Error("[invalid] backup_host_unsupported");
     const id = crypto.randomUUID();
     const job: import("../bindings/OpJob").OpJob = { id: crypto.randomUUID(), kind: "backup", hostId, distro: null, phase: "running", bytesDone: null, elapsedS: 0, error: null, backupId: id };
     (this.seed.opsJobs ??= []).push(job);
@@ -403,7 +403,7 @@ export class FakeApi implements Api {
   async provisionCheck(hostId: string): Promise<import("../bindings/ProvisionReport").ProvisionReport> {
     this.log("provisionCheck");
     const host = this.seed.hosts.find(h => h.id === hostId);
-    if (!host?.enabled || !["wsl", "ssh"].includes(host.kind)) throw new Error("provision_host");
+    if (!host?.enabled || !["wsl", "ssh"].includes(host.kind)) throw new Error("[invalid] provision_host");
     const report = this.seed.provisionReports?.[hostId];
     if (report) return structuredClone(report);
     const keys: import("../bindings/ProvisionKey").ProvisionKey[] = ["git", "tmux", "work_root", "git_identity", "claude", "codex", "claude_signed_in", "codex_signed_in", "disk", "apt", "sudo"];
@@ -412,10 +412,10 @@ export class FakeApi implements Api {
   private provisionPtys = new Map<string, { hostId: string; items: import("../bindings/ProvisionKey").ProvisionKey[] }>();
   async provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string> {
     this.log("provisionTerminal");
-    if (!items.length || items.some(key => !["git", "tmux", "work_root"].includes(key))) throw new Error("provision_key");
+    if (!items.length || items.some(key => !["git", "tmux", "work_root"].includes(key))) throw new Error("[invalid] provision_key");
     const host = this.seed.hosts.find(h => h.id === hostId);
-    if (!host?.enabled || !["wsl", "ssh"].includes(host.kind) || !host.work_root || !validWorkRoot(host.work_root)) throw new Error("provision_host");
-    if (host.kind === "wsl" && this.seed.wslDistros?.find(d => d.name === host.distro)?.state !== "running") throw new Error("provision_host");
+    if (!host?.enabled || !["wsl", "ssh"].includes(host.kind) || !host.work_root || !validWorkRoot(host.work_root)) throw new Error("[invalid] provision_host");
+    if (host.kind === "wsl" && this.seed.wslDistros?.find(d => d.name === host.distro)?.state !== "running") throw new Error("[invalid] provision_host");
     const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
     const opRunning = this.seed.opsJobs?.find(j => j.hostId === hostId && j.phase === "running")?.kind ?? null;
     const held = Array.from(this.provisionPtys.values()).some(pty => pty.hostId === hostId) || !!this.reboots.get(hostId) && !this.reboots.get(hostId)!.finished;
@@ -463,7 +463,7 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     const host = this.seed.hosts.find(h => h.id === session.host_id);
     if (session.mode !== "terminal" || !host?.enabled || host.kind === "local" || !session.worktree || session.team) {
-      throw new Error("This session has no remote tmux terminal");
+      throw new Error("[remote_tmux_terminal_missing] This session has no remote tmux terminal");
     }
     return session;
   }
@@ -493,7 +493,7 @@ export class FakeApi implements Api {
   async rebootCheck(hostId: string): Promise<import("../bindings/RebootCheck").RebootCheck> {
     this.log("rebootCheck", hostId);
     const host = this.seed.hosts.find(h => h.id === hostId);
-    if (!host) throw new Error("Host not found");
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(hostId)}`);
     const refused = host.kind !== "ssh" ? "ssh_only" : !host.enabled ? "host_disabled" : null;
     const base: import("../bindings/RebootCheck").RebootCheck = {
       hostId, allowed: false, reason: refused, permission: "unknown", sudoersHint: null,
@@ -514,9 +514,12 @@ export class FakeApi implements Api {
   private rebootStarting = new Set<string>();
   async rebootStart(hostId: string, typedName: string, mode: import("../bindings/WaitMode").WaitMode): Promise<import("../bindings/Maintenance").Maintenance> {
     const host = this.seed.hosts.find(h => h.id === hostId);
-    if (!host || typedName.trim() !== host.name) throw new Error("reboot_name_mismatch");
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(hostId)}`);
+    if (host.kind !== "ssh" || !host.enabled || typedName.trim() !== host.name) {
+      throw new Error("[invalid] reboot_name_or_host_invalid");
+    }
     const active = this.reboots.get(hostId);
-    if (this.rebootStarting.has(hostId) || (active && !active.finished)) throw new Error("reboot_running");
+    if (this.rebootStarting.has(hostId) || (active && !active.finished)) throw new Error("[conflict] reboot_running");
     this.rebootStarting.add(hostId);
     const status: import("../bindings/Maintenance").Maintenance = {
       hostId, phase: "waiting", mode: structuredClone(mode), working: [], waitedS: 0, sinceSendS: null, error: null, askedAgain: false,
@@ -528,8 +531,8 @@ export class FakeApi implements Api {
       if (status.phase === "cancelled") return structuredClone(status);
       if (!check.allowed) throw new Error("reboot_refused");
       const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission", "sleeping", "disconnected"].includes(s.state)).map(s => s.id);
-      if (("Now" in mode && mode.Now.confirmed_cut !== working.length) ||
-        ("AfterTurns" in mode && (mode.AfterTurns.max_wait_min < 1 || mode.AfterTurns.max_wait_min > 240))) throw new Error("reboot_mode_invalid");
+      if ("Now" in mode && mode.Now.confirmed_cut !== working.length) throw new Error("[invalid] reboot_confirmation_changed");
+      if ("AfterTurns" in mode && (mode.AfterTurns.max_wait_min < 1 || mode.AfterTurns.max_wait_min > 240)) throw new Error("[invalid] reboot_mode_invalid");
       status.working = working;
       run.next = [...(this.seed.rebootPhases ?? ["following", "back"])];
       return structuredClone(status);
@@ -577,9 +580,9 @@ export class FakeApi implements Api {
   }
   private setLimits(id: string, limits: import("../bindings/SessionLimits").SessionLimits, team: boolean): Session {
     const session = this.sessionById(id);
-    if (team && session.team?.role !== "lead") throw new Error("Session is not a team lead");
+    if (team && session.team?.role !== "lead") throw new Error("[session_is_not_team_lead] Session is not a team lead");
     for (const value of [limits.ram_mb, limits.cpu_pct]) {
-      if (value !== null && (!Number.isInteger(value) || value < 0 || value > 4294967295)) throw new Error("Invalid limit");
+      if (value !== null && (!Number.isInteger(value) || value < 0 || value > 4294967295)) throw new Error("[invalid] Invalid limit");
     }
     const normalized = { ram_mb: limits.ram_mb || null, cpu_pct: limits.cpu_pct || null };
     if (team) session.team_limits = normalized;
@@ -591,7 +594,7 @@ export class FakeApi implements Api {
   async watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
     this.log("watchdogReport", hostId);
     const host = this.seed.hosts.find(h => h.id === hostId);
-    if (!host) throw new Error("Host not found");
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(hostId)}`);
     const unknown = { hostId, ok: false, procs: [], owner: [], findings: [], skipped: 0 };
     if (!["ssh", "wsl"].includes(host.kind) || !host.enabled || this.seed.settings.hosts_ops.watchdog.off_hosts.includes(hostId)) return unknown;
     return structuredClone({ ...this.seed.watchdogReport, hostId });
@@ -622,7 +625,7 @@ export class FakeApi implements Api {
 
   async hostInfo(hostId: string): Promise<HostInfo> {
     this.log("hostInfo", hostId);
-    if (hostId !== "local") throw new Error("host info is only available for this computer for now");
+    if (hostId !== "local") throw new Error("[invalid] host info is only available for this computer for now");
     return structuredClone(this.seed.localHostInfo);
   }
 
@@ -689,11 +692,11 @@ export class FakeApi implements Api {
   async sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session> {
     this.log("sessionSetModelSettings", id, model, effort);
     const session = this.sessionById(id);
-    if (session.mode !== "chat" || session.agent === "blank") throw new Error("This session has no model controls");
+    if (session.mode !== "chat" || session.agent === "blank") throw new Error("[invalid] This session has no model controls");
     const models = this.seed.modelsBySession?.[id] ?? [];
     const selected = models.find(m => model === null ? m.is_default : m.value === model);
-    if (model?.trim() === "" || effort?.trim() === "") throw new Error("Model and effort must not be empty");
-    if (models.length && ((model !== null && !selected) || (effort !== null && !selected?.supported_efforts.includes(effort)))) throw new Error("This model or effort was not offered by the agent");
+    if (model?.trim() === "" || effort?.trim() === "") throw new Error("[invalid] Model and effort must not be empty");
+    if (models.length && ((model !== null && !selected) || (effort !== null && !selected?.supported_efforts.includes(effort)))) throw new Error("[invalid] This model or effort was not offered by the agent");
     session.model = model;
     session.effort = effort;
     this.emit("session-changed", structuredClone(session));
@@ -703,7 +706,7 @@ export class FakeApi implements Api {
   async sessionCompact(id: string): Promise<void> {
     this.log("sessionCompact", id);
     const session = this.sessionById(id);
-    if (session.mode !== "chat" || session.agent === "blank" || session.state !== "waiting_input") throw new Error("Context can only be compacted in an idle running chat");
+    if (session.mode !== "chat" || session.agent === "blank" || session.state !== "waiting_input") throw new Error("[invalid] Context can only be compacted in an idle running chat");
     this.appendItem(id, { type: "notice", text: "notice.compacted" });
   }
   readonly seed: Seed;
@@ -902,7 +905,7 @@ export class FakeApi implements Api {
 
   async cleanupConfirmRules(): Promise<void> {
     this.log("cleanupConfirmRules");
-    if (!this.cleanupReview || this.cleanupReview.hash !== this.cleanupRulesHash()) throw new Error("preview cleanup rules again before confirming");
+    if (!this.cleanupReview || this.cleanupReview.hash !== this.cleanupRulesHash()) throw new Error("[invalid] preview cleanup rules again before confirming");
     if (this.cleanupReview.confirmed) return;
     const candidates = this.scanCleanup().remove;
     this.seed.settings.cleanup = { ...this.seed.settings.cleanup, confirmed_rules_hash: this.cleanupReview.hash, confirmed_session_ids: this.cleanupReview.ids.filter(id => candidates.some(c => c.session_id === id)) };
@@ -929,7 +932,7 @@ export class FakeApi implements Api {
         run.freed_bytes = null;
         run.kept_count--;
       } catch (e) {
-        run.errors.push({ session_id: candidate.session_id, error: errorText(e) });
+        run.errors.push({ session_id: candidate.session_id, error: describeError(e).detail });
       }
     }
     this.seed.settings.cleanup = { ...this.seed.settings.cleanup, runs: [run, ...this.seed.settings.cleanup.runs].slice(0, 20) };
@@ -1018,9 +1021,9 @@ export class FakeApi implements Api {
     const scan = this.scanOf(input.path);
     const several = scan.kind === "multi_repo";
     const draft = (name: string, root_path: string, kind: ProjectKind, repos: ScannedRepo[]) => ({ name, root_path, kind, repos });
-    if (input.mode === "repo" && scan.kind !== "repo") throw new Error(`Not a single Git repository: ${scan.path}`);
+    if (input.mode === "repo" && scan.kind !== "repo") throw new Error(`[not_single_git_repository] Not a single Git repository: ${scan.path}`);
     if ((input.mode === "group" || input.mode === "separate") && !several) {
-      throw new Error(`Not a folder with several Git repositories: ${scan.path}`);
+      throw new Error(`[not_multi_git_repository] Not a folder with several Git repositories: ${scan.path}`);
     }
     const [first] = scan.repos;
     const drafts =
@@ -1038,15 +1041,15 @@ export class FakeApi implements Api {
   async projectClone(url: string, destDir: string): Promise<Project> {
     this.log("projectClone", url, destDir);
     const name = repoNameFromUrl(url);
-    if (!name) throw new Error("Invalid Git URL");
-    if (url.includes("missing")) throw new Error("fatal: repository not found");
+    if (!name) throw new Error("[invalid_git_url] Invalid Git URL");
+    if (url.includes("missing")) throw new Error("[git] fatal: repository not found");
     return this.insertNewRepo(name, `${destDir}\\${name}`);
   }
 
   async projectCreate(name: string, parentDir: string): Promise<Project> {
     this.log("projectCreate", name, parentDir);
     const clean = name.trim();
-    if (!validProjectName(clean)) throw new Error("Invalid project name");
+    if (!validProjectName(clean)) throw new Error("[invalid_project_name] Invalid project name");
     return this.insertNewRepo(clean, `${parentDir}\\${clean}`);
   }
 
@@ -1075,10 +1078,10 @@ export class FakeApi implements Api {
   private addRemoteHost(kind: "ssh" | "docker", what: string, target: string): Host {
     // like the core, never repeat a refused name (it may hold a control character)
     if (!validTarget(target)) {
-      throw new Error(`not a valid ${what}: use 1 to 64 letters, digits, '.', '_', '@' or '-', starting with a letter or digit`);
+      throw new Error(`[invalid_host_target] not a valid ${what}: use 1 to 64 letters, digits, '.', '_', '@' or '-', starting with a letter or digit`);
     }
     const id = `${kind}:${target}`;
-    if (this.seed.hosts.some(h => h.id === id)) throw new Error(`${what} ${target} is already a host`);
+    if (this.seed.hosts.some(h => h.id === id)) throw new Error(`[host_already_exists] ${what} ${target} is already a host`);
     const host: Host = { id, kind, name: target, distro: null, enabled: true, target, work_root: null };
     this.seed.hosts.push(host);
     return structuredClone(host);
@@ -1089,12 +1092,12 @@ export class FakeApi implements Api {
     this.log("hostUpdate", id, patch);
     const folder = patch.work_root;
     if (typeof folder === "string" && !validWorkRoot(folder)) {
-      throw new Error("a work folder must be an absolute path on the host: it starts with '/', has no '..' segment and no control character, is not the root, and has at most 4096 bytes");
+      throw new Error("[invalid_host_work_folder] a work folder must be an absolute path on the host: it starts with '/', has no '..' segment and no control character, is not the root, and has at most 4096 bytes");
     }
     const host = this.seed.hosts.find(h => h.id === id);
-    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
-    if (host.kind === "local" && typeof folder === "string") throw new Error("this computer has no work folder");
-    if (host.kind === "local" && patch.enabled === false) throw new Error("this computer is always on");
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(id)}`);
+    if (host.kind === "local" && typeof folder === "string") throw new Error("[local_host_has_no_work_folder] this computer has no work folder");
+    if (host.kind === "local" && patch.enabled === false) throw new Error("[local_host_always_on] this computer is always on");
     if (patch.enabled !== undefined) host.enabled = patch.enabled;
     // a host that is switched off loses its port forwards (the core's `HostService::update`)
     if (patch.enabled === false) this.forwards.delete(id);
@@ -1105,10 +1108,10 @@ export class FakeApi implements Api {
   async hostRemove(id: string): Promise<void> {
     this.log("hostRemove", id);
     const host = this.seed.hosts.find(h => h.id === id);
-    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
-    if (host.kind === "local") throw new Error("this computer is always on");
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(id)}`);
+    if (host.kind === "local") throw new Error("[local_host_always_on] this computer is always on");
     if (this.sessions.some(session => session.host_id === id) || this.remoteRepoPaths.get(id)?.size) {
-      throw new Error("this host is used by sessions or projects");
+      throw new Error("[host_in_use] this host is used by sessions or projects");
     }
     this.seed.hosts = this.seed.hosts.filter(h => h.id !== id);
     this.forwards.delete(id);
@@ -1123,13 +1126,15 @@ export class FakeApi implements Api {
 
   async hostSetRepoPath(id: string, repoId: string, path: string | null): Promise<void> {
     this.log("hostSetRepoPath", id, repoId, path);
-    if (!this.seed.hosts.some(host => host.id === id && host.kind !== "local")) throw new Error("Remote host required");
+    const host = this.seed.hosts.find(host => host.id === id);
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(id)}`);
+    if (host.kind === "local") throw new Error("[local_host_uses_local_repo] This computer uses the local repository path");
     if (path === null) {
       this.remoteRepoPaths.get(id)?.delete(repoId);
       return;
     }
     if (!validWorkRoot(path) || !this.seed.projects.some(project => project.repos.some(repo => repo.id === repoId))) {
-      throw new Error("Invalid remote repository path");
+      throw new Error("[remote_git_operation_refused] git: Invalid remote repository path");
     }
     const paths = this.remoteRepoPaths.get(id) ?? new Map<string, string>();
     paths.set(repoId, "/" + path.split("/").filter(part => part && part !== ".").join("/"));
@@ -1144,7 +1149,7 @@ export class FakeApi implements Api {
   async hostPreflight(id: string): Promise<Preflight> {
     this.log("hostPreflight", id);
     const host = this.seed.hosts.find(h => h.id === id);
-    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(id)}`);
     if (host.kind === "local") return preflightFailed("local_host");
     if (host.work_root === null) return preflightFailed("no_work_root");
     return structuredClone(this.seed.hostPreflight);
@@ -1157,9 +1162,9 @@ export class FakeApi implements Api {
   async hostPorts(id: string): Promise<ListeningPort[]> {
     this.log("hostPorts", id);
     const host = this.seed.hosts.find(h => h.id === id);
-    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
-    if (!host.enabled) throw new Error("the host is switched off");
-    if (host.kind === "local") throw new Error("not run on this host: this computer is not a remote host");
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(id)}`);
+    if (!host.enabled) throw new Error("[invalid] the host is switched off");
+    if (host.kind === "local") throw new Error("[invalid] not run on this host: this computer is not a remote host");
     return structuredClone(this.seed.hostPorts);
   }
 
@@ -1179,13 +1184,13 @@ export class FakeApi implements Api {
   async portForward(id: string, port: number): Promise<number> {
     this.log("portForward", id, port);
     const host = this.seed.hosts.find(h => h.id === id);
-    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("a port is 1 to 65535");
-    if (!host.enabled) throw new Error("the host is switched off");
-    if (host.kind === "local") throw new Error("this computer is not a remote host");
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(id)}`);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("[invalid] a port is 1 to 65535");
+    if (!host.enabled) throw new Error("[invalid] the host is switched off");
+    if (host.kind === "local") throw new Error("[invalid] this computer is not a remote host");
     if (host.kind === "wsl") return port;
     if (host.kind === "docker") {
-      if (!this.seed.hostPorts.some(p => p.port === port)) throw new Error("the container does not publish that port");
+      if (!this.seed.hostPorts.some(p => p.port === port)) throw new Error("[invalid] the container does not publish that port");
       return port;
     }
     const open = this.forwards.get(id) ?? new Map<number, number>();
@@ -1212,20 +1217,20 @@ export class FakeApi implements Api {
   async hostOpenVscode(id: string, path: string): Promise<void> {
     this.log("hostOpenVscode", id, path);
     const host = this.seed.hosts.find(h => h.id === id);
-    if (!host) throw new Error(`not found: host ${JSON.stringify(id)}`);
-    if (!host.enabled) throw new Error("the host is switched off");
-    if (host.kind === "local") throw new Error("not run on this host: this computer is not a remote host");
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(id)}`);
+    if (!host.enabled) throw new Error("[vs_code_remote_open_failed] the host is switched off");
+    if (host.kind === "local") throw new Error("[vs_code_remote_open_failed] not run on this host: this computer is not a remote host");
     const name = host.kind === "wsl" ? host.distro : host.target;
     if (name == null || !validTarget(name) || name.includes("@-") || (host.kind === "docker" && name.includes("@"))) {
-      throw new Error("not run on this host: unusable remote name");
+      throw new Error("[vs_code_remote_open_failed] not run on this host: unusable remote name");
     }
     const root = host.work_root;
-    if (root === null || !validWorkRoot(root)) throw new Error("not opened in VS Code Remote: the host has no usable work folder");
-    if (!validWorkRoot(path)) throw new Error("not opened in VS Code Remote: the path is not an absolute path on the host");
+    if (root === null || !validWorkRoot(root)) throw new Error("[vs_code_remote_open_failed] not opened in VS Code Remote: the host has no usable work folder");
+    if (!validWorkRoot(path)) throw new Error("[vs_code_remote_open_failed] not opened in VS Code Remote: the path is not an absolute path on the host");
     const base = pathSegments(root);
     const wanted = pathSegments(path);
     if (wanted.length < base.length || base.some((segment, i) => wanted[i] !== segment)) {
-      throw new Error("not opened in VS Code Remote: the path is not in the work folder of the host");
+      throw new Error("[vs_code_remote_open_failed] not opened in VS Code Remote: the path is not in the work folder of the host");
     }
   }
 
@@ -1237,9 +1242,9 @@ export class FakeApi implements Api {
 
   async sshKeyCreate(name: string, alias: string, hostName: string, user: string): Promise<import("../bindings/SshKey").SshKey> {
     this.log("sshKeyCreate");
-    if (!/^[a-z0-9-]{1,32}$/.test(name) || `${user}@${hostName}`.length > 64 || ![alias, hostName, user].every(value => /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value))) throw new Error("SSH key operation refused");
+    if (!/^[a-z0-9-]{1,32}$/.test(name) || `${user}@${hostName}`.length > 64 || ![alias, hostName, user].every(value => /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value))) throw new Error("[ssh_key_refused] SSH key operation refused");
     const keys = this.seed.sshKeys ??= [];
-    if (keys.some(key => key.name === name)) throw new Error("SSH key already exists");
+    if (keys.some(key => key.name === name)) throw new Error("[ssh_key_exists] SSH key already exists");
     const path = `C:/fake-data/ssh/${name}`;
     const publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA agent-console";
     const script = 'set -eu; mkdir -p ~/.ssh; chmod 700 ~/.ssh; touch ~/.ssh/authorized_keys; if grep -qxF -- "$1" ~/.ssh/authorized_keys; then :; else result=$?; [ "$result" -eq 1 ] || exit "$result"; echo >> ~/.ssh/authorized_keys; echo "$1" >> ~/.ssh/authorized_keys; fi; chmod 600 ~/.ssh/authorized_keys; echo OK';
@@ -1255,15 +1260,15 @@ export class FakeApi implements Api {
   }
   async sshKeyDelete(name: string): Promise<void> {
     this.log("sshKeyDelete");
-    if (!/^[a-z0-9-]{1,32}$/.test(name)) throw new Error("SSH key operation refused");
+    if (!/^[a-z0-9-]{1,32}$/.test(name)) throw new Error("[ssh_key_refused] SSH key operation refused");
     this.seed.sshKeys = (this.seed.sshKeys ?? []).filter(key => key.name !== name);
   }
   async sshKeyInstallTerminal(target: string, name: string, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
     this.log("sshKeyInstallTerminal");
     const match = /^([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})@([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})(?::([0-9]+))?$/.exec(target);
-    if (!match || `${match[1]}@${match[2]}`.length > 64 || (match[3] !== undefined && !(Number(match[3]) >= 1 && Number(match[3]) <= 65535)) || !(this.seed.sshKeys ?? []).some(key => key.name === name) || !cols || !rows) throw new Error("SSH key operation refused");
+    if (!match || `${match[1]}@${match[2]}`.length > 64 || (match[3] !== undefined && !(Number(match[3]) >= 1 && Number(match[3]) <= 65535)) || !(this.seed.sshKeys ?? []).some(key => key.name === name) || !cols || !rows) throw new Error("[ssh_key_refused] SSH key operation refused");
     const key = `ssh-key-install:${crypto.randomUUID()}`;
-    if (this.ptys.size >= this.seed.settings.terminal.max_terminals) throw new Error("Too many terminals open");
+    if (this.ptys.size >= this.seed.settings.terminal.max_terminals) throw new Error(`[terminal_limit] Too many terminals open (limit ${this.seed.settings.terminal.max_terminals}). Close one or raise the limit in Settings.`);
     this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
     this.ptys.set(key, onData);
     onData("Password: ");
@@ -1275,12 +1280,12 @@ export class FakeApi implements Api {
     this.log("projectUpdate", id, patch);
     const project = this.projectById(id);
     const name = patch.name?.trim();
-    if (name === "") throw new Error("Project name is required");
+    if (name === "") throw new Error("[project_name_required] Project name is required");
     if (name !== undefined && this.seed.projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
       throw new Error(`[project_name_taken] A project named "${name}" already exists`);
     }
     if (patch.color !== undefined && !(PROJECT_COLORS as readonly string[]).includes(patch.color)) {
-      throw new Error(`Unknown project colour: ${patch.color}`);
+      throw new Error(`[unknown_project_color] Unknown project colour: ${patch.color}`);
     }
     if (name !== undefined) project.name = name;
     if (patch.color !== undefined) project.color = patch.color;
@@ -1322,7 +1327,7 @@ export class FakeApi implements Api {
    */
   async sessionCreate(input: CreateSessionInput): Promise<Session> {
     this.log("sessionCreate", input);
-    if (input.team && input.agent === "blank") throw new Error("a blank terminal cannot lead a team");
+    if (input.team && input.agent === "blank") throw new Error("[blank_terminal_cannot_lead] a blank terminal cannot lead a team");
     const project = this.projectById(input.project_id);
     const taken = new Set(this.seed.sessions.filter(s => s.project_id === project.id).map(s => s.creature));
     let creature = "";
@@ -1339,7 +1344,7 @@ export class FakeApi implements Api {
       const branch = input.branch ?? branchName(project.config.branch_prefix, slug);
       if (!existing && this.branchExists(repo, branch)) throw new Error(`[branch_exists] git: fatal: a branch named '${branch}' already exists`);
       const busy = existing ? this.checkedOutAt(repo, branch) : null;
-      if (busy) throw new Error(`fatal: '${branch}' is already used by worktree at '${busy}'`);
+      if (busy) throw new Error(`[branch_checked_out] fatal: '${branch}' is already used by worktree at '${busy}'`);
       const folder = `${repo.path.replace(/[\\/][^\\/]*$/, "")}\\.worktrees\\${repo.name}\\${slugify(slug) || creature}`;
       cwd = folder;
       for (let n = 2; this.seed.sessions.some(s => s.cwd === cwd); n++) cwd = `${folder}-${n}`;
@@ -1520,7 +1525,7 @@ export class FakeApi implements Api {
 
   async teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView> {
     this.log("teamBudgetSet", leadId, budget);
-    if (this.sessionById(leadId).team?.role !== "lead") throw new Error("not a team lead");
+    if (this.sessionById(leadId).team?.role !== "lead") throw new Error("[invalid] not a team lead");
     if (budget !== null && (!Number.isInteger(budget) || budget < 0 || budget >= 2 ** 64)) {
       throw new Error("invalid team budget");
     }
@@ -1543,7 +1548,7 @@ export class FakeApi implements Api {
   async teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
     this.log("teamRestore", leadId);
     const lead = this.sessionById(leadId);
-    if (lead.team?.role !== "lead") throw new Error("not a team lead");
+    if (lead.team?.role !== "lead") throw new Error("[invalid] not a team lead");
     const workers = this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId);
     const saved = (this.seed.teamQueued ?? []).filter(q => q.lead_id === leadId);
     const report: import("../bindings/TeamRestoreReport").TeamRestoreReport = {
@@ -1619,7 +1624,7 @@ export class FakeApi implements Api {
 
   // Same rows as Rust's pending_discard: the lead's saved tasks and its workers' waiting messages.
   private pendingCount(leadId: string): import("../bindings/PendingCount").PendingCount {
-    if (this.sessionById(leadId).team?.role !== "lead") throw new Error("not a team lead");
+    if (this.sessionById(leadId).team?.role !== "lead") throw new Error("[invalid] not a team lead");
     return {
       tasks: (this.seed.teamQueued ?? []).filter(q => q.lead_id === leadId).length,
       messages: this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId).reduce((n, w) => n + (this.queues.get(w.id)?.length ?? 0), 0),
@@ -1629,7 +1634,7 @@ export class FakeApi implements Api {
   async teamPendingDiscard(leadId: string, expected: import("../bindings/PendingCount").PendingCount): Promise<void> {
     this.log("teamPendingDiscard", leadId, expected);
     const now = this.pendingCount(leadId);
-    if (now.tasks !== expected.tasks || now.messages !== expected.messages) throw new Error("pending_changed");
+    if (now.tasks !== expected.tasks || now.messages !== expected.messages) throw new Error("[invalid] pending_changed");
     for (const q of this.seed.teamQueued ?? []) {
       if (q.lead_id !== leadId) continue;
       if (this.seed.teamRestoreQueued) delete this.seed.teamRestoreQueued[q.queue_id];
@@ -1666,7 +1671,7 @@ export class FakeApi implements Api {
   async teamSpawnAnswer(requestId: string, allow: boolean): Promise<void> {
     this.log("teamSpawnAnswer", requestId, allow);
     const request = this.seed.teamRequests?.find(r => r.request_id === requestId);
-    if (!request) throw new Error(`not found: spawn request ${requestId}`);
+    if (!request) throw new Error(`[not_found] not found: spawn request ${requestId}`);
     this.sessionById(request.lead_id);
     this.seed.teamRequests = this.seed.teamRequests!.filter(r => r.request_id !== requestId);
     if (allow && !this.teamSnapshot(request.lead_id).paused) this.createTeamWorker(request);
@@ -1695,9 +1700,9 @@ export class FakeApi implements Api {
   async teamWorkerRetry(workerId: string, agent: AgentKind | null): Promise<Session> {
     this.log("teamWorkerRetry", workerId, agent);
     const worker = this.sessionById(workerId);
-    if (worker.team?.role !== "worker") throw new Error("session is not a team worker");
+    if (worker.team?.role !== "worker") throw new Error("[invalid] not a team worker");
     const leadId = worker.team.lead_id;
-    if (this.teamSnapshot(leadId).paused) throw new Error("team paused: budget reached");
+    if (this.teamSnapshot(leadId).paused) throw new Error("[invalid] team paused: budget reached");
     this.cancelTurn(workerId);
     let result: Session;
     if (agent === null) {
@@ -1738,7 +1743,7 @@ export class FakeApi implements Api {
     const host = this.seed.hosts.find(h => h.id === session.host_id);
     if (session.mode !== "terminal" || session.state !== "disconnected"
       || !host?.enabled || host.kind === "local" || !session.worktree) {
-      throw new Error("Session cannot reconnect");
+      throw new Error("[remote_terminal_refused] Remote terminal operation refused");
     }
     this.startRemotePty(session);
     session.reconnect = null;
@@ -1751,7 +1756,7 @@ export class FakeApi implements Api {
 
   private startRemotePty(session: Session): void {
     const host = this.seed.hosts.find(h => h.id === session.host_id);
-    if (!host?.enabled) throw new Error("Remote terminal operation refused");
+    if (!host?.enabled) throw new Error("[remote_terminal_refused] Remote terminal operation refused");
     const limit = this.seed.settings.terminal.max_terminals;
     if (!this.ptys.has(session.id) && this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
     this.ptyInfos.set(session.id, { id: session.id, pid: null, started_at: new Date().toISOString(), title: session.title });
@@ -1762,7 +1767,7 @@ export class FakeApi implements Api {
     this.log("hostQuickTerminal", id, cols, rows, onData);
     const host = this.seed.hosts.find(h => h.id === id);
     if (!host?.enabled || host.kind === "local" || !host.work_root || !validWorkRoot(host.work_root)) {
-      throw new Error("Remote terminal operation refused");
+      throw new Error("[remote_terminal_refused] Remote terminal operation refused");
     }
     const key = `host-quick:${crypto.randomUUID()}`;
     const limit = this.seed.settings.terminal.max_terminals;
@@ -1781,7 +1786,7 @@ export class FakeApi implements Api {
 
   private requireRepoHost(repoId: string, hostId = "local"): void {
     const host = this.seed.hosts.find(h => h.id === hostId);
-    if (!host) throw new Error("Remote Git operation refused");
+    if (!host) throw new Error("[remote_git_operation_refused] Remote Git operation refused");
     if (host.kind === "local") return;
     const path = this.remoteRepoPaths.get(hostId)?.get(repoId);
     const name = host.kind === "wsl" ? host.distro : host.target;
@@ -1790,7 +1795,7 @@ export class FakeApi implements Api {
       || name == null || !validTarget(name) || name.includes("@-")
       || (host.kind === "docker" && name.includes("@"))
       || (host.kind === "ssh" && (path.includes("\\") || host.work_root.includes("\\")))) {
-      throw new Error("Remote Git operation refused");
+      throw new Error("[remote_git_operation_refused] Remote Git operation refused");
     }
   }
 
@@ -1811,7 +1816,7 @@ export class FakeApi implements Api {
   /** Opens nothing; a test makes it fail with `failNext("openInEditor", …)`. */
   async openIn(id: string, path: string): Promise<void> {
     this.log("openIn", id, path);
-    if (!this.seed.settings.general.open_in.some(app => app.id === id)) throw new Error(`unknown open_in id: ${id}`);
+    if (!this.seed.settings.general.open_in.some(app => app.id === id)) throw new Error(`[unknown_open_in] unknown open_in id: ${id}`);
   }
 
   async openInEditor(path: string): Promise<void> {
@@ -1835,7 +1840,7 @@ export class FakeApi implements Api {
     const session = this.seed.sessions.find(s => s.id === sessionId);
     if (session && this.isRemoteTerminal(session) && restart) {
       if ((session.state !== "exited" && session.state !== "error") || !session.worktree) {
-        throw new Error("Remote terminal operation refused");
+        throw new Error("[remote_terminal_refused] Remote terminal operation refused");
       }
       this.startRemotePty(session);
       this.moveTo(sessionId, "waiting_input");
@@ -1923,8 +1928,8 @@ export class FakeApi implements Api {
   async accountAdd(provider: Provider, label: string, configDir: string | null, log = true): Promise<Account[]> {
     if (log) this.log("accountAdd", provider, label, configDir);
     const clean = label.trim();
-    if (clean === "") throw new Error("account label is empty");
-    if (provider === "claude" && this.seed.accounts.some(a => a.provider === provider && a.label.toLowerCase() === clean.toLowerCase())) throw new Error("This Claude account is already added.");
+    if (clean === "") throw new Error("[account_label_empty] account label is empty");
+    if (provider === "claude" && this.seed.accounts.some(a => a.provider === provider && a.label.toLowerCase() === clean.toLowerCase())) throw new Error("[claude_account_exists] This Claude account is already added.");
     if (provider === "codex") for (const account of this.seed.accounts) if (account.provider === provider) account.is_default = false;
     this.seed.accounts.push({ id: `new-acc-${this.nextAccountId++}`, provider, label: clean, config_dir: configDir, is_default: provider === "codex" });
     return structuredClone(this.seed.accounts);
@@ -1952,8 +1957,8 @@ export class FakeApi implements Api {
     this.log("accountSelect", provider, id);
     if (id !== null) {
       const account = this.accountById(id);
-      if (account.provider !== provider) throw new Error("the account belongs to another provider");
-      if (provider === "claude" && this.seed.auth[statusKey(provider, account.config_dir)]?.state !== "logged_in") throw new Error("Sign in to this Claude account again before selecting it.");
+      if (account.provider !== provider) throw new Error("[account_provider_mismatch] the account belongs to another provider");
+      if (provider === "claude" && this.seed.auth[statusKey(provider, account.config_dir)]?.state !== "logged_in") throw new Error("[invalid] Sign in to this Claude account again before selecting it.");
     }
     for (const account of this.seed.accounts) if (account.provider === provider) account.is_default = account.id === id;
     return structuredClone(this.seed.accounts);
@@ -2009,7 +2014,7 @@ export class FakeApi implements Api {
   async loginWrite(id: string, data: string): Promise<void> {
     this.log("loginWrite", id, data);
     const login = this.logins.get(id);
-    if (!login) throw new Error(`PTY exited: login:${id}`);
+    if (!login) throw new Error(`[pty_not_found] not found: PTY: login:${id}`);
     login.onData(data.replace(/\r/g, "\r\n> "));
   }
 
@@ -2038,7 +2043,7 @@ export class FakeApi implements Api {
       }
       const saved = pending.accountId ? this.accountById(pending.accountId) : null;
       if (!saved && pending.provider === "claude" && this.seed.accounts.some(a => a.provider === "claude" && a.label.toLowerCase() === identity.email!.toLowerCase() && a.organization === identity.organization)) {
-        pending.reject(new Error("This Claude account is already added.")); return;
+        pending.reject(new Error("[claude_account_exists] This Claude account is already added.")); return;
       }
       const account: Account = saved ?? { id: `new-acc-${this.nextAccountId++}`, provider: pending.provider, config_dir: pending.configDir, label: identity.email, is_default: pending.provider === "codex" };
       account.label = identity.email;
@@ -2067,8 +2072,8 @@ export class FakeApi implements Api {
     this.log("sessionSetAccount", sessionId, accountId);
     const session = this.sessionById(sessionId);
     const account = this.accountById(accountId);
-    if (session.mode !== "chat" || session.agent === "blank") throw new Error("only a chat session with an agent has an account");
-    if (account.provider !== session.agent) throw new Error("the account belongs to another agent");
+    if (session.mode !== "chat" || session.agent === "blank") throw new Error("[invalid] only a chat session with an agent has an account");
+    if (account.provider !== session.agent) throw new Error("[invalid] the account belongs to another agent");
     const current = session.account_id ?? this.seed.accounts.find(a => a.provider === account.provider && a.is_default)?.id ?? null;
     if (current === accountId) return structuredClone(session);
     for (const other of this.seed.accounts) if (other.provider === account.provider) other.is_default = other.id === accountId;
@@ -2122,19 +2127,19 @@ export class FakeApi implements Api {
       const repo = other.repos.find(r => r.path === path);
       if (repo) return { kind: "repo", path, name: repo.name, repos: [repo] };
     }
-    throw new Error(`Folder does not exist: ${path}`);
+    throw new Error(`[folder_missing] Folder does not exist: ${path}`);
   }
 
   private projectById(id: string): Project {
     const project = this.seed.projects.find(p => p.id === id);
-    if (!project) throw new Error(`not found: project ${id}`);
+    if (!project) throw new Error(`[not_found] not found: project ${id}`);
     return project;
   }
 
   /** The repo's default branch first, then a few others the demo can pick. */
   private branchesOf(repoId: string): string[] {
     const repo = this.seed.projects.flatMap(p => p.repos).find(r => r.id === repoId);
-    if (!repo) throw new Error(`not found: repository ${repoId}`);
+    if (!repo) throw new Error(`[not_found] not found: repository ${repoId}`);
     return [repo.default_branch, ...["develop", "feat/login", "fix/rounding"].filter(b => b !== repo.default_branch)];
   }
 
@@ -2155,13 +2160,13 @@ export class FakeApi implements Api {
 
   private accountById(id: string): Account {
     const account = this.seed.accounts.find(a => a.id === id);
-    if (!account) throw new Error(`not found: account ${id}`);
+    if (!account) throw new Error(`[not_found] not found: account ${id}`);
     return account;
   }
 
   private sessionById(id: string): Session {
     const session = this.seed.sessions.find(s => s.id === id);
-    if (!session) throw new Error(`not found: session ${id}`);
+    if (!session) throw new Error(`[not_found] not found: session ${id}`);
     return session;
   }
 
@@ -2228,9 +2233,9 @@ export class FakeApi implements Api {
   async ledgerDraft(sessionId: string): Promise<DraftResult> {
     this.log("ledgerDraft", sessionId);
     const session = this.sessionById(sessionId);
-    if (session.ticket === null) throw new Error("Session has no ticket");
+    if (session.ticket === null) throw new Error("[ticket_missing] Session has no ticket");
     const project = this.projectById(session.project_id);
-    if (!project.config.ledger) throw new Error("Ledger is not configured for this project");
+    if (!project.config.ledger) throw new Error("[ledger_not_configured] Ledger is not configured for this project");
     const now = new Date().toISOString();
     const fields: Record<string, string> = {
       ticket: session.ticket, title: session.title, date: now.slice(0, 10), commit: "n/a",
@@ -2304,7 +2309,7 @@ export class FakeApi implements Api {
     const draft = this.savedLedgerDraft(draftId);
     const project = this.projectById(draft.project_id);
     const config = project.config.ledger;
-    if (!config) throw new Error("Ledger is not configured for this project");
+    if (!config) throw new Error("[ledger_not_configured] Ledger is not configured for this project");
     let depth = 0;
     if (/^(?:[/\\]|[A-Za-z]:)/.test(config.path) || config.path.split(/[/\\]/).some(part => {
       if (part === "..") return --depth < 0;
@@ -2346,7 +2351,7 @@ export class FakeApi implements Api {
 
   private savedLedgerDraft(id: string): LedgerDraft {
     const draft = this.ledgerDrafts.get(id);
-    if (!draft) throw new Error(`not found: ledger draft ${id}`);
+    if (!draft) throw new Error(`[not_found] not found: ledger draft ${id}`);
     return draft;
   }
 
@@ -2444,11 +2449,11 @@ export class FakeApi implements Api {
     this.log("commitMessageSuggest", sessionId);
     const status = this.statusOf(sessionId);
     const settings = this.seed.settings.source_control;
-    if (!settings.ai_enabled) throw new Error("Source control AI actions are disabled");
+    if (!settings.ai_enabled) throw new Error("[source_control_ai_disabled] Source control AI actions are disabled");
     const agent = settings.recipes.commit_message.agent;
-    if (agent === "codex") throw new Error("Codex text generation is not supported");
+    if (agent === "codex") throw new Error("[codex_recipe_unsupported] Codex text generation is not supported");
     // ponytail: custom_command is stored but not executed by the core yet.
-    if (agent === "custom") throw new Error("Custom command is not supported");
+    if (agent === "custom") throw new Error("[custom_recipe_disabled] Custom command is not supported");
     const staged = status.files.filter(f => f.index !== "." && f.index !== "?");
     if (!staged.length) throw new Error("Nothing staged to generate a commit message");
     return `Update ${staged.map(f => f.path).join(", ")}`;
@@ -2461,9 +2466,9 @@ export class FakeApi implements Api {
   async gitCommit(sessionId: string, message: string): Promise<GitStatus> {
     this.log("gitCommit", sessionId, message);
     const status = this.statusOf(sessionId);
-    if (message.trim() === "") throw new Error("Commit message is empty");
+    if (message.trim() === "") throw new Error("[commit_message_empty] git: Commit message is empty");
     const staged = (f: GitFileStatus) => f.index !== "." && f.index !== "?";
-    if (!status.files.some(staged)) throw new Error("nothing to commit");
+    if (!status.files.some(staged)) throw new Error("[git] git: nothing to commit");
     status.files = status.files.filter(f => !staged(f) || f.worktree !== ".");
     for (const f of status.files) if (staged(f)) f.index = ".";
     if (status.upstream) status.ahead += 1;
@@ -2542,7 +2547,7 @@ export class FakeApi implements Api {
   /** The live status the git commands work on: the seeded one, or a clean one that is then kept (so a stage or a commit sticks). */
   private statusOf(sessionId: string): GitStatus {
     const session = this.sessionById(sessionId);
-    if (!session.worktree) throw new Error("This session has no worktree");
+    if (!session.worktree) throw new Error("[session_worktree_missing] This session has no worktree");
     return (this.seed.gitStatusBySession[sessionId] ??= { branch: session.worktree.branch, upstream: null, ahead: 0, behind: 0, files: [] });
   }
 
@@ -2552,7 +2557,7 @@ export class FakeApi implements Api {
     const files = paths.map(path => {
       if (path.split(/[\\/]/).includes("..") || /^([a-z]:|[\\/])/i.test(path)) throw new Error("[path_outside_worktree] git: Path must stay inside the worktree");
       const file = status.files.find(f => f.path === path);
-      if (!file) throw new Error(`fatal: pathspec '${path}' did not match any files`);
+      if (!file) throw new Error(`[git] git: fatal: pathspec '${path}' did not match any files`);
       return file;
     });
     return { status, files };
@@ -2607,7 +2612,7 @@ export class FakeApi implements Api {
     this.log("sessionQueueSendNow", id, queuedId);
     this.sessionById(id);
     const message = (this.queues.get(id) ?? []).find(m => m.id === queuedId);
-    if (!message) throw new Error(`not found: queued message ${queuedId}`);
+    if (!message) throw new Error(`[not_found] not found: queued message ${queuedId}`);
     this.deliver(id, message.text, message.attachments, true);
     this.queues.set(
       id,
@@ -2627,9 +2632,9 @@ export class FakeApi implements Api {
   async sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {
     this.log("sessionPermission", id, requestId, decision);
     this.sessionById(id);
-    if (!this.unanswered(id).includes(requestId)) throw new Error("This request was already answered");
+    if (!this.unanswered(id).includes(requestId)) throw new Error("[invalid] This request was already answered");
     const request = this.seed.transcripts[id]?.map(i => i.event).find(e => e.type === "permission_requested" && e.request_id === requestId);
-    if (decision.type !== "allow" && decision.type !== "deny" && (request?.type !== "permission_requested" || !request.choices?.some(c => c.type === decision.type))) throw new Error("This permission decision was not offered");
+    if (decision.type !== "allow" && decision.type !== "deny" && (request?.type !== "permission_requested" || !request.choices?.some(c => c.type === decision.type))) throw new Error("[invalid] This permission decision was not offered");
     this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false, app_closed: false });
     this.moveTo(id, "working");
     this.cancelTurn(id);
@@ -2671,8 +2676,8 @@ export class FakeApi implements Api {
    */
   private deliver(id: string, text: string, attachments: string[], steer: boolean): SendOutcome {
     const session = this.sessionById(id);
-    if (text.trim() === "" && attachments.length === 0) throw new Error("empty message");
-    if (session.agent === "blank") throw new Error("blank sessions have no agent");
+    if (text.trim() === "" && attachments.length === 0) throw new Error("[invalid] empty message");
+    if (session.agent === "blank") throw new Error("[invalid] blank sessions have no agent");
     this.nameFromFirstMessage(session, text);
     const busy = this.busy(session);
     if (busy && !steer) {
@@ -2953,10 +2958,10 @@ export class FakeApi implements Api {
     this.sessionById(id);
     const asked = (this.seed.transcripts[id] ?? []).flatMap(i => (i.event.type === "question_asked" && i.event.request_id === requestId ? [i.event] : []));
     const resolved = (this.seed.transcripts[id] ?? []).some(i => i.event.type === "question_resolved" && i.event.request_id === requestId);
-    if (asked.length === 0 || resolved) throw new Error("This request was already answered");
+    if (asked.length === 0 || resolved) throw new Error("[invalid] This request was already answered");
     const questions = asked[0]!.questions;
     if (answers && (answers.length !== questions.length || answers.some(a => a.length === 0 || a.some(text => text.trim() === "")))) {
-      throw new Error("every question needs an answer");
+      throw new Error("[invalid] every question needs an answer");
     }
     const kept = answers && answers.map((a, i) => (questions[i]!.secret ? ["••••••"] : a));
     this.appendItem(id, { type: "question_resolved", request_id: requestId, answers: kept, auto: false, app_closed: false });
@@ -2979,7 +2984,7 @@ export class FakeApi implements Api {
     this.log("sessionSetPermissionMode", id, mode);
     const session = this.sessionById(id);
     if (session.mode !== "chat" || session.agent === "blank" || (mode === "plan" && session.agent !== "claude")) {
-      throw new Error(`This session cannot be put in ${mode} mode`);
+      throw new Error(`[session_mode_unavailable] This session cannot be put in ${mode} mode`);
     }
     if (session.permission_mode === mode) return structuredClone(session);
     session.permission_mode = mode;
@@ -3008,7 +3013,7 @@ export class FakeApi implements Api {
       const [name = "", ...rest] = path.slice(prefix.length).split("/");
       found.set(name, { name, path: prefix + name, kind: rest.length > 0 ? "dir" : "file", ignored: this.fileIgnored(sessionId, prefix + name) });
     }
-    if (folder !== "" && found.size === 0) throw new Error(folder in files ? `${folder} is not a folder` : `not found: ${folder}`);
+    if (folder !== "" && found.size === 0) throw new Error(folder in files ? `[path_not_folder] ${folder} is not a folder` : `[not_found] not found: ${folder}`);
     return [...found.values()].sort((a, b) => Number(a.kind === "file") - Number(b.kind === "file") || byName(a.name, b.name));
   }
 
@@ -3020,7 +3025,7 @@ export class FakeApi implements Api {
     const files = this.folderFiles(sessionId);
     const file = files[path];
     if (file === undefined) {
-      throw new Error(Object.keys(files).some(p => p.startsWith(`${path}/`)) ? `${path} is not a file` : `not found: ${path}`);
+      throw new Error(Object.keys(files).some(p => p.startsWith(`${path}/`)) ? `[path_not_file] ${path} is not a file` : `[not_found] not found: ${path}`);
     }
     if (typeof file === "string") return { path, size: new TextEncoder().encode(file).length, body: { type: "text", text: file } };
     if ("image" in file) return { path, size: atob(file.base64).length, body: { type: "image", mime: file.image, data: file.base64 } };
@@ -3279,7 +3284,7 @@ export class FakeApi implements Api {
       history.rows = results.reduce((count, result) => count + (result.rows_affected ?? result.rows.length), 0);
       return { results, notices, read_only: readOnly, plan, duration_ms: Date.now() - started };
     } catch (error) {
-      history.error = errorText(error);
+      history.error = describeError(error).detail;
       throw error;
     } finally {
       history.duration_ms = Date.now() - started;

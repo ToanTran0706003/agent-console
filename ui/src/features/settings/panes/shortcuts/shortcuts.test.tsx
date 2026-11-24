@@ -22,13 +22,13 @@ beforeEach(() => setLanguage("en"));
 
 // S-SE-6
 it.each([
-  ["unknown shortcut action: custom.action", "Unknown shortcut action: custom.action", "Thao tác phím tắt không xác định: custom.action"],
-  ["invalid shortcut combo: Ctrl+Bad", "Invalid shortcut combination: Ctrl+Bad", "Tổ hợp phím tắt không hợp lệ: Ctrl+Bad"],
+  ["unknown shortcut action: custom.action", "The shortcut action wasn't recognized", "Không nhận ra thao tác gắn với phím tắt"],
+  ["invalid shortcut combo: Ctrl+Bad", "The shortcut combination is invalid", "Tổ hợp phím tắt không hợp lệ"],
   ["bindings must be an array of shortcut strings", "Bindings must be an array of shortcut strings.", "Danh sách phím tắt phải là một mảng các chuỗi tổ hợp phím."],
   ["bindings must be an object", "Bindings must be an object.", "Các phím tắt phải được khai báo dưới dạng đối tượng."],
   ["terminal_policy must be app_first or terminal_first", "Terminal priority must be app_first or terminal_first.", "Thứ tự ưu tiên terminal phải là app_first hoặc terminal_first."],
-  ["could not read keybindings file: Access denied: C:\\keys.json", "Could not read keybindings file: Access denied: C:\\keys.json", "Không thể đọc tệp phím tắt: Access denied: C:\\keys.json"],
-  ["could not parse keybindings file: expected object: line 2", "Could not parse keybindings file: expected object: line 2", "Không thể phân tích tệp phím tắt: expected object: line 2"],
+  ["could not read keybindings file: Access denied: C:\\keys.json", "Couldn't read the shortcuts file", "Không đọc được tệp phím tắt"],
+  ["could not parse keybindings file: expected object: line 2", "The shortcuts file has an invalid format", "Tệp phím tắt không đúng định dạng"],
   ["keybindings file must contain a JSON object", "The keybindings file must contain a JSON object.", "Tệp phím tắt phải chứa một đối tượng JSON."],
   ["keybindings file is larger than 256 KiB", "The keybindings file is larger than 256 KiB.", "Tệp phím tắt vượt quá 256 KiB."],
   ["unrecognized backend message", "unrecognized backend message", "unrecognized backend message"],
@@ -105,14 +105,16 @@ it("reload lists every issue and rejected errors preserve bindings", async () =>
   expect(region).toHaveAttribute("aria-live", "polite");
   const issues = within(region).getAllByRole("listitem");
   expect(issues).toHaveLength(2);
-  expect(issues[0]).toHaveTextContent("palette — Bad: Invalid shortcut combination: Bad");
+  expect(issues[0]).toHaveTextContent("palette — Bad: The shortcut combination is invalid");
   expect(issues[1]).toHaveTextContent("(file): Bindings must be an object.");
   act(() => setLanguage("vi"));
-  expect(issues[0]).toHaveTextContent("palette — Bad: Tổ hợp phím tắt không hợp lệ: Bad");
+  expect(issues[0]).toHaveTextContent("palette — Bad: Tổ hợp phím tắt không hợp lệ");
   expect(issues[1]).toHaveTextContent("(tệp): Các phím tắt phải được khai báo dưới dạng đối tượng.");
   api.failNext("keybindingsReload", "could not parse keybindings file: bad JSON");
   await user.click(reload);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Không thể phân tích tệp phím tắt: bad JSON");
+  const error = await screen.findByRole("alert");
+  expect(error.querySelector("strong")).toHaveTextContent("Tệp phím tắt không đúng định dạng");
+  expect(error.querySelector(".raw-detail")).toHaveTextContent("bad JSON");
   expect(screen.queryByText("1 applied, 2 not applied:")).toBeNull();
   expect(api.seed.settings.shortcuts).toEqual(before);
   expect(reload).toHaveFocus();

@@ -1,11 +1,12 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { OpKind } from "../../bindings/OpKind";
 import type { BackupNeed } from "../../bindings/BackupNeed";
 import type { OpJob } from "../../bindings/OpJob";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useT } from "../../i18n";
-import { JobProgress, opsErrorText } from "./JobProgress";
+import { JobProgress, describeOpsError } from "./JobProgress";
 
 const kinds: OpKind[] = ["backup", "distro_export"];
 export type BackupStepHandle = { execute: (action: (id: string | null) => Promise<void>) => Promise<boolean>; requestClose: () => boolean };
@@ -19,7 +20,7 @@ export function BackupStep({ hostId, distro, action, ref, onSkip, onPlan }: {
   const [work, setWork] = useState(true);
   const [exportDistro, setExportDistro] = useState(false);
   const [running, setRunning] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [skipped, setSkipped] = useState<string[]>([]);
   const [askCancel, setAskCancel] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -42,12 +43,12 @@ export function BackupStep({ hostId, distro, action, ref, onSkip, onPlan }: {
     setNeed(undefined); setError("");
     void api.backupNeed(hostId, action).then(value => {
       if (valid) { setNeed(value); setWork(value !== "none"); }
-    }, e => { if (valid) setError(opsErrorText(e)); });
+    }, e => { if (valid) setError(describeOpsError(e)); });
     return () => { valid = false; };
   }, [api, hostId, action, readKey]);
 
   function fail(e: unknown) {
-    setError(opsErrorText(e));
+    setError(describeOpsError(e));
   }
   async function wait(job: OpJob) {
     currentJob.current = job;
@@ -99,7 +100,7 @@ export function BackupStep({ hostId, distro, action, ref, onSkip, onPlan }: {
       skipAction.current = null;
       return true;
     } catch (e) {
-      if (errorText(e).startsWith("backup_has_skipped")) {
+      if (describeError(e).detail.startsWith("backup_has_skipped")) {
         try { if (id) await validate(id); } catch { /* The details, when available, are shown with the refusal. */ }
         if (id === null) setError(t("op16.skippedWithoutBackup"));
         else fail(e);
@@ -147,7 +148,7 @@ export function BackupStep({ hostId, distro, action, ref, onSkip, onPlan }: {
     </>}
     {running && <p role="status" aria-live="polite">{t("op16.running")}</p>}
     {(running || error) && <JobProgress kinds={kinds} refreshKey={refresh} />}
-    {error && <><p className="settings-error" role="alert">{error}</p>
+    {error && <><div className="settings-error" role="alert"><ErrorMessage error={error} /></div>
       {skipped.length > 0 && <><p>{t("op16.missing")}</p><p>{t("op16.statusSkipped")}</p><ul>{skipped.map(path => <li key={path}>{path}</li>)}</ul></>}
       {need === undefined ? <button type="button" className="btn btn-outline btn-sm" onClick={() => setReadKey(n => n + 1)}>{t("op15.retry")}</button>
         : <><button type="button" className="btn btn-outline btn-sm" disabled={running} title={running ? t("op16.running") : undefined} onClick={() => { setError(""); skipAction.current = null; }}>{t("op16.retryBackup")}</button>

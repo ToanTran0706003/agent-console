@@ -158,7 +158,7 @@ test("Shift starts from the clicked copy of a pinned card repeated inside its pr
 // S-SB-11
 test.each([false, true])("bulk sleep skips sleeping sessions and flashes once (failure: %s)", async fail => {
   const { api, user, container } = await setup();
-  if (fail) api.failNext("sessionSleep", "đang bận");
+  if (fail) api.failNext("sessionSleep", "[session_busy] Session is busy");
   await user.keyboard("{Control>}");
   await user.click(card("s-run"));
   await user.click(card("s-wait"));
@@ -170,8 +170,13 @@ test.each([false, true])("bulk sleep skips sleeping sessions and flashes once (f
   await user.keyboard("{/Control}");
   await user.click(button("Cho ngủ"));
   await user.click(button("Dừng và cho ngủ"));
-  const message = fail ? "Không làm được với 1 phiên: đang bận" : "Đã cho ngủ 2 phiên";
+  const message = fail ? "Không làm được với 1 phiên: Phiên đang bận" : "Đã cho ngủ 2 phiên";
   expect(await screen.findByText(message)).toBeVisible();
+  if (fail) {
+    const notice = within(screen.getByRole("alert"));
+    await user.click(notice.getByText("Chi tiết", { selector: "summary" }));
+    expect(notice.getByText("Session is busy")).toBeVisible();
+  }
   expect(document.querySelectorAll(".flash")).toHaveLength(1);
   expect(api.calls.filter(c => c.name === "sessionSleep").map(c => c.args)).toEqual([["s-run"], ["s-wait"]]);
   expect(selected()).toEqual(["s-sleep"]);

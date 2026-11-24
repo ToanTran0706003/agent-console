@@ -4,7 +4,7 @@ import type { BackgroundSettings as BackgroundBlock } from "../../bindings/Backg
 import { t as translate, useT } from "../../i18n";
 import { backgroundErrorTitleKey, isBackgroundError } from "../../ipc/backgroundError";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
@@ -31,16 +31,16 @@ const MB = 1048576;
 const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 
 /** The translated title of a refused import, with the numbers the core measured (spec 1.4: width and height as strings, sizes rounded). */
-function failureText(e: unknown): string {
-  if (!isBackgroundError(e)) return translate("settings.bg.error.unknown", { detail: errorText(e) });
+function failureText(e: unknown): string | DescribedError {
+  if (!isBackgroundError(e)) return describeError(e);
   const { kind, message, limit, actual, width, height } = e;
   const title = backgroundErrorTitleKey(kind);
   if (kind === "too_big" && limit !== null && actual !== null) return translate(title, { actual: oneDecimal(actual / MB), limit: oneDecimal(limit / MB) });
   if (kind === "too_many_pixels" && limit !== null && actual !== null && width !== null && height !== null) {
     return translate(title, { width: String(width), height: String(height), actual: oneDecimal(actual / 1e6), limit: oneDecimal(limit / 1e6) });
   }
-  if (kind === "io" || kind === "save") return translate(title, { detail: message });
-  if (kind === "too_big" || kind === "too_many_pixels") return translate("settings.bg.error.unknown", { detail: message }); // the numbers are missing
+  if (kind === "io" || kind === "save") return { code: null, title: translate(`error.background.${kind}`), detail: message };
+  if (kind === "too_big" || kind === "too_many_pixels") return { code: null, title: translate("error.background.unknown"), detail: message };
   return translate(title);
 }
 
@@ -83,7 +83,7 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
   const api = useApi();
   const language = useUi(s => s.language);
   const [block, setBlock] = useSettingsBlock("background");
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [rowErrors, setRowErrors] = useState<Record<string, DescribedError | string>>({});
   const [failure, setFailure] = useState<{ error: unknown; retry: boolean } | null>(null);
   const [busy, setBusy] = useState<"import" | "remove" | null>(null);
   const [undecodable, setUndecodable] = useState("");
@@ -163,7 +163,7 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
         setRowErrors(previous => ({ ...previous, [id]: "" }));
         return true;
       } catch (e) {
-        setRowErrors(previous => ({ ...previous, [id]: errorText(e) }));
+        setRowErrors(previous => ({ ...previous, [id]: describeError(e) }));
         return false;
       }
     });

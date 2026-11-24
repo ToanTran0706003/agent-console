@@ -689,10 +689,10 @@ const TITLES: Record<ErrorCode, Key>;                         // exhaustive: typ
 - **Benchmark:** VS Code and Linear show a short translated sentence and keep the technical part behind "Copy"/"Show
   details". Same here, and the detail is always selectable.
 
-- [ ] **Failing tests** (`// S-GL-13`): `describe_error_table` (coded, uncoded CoreError text, DbError, plain Error,
+- [x] **Failing tests** (`// S-GL-13`): `describe_error_table` (coded, uncoded CoreError text, DbError, plain Error,
   string), `uncoded_error_gets_kind_title`, `error_codes_have_vi_and_en`, `copy_details_includes_code_and_detail`;
   `AddProjectDialog.test.tsx`: `duplicate_name_shows_translated_title_and_detail`.
-- [ ] **Verify:** `npm --prefix ui test -- src/ipc/errorText.test.ts src/ui src/features/projects`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/ipc/errorText.test.ts src/ui src/features/projects`; `npm run check`.
 
 **Review:** code; wording (every code's title reads naturally in vi and en, consistent terms); UX (title + detail +
 Copy in every error spot, no raw English title in the vi UI: the reviewer switches to vi in the fake UI and triggers

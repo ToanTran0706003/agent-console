@@ -1,8 +1,9 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useId, useRef, useState } from "react";
 import type { TeamView } from "../../bindings/TeamView";
 import { locales, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useSettings } from "../../state/settings";
 import { useTeam } from "../../state/team";
 import { useUi } from "../../state/ui";
@@ -46,7 +47,7 @@ export function TeamHeader({ view }: { view: TeamView }) {
     calling.current = true;
     setBusy(true);
     api.teamStopAll(view.lead_id)
-      .then(n => flash(t("team.stoppedAll", { n })), e => flash(errorText(e)))
+      .then(n => flash(t("team.stoppedAll", { n })), e => flash(describeError(e)))
       .finally(() => { calling.current = false; setBusy(false); });
   };
   return <div className="team-header">
@@ -86,7 +87,7 @@ function TeamBudget({ view }: { view: TeamView }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [followDefault, setFollowDefault] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const savingRef = useRef(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -150,7 +151,7 @@ function TeamBudget({ view }: { view: TeamView }) {
       if (useTeam.getState().byLead[view.lead_id] === before) useTeam.getState().set(updated);
       close();
     } catch (e) {
-      setError(errorText(e));
+      setError(describeError(e));
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -193,7 +194,7 @@ function TeamBudget({ view }: { view: TeamView }) {
       </div>}
       <button type="button" className="btn btn-sm" disabled={invalid || saving} onClick={() => void save()}>{t("common.save")}</button>
       <button type="button" className="btn btn-outline btn-sm" disabled={saving} onClick={close}>{t("common.cancel")}</button>
-      {error && <span role="alert" className="team-paused">{error}</span>}
+      {error && <div role="alert" className="team-paused"><ErrorMessage error={error} /></div>}
     </div> : <button type="button" ref={editButton} className="btn btn-outline btn-sm" onClick={() => {
       setFollowDefault(!view.budget_custom);
       setDraft(exact(view.token_budget));

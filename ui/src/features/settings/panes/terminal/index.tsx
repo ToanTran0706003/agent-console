@@ -1,10 +1,11 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AvailableShells } from "../../../../bindings/AvailableShells";
 import type { ShellChoice } from "../../../../bindings/ShellChoice";
 import type { PtyInfo } from "../../../../bindings/PtyInfo";
 import { formatDateTime, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSessions } from "../../../../state/sessions";
 import { Icon } from "../../../../ui/Icon";
 import { Modal } from "../../../../ui/Modal";
@@ -20,7 +21,7 @@ import "./terminal-settings.css";
 function RunningTerminals() {
   const api = useApi(), t = useT();
   const [list, setList] = useState<PtyInfo[]>([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [stopped, setStopped] = useState<number | null>(null);
@@ -40,7 +41,7 @@ function RunningTerminals() {
       if (kill !== undefined) await api.ptyKill(kill);
       const next = await api.ptyList();
       if (mounted.current) { setList(next); setError(""); }
-    } catch (e) { if (mounted.current) setError(errorText(e)); }
+    } catch (e) { if (mounted.current) setError(describeError(e)); }
     finally { if (mounted.current) setBusy(false); }
   };
   useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [api]);
@@ -52,7 +53,7 @@ function RunningTerminals() {
     <button className="btn btn-destructive btn-sm" type="button" disabled={busy || !list.length} onClick={() => { setError(""); setConfirm(true); }}><Icon name="stop" />{t("settings.t.killAll")}</button>
   </div>}>
     <div data-row="terminal.running" data-settings-section="terminal.running" data-settings-search-title={t("settings.t.running")} className="terminal-processes">
-      {error && !confirm && <p role="alert" className="settings-error">{error}</p>}
+      {error && !confirm && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}
       {stopped !== null && <p role="status" className="settings-description">{t("settings.t.stopped", { n: stopped })}</p>}
       {list.length > 0 && <table aria-label={t("settings.t.running")}><thead><tr><th>{t("settings.t.title")}</th><th>{t("settings.t.pid")}</th><th>{t("settings.t.started")}</th><th>{t("settings.t.actions")}</th></tr></thead>
         <tbody>{list.map(info => {
@@ -68,7 +69,7 @@ function RunningTerminals() {
     {confirm && <Modal size="confirm" role="alertdialog" title={t("settings.t.killAll")} description={t("settings.t.killAllDescription", { n: list.length })} closeDisabled={busy} onClose={() => setConfirm(false)} footer={<>
       <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
       <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void refresh(undefined, true)}><Icon name="stop" />{t("settings.t.killAll")}</button>
-    </>}>{error && <p role="alert" className="settings-error">{error}</p>}</Modal>}
+    </>}>{error && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}</Modal>}
   </SettingsGroup>;
 }
 
@@ -88,7 +89,7 @@ export function TerminalPane() {
   }, [api]);
   const { value: s, save, errors, revision } = useBlockEditor("terminal");
   const [customShell, setCustomShell] = useState(false);
-  const [linkError, setLinkError] = useState("");
+  const [linkError, setLinkError] = useState<string | DescribedError>("");
   const [customScrollback, setCustomScrollback] = useState(false);
   const [contrastDraft, setContrastDraft] = useState(s.min_contrast ?? 4.5);
   useEffect(() => setContrastDraft(s.min_contrast ?? 4.5), [s.min_contrast, revision]);
@@ -174,7 +175,7 @@ export function TerminalPane() {
             <p className="settings-description">{description("color_overrides")}</p>
             {Object.keys(s.color_overrides).length > 0 && <button className="btn btn-outline btn-sm" type="button" onClick={() => void change("color_overrides", {})}>{label("resetColours")}</button>}
           </div>
-          {errors[row("color_overrides")] && <p role="alert" className="settings-error"><Icon name="alert" size={12} />{errors[row("color_overrides")]}</p>}
+          {errors[row("color_overrides")] && <div role="alert" className="settings-error"><Icon name="alert" size={12} /><ErrorMessage error={errors[row("color_overrides")]!} /></div>}
           <div className="terminal-colour-grid">
             {colourSlots.map(slot => <ColorField key={`${slot}-${revision}`} id={`terminal.color.${slot}`} label={t(`settings.t.color.${slot}`)} value={s.color_overrides[slot] ?? ""} fallback={terminalColour(s, slot)}
               onChange={v => void save(row("color_overrides"), latest => ({ color_overrides: { ...latest.color_overrides, [slot]: v } }))} />)}
@@ -200,7 +201,7 @@ export function TerminalPane() {
       {!customShell && isPowerShell && <SettingsRow id={row("powershell_version")} label={label("powerShellVersion")}
         description={label(available?.powershell7 === false ? "powerShellFallback" : "powerShellVersionDescription")}
         hint={available?.powershell7 === false ? <a className="btn btn-link btn-sm" href="https://github.com/PowerShell/PowerShell/releases/latest" onClick={e => {
-          e.preventDefault(); void api.openUrl(e.currentTarget.href).catch(e => setLinkError(errorText(e)));
+          e.preventDefault(); void api.openUrl(e.currentTarget.href).catch(e => setLinkError(describeError(e)));
         }}>{label("downloadPowerShell")}</a> : undefined}>
         <div className="terminal-powershell" aria-describedby={shellKinds.filter(missing).map(shellHintId).join(" ") || undefined}>
           <Segmented label={label("powerShellVersion")} value={s.shell.kind} options={powerShellKinds.map(value => ({ value,
@@ -208,7 +209,7 @@ export function TerminalPane() {
             onChange={kind => void change("shell", { kind })} />
         </div>
       </SettingsRow>}
-      {linkError && <p role="alert" className="settings-error">{linkError}</p>}
+      {linkError && <div role="alert" className="settings-error"><ErrorMessage error={linkError} /></div>}
       {(customShell || s.shell.kind === "custom") && <TextRow id={row("shell_path")} label={label("shell_path")} description={description("shell_path")} value={s.shell.kind === "custom" ? s.shell.path : ""} error={errors[row("shell")]}
         onCommit={path => change("shell", { kind: "custom", path })} />}
     </SettingsGroup>

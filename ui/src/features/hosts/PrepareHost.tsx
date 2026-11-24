@@ -1,3 +1,4 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Host } from "../../bindings/Host";
 import type { ProvisionItem } from "../../bindings/ProvisionItem";
@@ -5,10 +6,10 @@ import type { ProvisionKey } from "../../bindings/ProvisionKey";
 import type { ProvisionReport } from "../../bindings/ProvisionReport";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { Modal } from "../../ui/Modal";
-import { opsErrorText } from "../ops/JobProgress";
+import { describeOpsError } from "../ops/JobProgress";
 import { HostTerminal } from "./HostTerminal";
 
 const groups: { title: string; keys: ProvisionKey[] }[] = [
@@ -71,11 +72,13 @@ export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; e
   const packages = fixes.filter(item => item.key === "git" || item.key === "tmux").map(item => t(`op14.item.${item.key}`)).join(t("op14.and"));
   const canInstall = fixes.length > 0 && sudo !== "none" && eligible;
   const summary = report ? t(report.ready ? "op14.ready" : "op14.summary", { n: report.items.filter(item => item.state === "missing").length }) : "";
-  function translatedError(e: unknown) {
-    const raw = errorText(e);
-    if (/provision_host|remote.refused|distro_not_running/.test(raw)) return t(host.kind === "wsl" ? "op14.stopped" : "op14.unavailable");
-    if (/provision_key/.test(raw)) return t("op14.changed");
-    return opsErrorText(e, Object.values(sessions));
+  function translatedError(e: unknown): DescribedError {
+    const error = describeError(e);
+    const raw = error.detail;
+    if (raw === "provision_host" || raw === "distro_not_running") return { ...error, title: t(host.kind === "wsl" ? "op14.stopped" : "op14.unavailable"), detail: raw };
+    if (/remote.refused/.test(raw)) return { ...error, title: t(host.kind === "wsl" ? "op14.stopped" : "op14.unavailable"), detail: "" };
+    if (raw === "provision_key") return { ...error, title: t("op14.changed"), detail: raw };
+    return describeOpsError(e, Object.values(sessions));
   }
   function detail(item: ProvisionItem) {
     if (item.key === "sudo" && ["password", "nopasswd", "none"].includes(item.detail ?? "")) return t(`op14.sudo.${item.detail}`);
@@ -89,7 +92,7 @@ export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; e
     <p className="sr-only" aria-live="polite">{install ? t("op14.installing") : loading ? t("op14.loading") : summary && t("op14.announcement", { summary })}</p>
     {!eligible ? <p>{t(host.kind === "wsl" ? "op14.stopped" : "op14.unavailable")}</p> : <>
       {loading && <p role="status">{t("op14.loading")}</p>}
-      {error !== null && <div><p role="alert" className="modal-error">{translatedError(error)}</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setRefresh(n => n + 1)}>{t("op14.retry")}</button></div>}
+      {error !== null && <div><div role="alert" className="modal-error"><ErrorMessage error={translatedError(error)} /></div><button type="button" className="btn btn-outline btn-sm" onClick={() => setRefresh(n => n + 1)}>{t("op14.retry")}</button></div>}
       {report && <>
         <p className={report.ready ? "prepare-summary ready" : "prepare-summary"}>{summary}</p>
         {groups.map(group => <section key={group.title}>

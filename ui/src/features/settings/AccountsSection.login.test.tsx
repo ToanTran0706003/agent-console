@@ -34,8 +34,23 @@ it("Cancel leaves no account and no error; failed login leaves no account and sh
   expect(within(card).queryByRole("alert")).toBeNull();
   await user.click(within(card).getByRole("button", { name: "Add account" }));
   await act(async () => api.finishLogin({ code: 1 }));
-  expect(await within(card).findByRole("alert")).toHaveTextContent("Claude account update failed.");
+  const alert = await within(card).findByRole("alert");
+  expect(alert.querySelector("strong")?.textContent).toBe("Claude account update failed.");
   expect(api.seed.accounts).toHaveLength(0);
+});
+
+// S-GL-13
+it("shows and copies only the specific account mismatch title in settings", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="accounts" />);
+  const card = await screen.findByRole("region", { name: "Claude" });
+  const diagnostic = "[account_provider_mismatch] the account belongs to another provider";
+  api.failNext("accountSelect", diagnostic);
+  await user.click(within(card).getByRole("button", { name: /^System default/ }));
+  const alert = await within(card).findByRole("alert");
+  const title = "This account uses a different provider";
+  expect(alert.querySelector("strong")?.textContent).toBe(title);
+  await user.click(within(alert).getByRole("button", { name: "Copy details" }));
+  expect(await navigator.clipboard.readText()).toBe(`${title}\n\n${diagnostic}`);
 });
 
 // S-AC-4 S-AC-10

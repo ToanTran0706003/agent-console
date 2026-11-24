@@ -1,10 +1,11 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { shallow } from "zustand/shallow";
 import type { FileMatches } from "../../bindings/FileMatches";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
@@ -58,16 +59,16 @@ export function Palette() {
 
 function useFileSearch(sessionId: string | undefined, query: string) {
   const api = useApi();
-  const [result, setResult] = useState<{ sessionId: string; query: string; data: FileMatches | { error: string } }>();
+  const [result, setResult] = useState<{ sessionId: string; query: string; data: FileMatches | { error: DescribedError } }>();
   useEffect(() => {
     setResult(undefined);
     if (!sessionId || !query) return;
     let active = true;
     const timer = setTimeout(() => {
-      const finish = (data: FileMatches | { error: string }) => {
+      const finish = (data: FileMatches | { error: DescribedError }) => {
         if (active) setResult({ sessionId, query, data });
       };
-      void api.filesFind(sessionId, query).then(finish, e => finish({ error: errorText(e) }));
+      void api.filesFind(sessionId, query).then(finish, e => finish({ error: describeError(e) }));
     }, 100);
     return () => { active = false; clearTimeout(timer); };
   }, [api, sessionId, query]);
@@ -199,7 +200,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
             aria-controls={listId} aria-activedescendant={items[index] ? `${id}-option-${index}` : undefined}
             placeholder={filesMode || contentsMode ? title : t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
         </div>
-        {searchError && <p role="alert" className="settings-error">{searchError}</p>}
+        {searchError && <div role="alert" className="settings-error"><ErrorMessage error={searchError} /></div>}
         <div id={listId} role="listbox" aria-label={title} className="palette-list">
           {groups.map(group => (
             <div key={group.id} role="group" aria-label={group.label}>

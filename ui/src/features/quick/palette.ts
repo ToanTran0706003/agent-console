@@ -2,7 +2,7 @@ import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
 import type { QuickCommand } from "../../bindings/QuickCommand";
 import { t } from "../../i18n";
 import { currentApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
@@ -43,7 +43,7 @@ export const quickCommandSource: PaletteSource = (query, data, translate) => {
         flash(t("settings.q.noProject"));
         return;
       }
-      launch(command, session.project_id).catch(e => flash(errorText(e), { kind: "error" }));
+      launch(command, session.project_id).catch(e => flash(describeError(e), { kind: "error" }));
       return;
     }
     const ui = useUi.getState();
@@ -51,7 +51,7 @@ export const quickCommandSource: PaletteSource = (query, data, translate) => {
       flash(t("settings.q.noTerminal"));
       return;
     }
-    void currentApi().ptyWrite(session.id, command.command + (command.append_enter ? "\r" : "")).catch(e => flash(errorText(e), { kind: "error" }));
+    void currentApi().ptyWrite(session.id, command.command + (command.append_enter ? "\r" : "")).catch(e => flash(describeError(e), { kind: "error" }));
   };
   const needle = fold(query.trim());
   return [{ id: "quick-commands", label: translate("settings.q.run"), items: (useSettings.getState().settings?.quick_commands.items ?? [])

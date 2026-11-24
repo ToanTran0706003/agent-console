@@ -4,7 +4,7 @@ import type { Session } from "../../bindings/Session";
 import type { SessionPeek } from "../../bindings/SessionPeek";
 import { locales, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -69,7 +69,7 @@ export function WorkerActions({ member, session, peek, stage, noteId, onOpen, on
       // never taken from the message box, or from another tile, the user has moved to meanwhile.
       const at = document.activeElement;
       if (!at || at === document.body || home?.contains(at)) onDone?.();
-    }, e => { failed?.(); flash(errorText(e)); }).finally(() => { calling.current = false; setBusy(false); });
+    }, e => { failed?.(); flash(describeError(e)); }).finally(() => { calling.current = false; setBusy(false); });
   };
   const button = (action: string, onClick: () => void) => (
     <button type="button" className="btn btn-outline btn-xs" aria-label={t("team.actionFor", { action, worker: member.label })} title={action}

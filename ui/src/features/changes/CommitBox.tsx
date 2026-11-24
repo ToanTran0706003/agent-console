@@ -1,6 +1,7 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useState, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
@@ -15,7 +16,7 @@ import { composing } from "../../ui/hotkeys";
 export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(message: string): Promise<void>; onSuggest?: () => Promise<string> }) {
   const t = useT();
   const [message, setMessage] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const [committing, setCommitting] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const written = message.trim() !== "";
@@ -25,7 +26,7 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
     if (!props.onSuggest || suggesting || committing || props.busy || !props.hasStaged) return;
     setSuggesting(true); setError(null);
     try { setMessage(await props.onSuggest()); }
-    catch (e) { setError(errorText(e)); }
+    catch (e) { setError(describeError(e)); }
     finally { setSuggesting(false); }
   }
 
@@ -38,7 +39,7 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
       setMessage("");
       flash(t("changes.committed"));
     } catch (e) {
-      setError(errorText(e));
+      setError(describeError(e));
     } finally {
       setCommitting(false);
     }
@@ -49,7 +50,7 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
       await navigator.clipboard.writeText(commitCommandText(message));
       flash(t("changes.copied"));
     } catch (e) {
-      flash(errorText(e));
+      flash(describeError(e));
     }
   }
 
@@ -80,7 +81,7 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
       />
       {error !== null ? (
         <p className="chg-commit-err" role="alert">
-          {error}
+          <ErrorMessage error={error} />
         </p>
       ) : null}
       <div className="chg-commit-acts">

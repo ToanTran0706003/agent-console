@@ -117,13 +117,19 @@ it("Busy shows the working session names", async () => {
   act(() => useSessions.getState().upsert({ ...api.sessions[0]!, id: "busy-session", title: "API migration" }));
   install.mockRejectedValue(new Error('[host_busy] ops_busy:{"working":["busy-session"],"opRunning":null,"held":false}'));
   await installNow(user);
-  expect(await screen.findByRole("alert")).toHaveTextContent("API migration");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("API migration");
+  await user.click(within(alert).getByRole("button", { name: "Sao chép chi tiết" }));
+  expect(await navigator.clipboard.readText()).toContain("[host_busy] ops_busy");
 });
 
 // S-OPS-1
-it("a failed check is translated and Retry loads the checklist", async () => {
-  const { user, check } = await setup(api => { api.failNext("provisionCheck", "private process output"); }, false);
-  expect(await screen.findByRole("alert")).not.toHaveTextContent("private process output");
+it.each(["", "[process] "])("a failed check hides process output with prefix %j and Retry loads the checklist", async prefix => {
+  const { user, check } = await setup(api => { api.failNext("provisionCheck", `${prefix}sk-test-SECRET-123`); }, false);
+  const alert = await screen.findByRole("alert");
+  expect(alert).not.toHaveTextContent("sk-test-SECRET-123");
+  await user.click(within(alert).getByRole("button", { name: "Sao chép chi tiết" }));
+  expect(await navigator.clipboard.readText()).not.toContain("sk-test-SECRET-123");
   await user.click(screen.getByRole("button", { name: "Thử lại" }));
   expect(await screen.findByRole("heading", { name: "Cần cho phiên" })).toBeVisible();
   expect(check).toHaveBeenCalledTimes(2);

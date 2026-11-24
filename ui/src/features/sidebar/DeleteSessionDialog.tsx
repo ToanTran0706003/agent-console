@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Modal } from "../../ui/Modal";
 import { Icon } from "../../ui/Icon";
@@ -30,7 +30,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
       onDeleted?.();
       onClose();
     } catch (e) {
-      flash(errorText(e), { kind: "error", persistent: true });
+      flash(describeError(e), { kind: "error", persistent: true });
     } finally {
       setBusy(false);
     }
@@ -89,7 +89,8 @@ export function BulkDeleteSessionDialog({ sessions, onClose, onDone }: {
     }));
     const failures = results.filter(result => result.status === "rejected");
     if (failures.length) {
-      flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error", persistent: true });
+      const error = describeError(failures[0]!.reason);
+      flash({ ...error, title: t("sidebar.selection.failed", { n: failures.length, error: error.title }) }, { kind: "error", persistent: true });
     } else {
       const branchKept = results.some(result => result.status === "fulfilled" && result.value);
       flash(t("sidebar.selection.deleted", { n: results.length }), { kind: "success", body: branchKept ? t("sidebar.selection.branchKept") : undefined });
