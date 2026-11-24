@@ -584,9 +584,9 @@ formatting), "Theo cài đặt chung (2 triệu)" option, Lưu / Huỷ, Enter sa
 hạn". While paused, the header says how to resume ("Tăng ngân sách để chạy tiếp").
 **Benchmark:** Cursor shows spend limits per team in settings only; M16 puts it where the pause happens.
 
-- [ ] **Failing tests** (`// S-TEAM-15`): `edit_budget_inline_and_save`, `follow_default_option`, `zero_reads_unlimited`,
+- [x] **Failing tests** (`// S-TEAM-15`): `edit_budget_inline_and_save`, `follow_default_option`, `zero_reads_unlimited`,
   `paused_header_explains_resume`, `esc_cancels_during_ime_does_not`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team/TeamHeader.budget.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team/TeamHeader.budget.test.tsx`; `npm run check`.
 
 **Review:** code; wording + UX.
 

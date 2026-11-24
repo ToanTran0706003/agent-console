@@ -324,7 +324,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [x] M16-T05 Giữ bản nháp ô chat qua khởi động lại; ghi chú Chi tiết lưu khi ngừng gõ (mất dữ liệu)
 - [x] M16-T06a Đếm token Claude gồm cache (tốn tiền)
 - [x] M16-T06b Ngân sách token theo từng nhóm, `team_budget_set` + FakeApi (tốn tiền)
-- [ ] M16-T06c UI sửa ngân sách trên đầu nhóm
+- [x] M16-T06c UI sửa ngân sách trên đầu nhóm
 - [x] M16-T07 Danh sách lệnh nguy hiểm: git reset --hard, git clean -f…, git branch -D, git checkout -- ., git restore, iex, -EncodedCommand (review bảo mật)
 - [x] M16-T08a Mã lỗi ổn định từ core (`ErrorCode`, `ipc_error`) (review bảo mật)
 - [ ] M16-T08b UI tiêu đề lỗi dịch được + chi tiết gốc + Sao chép chi tiết

@@ -331,6 +331,14 @@ test("Stop is also there while the agent waits for a permission, and not while i
   expect(screen.queryByRole("button", { name: "Dừng agent (Esc)" })).toBeNull();
 });
 
+// S-CH-5: a held Esc (key repeat) that began in another control, e.g. the team budget editor it just closed, is not a
+// request to stop the agent.
+test("held_escape_repeat_does_not_stop_the_agent", async () => {
+  const { api } = await renderChat("s-run");
+  fireEvent.keyDown(document.body, { key: "Escape", repeat: true });
+  expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
+});
+
 // S-CH-5
 test("esc_stops_running_agent", async () => {
   const { api, user } = await renderChat("s-run");

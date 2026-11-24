@@ -13,7 +13,7 @@ import { useSessions } from "../../state/sessions";
 import { useUi, type DetailsTab } from "../../state/ui";
 import { ErrorState } from "../../ui/ErrorState";
 import { flash } from "../../ui/flash";
-import { composing } from "../../ui/hotkeys";
+import { composing, isLocalEscape } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
@@ -34,7 +34,7 @@ function dismissDetails(event: Event, button = detailsToggle()) {
 }
 
 export function dismissDetailsOnEscape(event: KeyboardEvent): boolean {
-  if (event.key !== "Escape" || composing(event) || anyOpen() ||
+  if (event.key !== "Escape" || composing(event) || isLocalEscape(event) || anyOpen() ||
       !document.getElementById("session-details") || !window.matchMedia(DETAILS_OVERLAY).matches) return false;
   event.stopPropagation();
   dismissDetails(event);
