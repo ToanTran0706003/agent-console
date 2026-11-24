@@ -12,9 +12,7 @@ pub fn ensure_inside(worktree: &Path, rel: &str) -> Result<PathBuf, GitError> {
         )
     }) || !joined.starts_with(worktree)
     {
-        return Err(GitError::Invalid(
-            "Path must stay inside the worktree".into(),
-        ));
+        return Err(GitError::PathOutsideWorktree);
     }
     Ok(joined)
 }
@@ -162,14 +160,10 @@ pub(crate) fn discard_with(
             };
             // Resolve the parent, not the target: an outside link itself may be removed,
             // but deleting one of its children must never reach outside the worktree.
-            let parent = resolved
-                .parent()
-                .ok_or_else(|| GitError::Invalid("Path must stay inside the worktree".into()))?;
+            let parent = resolved.parent().ok_or(GitError::PathOutsideWorktree)?;
             let parent = std::fs::canonicalize(parent).map_err(&failed)?;
             if !parent.starts_with(std::fs::canonicalize(worktree).map_err(&failed)?) {
-                return Err(GitError::Invalid(
-                    "Path must stay inside the worktree".into(),
-                ));
+                return Err(GitError::PathOutsideWorktree);
             }
             let meta = std::fs::symlink_metadata(&resolved).map_err(&failed)?;
             // A link is removed itself (its target is untouched, nothing is lost); real files and folders are recycled.
@@ -298,7 +292,7 @@ fn shell_path(path: &Path) -> std::io::Result<Vec<u16>> {
 
 pub fn commit(worktree: &Path, message: &str) -> Result<(), GitError> {
     if message.trim().is_empty() {
-        return Err(GitError::Invalid("Commit message is empty".into()));
+        return Err(GitError::CommitMessageEmpty);
     }
     run_git_stdin(worktree, &["commit", "-F", "-"], message).map(|_| ())
 }

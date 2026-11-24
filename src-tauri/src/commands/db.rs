@@ -13,7 +13,10 @@ use tauri::AppHandle;
 use crate::state;
 
 fn pg(app: &AppHandle) -> Result<Arc<PgClient>, DbError> {
-    Ok(state::core(app).map_err(DbError::internal)?.pg.clone())
+    Ok(state::core_with_error_detail(app)
+        .map_err(DbError::internal)?
+        .pg
+        .clone())
 }
 
 async fn blocking<T: Send + 'static>(

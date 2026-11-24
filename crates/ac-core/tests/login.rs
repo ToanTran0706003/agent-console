@@ -61,10 +61,8 @@ fn the_login_shows_its_output_and_reports_how_it_ended() {
     assert_eq!(ended(&sink, &id), Some(Some(3)));
     assert!(seen.lock().unwrap().contains("signed-in-ok"));
     core.login.close(&id).unwrap(); // already over: nothing to do, no error
-    assert!(matches!(
-        core.login.write(&id, "late"),
-        Err(ac_core::CoreError::NotFound(_))
-    ));
+    let error = core.login.write(&id, "late").unwrap_err();
+    assert_eq!(error.code(), ac_core::error::ErrorCode::PtyNotFound);
 }
 
 #[test]
@@ -84,10 +82,8 @@ fn what_is_typed_reaches_the_login_and_closing_ends_it_with_what_it_started() {
     });
     assert_eq!(ended(&sink, &id), None);
     core.login.close(&id).unwrap();
-    assert!(matches!(
-        core.login.write(&id, "late"),
-        Err(ac_core::CoreError::NotFound(_))
-    ));
+    let error = core.login.write(&id, "late").unwrap_err();
+    assert_eq!(error.code(), ac_core::error::ErrorCode::PtyNotFound);
     wait_until("the end of the closed login", || {
         ended(&sink, &id).is_some()
     });

@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::{path::Path, process::Stdio, time::Duration};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -91,17 +92,22 @@ pub(crate) async fn run_recipe(
 ) -> Result<String> {
     match recipe.agent {
         RecipeAgent::Codex => {
-            return Err(CoreError::Invalid(
-                "Codex headless recipes are not supported yet (codex exec); select Claude".into(),
+            return Err(CoreError::coded(
+                ErrorCode::CodexRecipeUnsupported,
+                "Codex headless recipes are not supported yet (codex exec); select Claude",
             ));
         }
         RecipeAgent::Custom => {
-            return Err(CoreError::Invalid(
-                "Custom source control commands are stored only; execution is disabled".into(),
+            return Err(CoreError::coded(
+                ErrorCode::CustomRecipeDisabled,
+                "Custom source control commands are stored only; execution is disabled",
             ));
         }
         RecipeAgent::None => {
-            return Err(CoreError::Invalid("No recipe agent selected".into()));
+            return Err(CoreError::coded(
+                ErrorCode::RecipeAgentMissing,
+                "No recipe agent selected",
+            ));
         }
         RecipeAgent::Claude => {}
     }
@@ -123,14 +129,17 @@ pub(crate) async fn run_recipe(
     #[cfg(windows)]
     if !job.as_ref().is_some_and(crate::proc::JobGuard::is_assigned) {
         let _ = child.kill().await;
-        return Err(CoreError::Process(
-            "Source control agent could not be contained in a Windows Job Object".into(),
+        return Err(CoreError::coded(
+            ErrorCode::RecipeAgentJobFailed,
+            "Source control agent could not be contained in a Windows Job Object",
         ));
     }
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| CoreError::Process("Source control agent stdin is unavailable".into()))?;
+    let mut stdin = child.stdin.take().ok_or_else(|| {
+        CoreError::coded(
+            ErrorCode::RecipeAgentStdinUnavailable,
+            "Source control agent stdin is unavailable",
+        )
+    })?;
     let mut stdout = child.stdout.take().expect("stdout was piped");
     let mut stderr = child.stderr.take().expect("stderr was piped");
     let mut stdout_bytes = Vec::new();
@@ -162,29 +171,43 @@ pub(crate) async fn run_recipe(
         let _ = child.kill().await;
     }
     let status = result.map_err(|_| {
-        CoreError::Process(format!(
-            "Source control agent timed out after {} seconds",
-            timeout.as_secs()
-        ))
+        CoreError::coded(
+            ErrorCode::RecipeAgentTimedOut,
+            format!(
+                "Source control agent timed out after {} seconds",
+                timeout.as_secs()
+            ),
+        )
     })??;
     if !status.success() {
-        return Err(CoreError::Process(format!(
-            "Source control agent failed ({}): {}",
-            status,
-            String::from_utf8_lossy(&stderr_bytes).trim()
-        )));
+        return Err(CoreError::coded(
+            ErrorCode::RecipeAgentFailed,
+            format!(
+                "Source control agent failed ({}): {}",
+                status,
+                String::from_utf8_lossy(&stderr_bytes).trim()
+            ),
+        ));
     }
-    let value: serde_json::Value = serde_json::from_slice(&stdout_bytes)
-        .map_err(|e| CoreError::Invalid(format!("Invalid source control agent JSON: {e}")))?;
+    let value: serde_json::Value = serde_json::from_slice(&stdout_bytes).map_err(|e| {
+        CoreError::coded(
+            ErrorCode::InvalidRecipeAgentJson,
+            format!("Invalid source control agent JSON: {e}"),
+        )
+    })?;
     let text = value["result"].as_str().ok_or_else(|| {
-        CoreError::Invalid("Source control agent JSON has no string result".into())
+        CoreError::coded(
+            ErrorCode::RecipeAgentResultMissing,
+            "Source control agent JSON has no string result",
+        )
     })?;
     if value["is_error"].as_bool() == Some(true) {
         return Err(CoreError::Process(text.into()));
     }
     if text.trim().is_empty() {
-        return Err(CoreError::Invalid(
-            "Source control agent returned empty text".into(),
+        return Err(CoreError::coded(
+            ErrorCode::RecipeAgentEmptyResult,
+            "Source control agent returned empty text",
         ));
     }
     Ok(text.trim().into())
@@ -203,8 +226,9 @@ impl Core {
                 let cwd = sessions.worktree_path(&id)?;
                 let settings = settings.get()?;
                 if !settings.source_control.ai_enabled {
-                    return Err(CoreError::Invalid(
-                        "Source control AI actions are disabled".into(),
+                    return Err(CoreError::coded(
+                        ErrorCode::SourceControlAiDisabled,
+                        "Source control AI actions are disabled",
                     ));
                 }
                 let mut recipe = settings.source_control.recipes.commit_message.clone();
@@ -342,7 +366,7 @@ mod tests {
         );
         assert_ne!(exit_code, 259, "spawned recipe process is still alive");
         assert!(
-            matches!(result, Err(CoreError::Process(ref message)) if message.starts_with("Source control agent could not be contained")),
+            matches!(result, Err(CoreError::Coded { code: ErrorCode::RecipeAgentJobFailed, ref detail } ) if detail.starts_with("Source control agent could not be contained")),
             "{result:?}"
         );
     }

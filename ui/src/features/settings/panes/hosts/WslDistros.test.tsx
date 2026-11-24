@@ -86,7 +86,7 @@ it("count_changed re-reads without retrying", async () => {
 // S-OPS-3
 it("a Busy refusal shows the blocking sessions", async () => {
   const { api, user } = setup();
-  vi.spyOn(api, "wslStop").mockRejectedValue(new Error('ops_busy:{"working":["cut-session"],"opRunning":null,"held":false}'));
+  vi.spyOn(api, "wslStop").mockRejectedValue(new Error('[host_busy] ops_busy:{"working":["cut-session"],"opRunning":null,"held":false}'));
   const dialog = await stopDialog();
   await user.click(await dialog.findByRole("button", { name: /^Dừng/ }));
   await user.click(dialog.getByRole("button", { name: "Bấm lần nữa để dừng" }));

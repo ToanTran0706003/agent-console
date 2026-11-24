@@ -298,7 +298,10 @@ async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
         assert!(!t.core.pty.is_alive(&terminal.id));
         assert!(matches!(
             t.core.pty.write(&terminal.id, "late"),
-            Err(ac_core::CoreError::NotFound(_))
+            Err(ac_core::CoreError::Coded {
+                code: ac_core::error::ErrorCode::PtyNotFound,
+                ..
+            })
         ));
         assert!(t
             .sink

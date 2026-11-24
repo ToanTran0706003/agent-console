@@ -24,7 +24,9 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
     let core = state::core(&app)?;
     // The versions come from the last probe (warmed at startup); a first probe starts processes: off the async worker.
     tauri::async_runtime::spawn_blocking(move || {
-        let health = core.health(false).map_err(|e| e.to_string())?;
+        let health = core
+            .health(false)
+            .map_err(|error| super::ipc_error(&error))?;
         Ok(AppInfo {
             version: env!("CARGO_PKG_VERSION").into(),
             data_dir: core.data_dir.to_string_lossy().into_owned(),
@@ -35,7 +37,7 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
         })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(super::join)?
 }
 
 #[tauri::command]

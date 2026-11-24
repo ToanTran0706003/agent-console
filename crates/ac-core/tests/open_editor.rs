@@ -7,6 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use ac_core::error::ErrorCode;
 use ac_core::model::{Host, HostKind};
 use ac_core::open::{open_in_editor, open_remote_in_editor, remote_editor_command};
 
@@ -153,7 +154,7 @@ fn open_in_editor_runs_code_through_cmd() {
     assert!(program.starts_with(&bin));
     assert_eq!(args[1].to_string_lossy().matches("%E1%BB%B1").count(), 800);
     let error = open_remote_in_editor(&host, &long_remote).unwrap_err();
-    assert!(matches!(&error, ac_core::CoreError::Invalid(_)));
+    assert_eq!(error.code(), ErrorCode::VsCodeRemoteOpenFailed);
     assert_eq!(
         error.to_string(),
         "not opened in VS Code Remote: the URI exceeds the VS Code Windows batch launcher length limit"

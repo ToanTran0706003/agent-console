@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 pub(crate) mod hooks;
 pub mod peek;
 pub mod queue;
@@ -293,17 +294,18 @@ impl RuntimeReporter for SessionService {
 /// A chat session can be put in the modes its agent has; a terminal has no such control (S-PM-1).
 pub(crate) fn check_permission_mode(session: &Session, mode: PermissionMode) -> Result<()> {
     if matches!(session.team, Some(TeamRole::Worker { .. })) && mode == PermissionMode::Bypass {
-        return Err(CoreError::Invalid(
-            "a team worker never runs in bypass".into(),
+        return Err(CoreError::coded(
+            ErrorCode::WorkerBypassRefused,
+            "a team worker never runs in bypass",
         ));
     }
     if session.mode == SessionMode::Chat && mode.supported_by(session.agent) {
         Ok(())
     } else {
-        Err(CoreError::Invalid(format!(
-            "This session cannot be put in {} mode",
-            mode.name()
-        )))
+        Err(CoreError::coded(
+            ErrorCode::SessionModeUnavailable,
+            format!("This session cannot be put in {} mode", mode.name()),
+        ))
     }
 }
 
@@ -350,8 +352,9 @@ impl SessionService {
     pub fn create(&self, input: CreateSessionInput) -> Result<Session> {
         let team = if input.team == Some(true) {
             if input.agent == AgentKind::Blank {
-                return Err(CoreError::Invalid(
-                    "a blank terminal cannot lead a team".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::BlankTerminalCannotLead,
+                    "a blank terminal cannot lead a team",
                 ));
             }
             Some(TeamRole::Lead)
@@ -399,8 +402,9 @@ impl SessionService {
             inherited,
         )?;
         if mode == PermissionMode::Bypass {
-            return Err(CoreError::Invalid(
-                "a team worker never runs in bypass".into(),
+            return Err(CoreError::coded(
+                ErrorCode::WorkerBypassRefused,
+                "a team worker never runs in bypass",
             ));
         }
         self.create_inner(
@@ -435,13 +439,15 @@ impl SessionService {
         let remote = hooks::worktree::remote_context(self, repo, &host_id)?;
         if let Some((git::Runner::Host(host), _)) = &remote {
             if input.mode != SessionMode::Terminal || team.is_some() {
-                return Err(CoreError::Invalid(
-                    "This session requires a local host".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::LocalHostRequired,
+                    "This session requires a local host",
                 ));
             }
             if !self.runtime.supports_remote_terminal() {
-                return Err(CoreError::Invalid(
-                    "Remote terminal startup is unavailable".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::RemoteTerminalStartupUnavailable,
+                    "Remote terminal startup is unavailable",
                 ));
             }
             let preflight = crate::hosts::preflight::preflight(host)?;
@@ -451,7 +457,12 @@ impl SessionService {
                 AgentKind::Codex => preflight.codex.is_some(),
             };
             if !preflight.ok || !native {
-                return Err(CoreError::Invalid("Remote host preflight failed".into()));
+                let code = if preflight.reason.as_deref() == Some("unreachable") {
+                    ErrorCode::HostUnreachable
+                } else {
+                    ErrorCode::RemoteHostPreflightFailed
+                };
+                return Err(CoreError::coded(code, "Remote host preflight failed"));
             }
         }
         // Reject missing foreign keys before creating anything on disk.
@@ -480,7 +491,10 @@ impl SessionService {
                     |r| r.get(0),
                 )?;
                 if !exists {
-                    return Err(CoreError::Invalid("team lead not found".into()));
+                    return Err(CoreError::coded(
+                        ErrorCode::TeamLeadMissing,
+                        "team lead not found",
+                    ));
                 }
             }
         }
@@ -538,8 +552,9 @@ impl SessionService {
             || repo.map(|repo| (&repo.id, &repo.path))
                 != current_repo.map(|repo| (&repo.id, &repo.path))
         {
-            return Err(CoreError::Conflict(
-                "Project repository changed while creating session".into(),
+            return Err(CoreError::coded(
+                ErrorCode::ProjectRepositoryChanged,
+                "Project repository changed while creating session",
             ));
         }
         let repo_id = current_repo.map(|repo| repo.id.clone());
@@ -980,14 +995,20 @@ impl SessionService {
     pub fn worktree_path(&self, id: &str) -> Result<PathBuf> {
         let session = self.get(id)?;
         if self.remote_worktree_repo(&session)?.is_some() {
-            return Err(CoreError::Invalid(
-                "This operation requires a local worktree".into(),
+            return Err(CoreError::coded(
+                ErrorCode::LocalWorktreeRequired,
+                "This operation requires a local worktree",
             ));
         }
         session
             .worktree
             .map(|worktree| PathBuf::from(worktree.path))
-            .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::SessionWorktreeMissing,
+                    "This session has no worktree",
+                )
+            })
     }
 
     pub(crate) fn remote_worktree_repo(&self, session: &Session) -> Result<Option<String>> {
@@ -1026,8 +1047,9 @@ impl SessionService {
                 return Ok(root);
             }
         }
-        Err(CoreError::Invalid(
-            "Files require a running WSL host".into(),
+        Err(CoreError::coded(
+            ErrorCode::WslFilesHostNotRunning,
+            "Files require a running WSL host",
         ))
     }
 
@@ -1037,7 +1059,12 @@ impl SessionService {
         let path = session
             .worktree
             .as_ref()
-            .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))?
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::SessionWorktreeMissing,
+                    "This session has no worktree",
+                )
+            })?
             .path
             .clone();
         if let Some(remote_repo) = self.remote_worktree_repo(&session)? {
@@ -1049,8 +1076,9 @@ impl SessionService {
                         .is_some_and(|distro| crate::monitor::remote::is_running(&running, distro))
                 })
             {
-                return Err(CoreError::Invalid(
-                    "Changes require a running WSL host".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::WslChangesHostNotRunning,
+                    "Changes require a running WSL host",
                 ));
             }
             let (_, _, root) = git::Runner::Host(host.clone()).host_context(&remote_repo)?;
@@ -1159,7 +1187,10 @@ impl SessionService {
             let conn = self.db.conn();
             let session = queries::get(&conn, id)?;
             if team && session.team != Some(TeamRole::Lead) {
-                return Err(CoreError::Invalid("session is not a team lead".into()));
+                return Err(CoreError::coded(
+                    ErrorCode::SessionIsNotTeamLead,
+                    "session is not a team lead",
+                ));
             }
             let sql = if team {
                 "UPDATE sessions SET team_ram_limit_mb=?2,team_cpu_limit_pct=?3,updated_at=?4 WHERE id=?1"
@@ -1246,8 +1277,9 @@ impl SessionService {
             let mut session = queries::get(&conn, id)?;
             if session.mode != SessionMode::Chat || session.agent == crate::model::AgentKind::Blank
             {
-                return Err(CoreError::Invalid(
-                    "This session has no model controls".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::SessionModelControlsUnavailable,
+                    "This session has no model controls",
                 ));
             }
             session.model = model;
@@ -1304,8 +1336,8 @@ impl SessionService {
         self.runtime.stop_then(id, &mut || {
             let fresh = self.get(id)?;
             if check.is_some() && fresh != session {
-                return Err(CoreError::Invalid(
-                    "session changed during deletion; preview again".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::SessionChangedDuringDeletion, "session changed during deletion; preview again",
                 ));
             }
             if let Some(check) = check {
@@ -1333,8 +1365,8 @@ impl SessionService {
                 } else {
                     let path = Path::new(&w.path);
                     if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
-                        return Err(CoreError::Git(
-                            "Worktree has modified or untracked files".into(),
+                        return Err(CoreError::coded(
+                            ErrorCode::WorktreeDirty, "git: Worktree has modified or untracked files",
                         ));
                     }
                     hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
@@ -1464,8 +1496,9 @@ impl SessionService {
         after_commit: impl FnOnce(),
     ) -> Result<TranscriptItem> {
         if matches!(ev, AgentEvent::Unknown { .. }) {
-            return Err(CoreError::Invalid(
-                "unknown transcript events are read-only".into(),
+            return Err(CoreError::coded(
+                ErrorCode::UnknownTranscriptReadOnly,
+                "unknown transcript events are read-only",
             ));
         }
         let ticket_pattern = if matches!(ev, AgentEvent::UserMessage { .. }) {
@@ -1681,7 +1714,7 @@ mod team_tests {
         let events = sink.events().len();
         for id in [&ordinary.id, &worker.id, &"missing".to_string()] {
             assert!(
-                matches!(svc.create_worker(input(), id, PermissionMode::AcceptEdits), Err(CoreError::Invalid(text)) if text == "team lead not found")
+                matches!(svc.create_worker(input(), id, PermissionMode::AcceptEdits), Err(CoreError::Coded { code: ErrorCode::TeamLeadMissing, detail } ) if detail == "team lead not found")
             );
         }
         assert_eq!(svc.list().unwrap().len(), count);
@@ -1843,7 +1876,7 @@ mod team_tests {
         let count = svc.list().unwrap().len();
         let events = sink.events().len();
         assert!(
-            matches!(svc.create_worker(input(), &lead.id, PermissionMode::Bypass), Err(CoreError::Invalid(text)) if text == "a team worker never runs in bypass")
+            matches!(svc.create_worker(input(), &lead.id, PermissionMode::Bypass), Err(CoreError::Coded { code: ErrorCode::WorkerBypassRefused, detail } ) if detail == "a team worker never runs in bypass")
         );
         assert!(svc
             .create_worker(input(), "missing-lead", PermissionMode::AcceptEdits)

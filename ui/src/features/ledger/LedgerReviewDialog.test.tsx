@@ -29,7 +29,7 @@ it("shows the template fallback note", async () => {
 
 it("keeps the dialog open and shows the error when writing fails", async () => {
   const api = new FakeApi();
-  api.failNext("ledgerWrite", "Ledger path must stay inside the project folder");
+  api.failNext("ledgerWrite", "[ledger_path_outside_project] Ledger path must stay inside the project folder");
   const onClose = vi.fn();
   const { user } = renderWithApi(<LedgerReviewDialog sessionId="s-ticket" onClose={onClose} />, api);
   await screen.findByRole("textbox");

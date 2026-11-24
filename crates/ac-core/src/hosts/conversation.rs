@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use crate::hosts::exec::host_argv;
 use crate::hosts::gate::{HostGate, Priority};
 use crate::model::{AgentKind, Host};
@@ -207,14 +208,18 @@ fn finder_argv(
         || worktree.contains(['\n', '\r'])
         || !crate::hosts::valid_work_root(worktree)
     {
-        return Err(CoreError::Invalid("Conversation lookup refused".into()));
+        return Err(CoreError::coded(
+            ErrorCode::ConversationLookupRefused,
+            "Conversation lookup refused",
+        ));
     }
     let agent = match agent {
         AgentKind::Claude => "claude",
         AgentKind::Codex => "codex",
         AgentKind::Blank => {
-            return Err(CoreError::Invalid(
-                "Conversation lookup requires an agent".into(),
+            return Err(CoreError::coded(
+                ErrorCode::ConversationLookupNeedsAgent,
+                "Conversation lookup requires an agent",
             ))
         }
     };
@@ -292,13 +297,21 @@ pub(crate) fn find_conversation_with(
     command.args(args);
     let output = transport(command)?
         .filter(|output| output.success)
-        .ok_or_else(|| CoreError::Process("Conversation lookup failed".into()))?;
+        .ok_or_else(|| {
+            CoreError::coded(
+                ErrorCode::ConversationLookupFailed,
+                "Conversation lookup failed",
+            )
+        })?;
     if output.stdout.trim().is_empty() {
         return Ok(None);
     }
-    parse_output(&output.stdout)
-        .map(Some)
-        .ok_or_else(|| CoreError::Process("Invalid conversation lookup response".into()))
+    parse_output(&output.stdout).map(Some).ok_or_else(|| {
+        CoreError::coded(
+            ErrorCode::InvalidConversationResponse,
+            "Invalid conversation lookup response",
+        )
+    })
 }
 
 pub fn ensure_conversation_available(
@@ -311,7 +324,10 @@ pub fn ensure_conversation_available(
             .into_iter()
             .any(|(other, reference)| other != session_id && reference.eq_ignore_ascii_case(id))
     {
-        Err(CoreError::Invalid("Conversation reference refused".into()))
+        Err(CoreError::coded(
+            ErrorCode::ConversationReferenceRefused,
+            "Conversation reference refused",
+        ))
     } else {
         Ok(())
     }

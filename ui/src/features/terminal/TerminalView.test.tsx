@@ -282,7 +282,7 @@ test("a pty that cannot start is flashed", async () => {
 test("the terminal cap refusal is flashed in the interface language", async () => {
   setLanguage("vi");
   const api = new FakeApi();
-  api.failNext("ptyOpen", "Too many terminals open (limit 3). Close one or raise the limit in Settings.");
+  api.failNext("ptyOpen", "[terminal_limit] Too many terminals open (limit 3). Close one or raise the limit in Settings.");
   renderWithApi(<TerminalView session={terminalSession()} />, api);
   await waitFor(() => expect(useFlash.getState().text).toBe("Đã mở quá nhiều terminal (giới hạn 3). Hãy đóng bớt hoặc tăng giới hạn trong Cài đặt."));
 });

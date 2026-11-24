@@ -115,7 +115,7 @@ it("closing the terminal kills the PTY and rechecks", async () => {
 it("Busy shows the working session names", async () => {
   const { user, install, api } = await setup();
   act(() => useSessions.getState().upsert({ ...api.sessions[0]!, id: "busy-session", title: "API migration" }));
-  install.mockRejectedValue(new Error('ops_busy:{"working":["busy-session"],"opRunning":null,"held":false}'));
+  install.mockRejectedValue(new Error('[host_busy] ops_busy:{"working":["busy-session"],"opRunning":null,"held":false}'));
   await installNow(user);
   expect(await screen.findByRole("alert")).toHaveTextContent("API migration");
 });

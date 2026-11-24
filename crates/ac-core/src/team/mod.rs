@@ -39,6 +39,7 @@ use ts_rs::TS;
 
 use crate::admit::{self, Admission, Load, QueueReason};
 use crate::agents::event::AgentEvent;
+use crate::error::ErrorCode;
 use crate::events::{CoreEvent, EventSink};
 use crate::git::worktree;
 use crate::ids::new_id;
@@ -3787,11 +3788,13 @@ impl TeamService {
                 .terminal()?
                 .queue_team_task(worker_id, &job.task, Some((&claim.id, &claim.owner)))
                 .map_err(|error| match error {
-                    // The terminal ended after the hand-off was decided without admission: its task keeps its place and
-                    // the next pick goes through admission (`drain_for`).
-                    CoreError::Process(_) if claim.handoff_only => {
-                        CoreError::Conflict(RUNTIME_GONE.into())
-                    }
+                    // The terminal became unavailable after the hand-off was decided without admission:
+                    // its task keeps its place for the next pick (`drain_for`).
+                    CoreError::Process(_)
+                    | CoreError::Coded {
+                        code: ErrorCode::TerminalWorkerNotRunning | ErrorCode::SessionBusy,
+                        ..
+                    } if claim.handoff_only => CoreError::Conflict(RUNTIME_GONE.into()),
                     error => error,
                 });
         }

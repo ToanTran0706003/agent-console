@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use ac_core::{
     model::ScanKind,
     projects::scan_folder,
@@ -94,7 +95,7 @@ fn scan_rejects_file_and_reports_invalid_path() {
     for path in [file, root.path().join("missing")] {
         let err = scan_folder(&path).unwrap_err();
         assert!(
-            matches!(err, ac_core::CoreError::Invalid(ref msg) if msg == &format!("Folder does not exist: {}", path.display()))
+            matches!(err, ac_core::CoreError::Coded { code: ErrorCode::FolderMissing, detail: ref msg } if msg == &format!("Folder does not exist: {}", path.display()))
         );
     }
 }

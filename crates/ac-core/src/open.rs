@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -30,9 +31,18 @@ pub fn open_in(
         .open_in
         .iter()
         .find(|entry| entry.id == id)
-        .ok_or_else(|| CoreError::Invalid(format!("unknown open_in id: {id}")))?;
-    let program = crate::proc::resolve_program(&entry.program)
-        .ok_or_else(|| CoreError::Invalid(format!("{} not found on PATH", entry.program)))?;
+        .ok_or_else(|| {
+            CoreError::coded(
+                ErrorCode::UnknownOpenIn,
+                format!("unknown open_in id: {id}"),
+            )
+        })?;
+    let program = crate::proc::resolve_program(&entry.program).ok_or_else(|| {
+        CoreError::coded(
+            ErrorCode::OpenInProgramMissing,
+            format!("{} not found on PATH", entry.program),
+        )
+    })?;
     let args: Vec<OsString> = entry
         .args
         .iter()
@@ -49,7 +59,12 @@ pub fn open_in(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|error| CoreError::Process(format!("could not start {}: {error}", entry.label)))?;
+        .map_err(|error| {
+            CoreError::coded(
+                ErrorCode::OpenInLaunchFailed,
+                format!("could not start {}: {error}", entry.label),
+            )
+        })?;
     std::thread::spawn(move || {
         if let Err(error) = child.wait() {
             tracing::warn!("could not reap open_in program: {error}");
@@ -62,13 +77,17 @@ fn ensure_exists(path: &Path) -> Result<()> {
     if path.exists() {
         Ok(())
     } else {
-        Err(CoreError::Invalid("Path does not exist".into()))
+        Err(CoreError::coded(
+            ErrorCode::PathMissing,
+            "Path does not exist",
+        ))
     }
 }
 
 /// The `code` launcher found on the PATH (`code.cmd` on Windows), or the message that says how to put it there.
 fn code_launcher() -> Result<PathBuf> {
-    crate::proc::resolve_program("code").ok_or_else(|| CoreError::Invalid(CODE_NOT_FOUND.into()))
+    crate::proc::resolve_program("code")
+        .ok_or_else(|| CoreError::coded(ErrorCode::VsCodeCliMissing, CODE_NOT_FOUND))
 }
 
 /// The command line that opens `path` in VS Code: the `code` launcher found on the PATH (`code.cmd` on Windows), started
@@ -85,14 +104,24 @@ pub fn interpret_editor_exit(code: Option<i32>, stderr: &str) -> Result<()> {
         return Ok(());
     }
     if code == Some(9009) || stderr.contains("not recognized") {
-        return Err(CoreError::Invalid(CODE_NOT_FOUND.into()));
+        return Err(CoreError::coded(
+            ErrorCode::VsCodeCliMissing,
+            CODE_NOT_FOUND,
+        ));
     }
     let said = stderr.trim();
-    Err(CoreError::Process(match (code, said.is_empty()) {
-        (Some(c), true) => format!("VS Code did not open the folder (exit code {c})"),
-        (Some(c), false) => format!("VS Code did not open the folder (exit code {c}): {said}"),
-        (None, _) => "VS Code ended without an exit code".into(),
-    }))
+    let Some(c) = code else {
+        return Err(CoreError::coded(
+            ErrorCode::VsCodeNoExitCode,
+            "VS Code ended without an exit code",
+        ));
+    };
+    let detail = if said.is_empty() {
+        format!("VS Code did not open the folder (exit code {c})")
+    } else {
+        format!("VS Code did not open the folder (exit code {c}): {said}")
+    };
+    Err(CoreError::coded(ErrorCode::VsCodeOpenFailed, detail))
 }
 
 /// Opens `path` in VS Code and waits up to five seconds to learn whether `code` started. Rejects, with the way to fix it,
@@ -113,9 +142,12 @@ fn run_editor(program: PathBuf, args: Vec<OsString>) -> Result<()> {
         .spawn()
         .map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
-                CoreError::Invalid(CODE_NOT_FOUND.into())
+                CoreError::coded(ErrorCode::VsCodeCliMissing, CODE_NOT_FOUND)
             } else {
-                CoreError::Process(format!("could not start VS Code: {e}"))
+                CoreError::coded(
+                    ErrorCode::VsCodeLaunchFailed,
+                    format!("could not start VS Code: {e}"),
+                )
             }
         })?;
     // Read stderr on a thread: if the editor keeps the pipe open after the launcher is gone, a plain read would never return.
@@ -140,7 +172,12 @@ fn run_editor(program: PathBuf, args: Vec<OsString>) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(25))
             }
             Ok(None) => return Ok(()), // still starting: the editor is on its way
-            Err(e) => return Err(CoreError::Process(format!("could not start VS Code: {e}"))),
+            Err(e) => {
+                return Err(CoreError::coded(
+                    ErrorCode::VsCodeLaunchFailed,
+                    format!("could not start VS Code: {e}"),
+                ))
+            }
         }
     }
 }
@@ -148,7 +185,10 @@ fn run_editor(program: PathBuf, args: Vec<OsString>) -> Result<()> {
 /// A refusal of [`vscode_remote_uri`]. The text is fixed: it never repeats what was refused, which may hold a control
 /// character.
 fn refuse(why: &str) -> CoreError {
-    CoreError::Invalid(format!("not opened in VS Code Remote: {why}"))
+    CoreError::coded(
+        ErrorCode::VsCodeRemoteOpenFailed,
+        format!("not opened in VS Code Remote: {why}"),
+    )
 }
 
 /// The segments of an absolute POSIX path as the host reads it: an empty segment (`//`, a trailing `/`) and `.` are nothing.
@@ -218,8 +258,9 @@ fn container_authority(name: &str) -> String {
 /// Code opens the folder; resolving it (`realpath` on the host) would start a process, and opening is read-only. The delete
 /// of M11-T17 does resolve it.
 pub fn vscode_remote_uri(host: &Host, path: &str) -> Result<String> {
-    require_enabled(host)?;
-    let name = remote_name(host)?;
+    let name = require_enabled(host)
+        .and_then(|()| remote_name(host))
+        .map_err(|error| CoreError::coded(ErrorCode::VsCodeRemoteOpenFailed, error.to_string()))?;
     let root = host
         .work_root
         .as_deref()
@@ -304,7 +345,12 @@ pub fn open_folder(path: &Path) -> Result<()> {
     })
     .arg(path)
     .spawn()
-    .map_err(|e| CoreError::Process(format!("could not open the folder: {e}")))?;
+    .map_err(|e| {
+        CoreError::coded(
+            ErrorCode::OpenFolderFailed,
+            format!("could not open the folder: {e}"),
+        )
+    })?;
     std::thread::spawn(move || {
         if let Ok(status) = child.wait() {
             if explorer_should_report(status.code()) {
@@ -357,11 +403,14 @@ mod tests {
             ..Default::default()
         };
         assert!(
-            matches!(open_in(&settings, "missing", dir.path()), Err(CoreError::Invalid(message)) if message.ends_with("not found on PATH"))
+            matches!(open_in(&settings, "missing", dir.path()), Err(CoreError::Coded { code: ErrorCode::OpenInProgramMissing, detail } ) if detail.ends_with("not found on PATH"))
         );
         assert!(matches!(
             open_in(&settings, "unknown", dir.path()),
-            Err(CoreError::Invalid(_))
+            Err(CoreError::Coded {
+                code: ErrorCode::UnknownOpenIn,
+                ..
+            })
         ));
         assert_eq!(
             open_in(&settings, "missing", &dir.path().join("gone"))
@@ -486,13 +535,14 @@ mod tests {
         host
     }
 
-    /// The refusal `result` must be: an `Invalid` error that is not the red stub's and says nothing of what was refused (it
-    /// may hold a control character). `input` is looked for in the text only when it is long enough to be told from the words
-    /// of the message.
+    /// A VS Code Remote refusal must omit the input and control characters from its detail.
     fn assert_refused<T: std::fmt::Debug>(result: Result<T>, what: &str, input: &str) -> String {
         let text = match result {
-            Err(CoreError::Invalid(text)) => text,
-            other => panic!("{what}: expected an Invalid error, got {other:?}"),
+            Err(CoreError::Coded {
+                code: ErrorCode::VsCodeRemoteOpenFailed,
+                detail,
+            }) => detail,
+            other => panic!("{what}: expected a VS Code Remote error, got {other:?}"),
         };
         assert!(!text.contains("not implemented"), "{what}: {text}");
         assert!(!text.chars().any(char::is_control), "{what}: {text:?}");

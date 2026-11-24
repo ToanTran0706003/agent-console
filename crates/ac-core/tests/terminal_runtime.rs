@@ -523,7 +523,10 @@ fn deleting_terminal_session_forgets_its_pty() {
     assert!(!t.core.pty.is_alive(&s.id));
     assert!(matches!(
         t.core.pty.write(&s.id, "late"),
-        Err(CoreError::NotFound(_))
+        Err(CoreError::Coded {
+            code: ac_core::error::ErrorCode::PtyNotFound,
+            ..
+        })
     ));
 }
 

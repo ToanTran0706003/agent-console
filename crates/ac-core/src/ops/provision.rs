@@ -314,15 +314,12 @@ impl crate::Core {
             maintenance::working_on(host_id, &self.sessions.list()?, &self.team.queued_leads()?);
         if !working.is_empty() {
             ops_log(host_id, None, "provision_install", "busy");
-            return Err(CoreError::Conflict(format!(
-                "ops_busy:{}",
-                serde_json::to_string(&super::Busy {
-                    working,
-                    op_running: None,
-                    held: false
-                })
-                .expect("busy serializes")
-            )));
+            return Err(super::Busy {
+                working,
+                op_running: None,
+                held: false,
+            }
+            .error());
         }
         self.terminal.host_provision_terminal(
             &host,

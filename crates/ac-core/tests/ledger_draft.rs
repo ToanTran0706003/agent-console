@@ -107,10 +107,11 @@ async fn r8_ledger_rejects_option_base_before_drafting() {
             ..Default::default()
         })
         .unwrap();
-    assert!(matches!(
-        core.ledger.draft(&session.id).await,
-        Err(ac_core::CoreError::Invalid(_))
-    ));
+    let error = core.ledger.draft(&session.id).await.unwrap_err();
+    assert_eq!(
+        error.code(),
+        ac_core::error::ErrorCode::GitRefStartsWithDash
+    );
 }
 
 // S-LG-3: a busy DB must not stop the async runtime from polling timers.

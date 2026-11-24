@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use ac_core::{events::RecordingSink, model::*, testing::TestRepo, Core};
 
 fn setup() -> (ac_core::testing::TestDir, TestRepo, Core, Project) {
@@ -93,7 +94,10 @@ fn ledger_path_rejects_junction_escape_even_with_missing_parents() {
         assert!(
             matches!(
                 ac_core::ledger::ticket::validate_ledger_path(root.path(), path),
-                Err(ac_core::CoreError::Invalid(_))
+                Err(ac_core::CoreError::Coded {
+                    code: ErrorCode::LedgerPathOutsideProject,
+                    ..
+                })
             ),
             "accepted escaping path: {path}"
         );

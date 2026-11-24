@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use crate::{CoreError, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -384,10 +385,13 @@ impl PtyManager {
             .unwrap_or(256);
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if entries.get(key).is_some_and(Slot::active) {
-            return Err(CoreError::Conflict(format!("PTY already alive: {key}")));
+            return Err(CoreError::coded(
+                ErrorCode::PtyAlreadyAlive,
+                format!("PTY already alive: {key}"),
+            ));
         }
         if entries.values().filter(|slot| slot.active()).count() >= usize::from(limit) {
-            return Err(CoreError::Invalid(format!("Too many terminals open (limit {limit}). Close one or raise the limit in Settings.")));
+            return Err(CoreError::coded(ErrorCode::TerminalLimit, format!("Too many terminals open (limit {limit}). Close one or raise the limit in Settings.")));
         }
         let reservation = Reservation {
             manager: self,
@@ -474,7 +478,10 @@ impl PtyManager {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .wait();
-            return Err(CoreError::Conflict(format!("PTY start cancelled: {key}")));
+            return Err(CoreError::coded(
+                ErrorCode::PtyStartCancelled,
+                format!("PTY start cancelled: {key}"),
+            ));
         }
         entries.insert(key.to_owned(), Slot::Ready(entry.clone()));
         drop(entries);
@@ -602,7 +609,7 @@ impl PtyManager {
         let writer = writer
             .as_mut()
             .filter(|_| entry.alive.load(Ordering::Acquire))
-            .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?;
+            .ok_or_else(|| CoreError::coded(ErrorCode::PtyExited, format!("PTY exited: {key}")))?;
         gate()?;
         let mut sent = 0;
         crate::proc::write_counted(writer, data.as_bytes(), &mut sent)
@@ -624,7 +631,7 @@ impl PtyManager {
         let master = entry.master.lock().unwrap_or_else(PoisonError::into_inner);
         master
             .as_ref()
-            .ok_or_else(|| CoreError::Process(format!("PTY exited: {key}")))?
+            .ok_or_else(|| CoreError::coded(ErrorCode::PtyExited, format!("PTY exited: {key}")))?
             .resize(size(cols, rows))
             .map_err(pty_error)
     }
@@ -732,7 +739,9 @@ impl PtyManager {
             .get(key)
             .and_then(Slot::entry)
             .cloned()
-            .ok_or_else(|| CoreError::NotFound(format!("PTY: {key}")))
+            .ok_or_else(|| {
+                CoreError::coded(ErrorCode::PtyNotFound, format!("not found: PTY: {key}"))
+            })
     }
 }
 
@@ -758,6 +767,16 @@ fn pty_error(error: impl std::fmt::Display) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-GL-13
+    #[test]
+    fn missing_pty_has_specific_ipc_code() {
+        let error = PtyManager::new().write("missing", "").unwrap_err();
+        assert_eq!(
+            crate::error::ipc_error(&error),
+            "[pty_not_found] not found: PTY: missing"
+        );
+    }
 
     // S-TM-5
     #[test]
@@ -987,12 +1006,18 @@ mod tests {
         let query = std::thread::spawn(move || {
             assert!(matches!(
                 querying.open("slow", spec(), PtyHooks::none()),
-                Err(CoreError::Conflict(_))
+                Err(CoreError::Coded {
+                    code: ErrorCode::PtyAlreadyAlive,
+                    ..
+                })
             ));
             assert!(!querying.is_alive("other"));
             assert!(matches!(
                 querying.write("other", ""),
-                Err(CoreError::NotFound(_))
+                Err(CoreError::Coded {
+                    code: ErrorCode::PtyNotFound,
+                    ..
+                })
             ));
             done_tx.send(()).unwrap();
         });

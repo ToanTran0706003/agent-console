@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -363,7 +364,10 @@ enum RemoteTerminalAction {
 }
 
 fn remote_refused() -> CoreError {
-    CoreError::Invalid("Remote terminal operation refused".into())
+    CoreError::coded(
+        ErrorCode::RemoteTerminalRefused,
+        "Remote terminal operation refused",
+    )
 }
 
 fn restore_lock<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
@@ -384,11 +388,10 @@ fn restore_lock<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
 }
 
 fn remote_pty_error(error: CoreError) -> CoreError {
-    match error {
-        CoreError::Invalid(ref text) if text.starts_with("Too many terminals open (limit ") => {
-            error
-        }
-        _ => remote_refused(),
+    if error.code() == ErrorCode::TerminalLimit {
+        error
+    } else {
+        remote_refused()
     }
 }
 
@@ -746,7 +749,10 @@ fn validate_team_task(task: &str) -> Result<()> {
             .chars()
             .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
     {
-        return Err(CoreError::Invalid("invalid terminal worker task".into()));
+        return Err(CoreError::coded(
+            ErrorCode::InvalidTerminalWorkerTask,
+            "invalid terminal worker task",
+        ));
     }
     Ok(())
 }
@@ -1562,11 +1568,17 @@ impl TerminalRuntime {
             .get_mut(id)
             .filter(|_| self.pty_alive(id))
             .and_then(|t| t.worker.as_mut())
-            .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::TerminalWorkerNotRunning,
+                    "terminal worker is not running",
+                )
+            })?;
         // A task whose hand-off is under way (waiting, pasted, or not yet acknowledged) keeps the worker.
         if startup.task.is_some() || startup.pasted.is_some() || startup.queue_id.is_some() {
-            return Err(CoreError::Process(
-                "terminal worker is busy with a task".into(),
+            return Err(CoreError::coded(
+                ErrorCode::SessionBusy,
+                "terminal worker is busy with a task",
             ));
         }
         startup.task = Some(task.into());
@@ -2238,8 +2250,9 @@ impl TerminalRuntime {
 
     fn tmux_context(&self, session: &Session) -> Result<RemoteTerminalContext> {
         if session.host_id == "local" || session.mode != SessionMode::Terminal {
-            return Err(CoreError::Invalid(
-                "This session has no remote tmux terminal".into(),
+            return Err(CoreError::coded(
+                ErrorCode::RemoteTmuxTerminalMissing,
+                "This session has no remote tmux terminal",
             ));
         }
         let context = self.remote_context(session)?.ok_or_else(remote_refused)?;
@@ -2580,7 +2593,10 @@ impl TerminalRuntime {
         }
         let mut trackers = self.trackers.lock().unwrap();
         if self.pty.is_alive(&session.id) {
-            return Err(CoreError::Conflict("Terminal is already attached".into()));
+            return Err(CoreError::coded(
+                ErrorCode::TerminalAlreadyAttached,
+                "Terminal is already attached",
+            ));
         }
         while trackers.contains_key(&session.id) {
             let budget = crate::hosts::gate::remaining(Duration::from_secs(60));
@@ -3225,7 +3241,8 @@ impl TerminalRuntime {
             };
             // A view mounted twice in a row (React dev mode) asks twice: the loser only finds it running.
             match started {
-                Err(CoreError::Conflict(_)) => {}
+                // As before T08a: any conflict (also a coded one, e.g. the account being removed) is the loser's case.
+                Err(error) if error.code().is_conflict() => {}
                 other => other?,
             }
         }
@@ -3323,7 +3340,11 @@ impl TerminalRuntime {
             }
             match self.pty.kill_if_alive(&entry.id) {
                 Ok(true) => ended += 1,
-                Ok(false) | Err(CoreError::NotFound(_)) => {}
+                Ok(false)
+                | Err(CoreError::Coded {
+                    code: ErrorCode::PtyNotFound,
+                    ..
+                }) => {}
                 Err(failure) => {
                     error.get_or_insert(failure);
                 }
@@ -3510,20 +3531,20 @@ impl TerminalRuntime {
         // exit before preparing launch files, without holding the global tracker lock.
         let mut trackers = self.trackers.lock().unwrap();
         if self.pty.is_alive(&session.id) {
-            return Err(CoreError::Conflict(format!(
-                "PTY already alive: {}",
-                session.id
-            )));
+            return Err(CoreError::coded(
+                ErrorCode::PtyAlreadyAlive,
+                format!("PTY already alive: {}", session.id),
+            ));
         }
         // PtyManager clears alive just before invoking on_exit. Finish reporting
         // that exit before starting a replacement under the same key.
         while trackers.contains_key(&session.id) {
             trackers = self.exited.wait(trackers).unwrap();
             if self.pty.is_alive(&session.id) {
-                return Err(CoreError::Conflict(format!(
-                    "PTY already alive: {}",
-                    session.id
-                )));
+                return Err(CoreError::coded(
+                    ErrorCode::PtyAlreadyAlive,
+                    format!("PTY already alive: {}", session.id),
+                ));
             }
         }
         drop(trackers);
@@ -3551,7 +3572,12 @@ impl TerminalRuntime {
                 .flatten();
             let team = if session.team.is_some() {
                 self.team()
-                    .ok_or_else(|| CoreError::Process("team service is unavailable".into()))?
+                    .ok_or_else(|| {
+                        CoreError::coded(
+                            ErrorCode::TeamServiceUnavailable,
+                            "team service is unavailable",
+                        )
+                    })?
                     .terminal_launch(session)?
             } else {
                 None
@@ -3754,7 +3780,7 @@ fn pty_program(
     resolve(&program)
         .and_then(|found| std::path::absolute(found).ok())
         .map(|found| found.to_string_lossy().into_owned())
-        .ok_or_else(|| CoreError::Invalid(CLI_MISSING.into()))
+        .ok_or_else(|| CoreError::coded(ErrorCode::CliMissing, CLI_MISSING))
 }
 
 /// What `start` gives the PTY of a session (a seam: the spec is built without starting anything).
@@ -3818,7 +3844,10 @@ fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
     let operators = |text: &String| text.contains(['&', '|', '<', '>', '^', '%', '!', '\n', '\r']);
     if batch && (operators(&spec.program) || spec.args.iter().any(operators)) {
-        return Err(CoreError::Invalid(LAUNCH_ARG_REFUSED.into()));
+        return Err(CoreError::coded(
+            ErrorCode::LaunchArgRefused,
+            LAUNCH_ARG_REFUSED,
+        ));
     }
     Ok(())
 }
@@ -5493,7 +5522,7 @@ mod tests {
         let second = f.runtime.pty.reserve_restore("second").unwrap();
         let transport = PretendRestore::default();
         assert!(
-            matches!(f.runtime.restore_remote_with(&f.sessions, &f.id, true, &transport), Err(CoreError::Invalid(text)) if text.starts_with("Too many terminals open (limit 2)"))
+            matches!(f.runtime.restore_remote_with(&f.sessions, &f.id, true, &transport), Err(CoreError::Coded { code: ErrorCode::TerminalLimit, detail } ) if detail.starts_with("Too many terminals open (limit 2)"))
         );
         assert_eq!(*transport.calls.borrow(), ["preflight", "has"]);
         drop((first, second));
@@ -6073,7 +6102,7 @@ echo "$T_ALT $T_MODE"
             .err()
             .unwrap();
         assert!(
-            matches!(error, CoreError::Invalid(ref text) if text == "Remote terminal operation refused")
+            matches!(error, CoreError::Coded { code: ErrorCode::RemoteTerminalRefused, ref detail } if detail == "Remote terminal operation refused")
         );
     }
 
@@ -6493,7 +6522,13 @@ echo "$T_ALT $T_MODE"
         let alive = runtime.is_running(&session.id);
         let _ = runtime.stop(&session.id);
         assert!(
-            matches!(result, Err(CoreError::Process(_))),
+            matches!(
+                result,
+                Err(CoreError::Coded {
+                    code: ErrorCode::TeamServiceUnavailable,
+                    ..
+                })
+            ),
             "team session must fail closed"
         );
         assert!(!alive);
