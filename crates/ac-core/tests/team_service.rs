@@ -1310,7 +1310,7 @@ fn wait_reports_worker_error() {
     );
     assert_eq!(
         reply.unwrap(),
-        json!({"worker":"w2","state":"error","last_message":"Tried twice.\nGave up.","error":"Usage limit reached"})
+        json!({"worker":"w2","state":"error","turn_ok":false,"summary":"Tried twice.\nGave up.","files_changed":[],"tokens":null,"needs":null})
     );
     // the lead asks the way its agent does, over the wire: a failed worker is an answer, not a tool error
     let call = tool(&ep, "team_wait", json!({"worker":"w2","timeout_s":5}));
@@ -1318,7 +1318,8 @@ fn wait_reports_worker_error() {
     let told: Value = serde_json::from_str(&call.text).unwrap();
     assert_eq!(told["worker"], "w2");
     assert_eq!(told["state"], "error");
-    assert_eq!(told["error"], "Usage limit reached");
+    assert_eq!(told["turn_ok"], false);
+    assert!(!call.text.contains("Usage limit reached"));
     // the other worker is still at work and says so
     assert_eq!(
         f.core.team.wait(&lead.id, "w1", 0).unwrap()["state"],
@@ -1365,7 +1366,7 @@ fn wait_reports_done_needs_you_and_stopped() {
     // asked for by name, a worker answers every time
     assert_eq!(
         state("w1"),
-        json!({"worker":"w1","state":"done","last_message":"Fixed it.","error":null})
+        json!({"worker":"w1","state":"done","turn_ok":true,"summary":"Fixed it.","files_changed":[],"tokens":7,"needs":null})
     );
     // a permission nobody answered: the worker needs the user, not the lead
     f.core
@@ -1396,7 +1397,7 @@ fn wait_reports_done_needs_you_and_stopped() {
         (Some("w3"), Some("stopped"))
     );
     assert_eq!(state("w3")["state"], "stopped");
-    assert_eq!(state("any")["state"], "running", "all three were told");
+    assert_eq!(state("any")["state"], "done", "all three were told");
 }
 
 #[test]
@@ -1408,7 +1409,7 @@ fn wait_returns_within_cap() {
         .team
         .create_worker(&lead.id, worker_args("Slow", "Take your time.", false))
         .unwrap();
-    // The product's cap is 50 s. The test's is shorter; the rule is the same: a lead that asks for more than the cap
+    // The test cap is shorter than the product's. A lead that asks for more than the cap
     // gets "running" back at the cap, and one that asks for less gets it back when it asked. The lower bounds are
     // exact (the clock cannot run backwards); the upper ones are generous, so a slow machine does not fail them.
     let cap = Duration::from_secs(4);
@@ -2361,7 +2362,7 @@ fn a_worker_the_app_put_to_sleep_still_reads_done_and_is_not_news() {
     // asleep for lack of work is not "stopped": the lead reads that it is done, with its last words
     assert_eq!(
         f.core.team.wait(&lead.id, "w1", 0).unwrap(),
-        json!({"worker":"w1","state":"done","last_message":"Docs are written.","error":null})
+        json!({"worker":"w1","state":"done","turn_ok":true,"summary":"Docs are written.","files_changed":[],"tokens":2,"needs":null})
     );
     let status = f.core.team.status(&lead.id).unwrap();
     assert_eq!(status["workers"][0]["state"], "done");
@@ -2657,7 +2658,9 @@ fn a_new_lead_agent_is_told_again_what_the_old_one_was_told() {
     f.finish_turn(&f.worker(&lead, "w1").id, 1, 1);
     let any = || f.core.team.wait(&lead.id, "any", 5).unwrap();
     assert_eq!(any()["worker"], "w1");
-    assert_eq!(any()["state"], "running", "told already");
+    let already = any();
+    assert_eq!(already["state"], "done", "told already");
+    assert!(already.get("worker").is_none());
     // the lead's agent is replaced by a new one, which knows nothing of it
     f.core.team.lead_launch(&lead).unwrap();
     assert_eq!(any()["worker"], "w1");
@@ -2706,7 +2709,7 @@ fn an_error_worker_ends_its_process_and_keeps_its_card_and_its_error() {
     );
     assert_eq!(
         f.core.team.wait(&lead.id, "w1", 0).unwrap(),
-        json!({"worker":"w1","state":"error","last_message":"Tried twice.","error":"Usage limit reached"})
+        json!({"worker":"w1","state":"error","turn_ok":false,"summary":"Tried twice.","files_changed":[],"tokens":null,"needs":null})
     );
     assert_eq!(f.core.team.view(&lead.id).unwrap().running, 0);
     let next = f

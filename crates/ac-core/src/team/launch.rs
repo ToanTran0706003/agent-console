@@ -7,7 +7,7 @@ use crate::Result;
 
 // Kept private here: the public MCP SERVER_NAME belongs to team::mcp (T10).
 const SERVER_NAME: &str = "ac_team";
-const CODEX_TOOL_TIMEOUT_SEC: u16 = 120;
+const CODEX_TOOL_TIMEOUT_SEC: u16 = 660;
 
 pub struct TeamEndpoint {
     pub port: u16,
@@ -81,7 +81,8 @@ pub fn terminal_args(
         }
         AgentKind::Blank => {}
     }
-    TerminalTeamArgs { args, env: vec![] }
+    let env = team_agent_env(agent);
+    TerminalTeamArgs { args, env }
 }
 
 /// The `-a`/`-s` values the Codex TUI accepts (M10-T27, live on `codex-cli 0.166.0`): its `-a` takes only `on-request` and
@@ -264,6 +265,14 @@ pub fn codex_lead_args(port: u16) -> Vec<String> {
 
 pub fn codex_lead_env(token: &str) -> Vec<(String, String)> {
     vec![("AC_TEAM_TOKEN".into(), token.into())]
+}
+
+pub(crate) fn team_agent_env(agent: AgentKind) -> Vec<(String, String)> {
+    if agent == AgentKind::Claude {
+        vec![("MCP_TOOL_TIMEOUT".into(), "660000".into())]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Remove only a direct child of an app-derived `<data_dir>/team` directory.
@@ -611,7 +620,7 @@ mod tests {
                 "-c",
                 "mcp_servers.ac_team.default_tools_approval_mode=\"approve\"",
                 "-c",
-                "mcp_servers.ac_team.tool_timeout_sec=120",
+                "mcp_servers.ac_team.tool_timeout_sec=660",
             ]
         );
         assert_eq!(
@@ -621,6 +630,59 @@ mod tests {
         assert!(!codex_lead_args(0)
             .iter()
             .any(|arg| arg.contains("secret-token")));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn launch_sets_client_tool_timeouts() {
+        use std::time::Duration;
+
+        assert!(
+            team_agent_env(AgentKind::Claude)
+                .iter()
+                .any(|(key, value)| key == "MCP_TOOL_TIMEOUT" && value == "660000"),
+            "Claude team launches must set a 660000 ms tool timeout"
+        );
+        assert!(
+            codex_lead_args(54321)
+                .iter()
+                .any(|arg| arg == "mcp_servers.ac_team.tool_timeout_sec=660"),
+            "Codex team server must set a 660 s tool timeout"
+        );
+        let claude_ms: u64 = team_agent_env(AgentKind::Claude)
+            .into_iter()
+            .find(|(key, _)| key == "MCP_TOOL_TIMEOUT")
+            .unwrap()
+            .1
+            .parse()
+            .unwrap();
+        let codex_secs: u64 = codex_lead_args(54321)
+            .iter()
+            .find_map(|arg| arg.strip_prefix("mcp_servers.ac_team.tool_timeout_sec="))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let wait_cap = super::super::wait::WAIT_CAP;
+        assert_eq!(wait_cap, Duration::from_secs(600));
+        let with_margin = wait_cap + Duration::from_secs(30);
+        assert!(with_margin < Duration::from_millis(claude_ms));
+        assert!(with_margin < Duration::from_secs(codex_secs));
+        for mode in [None, Some(PermissionMode::Ask)] {
+            let files = TeamFiles {
+                mcp_config: PathBuf::from("mcp.json"),
+                auth_header: PathBuf::from("auth.txt"),
+            };
+            let launch = terminal_args(
+                AgentKind::Claude,
+                mode,
+                &files,
+                None,
+                54321,
+                "sid",
+                Path::new("curl"),
+            );
+            assert_eq!(launch.env, [("MCP_TOOL_TIMEOUT".into(), "660000".into())]);
+        }
     }
 
     // The endpoint listens on 127.0.0.1 only; `localhost` can resolve to ::1 and never connect.

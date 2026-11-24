@@ -987,6 +987,14 @@ text. **Benchmark:** Cursor's commit-message generation lets the user pick the m
 
 ### Task M16-T15 (R): `team_wait` on events, with a structured report
 
+> NOTE: Recorded live runs in [PROTOCOLS.md:333](../architecture/PROTOCOLS.md#5-codex-tool-timeout) confirm Codex
+> honours `tool_timeout_sec`. [PROTOCOLS.md:337](../architecture/PROTOCOLS.md#6-claude-tool-timeout) confirms
+> Claude's `MCP_TOOL_TIMEOUT` lifts the 60 s default. D8 sets `WAIT_CAP` to 600 s. A quiet ten-minute worker costs
+> the lead 2 calls instead of 13 (one blocking call plus the finish). Claude's `MCP_TOOL_TIMEOUT` is believed to
+> also apply to the user's other MCP servers in each lead or worker process and only lengthens their timeout
+> ([PROTOCOLS.md:359](../architecture/PROTOCOLS.md#settings-for-t10-t11-t13)).
+> `team_wait` waits up to 300 ms for the `Error` after a `TurnCompleted` row, within the call's deadline.
+
 **Where it is today:** `crates/ac-core/src/team/wait.rs:11` (`WAIT_CAP` 50 s), `:13` (`WAIT_EVERY` 500 ms polling),
 `:15` (`TEXT_MAX` 20 000); `team/mcp.rs:112-117` (clamp 1–50), `:186` (tool description "for at most 50 seconds…
 call team_wait again"); `team/mod.rs:3925` (`wait`).
@@ -1008,10 +1016,15 @@ pub const WAIT_CAP: Duration = Duration::from_secs(600);          // D8; 50 s if
 // a team_wait answer is at most 8 000 chars; the tool description says what it returns and the cap
 ```
 
-- [ ] **Failing tests** (`// S-TEAM-5`): `wait_wakes_on_worker_finish_without_polling` (no 500 ms tick: wakes within
+- [x] **Failing tests** (`// S-TEAM-5`): `wait_wakes_on_worker_finish_without_polling` (no 500 ms tick: wakes within
   50 ms of the signal), `wait_returns_at_once_when_nothing_runs`, `wait_report_is_structured_and_capped`,
   `launch_sets_client_tool_timeouts`, `wait_cap_matches_description`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- team::wait team::mcp team::launch`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- team::wait team::mcp team::launch`; `npm run check`.
+
+> NOTE (follow-up, CEO ruling 25/11): `TeamSignal` is one signal for the whole app, so a row or state change of a
+> worker outside a call's wait set (another worker, another lead) wakes the waiter, which re-reads its roster and
+> sleeps again. CPU/DB only: the call does not return early and the lead is not called more often
+> (`rows_of_another_leads_worker_do_not_end_the_wait_early`). Follow-up: one signal per lead.
 
 **Review:** code; money (fewer lead calls per hour: the PR states the before/after count for a 10-minute worker);
 security (the report holds agent text only, never tool output or secrets beyond what the lead could read before).

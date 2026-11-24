@@ -1,20 +1,56 @@
-//! What `team_wait` and `team_status` tell a lead about one of its workers (S-TEAM-11). Pure: no process, no database,
-//! no clock. The text of a worker is the lead's input, so it loses the characters that hide or change what it says.
+//! Worker change notifications and the worker information shared with a lead.
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde::Serialize;
+use serde_json::Value;
 
 use super::clean;
-use crate::model::{Session, SessionPeek, SessionState};
+use crate::agents::event::AgentEvent;
+use crate::db::sessions::OpenRequest;
+use crate::model::{SessionPeek, SessionState, TranscriptItem};
 
 /// The longest one `team_wait` blocks.
-pub const WAIT_CAP: Duration = Duration::from_secs(50);
-/// How often a waiting call looks at its workers.
-pub const WAIT_EVERY: Duration = Duration::from_millis(500);
-/// The most characters of a worker's last words, or of its error, the lead is given.
-const TEXT_MAX: usize = 20_000;
+pub const WAIT_CAP: Duration = Duration::from_secs(600);
+// ponytail: after the waiter observes TurnCompleted, it waits at most 300 ms for Error; a later Error is reported on
+// the next call.
+pub(super) const SETTLE: Duration = Duration::from_millis(300);
+pub const ANSWER_MAX: usize = 8_000;
+const SUMMARY_MAX: usize = 4_000;
+const FILES_MAX: usize = 50;
+const TOOL_NAME_MAX: usize = 80;
 /// The most characters of the `last_line` of `team_status`.
 const LINE_MAX: usize = 200;
+
+/// ponytail: one signal for the whole app: a row or state change of ANY team worker wakes every waiter, which
+/// re-reads its own roster and sleeps again (CPU/DB cost grows with leads x worker rows; the call never returns
+/// early, so lead calls do not grow). Upgrade path: one signal per lead.
+#[derive(Default)]
+pub struct TeamSignal {
+    revision: Mutex<u64>,
+    changed: Condvar,
+}
+
+impl TeamSignal {
+    pub(crate) fn revision(&self) -> u64 {
+        *self.revision.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn bump(&self) {
+        let mut revision = self.revision.lock().unwrap_or_else(PoisonError::into_inner);
+        *revision = revision.wrapping_add(1);
+        self.changed.notify_all();
+    }
+
+    pub(crate) fn wait_for_change(&self, seen: u64, remaining: Duration) {
+        let revision = self.revision.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(
+            self.changed
+                .wait_timeout_while(revision, remaining, |revision| *revision == seen)
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+    }
+}
 
 /// How long a wait that asked for `timeout_s` seconds blocks: what it asked for, never more than the cap.
 pub fn wait_budget(timeout_s: u64, cap: Duration) -> Duration {
@@ -33,22 +69,143 @@ pub fn lead_state(state: SessionState) -> &'static str {
     }
 }
 
-/// What `team_wait` answers for a worker without its handle: `None` while the worker is at work, else its state, its
-/// last words and its error. The lead reads the text of another agent: it loses the characters that hide or change
-/// what it says, and a very long one is cut (never inside a character).
-pub fn wait_result(session: &Session, peek: &SessionPeek) -> Option<Value> {
-    let state = lead_state(session.state);
-    if state == "running" {
-        return None;
-    }
-    let told = |text: Option<&str>| {
-        text.map(|text| clean(text, true).chars().take(TEXT_MAX).collect::<String>())
+#[derive(Serialize)]
+pub struct WaitReport {
+    worker: String,
+    state: String,
+    turn_ok: Option<bool>,
+    summary: String,
+    files_changed: Vec<String>,
+    tokens: Option<u64>,
+    needs: Option<String>,
+}
+
+/// Build a report from the worker's recent transcript and a fixed description of its open request.
+pub(super) fn wait_report(
+    worker: &str,
+    state: SessionState,
+    items: &[TranscriptItem],
+    open_request: Option<&OpenRequest>,
+) -> Value {
+    let mut report = WaitReport {
+        worker: worker.into(),
+        state: lead_state(state).into(),
+        turn_ok: None,
+        summary: String::new(),
+        files_changed: Vec::new(),
+        tokens: None,
+        needs: open_request.map(|request| match &request.tool {
+            Some(tool) => {
+                let tool: String = clean(tool, false).chars().take(TOOL_NAME_MAX).collect();
+                format!("permission: {tool}")
+            }
+            None => "question".into(),
+        }),
     };
-    Some(json!({
-        "state": state,
-        "last_message": told(peek.last_agent_text.as_deref()),
-        "error": told(peek.last_error.as_deref()),
-    }))
+    let events = || items.iter().rev().map(|item| &item.event);
+    let turn_end = |event: &AgentEvent| {
+        matches!(
+            event,
+            AgentEvent::TurnCompleted { .. } | AgentEvent::Error { .. }
+        )
+    };
+    let turn_start = |event: &AgentEvent| {
+        matches!(
+            event,
+            AgentEvent::UserMessage { .. } | AgentEvent::SessionStarted { .. }
+        )
+    };
+    let turn = events().take_while(|event| !turn_start(event));
+    let mut from_end = turn.clone().skip_while(|event| !turn_end(event));
+    let end = from_end.next();
+    let ended_with_error = matches!(end, Some(AgentEvent::Error { .. }));
+    // Both adapters write the usage row immediately before the failure from the same frame.
+    let completion = if ended_with_error {
+        from_end.next()
+    } else {
+        end
+    };
+    let completion = completion.filter(|event| matches!(event, AgentEvent::TurnCompleted { .. }));
+    let failed = ended_with_error || state == SessionState::Error;
+    if failed && report.state == "done" {
+        report.state = "error".into();
+    }
+    if let Some(AgentEvent::TurnCompleted {
+        input_tokens,
+        output_tokens,
+        ..
+    }) = completion
+    {
+        report.tokens = input_tokens.or(*output_tokens).map(|_| {
+            input_tokens
+                .unwrap_or(0)
+                .saturating_add(output_tokens.unwrap_or(0))
+        });
+    }
+    if failed || completion.is_some() {
+        report.turn_ok = Some(!failed);
+    }
+    let mut remaining = ANSWER_MAX - json_chars(&report);
+    if let Some(text) = events().find_map(|event| match event {
+        AgentEvent::AssistantText { text, .. } => Some(text),
+        _ => None,
+    }) {
+        for ch in clean(text, true).chars().take(SUMMARY_MAX) {
+            let width = if matches!(ch, '"' | '\\' | '\n' | '\r' | '\t') {
+                2
+            } else {
+                1
+            };
+            if width > remaining {
+                break;
+            }
+            report.summary.push(ch);
+            remaining -= width;
+        }
+    }
+    let mut turn_end_rows = 1 + usize::from(ended_with_error && completion.is_some());
+    for event in turn {
+        if turn_end(event) {
+            if turn_end_rows == 0 {
+                break;
+            }
+            turn_end_rows -= 1;
+        }
+        if let AgentEvent::FileChanged { path, .. } = event {
+            let path = clean(path, false);
+            if !path.is_empty()
+                && !report.files_changed.contains(&path)
+                && push_answer_entry(&mut report.files_changed, &mut remaining, path)
+                && report.files_changed.len() == FILES_MAX
+            {
+                break;
+            }
+        }
+    }
+    report.files_changed.reverse();
+    serde_json::to_value(report).expect("wait report serializes")
+}
+
+pub(super) fn json_chars(value: &impl Serialize) -> usize {
+    serde_json::to_string(value)
+        .expect("team wait answer serializes")
+        .chars()
+        .count()
+}
+
+/// Append a roster or restore entry only when it fits in the answer (array delimiters are already budgeted).
+pub(super) fn push_answer_entry<T: Serialize>(
+    items: &mut Vec<T>,
+    remaining: &mut usize,
+    item: T,
+) -> bool {
+    let width = json_chars(&item) + usize::from(!items.is_empty());
+    if width > *remaining {
+        return false;
+    }
+    *remaining -= width;
+    items.push(item);
+    true
 }
 
 /// The last line of the worker's last words that says something, as one short line.
@@ -61,42 +218,111 @@ pub fn last_line(peek: &SessionPeek) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AgentKind, SessionMode, WorkStatus};
     use serde_json::json;
 
-    fn session(state: SessionState) -> Session {
-        Session {
-            limits: Default::default(),
-            team_limits: Default::default(),
-            reconnect: None,
-            id: "w".into(),
-            project_id: "p".into(),
-            worktree: None,
-            cwd: String::new(),
-            host_id: "local".into(),
-            account_id: None,
-            parent_id: None,
-            title: "otter-w1".into(),
-            creature: "otter".into(),
-            auto_named: false,
-            agent: AgentKind::Claude,
-            mode: SessionMode::Chat,
-            state,
-            work_status: WorkStatus::InProgress,
-            note: String::new(),
-            pinned: false,
-            ticket: None,
-            unread: false,
-            last_seen_seq: None,
-            created_at: String::new(),
-            updated_at: String::new(),
-            permission_mode: Default::default(),
-            model: None,
-            effort: None,
-            context_usage: None,
-            cost_usd: None,
-            team: None,
+    // S-TEAM-5
+    #[test]
+    fn wait_report_is_structured_and_capped() {
+        use crate::agents::event::AgentEvent;
+        let mut items = Vec::new();
+        let mut push = |event| {
+            items.push(TranscriptItem {
+                seq: 0,
+                at: String::new(),
+                event,
+            })
+        };
+        push(AgentEvent::AssistantText {
+            id: "a".into(),
+            text: format!("\u{202e}{}", "ế".repeat(4500)),
+        });
+        push(AgentEvent::ToolFinished {
+            id: "tool".into(),
+            ok: true,
+            output_preview: "private output".into(),
+        });
+        for i in 0..55 {
+            push(AgentEvent::FileChanged {
+                id: i.to_string(),
+                path: format!("file{i}"),
+                kind: "modify".into(),
+                diff: Some("private diff".into()),
+            });
         }
+        push(AgentEvent::TurnCompleted {
+            duration_ms: None,
+            input_tokens: Some(3),
+            output_tokens: Some(4),
+            cost_usd: None,
+        });
+        let report = wait_report("w1", SessionState::WaitingInput, &items, None);
+        assert_eq!(
+            report["worker"], "w1",
+            "wait must return the structured worker report"
+        );
+        assert_eq!(report["state"], "done");
+        assert_eq!(report["turn_ok"], true);
+        assert_eq!(report["tokens"], 7);
+        assert_eq!(report["summary"], "ế".repeat(4000));
+        assert_eq!(report["files_changed"].as_array().unwrap().len(), 50);
+        assert!(report["needs"].is_null());
+
+        items.push(TranscriptItem {
+            seq: 0,
+            at: String::new(),
+            event: AgentEvent::PermissionRequested {
+                request_id: "r".into(),
+                tool: "Read".into(),
+                input: json!({"private":"private input"}),
+                reason: None,
+                deadline: String::new(),
+                choices: None,
+            },
+        });
+        for item in &mut items {
+            if let AgentEvent::FileChanged { path, .. } = &mut item.event {
+                *path += &"ế".repeat(400);
+            }
+        }
+        let permission = OpenRequest {
+            request_id: "r".into(),
+            tool: Some("Read".into()),
+        };
+        let report = wait_report(
+            "w1",
+            SessionState::NeedsPermission,
+            &items,
+            Some(&permission),
+        );
+        assert_eq!(report["needs"], "permission: Read");
+        let encoded = report.to_string();
+        assert!(encoded.chars().count() <= 8000);
+        assert!(!encoded.contains("private"));
+
+        let question = format!("\u{202E}{}", "\"ế\n".repeat(500));
+        items.push(TranscriptItem {
+            seq: 0,
+            at: String::new(),
+            event: AgentEvent::QuestionAsked {
+                request_id: "q".into(),
+                questions: vec![crate::agents::event::AskQuestion {
+                    header: "Question".into(),
+                    question,
+                    options: Vec::new(),
+                    multi_select: false,
+                    allow_other: true,
+                    secret: false,
+                }],
+                deadline: String::new(),
+            },
+        });
+        let question = OpenRequest {
+            request_id: "q".into(),
+            tool: None,
+        };
+        let report = wait_report("w1", SessionState::NeedsPermission, &items, Some(&question));
+        assert_eq!(report["needs"], "question");
+        assert!(report.to_string().chars().count() <= ANSWER_MAX);
     }
 
     fn peek(text: Option<&str>, error: Option<&str>) -> SessionPeek {
@@ -127,83 +353,24 @@ mod tests {
         }
     }
 
-    // S-TEAM-11
+    // S-TEAM-5
     #[test]
-    fn a_working_worker_has_no_result() {
-        for state in [SessionState::Starting, SessionState::Working] {
-            assert_eq!(
-                wait_result(&session(state), &peek(Some("half way"), None)),
-                None
-            );
-        }
-        // the same words, once the worker stopped working, are the answer
-        assert!(wait_result(
-            &session(SessionState::WaitingInput),
-            &peek(Some("half way"), None)
-        )
-        .is_some());
-    }
-
-    // S-TEAM-11
-    #[test]
-    fn a_worker_that_is_not_busy_carries_its_last_words_and_its_error() {
-        let failed = wait_result(
-            &session(SessionState::Error),
-            &peek(Some("Tried twice.\nGave up."), Some("Usage limit reached")),
+    fn quiet_ten_minute_worker_costs_at_most_two_calls() {
+        let calls = 600u64.div_ceil(WAIT_CAP.as_secs()) + 1;
+        assert!(
+            calls <= 2,
+            "a quiet ten-minute worker costs {calls} lead calls"
         );
-        assert_eq!(
-            failed,
-            Some(
-                json!({"state":"error","last_message":"Tried twice.\nGave up.","error":"Usage limit reached"})
-            )
-        );
-        for (state, word) in [
-            (SessionState::WaitingInput, "done"),
-            (SessionState::Done, "done"),
-            (SessionState::NeedsPermission, "needs_you"),
-            (SessionState::Sleeping, "stopped"),
-            (SessionState::Exited, "stopped"),
-        ] {
-            assert_eq!(
-                wait_result(&session(state), &peek(None, None)),
-                Some(json!({"state":word,"last_message":null,"error":null})),
-                "{state:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn what_the_lead_reads_loses_hidden_characters_and_is_capped() {
-        let told = wait_result(
-            &session(SessionState::Error),
-            &peek(
-                Some("ok\u{202E}\u{E0041}x\u{7}"),
-                Some("bad\u{200B}\u{1b}[31m"),
-            ),
-        )
-        .unwrap();
-        assert_eq!(told["last_message"], "okx");
-        assert_eq!(told["error"], "bad[31m");
-        // a long answer is cut at 20000 characters, never inside one
-        let long = "ế".repeat(25_000);
-        let told = wait_result(&session(SessionState::Done), &peek(Some(&long), None)).unwrap();
-        assert_eq!(
-            told["last_message"].as_str().unwrap().chars().count(),
-            20_000
-        );
-        let told = wait_result(&session(SessionState::Error), &peek(None, Some(&long))).unwrap();
-        assert!(told["error"].as_str().unwrap().chars().count() <= 20_000);
     }
 
     #[test]
     fn the_lead_waits_what_it_asked_up_to_the_cap() {
-        assert_eq!(WAIT_CAP, Duration::from_secs(50));
-        assert_eq!(WAIT_EVERY, Duration::from_millis(500));
-        assert_eq!(wait_budget(51, WAIT_CAP), Duration::from_secs(50));
-        assert_eq!(wait_budget(50, WAIT_CAP), Duration::from_secs(50));
+        assert_eq!(WAIT_CAP, Duration::from_secs(600));
+        assert_eq!(wait_budget(601, WAIT_CAP), Duration::from_secs(600));
+        assert_eq!(wait_budget(600, WAIT_CAP), Duration::from_secs(600));
         assert_eq!(wait_budget(10, WAIT_CAP), Duration::from_secs(10));
         assert_eq!(wait_budget(0, WAIT_CAP), Duration::ZERO);
-        assert_eq!(wait_budget(u64::MAX, WAIT_CAP), Duration::from_secs(50));
+        assert_eq!(wait_budget(u64::MAX, WAIT_CAP), Duration::from_secs(600));
     }
 
     #[test]

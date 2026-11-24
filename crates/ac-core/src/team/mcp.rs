@@ -1,6 +1,8 @@
 use crate::{model::AgentKind, CoreError, Result};
 use serde_json::{json, Value};
 
+use super::wait::{ANSWER_MAX, WAIT_CAP};
+
 pub const SERVER_NAME: &str = "ac_team";
 
 /// Synchronous operations, run by the HTTP layer on `spawn_blocking`.
@@ -10,6 +12,9 @@ pub trait TeamOps: Send + Sync {
     fn wait(&self, lead_id: &str, worker: &str, timeout_s: u64) -> Result<Value>;
     fn status(&self, lead_id: &str) -> Result<Value>;
     fn stop(&self, lead_id: &str, worker: &str) -> Result<Value>;
+    fn wait_cap_s(&self) -> u64 {
+        WAIT_CAP.as_secs()
+    }
 }
 
 pub struct CreateWorkerArgs {
@@ -50,11 +55,22 @@ pub fn handle(ops: &dyn TeamOps, lead_id: &str, body: &[u8]) -> Option<Vec<u8>> 
                 "serverInfo":{"name":SERVER_NAME, "version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
-        "tools/list" => tool_list(),
-        "tools/call" => match call_tool(ops, lead_id, &request["params"]) {
-            Ok(value) => tool_result(value.to_string(), false),
-            Err(error) => tool_result(error.to_string(), true),
-        },
+        "tools/list" => tool_list(ops.wait_cap_s()),
+        "tools/call" => {
+            let params = &request["params"];
+            match call_tool(ops, lead_id, params) {
+                Ok(value) => tool_result(value.to_string(), false),
+                Err(error) => {
+                    let text = error.to_string();
+                    let text = if params["name"] == "team_wait" {
+                        text.chars().take(ANSWER_MAX).collect()
+                    } else {
+                        text
+                    };
+                    tool_result(text, true)
+                }
+            }
+        }
         _ => return encode(rpc_error(id.clone(), -32601, "method not found")),
     };
     encode(json!({"jsonrpc":"2.0", "id":id, "result":result}))
@@ -107,14 +123,14 @@ fn worker_arg(args: &Value, allow_any: bool) -> Result<&str> {
     }))
 }
 
-fn timeout_arg(args: &Value) -> Result<u64> {
+fn timeout_arg(args: &Value, cap: u64) -> Result<u64> {
     match args.get("timeout_s") {
-        None => Ok(50),
+        None => Ok(cap),
         Some(value) => {
             if let Some(seconds) = value.as_u64() {
-                Ok(seconds.clamp(1, 50))
+                Ok(seconds.clamp(1, cap))
             } else if let Some(seconds) = value.as_i64() {
-                Ok(seconds.clamp(1, 50) as u64)
+                Ok(seconds.max(1) as u64)
             } else {
                 Err(invalid("timeout_s must be an integer"))
             }
@@ -159,14 +175,18 @@ fn call_tool(ops: &dyn TeamOps, lead_id: &str, params: &Value) -> Result<Value> 
             worker_arg(args, false)?,
             string_arg(args, "text", Some(20000))?,
         ),
-        "team_wait" => ops.wait(lead_id, worker_arg(args, true)?, timeout_arg(args)?),
+        "team_wait" => ops.wait(
+            lead_id,
+            worker_arg(args, true)?,
+            timeout_arg(args, ops.wait_cap_s())?,
+        ),
         "team_status" => ops.status(lead_id),
         "team_stop" => ops.stop(lead_id, worker_arg(args, false)?),
         _ => Err(invalid(format!("unknown tool: {name}"))),
     }
 }
 
-fn tool_list() -> Value {
+fn tool_list(cap: u64) -> Value {
     let worker = json!({"type":"string", "pattern":"^w[1-9][0-9]*$",
         "description":"Worker handle returned by team_create_worker, such as w1."});
     json!({"tools":[
@@ -183,11 +203,11 @@ fn tool_list() -> Value {
              "worker":worker, "text":{"type":"string", "maxLength":20000}},
              "required":["worker","text"]}},
         {"name":"team_wait",
-         "description":"team_wait waits for one worker, or any worker, to finish or need attention, for at most 50 seconds. Call team_wait again if workers are still running.",
+         "description":format!("team_wait waits for one worker, or any worker, to finish or need attention, for at most {cap} seconds. A worker report contains worker, state, turn_ok, summary (last agent text), files_changed, tokens (for the turn) and needs (the pending permission or question). The answer is at most {ANSWER_MAX} characters. Call team_wait again if workers are still running."),
          "inputSchema":{"type":"object", "properties":{
              "worker":{"type":"string", "pattern":"^(w[1-9][0-9]*|any)$",
                  "description":"Worker handle such as w1, or any for the first worker needing attention."},
-             "timeout_s":{"type":"integer", "minimum":1, "maximum":50, "default":50}},
+             "timeout_s":{"type":"integer", "minimum":1, "maximum":cap, "default":cap}},
              "required":["worker"]}},
         {"name":"team_status",
          "description":"team_status reports the status of all workers in your team, including queued workers.",
@@ -203,6 +223,39 @@ mod tests {
     use super::*;
     use crate::CoreError;
     use serde_json::json;
+
+    // S-TEAM-5
+    #[test]
+    fn wait_cap_matches_description() {
+        let ops = FakeOps::default();
+        let seconds = WAIT_CAP.as_secs();
+        assert_eq!(seconds, 600, "recorded client timeouts support ten minutes");
+        let tools = reply(
+            &ops,
+            json!({"jsonrpc":"2.0", "id":1, "method":"tools/list"}),
+        );
+        let tool = tools["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "team_wait")
+            .unwrap();
+        let description = tool["description"].as_str().unwrap();
+        assert!(description.contains(&format!("at most {seconds} seconds")));
+        assert_eq!(
+            tool["inputSchema"]["properties"]["timeout_s"]["maximum"],
+            seconds
+        );
+        assert_eq!(
+            timeout_arg(&json!({"timeout_s":u64::MAX}), seconds).unwrap(),
+            seconds
+        );
+        assert_eq!(timeout_arg(&json!({"timeout_s":0}), seconds).unwrap(), 1);
+        assert!(
+            description.contains("8000 characters") && description.contains("files_changed"),
+            "team_wait must advertise the structured report and response cap"
+        );
+    }
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -392,7 +445,7 @@ mod tests {
                         assert_eq!(
                             *ops.calls.lock().unwrap().last().unwrap(),
                             json!({"op":"wait", "lead":"lead-1", "worker":sent["worker"],
-                                "timeout_s":sent["timeout_s"].as_u64().unwrap().clamp(1, 50)}),
+                                "timeout_s":sent["timeout_s"].as_u64().unwrap().clamp(1, 600)}),
                             "{client}"
                         );
                     }
@@ -544,7 +597,7 @@ mod tests {
             } else {
                 assert_eq!(calls.len(), 1, "{timeout}");
                 let seconds = calls[0]["timeout_s"].as_u64().unwrap();
-                assert!((1..=50).contains(&seconds), "{timeout}: {seconds}");
+                assert!((1..=600).contains(&seconds), "{timeout}: {seconds}");
             }
         }
     }
@@ -594,7 +647,7 @@ mod tests {
         let timeout = &tools[2]["inputSchema"]["properties"]["timeout_s"];
         assert_eq!(
             timeout,
-            &json!({"type":"integer", "minimum":1, "maximum":50, "default":50})
+            &json!({"type":"integer", "minimum":1, "maximum":600, "default":600})
         );
     }
 
@@ -626,8 +679,8 @@ mod tests {
         for (requested, expected) in [
             (json!(-5), 1),
             (json!(0), 1),
-            (json!(51), 50),
-            (json!(u64::MAX), 50),
+            (json!(601), 600),
+            (json!(u64::MAX), 600),
             (json!(12), 12),
         ] {
             assert_eq!(
@@ -644,7 +697,7 @@ mod tests {
             );
         }
         call(&ops, "team_wait", json!({"worker":"w1"}));
-        assert_eq!(ops.calls.lock().unwrap().last().unwrap()["timeout_s"], 50);
+        assert_eq!(ops.calls.lock().unwrap().last().unwrap()["timeout_s"], 600);
         let valid_calls = ops.calls.lock().unwrap().len();
         for (name, args) in [
             (

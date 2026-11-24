@@ -531,7 +531,7 @@ impl Core {
             self.chat.forget(&session.id);
             self.pty
                 .forget(&sessions::terminal::terminal_key(&session))?;
-            self.sessions.forget_removed(&session.id)?;
+            self.sessions.forget_removed(&session)?;
         }
         Ok(())
     }
