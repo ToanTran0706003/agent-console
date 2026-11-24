@@ -7,6 +7,7 @@ import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -69,6 +70,7 @@ export type SavePathFilter = { name: string; extensions: string[] };
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
+  "app://quit-requested": RunningWork;
   "team-changed": TeamView;
   /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
   "window-visible": boolean;
@@ -128,11 +130,15 @@ export interface Api {
   /** Rejects with `pending_changed` and deletes nothing when the rows no longer match `expected`. */
   teamPendingDiscard(leadId: string, expected: import("../bindings/PendingCount").PendingCount): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;
+  teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView>;
   teamRequests(): Promise<SpawnRequest[]>;
   teamSpawnAnswer(requestId: string, allow: boolean): Promise<void>;
   teamStopAll(leadId: string): Promise<number>;
   teamWorkerRetry(workerId: string, agent: AgentKind | null): Promise<Session>;
   appInfo(): Promise<AppInfo>;
+  appQuit(force: boolean): Promise<void>;
+  appQuitPending(): Promise<RunningWork | null>;
+  appQuitCancel(): Promise<void>;
   settingsGet(): Promise<Settings>;
   keybindingsPath(): Promise<string>;
   keybindingsReload(): Promise<KeybindingsReload>;

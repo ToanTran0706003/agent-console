@@ -10,6 +10,7 @@ import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -325,7 +326,11 @@ export class FakeApi implements Api {
   private wslCloneSources = new Map<string, string>();
   async wslDistros(): Promise<import("../bindings/Distro").Distro[]> {
     this.log("wslDistros");
-    return structuredClone(this.seed.wslDistros ?? []);
+    return structuredClone((this.seed.wslDistros ?? []).map(distro => ({ ...distro, ...this.wslCounts(distro) })));
+  }
+  private wslCounts(distro: import("../bindings/Distro").Distro) {
+    const sessions = this.sessions.filter(s => s.host_id === (distro.hostId ?? `wsl:${distro.name}`) && !["exited", "error"].includes(s.state));
+    return { sessions: sessions.length, working: sessions.filter(s => ["starting", "working", "needs_permission"].includes(s.state)).length };
   }
   private wslDistro(name: string): import("../bindings/Distro").Distro {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("distro_name");
@@ -338,7 +343,7 @@ export class FakeApi implements Api {
     const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
     const opRunning = this.seed.opsJobs?.find(j => j.phase === "running" && (j.hostId === hostId || j.distro?.toLowerCase() === distro.name.toLowerCase() || this.wslCloneSources.get(j.id) === distro.name.toLowerCase()))?.kind ?? null;
     const reboot = this.reboots.get(hostId);
-    if (working.length || distro.working || opRunning || (reboot && !reboot.finished)) {
+    if (working.length || opRunning || (reboot && !reboot.finished)) {
       throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held: !!reboot && !reboot.finished })}`);
     }
   }
@@ -354,7 +359,7 @@ export class FakeApi implements Api {
     const distro = this.wslDistro(name);
     if (distro.state !== "running") throw new Error("distro_not_running");
     this.wslGuard(distro);
-    if (confirmedSessions !== distro.sessions) throw new Error("count_changed");
+    if (confirmedSessions !== this.wslCounts(distro).sessions) throw new Error("count_changed");
     if (backupId !== null) {
       const backup = this.seed.backups?.find(b => b.id === backupId);
       const age = backup ? Date.now() - Date.parse(backup.createdAt) : NaN;
@@ -403,20 +408,21 @@ export class FakeApi implements Api {
     const keys: import("../bindings/ProvisionKey").ProvisionKey[] = ["git", "tmux", "work_root", "git_identity", "claude", "codex", "claude_signed_in", "codex_signed_in", "disk", "apt", "sudo"];
     return { hostId, ready: false, items: keys.map(key => ({ key, state: "unknown", detail: null, fixable: false, copyCommand: null })) };
   }
-  private provisionPtys = new Map<string, string>();
+  private provisionPtys = new Map<string, { hostId: string; items: import("../bindings/ProvisionKey").ProvisionKey[] }>();
   async provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string> {
     this.log("provisionTerminal");
     if (!items.length || items.some(key => !["git", "tmux", "work_root"].includes(key))) throw new Error("provision_key");
     const host = this.seed.hosts.find(h => h.id === hostId);
     if (!host?.enabled || !["wsl", "ssh"].includes(host.kind) || !host.work_root || !validWorkRoot(host.work_root)) throw new Error("provision_host");
+    if (host.kind === "wsl" && this.seed.wslDistros?.find(d => d.name === host.distro)?.state !== "running") throw new Error("provision_host");
     const working = this.sessions.filter(s => s.host_id === hostId && ["starting", "working", "needs_permission"].includes(s.state)).map(s => s.id);
     const opRunning = this.seed.opsJobs?.find(j => j.hostId === hostId && j.phase === "running")?.kind ?? null;
-    const held = Array.from(this.provisionPtys.values()).includes(hostId) || !!this.reboots.get(hostId) && !this.reboots.get(hostId)!.finished;
+    const held = Array.from(this.provisionPtys.values()).some(pty => pty.hostId === hostId) || !!this.reboots.get(hostId) && !this.reboots.get(hostId)!.finished;
     if (working.length || opRunning || held) throw new Error(`ops_busy:${JSON.stringify({ working, opRunning, held })}`);
     const limit = this.seed.settings.terminal.max_terminals;
     if (this.ptys.size >= limit) throw new Error(`Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
     const key = `host-provision:${crypto.randomUUID()}`;
-    this.provisionPtys.set(key, hostId);
+    this.provisionPtys.set(key, { hostId, items: [...items] });
     this.ptys.set(key, onData);
     this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
     onData("provision ready\r\n");
@@ -722,6 +728,8 @@ export class FakeApi implements Api {
   knownCommands = new Set(["code", "cursor"]);
   private nextProjectId = 1;
   private nextSessionId = 1;
+  private teamBudgets = new Map<string, number>();
+  private removedWorkerTokens = new Map<string, number>();
   private nextAccountId = 1;
   dbFailNext: DbError | null = null;
   dbLatencyMs = 0;
@@ -762,6 +770,46 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.appInfo);
   }
 
+  private pendingQuit: RunningWork | null = null;
+  private quitTimer: ReturnType<typeof setTimeout> | null = null;
+  private exiting = false;
+
+  async appQuit(force: boolean): Promise<void> {
+    this.log("appQuit", force);
+    if (this.exiting) return;
+    if (!force && this.quitTimer !== null) return;
+    const sessions = this.sessions.filter(
+      session => session.mode === "chat" && (session.state === "working" || session.state === "needs_permission"),
+    ).length;
+    const terminals = this.ptyInfos.size;
+    if (force || this.pendingQuit || !this.seed.settings.general.confirm_close_running || (!sessions && !terminals)) {
+      this.clearQuitRequest();
+      this.exiting = true;
+      return;
+    }
+    this.quitTimer = setTimeout(() => {
+      this.quitTimer = null;
+      this.pendingQuit = { sessions, terminals, uncounted: false };
+      this.emit("app://quit-requested", { ...this.pendingQuit });
+    }, 0);
+  }
+
+  async appQuitPending(): Promise<RunningWork | null> {
+    this.log("appQuitPending");
+    return this.pendingQuit && { ...this.pendingQuit };
+  }
+
+  async appQuitCancel(): Promise<void> {
+    this.log("appQuitCancel");
+    this.clearQuitRequest();
+  }
+
+  private clearQuitRequest(): void {
+    if (this.quitTimer !== null) clearTimeout(this.quitTimer);
+    this.quitTimer = null;
+    this.pendingQuit = null;
+  }
+
   async settingsGet(): Promise<Settings> {
     this.log("settingsGet");
     return structuredClone(this.seed.settings);
@@ -799,11 +847,16 @@ export class FakeApi implements Api {
       }
       patch = { ...patch, cleanup: next };
     }
+    const followingTeams = patch.team && patch.team.token_budget !== this.seed.settings.team.token_budget
+      ? this.sessions.filter(s => s.team?.role === "lead" && !this.teamBudgets.has(s.id))
+        .map(s => this.teamSnapshot(s.id))
+      : [];
     const settings: Record<string, unknown> = this.seed.settings;
     for (const [key, value] of Object.entries(patch)) {
       if (value !== undefined) settings[key] = structuredClone(value);
     }
     this.emit("settings-changed", structuredClone(this.seed.settings));
+    for (const previous of followingTeams) this.applyTeamBudget(previous.lead_id, previous.paused);
     return structuredClone(this.seed.settings);
   }
 
@@ -1245,6 +1298,12 @@ export class FakeApi implements Api {
       for (const repo of project.repos) mappings.delete(repo.id);
     }
     this.seed.projects.splice(this.seed.projects.indexOf(project), 1);
+    for (const session of this.seed.sessions) {
+      if (session.project_id === id) {
+        this.teamBudgets.delete(session.id);
+        this.removedWorkerTokens.delete(session.id);
+      }
+    }
     this.seed.sessions.splice(0, this.seed.sessions.length, ...this.seed.sessions.filter(s => s.project_id !== id));
     this.emit("projects-changed", structuredClone(this.seed.projects));
   }
@@ -1351,7 +1410,16 @@ export class FakeApi implements Api {
   async sessionDelete(id: string, deleteBranch: boolean): Promise<boolean> {
     this.log("sessionDelete", id, deleteBranch);
     const session = this.sessionById(id);
+    if (session.team?.role === "worker") {
+      const leadId = session.team.lead_id;
+      if (this.sessions.some(s => s.id === leadId && s.team?.role === "lead")) {
+        const used = this.sessionTokens(id);
+        this.removedWorkerTokens.set(leadId, (this.removedWorkerTokens.get(leadId) ?? 0) + used);
+      }
+    }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
+    this.teamBudgets.delete(id);
+    this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
     if (session.worktree && !deleteBranch) this.kept.add(`${session.worktree.repo_id}:${session.worktree.branch}`);
     this.emit("session-removed", { id });
@@ -1389,17 +1457,22 @@ export class FakeApi implements Api {
     return ["starting", "working", "needs_permission", "waiting_input"].includes(session.state);
   }
 
+  private sessionTokens(id: string): number {
+    return (this.seed.transcripts[id] ?? []).reduce((sum, row) =>
+      sum + (row.event.type === "turn_completed" ? (row.event.input_tokens ?? 0) + (row.event.output_tokens ?? 0) : 0), 0);
+  }
+
   private teamSnapshot(leadId: string): TeamView {
     const lead = this.sessionById(leadId);
     const members = lead.team?.role === "lead" ? this.sessions.filter(s => s.id === leadId || s.team?.role === "worker" && s.team.lead_id === leadId) : [];
-    const used = members.reduce((n, s) => n + (this.seed.transcripts[s.id] ?? []).reduce((sum, row) =>
-      sum + (row.event.type === "turn_completed" ? (row.event.input_tokens ?? 0) + (row.event.output_tokens ?? 0) : 0), 0), 0);
-    const budget = this.seed.settings.team.token_budget;
+    const used = members.reduce((n, s) => n + this.sessionTokens(s.id), this.removedWorkerTokens.get(leadId) ?? 0);
+    const custom = this.teamBudgets.get(leadId);
+    const budget = custom ?? this.seed.settings.team.token_budget;
     return structuredClone({
       lead_id: leadId,
       running: this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s)).length,
       per_session_limit: this.seed.settings.team.max_workers_per_session,
-      tokens_used: used, token_budget: budget, paused: budget > 0 && used >= budget,
+      tokens_used: used, token_budget: budget, budget_custom: custom !== undefined, paused: budget > 0 && used >= budget,
       queued: (this.seed.teamQueued ?? []).filter(q => q.lead_id === leadId),
       spawn_requests: (this.seed.teamRequests ?? []).filter(r => r.lead_id === leadId),
     });
@@ -1414,6 +1487,28 @@ export class FakeApi implements Api {
     return this.teamSnapshot(leadId);
   }
 
+  async teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView> {
+    this.log("teamBudgetSet", leadId, budget);
+    if (this.sessionById(leadId).team?.role !== "lead") throw new Error("not a team lead");
+    if (budget !== null && (!Number.isInteger(budget) || budget < 0 || budget >= 2 ** 64)) {
+      throw new Error("invalid team budget");
+    }
+    const wasPaused = this.teamSnapshot(leadId).paused;
+    if (budget === null) this.teamBudgets.delete(leadId);
+    else this.teamBudgets.set(leadId, budget);
+
+    return this.applyTeamBudget(leadId, wasPaused);
+  }
+
+  private applyTeamBudget(leadId: string, wasPaused: boolean): TeamView {
+    if (!wasPaused && this.teamSnapshot(leadId).paused) {
+      this.sleepTeamWorkers(leadId);
+    }
+    const view = this.teamSnapshot(leadId);
+    this.emit("team-changed", view);
+    return view;
+  }
+
   async teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
     this.log("teamRestore", leadId);
     const lead = this.sessionById(leadId);
@@ -1425,9 +1520,7 @@ export class FakeApi implements Api {
       messagesDelivered: 0, messagesTotal: workers.reduce((n, w) => n + (this.queues.get(w.id)?.length ?? 0), 0),
     };
     const lost = (id: string) => this.seed.lostEntries.some(e => e.sessionId === id);
-    const budget = this.seed.settings.team.token_budget;
-    const used = this.teamSnapshot(leadId).tokens_used;
-    const refusal = lead.host_id !== "local" ? "remote_team_not_supported" : budget > 0 && used >= budget ? "team_paused" : this.seed.teamRestoreFailures?.[leadId];
+    const refusal = lead.host_id !== "local" ? "remote_team_not_supported" : this.teamSnapshot(leadId).paused ? "team_paused" : this.seed.teamRestoreFailures?.[leadId];
     if (refusal) {
       report.members.push([leadId, { kind: "NotRestored", reason: refusal }]);
       for (const w of workers) report.members.push([w.id, lost(w.id) ? { kind: "NotRestored", reason: refusal === "team_paused" ? refusal : "lead_not_restored" } : { kind: "LeftStopped" }]);
@@ -1545,21 +1638,26 @@ export class FakeApi implements Api {
     if (!request) throw new Error(`not found: spawn request ${requestId}`);
     this.sessionById(request.lead_id);
     this.seed.teamRequests = this.seed.teamRequests!.filter(r => r.request_id !== requestId);
-    if (allow) this.createTeamWorker(request);
+    if (allow && !this.teamSnapshot(request.lead_id).paused) this.createTeamWorker(request);
     this.announceTeam(request.lead_id);
   }
 
   async teamStopAll(leadId: string): Promise<number> {
     this.log("teamStopAll", leadId);
     this.sessionById(leadId);
-    const workers = this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s));
     this.seed.teamQueued = (this.seed.teamQueued ?? []).filter(q => q.lead_id !== leadId);
     this.seed.teamRequests = (this.seed.teamRequests ?? []).filter(r => r.lead_id !== leadId);
+    const slept = this.sleepTeamWorkers(leadId);
+    this.announceTeam(leadId);
+    return slept;
+  }
+
+  private sleepTeamWorkers(leadId: string): number {
+    const workers = this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s));
     for (const worker of workers) {
       this.cancelTurn(worker.id);
       this.moveTo(worker.id, "sleeping");
     }
-    this.announceTeam(leadId);
     return workers.length;
   }
 
@@ -1568,7 +1666,7 @@ export class FakeApi implements Api {
     const worker = this.sessionById(workerId);
     if (worker.team?.role !== "worker") throw new Error("session is not a team worker");
     const leadId = worker.team.lead_id;
-    this.sessionById(leadId);
+    if (this.teamSnapshot(leadId).paused) throw new Error("team paused: budget reached");
     this.cancelTurn(workerId);
     let result: Session;
     if (agent === null) {
@@ -1723,6 +1821,24 @@ export class FakeApi implements Api {
   }
 
   async ptyWrite(sessionId: string, data: string): Promise<void> {
+    const provision = this.provisionPtys.get(sessionId);
+    if (provision) {
+      // Demo completion: only the Enter key matters; typed bytes are never saved or logged.
+      this.log("ptyWrite", sessionId);
+      if (/[\r\n]/.test(data)) {
+        const report = this.seed.provisionReports?.[provision.hostId];
+        if (report) {
+          for (const item of report.items) if (provision.items.includes(item.key)) {
+            item.state = "ready"; item.fixable = false;
+            item.detail = item.key === "git" ? "git version 2.43" : item.key === "tmux" ? "tmux 3.4" : "ok";
+          }
+          report.ready = ["git", "tmux", "work_root"].every(key => report.items.some(item => item.key === key && item.state === "ready"));
+        }
+        this.ptys.get(sessionId)?.("\r\nprovision done\r\n");
+        this.provisionPtys.delete(sessionId); this.ptys.delete(sessionId); this.ptyInfos.delete(sessionId);
+      }
+      return;
+    }
     if (sessionId.startsWith("ssh-key-install:") || sessionId.startsWith("host-provision:")) { this.log("ptyWrite", sessionId); return; }
     this.log("ptyWrite", sessionId, data);
     this.ptys.get(sessionId)?.(data.replace(/\r/g, "\r\n> "));
@@ -2432,7 +2548,7 @@ export class FakeApi implements Api {
     if (!this.busy(this.sessionById(id))) return;
     this.cancelTurn(id);
     for (const request_id of this.unanswered(id)) {
-      this.appendItem(id, { type: "permission_resolved", request_id, decision: { type: "deny", reason: "stopped" }, auto: true });
+      this.appendItem(id, { type: "permission_resolved", request_id, decision: { type: "deny", reason: "stopped" }, auto: true, app_closed: false });
     }
     this.appendItem(id, { type: "notice", text: "notice.stopped" });
     this.moveTo(id, "waiting_input");
@@ -2483,7 +2599,7 @@ export class FakeApi implements Api {
     if (!this.unanswered(id).includes(requestId)) throw new Error("This request was already answered");
     const request = this.seed.transcripts[id]?.map(i => i.event).find(e => e.type === "permission_requested" && e.request_id === requestId);
     if (decision.type !== "allow" && decision.type !== "deny" && (request?.type !== "permission_requested" || !request.choices?.some(c => c.type === decision.type))) throw new Error("This permission decision was not offered");
-    this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false });
+    this.appendItem(id, { type: "permission_resolved", request_id: requestId, decision, auto: false, app_closed: false });
     this.moveTo(id, "working");
     this.cancelTurn(id);
     this.turns.set(
@@ -2565,6 +2681,7 @@ export class FakeApi implements Api {
   }
 
   private demoTeam(lead: Session): void {
+    if (this.teamSnapshot(lead.id).paused) return;
     for (let index = 0; index < 2; index++) {
       const worker = this.createTeamWorker({ request_id: "", lead_id: lead.id, title: index === 0 ? "Sửa API" : "Viết test", agent: lead.agent, edit: false, task: index === 0 ? "Sửa API" : "Viết test" });
       if (index === 1) this.appendItem(worker.id, {
@@ -2811,7 +2928,7 @@ export class FakeApi implements Api {
       throw new Error("every question needs an answer");
     }
     const kept = answers && answers.map((a, i) => (questions[i]!.secret ? ["••••••"] : a));
-    this.appendItem(id, { type: "question_resolved", request_id: requestId, answers: kept, auto: false });
+    this.appendItem(id, { type: "question_resolved", request_id: requestId, answers: kept, auto: false, app_closed: false });
     this.moveTo(id, "working");
     this.cancelTurn(id);
     this.turns.set(

@@ -339,7 +339,7 @@ pub(crate) fn request_quit(app: &AppHandle, force: bool);   // close button (no 
 ```
 - Windows ending the session (shutdown, sign-out) is never held: `RunEvent::ExitRequested` without a user request exits.
 
-- [ ] **Failing tests** (`// S-SE-10`):
+- [x] **Failing tests** (`// S-SE-10`):
   - `crates/ac-core/src/lib.rs`: `running_work_counts_busy_chats`, `running_work_reports_uncounted_sessions` (ported);
   - `src-tauri/src/quit.rs`: `quit_confirmation_respects_setting_and_running_work`, `quit_force_always_exits`,
     `quit_two_force_requests_exit_exactly_once`, `quit_second_request_exits`, `quit_cancel_then_request_asks_again`,
@@ -348,7 +348,7 @@ pub(crate) fn request_quit(app: &AppHandle, force: bool);   // close button (no 
     `quit_request_finishing_work_read_after_exit_does_nothing`, `quit_ask_decided_before_exit_is_not_published_after_exit`
     (ported), `close_hides_to_tray_without_asking` (new);
   - `ui/src/ipc/fake.quit.test.ts`: `fake_quit_pending_cancel_and_force`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features running_work`; `cargo test -p agent-console quit`;
+- [x] **Verify:** `cargo test -p ac-core --all-features running_work`; `cargo test -p agent-console quit`;
   `npm --prefix ui test -- src/ipc/fake.quit.test.ts`; `npm run check`.
 
 **Review:** code; data loss: every path that ends the app (close, Alt+F4, tray Quit, a second launch's quit, Windows
@@ -371,10 +371,10 @@ the focus. A hint under the body: "Tắt hỏi trong Cài đặt › Chung". The
 **Benchmark:** VS Code asks only for dirty editors/running tasks and names them; Conductor quits silently. M16 names the
 counts and defaults to staying.
 
-- [ ] **Failing tests** (`QuitConfirm.test.tsx`, `// S-SE-10`): `asks_with_counts_and_defaults_to_stay`,
+- [x] **Failing tests** (`QuitConfirm.test.tsx`, `// S-SE-10`): `asks_with_counts_and_defaults_to_stay`,
   `zero_counts_are_dropped`, `uncounted_uses_generic_sentence`, `quit_calls_app_quit_force`,
   `stay_cancels_and_closes`, `failed_quit_keeps_dialog_and_focus`, `pending_request_at_mount_is_shown`.
-- [ ] **Verify:** `npm --prefix ui test -- src/app/QuitConfirm.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/app/QuitConfirm.test.tsx`; `npm run check`.
 
 **Review:** code; wording (vi + en, counts per S-GL-1 plural rule); UX (focus trap, Esc = stay, screen reader reads the
 title and body, reduced motion).
@@ -403,7 +403,7 @@ fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Ve
 ```
 - UI: `watchChanges` also reloads one second after `turn_completed` of the session (catches Bash edits).
 
-- [ ] **Failing tests** (`// S-CH-13`; `// S-CG-4` for the UI one):
+- [x] **Failing tests** (`// S-CH-13`; `// S-CG-4` for the UI one):
   - `claude::tests::claude_edit_write_multiedit_notebook_report_file_changed` (one fixture line each);
   - `claude::tests::claude_failed_or_denied_edit_reports_nothing` (`is_error`, string `tool_use_result` like
     "User rejected tool use" in `claude-deny.jsonl`);
@@ -411,7 +411,7 @@ fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Ve
   - `claude::tests::structured_patch_renders_unified_diff`;
   - `ledger::draft::tests::claude_edits_reach_the_draft_prompt` (replay → `build_draft_prompt` contains `[file modify]`);
   - `changes.test.ts`: `refreshes_one_second_after_turn_completed`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- claude:: ledger::draft`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- claude:: ledger::draft`;
   `npm --prefix ui test -- src/state/changes.test.ts`; `npm run check`.
 
 **Review:** code; that the turn-diff block (group.ts) now shows Claude's line counts in the fake UI (`npm --prefix ui run
@@ -447,12 +447,12 @@ QuestionResolved   { request_id, answers, auto, #[serde(default)] app_closed: bo
 - **Benchmark:** Claude desktop marks an interrupted reply "Response interrupted"; Cursor shows "Stopped". M16 also says
   why and what to do, and closes the stale request instead of leaving a live-looking button.
 
-- [ ] **Failing tests** (`// S-CH-14`):
+- [x] **Failing tests** (`// S-CH-14`):
   - `recovery.rs`: `restart_closes_open_permission_and_question`, `restart_appends_interrupted_notice_once`
     (a second start adds nothing), `notice_precedes_auto_resume` (with `auto_resume_on_restart`), `sleeping_session_gets_no_notice`;
   - `event.rs`: `resolved_without_app_closed_reads_false`;
   - `group.restart.test.ts`: `closed_by_restart_card_cannot_be_answered` (no pending id, card text), `notice_key_translates`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test recovery`; `cargo test -p ac-core --all-features event::`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test recovery`; `cargo test -p ac-core --all-features event::`;
   `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 **Review:** code; data loss: nothing is re-sent, a resolved request is never resolved twice, the transaction writes all
@@ -482,12 +482,12 @@ impl AgentEvent { pub fn decode(json: &str) -> AgentEvent }   // parse error →
   by another app version)" with a "Chi tiết" disclosure showing `raw` in monospace with Copy. Grouping, turn diffs,
   pending detection and the ledger skip it.
 
-- [ ] **Failing tests** (`// S-CH-15`):
+- [x] **Failing tests** (`// S-CH-15`):
   - `transcript_unknown.rs`: `unknown_row_never_blocks_open`, `transcript_page_tolerates_unknown_row`,
     `unknown_is_never_written`, `damaged_row_is_kept_unchanged`;
   - `event.rs`: `decode_known_and_unknown`;
   - `UnknownRow.test.tsx`: `shows_muted_line_with_details_and_copy`, `grouping_skips_unknown`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test transcript_unknown`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test transcript_unknown`;
   `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 **Review:** code; data loss (the row in the DB is byte-identical after open); wording + UX (not alarming, keyboard
@@ -565,9 +565,9 @@ team_budget_set(lead_id: String, budget: Option<u64>) -> TeamView; // None = fol
 // The row is deleted with the lead (the existing lead clean-up, team/mod.rs:374-382).
 ```
 
-- [ ] **Failing tests** (`// S-TEAM-15`): `budget_follows_setting_until_set`, `budget_per_team_pauses_only_that_team`,
+- [x] **Failing tests** (`// S-TEAM-15`): `budget_follows_setting_until_set`, `budget_per_team_pauses_only_that_team`,
   `raising_budget_lifts_pause`, `budget_row_removed_with_lead`; `fake.team-budget.test.ts`: `fake_team_budget_set`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- team::tests::budget`; `npm --prefix ui test --
+- [x] **Verify:** `cargo test -p ac-core --all-features -- team::tests::budget`; `npm --prefix ui test --
   src/ipc/fake.team-budget.test.ts`; `npm run check`.
 
 **Review:** code; money: a pause can only be lifted by the user's change.
@@ -991,9 +991,9 @@ security (the report holds agent text only, never tool output or secrets beyond 
 (typing echo not delayed); reads that follow within 16 ms are joined and sent when 16 ms have passed or 64 KiB are
 waiting; the backlog (`BACKLOG_CAP`, `pty.rs:11`) is unchanged; the forwarder ends with the PTY.
 
-- [ ] **Failing tests** (`// S-TM-5`): `burst_coalesces_into_one_chunk` (100 writes in 5 ms → ≤ 2 chunks),
+- [x] **Failing tests** (`// S-TM-5`): `burst_coalesces_into_one_chunk` (100 writes in 5 ms → ≤ 2 chunks),
   `first_chunk_after_idle_flushes_at_once`, `chunk_never_exceeds_64k`, `forwarder_ends_with_pty`, `utf8_split_across_reads_is_joined`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features pty::`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features pty::`; `npm run check`.
 
 **Review:** code; no thread outlives its PTY (process-leak flag).
 

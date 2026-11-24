@@ -5,10 +5,110 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 use ts_rs::TS;
 
 pub const BACKLOG_CAP: usize = 256 * 1024;
+
+const OUTPUT_INTERVAL: Duration = Duration::from_millis(16);
+const OUTPUT_CAP: usize = 64 * 1024;
+
+#[derive(Default)]
+struct OutputBatch {
+    last_read: Option<Instant>,
+    deadline: Option<Instant>,
+    pending: String,
+}
+
+impl OutputBatch {
+    // The forwarder takes any batch due at `now` before pushing this read.
+    fn push(&mut self, now: Instant, chunk: String) -> Option<String> {
+        if self
+            .last_read
+            .replace(now)
+            .is_none_or(|last| now.duration_since(last) >= OUTPUT_INTERVAL)
+        {
+            return Some(chunk);
+        }
+
+        let room = OUTPUT_CAP - self.pending.len();
+        if chunk.len() < room {
+            if self.pending.is_empty() {
+                self.pending = chunk;
+                self.deadline = Some(now + OUTPUT_INTERVAL);
+            } else {
+                self.pending.push_str(&chunk);
+            }
+            return None;
+        }
+        if self.pending.is_empty() {
+            return Some(chunk);
+        }
+
+        let split = chunk.floor_char_boundary(room);
+        self.pending.push_str(&chunk[..split]);
+        let ready = self.flush();
+        if split < chunk.len() {
+            self.pending = chunk;
+            self.pending.drain(..split);
+            self.deadline = Some(if self.pending.len() >= OUTPUT_CAP {
+                now
+            } else {
+                now + OUTPUT_INTERVAL
+            });
+        }
+        ready
+    }
+
+    fn due(&mut self, now: Instant) -> Option<String> {
+        if now >= self.deadline? {
+            self.flush()
+        } else {
+            None
+        }
+    }
+
+    fn flush(&mut self) -> Option<String> {
+        self.deadline.take()?;
+        Some(std::mem::take(&mut self.pending))
+    }
+}
+
+fn forward_output(entry: &Entry, reads: mpsc::Receiver<(Instant, String)>) {
+    use mpsc::RecvTimeoutError::{Disconnected, Timeout};
+
+    let mut batch = OutputBatch::default();
+    loop {
+        let read = match batch.deadline {
+            Some(deadline) => {
+                reads.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            }
+            None => reads.recv().map_err(|_| Disconnected),
+        };
+        match read {
+            Ok((now, chunk)) => {
+                if let Some(output) = batch.due(now) {
+                    entry.publish(output);
+                }
+                if let Some(output) = batch.push(now, chunk) {
+                    entry.publish(output);
+                }
+            }
+            Err(Timeout) => {
+                if let Some(output) = batch.due(Instant::now()) {
+                    entry.publish(output);
+                }
+            }
+            Err(Disconnected) => {
+                if let Some(output) = batch.flush() {
+                    entry.publish(output);
+                }
+                break;
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -412,25 +512,42 @@ impl PtyManager {
             status
         });
         std::thread::spawn(move || {
-            let mut utf8 = Utf8Stream::default();
-            let mut buffer = [0; 8 * 1024];
-            let mut first_read = cfg!(windows);
-            loop {
-                match reader.read(&mut buffer) {
-                    Ok(0) => break,
-                    Ok(len) => {
-                        (hooks.on_bytes)(&buffer[..len]);
-                        let mut bytes = &buffer[..len];
-                        if std::mem::take(&mut first_read) {
-                            bytes = without_startup_query(bytes);
+            std::thread::scope(|scope| {
+                // Limit read-ahead when the subscriber is slow.
+                // ponytail: a subscriber stuck inside its callback stalls the reader (and so `on_exit`), exactly as the
+                // direct publish did before batching; the subscriber is a non-blocking Tauri channel send.
+                let (send, reads) = mpsc::sync_channel(16);
+                let output_entry = &entry;
+                let forwarder = scope.spawn(move || forward_output(output_entry, reads));
+                let mut utf8 = Utf8Stream::default();
+                let mut buffer = [0; 8 * 1024];
+                let mut first_read = cfg!(windows);
+                loop {
+                    match reader.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(len) => {
+                            let now = Instant::now();
+                            (hooks.on_bytes)(&buffer[..len]);
+                            let mut bytes = &buffer[..len];
+                            if std::mem::take(&mut first_read) {
+                                bytes = without_startup_query(bytes);
+                            }
+                            let chunk = utf8.push(bytes);
+                            if !chunk.is_empty() {
+                                let _ = send.send((now, chunk));
+                            }
                         }
-                        entry.publish(utf8.push(bytes));
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(_) => break,
                 }
-            }
-            entry.publish(utf8.finish());
+                let tail = utf8.finish();
+                if !tail.is_empty() {
+                    let _ = send.send((Instant::now(), tail));
+                }
+                drop(send);
+                let _ = forwarder.join();
+            });
             let code = waiter
                 .join()
                 .ok()
@@ -641,6 +758,156 @@ fn pty_error(error: impl std::fmt::Display) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-TM-5
+    #[test]
+    fn burst_coalesces_into_one_chunk() {
+        let start = Instant::now();
+        let mut batch = OutputBatch::default();
+        let mut output = Vec::new();
+        for i in 0..100 {
+            output.extend(batch.push(start + Duration::from_micros(i * 50), "x".into()));
+        }
+        assert!(output.len() <= 2, "burst emitted {} chunks", output.len());
+        assert!(batch.due(start + OUTPUT_INTERVAL).is_none());
+        output.extend(batch.due(start + OUTPUT_INTERVAL + Duration::from_micros(50)));
+        assert_eq!(output, ["x".to_string(), "x".repeat(99)]);
+    }
+
+    // S-TM-5
+    #[test]
+    fn first_chunk_after_idle_flushes_at_once() {
+        let start = Instant::now();
+        let mut batch = OutputBatch::default();
+        let second = start + Duration::from_millis(1);
+        assert_eq!(batch.push(start, "a".into()).as_deref(), Some("a"));
+        assert_eq!(
+            batch.push(second, "b".into()),
+            None,
+            "nearby read must wait"
+        );
+        let idle = second + OUTPUT_INTERVAL;
+        assert_eq!(batch.due(idle).as_deref(), Some("b"));
+        assert_eq!(batch.push(idle, "c".into()).as_deref(), Some("c"));
+    }
+
+    // S-TM-5
+    #[test]
+    fn chunk_never_exceeds_64k() {
+        let start = Instant::now();
+        for last in ["xx", "🙂"] {
+            let mut batch = OutputBatch::default();
+            let mut output = Vec::new();
+            output.extend(batch.push(start, "a".into()));
+            for _ in 0..7 {
+                output.extend(batch.push(start, "b".repeat(8 * 1024)));
+            }
+            output.extend(batch.push(start, "b".repeat(8 * 1024 - 1)));
+            output.extend(batch.push(start, last.into()));
+            assert_eq!(
+                output.len(),
+                2,
+                "the byte cap should flush one queued batch"
+            );
+            assert!(output[1].len() <= OUTPUT_CAP);
+            assert_eq!(output[1].len(), OUTPUT_CAP - usize::from(last == "🙂"));
+            output.extend(batch.due(start + OUTPUT_INTERVAL));
+            assert_eq!(
+                output.concat(),
+                format!("a{}{last}", "b".repeat(OUTPUT_CAP - 1))
+            );
+        }
+    }
+
+    // S-TM-5
+    #[cfg(windows)]
+    #[test]
+    fn forwarder_ends_with_pty() {
+        enum Event {
+            Output(String, std::thread::ThreadId),
+            Exit(Option<i32>, std::thread::ThreadId),
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let manager = PtyManager::new();
+        let (events, received) = std::sync::mpsc::channel();
+        let raw = Arc::new(Mutex::new(Vec::new()));
+        let bytes = raw.clone();
+        let exited = events.clone();
+        manager
+            .open(
+                "forwarder",
+                PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: dir.path().to_path_buf(),
+                    env: vec![("PTY_TEST_MARKER".into(), "pty-forwarder-marker".into())],
+                    cols: 80,
+                    rows: 24,
+                },
+                PtyHooks {
+                    on_bytes: Box::new(move |chunk| bytes.lock().unwrap().extend_from_slice(chunk)),
+                    on_exit: Box::new(move |code| {
+                        let _ = exited.send(Event::Exit(code, std::thread::current().id()));
+                    }),
+                },
+            )
+            .unwrap();
+        let mut output = manager
+            .subscribe(
+                "forwarder",
+                Box::new(move |chunk| {
+                    let _ = events.send(Event::Output(chunk, std::thread::current().id()));
+                }),
+            )
+            .unwrap();
+        manager
+            .write("forwarder", "echo %PTY_TEST_MARKER%\r\nexit 0\r\n")
+            .unwrap();
+
+        let mut forwarding_thread = None;
+        let (code, exit_thread) = loop {
+            match received.recv_timeout(Duration::from_secs(10)).unwrap() {
+                Event::Output(chunk, thread) => {
+                    output.push_str(&chunk);
+                    assert_eq!(*forwarding_thread.get_or_insert(thread), thread);
+                }
+                Event::Exit(code, thread) => break (code, thread),
+            }
+        };
+        assert_eq!(code, Some(0));
+        assert!(
+            output.contains("pty-forwarder-marker"),
+            "missing child output"
+        );
+        assert_eq!(
+            output,
+            String::from_utf8_lossy(without_startup_query(&raw.lock().unwrap()))
+        );
+        assert!(!manager.is_alive("forwarder"));
+        assert_ne!(
+            forwarding_thread.unwrap(),
+            exit_thread,
+            "output and exit ran on the same thread"
+        );
+    }
+
+    // S-TM-5
+    #[test]
+    fn utf8_split_across_reads_is_joined() {
+        let start = Instant::now();
+        let mut utf8 = Utf8Stream::default();
+        let mut batch = OutputBatch::default();
+        let text = "a🙂b".as_bytes();
+        assert_eq!(batch.push(start, "echo".into()).as_deref(), Some("echo"));
+        assert_eq!(
+            batch.push(start, utf8.push(&text[..3])),
+            None,
+            "partial read must wait for the batch"
+        );
+        assert_eq!(batch.push(start, utf8.push(&text[3..])), None);
+        assert_eq!(batch.due(start + OUTPUT_INTERVAL).as_deref(), Some("a🙂b"));
+    }
 
     // S-SE-3: closing a terminal ends what its program left behind, even after the program itself exited (job object).
     #[cfg(windows)]

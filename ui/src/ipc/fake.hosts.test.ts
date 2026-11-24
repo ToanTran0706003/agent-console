@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
 import { FakeApi } from "./fake";
 
-// The seed hosts are what the sidebar tests rely on (M1-T06): this computer, and a WSL distro that is not set up.
-test("seed hosts: this computer is enabled, Ubuntu is not; detect finds nothing new", async () => {
+// The seed hosts include an enabled WSL app host (S-OPS-3).
+test("seed hosts: this computer and Ubuntu are enabled; detect finds nothing new", async () => {
   const api = new FakeApi();
   expect((await api.hostsList()).map(h => [h.id, h.kind, h.name, h.enabled])).toEqual([
     ["local", "local", "DESKTOP-DEMO", true],
-    ["wsl:Ubuntu", "wsl", "Ubuntu", false],
+    ["wsl:Ubuntu", "wsl", "Ubuntu", true],
   ]);
   expect(await api.hostsDetect()).toEqual(await api.hostsList());
 });
@@ -262,7 +262,8 @@ test("fake_host_open_vscode", async () => {
   await api.hostUpdate("ssh:box", { enabled: true });
   await expect(api.hostOpenVscode("ssh:box", "/srv/w")).resolves.toBeUndefined();
 
-  // a WSL distro (the seed one is switched off until it is set up) and a container are hosts too
+  // A disabled WSL distro and a container are hosts too.
+  await api.hostUpdate("wsl:Ubuntu", { enabled: false });
   await expect(api.hostOpenVscode("wsl:Ubuntu", "/home/dev/ac")).rejects.toThrow(/switched off/);
   await api.hostUpdate("wsl:Ubuntu", { enabled: true, work_root: "/home/dev/ac" });
   await expect(api.hostOpenVscode("wsl:Ubuntu", "/home/dev/ac/proj")).resolves.toBeUndefined();

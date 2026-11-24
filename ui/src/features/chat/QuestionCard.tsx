@@ -75,14 +75,14 @@ function Ask(props: { question: AskQuestion; draft: Draft; busy: boolean; onChan
 /** A question that was answered, in one line: what you did, and the answers (a secret shows as dots: the core never kept it). */
 function Answered(props: { resolved: Extract<TranscriptItem["event"], { type: "question_resolved" }> }) {
   const t = useT();
-  const { answers, auto } = props.resolved;
-  const label = answers ? t("ask.answered") : auto ? t("ask.autoDeclined") : t("ask.declined");
+  const { answers, auto, app_closed } = props.resolved;
+  const label = app_closed ? t("request.app_closed") : answers ? t("ask.answered") : auto ? t("ask.autoDeclined") : t("ask.declined");
   const shown = answers ? answers.map(a => a.join(", ")).join(" · ") : "";
-  const look = answers ? "ok" : "no";
+  const look = app_closed ? "closed" : answers ? "ok" : "no";
   return (
     <div className={`tr-sys ${look}`}>
       <span>
-        <Icon name={answers ? "check" : "x"} size={12} />
+        <Icon name={look === "closed" ? "stop" : look === "ok" ? "check" : "x"} size={12} />
         {shown ? `${label} · ${shown}` : label}
       </span>
     </div>

@@ -30,9 +30,13 @@ test("S-SE-2 vi and en including settings fragments have identical key sets", ()
   const placeholders = (text: string) => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort();
   const checkSingular = (dictionary: Record<string, string>) => {
     for (const key of Object.keys(dictionary).filter(key => key.endsWith(".one"))) {
-      const base = key.slice(0, -4);
-      expect(dictionary, key).toHaveProperty(base);
-      expect(placeholders(dictionary[key]!)).toEqual(placeholders(dictionary[base]!));
+      const base = dictionary[key.slice(0, -4)] ?? dictionary[`${key.slice(0, -4)}.other`];
+      expect(base, key).toBeDefined();
+      // A singular may spell the count as literal 1; all other placeholders still match.
+      const singular = dictionary[key]!;
+      const normalized = placeholders(base!).includes("{n}") && !singular.includes("{n}")
+        ? singular.replace(/\b1\b/, "{n}") : singular;
+      expect(placeholders(normalized)).toEqual(placeholders(base!));
     }
   };
   expect(baseKeys(viDict)).toEqual(baseKeys(en));

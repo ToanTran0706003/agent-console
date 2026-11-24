@@ -135,6 +135,8 @@ pub enum AgentEvent {
         request_id: String,
         decision: PermissionDecision,
         auto: bool,
+        #[serde(default)]
+        app_closed: bool,
     },
     /// The agent waits for the user's answer to these questions (S-CH-11); it is also what puts the session in `needs_permission`.
     QuestionAsked {
@@ -147,6 +149,8 @@ pub enum AgentEvent {
         request_id: String,
         answers: Option<Vec<Vec<String>>>,
         auto: bool,
+        #[serde(default)]
+        app_closed: bool,
     },
     TurnCompleted {
         #[ts(type = "number | null")]
@@ -184,12 +188,93 @@ pub enum AgentEvent {
         #[ts(optional = nullable)]
         run_id: Option<String>,
     },
+    /// Read-only preview of an unreadable transcript row (S-CH-15).
+    Unknown {
+        raw: String,
+    },
+}
+
+impl AgentEvent {
+    const UNKNOWN_PREVIEW_BYTES: usize = 2048;
+
+    /// Decode a stored row, keeping a bounded preview when the event cannot be read.
+    pub fn decode(json: &str) -> AgentEvent {
+        match serde_json::from_str(json) {
+            Ok(event) if !matches!(event, Self::Unknown { .. }) => event,
+            _ => Self::unknown(json),
+        }
+    }
+
+    pub(crate) fn decode_stored(bytes: &[u8]) -> AgentEvent {
+        match std::str::from_utf8(bytes) {
+            Ok(json) => Self::decode(json),
+            Err(_) => Self::unknown(&String::from_utf8_lossy(
+                &bytes[..bytes.len().min(Self::UNKNOWN_PREVIEW_BYTES)],
+            )),
+        }
+    }
+
+    fn unknown(json: &str) -> AgentEvent {
+        let mut end = json.len().min(Self::UNKNOWN_PREVIEW_BYTES);
+        while !json.is_char_boundary(end) {
+            end -= 1;
+        }
+        Self::Unknown {
+            raw: json[..end].into(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{AgentEvent, PermissionDecision};
     use serde_json::json;
+
+    // S-CH-15
+    #[test]
+    fn decode_known_and_unknown() {
+        assert_eq!(
+            AgentEvent::decode(r#"{"type":"notice","text":"ready"}"#),
+            AgentEvent::Notice {
+                text: "ready".into()
+            }
+        );
+        let prefix = "a".repeat(2047);
+        let oversized = format!("{prefix}ệtail");
+        for (json, expected) in [
+            (r#"{"type":"future_event"}"#, r#"{"type":"future_event"}"#),
+            ("{damaged", "{damaged"),
+            (
+                r#"{"type":"unknown","raw":"nested"}"#,
+                r#"{"type":"unknown","raw":"nested"}"#,
+            ),
+            (oversized.as_str(), prefix.as_str()),
+        ] {
+            assert_eq!(
+                AgentEvent::decode(json),
+                AgentEvent::Unknown {
+                    raw: expected.into()
+                },
+                "unreadable JSON should keep its original text up to the byte limit"
+            );
+        }
+    }
+
+    // S-CH-14
+    #[test]
+    fn resolved_without_app_closed_reads_false() {
+        for value in [
+            json!({"type":"permission_resolved","request_id":"r","decision":{"type":"allow"},"auto":false}),
+            json!({"type":"question_resolved","request_id":"r","answers":null,"auto":true}),
+        ] {
+            let event: AgentEvent = serde_json::from_value(value).unwrap();
+            assert_eq!(
+                serde_json::to_value(event).unwrap()["app_closed"],
+                false,
+                "legacy resolution should default app_closed to false"
+            );
+        }
+    }
 
     // S-TEAM-2
     #[test]
@@ -238,8 +323,9 @@ mod tests {
                     request_id: "r".into(),
                     decision: PermissionDecision::Allow,
                     auto: false,
+                    app_closed: false,
                 },
-                json!({ "type": "permission_resolved", "request_id": "r", "decision": { "type": "allow" }, "auto": false }),
+                json!({ "type": "permission_resolved", "request_id": "r", "decision": { "type": "allow" }, "auto": false, "app_closed": false }),
             ),
             (
                 AgentEvent::ToolStarted {

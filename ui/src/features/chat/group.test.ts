@@ -17,7 +17,7 @@ const fileChanged = (id: string, path: string) => at({ type: "file_changed", id,
 const turnDone = () => at({ type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null });
 const permReq = (request_id: string) => at({ type: "permission_requested", request_id, tool: "Write", input: {}, reason: null, deadline: "2026-11-17T09:10:00Z" });
 const permRes = (request_id: string, decision: "allow" | "deny") =>
-  at({ type: "permission_resolved", request_id, decision: decision === "allow" ? { type: "allow" } : { type: "deny", reason: null }, auto: false });
+  at({ type: "permission_resolved", request_id, decision: decision === "allow" ? { type: "allow" } : { type: "deny", reason: null }, auto: false, app_closed: false });
 const tools = (b: Block | undefined) => b as Extract<Block, { kind: "tools" }>;
 
 // S-TEAM-2
@@ -162,6 +162,14 @@ test("the Windows shell tool is a command, any other tool is a tool, and a file 
   expect(b).toHaveLength(1);
   expect(b[0]).toMatchObject({ commands: 2, other: 1, edits: 3 });
   expect(toolSummary(tools(b[0]), t)).toBe("Ran 2 commands, edited 3 files, used 1 tool");
+});
+
+// S-CH-13
+test("a Claude file change (`<tool id>:0`, after the tool finished) belongs to its Edit and is not counted twice", () => {
+  const b = groupTranscript([tool("edit", "Edit"), done("edit", true), fileChanged("edit:0", "x.ts"), tool("w", "Write"), done("w", true), fileChanged("w:0", "y.ts")]);
+  expect(b).toHaveLength(1);
+  expect(b[0]).toMatchObject({ edits: 2 });
+  expect(toolSummary(tools(b[0]), t)).toBe("Edited 2 files");
 });
 
 test("turn_completed ends a run, thinking and text break it, and rate limits and deltas are invisible", () => {

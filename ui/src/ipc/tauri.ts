@@ -14,6 +14,7 @@ import type { AvailableShells } from "../bindings/AvailableShells";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -127,6 +128,10 @@ export class TauriApi implements Api {
     return invoke<TeamView>("team_view", { leadId });
   }
 
+  teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView> {
+    return invoke<TeamView>("team_budget_set", { leadId, budget });
+  }
+
   teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
     return invoke("team_restore", { leadId });
   }
@@ -161,6 +166,18 @@ export class TauriApi implements Api {
 
   appInfo(): Promise<AppInfo> {
     return invoke<AppInfo>("app_info");
+  }
+
+  appQuit(force: boolean): Promise<void> {
+    return invoke("app_quit", { force });
+  }
+
+  appQuitPending(): Promise<RunningWork | null> {
+    return invoke("app_quit_pending");
+  }
+
+  appQuitCancel(): Promise<void> {
+    return invoke("app_quit_cancel");
   }
 
   settingsGet(): Promise<Settings> {

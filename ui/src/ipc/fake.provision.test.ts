@@ -37,3 +37,21 @@ it("fake_provision_terminal", async () => {
   expect(next).not.toBe(key);
   await api.ptyKillAll();
 });
+
+// S-OPS-2
+it("fake provision terminal finishes without retaining typed input", async () => {
+  const api = new FakeApi();
+  const key = await api.provisionTerminal("wsl:Ubuntu", ["tmux"], 80, 24, () => {});
+  await api.ptyWrite(key, "pretend-password\r");
+  expect((await api.ptyList()).some(pty => pty.id === key)).toBe(false);
+  expect((await api.provisionCheck("wsl:Ubuntu")).items.find(item => item.key === "tmux")!.state).toBe("ready");
+  expect(JSON.stringify(api.calls)).not.toContain("pretend-password");
+});
+
+// S-OPS-2
+it("fake provision refuses a stopped distro", async () => {
+  const api = new FakeApi();
+  api.seed.wslDistros!.find(d => d.name === "Ubuntu")!.state = "stopped";
+  await expect(api.provisionTerminal("wsl:Ubuntu", ["tmux"], 80, 24, () => {})).rejects.toThrow("provision_host");
+  expect(await api.ptyList()).toHaveLength(0);
+});

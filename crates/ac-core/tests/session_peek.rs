@@ -99,6 +99,7 @@ fn peek_reads_the_tail_and_leaves_the_read_marks_alone() {
                 request_id: "req-1".into(),
                 decision: PermissionDecision::Allow,
                 auto: false,
+                app_closed: false,
             },
         )
         .unwrap();

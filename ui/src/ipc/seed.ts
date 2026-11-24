@@ -423,17 +423,25 @@ export function defaultSeed(): Seed {
       },
     },
     wslDistros: [
-      { name: "ac-demo-running", state: "running", version: 2, isDefault: true, hostId: null, sessions: 2, working: 0 },
-      { name: "ac-demo-stopped", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
+      { name: "Ubuntu", state: "running", version: 2, isDefault: true, hostId: "wsl:Ubuntu", sessions: 2, working: 0 },
+      { name: "Debian", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
     ],
-    backups: [],
-    dirtyBackupHosts: [],
+    backups: [
+      { id: "demo-work-complete", hostId: "wsl:Ubuntu", hostName: "Ubuntu", kind: "work", reason: "manual", path: "C:/demo/backups/ubuntu/20261124-090000", bytes: 5308416, complete: true, createdAt: new Date(now - 3 * 3600000).toISOString(), worktrees: [
+        { path: "/home/demo/work/api", sessionId: null, patchBytes: 4096, untrackedFiles: 3, skippedFiles: ["recordings/demo-video.mp4"], bundleCommits: 2, statusSkipped: null },
+        { path: "/home/demo/work/web", sessionId: null, patchBytes: 12288, untrackedFiles: 2, skippedFiles: [], bundleCommits: 1, statusSkipped: null },
+      ] },
+      { id: "demo-work-missing", hostId: "wsl:Ubuntu", hostName: "Ubuntu", kind: "work", reason: "before_stop", path: "C:/demo/backups/ubuntu/20261123-150000", bytes: 0, complete: true, createdAt: new Date(now - 11 * 3600000).toISOString(), worktrees: [
+        { path: "/home/demo/work/legacy", sessionId: null, patchBytes: 0, untrackedFiles: 0, skippedFiles: [], bundleCommits: 0, statusSkipped: "git_config_unsafe" },
+      ] },
+      { id: "demo-distro-debian", hostId: null, hostName: "Debian", kind: "distro", reason: "manual", path: "C:/demo/backups/wsl/Debian.tar", bytes: 1288490189, complete: true, createdAt: new Date(now - 2 * 86400000).toISOString(), worktrees: [] },
+    ],
+    dirtyBackupHosts: ["wsl:Ubuntu"],
     scrollStates: {},
     restoreOutcomes: {},
-    // The two terminal sessions of the seed: a lost entry is always a session that exists (Rust reads it from the row).
+    // A lost entry always belongs to a session that exists (Rust reads it from the row).
     lostEntries: [
       { sessionId: "s-sleep", hostId: "ssh:build-box", teamLeadId: "demo-team-lead", reason: "host_rebooted", foundAt: new Date(now).toISOString(), conversation: null },
-      { sessionId: "s-exit", hostId: "wsl:Ubuntu", teamLeadId: null, reason: "wsl_stopped", foundAt: new Date(now).toISOString(), conversation: null },
     ],
     monitorSnapshots: [
       {
@@ -444,7 +452,7 @@ export function defaultSeed(): Seed {
         net_rx_bps: 125_000, net_tx_bps: 24_000, uptime_s: 86_400, alerts: [],
       },
       {
-        host_id: "wsl:Ubuntu", state: "stopped", sample: null, per_core: [], disks: [],
+        host_id: "wsl:Ubuntu", state: "running", sample: history[719]!, per_core: [12, 18, 8, 21], disks: [{ mount: "/", free_gb: 50, total_gb: 100 }],
         health: null,
         net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [],
       },
@@ -517,7 +525,7 @@ export function defaultSeed(): Seed {
     },
     hosts: [
       { id: "local", kind: "local", name: "DESKTOP-DEMO", distro: null, enabled: true, target: null, work_root: null },
-      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: false, target: null, work_root: null },
+      { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true, target: null, work_root: "/home/demo/work" },
     ],
     watchdogReport: { ok: true, procs: [], owner: [], findings: [], skipped: 0 },
     rebootCheck: {
@@ -526,7 +534,7 @@ export function defaultSeed(): Seed {
     },
     rebootPhases: ["following", "back"],
     sshAliases: ["build-box", "staging"],
-    sessions: seedSessions(projects),
+    sessions: seedSessions(projects).map(session => ["s-wait", "s-ticket"].includes(session.id) ? { ...session, host_id: "wsl:Ubuntu" } : session),
     // System default is virtual; only explicitly added isolated logins are stored.
     accounts: [],
     // both default logins are signed in, as on the machine of someone who has used the CLIs

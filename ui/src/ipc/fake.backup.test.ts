@@ -5,6 +5,7 @@ import { defaultSeed } from "./seed";
 // S-OPS-6
 it("fake_backup_create_list_delete", async () => {
   const seed = defaultSeed();
+  seed.backups = [];
   seed.hosts.push({ id: "ssh:demo", name: "demo", kind: "ssh", target: "demo", distro: null, enabled: true, work_root: "/work" });
   Object.assign(seed, { dirtyBackupHosts: ["ssh:demo"] });
   const api = new FakeApi(seed);

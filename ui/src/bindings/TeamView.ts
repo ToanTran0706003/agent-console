@@ -2,4 +2,4 @@
 import type { QueuedWorker } from "./QueuedWorker";
 import type { SpawnRequest } from "./SpawnRequest";
 
-export type TeamView = { lead_id: string, queued: Array<QueuedWorker>, spawn_requests: Array<SpawnRequest>, running: number, per_session_limit: number, tokens_used: number, token_budget: number, paused: boolean, };
+export type TeamView = { lead_id: string, queued: Array<QueuedWorker>, spawn_requests: Array<SpawnRequest>, running: number, per_session_limit: number, tokens_used: number, token_budget: number, budget_custom: boolean, paused: boolean, };

@@ -146,6 +146,7 @@ fn resolved(t: &Harness) -> Vec<Resolved> {
                 request_id,
                 answers,
                 auto,
+                ..
             } => Some((request_id, answers, auto)),
             _ => None,
         })

@@ -1,6 +1,7 @@
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
+use crate::agents::event::AgentEvent;
 use crate::model::{PermissionMode, Session, TeamRole, TranscriptItem, TranscriptPage, Worktree};
 use crate::{CoreError, Result};
 
@@ -222,7 +223,20 @@ fn team_columns(team: &Option<TeamRole>) -> (Option<&str>, Option<&str>) {
 
 pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {
     let tx = conn.transaction()?;
+    if let Some(TeamRole::Worker { lead_id }) = get(&tx, &s.id)?.team {
+        let used = count_tokens(&tx, &s.id, TokenCount::default())?.tokens;
+        if used > 0 {
+            let spent = removed_worker_tokens(&tx, &lead_id)?.saturating_add(used);
+            tx.execute(
+                "INSERT OR REPLACE INTO settings(key,value_json) VALUES ('team.spent:' || ?1, ?2)",
+                params![lead_id, spent.to_string()],
+            )?;
+        }
+    }
     tx.execute("DELETE FROM sessions WHERE id = ?1", [&s.id])?;
+    if s.team == Some(TeamRole::Lead) {
+        forget_deleted_team_budgets(&tx)?;
+    }
     if let Some(w) = &s.worktree {
         tx.execute("DELETE FROM worktrees WHERE id = ?1", [&w.id])?;
     }
@@ -230,14 +244,84 @@ pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn forget_deleted_team_budgets(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE (key GLOB 'team.budget:*' OR key GLOB 'team.spent:*') AND NOT EXISTS (
+            SELECT 1 FROM sessions WHERE id=substr(settings.key,instr(settings.key,':')+1)
+        )",
+        [],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn removed_worker_tokens(conn: &Connection, lead_id: &str) -> Result<u64> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM settings WHERE key='team.spent:' || ?1",
+            [lead_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(raw
+        .map(|raw| serde_json::from_str(&raw).map_err(invalid))
+        .transpose()?
+        .unwrap_or_default())
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TokenCount {
+    pub(crate) seq: i64,
+    pub(crate) tokens: u64,
+}
+
+/// Adds the completed turns after the last counted transcript row.
+pub(crate) fn count_tokens(conn: &Connection, id: &str, seen: TokenCount) -> Result<TokenCount> {
+    let newest = transcript_page(conn, id, None, 1)?
+        .items
+        .last()
+        .map(|item| item.seq);
+    let Some(newest) = newest.filter(|seq| *seq > seen.seq) else {
+        return Ok(seen);
+    };
+    let limit = (newest - seen.seq).min(500) as u32;
+    let mut counted = seen;
+    let mut before = None;
+    loop {
+        let page = transcript_page(conn, id, before, limit)?;
+        let mut reached = !page.has_more;
+        for item in page.items.iter().rev() {
+            if item.seq <= seen.seq {
+                reached = true;
+                break;
+            }
+            counted.seq = counted.seq.max(item.seq);
+            if let AgentEvent::TurnCompleted {
+                input_tokens,
+                output_tokens,
+                ..
+            } = &item.event
+            {
+                counted.tokens = counted
+                    .tokens
+                    .saturating_add(input_tokens.unwrap_or(0))
+                    .saturating_add(output_tokens.unwrap_or(0));
+            }
+        }
+        match page.items.first() {
+            Some(oldest) if !reached => before = Some(oldest.seq),
+            _ => return Ok(counted),
+        }
+    }
+}
+
 pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptItem>> {
     let mut stmt = conn
-        .prepare("SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 ORDER BY seq")?;
+        .prepare("SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 ORDER BY seq")?;
     let rows = stmt.query_map([id], |r| {
         Ok((
             r.get::<_, i64>(0)?,
             r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
+            r.get::<_, Vec<u8>>(2)?,
         ))
     })?;
     let mut items = Vec::new();
@@ -246,7 +330,7 @@ pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptIt
         items.push(TranscriptItem {
             seq,
             at,
-            event: serde_json::from_str(&json).map_err(invalid)?,
+            event: AgentEvent::decode_stored(&json),
         });
     }
     Ok(items)
@@ -267,7 +351,7 @@ pub(crate) fn transcript_page(
     // inclusive maximum includes every sequence when there is no cursor.
     let comparison = if before_seq.is_some() { "<" } else { "<=" };
     let mut stmt = conn.prepare(&format!(
-        "SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 ORDER BY seq DESC LIMIT ?3"
+        "SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 ORDER BY seq DESC LIMIT ?3"
     ))?;
     let rows = stmt.query_map(
         params![id, before_seq.unwrap_or(i64::MAX), limit + 1],
@@ -275,7 +359,7 @@ pub(crate) fn transcript_page(
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
+                r.get::<_, Vec<u8>>(2)?,
             ))
         },
     )?;
@@ -290,7 +374,7 @@ pub(crate) fn transcript_page(
         items.push(TranscriptItem {
             seq,
             at,
-            event: serde_json::from_str(&json).map_err(invalid)?,
+            event: AgentEvent::decode_stored(&json),
         });
     }
     items.reverse();

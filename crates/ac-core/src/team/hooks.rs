@@ -292,6 +292,7 @@ fn finish(
             request_id: id.into(),
             decision: decision.clone().unwrap_or_else(deny),
             auto: decision.is_none(),
+            app_closed: false,
         },
         remaining,
     );
@@ -302,6 +303,7 @@ fn finish(
                 request_id: id.into(),
                 decision: deny(),
                 auto: true,
+                app_closed: false,
             },
         );
     }

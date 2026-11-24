@@ -14,6 +14,7 @@ import { Tooltip } from "../../../../ui/Tooltip";
 import { Switch } from "../../../../ui/Switch";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
+import { scrollWithin } from "../../scrollWithin";
 import type { SectionProps } from "../../controls";
 import "../../../accounts/accounts.css";
 
@@ -123,7 +124,15 @@ export function AccountsSection({ visible }: SectionProps & { searching?: boolea
     const store = useAccounts.getState();
     void store.syncOrca().then(() => Promise.all([store.refreshHealth(), store.checkAccounts()])).catch(() => setLoadError(t("accounts.loadFailed")));
   }, [api, t]);
-  useEffect(() => { if (target) root.current?.querySelector(`#accounts-${target}`)?.scrollIntoView?.({ block: "start" }); }, [target]);
+  useEffect(() => {
+    if (!target) return;
+    const container = root.current?.closest<HTMLElement>(".settings-content");
+    const section = root.current?.querySelector<HTMLElement>(`#accounts-${target}`);
+    if (!container || !section) return;
+    // The pane jump in SettingsPage resets the scroll to the top in the same commit.
+    const frame = requestAnimationFrame(() => scrollWithin(container, section, "start"));
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
   return <div className="provider-accounts" ref={root}>
     {imported?.detected && visible("accounts.import") && <SettingsGroup><SettingsRow id="accounts.import" label={t("accounts.import.label")} description={t("accounts.import.description", { claude: imported.claude, codex: imported.codex })}>
       <Switch id="accounts.import" aria-label={t("accounts.import.label")} checked={enabled} disabled={syncing} onCheckedChange={next => {

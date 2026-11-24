@@ -36,10 +36,13 @@ type ActivityClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 const ACTIVITY_EMIT_EVERY: Duration = Duration::from_secs(30);
 
+/// When a session was last announced, and the card announced.
+type Announced = (Instant, Session);
+
 struct ActivityEmissions {
     clock: ActivityClock,
     /// Per session: when it was last announced and the card announced (its `updated_at` aside).
-    last: HashMap<String, (Instant, Session)>,
+    last: HashMap<String, Arc<Mutex<Option<Announced>>>>,
 }
 
 /// Tracks all session announcements, including those emitted by lifecycle and naming hooks.
@@ -53,11 +56,17 @@ impl SessionEvents {
     /// card last ANNOUNCED (not the row before it), so an activity skipped by the window surfaces with the first
     /// append after it, and a stale snapshot announced out of order is corrected by the next append.
     fn emit_session_changed(&self, session: Session, force: bool) {
-        // The lock is held across the emit so the card recorded is always the one the UI got last (two appends of one
-        // session racing cannot record one order and announce the other). The sink never calls back into sessions.
-        let mut activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = (activity.clock)();
-        let quiet = activity.last.get(&session.id).is_some_and(|(at, card)| {
+        let (clock, slot) = {
+            let mut activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
+            let slot = activity.last.entry(session.id.clone()).or_default().clone();
+            (activity.clock.clone(), slot)
+        };
+        // One announcement of a session at a time, held across the emit, so the card recorded is always the one the
+        // UI got last (two appends racing cannot record one order and announce the other). Other sessions never wait.
+        // ponytail: an entry re-created by an announcement racing a delete stays; prune by age if that ever matters.
+        let mut last = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = clock();
+        let quiet = last.as_ref().is_some_and(|(at, card)| {
             now.duration_since(*at) < ACTIVITY_EMIT_EVERY
                 && Session {
                     updated_at: card.updated_at.clone(),
@@ -67,11 +76,7 @@ impl SessionEvents {
         if quiet && !force {
             return;
         }
-        // ponytail: no DB lookup here (an emit can run while a caller holds the connection); an announcement
-        // racing a delete may leave one entry behind for a removed id. Prune by age if that ever matters.
-        activity
-            .last
-            .insert(session.id.clone(), (now, session.clone()));
+        *last = Some((now, session.clone()));
         self.inner.emit(CoreEvent::SessionChanged(session));
     }
 
@@ -919,11 +924,11 @@ impl SessionService {
         let conn = self.db.conn();
         // the LIKE only narrows the rows (`_` in a key matches any one character); each one is read to be sure
         let mut stmt = conn.prepare(
-            "SELECT event_json FROM transcript WHERE session_id = ?1 AND event_json LIKE '%' || ?2 || '%'",
+            "SELECT CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND event_json LIKE '%' || ?2 || '%'",
         )?;
-        let rows = stmt.query_map(rusqlite::params![id, text], |row| row.get::<_, String>(0))?;
+        let rows = stmt.query_map(rusqlite::params![id, text], |row| row.get::<_, Vec<u8>>(0))?;
         for json in rows {
-            if let Ok(AgentEvent::Notice { text: found }) = serde_json::from_str(&json?) {
+            if let AgentEvent::Notice { text: found } = AgentEvent::decode_stored(&json?) {
                 if found == text {
                     return Ok(true);
                 }
@@ -936,7 +941,7 @@ impl SessionService {
     pub fn transcript_tail(&self, id: &str, limit: usize) -> Result<Vec<TranscriptItem>> {
         let conn = self.db.conn();
         queries::get(&conn, id)?;
-        let mut stmt = conn.prepare("SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2")?;
+        let mut stmt = conn.prepare("SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2")?;
         let mut items = stmt
             .query_map(
                 rusqlite::params![id, i64::try_from(limit).unwrap_or(i64::MAX)],
@@ -944,7 +949,7 @@ impl SessionService {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
+                        r.get::<_, Vec<u8>>(2)?,
                     ))
                 },
             )?
@@ -953,8 +958,7 @@ impl SessionService {
                 Ok(TranscriptItem {
                     seq,
                     at,
-                    event: serde_json::from_str(&json)
-                        .map_err(|e| CoreError::Invalid(format!("session data: {e}")))?,
+                    event: AgentEvent::decode_stored(&json),
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -1448,6 +1452,11 @@ impl SessionService {
         ev: AgentEvent,
         remaining: Option<StateInput<'_>>,
     ) -> Result<TranscriptItem> {
+        if matches!(ev, AgentEvent::Unknown { .. }) {
+            return Err(CoreError::Invalid(
+                "unknown transcript events are read-only".into(),
+            ));
+        }
         let ticket_pattern = if matches!(ev, AgentEvent::UserMessage { .. }) {
             let session = self.get(id)?;
             self.projects
@@ -1501,7 +1510,11 @@ impl SessionService {
                 (&session.ticket, ticket_pattern.as_deref(), &ev)
             {
                 let has_user: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM transcript WHERE session_id = ?1 AND json_extract(event_json, '$.type') = 'user_message')", [id], |r| r.get(0))?;
+                    "SELECT EXISTS(SELECT 1 FROM transcript WHERE session_id = ?1
+                     AND CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.type') END = 'user_message')",
+                    [id],
+                    |r| r.get(0),
+                )?;
                 if !has_user {
                     session.ticket = crate::ledger::ticket::detect_ticket(
                         pattern,
