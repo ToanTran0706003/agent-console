@@ -52,7 +52,9 @@ it("view crashes leave the sidebar usable across Chat, Settings and Split view",
   expect(await screen.findByText(/Chat render failed/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Settings" }));
   expect(await screen.findByText(/Settings render failed/)).toBeInTheDocument();
+  expect(screen.queryByText(/Chat render failed/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Split view" }));
   expect(await screen.findByText(/Split render failed/)).toBeInTheDocument();
+  expect(screen.queryByText(/Chat render failed/)).not.toBeInTheDocument();
   expect(screen.getByRole("navigation", { name: "Sidebar" })).toBeInTheDocument();
 });

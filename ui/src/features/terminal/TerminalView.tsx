@@ -101,8 +101,7 @@ function isFindShortcut(e: KeyboardEvent) {
  * because the session's state must stay the agent's. Unmounting leaves the PTY running: the next mount attaches again and
  * gets the backlog.
  */
-export function TerminalView(props: { session: Session }) {
-  const { session } = props;
+export function TerminalView({ session, hidden = false }: { session: Session; hidden?: boolean }) {
   const id = session.id;
   const t = useT();
   const api = useApi();
@@ -115,6 +114,8 @@ export function TerminalView(props: { session: Session }) {
   translate.current = t;
   const host = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
+  const isHidden = useRef(hidden);
+  const wasHidden = useRef(hidden);
   const attached = useRef<{
     term: Terminal;
     fit(): void;
@@ -132,6 +133,14 @@ export function TerminalView(props: { session: Session }) {
   const [restartedOver, setRestartedOver] = useState<number | null>(null);
   const exit = lastExit(useTranscript(s => s.bySession[id]));
   const previousState = useRef(session.state);
+  const attachAttempt = useRef<{ state: Session["state"] } | null>(null);
+
+  useLayoutEffect(() => {
+    isHidden.current = hidden;
+    if (hidden && document.activeElement instanceof HTMLElement && pane.current?.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+  }, [hidden]);
 
   useEffect(() => {
     const el = host.current!;
@@ -149,7 +158,7 @@ export function TerminalView(props: { session: Session }) {
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon(activateLink));
     term.open(el);
-    fitAddon.fit();
+    if (!isHidden.current) fitAddon.fit();
     const loadSearch = () => {
       const addon = new SearchAddon({ highlightLimit: FIND_LIMIT });
       term.loadAddon(addon);
@@ -191,6 +200,8 @@ export function TerminalView(props: { session: Session }) {
     const write = (data: string) => void api.ptyWrite(id, data).catch(() => {});
     const open = (restart = false) => {
       const { cols, rows } = term;
+      const attempt = { state: previousState.current };
+      attachAttempt.current = attempt;
       return api
         .ptyOpen(id, cols, rows, data => {
           if (live) term.write(data);
@@ -202,6 +213,7 @@ export function TerminalView(props: { session: Session }) {
             if (live && (term.cols !== cols || term.rows !== rows)) void api.ptyResize(id, term.cols, term.rows).catch(() => {});
           },
           e => {
+            if (attachAttempt.current === attempt) attachAttempt.current = null;
             // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
             const error = describeError(e);
             const limit = /^Too many terminals open \(limit (\d+)\)/.exec(error.detail)?.[1];
@@ -210,6 +222,8 @@ export function TerminalView(props: { session: Session }) {
         );
     };
     const refit = () => {
+      if (isHidden.current) return;
+      window.clearTimeout(resizeTimer);
       fitAddon.fit();
       void api.ptyResize(id, term.cols, term.rows).catch(() => {});
     };
@@ -319,6 +333,7 @@ export function TerminalView(props: { session: Session }) {
       if (session_id === id && item.event.type === "turn_completed" && current.current.attention_highlight && !pane.current?.contains(document.activeElement)) setAttention(true);
     });
     const paste = (e: MouseEvent) => {
+      if (isHidden.current) return;
       if (e.type === "contextmenu" && e.ctrlKey) return;
       const enabled = e.type === "contextmenu" ? current.current.right_click_paste : e.button === 1 && current.current.middle_click_paste;
       if (!enabled) return;
@@ -327,7 +342,7 @@ export function TerminalView(props: { session: Session }) {
       if (e.type === "auxclick") {
         if (selectionBuffer) { term.paste(selectionBuffer); term.focus(); }
       } else {
-        void navigator.clipboard?.readText().then(text => { if (live) { term.paste(text); term.focus(); } }).catch(() => {});
+        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current) { term.paste(text); term.focus(); } }).catch(() => {});
       }
     };
     el.addEventListener("contextmenu", paste, true);
@@ -348,6 +363,7 @@ export function TerminalView(props: { session: Session }) {
       (back ? (items.filter(item => !after(item)).at(-1) ?? items.at(-1)) : (items.find(after) ?? items[0]))?.focus();
     };
     term.attachCustomKeyEventHandler(e => {
+      if (isHidden.current) return false;
       if (composing(e)) return true;
       if (e.type === "keydown" && isFindShortcut(e)) {
         e.preventDefault();
@@ -371,9 +387,12 @@ export function TerminalView(props: { session: Session }) {
 
     // The fit follows the container at once; the PTY hears about the final size once.
     const observer = new ResizeObserver(() => {
+      if (isHidden.current) return;
       fitAddon.fit();
       window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(() => void api.ptyResize(id, term.cols, term.rows).catch(() => {}), 100);
+      resizeTimer = window.setTimeout(() => {
+        if (!isHidden.current) void api.ptyResize(id, term.cols, term.rows).catch(() => {});
+      }, 100);
     });
     observer.observe(el);
 
@@ -381,10 +400,12 @@ export function TerminalView(props: { session: Session }) {
     queueMicrotask(() => {
       if (live) void open();
     });
-    term.focus();
+    if (!isHidden.current) term.focus();
 
     return () => {
+      // ponytail: The PTY channel cannot be detached here. Follow-up: cancellable attach per view.
       live = false;
+      attachAttempt.current = null;
       attached.current = null;
       window.clearTimeout(resizeTimer);
       observer.disconnect();
@@ -404,12 +425,25 @@ export function TerminalView(props: { session: Session }) {
   }, [api, id]);
 
   useEffect(() => {
+    if (!hidden && wasHidden.current) {
+      attached.current?.fit();
+      attached.current?.term.focus();
+    }
+    wasHidden.current = hidden;
+  }, [hidden]);
+
+  useEffect(() => {
     const before = previousState.current;
+    if (before === session.state) return;
     previousState.current = session.state;
-    // Reconnect can finish while this offline view remains mounted. Subscribe to the explicit new attachment.
+    const attachedFrom = attachAttempt.current?.state;
+    attachAttempt.current = null;
     const remote = session.host_id !== "local" && /^\/(?!\/)/.test(session.worktree?.path ?? "");
-    if ((before === "disconnected" || (remote && ["sleeping", "exited", "error"].includes(before)))
-      && (session.state === "starting" || session.state === "waiting_input")) {
+    const starting = session.state === "starting" || session.state === "waiting_input";
+    const running = starting || session.state === "working" || session.state === "needs_permission";
+    const replaced = before === "sleeping" || before === "exited" || (before === "error" && starting);
+    // Wake and reconnect can replace the PTY while the view remains mounted. A local open can itself start the PTY.
+    if (running && (before === "disconnected" || (replaced && (remote || attachedFrom !== before)))) {
       void attached.current?.open();
     }
   }, [session.state, session.host_id, session.worktree?.path]);
@@ -425,7 +459,7 @@ export function TerminalView(props: { session: Session }) {
   }, [settings]);
 
   useLayoutEffect(() => {
-    if (findOpen) findInput.current?.focus();
+    if (findOpen && !isHidden.current) findInput.current?.focus();
   }, [findOpen]);
 
   function closeFind() {

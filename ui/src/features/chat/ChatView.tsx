@@ -7,7 +7,7 @@ import { useUnsent } from "../../state/unsent";
 import { DiffPage } from "../changes/DiffPage";
 import { FilePage } from "../files/FilePage";
 import { useHotkey } from "../../ui/hotkeys";
-import { TerminalView } from "../terminal/TerminalView";
+import { TerminalSlot } from "../terminal/TerminalStack";
 import useChatAppearance from "../settings/panes/chat/effects";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
@@ -77,21 +77,18 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
     <section ref={root} className={`chat${session.mode === "chat" && shownViewer === null ? " chat-column" : ""}`} aria-label={session.title}>
       <ChatHeader session={session} />
       <div className="chat-panel">
+        <TerminalSlot sessionId={session.mode === "terminal" && !shownViewer ? session.id : undefined} />
         {shownViewer?.kind === "diff" ? (
           <DiffPage key={`diff-${session.id}`} session={session} viewer={shownViewer} />
         ) : shownViewer?.kind === "file" ? (
           <FilePage key={`file-${session.id}`} session={session} viewer={shownViewer} />
-        ) : session.mode === "terminal" ? (
-          <div className="chat-slot" data-testid="terminal-slot">
-            <TerminalView key={session.id} session={session} />
-          </div>
-        ) : (
+        ) : session.mode === "chat" ? (
           <div className="chat-body" data-testid="chat-body">
             <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} />
             {/* a blank session has no agent: there is nobody to message */}
             {session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /> : null}
           </div>
-        )}
+        ) : null}
       </div>
     </section>
   );
