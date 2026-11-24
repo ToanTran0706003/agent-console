@@ -191,6 +191,10 @@ fn main() {
     }
     let mut prompt = String::new();
     io::stdin().read_to_string(&mut prompt).unwrap();
+    if std::path::Path::new("fail-with-stderr").exists() {
+        eprintln!("sk-test-SECRET-123");
+        std::process::exit(1);
+    }
     if std::path::Path::new("spawn-descendant").exists() {
         fs::write("root.pid", std::process::id().to_string()).unwrap();
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
@@ -227,6 +231,85 @@ fn main() {
         String::from_utf8_lossy(&output.stderr)
     );
     exe
+}
+
+async fn assert_private_draft_failure(response: Option<&str>, expected: &str) {
+    assert_private_draft_failure_coded(
+        response,
+        expected,
+        ac_core::error::ErrorCode::DraftAgentFailed,
+    )
+    .await;
+}
+
+async fn assert_private_draft_failure_coded(
+    response: Option<&str>,
+    expected: &str,
+    code: ac_core::error::ErrorCode,
+) {
+    let (data, _repo, core, session) = setup(true, true);
+    let exe = fake_program(data.path());
+    let settings = core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some(exe.to_string_lossy().into_owned())),
+            ..Default::default()
+        })
+        .unwrap();
+    let cwd = std::path::Path::new(&session.cwd);
+    if let Some(response) = response {
+        std::fs::write(cwd.join("response.json"), response).unwrap();
+    } else {
+        std::fs::write(cwd.join("fail-with-stderr"), "").unwrap();
+    }
+    let error = ac_core::ledger::draft::run_draft("draft", None, &settings, cwd)
+        .await
+        .unwrap_err();
+    let detail = error.to_string();
+    let ipc = ac_core::error::ipc_error(&error);
+    let draft = core.ledger.draft(&session.id).await.unwrap();
+    assert_eq!(draft.source, DraftSource::Template);
+    let note = draft.note.unwrap();
+    for (surface, value) in [("detail", &detail), ("IPC", &ipc), ("note", &note)] {
+        assert!(
+            !value.contains("sk-test-SECRET-123"),
+            "draft {surface} leaked process output"
+        );
+    }
+    assert_eq!(error.code(), code);
+    assert_eq!(detail, expected);
+    assert_eq!(
+        ipc,
+        ac_core::error::ipc_error(&ac_core::CoreError::coded(code, expected))
+    );
+    assert_eq!(note, format!("Drafted from the template only: {expected}"));
+}
+
+// S-LG-3 / S-GL-13
+#[tokio::test]
+async fn stderr_is_private_on_draft_exit() {
+    assert_private_draft_failure(None, "Draft agent failed (exit code 1).").await;
+}
+
+// S-LG-3 / S-GL-13
+#[tokio::test]
+async fn stderr_is_private_on_draft_error_result() {
+    assert_private_draft_failure(
+        Some(r#"{"is_error":true,"result":"sk-test-SECRET-123"}"#),
+        "Draft agent reported an error.",
+    )
+    .await;
+}
+
+// S-LG-3 / S-GL-13: a parse error of the agent's stdout never quotes what it printed.
+#[tokio::test]
+async fn stdout_is_private_on_draft_invalid_json() {
+    assert_private_draft_failure_coded(
+        Some("sk-test-SECRET-123 {"),
+        "Draft agent returned invalid JSON.",
+        ac_core::error::ErrorCode::InvalidDraftAgentJson,
+    )
+    .await;
 }
 
 // S-LG-3: cancellation owns the entire draft CLI tree, even when output pipes survive the root.
@@ -340,7 +423,10 @@ async fn agent_draft_uses_json_stdin_worktree_and_default_account() {
     .unwrap();
     let failed = core.ledger.draft(&s.id).await.unwrap();
     assert_eq!(failed.source, DraftSource::Template);
-    assert!(failed.note.unwrap().contains("draft denied"));
+    assert_eq!(
+        failed.note.as_deref(),
+        Some("Drafted from the template only: Draft agent reported an error.")
+    );
     std::fs::write(cwd.join("response.json"), "not json").unwrap();
     assert_eq!(
         core.ledger.draft(&s.id).await.unwrap().source,

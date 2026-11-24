@@ -561,6 +561,33 @@ pub fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Route raw child-process failure output to the application log file only.
+pub const PRIVATE_PROCESS_OUTPUT_TARGET: &str = "ac_core::private_process_output";
+
+pub(crate) fn warn_process_output(operation: &str, output: &str) {
+    let start = output.ceil_char_boundary(output.len().saturating_sub(2 * 1024));
+    tracing::warn!(
+        target: PRIVATE_PROCESS_OUTPUT_TARGET,
+        operation,
+        output = ?&output[start..],
+        "child process reported a failure"
+    );
+}
+
+pub(crate) fn process_exit_error(
+    code: crate::error::ErrorCode,
+    operation: &str,
+    exit_code: Option<i32>,
+    stderr: &str,
+) -> crate::CoreError {
+    warn_process_output(operation, stderr);
+    let detail = match exit_code {
+        Some(exit_code) => format!("{operation} failed (exit code {exit_code})."),
+        None => format!("{operation} failed (no exit code)."),
+    };
+    crate::CoreError::coded(code, detail)
+}
+
 /// What a command printed and whether it succeeded.
 pub struct Captured {
     pub success: bool,

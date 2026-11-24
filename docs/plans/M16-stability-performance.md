@@ -658,6 +658,13 @@ pub fn ipc_error(e: &CoreError) -> String;   // "[<code>] <detail>"  (D5)
 **Review:** code; security (no new logging of details); the inventory is complete for the files listed (reviewer greps
 for capitalised literals in `CoreError::…(` again).
 
+> NOTE (M16-FU-stderr, CEO ruling 24/11, done): the source control recipe agent, the ledger draft agent and the
+> worktree setup script now report fixed text + exit code (`recipe_agent_failed`, `draft_agent_failed`, invalid JSON
+> codes); raw stderr, an `is_error` result and serde parse errors go only to the local log target
+> `ac_core::private_process_output` (last 2 KB, dropped from the stderr fallback), never to a transcript, note or IPC.
+> Follow-ups found by the security review, not done here: `open.rs:122` (VS Code launcher stderr),
+> `git/mod.rs:332` (git and commit-hook stderr in `GitError::Failed`), `team/launch.rs:207` (icacls stderr).
+
 ### Task M16-T08b (U): Translated error titles everywhere
 
 **Where it is today:** `ui/src/ipc/errorText.ts:2-7` returns the raw message; 61 UI files show it.

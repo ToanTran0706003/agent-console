@@ -1868,6 +1868,56 @@ fn g2_model_and_effort_defaults_are_saved_per_agent() {
     }
 }
 
+// S-SE-5 / S-GL-13
+#[cfg(windows)]
+#[test]
+fn stderr_is_private_on_waited_setup_exit() {
+    let repo = TestRepo::new();
+    let (core, project) = g2_core(&repo);
+    g2_workflow(
+        &core,
+        &project,
+        serde_json::json!({
+            "setup_script": "[Console]::Error.WriteLine('sk-test-SECRET-123'); exit 1",
+            "wait_for_setup": true
+        }),
+    );
+    let error = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: project.id,
+            ..Default::default()
+        })
+        .unwrap_err();
+    let detail = error.to_string();
+    let ipc = ac_core::error::ipc_error(&error);
+    let session = core.sessions.list().unwrap().pop().unwrap();
+    let rows = core.sessions.transcript_tail(&session.id, 100).unwrap();
+    let message = rows
+        .iter()
+        .find_map(|row| match &row.event {
+            AgentEvent::Error { message } => Some(message),
+            _ => None,
+        })
+        .unwrap();
+    for (surface, value) in [("detail", &detail), ("IPC", &ipc), ("transcript", message)] {
+        assert!(
+            !value.contains("sk-test-SECRET-123"),
+            "setup {surface} leaked stderr"
+        );
+    }
+    assert_eq!(
+        error.code(),
+        ac_core::error::ErrorCode::WorktreeScriptFailed
+    );
+    assert_eq!(detail, "setup script failed (exit code 1).");
+    assert_eq!(
+        ipc,
+        "[worktree_script_failed] setup script failed (exit code 1)."
+    );
+    assert_eq!(message, &detail);
+}
+
 // S-SE-5
 #[cfg(windows)]
 #[test]
