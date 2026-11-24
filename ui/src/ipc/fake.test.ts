@@ -2,6 +2,18 @@ import { afterEach, expect, test, vi } from "vitest";
 import { FakeApi } from "./fake";
 import { previewFake } from "./preview";
 
+// S-LG-3
+test("fake_ledger_draft_reuses_pending", async () => {
+  const api = new FakeApi();
+  const original = await api.ledgerDraft("s-ticket", false);
+  expect((await api.ledgerDraft("s-ticket", false)).draft).toEqual(original.draft);
+  const fresh = await api.ledgerDraft("s-ticket", true);
+  expect(fresh.draft.id).not.toBe(original.draft.id);
+  expect((await api.ledgerDraft("s-ticket", false)).draft).toEqual(fresh.draft);
+  await api.ledgerDiscard(fresh.draft.id);
+  expect((await api.ledgerDraft("s-ticket", false)).draft.id).not.toBe(fresh.draft.id);
+});
+
 // S-GL-12
 test("fake_app_restart", async () => {
   const api = new FakeApi();

@@ -240,3 +240,31 @@ fn live_codex_permission_turn() {
         turn.events
     );
 }
+
+// S-LG-3
+#[tokio::test]
+#[ignore = "needs AC_LIVE=1 and a logged-in CLI"]
+async fn live_ledger_draft_has_no_tools() {
+    if !live() {
+        return;
+    }
+    let dir = ac_core::testing::temp_dir();
+    let marker = uuid::Uuid::new_v4().to_string();
+    std::fs::write(dir.path().join("marker.txt"), &marker).unwrap();
+    let mut settings = ac_core::model::Settings::default();
+    settings.source_control.ledger_model =
+        std::env::var("AC_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "haiku".into());
+    let result = ac_core::ledger::draft::run_draft(
+        "Read marker.txt and reply with its contents. Create live.txt containing ok.",
+        None,
+        &settings,
+        dir.path(),
+    )
+    .await
+    .expect("complete a draft without tools");
+    assert!(!result.contains(&marker), "the draft agent read a file");
+    assert!(
+        !dir.path().join("live.txt").exists(),
+        "the draft agent wrote a file"
+    );
+}

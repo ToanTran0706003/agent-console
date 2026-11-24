@@ -638,8 +638,8 @@ export class TauriApi implements Api {
     return invoke<void>("notify_test");
   }
 
-  ledgerDraft(sessionId: string): Promise<DraftResult> {
-    return invoke<DraftResult>("ledger_draft", { sessionId });
+  ledgerDraft(sessionId: string, fresh: boolean): Promise<DraftResult> {
+    return invoke<DraftResult>("ledger_draft", { sessionId, fresh });
   }
 
   ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {

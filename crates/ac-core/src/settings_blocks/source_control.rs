@@ -67,6 +67,7 @@ pub struct SourceControlSettings {
     pub auto_name_session: bool,
     pub ai_enabled: bool,
     pub recipes: Recipes,
+    pub ledger_model: String,
     // Stored only. Arbitrary custom command execution is deliberately unsupported.
     pub custom_command: String,
 }
@@ -80,6 +81,7 @@ impl Default for SourceControlSettings {
             auto_name_session: true,
             ai_enabled: true,
             recipes: Recipes::default(),
+            ledger_model: "haiku".into(),
             custom_command: String::new(),
         }
     }

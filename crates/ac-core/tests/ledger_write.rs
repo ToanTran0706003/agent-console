@@ -75,7 +75,7 @@ fn badge(core: &Core, sid: &str) -> LedgerBadge {
 #[tokio::test]
 async fn write_creates_file_and_marks_logged() {
     let (_data, repo, core, s, sink) = setup();
-    let r = core.ledger.draft(&s.id).await.unwrap();
+    let r = core.ledger.draft(&s.id, false).await.unwrap();
     let body = "## TICKET-12 — Gift\n\n- **Tried, rejected**:\n  - A — evidence: B";
     let d = core.ledger.write(&r.draft.id, body).unwrap();
     assert_eq!(d.status, DraftStatus::Written);
@@ -104,7 +104,7 @@ async fn write_creates_file_and_marks_logged() {
 #[tokio::test]
 async fn write_rereads_file_at_write_time() {
     let (_data, repo, core, s, _) = setup();
-    let r = core.ledger.draft(&s.id).await.unwrap();
+    let r = core.ledger.draft(&s.id, false).await.unwrap();
     std::fs::create_dir_all(repo.path.join("docs")).unwrap();
     std::fs::write(
         repo.path.join("docs/LEDGER.md"),
@@ -129,7 +129,7 @@ async fn write_rereads_file_at_write_time() {
 #[tokio::test]
 async fn write_refuses_path_outside_root() {
     let (_data, _repo, core, s, _) = setup();
-    let r = core.ledger.draft(&s.id).await.unwrap();
+    let r = core.ledger.draft(&s.id, false).await.unwrap();
     let mut config = core.projects.get(&s.project_id).unwrap().config;
     config.ledger.as_mut().unwrap().path = "../escape.md".into();
     core.db
@@ -200,7 +200,7 @@ async fn discard_keeps_file_and_written_history() {
             },
         )
         .unwrap();
-    let r = core.ledger.draft(&s.id).await.unwrap();
+    let r = core.ledger.draft(&s.id, false).await.unwrap();
     core.ledger.discard(&r.draft.id).unwrap();
     let status: String = core
         .db
@@ -214,11 +214,11 @@ async fn discard_keeps_file_and_written_history() {
     assert_eq!(status, "discarded");
     assert!(!repo.path.join("docs/LEDGER.md").exists());
     assert!(badge(&core, &s.id).not_logged);
-    let written = core.ledger.draft(&s.id).await.unwrap();
+    let written = core.ledger.draft(&s.id, false).await.unwrap();
     core.ledger
         .write(&written.draft.id, "## TICKET-12 — Gift")
         .unwrap();
-    let later = core.ledger.draft(&s.id).await.unwrap();
+    let later = core.ledger.draft(&s.id, false).await.unwrap();
     core.ledger.discard(&later.draft.id).unwrap();
     assert!(badge(&core, &s.id).logged);
 }
@@ -226,7 +226,7 @@ async fn discard_keeps_file_and_written_history() {
 #[tokio::test]
 async fn failed_atomic_write_keeps_original_and_draft() {
     let (_data, repo, core, s, _) = setup();
-    let r = core.ledger.draft(&s.id).await.unwrap();
+    let r = core.ledger.draft(&s.id, false).await.unwrap();
     std::fs::create_dir_all(repo.path.join("docs/LEDGER.md.tmp")).unwrap();
     std::fs::write(repo.path.join("docs/LEDGER.md"), "# Original\n").unwrap();
     assert!(core

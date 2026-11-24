@@ -5,10 +5,14 @@ use super::{blocking, ipc_error};
 use crate::state;
 
 #[tauri::command]
-pub async fn ledger_draft(app: AppHandle, session_id: String) -> Result<DraftResult, String> {
+pub async fn ledger_draft(
+    app: AppHandle,
+    session_id: String,
+    fresh: bool,
+) -> Result<DraftResult, String> {
     let core = state::core(&app)?;
     core.ledger
-        .draft(&session_id)
+        .draft(&session_id, fresh)
         .await
         .map_err(|error| ipc_error(&error))
 }
