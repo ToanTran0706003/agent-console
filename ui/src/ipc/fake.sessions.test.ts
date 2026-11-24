@@ -69,7 +69,7 @@ test("seed paths: project roots, repo folders, and each worktree under <repo par
 });
 
 test("s-perm's transcript ends with the pending permission req-1", async () => {
-  const items = await new FakeApi().sessionOpen("s-perm");
+  const { items } = await new FakeApi().sessionOpen("s-perm");
   expect(items.at(-1)?.event).toMatchObject({ type: "permission_requested", request_id: "req-1", tool: "Bash", input: { command: "git push" } });
 });
 

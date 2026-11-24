@@ -40,7 +40,7 @@ import type { SessionPatch } from "../bindings/SessionPatch";
 import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
-import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { TranscriptPage } from "../bindings/TranscriptPage";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
 import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
@@ -384,8 +384,12 @@ export class TauriApi implements Api {
     return invoke<boolean>("session_delete", { id, deleteBranch });
   }
 
-  sessionOpen(id: string): Promise<TranscriptItem[]> {
-    return invoke<TranscriptItem[]>("session_open", { id });
+  sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {
+    return invoke<TranscriptPage>("session_open", { id, limit });
+  }
+
+  sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage> {
+    return invoke<TranscriptPage>("session_transcript_page", { id, beforeSeq, limit });
   }
 
   sessionMarkRead(id: string): Promise<void> {

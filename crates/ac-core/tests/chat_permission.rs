@@ -109,10 +109,7 @@ async fn wait_until(condition: impl Fn() -> bool) {
 }
 
 fn requested(t: &Harness) -> Vec<(String, Value, String)> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .filter_map(|i| match i.event {
             AgentEvent::PermissionRequested {
@@ -127,10 +124,7 @@ fn requested(t: &Harness) -> Vec<(String, Value, String)> {
 }
 
 fn resolved(t: &Harness) -> Vec<(String, PermissionDecision, bool)> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .filter_map(|i| match i.event {
             AgentEvent::PermissionResolved {
@@ -181,8 +175,9 @@ async fn user_allow_resolves_and_turn_finishes() {
     assert!(t
         .core
         .sessions
-        .open(&t.session.id)
+        .open(&t.session.id, 0)
         .unwrap()
+        .items
         .iter()
         .any(|i| matches!(i.event, AgentEvent::TurnCompleted { .. })));
 }

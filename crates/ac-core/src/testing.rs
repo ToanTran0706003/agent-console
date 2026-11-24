@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 use crate::git::run_git;
+use crate::model::TranscriptItem;
+use crate::sessions::SessionService;
 
 pub struct TestDir(Option<TempDir>);
 
@@ -86,6 +88,22 @@ impl Default for TestRepo {
 
 pub fn temp_dir() -> TestDir {
     TestDir(Some(tempfile::tempdir().unwrap()))
+}
+
+/// Read the full transcript in sequence order without changing focus or unread state.
+pub fn transcript_items(sessions: &SessionService, id: &str) -> Vec<TranscriptItem> {
+    let mut pages = Vec::new();
+    let mut before = None;
+    loop {
+        let page = sessions.transcript_page(id, before, 0).unwrap();
+        if page.has_more {
+            before = Some(page.items[0].seq);
+        }
+        pages.push(page.items);
+        if !page.has_more {
+            return pages.into_iter().rev().flatten().collect();
+        }
+    }
 }
 
 #[cfg(windows)]

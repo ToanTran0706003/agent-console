@@ -796,9 +796,9 @@ sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
 sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage>;
 ```
 
-- [ ] **Failing tests** (`// S-CH-17`): `open_reads_one_page` (20 000 rows → 200 + has_more),
+- [x] **Failing tests** (`// S-CH-17`): `open_reads_one_page` (20 000 rows → 200 + has_more),
   `open_page_includes_older_pending_request`, `open_still_marks_read`; `fake.transcript.test.ts`: `fake_open_pages_and_earlier_page`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test transcript_page`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test transcript_page`;
   `npm --prefix ui test -- src/ipc/fake.transcript.test.ts`; `npm run check`.
 
 **Review:** code; the team token count (`team/mod.rs:2722`) still reads every page.

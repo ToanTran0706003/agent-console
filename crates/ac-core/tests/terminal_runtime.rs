@@ -500,7 +500,7 @@ fn blank_terminal_session_runs_and_exits() {
     wait_until(Duration::from_secs(15), || {
         t.core.sessions.get(&s.id).unwrap().state == SessionState::Exited
     });
-    let items = t.core.sessions.open(&s.id).unwrap();
+    let items = t.core.sessions.open(&s.id, 0).unwrap().items;
     assert!(items
         .iter()
         .any(|i| matches!(i.event, AgentEvent::Exited { code: Some(0), .. })));
@@ -656,7 +656,7 @@ fn missing_program_reports_error() {
         t.core.sessions.get(&s.id).unwrap().state == SessionState::Error
     });
     assert!(!t.core.terminal.is_running(&s.id));
-    let items = t.core.sessions.open(&s.id).unwrap();
+    let items = t.core.sessions.open(&s.id, 0).unwrap().items;
     assert!(items
         .iter()
         .any(|i| matches!(i.event, AgentEvent::Exited { code: None, .. })));
@@ -704,7 +704,7 @@ fn a_started_shell_does_not_ring_and_a_bell_character_does() {
 fn reporter_bell_respects_focus_and_exit_is_persisted() {
     let t = test_core(false);
     let s = create(&t, AgentKind::Claude, SessionMode::Chat);
-    t.core.sessions.open(&s.id).unwrap();
+    t.core.sessions.open(&s.id, 0).unwrap();
     t.core.sessions.bell(&s.id);
     assert!(!t.core.sessions.get(&s.id).unwrap().unread);
     t.core.sessions.set_focused(None);
@@ -716,7 +716,14 @@ fn reporter_bell_respects_focus_and_exit_is_persisted() {
         SessionState::Error
     );
     assert!(matches!(
-        t.core.sessions.open(&s.id).unwrap().last().unwrap().event,
+        t.core
+            .sessions
+            .open(&s.id, 0)
+            .unwrap()
+            .items
+            .last()
+            .unwrap()
+            .event,
         AgentEvent::Exited { code: Some(7), .. }
     ));
 }
@@ -769,8 +776,9 @@ fn agent_path_overrides_run_shell_with_cwd_and_term() {
         assert!(t
             .core
             .sessions
-            .open(&s.id)
+            .open(&s.id, 0)
             .unwrap()
+            .items
             .iter()
             .any(|item| { matches!(item.event, AgentEvent::Exited { code: Some(7), .. }) }));
     }
@@ -789,7 +797,7 @@ fn open_shell_keeps_chat_state_and_transcript() {
         .unwrap();
     wait_until(Duration::from_secs(15), || !t.core.pty.is_alive(&key));
     assert_eq!(t.core.sessions.get(&s.id).unwrap(), s);
-    assert!(t.core.sessions.open(&s.id).unwrap().is_empty());
+    assert!(t.core.sessions.open(&s.id, 0).unwrap().items.is_empty());
 }
 
 type OnData = Box<dyn Fn(String) + Send>;
@@ -827,7 +835,7 @@ fn chat_session_terminal_tab_is_a_shell_and_keeps_state() {
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(t.core.sessions.get(&s.id).unwrap(), before);
     assert_eq!(t.sink.events().len(), events);
-    assert!(t.core.sessions.open(&s.id).unwrap().is_empty());
+    assert!(t.core.sessions.open(&s.id, 0).unwrap().items.is_empty());
 }
 
 // S-TM-3
@@ -938,8 +946,9 @@ fn a_viewer_that_answers_every_query_does_not_make_the_shell_eat_its_first_key()
     wait_until(Duration::from_secs(10), || {
         t.core
             .sessions
-            .open(&s.id)
+            .open(&s.id, 0)
             .unwrap()
+            .items
             .iter()
             .any(|entry| matches!(entry.event, AgentEvent::Exited { .. }))
     });
@@ -978,8 +987,9 @@ fn a_terminal_session_sleeps_and_wakes_through_its_pty() {
     wait_until(Duration::from_secs(10), || {
         t.core
             .sessions
-            .open(&s.id)
+            .open(&s.id, 0)
             .unwrap()
+            .items
             .iter()
             .any(|i| matches!(i.event, AgentEvent::Exited { .. }))
     });

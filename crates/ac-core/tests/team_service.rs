@@ -215,10 +215,7 @@ impl Fixture {
     }
 
     fn transcript(&self, id: &str) -> Vec<AgentEvent> {
-        self.core
-            .sessions
-            .open(id)
-            .unwrap()
+        ac_core::testing::transcript_items(&self.core.sessions, id)
             .into_iter()
             .map(|item| item.event)
             .collect()

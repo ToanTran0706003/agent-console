@@ -65,7 +65,7 @@ it("new fake sessions on a known ticket receive the prior-work notice", async ()
     branch: null, agent: "claude", mode: "chat", account_id: null, parent_id: null, note: null,
   });
   expect(session.ticket).toBe("TICKET-12");
-  const items = await api.sessionOpen(session.id);
+  const { items } = await api.sessionOpen(session.id);
   expect(items[0]?.event).toMatchObject({ type: "notice", text: expect.stringContaining("Prior work on TICKET-12 (from the project ledger):\nLast retest: ") });
   expect(items[0]?.event).toMatchObject({ text: expect.stringContaining("- merge by product code (evidence: same bug)") });
 });

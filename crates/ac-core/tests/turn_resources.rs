@@ -99,10 +99,7 @@ fn a_hundred_turns_leave_no_handles_behind() {
         turn();
     }
     let after = handles();
-    let answers = core
-        .sessions
-        .open(&session.id)
-        .unwrap()
+    let answers = ac_core::testing::transcript_items(&core.sessions, &session.id)
         .into_iter()
         .filter(|item| {
             matches!(

@@ -1724,6 +1724,14 @@ impl ChatRuntime {
 }
 
 impl SessionRuntime for ChatRuntime {
+    fn has_pending(&self, id: &str) -> bool {
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .any(|(session_id, _)| session_id == id)
+    }
+
     fn start_if(
         &self,
         s: &Session,
@@ -2077,6 +2085,7 @@ mod tests {
         events::RecordingSink,
         model::{AddMode, AddProjectInput, CreateSessionInput},
     };
+    use serde_json::Value;
     use std::time::Duration;
 
     struct FailingHandle {
@@ -2118,6 +2127,51 @@ mod tests {
             .unwrap();
         session.host_id = host.id;
         (data, core, session)
+    }
+
+    // S-CH-17
+    #[test]
+    fn failed_second_request_append_does_not_keep_session_waiting() {
+        for question in [false, true] {
+            let (_data, core, session) = maintenance_rig();
+            let id = &session.id;
+            core.chat.test_unsent_handle(id);
+            core.sessions
+                .set_state_input(id, StateInput::UserSent)
+                .unwrap();
+            core.chat
+                .permission_ask(id, "first".into(), "Read".into(), Value::Null, vec![])
+                .unwrap();
+            assert_eq!(
+                core.sessions.get(id).unwrap().state,
+                SessionState::NeedsPermission
+            );
+
+            core.db
+                .conn()
+                .execute_batch(
+                    "CREATE TEMP TRIGGER reject_second_request BEFORE INSERT ON transcript
+                     WHEN json_extract(NEW.event_json, '$.request_id') = 'second'
+                     BEGIN SELECT RAISE(ABORT, 'request write failed'); END;",
+                )
+                .unwrap();
+            let error = if question {
+                core.chat.question_ask(id, "second".into(), vec![])
+            } else {
+                core.chat
+                    .permission_ask(id, "second".into(), "Read".into(), Value::Null, vec![])
+            }
+            .unwrap_err();
+            assert!(error.to_string().contains("request write failed"));
+            core.chat
+                .answer_permission(id, "first", PermissionDecision::Allow)
+                .unwrap();
+            assert_eq!(
+                core.sessions.get(id).unwrap().state,
+                SessionState::Working,
+                "answering the only visible request must leave NeedsPermission after a failed append"
+            );
+        }
     }
 
     // S-UB-8
@@ -2273,8 +2327,9 @@ mod tests {
         assert_eq!(*received.lock().unwrap(), ["maybe"]);
         let notices = || {
             core.sessions
-                .open(&session.id)
+                .open(&session.id, 0)
                 .unwrap()
+                .items
                 .into_iter()
                 .filter(|item| {
                     matches!(&item.event, AgentEvent::Notice { text } if text == "notice.delivery_uncertain")
@@ -2672,7 +2727,7 @@ mod tests {
                 core.sessions.get(&session.id).unwrap().state,
                 SessionState::Working
             );
-            assert!(core.sessions.open(&session.id).unwrap().iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("write failed"))));
+            assert!(core.sessions.open(&session.id, 0).unwrap().items.iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("write failed"))));
             assert_eq!(
                 core.chat.send(&session.id, "retry", vec![], false).unwrap(),
                 SendOutcome::Sent

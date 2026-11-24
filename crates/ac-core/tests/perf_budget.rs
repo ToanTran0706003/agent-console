@@ -93,14 +93,14 @@ fn perf_transcript_5k() {
     }
     println!("PERF append 5k events: {:.1} ms", ms(t));
     let t = Instant::now();
-    let all = core.sessions.open(&s.id).unwrap();
+    let newest = core.sessions.open(&s.id, 0).unwrap();
     println!(
-        "PERF session_open 5k (whole transcript): {:.1} ms ({} items)",
+        "PERF session_open 5k (newest page): {:.1} ms ({} items)",
         ms(t),
-        all.len()
+        newest.items.len()
     );
     let t = Instant::now();
-    let json = serde_json::to_string(&all).unwrap();
+    let json = serde_json::to_string(&newest).unwrap();
     println!(
         "PERF session_open 5k serialize: {:.1} ms ({} KiB)",
         ms(t),

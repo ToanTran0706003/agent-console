@@ -87,7 +87,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
 
 /**
  * What `FakeApi` starts from. `scans` is what `projectScanFolder` returns per folder path (any other
- * path rejects). `transcripts` is what `sessionOpen` returns per session id (none: an empty transcript).
+ * path rejects). `transcripts` holds the saved rows per session id (none: an empty transcript).
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {

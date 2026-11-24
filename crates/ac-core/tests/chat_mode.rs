@@ -116,10 +116,7 @@ fn mode(t: &Harness) -> PermissionMode {
 }
 
 fn transcript(t: &Harness) -> Vec<AgentEvent> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .map(|i| i.event)
         .collect()
