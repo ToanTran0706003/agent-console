@@ -113,18 +113,24 @@ impl JobGuard {
             // SAFETY: the handle belongs to this capture's job and is live throughout cleanup.
             if unsafe { TerminateJobObject(handle, 1) } != 0 {
                 let deadline = Instant::now() + Duration::from_secs(2);
-                for process in processes {
+                // The root and its descendants share one 2 s budget; nothing here waits longer.
+                let root = child.as_raw_handle();
+                for process in processes.iter().map(|p| p.as_raw_handle()).chain([root]) {
                     let remaining = deadline.saturating_duration_since(Instant::now());
-                    // SAFETY: each handle is owned here and was opened with SYNCHRONIZE access.
-                    unsafe {
-                        WaitForSingleObject(process.as_raw_handle(), remaining.as_millis() as u32)
-                    };
+                    // SAFETY: each handle is live (owned above, or the child's own) and has SYNCHRONIZE access.
+                    unsafe { WaitForSingleObject(process, remaining.as_millis() as u32) };
                 }
                 self.close();
-                let _ = child.wait();
+                // Never block past the budget: TerminateProcess the root if it still runs, then reap without waiting.
+                if !matches!(child.try_wait(), Ok(Some(_))) {
+                    let _ = child.kill();
+                    let _ = child.try_wait();
+                }
                 return;
             }
         }
+        // ponytail: this fallback (no job handle, or TerminateJobObject failed) is main's old path and can still wait
+        // on the child without a cap; bound it too if that is ever seen hanging.
         if self.close() {
             let _ = child.wait();
         } else {
@@ -822,14 +828,24 @@ pub(crate) mod tests {
             std::thread::sleep(std::time::Duration::from_secs(20));
         } else if let Some(dir) = std::env::var_os("AC_TREE_ROOT") {
             let dir = Path::new(&dir);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             while !dir.join("go").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "tree fixture: no `go` file after 30 s"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             let mut child = cmd(std::env::current_exe().unwrap());
             child.args(["--exact", "proc::tests::tree_fixture", "--nocapture"]);
             child.env_remove("AC_TREE_ROOT").env("AC_TREE_CHILD", dir);
             child.spawn().unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             while !dir.join("pid").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "tree fixture: no `pid` file after 30 s"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             // S-VM-4: with AC_TREE_HOLD the root stays beside its child until `stop` (30 s at most), so a test can read

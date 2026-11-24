@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { leftovers, removeRunRoot, runExitCode } from './cargo-test-tmp.mjs';
+import { leftovers, removeRunRoot, runExitCode, sameFolder } from './cargo-test-tmp.mjs';
 
 test('leftover_entries_fail_the_run', () => {
   const root = resolve('test-tmp', 'run-fake');
@@ -54,4 +54,11 @@ test('only_own_root_is_deleted', () => {
   assert.deepEqual(removed, []);
   assert.equal(removeRunRoot(runRoot, runRoot, testTmp, remove), true);
   assert.deepEqual(removed, [runRoot]);
+});
+
+test('replaced_run_folder_is_not_removed', () => {
+  const created = { dev: 7n, ino: 42n };
+  assert.equal(sameFolder(created, { dev: 7n, ino: 42n }), true);
+  assert.equal(sameFolder(created, { dev: 7n, ino: 43n }), false);
+  assert.equal(sameFolder(created, { dev: 8n, ino: 42n }), false);
 });

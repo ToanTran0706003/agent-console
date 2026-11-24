@@ -35,10 +35,15 @@ export function removeRunRoot(candidate, runRoot, testTmp, remove = fs.rmdirSync
     return false;
   }
   // Nonrecursive removal also refuses a directory that stopped being empty.
-  // ponytail: path-checked, not handle-bound; a parent junction swapped mid-run could at worst remove one EMPTY
-  // run-* folder elsewhere. Bind to the directory handle if test runs ever share a target dir with untrusted code.
+  // ponytail: the caller checks the folder's file id just before this call; a junction swapped in the microseconds
+  // between that check and rmdir could still remove one EMPTY run-* folder elsewhere (Node has no rmdir-by-handle).
   remove(candidate);
   return true;
+}
+
+/** The run folder is still the very folder this run created (same volume and file id), not one a moved junction points at. */
+export function sameFolder(created, now) {
+  return created.dev === now.dev && created.ino === now.ino;
 }
 
 function main(args) {
@@ -48,6 +53,7 @@ function main(args) {
   fs.mkdirSync(testTmp, { recursive: true });
   if (!fs.lstatSync(testTmp).isDirectory()) throw new Error("test-tmp must be a directory");
   const runRoot = fs.mkdtempSync(join(testTmp, "run-"));
+  const created = fs.statSync(runRoot, { bigint: true });
   const cargo = spawnSync("cargo", ["test", "--workspace", "--all-features", ...args], {
     cwd: repo,
     env: { ...process.env, TMP: runRoot, TEMP: runRoot, TMPDIR: runRoot },
@@ -63,6 +69,7 @@ function main(args) {
     }
     const entries = leftovers(runRoot);
     if (entries.length === 0) {
+      if (!sameFolder(created, fs.statSync(runRoot, { bigint: true }))) throw new Error("the run folder was replaced");
       if (!removeRunRoot(runRoot, runRoot, testTmp)) throw new Error("invalid run folder");
     } else {
       console.error(`Temporary files remain in ${JSON.stringify(runRoot)}:`);
