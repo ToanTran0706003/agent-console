@@ -37,6 +37,10 @@ impl RuntimeRouter {
 }
 
 impl SessionRuntime for RuntimeRouter {
+    fn has_pending(&self, id: &str) -> bool {
+        self.chat().has_pending(id)
+    }
+
     fn reconnect_plan(&self, id: &str) -> Option<crate::model::ReconnectPlan> {
         self.terminal.reconnect_plan(id)
     }

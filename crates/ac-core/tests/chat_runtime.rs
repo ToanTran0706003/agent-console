@@ -8,7 +8,7 @@ use ac_core::model::{
     AddMode, AddProjectInput, AgentKind, CreateSessionInput, Session, SessionMode, SessionState,
 };
 use ac_core::sessions::runtime::SessionRuntime;
-use ac_core::testing::TestRepo;
+use ac_core::testing::{transcript_items, TestRepo};
 use ac_core::Core;
 use serde_json::Value;
 
@@ -100,9 +100,7 @@ async fn wait_state(core: &Core, id: &str, state: SessionState) {
 }
 
 fn transcript_kinds(core: &Core, id: &str) -> Vec<String> {
-    core.sessions
-        .open(id)
-        .unwrap()
+    transcript_items(&core.sessions, id)
         .into_iter()
         .map(|item| {
             serde_json::to_value(item.event).unwrap()["type"]
@@ -340,7 +338,13 @@ async fn start_without_send_stays_starting() {
         t.core.sessions.get(&t.session.id).unwrap().state,
         SessionState::Starting
     );
-    assert!(t.core.sessions.open(&t.session.id).unwrap().is_empty());
+    assert!(t
+        .core
+        .sessions
+        .open(&t.session.id, 0)
+        .unwrap()
+        .items
+        .is_empty());
     assert_eq!(t.core.sessions.agent_ref(&t.session.id).unwrap(), None);
     t.core.chat.stop(&t.session.id).unwrap();
     wait_state(&t.core, &t.session.id, SessionState::Error).await;
@@ -361,7 +365,7 @@ async fn spawn_missing_program_sets_error() {
     );
     assert!(!t.core.chat.is_running(&t.session.id));
     assert!(
-        matches!(t.core.sessions.open(&t.session.id).unwrap().last().unwrap().event,
+        matches!(t.core.sessions.open(&t.session.id, 0).unwrap().items.last().unwrap().event,
         AgentEvent::Error { ref message } if message == "notice.cli_missing")
     );
 
@@ -377,7 +381,7 @@ async fn spawn_missing_program_sets_error() {
         })
         .unwrap();
     assert_eq!(s.state, SessionState::Error);
-    let items = t.core.sessions.open(&s.id).unwrap();
+    let items = t.core.sessions.open(&s.id, 0).unwrap().items;
     assert_eq!(items.len(), 1);
     assert!(
         matches!(&items[0].event, AgentEvent::Error { message } if message == "notice.cli_missing")
@@ -452,9 +456,7 @@ async fn sleep_then_wake_resumes_with_agent_ref() {
 
 /// (kind, run_id) of every session_started and exited in the stored transcript, in order.
 fn runs(core: &Core, id: &str) -> Vec<(String, Value)> {
-    core.sessions
-        .open(id)
-        .unwrap()
+    transcript_items(&core.sessions, id)
         .into_iter()
         .map(|item| serde_json::to_value(item.event).unwrap())
         .filter(|v| v["type"] == "session_started" || v["type"] == "exited")
@@ -579,11 +581,7 @@ async fn compact_and_clear_reach_the_transcript_and_clear_moves_the_resume_refer
         .unwrap();
     // the recording ends with /clear: its `init` brings the id of the new conversation
     wait_state(&t.core, &id, SessionState::Error).await; // the replay ends and its process exits
-    let notices: Vec<String> = t
-        .core
-        .sessions
-        .open(&id)
-        .unwrap()
+    let notices: Vec<String> = transcript_items(&t.core.sessions, &id)
         .into_iter()
         .filter_map(|item| match item.event {
             AgentEvent::Notice { text } => Some(text),
@@ -628,8 +626,9 @@ async fn process_crash_sets_error_and_keeps_queue() {
     assert!(matches!(
         t.core
             .sessions
-            .open(&t.session.id)
+            .open(&t.session.id, 0)
             .unwrap()
+            .items
             .last()
             .unwrap()
             .event,
@@ -842,8 +841,9 @@ async fn first_turn_persists_transcript_and_states() {
     let request_id = t
         .core
         .sessions
-        .open(id)
+        .open(id, 0)
         .unwrap()
+        .items
         .iter()
         .rev()
         .find_map(|item| match &item.event {
@@ -947,8 +947,9 @@ async fn codex_session_runs_through_chat_runtime() {
     wait_state(&core, id, SessionState::NeedsPermission).await;
     let request_id = core
         .sessions
-        .open(id)
+        .open(id, 0)
         .unwrap()
+        .items
         .iter()
         .rev()
         .find_map(|item| match &item.event {

@@ -591,13 +591,7 @@ impl Live {
     }
 
     fn transcript(&self, id: &str) -> Vec<AgentEvent> {
-        self.core
-            .sessions
-            .open(id)
-            .unwrap()
-            .into_iter()
-            .map(|item| item.event)
-            .collect()
+        rows(self, id).into_iter().map(|item| item.event).collect()
     }
 
     fn workers(&self) -> Vec<Session> {
@@ -2457,7 +2451,7 @@ fn terminal_claude_lead_creates_claude_workers() {
 
 /// A copy of a session's transcript rows (with their times), for the order of things.
 fn rows(live: &Live, id: &str) -> Vec<ac_core::model::TranscriptItem> {
-    live.core.sessions.open(id).unwrap()
+    ac_core::testing::transcript_items(&live.core.sessions, id)
 }
 
 /// `http://127.0.0.1:<port>/notify/<sid>` as `/notify/<sid>`: the session id is not part of what a reader needs.

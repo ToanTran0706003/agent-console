@@ -78,6 +78,10 @@ pub trait RuntimeReporter: Send + Sync {
 
 /// Process lifecycle seam; session persistence and worktrees belong to `SessionService`.
 pub trait SessionRuntime: Send + Sync {
+    /// Whether this session has an open chat permission request or question.
+    fn has_pending(&self, _id: &str) -> bool {
+        false
+    }
     fn reconnect_plan(&self, _id: &str) -> Option<crate::model::ReconnectPlan> {
         None
     }

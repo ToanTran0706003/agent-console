@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -342,11 +344,82 @@ pub(crate) fn transcript_page(
     before_seq: Option<i64>,
     limit: u32,
 ) -> Result<TranscriptPage> {
-    let limit = if limit == 0 {
-        200
-    } else {
-        limit.clamp(1, 1000)
-    } as usize;
+    let limit = if limit == 0 { 200 } else { limit.min(1000) };
+    read_transcript_page(conn, id, before_seq, i64::from(limit))
+}
+
+pub(crate) fn open_transcript_page(
+    conn: &Connection,
+    id: &str,
+    limit: u32,
+    waiting_for_user: bool,
+) -> Result<TranscriptPage> {
+    let limit = i64::from(if limit == 0 { 200 } else { limit });
+    let page = read_transcript_page(conn, id, None, limit)?;
+    if !waiting_for_user || !page.has_more {
+        return Ok(page);
+    }
+    let first = page.items[0].seq;
+    let Some(oldest) = oldest_pending_before(conn, id, first)? else {
+        return Ok(page);
+    };
+    // Count rows rather than subtracting sequence numbers: there may be gaps.
+    let older_count = conn.query_row(
+        "SELECT COUNT(*) FROM transcript WHERE session_id = ?1 AND seq >= ?2 AND seq < ?3",
+        params![id, oldest, first],
+        |row| row.get(0),
+    )?;
+    let mut older = read_transcript_page(conn, id, Some(first), older_count)?;
+    older.items.extend(page.items);
+    Ok(older)
+}
+
+fn oldest_pending_before(conn: &Connection, id: &str, before_seq: i64) -> Result<Option<i64>> {
+    // Keep the scan inside SQLite. Only candidate events cross into Rust, where
+    // the same decoder as the transcript decides whether they are readable.
+    let mut stmt = conn.prepare(
+        "SELECT seq, CAST(event_json AS BLOB) FROM transcript
+         WHERE session_id = ?1
+           AND CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.type') END
+               IN ('permission_requested', 'permission_resolved', 'question_asked', 'question_resolved')
+         ORDER BY seq DESC",
+    )?;
+    let mut rows = stmt.query([id])?;
+    let mut resolved_permissions = HashSet::new();
+    let mut resolved_questions = HashSet::new();
+    let mut oldest = None;
+    while let Some(row) = rows.next()? {
+        let seq: i64 = row.get(0)?;
+        let json: Vec<u8> = row.get(1)?;
+        match AgentEvent::decode_stored(&json) {
+            AgentEvent::PermissionResolved { request_id, .. } => {
+                resolved_permissions.insert(request_id);
+            }
+            AgentEvent::QuestionResolved { request_id, .. } => {
+                resolved_questions.insert(request_id);
+            }
+            AgentEvent::PermissionRequested { request_id, .. }
+                if seq < before_seq && !resolved_permissions.contains(&request_id) =>
+            {
+                oldest = Some(seq);
+            }
+            AgentEvent::QuestionAsked { request_id, .. }
+                if seq < before_seq && !resolved_questions.contains(&request_id) =>
+            {
+                oldest = Some(seq);
+            }
+            _ => {}
+        }
+    }
+    Ok(oldest)
+}
+
+fn read_transcript_page(
+    conn: &Connection,
+    id: &str,
+    before_seq: Option<i64>,
+    limit: i64,
+) -> Result<TranscriptPage> {
     // Both bounds use the existing (session_id, seq) primary-key index. An
     // inclusive maximum includes every sequence when there is no cursor.
     let comparison = if before_seq.is_some() { "<" } else { "<=" };
@@ -367,7 +440,7 @@ pub(crate) fn transcript_page(
     let mut has_more = false;
     for row in rows {
         let (seq, at, json) = row?;
-        if items.len() == limit {
+        if items.len() as i64 == limit {
             has_more = true;
             break;
         }

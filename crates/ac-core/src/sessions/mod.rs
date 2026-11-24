@@ -20,8 +20,8 @@ use crate::git::{self, worktree};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
     AgentKind, BranchPlan, CreateSessionInput, PermissionMode, Project, ProjectKind, Repo, Session,
-    SessionMode, SessionPatch, SessionPeek, SessionState, TeamRole, TranscriptItem, WorkStatus,
-    Worktree,
+    SessionMode, SessionPatch, SessionPeek, SessionState, TeamRole, TranscriptItem, TranscriptPage,
+    WorkStatus, Worktree,
 };
 use crate::names::{branch_name, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -1399,24 +1399,24 @@ impl SessionService {
         id: &str,
         before_seq: Option<i64>,
         limit: u32,
-    ) -> Result<crate::model::TranscriptPage> {
+    ) -> Result<TranscriptPage> {
         let conn = self.db.conn();
         queries::get(&conn, id)?;
         queries::transcript_page(&conn, id, before_seq, limit)
     }
 
-    pub fn open(&self, id: &str) -> Result<Vec<TranscriptItem>> {
-        let (items, session) = {
+    pub fn open(&self, id: &str, limit: u32) -> Result<TranscriptPage> {
+        let (page, session) = {
             let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
             let conn = self.db.conn();
-            queries::get(&conn, id)?;
-            let items = queries::transcript(&conn, id)?;
+            let page =
+                queries::open_transcript_page(&conn, id, limit, self.runtime.has_pending(id))?;
             queries::mark_read(&conn, id, false)?;
             *focused = Some(id.into());
-            (items, queries::get(&conn, id)?)
+            (page, queries::get(&conn, id)?)
         };
         self.sink.emit(CoreEvent::SessionChanged(session));
-        Ok(items)
+        Ok(page)
     }
 
     pub fn set_focused(&self, id: Option<String>) {
@@ -1445,12 +1445,23 @@ impl SessionService {
         self.append_event_with_state(id, ev, None)
     }
 
-    /// Apply the remaining hook wait's state in the same transaction as its resolution.
+    /// Apply the remaining wait's state in the same transaction as its resolution.
     pub(crate) fn append_event_with_state(
         &self,
         id: &str,
         ev: AgentEvent,
         remaining: Option<StateInput<'_>>,
+    ) -> Result<TranscriptItem> {
+        self.append_event_after_commit(id, ev, remaining, || {})
+    }
+
+    /// Updates in-memory state after persistence, while transcript opens are still excluded.
+    fn append_event_after_commit(
+        &self,
+        id: &str,
+        ev: AgentEvent,
+        remaining: Option<StateInput<'_>>,
+        after_commit: impl FnOnce(),
     ) -> Result<TranscriptItem> {
         if matches!(ev, AgentEvent::Unknown { .. }) {
             return Err(CoreError::Invalid(
@@ -1545,6 +1556,7 @@ impl SessionService {
             queries::append(&tx, &session, &item, focused.as_deref() == Some(id))?;
             let session = queries::get(&tx, id)?;
             tx.commit()?;
+            after_commit();
 
             (item, session)
         };

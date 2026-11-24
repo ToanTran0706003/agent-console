@@ -9057,8 +9057,9 @@ enabled = false
         let notices: Vec<String> = r
             .core
             .sessions
-            .open(&r.lead.id)
+            .open(&r.lead.id, 0)
             .unwrap()
+            .items
             .into_iter()
             .filter_map(|item| match item.event {
                 AgentEvent::Notice { text } => Some(text),

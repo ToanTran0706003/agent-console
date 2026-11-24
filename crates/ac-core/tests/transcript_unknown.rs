@@ -35,12 +35,12 @@ fn unknown_row_never_blocks_open() {
     let core = session(&dir);
     insert(&core, 1, FUTURE);
     insert(&core, 2, r#"{"type":"notice","text":"ready"}"#);
-    let result = core.sessions.open("s");
+    let result = core.sessions.open("s", 0);
     assert!(
         result.is_ok(),
         "unknown row blocked session open: {result:?}"
     );
-    let items = result.unwrap();
+    let items = result.unwrap().items;
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].event, AgentEvent::Unknown { raw: FUTURE.into() });
     assert_eq!(
@@ -112,7 +112,7 @@ fn damaged_row_is_kept_unchanged() {
         .execute("UPDATE sessions SET last_seq=2 WHERE id='s'", [])
         .unwrap();
 
-    let opened = core.sessions.open("s");
+    let opened = core.sessions.open("s", 0);
     let newest = core.sessions.transcript_page("s", None, 1);
     let older = core.sessions.transcript_page("s", Some(2), 1);
     assert!(
@@ -125,7 +125,7 @@ fn damaged_row_is_kept_unchanged() {
     let utf8_preview = AgentEvent::Unknown {
         raw: String::from_utf8_lossy(invalid_utf8).into_owned(),
     };
-    let opened = opened.unwrap();
+    let opened = opened.unwrap().items;
     assert_eq!(opened[0].event, damaged_preview);
     assert_eq!(opened[1].event, utf8_preview);
     assert_eq!(older.unwrap().items[0].event, damaged_preview);

@@ -40,6 +40,7 @@ import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { TranscriptPage } from "../bindings/TranscriptPage";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
 import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
@@ -1426,10 +1427,40 @@ export class FakeApi implements Api {
     return deleteBranch && session.worktree !== null;
   }
 
-  async sessionOpen(id: string): Promise<TranscriptItem[]> {
-    this.log("sessionOpen", id);
+  async sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {
+    this.log("sessionOpen", id, ...(limit === undefined ? [] : [limit]));
     this.setUnread(id, false);
-    return structuredClone(this.seed.transcripts[id] ?? []);
+    const items = this.transcriptRows(id);
+    let start = Math.max(0, items.length - (limit || 200));
+    if (start > 0) {
+      const resolvedPermissions = new Set<string>();
+      const resolvedQuestions = new Set<string>();
+      for (let index = items.length - 1; index >= 0; index--) {
+        const { event } = items[index]!;
+        if (event.type === "permission_resolved") resolvedPermissions.add(event.request_id);
+        else if (event.type === "question_resolved") resolvedQuestions.add(event.request_id);
+        else if (event.type === "permission_requested" && !resolvedPermissions.has(event.request_id)) {
+          start = Math.min(start, index);
+        } else if (event.type === "question_asked" && !resolvedQuestions.has(event.request_id)) {
+          start = Math.min(start, index);
+        }
+      }
+    }
+    return { items: structuredClone(items.slice(start)), has_more: start > 0 };
+  }
+
+  async sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage> {
+    this.log("sessionTranscriptPage", id, beforeSeq, ...(limit === undefined ? [] : [limit]));
+    this.sessionById(id);
+    const items = this.transcriptRows(id);
+    const cursor = beforeSeq === null ? -1 : items.findIndex(item => item.seq >= beforeSeq);
+    const end = cursor < 0 ? items.length : cursor;
+    const start = Math.max(0, end - Math.min(limit || 200, 1000));
+    return { items: structuredClone(items.slice(start, end)), has_more: start > 0 };
+  }
+
+  private transcriptRows(id: string): TranscriptItem[] {
+    return [...(this.seed.transcripts[id] ?? [])].sort((a, b) => a.seq - b.seq);
   }
 
   async sessionMarkRead(id: string): Promise<void> {

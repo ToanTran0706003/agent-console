@@ -32,6 +32,7 @@ import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { TranscriptPage } from "../bindings/TranscriptPage";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
 import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
@@ -241,8 +242,10 @@ export interface Api {
   sessionUpdate(id: string, patch: SessionPatch): Promise<Session>;
   /** Removes the worktree and the session; resolves with whether the branch went too (only when asked and fully merged). Rejects, keeping the session, when git refuses (uncommitted changes). */
   sessionDelete(id: string, deleteBranch: boolean): Promise<boolean>;
-  /** The saved transcript. Marks the session read and makes it the focused one. */
-  sessionOpen(id: string): Promise<TranscriptItem[]>;
+  /** The newest transcript page, extended to include unresolved requests. Marks the session read and focuses it. */
+  sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
+  /** Transcript rows strictly before the cursor, or the newest page when the cursor is null. */
+  sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage>;
   sessionMarkRead(id: string): Promise<void>;
   sessionMarkUnread(id: string): Promise<void>;
   /** The session whose chat is on screen, or `null`: what arrives for it does not make it unread. */

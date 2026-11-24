@@ -20,7 +20,7 @@ type TranscriptState = {
    * the snapshot's last `seq` stays, once.
    */
   load(id: string, items: TranscriptItem[]): void;
-  /** Ask the core for the session's transcript (this also marks the session read) and `load` it. */
+  /** Ask the core for the newest transcript page (this also marks the session read) and load its items. */
   fetch(api: Api, id: string): Promise<void>;
   /** Add the item `transcript-appended` announced. A `seq` the session already has is ignored: an event can reach the UI after the open call that already returned its item. */
   append(id: string, item: TranscriptItem): void;
@@ -61,7 +61,7 @@ export const useTranscript = create<TranscriptState>()((set, get) => ({
     // On startup the session list may not have arrived yet; read its boundary before opening.
     const session = useSessions.getState().byId[id] ?? (await api.sessionsList()).find(s => s.id === id);
     const seen = session?.last_seen_seq ?? null;
-    const items = await api.sessionOpen(id);
+    const { items } = await api.sessionOpen(id);
     // Only what arrived while away is new: nothing unseen at open means no line, even when more arrives while reading.
     const boundary = seen !== null && items.some(item => item.seq > seen) ? seen : null;
     set(s => ({ lastSeenOnOpen: { ...s.lastSeenOnOpen, [id]: boundary } }));

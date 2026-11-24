@@ -55,7 +55,7 @@ export function MeetingView({ leadId }: { leadId: string }) {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  // Direct worker opens need the lead's tasks too; live additions use App's existing transcript subscription.
+  // Direct worker opens load the lead's newest transcript page; App's transcript subscription adds live items.
   useEffect(() => {
     if (currentId !== leadId && hydratedLead.current !== leadId) {
       hydratedLead.current = leadId;

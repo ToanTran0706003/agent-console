@@ -519,9 +519,9 @@ fn transcript_page_newest_and_walk_to_start() {
     let end = svc.transcript_page(&s.id, Some(1), 2).unwrap();
     assert!(end.items.is_empty());
     assert!(!end.has_more);
-    // Paging is read-only; the existing open still returns the entire transcript and marks read.
+    // Paging is read-only; opening the five-row transcript marks it read.
     assert!(svc.get(&s.id).unwrap().unread);
-    assert_eq!(svc.open(&s.id).unwrap().len(), 5);
+    assert_eq!(svc.open(&s.id, 0).unwrap().items.len(), 5);
     assert!(!svc.get(&s.id).unwrap().unread);
     assert!(matches!(
         svc.transcript_page("missing", None, 2),
@@ -1080,7 +1080,7 @@ fn append_event_bumps_seq_state_and_unread() {
     let g = svc.get(&s.id).unwrap();
     assert_eq!(g.state, SessionState::WaitingInput);
     assert!(g.unread);
-    assert_eq!(svc.open(&s.id).unwrap().len(), 1);
+    assert_eq!(svc.open(&s.id, 0).unwrap().items.len(), 1);
     assert!(!svc.get(&s.id).unwrap().unread);
 }
 
@@ -1095,7 +1095,7 @@ fn focused_session_stays_read() {
             ..Default::default()
         })
         .unwrap();
-    svc.open(&s.id).unwrap();
+    svc.open(&s.id, 0).unwrap();
     svc.append_event(&s.id, AgentEvent::Notice { text: "x".into() })
         .unwrap();
     assert!(!svc.get(&s.id).unwrap().unread);
@@ -1134,7 +1134,7 @@ fn a_terminal_ring_is_told_to_the_sink_for_every_session_and_a_bell_alone_tells_
     assert!(rings().is_empty());
     // A ring is told with the session as stored, and for the open session too: only the notifier knows whether the
     // window has the focus, and an open session in a window that lost it must toast.
-    svc.open(&s.id).unwrap();
+    svc.open(&s.id, 0).unwrap();
     svc.ring(&s.id);
     let heard = rings();
     assert_eq!(heard.len(), 1);
@@ -1210,7 +1210,7 @@ fn rename_from_first_message_renames_the_title_and_branch_once() {
         .unwrap()
         .iter()
         .any(|b| b.contains("fix-the-total")));
-    assert!(svc.open(&s.id).unwrap().is_empty());
+    assert!(svc.open(&s.id, 0).unwrap().items.is_empty());
     // a second message names nothing again
     svc.rename_from_first_message(&s.id, "again").unwrap();
     assert_eq!(svc.get(&s.id).unwrap().title, "Fix the total rounding");
@@ -1341,7 +1341,7 @@ fn mark_unread_without_transcript_and_unchanged_state_events() {
     assert_eq!(sink.events().len(), count);
     svc.set_state_input(&s.id, StateInput::UserSent).unwrap();
     assert_eq!(sink.events().len(), count + 1);
-    assert!(svc.open("missing").is_err());
+    assert!(svc.open("missing", 0).is_err());
     assert!(svc.mark_read("missing").is_err());
     assert!(svc.mark_unread("missing").is_err());
     assert!(svc.update("missing", SessionPatch::default()).is_err());
@@ -1373,8 +1373,9 @@ fn concurrent_appends_have_contiguous_sequences() {
         }
     });
     assert_eq!(
-        svc.open(&s.id)
+        svc.open(&s.id, 0)
             .unwrap()
+            .items
             .iter()
             .map(|it| it.seq)
             .collect::<Vec<_>>(),
@@ -1420,7 +1421,7 @@ fn last_seen_seq_tracks_reads_and_focused_appends_not_mark_unread() {
         seen(svc.list().unwrap().remove(0)),
         Some(serde_json::json!(second.seq))
     );
-    svc.open(&s.id).unwrap();
+    svc.open(&s.id, 0).unwrap();
     assert_eq!(
         seen(svc.get(&s.id).unwrap()),
         Some(serde_json::json!(third.seq))

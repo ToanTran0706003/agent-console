@@ -34,7 +34,7 @@ test("team demo creates two workers and a subagent only for a Claude chat lead",
   expect(changed).toEqual(expect.arrayContaining(workers.map(s => s.id)));
   expect((await api.sessionPeek(workers[1]!.id)).pending_permission).toMatchObject({ tool: "Bash", input_summary: "npm test" });
   await vi.runAllTimersAsync();
-  expect((await api.sessionOpen(lead.id)).some(i => i.event.type === "task_started")).toBe(true);
+  expect((await api.sessionOpen(lead.id)).items.some(i => i.event.type === "task_started")).toBe(true);
   for (const [agent, mode, team, text] of [
     ["claude", "chat", null, "team"], ["codex", "chat", { role: "lead" }, "team"],
     ["claude", "chat", { role: "lead" }, "teammate"],
@@ -132,7 +132,7 @@ test("a send to an idle session logs the message, starts working, and answers 80
   expect(stateOf(api, "s-wait")).toBe("waiting_input");
   expect(states).toEqual(["working", "waiting_input"]);
   // the seqs run on from what the session already had, and the transcript `sessionOpen` returns holds the new items
-  const seqs = (await api.sessionOpen("s-wait")).map(i => i.seq);
+  const seqs = (await api.sessionOpen("s-wait")).items.map(i => i.seq);
   expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
   expect(new Set(seqs).size).toBe(seqs.length);
   expect(api.calls.filter(c => c.name === "sessionSend")).toEqual([{ name: "sessionSend", args: ["s-wait", "hello", ["C:\\w\\a.png"], false] }]);
