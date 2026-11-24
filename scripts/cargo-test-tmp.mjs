@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -46,10 +47,14 @@ export function sameFolder(created, now) {
   return created.dev === now.dev && created.ino === now.ino;
 }
 
+/** Where run folders go: the system temp folder, outside any checkout (a target/ inside the repo is not). */
+export function testTmpRoot(systemTmp) {
+  return join(systemTmp, "agent-console-tests", "test-tmp");
+}
+
 function main(args) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const target = resolve(repo, process.env.CARGO_TARGET_DIR || "target");
-  const testTmp = join(target, "test-tmp");
+  const testTmp = testTmpRoot(os.tmpdir());
   fs.mkdirSync(testTmp, { recursive: true });
   if (!fs.lstatSync(testTmp).isDirectory()) throw new Error("test-tmp must be a directory");
   const runRoot = fs.mkdtempSync(join(testTmp, "run-"));

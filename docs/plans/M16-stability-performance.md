@@ -737,6 +737,9 @@ export function leftovers(root) { … }   // pure over a directory listing, test
 > waiting for the processes and threads a test starts, TestDir everywhere. `TestDir` waits at most 2 s for a late release
 > before it panics. One production cause is known: `pty.rs` marks a PTY dead before `on_exit` runs, so a caller that
 > waits on `is_alive` can still find app.db open. It is not changed here. The final run had 0 leftovers.
+> NOTE (CEO, 24/11 13:40): run folders go under `%TEMP%gent-console-tests	est-tmpun-*`, not under `target/test-tmp`. A
+> `target/` inside the repo put every test temp folder inside a checkout. "Not a checkout" tests (S-SE-8 files, the
+> S-TEAM-6 Codex-config walk) then saw the repo above them: gates 8017 and 3731 were red.
 
 ### Task M16-T10 (U): Startup failures stay local
 
