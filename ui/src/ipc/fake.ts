@@ -729,6 +729,7 @@ export class FakeApi implements Api {
   private nextProjectId = 1;
   private nextSessionId = 1;
   private teamBudgets = new Map<string, number>();
+  private removedWorkerTokens = new Map<string, number>();
   private nextAccountId = 1;
   dbFailNext: DbError | null = null;
   dbLatencyMs = 0;
@@ -846,11 +847,16 @@ export class FakeApi implements Api {
       }
       patch = { ...patch, cleanup: next };
     }
+    const followingTeams = patch.team && patch.team.token_budget !== this.seed.settings.team.token_budget
+      ? this.sessions.filter(s => s.team?.role === "lead" && !this.teamBudgets.has(s.id))
+        .map(s => this.teamSnapshot(s.id))
+      : [];
     const settings: Record<string, unknown> = this.seed.settings;
     for (const [key, value] of Object.entries(patch)) {
       if (value !== undefined) settings[key] = structuredClone(value);
     }
     this.emit("settings-changed", structuredClone(this.seed.settings));
+    for (const previous of followingTeams) this.applyTeamBudget(previous.lead_id, previous.paused);
     return structuredClone(this.seed.settings);
   }
 
@@ -1293,7 +1299,10 @@ export class FakeApi implements Api {
     }
     this.seed.projects.splice(this.seed.projects.indexOf(project), 1);
     for (const session of this.seed.sessions) {
-      if (session.project_id === id) this.teamBudgets.delete(session.id);
+      if (session.project_id === id) {
+        this.teamBudgets.delete(session.id);
+        this.removedWorkerTokens.delete(session.id);
+      }
     }
     this.seed.sessions.splice(0, this.seed.sessions.length, ...this.seed.sessions.filter(s => s.project_id !== id));
     this.emit("projects-changed", structuredClone(this.seed.projects));
@@ -1401,8 +1410,16 @@ export class FakeApi implements Api {
   async sessionDelete(id: string, deleteBranch: boolean): Promise<boolean> {
     this.log("sessionDelete", id, deleteBranch);
     const session = this.sessionById(id);
+    if (session.team?.role === "worker") {
+      const leadId = session.team.lead_id;
+      if (this.sessions.some(s => s.id === leadId && s.team?.role === "lead")) {
+        const used = this.sessionTokens(id);
+        this.removedWorkerTokens.set(leadId, (this.removedWorkerTokens.get(leadId) ?? 0) + used);
+      }
+    }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
     this.teamBudgets.delete(id);
+    this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
     if (session.worktree && !deleteBranch) this.kept.add(`${session.worktree.repo_id}:${session.worktree.branch}`);
     this.emit("session-removed", { id });
@@ -1440,11 +1457,15 @@ export class FakeApi implements Api {
     return ["starting", "working", "needs_permission", "waiting_input"].includes(session.state);
   }
 
+  private sessionTokens(id: string): number {
+    return (this.seed.transcripts[id] ?? []).reduce((sum, row) =>
+      sum + (row.event.type === "turn_completed" ? (row.event.input_tokens ?? 0) + (row.event.output_tokens ?? 0) : 0), 0);
+  }
+
   private teamSnapshot(leadId: string): TeamView {
     const lead = this.sessionById(leadId);
     const members = lead.team?.role === "lead" ? this.sessions.filter(s => s.id === leadId || s.team?.role === "worker" && s.team.lead_id === leadId) : [];
-    const used = members.reduce((n, s) => n + (this.seed.transcripts[s.id] ?? []).reduce((sum, row) =>
-      sum + (row.event.type === "turn_completed" ? (row.event.input_tokens ?? 0) + (row.event.output_tokens ?? 0) : 0), 0), 0);
+    const used = members.reduce((n, s) => n + this.sessionTokens(s.id), this.removedWorkerTokens.get(leadId) ?? 0);
     const custom = this.teamBudgets.get(leadId);
     const budget = custom ?? this.seed.settings.team.token_budget;
     return structuredClone({
@@ -1476,6 +1497,10 @@ export class FakeApi implements Api {
     if (budget === null) this.teamBudgets.delete(leadId);
     else this.teamBudgets.set(leadId, budget);
 
+    return this.applyTeamBudget(leadId, wasPaused);
+  }
+
+  private applyTeamBudget(leadId: string, wasPaused: boolean): TeamView {
     if (!wasPaused && this.teamSnapshot(leadId).paused) {
       this.sleepTeamWorkers(leadId);
     }

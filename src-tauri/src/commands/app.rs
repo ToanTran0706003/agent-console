@@ -62,7 +62,7 @@ pub async fn settings_set(app: AppHandle, patch: SettingsPatch) -> Result<Settin
     let core = state::core(&app)?;
     super::blocking(move || {
         let sync = patch.orca_import_enabled.is_some();
-        let saved = core.settings.set(patch)?;
+        let saved = core.team.set_global_settings(patch)?;
         if sync {
             core.sync_orca_accounts()?;
         }
