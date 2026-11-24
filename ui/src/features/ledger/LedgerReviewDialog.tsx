@@ -39,7 +39,7 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
       try {
         const list = projects.length ? projects : await api.projectsList();
         if (!live) return;
-        const r = await api.ledgerDraft(sessionId);
+        const r = await api.ledgerDraft(sessionId, false);
         if (!live) return;
         setResult(r);
         setBody(r.draft.body_md);
@@ -77,7 +77,7 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
     </>}>
     {drafting ? <p role="status" className="ledger-drafting"><span className="ledger-spinner" aria-hidden="true" />{t("ledger.drafting")}</p> : null}
     {result ? <div className="ledger-review">
-      <p className={result.source === "template" ? "ledger-fallback" : ""}>{result.source === "agent" ? t("ledger.source.agent") : result.note ?? t("ledger.source.template")}</p>
+      {result.source !== "saved" && <p className={result.source === "template" ? "ledger-fallback" : ""}>{result.source === "agent" ? t("ledger.source.agent") : result.note ?? t("ledger.source.template")}</p>}
       <Tabs className="ledger-tabs" label={t("ledger.title", { ticket })} value={preview ? "preview" : "edit"} onChange={value => setPreview(value === "preview")}
         items={[{ value: "edit", label: t("ledger.edit") }, { value: "preview", label: t("ledger.preview") }]} />
       {preview ? <div className="ledger-preview"><ReactMarkdown remarkPlugins={[remarkGfm]}>{body}</ReactMarkdown></div> :

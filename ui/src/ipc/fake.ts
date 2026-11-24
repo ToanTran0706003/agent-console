@@ -2293,8 +2293,11 @@ export class FakeApi implements Api {
     }
   }
 
-  async ledgerDraft(sessionId: string): Promise<DraftResult> {
-    this.log("ledgerDraft", sessionId);
+  async ledgerDraft(sessionId: string, fresh: boolean): Promise<DraftResult> {
+    this.log("ledgerDraft", sessionId, fresh);
+    const pending = [...this.ledgerDrafts.values()].filter(d => d.session_id === sessionId && d.status === "draft");
+    const latest = pending.at(-1);
+    if (!fresh && latest) return { draft: structuredClone(latest), source: "saved", note: null };
     const session = this.sessionById(sessionId);
     if (session.ticket === null) throw new Error("[ticket_missing] Session has no ticket");
     const project = this.projectById(session.project_id);
@@ -2310,6 +2313,7 @@ export class FakeApi implements Api {
       draft: { id: crypto.randomUUID(), session_id: session.id, project_id: project.id, ticket: session.ticket, body_md: body, status: "draft", created_at: now, written_at: null },
       source: "template", note: "Drafted from the template only: browser demo has no agent",
     };
+    for (const draft of pending) draft.status = "discarded";
     this.ledgerDrafts.set(result.draft.id, structuredClone(result.draft));
     return result;
   }

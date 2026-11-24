@@ -75,7 +75,7 @@ it("discards and closes; a discard failure remains inline", async () => {
 
 it("shows drafting and agent source, ignores a draft arriving after close", async () => {
   const api = new FakeApi();
-  const result = await api.ledgerDraft("s-ticket");
+  const result = await api.ledgerDraft("s-ticket", false);
   let resolve!: (r: typeof result) => void;
   vi.spyOn(api, "ledgerDraft").mockImplementation(() => new Promise(r => { resolve = r; }));
   const { unmount } = renderWithApi(<LedgerReviewDialog sessionId="s-ticket" onClose={vi.fn()} />, api);

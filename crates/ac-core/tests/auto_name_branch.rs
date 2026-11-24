@@ -34,4 +34,6 @@ fn auto_name_skips_creatures_whose_branch_already_exists() {
     let branch = s.worktree.unwrap().branch;
     assert!(branch.ends_with("-2"), "got {branch}");
     assert_eq!(branch, format!("test-user/{}", s.creature));
+    // The Core goes before the repo and data folders it still uses (locals drop in reverse order: `r` would go first).
+    drop(core);
 }

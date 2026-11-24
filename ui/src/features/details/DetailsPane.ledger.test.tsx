@@ -34,7 +34,7 @@ it("opens the existing ledger review for the ticket session on project c", async
   expect(useLedger.getState().reviewSessionId).toBe("s-ticket");
   expect(await screen.findByRole("dialog", { name: "Ledger entry · TICKET-12" })).toBeInTheDocument();
   expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Ledger entry · TICKET-12" })).value).toContain("## TICKET-12");
-  expect(api.calls).toContainEqual({ name: "ledgerDraft", args: ["s-ticket"] });
+  expect(api.calls).toContainEqual({ name: "ledgerDraft", args: ["s-ticket", false] });
 });
 
 it("hides the button for a session without a ticket on a ledger project", async () => {

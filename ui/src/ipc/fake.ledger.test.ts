@@ -4,30 +4,30 @@ import { defaultSeed } from "./seed";
 
 it("fake ledgerDraft returns a template draft for a seeded ticket session", async () => {
   const api = new FakeApi(defaultSeed());
-  const result = await api.ledgerDraft("s-ticket");
+  const result = await api.ledgerDraft("s-ticket", false);
   expect(result.draft).toMatchObject({ session_id: "s-ticket", project_id: "c", ticket: "TICKET-12", status: "draft", written_at: null });
   expect(result.draft.body_md.startsWith("## TICKET-12")).toBe(true);
   expect(result.draft.body_md).toContain("- **Symptom**: unknown");
   expect(result.source).toBe("template");
   expect(result.note).toBeTruthy();
-  expect(api.calls.at(-1)).toEqual({ name: "ledgerDraft", args: ["s-ticket"] });
-  expect((await api.ledgerDraft("s-ticket")).draft.id).not.toBe(result.draft.id);
+  expect(api.calls.at(-1)).toEqual({ name: "ledgerDraft", args: ["s-ticket", false] });
+  expect((await api.ledgerDraft("s-ticket", true)).draft.id).not.toBe(result.draft.id);
 });
 
 it("draft substitutes the configured template once and keeps unknown placeholders", async () => {
   const api = new FakeApi();
   api.sessions.find(s => s.id === "s-ticket")!.title = "Gift {fix}";
   api.seed.projects.find(p => p.id === "c")!.config.ledger!.template = "{title}\n{ticket} {fix} {other} {constructor} {{title}} {rejected}";
-  const result = await api.ledgerDraft("s-ticket");
+  const result = await api.ledgerDraft("s-ticket", false);
   expect(result.draft.body_md).toBe("## TICKET-12 — Gift {fix}\n\nGift {fix}\nTICKET-12 unknown {other} {constructor} {{title}}   - none");
 });
 
 // S-GL-13
 it("draft refuses unknown sessions, missing tickets and unconfigured ledgers", async () => {
   const api = new FakeApi();
-  await expect(api.ledgerDraft("missing")).rejects.toThrow("not found: session missing");
-  await expect(api.ledgerDraft("s-a1")).rejects.toThrow("[ticket_missing] Session has no ticket");
-  await expect(api.ledgerDraft("s-wait")).rejects.toThrow("Ledger is not configured for this project");
+  await expect(api.ledgerDraft("missing", false)).rejects.toThrow("not found: session missing");
+  await expect(api.ledgerDraft("s-a1", false)).rejects.toThrow("[ticket_missing] Session has no ticket");
+  await expect(api.ledgerDraft("s-wait", false)).rejects.toThrow("Ledger is not configured for this project");
 });
 
 it("prior lookup uses the project pattern and exact ticket section", async () => {
@@ -74,8 +74,8 @@ it("new fake sessions on a known ticket receive the prior-work notice", async ()
 it("ledger methods support failNext without applying the call", async () => {
   const api = new FakeApi();
   api.failNext("ledgerDraft", "draft failed");
-  await expect(api.ledgerDraft("s-ticket")).rejects.toThrow("draft failed");
-  expect((await api.ledgerDraft("s-ticket")).draft.ticket).toBe("TICKET-12");
+  await expect(api.ledgerDraft("s-ticket", false)).rejects.toThrow("draft failed");
+  expect((await api.ledgerDraft("s-ticket", false)).draft.ticket).toBe("TICKET-12");
   api.failNext("ledgerPriorForText", "read failed");
   await expect(api.ledgerPriorForText("c", "TICKET-12")).rejects.toThrow("read failed");
 });

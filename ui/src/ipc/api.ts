@@ -356,7 +356,7 @@ export interface Api {
   notifyTest(): Promise<void>;
   /** Opens a folder in Explorer. Rejects with "Path does not exist" for a folder that is gone. */
   openFolder(path: string): Promise<void>;
-  ledgerDraft(sessionId: string): Promise<DraftResult>;
+  ledgerDraft(sessionId: string, fresh: boolean): Promise<DraftResult>;
   ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null>;
   ledgerWrite(draftId: string, body: string): Promise<LedgerDraft>;
   ledgerDiscard(draftId: string): Promise<void>;

@@ -946,11 +946,17 @@ pub const DRAFT_INPUT_CHARS: usize = 40_000;   // over it: drop the oldest succe
 ledger_draft(session_id: String, fresh: bool) -> DraftResult;   // !fresh and an unsent draft exists → that row, no CLI call
 ```
 
-- [ ] **Failing tests** (`// S-LG-3`): `draft_command_has_no_tools_one_turn_and_model`, `useful_lines_skip_noise`,
+- [x] **Failing tests** (`// S-LG-3`): `draft_command_has_no_tools_one_turn_and_model`, `useful_lines_skip_noise`,
   `rejected_attempt_early_in_long_transcript_kept` (a failure at row 10 of 5 000), `input_capped_at_40000_chars`,
   `reopen_returns_pending_draft_without_call`, `fresh_calls_again`; `fake.test.ts`: `fake_ledger_draft_reuses_pending`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test ledger_draft`; `cargo test -p ac-core --all-features
+- [x] **Verify:** `cargo test -p ac-core --all-features --test ledger_draft`; `cargo test -p ac-core --all-features
   source_control`; `npm run check`.
+
+> NOTE (done 25/11): known limit, lead decision (money review findings 1–2 rejected): hooks in the account's own Claude
+> settings and a user-chosen wrapper set as `claude_path` are user-owned configuration with the same trust as every
+> session launch; the app never asks for tools or more turns. Isolating `CLAUDE_CONFIG_DIR` would break sign-in.
+> `DraftSource` gained `saved` (a draft read back from the store). Failures alone over 40 000 chars: names + shortened
+> messages first, then the oldest kept with an omitted count; the diff keeps its 60 000-byte cap.
 
 **Review:** code; money (no path calls the CLI with tools on); the prompt holds no secrets beyond what the old one held
 (tool input capped at 300 characters as today).

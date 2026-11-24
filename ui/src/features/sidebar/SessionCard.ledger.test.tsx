@@ -41,7 +41,7 @@ it("moving an eligible session to Done opens the ledger review", async () => {
 
 it("does not review logged or unconfigured sessions when moved to Done", async () => {
   const api = new FakeApi();
-  const draft = await api.ledgerDraft("s-ticket");
+  const draft = await api.ledgerDraft("s-ticket", false);
   await api.ledgerWrite(draft.draft.id, draft.draft.body_md);
   const { user } = renderWithApi(<Harness api={api} />, api);
   await user.click(screen.getByRole("menuitemradio", { name: "Done" }));
@@ -54,7 +54,7 @@ it("loads badges on wiring, refreshes on session changes, handles ledger events 
   let off!: () => void;
   await act(async () => { off = wireStores(api); });
   expect(useLedger.getState().badges["s-ticket"]?.not_logged).toBe(true);
-  const result = await api.ledgerDraft("s-ticket");
+  const result = await api.ledgerDraft("s-ticket", false);
   await act(async () => { await api.ledgerWrite(result.draft.id, result.draft.body_md); });
   expect(useLedger.getState().badges["s-ticket"]?.logged).toBe(true);
   const count = api.calls.filter(c => c.name === "ledgerBadges").length;

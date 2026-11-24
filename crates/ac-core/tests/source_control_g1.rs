@@ -60,7 +60,7 @@ fn g1_block_defaults_and_validation() {
                 "commit_message":{"agent":"none", "args":"", "template":"{basePrompt}"},
                 "branch_name":{"agent":"none", "args":"", "template":"{basePrompt}"}
             },
-            "custom_command":""
+            "custom_command":"", "ledger_model":"haiku"
         })
     );
     for field in ["template", "args"] {
@@ -646,7 +646,7 @@ fn g1_source_control_defaults_round_trip_and_missing_keys() {
             "commit_message":{"agent":"none", "args":"", "template":"{basePrompt}"},
             "branch_name":{"agent":"none", "args":"", "template":"{basePrompt}"}
         },
-        "custom_command":""
+        "custom_command":"", "ledger_model":"haiku"
     });
     assert_eq!(serde_json::to_value(&defaults).unwrap(), expected);
     for key in expected.as_object().unwrap().keys() {

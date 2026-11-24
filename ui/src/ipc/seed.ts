@@ -63,7 +63,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   },
   source_control: {
     group_order: "changes_first", compare_base: "repository_default", auto_rename_branch: true,
-    auto_name_session: true, ai_enabled: true, custom_command: "",
+    auto_name_session: true, ai_enabled: true, custom_command: "", ledger_model: "haiku",
     recipes: {
       commit_message: { agent: "none", args: "", template: "{basePrompt}" },
       branch_name: { agent: "none", args: "", template: "{basePrompt}" },

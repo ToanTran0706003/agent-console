@@ -403,6 +403,36 @@ pub(crate) fn transcript_page(
     read_transcript_page(conn, id, before_seq, i64::from(limit))
 }
 
+pub(crate) fn transcript_end(conn: &Connection, id: &str) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MAX(seq) FROM transcript WHERE session_id = ?1",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Read a bounded chronological page through the sequence captured at the start of the scan.
+pub(crate) fn transcript_page_forward(
+    conn: &Connection,
+    id: &str,
+    after: Option<i64>,
+    through: i64,
+) -> Result<Vec<TranscriptItem>> {
+    let comparison = if after.is_some() { ">" } else { ">=" };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 AND seq <= ?3 ORDER BY seq LIMIT 1000"
+    ))?;
+    let rows = stmt.query_map(params![id, after.unwrap_or(i64::MIN), through], |row| {
+        let json: Vec<u8> = row.get(2)?;
+        Ok(TranscriptItem {
+            seq: row.get(0)?,
+            at: row.get(1)?,
+            event: AgentEvent::decode_stored(&json),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub(crate) fn open_transcript_page(
     conn: &Connection,
     id: &str,

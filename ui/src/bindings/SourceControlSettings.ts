@@ -3,4 +3,4 @@ import type { CompareBase } from "./CompareBase";
 import type { GroupOrder } from "./GroupOrder";
 import type { Recipes } from "./Recipes";
 
-export type SourceControlSettings = { group_order: GroupOrder, compare_base: CompareBase, auto_rename_branch: boolean, auto_name_session: boolean, ai_enabled: boolean, recipes: Recipes, custom_command: string, };
+export type SourceControlSettings = { group_order: GroupOrder, compare_base: CompareBase, auto_rename_branch: boolean, auto_name_session: boolean, ai_enabled: boolean, recipes: Recipes, ledger_model: string, custom_command: string, };
