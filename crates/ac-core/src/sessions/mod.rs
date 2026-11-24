@@ -924,11 +924,11 @@ impl SessionService {
         let conn = self.db.conn();
         // the LIKE only narrows the rows (`_` in a key matches any one character); each one is read to be sure
         let mut stmt = conn.prepare(
-            "SELECT event_json FROM transcript WHERE session_id = ?1 AND event_json LIKE '%' || ?2 || '%'",
+            "SELECT CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND event_json LIKE '%' || ?2 || '%'",
         )?;
-        let rows = stmt.query_map(rusqlite::params![id, text], |row| row.get::<_, String>(0))?;
+        let rows = stmt.query_map(rusqlite::params![id, text], |row| row.get::<_, Vec<u8>>(0))?;
         for json in rows {
-            if let Ok(AgentEvent::Notice { text: found }) = serde_json::from_str(&json?) {
+            if let AgentEvent::Notice { text: found } = AgentEvent::decode_stored(&json?) {
                 if found == text {
                     return Ok(true);
                 }
@@ -941,7 +941,7 @@ impl SessionService {
     pub fn transcript_tail(&self, id: &str, limit: usize) -> Result<Vec<TranscriptItem>> {
         let conn = self.db.conn();
         queries::get(&conn, id)?;
-        let mut stmt = conn.prepare("SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2")?;
+        let mut stmt = conn.prepare("SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2")?;
         let mut items = stmt
             .query_map(
                 rusqlite::params![id, i64::try_from(limit).unwrap_or(i64::MAX)],
@@ -949,7 +949,7 @@ impl SessionService {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
+                        r.get::<_, Vec<u8>>(2)?,
                     ))
                 },
             )?
@@ -958,8 +958,7 @@ impl SessionService {
                 Ok(TranscriptItem {
                     seq,
                     at,
-                    event: serde_json::from_str(&json)
-                        .map_err(|e| CoreError::Invalid(format!("session data: {e}")))?,
+                    event: AgentEvent::decode_stored(&json),
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -1453,6 +1452,11 @@ impl SessionService {
         ev: AgentEvent,
         remaining: Option<StateInput<'_>>,
     ) -> Result<TranscriptItem> {
+        if matches!(ev, AgentEvent::Unknown { .. }) {
+            return Err(CoreError::Invalid(
+                "unknown transcript events are read-only".into(),
+            ));
+        }
         let ticket_pattern = if matches!(ev, AgentEvent::UserMessage { .. }) {
             let session = self.get(id)?;
             self.projects
@@ -1506,7 +1510,11 @@ impl SessionService {
                 (&session.ticket, ticket_pattern.as_deref(), &ev)
             {
                 let has_user: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM transcript WHERE session_id = ?1 AND json_extract(event_json, '$.type') = 'user_message')", [id], |r| r.get(0))?;
+                    "SELECT EXISTS(SELECT 1 FROM transcript WHERE session_id = ?1
+                     AND CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.type') END = 'user_message')",
+                    [id],
+                    |r| r.get(0),
+                )?;
                 if !has_user {
                     session.ticket = crate::ledger::ticket::detect_ticket(
                         pattern,

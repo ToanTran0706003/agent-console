@@ -1,6 +1,7 @@
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
+use crate::agents::event::AgentEvent;
 use crate::model::{PermissionMode, Session, TeamRole, TranscriptItem, TranscriptPage, Worktree};
 use crate::{CoreError, Result};
 
@@ -245,12 +246,12 @@ pub(crate) fn forget_deleted_team_budgets(conn: &Connection) -> Result<()> {
 
 pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptItem>> {
     let mut stmt = conn
-        .prepare("SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 ORDER BY seq")?;
+        .prepare("SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 ORDER BY seq")?;
     let rows = stmt.query_map([id], |r| {
         Ok((
             r.get::<_, i64>(0)?,
             r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
+            r.get::<_, Vec<u8>>(2)?,
         ))
     })?;
     let mut items = Vec::new();
@@ -259,7 +260,7 @@ pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptIt
         items.push(TranscriptItem {
             seq,
             at,
-            event: serde_json::from_str(&json).map_err(invalid)?,
+            event: AgentEvent::decode_stored(&json),
         });
     }
     Ok(items)
@@ -280,7 +281,7 @@ pub(crate) fn transcript_page(
     // inclusive maximum includes every sequence when there is no cursor.
     let comparison = if before_seq.is_some() { "<" } else { "<=" };
     let mut stmt = conn.prepare(&format!(
-        "SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 ORDER BY seq DESC LIMIT ?3"
+        "SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 ORDER BY seq DESC LIMIT ?3"
     ))?;
     let rows = stmt.query_map(
         params![id, before_seq.unwrap_or(i64::MAX), limit + 1],
@@ -288,7 +289,7 @@ pub(crate) fn transcript_page(
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
+                r.get::<_, Vec<u8>>(2)?,
             ))
         },
     )?;
@@ -303,7 +304,7 @@ pub(crate) fn transcript_page(
         items.push(TranscriptItem {
             seq,
             at,
-            event: serde_json::from_str(&json).map_err(invalid)?,
+            event: AgentEvent::decode_stored(&json),
         });
     }
     items.reverse();
