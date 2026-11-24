@@ -26,7 +26,7 @@ function countIndexBuilds() {
 test("index_built_once_per_language", async () => {
   const builds = countIndexBuilds();
   const { api, user, rerender } = renderWithApi(<Palette />);
-  useProjects.getState().setAll(api.seed.projects);
+  await act(async () => useProjects.getState().load(api));
   useSettings.getState().set(api.seed.settings);
   act(() => useUi.getState().setPaletteOpen(true));
   const paletteInput = screen.getByRole("combobox", { name: t("palette.title") });

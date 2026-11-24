@@ -5,7 +5,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { describeError } from "../../ipc/errorText";
-import { useSessions } from "../../state/sessions";
+import { sessionsListReady, useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTeam } from "../../state/team";
 import { useUsage } from "../../state/usage";
@@ -32,6 +32,7 @@ export function StatusBar() {
   const api = useApi();
   const byKey = useUsage(s => s.byKey);
   const byId = useSessions(s => s.byId);
+  const sessionsReady = useSessions(sessionsListReady);
   const mode = useSettings(s => s.settings?.keep_awake) ?? "auto";
   const statusbar = useSettings(s => s.settings?.statusbar) ?? SETTINGS_BLOCK_DEFAULTS.statusbar;
   const [open, setOpen] = useState<{ provider: Provider; anchor: HTMLElement } | null>(null);
@@ -102,7 +103,7 @@ export function StatusBar() {
           </button>
         </Tooltip>
         {statusbar.show_monitor && <MonitorChips />}
-        {counts.working + counts.needYou > 0 ? <Tooltip content={t("status.counts", counts)} side="top"><span className="sbi static" aria-label={t("status.counts", counts)}><ChipLabel value={t("status.counts", counts)} options={[t("status.counts", { working: 99, needYou: 99 })]} /></span></Tooltip> : null}
+        {sessionsReady && counts.working + counts.needYou > 0 ? <Tooltip content={t("status.counts", counts)} side="top"><span className="sbi static" aria-label={t("status.counts", counts)}><ChipLabel value={t("status.counts", counts)} options={[t("status.counts", { working: 99, needYou: 99 })]} /></span></Tooltip> : null}
       </div>
       {open && shown(open.provider) ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
     </footer>

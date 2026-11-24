@@ -2,6 +2,13 @@ import { afterEach, expect, test, vi } from "vitest";
 import { FakeApi } from "./fake";
 import { previewFake } from "./preview";
 
+// S-GL-12
+test("fake_app_restart", async () => {
+  const api = new FakeApi();
+  await expect(api.appRestart()).resolves.toBeUndefined();
+  expect(api.calls).toEqual([{ name: "appRestart", args: [] }]);
+});
+
 test("default settings are isolated between FakeApi instances", () => {
   const first = new FakeApi();
   const second = new FakeApi();

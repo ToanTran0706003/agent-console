@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { Tooltip } from "./Tooltip";
@@ -8,6 +8,11 @@ import "./modal.css";
 
 export const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
+
+function focusableIn(dialog: HTMLElement) {
+  return [...dialog.querySelectorAll<HTMLElement>(`${FOCUSABLE}, details > summary:first-of-type`)]
+    .filter(item => item.tabIndex >= 0 && !item.closest("[hidden], [inert], details:not([open]) > :not(summary)"));
+}
 
 /**
  * A modal dialog: backdrop (a press on it closes), focus goes in and stays in, Esc closes, and it
@@ -26,6 +31,8 @@ export function Modal(props: {
   headerStart?: ReactNode;
   closeLabel?: string;
   closeDisabled?: boolean;
+  /** Where to restore focus when the opener is removed with the dialog. */
+  fallbackFocus?: RefObject<HTMLElement | null>;
   /** Shells keep Esc/Tab while their input owns focus; every other modal keeps the default capture. */
   terminalKeys?: boolean;
   /** Palette keeps its specialized list geometry while sharing overlay and focus behavior. */
@@ -71,10 +78,11 @@ export function Modal(props: {
     const el = dialog.current!;
     const before = opener.current;
     // keep focus a child already took (autoFocus); otherwise the first focusable past the X (its tooltip would open), or the dialog itself
-    if (!el.contains(document.activeElement)) ([...el.querySelectorAll<HTMLElement>(FOCUSABLE)].find(e => !e.classList.contains("modal-x")) ?? el).focus();
+    if (!el.contains(document.activeElement)) (focusableIn(el).find(e => !e.classList.contains("modal-x")) ?? el).focus();
     return () => {
       exiting.current?.cancel();
       if (before?.isConnected) before.focus();
+      else if (document.activeElement === document.body || el.contains(document.activeElement)) props.fallbackFocus?.current?.focus();
     };
   }, []);
 
@@ -90,7 +98,7 @@ export function Modal(props: {
         requestClose.current();
       } else if (e.key === "Tab") {
         const el = dialog.current!;
-        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && !item.closest("[hidden], [inert]"));
+        const items = focusableIn(el);
         const first = items[0] ?? el;
         const last = items.at(-1) ?? el;
         const active = document.activeElement;

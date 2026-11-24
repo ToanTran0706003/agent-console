@@ -6,7 +6,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
-import { useSessions } from "../../state/sessions";
+import { sessionsListReady, useSessions } from "../../state/sessions";
 import { useTeam } from "../../state/team";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
@@ -22,7 +22,12 @@ const ARM_MS = 5000;
 /** A session has one row, whatever it is asking; a spawn request has its own (a lead can have several, next to its own row). */
 const rowKey = (item: NeedItem) => item.kind === "spawn" ? `spawn:${item.requestId}` : `session:${item.sessionId}`;
 
-export function NeedsQueue(): JSX.Element {
+export function NeedsQueue() {
+  const sessionsReady = useSessions(sessionsListReady);
+  return sessionsReady ? <LoadedNeedsQueue /> : null;
+}
+
+function LoadedNeedsQueue(): JSX.Element {
   const t = useT();
   const byId = useSessions(s => s.byId);
   const requests = useTeam(s => s.pending);

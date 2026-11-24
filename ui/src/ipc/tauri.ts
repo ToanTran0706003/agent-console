@@ -168,6 +168,10 @@ export class TauriApi implements Api {
     return invoke<AppInfo>("app_info");
   }
 
+  appRestart(): Promise<void> {
+    return invoke("app_restart");
+  }
+
   appQuit(force: boolean): Promise<void> {
     return invoke("app_quit", { force });
   }

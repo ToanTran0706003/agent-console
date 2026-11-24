@@ -94,6 +94,19 @@
 .sd { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .sd.ok { background: var(--status-success); }
 .ngrp { display: flex; flex-direction: column; gap: 2px; }
+.sidebar-load-placeholder { height: var(--h-sm); margin: var(--space-1) var(--space-2); border-radius: var(--radius); background: var(--muted); }
+.sidebar-load-error {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.sidebar .sidebar-load-error { padding-inline: var(--space-2); }
+.sidebar-load-error .error-state-title { font-size: 13px; }
+.sidebar-load-error > .btn { justify-self: start; }
+.sidebar-load-error > details { grid-column: 1 / -1; }
+.sidebar-load-warning { display: flex; justify-content: center; }
+.sidebar-load-warning .btn > .i { color: var(--destructive); }
 .nprow { position: relative; }
 .nprow > .tooltip-trigger { display: flex; width: 100%; }
 .mono { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--project-color, var(--muted-foreground)) 16%, var(--sidebar)); border: 1px solid var(--border); color: var(--foreground); font-size: 11px; line-height: 16px; font-weight: 600; }
