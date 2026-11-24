@@ -728,6 +728,8 @@ export class FakeApi implements Api {
   knownCommands = new Set(["code", "cursor"]);
   private nextProjectId = 1;
   private nextSessionId = 1;
+  private teamBudgets = new Map<string, number>();
+  private removedWorkerTokens = new Map<string, number>();
   private nextAccountId = 1;
   dbFailNext: DbError | null = null;
   dbLatencyMs = 0;
@@ -845,11 +847,16 @@ export class FakeApi implements Api {
       }
       patch = { ...patch, cleanup: next };
     }
+    const followingTeams = patch.team && patch.team.token_budget !== this.seed.settings.team.token_budget
+      ? this.sessions.filter(s => s.team?.role === "lead" && !this.teamBudgets.has(s.id))
+        .map(s => this.teamSnapshot(s.id))
+      : [];
     const settings: Record<string, unknown> = this.seed.settings;
     for (const [key, value] of Object.entries(patch)) {
       if (value !== undefined) settings[key] = structuredClone(value);
     }
     this.emit("settings-changed", structuredClone(this.seed.settings));
+    for (const previous of followingTeams) this.applyTeamBudget(previous.lead_id, previous.paused);
     return structuredClone(this.seed.settings);
   }
 
@@ -1291,6 +1298,12 @@ export class FakeApi implements Api {
       for (const repo of project.repos) mappings.delete(repo.id);
     }
     this.seed.projects.splice(this.seed.projects.indexOf(project), 1);
+    for (const session of this.seed.sessions) {
+      if (session.project_id === id) {
+        this.teamBudgets.delete(session.id);
+        this.removedWorkerTokens.delete(session.id);
+      }
+    }
     this.seed.sessions.splice(0, this.seed.sessions.length, ...this.seed.sessions.filter(s => s.project_id !== id));
     this.emit("projects-changed", structuredClone(this.seed.projects));
   }
@@ -1397,7 +1410,16 @@ export class FakeApi implements Api {
   async sessionDelete(id: string, deleteBranch: boolean): Promise<boolean> {
     this.log("sessionDelete", id, deleteBranch);
     const session = this.sessionById(id);
+    if (session.team?.role === "worker") {
+      const leadId = session.team.lead_id;
+      if (this.sessions.some(s => s.id === leadId && s.team?.role === "lead")) {
+        const used = this.sessionTokens(id);
+        this.removedWorkerTokens.set(leadId, (this.removedWorkerTokens.get(leadId) ?? 0) + used);
+      }
+    }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
+    this.teamBudgets.delete(id);
+    this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
     if (session.worktree && !deleteBranch) this.kept.add(`${session.worktree.repo_id}:${session.worktree.branch}`);
     this.emit("session-removed", { id });
@@ -1435,17 +1457,22 @@ export class FakeApi implements Api {
     return ["starting", "working", "needs_permission", "waiting_input"].includes(session.state);
   }
 
+  private sessionTokens(id: string): number {
+    return (this.seed.transcripts[id] ?? []).reduce((sum, row) =>
+      sum + (row.event.type === "turn_completed" ? (row.event.input_tokens ?? 0) + (row.event.output_tokens ?? 0) : 0), 0);
+  }
+
   private teamSnapshot(leadId: string): TeamView {
     const lead = this.sessionById(leadId);
     const members = lead.team?.role === "lead" ? this.sessions.filter(s => s.id === leadId || s.team?.role === "worker" && s.team.lead_id === leadId) : [];
-    const used = members.reduce((n, s) => n + (this.seed.transcripts[s.id] ?? []).reduce((sum, row) =>
-      sum + (row.event.type === "turn_completed" ? (row.event.input_tokens ?? 0) + (row.event.output_tokens ?? 0) : 0), 0), 0);
-    const budget = this.seed.settings.team.token_budget;
+    const used = members.reduce((n, s) => n + this.sessionTokens(s.id), this.removedWorkerTokens.get(leadId) ?? 0);
+    const custom = this.teamBudgets.get(leadId);
+    const budget = custom ?? this.seed.settings.team.token_budget;
     return structuredClone({
       lead_id: leadId,
       running: this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s)).length,
       per_session_limit: this.seed.settings.team.max_workers_per_session,
-      tokens_used: used, token_budget: budget, paused: budget > 0 && used >= budget,
+      tokens_used: used, token_budget: budget, budget_custom: custom !== undefined, paused: budget > 0 && used >= budget,
       queued: (this.seed.teamQueued ?? []).filter(q => q.lead_id === leadId),
       spawn_requests: (this.seed.teamRequests ?? []).filter(r => r.lead_id === leadId),
     });
@@ -1460,6 +1487,28 @@ export class FakeApi implements Api {
     return this.teamSnapshot(leadId);
   }
 
+  async teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView> {
+    this.log("teamBudgetSet", leadId, budget);
+    if (this.sessionById(leadId).team?.role !== "lead") throw new Error("not a team lead");
+    if (budget !== null && (!Number.isInteger(budget) || budget < 0 || budget >= 2 ** 64)) {
+      throw new Error("invalid team budget");
+    }
+    const wasPaused = this.teamSnapshot(leadId).paused;
+    if (budget === null) this.teamBudgets.delete(leadId);
+    else this.teamBudgets.set(leadId, budget);
+
+    return this.applyTeamBudget(leadId, wasPaused);
+  }
+
+  private applyTeamBudget(leadId: string, wasPaused: boolean): TeamView {
+    if (!wasPaused && this.teamSnapshot(leadId).paused) {
+      this.sleepTeamWorkers(leadId);
+    }
+    const view = this.teamSnapshot(leadId);
+    this.emit("team-changed", view);
+    return view;
+  }
+
   async teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
     this.log("teamRestore", leadId);
     const lead = this.sessionById(leadId);
@@ -1471,9 +1520,7 @@ export class FakeApi implements Api {
       messagesDelivered: 0, messagesTotal: workers.reduce((n, w) => n + (this.queues.get(w.id)?.length ?? 0), 0),
     };
     const lost = (id: string) => this.seed.lostEntries.some(e => e.sessionId === id);
-    const budget = this.seed.settings.team.token_budget;
-    const used = this.teamSnapshot(leadId).tokens_used;
-    const refusal = lead.host_id !== "local" ? "remote_team_not_supported" : budget > 0 && used >= budget ? "team_paused" : this.seed.teamRestoreFailures?.[leadId];
+    const refusal = lead.host_id !== "local" ? "remote_team_not_supported" : this.teamSnapshot(leadId).paused ? "team_paused" : this.seed.teamRestoreFailures?.[leadId];
     if (refusal) {
       report.members.push([leadId, { kind: "NotRestored", reason: refusal }]);
       for (const w of workers) report.members.push([w.id, lost(w.id) ? { kind: "NotRestored", reason: refusal === "team_paused" ? refusal : "lead_not_restored" } : { kind: "LeftStopped" }]);
@@ -1591,21 +1638,26 @@ export class FakeApi implements Api {
     if (!request) throw new Error(`not found: spawn request ${requestId}`);
     this.sessionById(request.lead_id);
     this.seed.teamRequests = this.seed.teamRequests!.filter(r => r.request_id !== requestId);
-    if (allow) this.createTeamWorker(request);
+    if (allow && !this.teamSnapshot(request.lead_id).paused) this.createTeamWorker(request);
     this.announceTeam(request.lead_id);
   }
 
   async teamStopAll(leadId: string): Promise<number> {
     this.log("teamStopAll", leadId);
     this.sessionById(leadId);
-    const workers = this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s));
     this.seed.teamQueued = (this.seed.teamQueued ?? []).filter(q => q.lead_id !== leadId);
     this.seed.teamRequests = (this.seed.teamRequests ?? []).filter(r => r.lead_id !== leadId);
+    const slept = this.sleepTeamWorkers(leadId);
+    this.announceTeam(leadId);
+    return slept;
+  }
+
+  private sleepTeamWorkers(leadId: string): number {
+    const workers = this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s));
     for (const worker of workers) {
       this.cancelTurn(worker.id);
       this.moveTo(worker.id, "sleeping");
     }
-    this.announceTeam(leadId);
     return workers.length;
   }
 
@@ -1614,7 +1666,7 @@ export class FakeApi implements Api {
     const worker = this.sessionById(workerId);
     if (worker.team?.role !== "worker") throw new Error("session is not a team worker");
     const leadId = worker.team.lead_id;
-    this.sessionById(leadId);
+    if (this.teamSnapshot(leadId).paused) throw new Error("team paused: budget reached");
     this.cancelTurn(workerId);
     let result: Session;
     if (agent === null) {
@@ -2629,6 +2681,7 @@ export class FakeApi implements Api {
   }
 
   private demoTeam(lead: Session): void {
+    if (this.teamSnapshot(lead.id).paused) return;
     for (let index = 0; index < 2; index++) {
       const worker = this.createTeamWorker({ request_id: "", lead_id: lead.id, title: index === 0 ? "Sửa API" : "Viết test", agent: lead.agent, edit: false, task: index === 0 ? "Sửa API" : "Viết test" });
       if (index === 1) this.appendItem(worker.id, {

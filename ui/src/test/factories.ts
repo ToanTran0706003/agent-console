@@ -43,7 +43,7 @@ export function mkSession(partial: Partial<Session> = {}): Session {
 }
 
 export function mkView(o: Partial<TeamView> = {}): TeamView {
-  return { lead_id: "s-wait", running: 2, per_session_limit: 4, tokens_used: 0, token_budget: 0, paused: false, queued: [], spawn_requests: [], ...o };
+  return { lead_id: "s-wait", running: 2, per_session_limit: 4, tokens_used: 0, token_budget: 0, budget_custom: false, paused: false, queued: [], spawn_requests: [], ...o };
 }
 
 export function mkQueued(o: Partial<QueuedWorker> = {}): QueuedWorker {

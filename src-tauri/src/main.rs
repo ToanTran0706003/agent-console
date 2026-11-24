@@ -274,6 +274,7 @@ fn main() {
             commands::files::files_read,
             commands::files::files_find,
             commands::team::team_view,
+            commands::team::team_budget_set,
             commands::team::team_requests,
             commands::team::team_spawn_answer,
             commands::team::team_stop_all,

@@ -13,6 +13,17 @@ pub async fn team_view(app: AppHandle, lead_id: String) -> Result<TeamView, Stri
     blocking(move || core.team.view(&lead_id)).await
 }
 
+/// Sets a team's budget, or clears the override so it follows Settings › Team (S-TEAM-15).
+#[tauri::command]
+pub async fn team_budget_set(
+    app: AppHandle,
+    lead_id: String,
+    budget: Option<u64>,
+) -> Result<TeamView, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.team.set_budget(&lead_id, budget)).await
+}
+
 /// Every spawn request that waits for the user, oldest first (S-TEAM-7).
 #[tauri::command]
 pub async fn team_requests(app: AppHandle) -> Result<Vec<SpawnRequest>, String> {

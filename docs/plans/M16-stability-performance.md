@@ -565,9 +565,9 @@ team_budget_set(lead_id: String, budget: Option<u64>) -> TeamView; // None = fol
 // The row is deleted with the lead (the existing lead clean-up, team/mod.rs:374-382).
 ```
 
-- [ ] **Failing tests** (`// S-TEAM-15`): `budget_follows_setting_until_set`, `budget_per_team_pauses_only_that_team`,
+- [x] **Failing tests** (`// S-TEAM-15`): `budget_follows_setting_until_set`, `budget_per_team_pauses_only_that_team`,
   `raising_budget_lifts_pause`, `budget_row_removed_with_lead`; `fake.team-budget.test.ts`: `fake_team_budget_set`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- team::tests::budget`; `npm --prefix ui test --
+- [x] **Verify:** `cargo test -p ac-core --all-features -- team::tests::budget`; `npm --prefix ui test --
   src/ipc/fake.team-budget.test.ts`; `npm run check`.
 
 **Review:** code; money: a pause can only be lifted by the user's change.
