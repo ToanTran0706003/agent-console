@@ -515,10 +515,10 @@ export const NOTE_SAVE_MS = 800;   // DetailsPane: save 800 ms after the last ke
   keeps the text.
 - **Benchmark:** Linear and Slack keep per-conversation drafts across restarts; VS Code hot-exit keeps unsaved text.
 
-- [ ] **Failing tests** (`// S-CH-16`; `// S-DT-1`): `draft_survives_reload` (rehydrate from storage),
+- [x] **Failing tests** (`// S-CH-16`; `// S-DT-1`): `draft_survives_reload` (rehydrate from storage),
   `attachments_are_not_persisted`, `corrupt_draft_storage_is_ignored`, `removed_session_drops_draft`, `draft_cap_never_splits_char`;
   `note_saved_after_pause`, `note_saved_when_pane_closes`, `note_save_failure_keeps_text`.
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/features/details/DetailsPane.note.test.tsx`;
+- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/features/details/DetailsPane.note.test.tsx`;
   `npm run check`.
 
 **Review:** code; data loss (no path where typed text is dropped: send failure restores it as today, `Composer.tsx:181`);

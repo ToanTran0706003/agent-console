@@ -58,7 +58,6 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
   const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
   const input = useRef<HTMLTextAreaElement>(null);
   const insertedCaret = useRef<number | null>(null);
-  const sending = useRef(false);
   const imeActive = useRef(false);
   const running = session?.state === "working" || session?.state === "needs_permission";
   const empty = text.trim() === "" && attachments.length === 0;
@@ -163,13 +162,14 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
   );
 
   const submit = async (steer: boolean) => {
-    const body = text.trim();
-    if (sending.current || (body === "" && attachments.length === 0)) return;
-    sending.current = true;
-    change({ text: "", attachments: [] });
+    const draft = current();
+    const body = draft.text.trim();
+    const { beginSend, finishSend } = useUnsent.getState();
+    if ((body === "" && draft.attachments.length === 0) || !beginSend(id, draft)) return;
     props.onSend?.();
     try {
-      const outcome = await api.sessionSend(id, body, attachments, steer);
+      const outcome = await api.sessionSend(id, body, draft.attachments, steer);
+      if (!finishSend(id, draft)) return;
       if (outcome.type === "queued") {
         // the core announces the queue too (`queue-changed`); the answer alone is enough where nothing listens to it
         const queue = useQueue.getState().bySession[id] ?? [];
@@ -178,10 +178,10 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
     } catch (e) {
       // nothing was sent: the message comes back, in front of whatever was typed meanwhile
       const now = current();
-      change({ text: now.text === "" ? body : `${body}\n${now.text}`, attachments: withFiles(attachments, now.attachments) });
-      flash(errorText(e));
-    } finally {
-      sending.current = false;
+      if (finishSend(id, draft, {
+        text: now.text === "" ? draft.text : `${draft.text}\n${now.text}`,
+        attachments: withFiles(draft.attachments, now.attachments),
+      })) flash(errorText(e));
     }
   };
 
