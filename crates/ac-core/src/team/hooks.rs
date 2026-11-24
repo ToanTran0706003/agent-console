@@ -784,7 +784,7 @@ mod tests {
         assert_eq!(state(&worker.id), SessionState::WaitingInput);
         let done = core.team.wait(&lead.id, "w1", 0).unwrap();
         assert_eq!(done["state"], "done");
-        assert_eq!(done["last_message"], "Wrote hello.txt");
+        assert_eq!(done["summary"], "Wrote hello.txt");
 
         // `any` is told once, with the words
         let (_dir, core, lead) = core_lead();
@@ -799,11 +799,11 @@ mod tests {
         let any = core.team.wait(&lead.id, "any", 0).unwrap();
         assert_eq!(any["worker"], "w1");
         assert_eq!(any["state"], "done");
-        assert_eq!(any["last_message"], "Wrote hello.txt");
-        assert_eq!(
-            core.team.wait(&lead.id, "any", 0).unwrap()["state"],
-            "running"
-        );
+        assert_eq!(any["summary"], "Wrote hello.txt");
+        let roster = core.team.wait(&lead.id, "any", 0).unwrap();
+        assert_eq!(roster["state"], "done");
+        assert_eq!(roster["workers"], json!([{"worker":"w1","state":"done"}]));
+        assert!(roster.get("worker").is_none());
 
         // No words: done without them at the fallback, and not before it
         let (_dir, core, lead) = core_lead();
@@ -830,7 +830,7 @@ mod tests {
         assert_eq!(state(&fast.id), SessionState::WaitingInput);
         let done = core.team.wait(&lead.id, "w2", 0).unwrap();
         assert_eq!(done["state"], "done");
-        assert!(done["last_message"].is_null());
+        assert_eq!(done["summary"], "");
         // the slow one's words come at last: it is done too
         core.team.on_notify(&slow.id, turn("late").as_bytes());
         assert_eq!(state(&slow.id), SessionState::WaitingInput);

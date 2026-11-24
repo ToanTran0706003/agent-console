@@ -110,6 +110,14 @@ pub(crate) fn list(conn: &Connection) -> Result<Vec<Session>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+pub(crate) fn team_workers(conn: &Connection, lead_id: &str) -> Result<Vec<Session>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT} WHERE s.team_lead_id = ?1 AND s.team_role = 'worker' ORDER BY s.created_at, s.rowid"
+    ))?;
+    let rows = stmt.query_map([lead_id], session)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub(crate) fn get(conn: &Connection, id: &str) -> Result<Session> {
     conn.query_row(&format!("{SELECT} WHERE s.id = ?1"), [id], session)
         .optional()?
@@ -460,6 +468,25 @@ pub(crate) fn open_transcript_page(
 }
 
 fn oldest_pending_before(conn: &Connection, id: &str, before_seq: i64) -> Result<Option<i64>> {
+    Ok(open_request(conn, id, Some(before_seq))?.map(|(seq, _)| seq))
+}
+
+pub(crate) struct OpenRequest {
+    pub request_id: String,
+    /// The tool from a permission request. A question has no tool.
+    pub tool: Option<String>,
+}
+
+pub(crate) fn latest_open_request(conn: &Connection, id: &str) -> Result<Option<OpenRequest>> {
+    Ok(open_request(conn, id, None)?.map(|(_, request)| request))
+}
+
+/// Without a cursor, return the newest open request. With a cursor, find the oldest before it.
+fn open_request(
+    conn: &Connection,
+    id: &str,
+    oldest_before: Option<i64>,
+) -> Result<Option<(i64, OpenRequest)>> {
     // Keep the scan inside SQLite. Only candidate events cross into Rust, where
     // the same decoder as the transcript decides whether they are readable.
     let mut stmt = conn.prepare(
@@ -476,24 +503,35 @@ fn oldest_pending_before(conn: &Connection, id: &str, before_seq: i64) -> Result
     while let Some(row) = rows.next()? {
         let seq: i64 = row.get(0)?;
         let json: Vec<u8> = row.get(1)?;
-        match AgentEvent::decode_stored(&json) {
+        let request = match AgentEvent::decode_stored(&json) {
             AgentEvent::PermissionResolved { request_id, .. } => {
                 resolved_permissions.insert(request_id);
+                continue;
             }
             AgentEvent::QuestionResolved { request_id, .. } => {
                 resolved_questions.insert(request_id);
+                continue;
             }
-            AgentEvent::PermissionRequested { request_id, .. }
-                if seq < before_seq && !resolved_permissions.contains(&request_id) =>
-            {
-                oldest = Some(seq);
-            }
+            AgentEvent::PermissionRequested {
+                request_id, tool, ..
+            } if !resolved_permissions.contains(&request_id) => OpenRequest {
+                request_id,
+                tool: Some(tool),
+            },
             AgentEvent::QuestionAsked { request_id, .. }
-                if seq < before_seq && !resolved_questions.contains(&request_id) =>
+                if !resolved_questions.contains(&request_id) =>
             {
-                oldest = Some(seq);
+                OpenRequest {
+                    request_id,
+                    tool: None,
+                }
             }
-            _ => {}
+            _ => continue,
+        };
+        match oldest_before {
+            None => return Ok(Some((seq, request))),
+            Some(before) if seq < before => oldest = Some((seq, request)),
+            Some(_) => {}
         }
     }
     Ok(oldest)

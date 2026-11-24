@@ -119,8 +119,6 @@ const COUNT_PAGE: u32 = 500;
 struct Timing {
     /// The most one `team_wait` blocks, whatever the lead asks for.
     wait_cap: Duration,
-    /// How often a waiting call looks at its workers.
-    wait_every: Duration,
     idle_sleep: Duration,
 }
 
@@ -128,7 +126,6 @@ impl Default for Timing {
     fn default() -> Self {
         Timing {
             wait_cap: wait::WAIT_CAP,
-            wait_every: wait::WAIT_EVERY,
             idle_sleep: IDLE_SLEEP,
         }
     }
@@ -242,14 +239,50 @@ struct Team {
 }
 
 /// What `team_wait` last told a lead about one worker.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 struct Told {
     /// The word it used: `done`, `error`, `needs_you` or `stopped`.
     word: &'static str,
-    /// The newest turn, error or question in the worker's transcript then: a newer one is news.
+    /// The newest turn or error in the worker's transcript then: a newer one is news.
     news: i64,
+    /// The displayed open request and whether it is a permission.
+    request: Option<(String, bool)>,
     /// The newest row of the worker's transcript then: while it is the same, nothing changed, and nothing is read.
     seq: i64,
+}
+
+enum WorkerReport {
+    Gone,
+    Pending,
+    Ready(Value),
+}
+
+struct WaitSettle {
+    deadline: Instant,
+    next: Option<Instant>,
+    completions: HashMap<String, (i64, Instant)>,
+}
+
+impl WaitSettle {
+    fn pending(&mut self, id: &str, seq: i64) -> bool {
+        let now = Instant::now();
+        if now >= self.deadline {
+            return false;
+        }
+        let completion = self
+            .completions
+            .entry(id.into())
+            .or_insert((seq, now + wait::SETTLE));
+        if completion.0 != seq {
+            *completion = (seq, now + wait::SETTLE);
+        }
+        if now >= completion.1 {
+            return false;
+        }
+        let until = self.deadline.min(completion.1);
+        self.next = Some(self.next.map_or(until, |next| next.min(until)));
+        true
+    }
 }
 
 /// What the service remembers about one lead's team across the runs of its agents.
@@ -653,6 +686,8 @@ pub struct TeamService {
     state: Mutex<State>,
     /// Signalled when a spawn request is answered or withdrawn, or a call ends.
     changed: Condvar,
+    // One signal for roster changes and shutdown. Rechecks fetch only the lead's workers.
+    worker_changed: Arc<wait::TeamSignal>,
     /// Held while the limits are checked and the slot is taken, so that two callers cannot both take the last one.
     admit_gate: Mutex<()>,
     confirm_wait: Mutex<Duration>,
@@ -742,7 +777,9 @@ impl TeamService {
     }
 
     pub(crate) fn stop_session(&self, lead_id: &str, id: &str) -> Result<()> {
-        self.chat.clear_idle_sleep(id);
+        if self.chat.clear_idle_sleep(id) {
+            self.worker_changed.bump();
+        }
         self.chat.sleep_then(id, || {
             let mut state = self.lock();
             let mut conn = self.sessions.db.conn();
@@ -759,7 +796,11 @@ impl TeamService {
             tx.execute("DELETE FROM settings WHERE key='team.cut:' || ?1", [id])?;
             mark_user_stopped(&tx, id)?;
             tx.commit()?;
+            let before = state.queue.len();
             state.queue.retain(|q| !ids.contains(&q.queue_id));
+            if state.queue.len() != before {
+                self.worker_changed.bump();
+            }
             Ok(())
         })
     }
@@ -868,6 +909,9 @@ impl TeamService {
         )?;
         tx.commit()?;
         drop(conn);
+        if matches!(current.team, Some(TeamRole::Worker { .. })) {
+            self.worker_changed.bump();
+        }
         self.sink.emit(CoreEvent::TranscriptAppended {
             session_id: session.id.clone(),
             item,
@@ -1005,6 +1049,15 @@ impl TeamService {
         // Load saved jobs once, in ledger order, before admitting any linked Lost worker.
         {
             let mut state = self.lock();
+            let queue_ids = |state: &State| {
+                state
+                    .queue
+                    .iter()
+                    .filter(|job| job.lead_id == lead_id)
+                    .map(|job| job.queue_id.clone())
+                    .collect::<Vec<_>>()
+            };
+            let before = queue_ids(&state);
             self.reclaim_stale(lead_id)?;
             // Read again while holding the queue mutation lock: the lead launch may
             // have overlapped a cancellation, a new task, or a generation change.
@@ -1102,6 +1155,9 @@ impl TeamService {
                     *current = job;
                 }
                 // Loading the queue is explicit, durable and idempotent; drain still applies admission.
+            }
+            if queue_ids(&state) != before {
+                self.worker_changed.bump();
             }
         }
         // Existing members retain their session/worktree and go through normal admission.
@@ -1358,10 +1414,12 @@ impl TeamService {
                         job.generation = state.generation(&lead.id);
                         self.save_pending_job(&job)?;
                         state.queue.push(job);
+                        self.worker_changed.bump();
                         return Ok(MemberOutcome::Queued);
                     }
                     self.sessions.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at) VALUES (?1,?2,'worker',?3,(SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE kind='worker'),?4,?5)", rusqlite::params![job.queue_id, lead.id,worker.id,serde_json::to_string(&job).expect("job serializes"),crate::ids::now_rfc3339()])?;
                     state.queue.push(job);
+                    self.worker_changed.bump();
                     return Ok(MemberOutcome::Queued);
                 }
             }
@@ -1414,7 +1472,11 @@ impl TeamService {
             rusqlite::params![lead_id, run],
         )?;
         tx.commit()?;
+        let before = state.queue.len();
         state.queue.retain(|q| q.lead_id != lead_id);
+        if state.queue.len() != before {
+            self.worker_changed.bump();
+        }
         drop(conn);
         drop(state);
         self.emit_changed(lead_id);
@@ -1513,7 +1575,9 @@ impl TeamService {
                 &session.id,
                 &curl,
             );
-            args.env = env;
+            if !worker {
+                args.env = env;
+            }
             Ok(Some(args))
         })();
         if result.is_err() {
@@ -1527,7 +1591,7 @@ impl TeamService {
         self.tokens.revoke(session_id);
         hooks::forget(self, session_id);
         self.terminal_sessions.lock().unwrap().remove(session_id);
-        self.lock().delivering.remove(session_id);
+        self.terminal_delivered(session_id);
         self.lead_exited(session_id);
         if let Ok(dir) = launch::session_dir(&self.data_dir, session_id) {
             launch::remove_dir(&dir);
@@ -1559,7 +1623,9 @@ impl TeamService {
     }
 
     pub(crate) fn terminal_delivered(&self, id: &str) {
-        self.lock().delivering.remove(id);
+        if self.lock().delivering.remove(id) {
+            self.worker_changed.bump();
+        }
     }
 
     pub(crate) fn new(
@@ -1571,6 +1637,8 @@ impl TeamService {
         sink: Arc<dyn EventSink>,
         rt: tokio::runtime::Handle,
     ) -> Arc<TeamService> {
+        let worker_changed = Arc::new(wait::TeamSignal::default());
+        sessions.set_team_signal(worker_changed.clone());
         Arc::new_cyclic(|weak| TeamService {
             run_id: new_id(),
             restore_gate: Mutex::new(()),
@@ -1591,6 +1659,7 @@ impl TeamService {
             ticker: Mutex::new(None),
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
+            worker_changed,
             admit_gate: Mutex::new(()),
             confirm_wait: Mutex::new(CONFIRM_WAIT),
             tick_every: Mutex::new(TICK_EVERY),
@@ -1793,12 +1862,11 @@ impl TeamService {
         *self.timing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Testing seam: the most one `team_wait` blocks (the product's is 50 s), and how often it looks (500 ms).
+    /// Testing seam: the most one `team_wait` blocks.
     #[cfg(any(test, feature = "testing"))]
-    pub fn set_wait(&self, cap: Duration, every: Duration) {
+    pub fn set_wait(&self, cap: Duration, _former_poll_interval: Duration) {
         let mut timing = self.timing.lock().unwrap_or_else(PoisonError::into_inner);
         timing.wait_cap = cap;
-        timing.wait_every = every;
     }
 
     /// Testing seam: how long a finished worker is idle before its process ends (the product's is 60 s).
@@ -1852,6 +1920,7 @@ impl TeamService {
             replaced
         };
         if replaced {
+            self.worker_changed.bump();
             self.emit_changed(&lead.id);
         }
         let dir = launch::session_dir(&self.data_dir, &lead.id)?;
@@ -1890,7 +1959,10 @@ impl TeamService {
                 launch::codex_lead_args(port),
                 launch::codex_lead_env(&token),
             ),
-            _ => (launch::claude_lead_args(&files), Vec::new()),
+            _ => (
+                launch::claude_lead_args(&files),
+                launch::team_agent_env(lead.agent),
+            ),
         })
     }
 
@@ -1939,6 +2011,7 @@ impl TeamService {
             state.clear_lead(lead_id);
             self.changed.notify_all();
         }
+        self.worker_changed.bump();
         if let Ok(dir) = launch::session_dir(&self.data_dir, lead_id) {
             launch::remove_dir(&dir);
         }
@@ -2135,7 +2208,11 @@ impl TeamService {
             // A worker that was admitted and is not running yet (its call is between the user's "allow" and the start of
             // its agent, or a tick picked it) was admitted under the generation that ends here: it never starts.
             state.bump(lead_id);
+            let before = state.queue.len();
             state.queue.retain(|q| q.lead_id != lead_id);
+            if state.queue.len() != before {
+                self.worker_changed.bump();
+            }
             // A request that leaves the list without an answer is denied: its waiting call wakes up and says so.
             state.requests.retain(|r| r.lead_id != lead_id);
             self.changed.notify_all();
@@ -2278,7 +2355,9 @@ impl TeamService {
         match self.workers_of(lead_id) {
             Ok(workers) => {
                 for worker in workers {
-                    self.chat.clear_idle_sleep(&worker.id);
+                    if self.chat.clear_idle_sleep(&worker.id) {
+                        self.worker_changed.bump();
+                    }
                 }
             }
             Err(error) => {
@@ -2392,7 +2471,7 @@ impl TeamService {
             self.tokens_used(lead_id)?
         };
         let level = budget_level(used, budget);
-        let (rising, shown) = {
+        let (rising, shown, pause_changed) = {
             let mut state = self.lock();
             let heard = state.budgets.entry(lead_id.to_owned()).or_default();
             let rising = (level > heard.told).then_some(level);
@@ -2400,11 +2479,13 @@ impl TeamService {
                 // The budget was raised: each step is told again when it is reached again.
                 heard.told = level;
             }
-            (
-                rising,
-                std::mem::replace(&mut heard.shown, (budget, used)) != (budget, used),
-            )
+            let previous = std::mem::replace(&mut heard.shown, (budget, used));
+            let pause_changed = (budget_level(previous.1, previous.0) == 2) != (level == 2);
+            (rising, previous != (budget, used), pause_changed)
         };
+        if pause_changed {
+            self.worker_changed.bump();
+        }
         // The step to the whole budget is only said, and remembered, once every worker sleeps: a failure is tried again.
         let slept = match rising {
             Some(2) => self.sleep_workers(lead_id, false),
@@ -2583,7 +2664,14 @@ impl TeamService {
                 self.point("handed_off", &job.queue_id);
             }
             results.insert(job.queue_id.clone(), result.is_ok());
-            self.lock().queue.retain(|q| q.queue_id != job.queue_id);
+            {
+                let mut state = self.lock();
+                let before = state.queue.len();
+                state.queue.retain(|q| q.queue_id != job.queue_id);
+                if state.queue.len() != before {
+                    self.worker_changed.bump();
+                }
+            }
             match result {
                 Ok(true) => claim.finish(),
                 Ok(false) => claim.keep(),
@@ -2704,9 +2792,13 @@ impl TeamService {
             [id],
         )?;
         tx.commit()?;
+        let before = state.queue.len();
         state
             .queue
             .retain(|q| q.restore_session.as_deref() != Some(id));
+        if state.queue.len() != before {
+            self.worker_changed.bump();
+        }
         Ok(())
     }
 
@@ -2726,6 +2818,7 @@ impl TeamService {
             self.discard_worker_rows(lead_id)?;
             state.clear_lead(lead_id);
             self.changed.notify_all();
+            self.worker_changed.bump();
         }
         Ok(())
     }
@@ -2733,6 +2826,7 @@ impl TeamService {
     /// The app is closing: nothing new starts, every waiting call is released as denied, the endpoint goes.
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
+        self.worker_changed.bump();
         hooks::cancel_all(self);
         {
             let mut state = self.lock();
@@ -2870,38 +2964,84 @@ impl TeamService {
         &self,
         lead_id: &str,
         generation: u64,
-        member: &Member,
-        session: &Session,
+        member: &mut Member,
         only_news: bool,
-    ) -> Result<Option<Value>> {
-        let word = member.word();
-        let before = self
-            .lock()
-            .ledgers
-            .get(lead_id)
-            .and_then(|ledger| ledger.reported.get(&session.id))
-            .copied();
-        let newest = self
-            .sessions
-            .transcript_page(&session.id, None, 1)?
-            .items
-            .last()
-            .map_or(0, |item| item.seq);
-        if only_news && before.is_some_and(|told| told.word == word && told.seq == newest) {
-            return Ok(None);
-        }
-        let (found, seq) = self.news_of(&session.id)?;
-        let fresh = before.is_none_or(|told| told.word != word || found > told.news);
-        let news = found.max(before.map_or(0, |told| told.news));
-        let told = Told { word, news, seq };
+        settle: &mut WaitSettle,
+    ) -> Result<WorkerReport> {
+        use crate::db::sessions as queries;
+
+        let Place::Started(session) = &mut member.place else {
+            return Ok(WorkerReport::Pending);
+        };
+        let (before, delivering) = {
+            let state = self.lock();
+            let before = state
+                .ledgers
+                .get(lead_id)
+                .and_then(|ledger| ledger.reported.get(&session.id))
+                .cloned();
+            (before, state.delivering.contains(&session.id))
+        };
+        let idle_slept = !delivering && self.chat.idle_slept(&session.id);
+        let (word, items, open_request, seq) = {
+            let mut conn = self.sessions.db.conn();
+            let tx = conn.transaction()?;
+            let current = match queries::get(&tx, &session.id) {
+                Ok(current) => current,
+                Err(CoreError::NotFound(_)) => return Ok(WorkerReport::Gone),
+                Err(error) => return Err(error),
+            };
+            if !matches!(current.team, Some(TeamRole::Worker { lead_id: owner }) if owner == lead_id)
+            {
+                return Ok(WorkerReport::Gone);
+            }
+            session.state = Self::worker_state(current.state, delivering, || idle_slept);
+            let word = wait::lead_state(session.state);
+            if word == "running" {
+                return Ok(WorkerReport::Pending);
+            }
+            let seq = queries::transcript_end(&tx, &session.id)?.unwrap_or(0);
+            if only_news
+                && before
+                    .as_ref()
+                    .is_some_and(|told| told.word == word && told.seq == seq)
+            {
+                return Ok(WorkerReport::Pending);
+            }
+            let items = queries::transcript_page(&tx, &session.id, None, 200)?.items;
+            let open_request = if session.state == SessionState::NeedsPermission {
+                queries::latest_open_request(&tx, &session.id)?
+            } else {
+                None
+            };
+            (word, items, open_request, seq)
+        };
+        let found = Self::news_of(&items);
+        let request = open_request
+            .as_ref()
+            .map(|open| (open.request_id.clone(), open.tool.is_some()));
+        let fresh = before
+            .as_ref()
+            .is_none_or(|told| told.word != word || found > told.news || request != told.request);
+        let news = found.max(before.as_ref().map_or(0, |told| told.news));
+        let told = Told {
+            word,
+            news,
+            seq,
+            request,
+        };
         if only_news && !fresh {
             self.remember(lead_id, generation, &session.id, Some(before), told);
-            return Ok(None);
+            return Ok(WorkerReport::Pending);
         }
-        let peek = self.sessions.peek(&session.id)?;
-        let Some(mut result) = wait::wait_result(session, &peek) else {
-            return Ok(None);
-        };
+        if items.last().is_some_and(|item| {
+            item.seq == seq && matches!(item.event, AgentEvent::TurnCompleted { .. })
+        }) && settle.pending(&session.id, seq)
+        {
+            return Ok(WorkerReport::Pending);
+        }
+        let result =
+            wait::wait_report(&member.handle, session.state, &items, open_request.as_ref());
         // Another call of this lead may have told it since `before` was read: of two calls only one tells each news.
         if !self.remember(
             lead_id,
@@ -2910,31 +3050,23 @@ impl TeamService {
             only_news.then_some(before),
             told,
         ) {
-            return Ok(None);
+            return Ok(WorkerReport::Pending);
         }
-        result["worker"] = json!(member.handle);
-        Ok(Some(result))
+        Ok(WorkerReport::Ready(result))
     }
 
-    /// The newest turn, error or question of a worker (0 if it has none) and the newest row of its transcript, as far as
-    /// the newest rows go: the same window `peek` reads.
-    fn news_of(&self, id: &str) -> Result<(i64, i64)> {
-        let items = self.sessions.transcript_page(id, None, 200)?.items;
-        let seq = items.last().map_or(0, |item| item.seq);
-        let news = items
+    /// The newest turn or error in the report window (0 if it has none).
+    fn news_of(items: &[crate::model::TranscriptItem]) -> i64 {
+        items
             .iter()
             .rev()
             .find(|item| {
                 matches!(
                     item.event,
-                    AgentEvent::TurnCompleted { .. }
-                        | AgentEvent::Error { .. }
-                        | AgentEvent::PermissionRequested { .. }
-                        | AgentEvent::QuestionAsked { .. }
+                    AgentEvent::TurnCompleted { .. } | AgentEvent::Error { .. }
                 )
             })
-            .map_or(0, |item| item.seq);
-        Ok((news, seq))
+            .map_or(0, |item| item.seq)
     }
 
     /// Keeps what the lead was told of a worker, unless the lead's agent was replaced (or its team stopped) since the call
@@ -2953,7 +3085,7 @@ impl TeamService {
         if ledger.generation != generation {
             return true;
         }
-        if expected.is_some_and(|expected| ledger.reported.get(worker_id).copied() != expected) {
+        if expected.is_some_and(|expected| ledger.reported.get(worker_id) != expected.as_ref()) {
             return false;
         }
         ledger.reported.insert(worker_id.to_owned(), told);
@@ -2962,7 +3094,7 @@ impl TeamService {
 
     /// The workers of the lead, queued and started, by number: what the lead may address, and no one else's (S-TEAM-5).
     fn roster(&self, lead: &Session) -> Result<Vec<Member>> {
-        let sessions = self.workers_of(&lead.id)?;
+        let sessions = crate::db::sessions::team_workers(&self.sessions.db.conn(), &lead.id)?;
         let (handles, titles, delivering, queued) = {
             let state = self.lock();
             let team = state.teams.get(&lead.id);
@@ -2992,15 +3124,10 @@ impl TeamService {
             // A worker that has not been handed its task is still starting to the lead, whatever its terminal says
             // meanwhile: except that it needs the user (a Codex that never says idle shows its prompt, T27), which the
             // lead must hear of too.
-            if delivering.contains(&session.id) {
-                if session.state != SessionState::NeedsPermission {
-                    session.state = SessionState::Starting;
-                }
-            } else if session.state == SessionState::Sleeping && self.chat.idle_slept(&session.id) {
-                // The app ended its process for lack of work: to the lead it is done, not stopped, and a message
-                // starts it again.
-                session.state = SessionState::Done;
-            }
+            session.state =
+                Self::worker_state(session.state, delivering.contains(&session.id), || {
+                    self.chat.idle_slept(&session.id)
+                });
             members.push(Member {
                 n,
                 title: titles
@@ -3026,6 +3153,21 @@ impl TeamService {
         }
         members.sort_by_key(|m| m.n);
         Ok(members)
+    }
+
+    fn worker_state(
+        state: SessionState,
+        delivering: bool,
+        idle_slept: impl FnOnce() -> bool,
+    ) -> SessionState {
+        if delivering && state != SessionState::NeedsPermission {
+            SessionState::Starting
+        } else if !delivering && state == SessionState::Sleeping && idle_slept() {
+            // The app ended its process for lack of work. A message starts it again.
+            SessionState::Done
+        } else {
+            state
+        }
     }
 
     /// The worker `w<n>` of this lead and of no other lead (S-TEAM-5).
@@ -3451,6 +3593,7 @@ impl TeamService {
                     )?;
                     if !exists {
                         state.queue.retain(|q| q.queue_id != candidate.queue_id);
+                        self.worker_changed.bump();
                     }
                 }
             }
@@ -3714,9 +3857,10 @@ impl TeamService {
             // Until it has its task a worker that waits for input is not done.
             state.delivering.insert(worker.id.clone());
         }
+        self.worker_changed.bump();
         let delivered = self.deliver(&worker.id, job, claim, &permits);
         if worker.mode == SessionMode::Chat || delivered.is_err() {
-            self.lock().delivering.remove(&worker.id);
+            self.terminal_delivered(&worker.id);
         }
         if delivered.is_err() && !self.still_wanted(job) {
             // It was the stop that took the worker from its task, not a failure of the worker.
@@ -3782,7 +3926,9 @@ impl TeamService {
                 return Err(CoreError::Conflict(STOPPED.into()));
             }
             drop(state);
-            self.lock().delivering.insert(worker_id.into());
+            if self.lock().delivering.insert(worker_id.into()) {
+                self.worker_changed.bump();
+            }
             self.point("terminal_deliver", worker_id);
             return self
                 .terminal()?
@@ -3980,6 +4126,7 @@ impl TeamService {
         };
         match verdict {
             Verdict::Queued(position) => {
+                self.worker_changed.bump();
                 self.emit_changed(&lead.id);
                 Ok(json!({"worker": handle, "status": "queued", "position": position}))
             }
@@ -4091,6 +4238,10 @@ impl TeamOps for TeamService {
     /// never more than the cap. A worker that is no longer at work answers with its state and last words; one asked for
     /// by name answers every time, but for `any` each piece of news is told once (S-TEAM-11). When nothing is new the
     /// answer is `running` with the workers that were looked at.
+    fn wait_cap_s(&self) -> u64 {
+        self.timing().wait_cap.as_secs().max(1)
+    }
+
     fn wait(&self, lead_id: &str, worker: &str, timeout_s: u64) -> Result<Value> {
         self.live_lead(lead_id)?;
         {
@@ -4106,6 +4257,9 @@ impl TeamOps for TeamService {
                 news
             };
             let mut handles = Vec::new();
+            let mut answer =
+                json!({"state":"restored", "workers":[], "notice":"notice.team_restored_cut"});
+            let mut remaining = wait::ANSWER_MAX - wait::json_chars(&answer);
             for (key, value) in news {
                 let handle: Option<String> = serde_json::from_str(&value)
                     .map_err(|_| CoreError::Invalid("invalid restore news".into()))?;
@@ -4113,15 +4267,16 @@ impl TeamOps for TeamService {
                     || handle.as_deref() == Some(worker)
                     || handle.as_deref() == Some("lead")
                 {
+                    if !wait::push_answer_entry(&mut handles, &mut remaining, handle) {
+                        break;
+                    }
                     tx.execute("DELETE FROM settings WHERE key=?1", [&key])?;
-                    handles.push(handle);
                 }
             }
             tx.commit()?;
             if !handles.is_empty() {
-                return Ok(
-                    json!({"state":"restored", "workers":handles,"notice":"notice.team_restored_cut"}),
-                );
+                answer["workers"] = json!(handles);
+                return Ok(answer);
             }
         }
         let timing = self.timing();
@@ -4129,11 +4284,19 @@ impl TeamOps for TeamService {
         // A lead has only so many calls that block at once. The place lasts as long as this thread does: it goes on after
         // its client gave up.
         let _place = self.call_place(lead_id)?;
+        self.point("team_wait_call", lead_id);
         // What this call tells is remembered for the lead's agent that asked, not for one that took its place meanwhile.
         let generation = self.lock().generation(lead_id);
-        // ponytail: polling has a 50 s ceiling (a call holds one thread of the HTTP layer that long); switch to a notify
-        // from the runtime when a worker's state changes once many leads wait.
+        let mut settle = WaitSettle {
+            deadline,
+            next: None,
+            completions: HashMap::new(),
+        };
+        let selected = |member: &Member| worker == "any" || member.handle == worker;
         loop {
+            settle.next = None;
+            // Take the revision before looking at persistent state, so a change during the look cannot be missed.
+            let revision = self.worker_changed.revision();
             // Every look checks the lead again: one whose agent ended (its token is revoked) has no one to answer, and
             // neither has one that waits while the app closes.
             if self.is_stopped() {
@@ -4141,10 +4304,30 @@ impl TeamOps for TeamService {
             }
             let lead = self.live_lead(lead_id)?;
             let roster = self.roster(&lead)?;
-            let asked: Vec<&Member> = roster
+            self.point("team_wait_roster", lead_id);
+            let queued = roster
                 .iter()
-                .filter(|member| worker == "any" || member.handle == worker)
-                .collect();
+                .any(|member| selected(member) && member.word() == "queued");
+            let paused_queue = queued
+                && !roster.iter().any(|member| member.word() == "running")
+                && self.is_paused(lead_id, self.budget_for(lead_id)?)?;
+            let mut asked = Vec::new();
+            for mut member in roster.into_iter().filter(selected) {
+                if !paused_queue && !matches!(member.word(), "queued" | "running") {
+                    match self.report(
+                        lead_id,
+                        generation,
+                        &mut member,
+                        worker == "any",
+                        &mut settle,
+                    )? {
+                        WorkerReport::Gone => continue,
+                        WorkerReport::Pending => {}
+                        WorkerReport::Ready(result) => return Ok(result),
+                    }
+                }
+                asked.push(member);
+            }
             if asked.is_empty() {
                 return Err(CoreError::Invalid(if worker == "any" {
                     "no workers".into()
@@ -4152,29 +4335,30 @@ impl TeamOps for TeamService {
                     format!("no such worker: {worker}")
                 }));
             }
-            for member in &asked {
-                let Place::Started(session) = &member.place else {
-                    continue;
-                };
-                if wait::lead_state(session.state) == "running" {
-                    continue;
+            let active =
+                !paused_queue && (queued || asked.iter().any(|member| member.word() == "running"));
+            if settle.next.is_none() && (!active || Instant::now() >= deadline) {
+                let mut answer =
+                    json!({"state": if active { "running" } else { "done" }, "workers": []});
+                let mut budget = wait::ANSWER_MAX - wait::json_chars(&answer);
+                let mut workers = Vec::new();
+                for member in asked {
+                    if !wait::push_answer_entry(
+                        &mut workers,
+                        &mut budget,
+                        json!({"worker": member.handle, "state": member.word()}),
+                    ) {
+                        break;
+                    }
                 }
-                if let Some(result) =
-                    self.report(lead_id, generation, member, session, worker == "any")?
-                {
-                    return Ok(result);
-                }
-            }
-            let now = Instant::now();
-            if now >= deadline {
-                let workers: Vec<Value> = asked
-                    .iter()
-                    .map(|member| json!({"worker": member.handle, "state": member.word()}))
-                    .collect();
-                return Ok(json!({"state": "running", "workers": workers}));
+                answer["workers"] = json!(workers);
+                return Ok(answer);
             }
             // No lock is held while the call sleeps.
-            std::thread::sleep(timing.wait_every.min(deadline - now));
+            self.point("team_wait_block", lead_id);
+            let until = settle.next.unwrap_or(deadline);
+            self.worker_changed
+                .wait_for_change(revision, until.saturating_duration_since(Instant::now()));
         }
     }
 
@@ -4235,6 +4419,7 @@ impl TeamOps for TeamService {
             let dropped = state.queue.len() != before;
             if dropped {
                 state.forget_attempts(lead_id, worker);
+                self.worker_changed.bump();
             }
             (dropped, linked)
         };
@@ -9267,12 +9452,13 @@ enabled = false
             word: "done",
             news: 4,
             seq: 9,
+            request: None,
         };
         let mut state = State::default();
         state
             .ledger("lead")
             .reported
-            .insert("worker-1".into(), told);
+            .insert("worker-1".into(), told.clone());
         state
             .ledger("gone-lead")
             .reported
@@ -9332,27 +9518,587 @@ enabled = false
             word: "done",
             news: 3,
             seq: 3,
+            request: None,
         };
-        let kept = || team.lock().ledger(lead_id).reported.get("worker").copied();
+        let kept = || team.lock().ledger(lead_id).reported.get("worker").cloned();
         // two calls looked at the worker before either wrote what it told: the first one tells, the second does not
-        assert!(team.remember(lead_id, generation, "worker", Some(None), told));
+        assert!(team.remember(lead_id, generation, "worker", Some(None), told.clone()));
         assert!(!team.remember(
             lead_id,
             generation,
             "worker",
             Some(None),
-            Told { seq: 4, ..told }
+            Told {
+                seq: 4,
+                ..told.clone()
+            }
         ));
-        assert_eq!(kept(), Some(told));
+        assert_eq!(kept(), Some(told.clone()));
         // a call for the worker by name answers whatever was told before, and keeps what it told
-        let by_name = Told { seq: 5, ..told };
-        assert!(team.remember(lead_id, generation, "worker", None, by_name));
+        let by_name = Told {
+            seq: 5,
+            ..told.clone()
+        };
+        assert!(team.remember(lead_id, generation, "worker", None, by_name.clone()));
         assert_eq!(kept(), Some(by_name));
         // a call of an agent that was replaced since may still answer (its client is gone), but keeps nothing: the
         // agent that took its place is told again
         team.lock().bump(lead_id);
         assert!(team.remember(lead_id, generation, "other", Some(None), told));
         assert!(!team.lock().ledger(lead_id).reported.contains_key("other"));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_wakes_on_worker_finish_without_polling() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        let (ready, reached) = std::sync::mpsc::sync_channel(1);
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "team_wait_block" {
+                let _ = ready.try_send(());
+            }
+        });
+        let (answer, received) = std::sync::mpsc::channel();
+        let team = r.core.team.clone();
+        let lead = r.lead.id.clone();
+        let waiting = std::thread::spawn(move || {
+            answer.send(team.wait(&lead, "w1", 1)).ok();
+        });
+        reached.recv_timeout(Duration::from_secs(1)).unwrap();
+        r.core
+            .sessions
+            .set_state_input(&worker.id, StateInput::MarkedDone)
+            .unwrap();
+        let result = received.recv_timeout(Duration::from_millis(50));
+        waiting.join().unwrap();
+        assert_eq!(
+            result
+                .expect("wait must wake within 50 ms of worker finish")
+                .unwrap()["state"],
+            "done"
+        );
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_returns_at_once_when_nothing_runs() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        r.core
+            .sessions
+            .set_state_input(&worker.id, StateInput::MarkedDone)
+            .unwrap();
+        assert_eq!(
+            r.core.team.wait(&r.lead.id, "any", 0).unwrap()["state"],
+            "done"
+        );
+        let start = Instant::now();
+        let result = r.core.team.wait(&r.lead.id, "any", 1).unwrap();
+        assert!(
+            start.elapsed() < Duration::from_millis(100),
+            "wait must return at once when no worker runs"
+        );
+        assert_eq!(result["state"], "done");
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn quiet_worker_waits_until_its_deadline() {
+        let r = rig_with_endpoint(false);
+        let _worker = message_worker(&r);
+        let start = Instant::now();
+        let result = r.core.team.wait(&r.lead.id, "w1", 1).unwrap();
+        assert!(
+            start.elapsed() >= Duration::from_millis(950),
+            "the waiter returned before its deadline"
+        );
+        assert_eq!(result["state"], "running");
+    }
+
+    // S-TEAM-5: rows of another lead's worker may wake the waiter to re-check (CPU only, plan NOTE), but the
+    // call never returns early: the lead is not called more often.
+    #[test]
+    fn rows_of_another_leads_worker_do_not_end_the_wait_early() {
+        let r = rig_with_endpoint(false);
+        let _watched = message_worker_n(&r, 1);
+        // a worker of ANOTHER lead in the same app
+        let other_lead = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let other = r
+            .core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: r.lead.project_id.clone(),
+                    name: Some(launch::worker_name(&other_lead.creature, 1)),
+                    ..Default::default()
+                },
+                &other_lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='working' WHERE id=?1",
+                [&other.id],
+            )
+            .unwrap();
+        let start = Instant::now();
+        let writer = {
+            let sessions = r.core.sessions.clone();
+            let id = other.id.clone();
+            std::thread::spawn(move || {
+                for i in 0..8 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    sessions
+                        .append_event(
+                            &id,
+                            AgentEvent::AssistantText {
+                                id: format!("t{i}"),
+                                text: format!("other worker line {i}"),
+                            },
+                        )
+                        .unwrap();
+                }
+            })
+        };
+        let result = r.core.team.wait(&r.lead.id, "w1", 1).unwrap();
+        writer.join().unwrap();
+        assert!(
+            start.elapsed() >= Duration::from_millis(950),
+            "another worker's rows ended the wait early"
+        );
+        assert_eq!(result["state"], "running");
+    }
+
+    fn completion() -> AgentEvent {
+        AgentEvent::TurnCompleted {
+            duration_ms: None,
+            input_tokens: Some(3),
+            output_tokens: Some(4),
+            cost_usd: None,
+        }
+    }
+
+    fn blocked_wait(
+        r: &Rig,
+    ) -> (
+        std::thread::JoinHandle<()>,
+        std::sync::mpsc::Receiver<Result<Value>>,
+    ) {
+        let (ready, reached) = std::sync::mpsc::sync_channel(1);
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "team_wait_block" {
+                let _ = ready.try_send(());
+            }
+        });
+        let (answer, received) = std::sync::mpsc::channel();
+        let team = r.core.team.clone();
+        let lead = r.lead.id.clone();
+        let waiting = std::thread::spawn(move || {
+            answer.send(team.wait(&lead, "any", 2)).unwrap();
+        });
+        reached.recv_timeout(Duration::from_secs(1)).unwrap();
+        (waiting, received)
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_reports_a_success_after_the_settle() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        let (waiting, received) = blocked_wait(&r);
+        let start = Instant::now();
+        r.core
+            .sessions
+            .append_event(&worker.id, completion())
+            .unwrap();
+        let report = received
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap()
+            .unwrap();
+        waiting.join().unwrap();
+        assert!(
+            start.elapsed() >= Duration::from_millis(300),
+            "wait reported success before the 300 ms settle"
+        );
+        assert_eq!(report["state"], "done");
+        assert_eq!(report["turn_ok"], true);
+    }
+
+    fn failed_adapter_wait(frame: Vec<crate::agents::Inbound>) {
+        use crate::agents::Inbound;
+        assert!(matches!(
+            frame.as_slice(),
+            [
+                Inbound::Event(AgentEvent::TurnCompleted { .. }),
+                Inbound::Event(AgentEvent::Error { .. })
+            ]
+        ));
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        r.core
+            .sessions
+            .append_event(
+                &worker.id,
+                AgentEvent::FileChanged {
+                    id: "edit".into(),
+                    path: "fixed.txt".into(),
+                    kind: "modify".into(),
+                    diff: None,
+                },
+            )
+            .unwrap();
+        let (waiting, received) = blocked_wait(&r);
+        let mut early = None;
+        for (index, event) in frame.into_iter().enumerate() {
+            r.core.chat.test_inbound(&worker.id, event);
+            if index == 0 {
+                let start = Instant::now();
+                early = received.recv_timeout(Duration::from_millis(50)).ok();
+                std::thread::sleep(Duration::from_millis(50).saturating_sub(start.elapsed()));
+            }
+        }
+        let first = early.or_else(|| received.recv_timeout(Duration::from_secs(1)).ok());
+        waiting.join().unwrap();
+        let result = first.expect("wait did not report the turn").unwrap();
+        assert_eq!(
+            result["state"], "error",
+            "wait exposed completion before the error"
+        );
+        assert_eq!(result["turn_ok"], false);
+        assert_eq!(result["tokens"], 7);
+        assert_eq!(result["files_changed"], json!(["fixed.txt"]));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_reports_claude_failed_turn_after_trailing_error() {
+        failed_adapter_wait(crate::agents::claude::parse_line(
+            r#"{"type":"result","is_error":true,"result":"failure","usage":{"input_tokens":3,"output_tokens":4}}"#,
+            &mut Default::default(),
+        ));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_reports_codex_failed_turn_after_trailing_error() {
+        use crate::agents::codex::parse_line;
+        let mut parser = Default::default();
+        parse_line(
+            r#"{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"inputTokens":3,"outputTokens":4}}}}"#,
+            &mut parser,
+        );
+        failed_adapter_wait(parse_line(
+            r#"{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"failure"}}}}"#,
+            &mut parser,
+        ));
+    }
+
+    // S-CH-6
+    #[test]
+    fn plain_chat_failed_turn_keeps_live_event_order() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        let session = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        r.core
+            .sessions
+            .set_state_input(&session.id, StateInput::UserSent)
+            .unwrap();
+        let before = sink.events().len();
+        let frame = crate::agents::claude::parse_line(
+            r#"{"type":"result","is_error":true,"result":"failure","usage":{"input_tokens":3,"output_tokens":4}}"#,
+            &mut Default::default(),
+        );
+        for event in frame {
+            r.core.chat.test_inbound(&session.id, event);
+        }
+        let events = sink.events();
+        let order: Vec<_> = events[before..]
+            .iter()
+            .filter_map(|event| match event {
+                CoreEvent::TranscriptAppended { session_id, item } if session_id == &session.id => {
+                    match &item.event {
+                        AgentEvent::TurnCompleted { .. } => Some("turn_completed"),
+                        AgentEvent::Error { .. } => Some("error"),
+                        _ => None,
+                    }
+                }
+                CoreEvent::SessionChanged(card) if card.id == session.id => match card.state {
+                    SessionState::WaitingInput => Some("waiting_input"),
+                    SessionState::Error => Some("session_error"),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            order,
+            ["turn_completed", "waiting_input", "error", "session_error"]
+        );
+    }
+
+    fn wait_permission(r: &Rig, worker: &Session, request: &str, tool: String) {
+        r.core
+            .sessions
+            .append_event(
+                &worker.id,
+                AgentEvent::PermissionRequested {
+                    request_id: request.into(),
+                    tool,
+                    input: json!({"secret":"private input"}),
+                    reason: Some("private reason".into()),
+                    deadline: String::new(),
+                    choices: None,
+                },
+            )
+            .unwrap();
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_rechecks_a_worker_whose_last_request_was_resolved_after_roster() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        wait_permission(&r, &worker, "last", "Read".into());
+        assert_eq!(
+            r.core.team.wait(&r.lead.id, "any", 0).unwrap()["needs"],
+            "permission: Read"
+        );
+        let sessions = r.core.sessions.clone();
+        let once = std::sync::Mutex::new(Some(worker.id));
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "team_wait_roster" {
+                if let Some(id) = once.lock().unwrap().take() {
+                    sessions
+                        .append_event(
+                            &id,
+                            AgentEvent::PermissionResolved {
+                                request_id: "last".into(),
+                                decision: crate::agents::event::PermissionDecision::Deny {
+                                    reason: None,
+                                },
+                                auto: false,
+                                app_closed: false,
+                            },
+                        )
+                        .unwrap();
+                }
+            }
+        });
+        let report = r.core.team.wait(&r.lead.id, "any", 1).unwrap();
+        assert_eq!(
+            report,
+            json!({"state":"running","workers":[{"worker":"w1","state":"running"}]}),
+            "a resolved request must not return a needs_you report"
+        );
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_finds_an_open_request_beyond_the_report_window() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        wait_permission(
+            &r,
+            &worker,
+            "old",
+            format!("Read\u{202e}{}", "x".repeat(100)),
+        );
+        for _ in 0..200 {
+            r.core
+                .sessions
+                .append_event(
+                    &worker.id,
+                    AgentEvent::Notice {
+                        text: "notice".into(),
+                    },
+                )
+                .unwrap();
+        }
+        let report = r.core.team.wait(&r.lead.id, "any", 0).unwrap();
+        assert_eq!(
+            report["needs"],
+            format!("permission: Read{}", "x".repeat(76)),
+            "old open permission must be found and its tool cleaned and capped"
+        );
+        assert!(!report.to_string().contains("private"));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_any_reports_a_different_open_request_with_the_same_tool() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        wait_permission(&r, &worker, "old", "Read".into());
+        wait_permission(&r, &worker, "new", "Read".into());
+        let wait = || r.core.team.wait(&r.lead.id, "any", 0).unwrap();
+        assert_eq!(wait()["worker"], "w1");
+        r.core
+            .sessions
+            .append_event_with_state(
+                &worker.id,
+                AgentEvent::PermissionResolved {
+                    request_id: "new".into(),
+                    decision: crate::agents::event::PermissionDecision::Deny { reason: None },
+                    auto: false,
+                    app_closed: false,
+                },
+                Some(StateInput::InteractiveWait),
+            )
+            .unwrap();
+        let report = wait();
+        assert_eq!(
+            report["worker"], "w1",
+            "resolving the newest request must expose the older one"
+        );
+        assert_eq!(report["needs"], "permission: Read");
+        assert!(wait().get("worker").is_none());
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_needs_does_not_expose_question_text() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        let secret = "sk-private-question-test";
+        r.core
+            .sessions
+            .append_event(
+                &worker.id,
+                AgentEvent::QuestionAsked {
+                    request_id: "question".into(),
+                    questions: vec![crate::agents::event::AskQuestion {
+                        header: "Private".into(),
+                        question: secret.into(),
+                        options: vec![],
+                        multi_select: false,
+                        allow_other: true,
+                        secret: true,
+                    }],
+                    deadline: String::new(),
+                },
+            )
+            .unwrap();
+        let report = r.core.team.wait(&r.lead.id, "w1", 0).unwrap();
+        assert!(
+            !report.to_string().contains(secret),
+            "question text leaked into the wait report"
+        );
+        assert_eq!(report["needs"], "question");
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_returns_a_roster_when_budget_blocks_the_only_queued_worker() {
+        let (r, _) = counted_rig();
+        let team = &r.core.team;
+        set_default_budget(&r.core, 200);
+        record_budget_usage(&r.core, &r.lead.id, 100);
+        team.lock().starting.insert(r.lead.id.clone(), 1);
+        queue_job(&r, "queued before the budget change").unwrap();
+        let (blocked, reached) = std::sync::mpsc::sync_channel(1);
+        team.set_test_point(move |phase, _| {
+            if phase == "team_wait_block" {
+                let _ = blocked.try_send(());
+            }
+        });
+        let (out, answer) = std::sync::mpsc::channel();
+        let waiting_team = team.clone();
+        let lead = r.lead.id.clone();
+        let waiting = std::thread::spawn(move || out.send(waiting_team.wait(&lead, "any", 2)));
+        reached.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(team.set_budget(&r.lead.id, Some(100)).unwrap().paused);
+        team.lock().starting.clear();
+        let woke = answer.recv_timeout(Duration::from_secs(1));
+        waiting.join().unwrap().unwrap();
+        let roster = json!({"state":"done","workers":[{"worker":"w1","state":"queued"}]});
+        assert_eq!(
+            woke.expect("the pause must wake the existing waiter")
+                .unwrap(),
+            roster
+        );
+        team.set_test_point(|phase, _| {
+            assert_ne!(
+                phase, "team_wait_block",
+                "paused queue must return without blocking"
+            )
+        });
+        assert_eq!(team.wait(&r.lead.id, "any", 1).unwrap(), roster);
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_does_not_wake_when_a_worker_transcript_opens() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        let (blocked, reached) = std::sync::mpsc::channel();
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "team_wait_block" {
+                let _ = blocked.send(());
+            }
+        });
+        let team = r.core.team.clone();
+        let lead = r.lead.id.clone();
+        let waiting = std::thread::spawn(move || team.wait(&lead, "any", 10));
+        reached.recv_timeout(Duration::from_secs(1)).unwrap();
+        let before = r.core.team.worker_changed.revision();
+        r.core.sessions.open(&worker.id, 200).unwrap();
+        let after = r.core.team.worker_changed.revision();
+        let other = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(other.team.is_none());
+        r.core
+            .sessions
+            .set_state_input(&other.id, StateInput::MarkedDone)
+            .unwrap();
+        r.core
+            .sessions
+            .append_event(
+                &other.id,
+                AgentEvent::Notice {
+                    text: "notice".into(),
+                },
+            )
+            .unwrap();
+        r.core.sessions.delete(&other.id, false).unwrap();
+        assert_eq!(
+            after,
+            r.core.team.worker_changed.revision(),
+            "non-team session signaled a worker change"
+        );
+        r.core
+            .sessions
+            .set_state_input(&worker.id, StateInput::MarkedDone)
+            .unwrap();
+        assert_eq!(waiting.join().unwrap().unwrap()["state"], "done");
+        assert_eq!(
+            before, after,
+            "opening a transcript signaled a worker change"
+        );
     }
 
     // S-TEAM-9
@@ -9389,6 +10135,7 @@ enabled = false
             word: "done",
             news: 2,
             seq: 2,
+            request: None,
         };
         team.lock()
             .ledger(&r.lead.id)

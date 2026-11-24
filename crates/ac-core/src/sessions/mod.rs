@@ -11,7 +11,7 @@ pub mod terminal;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::agents::event::AgentEvent;
@@ -50,9 +50,16 @@ struct ActivityEmissions {
 struct SessionEvents {
     inner: Arc<dyn EventSink>,
     activity: Mutex<ActivityEmissions>,
+    team_signal: OnceLock<Arc<crate::team::wait::TeamSignal>>,
 }
 
 impl SessionEvents {
+    fn bump_team_signal(&self) {
+        if let Some(signal) = self.team_signal.get() {
+            signal.bump();
+        }
+    }
+
     /// `force`: announce even when only `updated_at` moved within the 30 s window. An append is compared with the
     /// card last ANNOUNCED (not the row before it), so an activity skipped by the window surfaces with the first
     /// append after it, and a stale snapshot announced out of order is corrected by the next append.
@@ -320,6 +327,7 @@ impl SessionService {
         let service = Arc::new_cyclic(|weak| Self {
             sink: SessionEvents {
                 inner: sink,
+                team_signal: OnceLock::new(),
                 activity: Mutex::new(ActivityEmissions {
                     clock: Arc::new(Instant::now),
                     last: HashMap::new(),
@@ -337,6 +345,10 @@ impl SessionService {
         });
         hooks::lifecycle::start(&service);
         service
+    }
+
+    pub(crate) fn set_team_signal(&self, signal: Arc<crate::team::wait::TeamSignal>) {
+        let _ = self.sink.team_signal.set(signal);
     }
 
     #[cfg(feature = "testing")]
@@ -1403,11 +1415,15 @@ impl SessionService {
         for worker in orphaned_workers {
             self.sink.emit(CoreEvent::SessionChanged(worker));
         }
-        self.forget_removed(id)?;
+        self.forget_removed(&session)?;
         Ok(branch_deleted)
     }
 
-    pub(crate) fn forget_removed(&self, id: &str) -> Result<()> {
+    pub(crate) fn forget_removed(&self, session: &Session) -> Result<()> {
+        let id = session.id.as_str();
+        if matches!(session.team, Some(TeamRole::Worker { .. })) {
+            self.sink.bump_team_signal();
+        }
         self.sink.forget(id);
         self.runtime.forget(id)?;
         self.first_message_prefixes
@@ -1600,6 +1616,9 @@ impl SessionService {
 
             (item, session)
         };
+        if matches!(session.team, Some(TeamRole::Worker { .. })) {
+            self.sink.bump_team_signal();
+        }
         self.sink.emit(CoreEvent::TranscriptAppended {
             session_id: id.into(),
             item: item.clone(),
@@ -1633,6 +1652,9 @@ impl SessionService {
             (session, changed)
         };
         if changed {
+            if matches!(session.team, Some(TeamRole::Worker { .. })) {
+                self.sink.bump_team_signal();
+            }
             self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         }
         Ok(session)

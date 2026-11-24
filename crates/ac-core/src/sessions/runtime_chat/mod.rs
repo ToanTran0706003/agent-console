@@ -1315,6 +1315,10 @@ impl ChatRuntime {
             // through the child's own environment, added after the test seam above, which replaces the environment.
             let (team_args, team_env) = match (&session.team, self.team()) {
                 (Some(TeamRole::Lead), Some(team)) => team.lead_launch(session)?,
+                (Some(TeamRole::Worker { .. }), _) => (
+                    Vec::new(),
+                    crate::team::launch::team_agent_env(session.agent),
+                ),
                 _ => (Vec::new(), Vec::new()),
             };
             let opts = super::hooks::spawn::with_team_env(opts, team_env);
@@ -1420,19 +1424,16 @@ impl ChatRuntime {
     }
 
     /// From now on the agent counts as stopped on purpose: a message of the team lead does not start it.
-    pub fn clear_idle_sleep(&self, id: &str) {
+    pub(crate) fn clear_idle_sleep(&self, id: &str) -> bool {
         let Some(agent) = self.existing_agent(id) else {
-            return;
+            return false;
         };
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        agent
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .idle_slept = false;
+        let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut state.idle_slept)
     }
 
     /// A stop on purpose by the user or the lead of a team (S-TEAM-9): a running agent is put to sleep, and one the app
@@ -2395,6 +2396,9 @@ mod tests {
                 None,
             );
             self.retry_held(id);
+        }
+        pub(crate) fn test_inbound(self: &Arc<Self>, id: &str, event: Inbound) {
+            self.on_inbound(id, event, None);
         }
         pub(crate) fn test_remove_handle(&self, id: &str) {
             *self.agent(id).handle.lock().unwrap() = None;
