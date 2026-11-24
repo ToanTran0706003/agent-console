@@ -1437,6 +1437,13 @@ impl SessionService {
         queries::transcript_page(&conn, id, before_seq, limit)
     }
 
+    /// Read task history for the team without changing focus or unread state.
+    pub fn task_transcript(&self, id: &str) -> Result<Vec<TranscriptItem>> {
+        let conn = self.db.conn();
+        queries::get(&conn, id)?;
+        queries::task_transcript(&conn, id)
+    }
+
     pub fn open(&self, id: &str, limit: u32) -> Result<TranscriptPage> {
         let (page, session) = {
             let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);

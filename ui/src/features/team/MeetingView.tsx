@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
@@ -20,7 +21,7 @@ import { TeamStrip } from "./TeamStrip";
 import { WorkerActions } from "./TeamTile";
 import "./team.css";
 
-const EMPTY_ITEMS: import("../../bindings/TranscriptItem").TranscriptItem[] = [];
+const EMPTY_ITEMS: TranscriptItem[] = [];
 
 function BackShortcut({ onBack }: { onBack(): void }) {
   useHotkey("escape", e => {
@@ -38,6 +39,21 @@ export function MeetingView({ leadId }: { leadId: string }) {
   const currentId = useUi(s => s.currentSessionId);
   const language = useUi(s => s.language);
   const items = useTranscript(s => s.bySession[leadId]) ?? EMPTY_ITEMS;
+  const [history, setHistory] = useState<{ id: string; items: TranscriptItem[] }>();
+  useEffect(() => {
+    let active = true;
+    void api.sessionTaskTranscript(leadId).then(
+      rows => { if (active) setHistory({ id: leadId, items: rows }); },
+      error => { if (active) flash(describeError(error)); },
+    );
+    return () => { active = false; };
+  }, [api, leadId]);
+  const taskItems = useMemo(() => {
+    if (history?.id !== leadId || !history.items.length) return items;
+    const bySeq = new Map(history.items.map(item => [item.seq, item]));
+    for (const item of items) bySeq.set(item.seq, item);
+    return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+  }, [items, history, leadId]);
   const view = useTeam(s => s.byLead[leadId]) ?? null;
   const lead = sessions[leadId];
   const [subagent, setSubagent] = useState<{ key: string; from: string | null } | null>(null);
@@ -56,6 +72,7 @@ export function MeetingView({ leadId }: { leadId: string }) {
     return () => media.removeEventListener("change", update);
   }, []);
   // Direct worker opens load the lead's newest transcript page; App's transcript subscription adds live items.
+  useEffect(() => useTranscript.getState().retain(leadId), [leadId]);
   useEffect(() => {
     if (currentId !== leadId && hydratedLead.current !== leadId) {
       hydratedLead.current = leadId;
@@ -69,8 +86,8 @@ export function MeetingView({ leadId }: { leadId: string }) {
     // an event that came while this read was on its way is newer than it
     void api.teamView(leadId).then(read => { if (useTeam.getState().byLead[leadId] === before) useTeam.getState().set(read); }, e => flash(describeError(e)));
   }, [api, leadId]);
-  const members = useMemo(() => lead ? buildMembers(lead, Object.values(sessions), items, view) : [], [lead, sessions, items, view, language]);
-  const tasks = useMemo(() => groupTranscript(items).filter(b => b.kind === "task"), [items]);
+  const members = useMemo(() => lead ? buildMembers(lead, Object.values(sessions), taskItems, view) : [], [lead, sessions, taskItems, view, language]);
+  const tasks = useMemo(() => groupTranscript(taskItems).filter(b => b.kind === "task"), [taskItems]);
   const selected = (subagent?.from === currentId ? members.find(m => m.key === subagent.key) : undefined)
     ?? members.find(m => m.sessionId === currentId) ?? members[0];
   const strip = members.filter(m => m !== selected);
@@ -120,6 +137,6 @@ export function MeetingView({ leadId }: { leadId: string }) {
       {selected && selected.kind !== "lead" ? <BackShortcut key={selected.key} onBack={back} /> : null}
     </div>
     <TeamStrip members={strip} chips={chips} sessions={sessions} tasks={tasks} peeks={peeks}
-      taskTimes={Object.fromEntries(items.map(item => [item.seq, item.at]))} onSelect={pick} />
+      taskTimes={Object.fromEntries(taskItems.map(item => [item.seq, item.at]))} onSelect={pick} />
   </section>;
 }

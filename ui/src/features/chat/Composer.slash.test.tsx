@@ -246,11 +246,12 @@ test("an agent with no command list gets one line of hint, and what is typed is 
   await user.click(box());
   await user.keyboard("/");
   expect(screen.queryByRole("listbox")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("Không có danh sách lệnh từ agent này. Bạn gõ gì, gửi nguyên văn.");
+  const composer = within(box().closest<HTMLElement>(".composer")!);
+  expect(composer.getByRole("status")).toHaveTextContent("Không có danh sách lệnh từ agent này. Bạn gõ gì, gửi nguyên văn.");
   await user.keyboard("compact");
-  expect(screen.getByRole("status")).toBeInTheDocument();
+  expect(composer.getByRole("status")).toBeInTheDocument();
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("status")).toBeNull();
+  expect(composer.queryByRole("status")).toBeNull();
   await user.keyboard("{Enter}");
   expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/compact", [], false]);
 });
@@ -263,7 +264,8 @@ test("the hint and the list speak the interface language", async () => {
   const codex = await renderChat("s-run", { api });
   await codex.user.click(screen.getByRole("textbox", { name: /message/i }));
   await codex.user.keyboard("/");
-  expect(screen.getByRole("status")).toHaveTextContent("No command list from this agent. What you type is sent as written.");
+  expect(within(screen.getByRole("textbox", { name: /message/i }).closest<HTMLElement>(".composer")!).getByRole("status"))
+    .toHaveTextContent("No command list from this agent. What you type is sent as written.");
   codex.unmount();
   const claude = await renderChat("s-wait");
   await claude.user.click(screen.getByRole("textbox", { name: /message/i }));

@@ -36,3 +36,35 @@ test("fake_open_pages_and_earlier_page", async () => {
   const resolved = await api.sessionOpen(id, 0);
   expect(resolved).toEqual({ items: rows.slice(-200), has_more: true });
 });
+
+// S-CH-17
+test("fake_task_transcript_keeps_only_the_latest_details_for_the_latest_tasks", async () => {
+  const api = new FakeApi();
+  const rows: TranscriptItem[] = [];
+  for (let task = 1; task <= 201; task++) {
+    const id = String(task);
+    rows.push({ seq: task * 100, at: "t", event: { type: "task_started", id, description: "start", agent_type: null, background: true } });
+    for (let detail = 1; detail <= 30; detail++) {
+      rows.push({ seq: task * 100 + detail, at: "t", event: detail % 2 === 0
+        ? { type: "task_progress", id, description: "working" }
+        : { type: "task_step", task_id: id, id: String(detail), tool: null, text: "step", ok: null } });
+    }
+    rows.push({ seq: task * 100 + 31, at: "t", event: { type: "task_finished", id, status: "completed", summary: null } });
+  }
+  api.seed.transcripts["s-run"] = rows;
+  const read = await api.sessionTaskTranscript("s-run");
+  expect(read.length, "200 tasks with 20 details and two endpoints each").toBe(4400);
+  expect(read.map(row => row.seq)).toEqual(rows.filter(row => row.seq >= 200 && (row.seq % 100 === 0 || row.seq % 100 >= 11)).map(row => row.seq));
+});
+
+// S-TEAM-3: like the core, a task's tool row and its lifecycle row are both kept; they complete each other.
+test("fake_task_transcript_keeps_both_start_and_finish_rows_of_a_task", async () => {
+  const api = new FakeApi();
+  api.seed.transcripts["s-run"] = [
+    { seq: 1, at: "t", event: { type: "tool_started", id: "t", name: "Agent", input: { description: "Inspect", subagent_type: "reviewer" } } },
+    { seq: 2, at: "t", event: { type: "task_started", id: "t", description: "", agent_type: null, background: true } },
+    { seq: 3, at: "t", event: { type: "task_finished", id: "t", status: "completed", summary: null } },
+    { seq: 4, at: "t", event: { type: "tool_finished", id: "t", ok: true, output_preview: "" } },
+  ];
+  expect((await api.sessionTaskTranscript("s-run")).map(row => row.seq)).toEqual([1, 2, 3, 4]);
+});

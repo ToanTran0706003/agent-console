@@ -195,6 +195,10 @@
   align-self: center;
   margin: 16px 0 8px;
 }
+.tr-anchor {
+  display: flow-root;
+  flex: none;
+}
 .tr-new {
   display: flex;
   flex: none;

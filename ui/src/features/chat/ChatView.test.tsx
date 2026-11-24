@@ -42,7 +42,8 @@ test("P4 chat keeps a shared centred column and quiet assistant output", () => {
 
 // S-CH-4: empty transcript has actions and the session shortcut.
 test("the empty transcript offers a primary action that focuses its composer", async () => {
-  const { user } = await renderChat(<ChatView sessionId="s-start" />);
+  const { api, user } = await renderChat(<ChatView sessionId="s-start" />);
+  await act(() => useTranscript.getState().fetch(api, "s-start"));
   const write = screen.getByRole("button", { name: "Viết tin nhắn" });
   expect(write).toHaveClass("btn-default");
   expect(screen.getByText("Ctrl N", { selector: ".chat-empty .kbd" })).toBeInTheDocument();
@@ -114,10 +115,12 @@ test("leaving chat blurs focus", async () => {
 
 test("transcript-appended appends to the store", async () => {
   const api = new FakeApi(defaultSeed());
+  const release = useTranscript.getState().retain("x");
   const off = subscribeTranscript(api);
   api.emit("transcript-appended", { session_id: "x", item: { seq: 1, at: "t", event: { type: "notice", text: "hi" } } });
   expect(useTranscript.getState().bySession.x).toHaveLength(1);
   off();
+  release();
 });
 
 // Extras beyond the plan.

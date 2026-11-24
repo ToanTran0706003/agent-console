@@ -4,6 +4,120 @@ import type { Key } from "../../i18n";
 
 type Translate = (key: Key, vars?: Record<string, string | number>) => string;
 
+export type GroupCache = { blocks: Block[]; cut: number };
+
+type Checkpoint = {
+  blockCount: number;
+  launch: string | null;
+  crossedReadBoundary: boolean;
+  changes: Map<string, TurnDiffBlock["files"][number]>;
+};
+
+type GroupHistory = {
+  items: TranscriptItem[];
+  turnDiffs: boolean;
+  lastSeen: number | null;
+  checkpoint: Checkpoint;
+  ids: Set<string>;
+  taskIndices: Map<string, number>;
+  originalTasks: Map<number, TaskBlock>;
+  crossesCut: boolean;
+  lineage?: object;
+};
+const histories = new WeakMap<GroupCache, GroupHistory>();
+const emptyCheckpoint: Checkpoint = { blockCount: 0, launch: null, crossedReadBoundary: false, changes: new Map() };
+
+function linkedId(event: TranscriptItem["event"]): string | undefined {
+  switch (event.type) {
+    case "task_started":
+    case "task_progress":
+    case "task_finished":
+    case "tool_started":
+    case "tool_finished":
+      return event.id;
+    case "task_step":
+      return event.task_id;
+  }
+}
+
+function linksBeforeCut(items: TranscriptItem[], start: number, ids: Set<string>, taskIndices: Map<string, number>): boolean {
+  if (!ids.size) return false;
+  for (let index = start; index < items.length; index++) {
+    const { event } = items[index]!;
+    if (event.type === "task_step" && taskIndices.has(event.task_id)) continue;
+    const id = linkedId(event);
+    if ((id !== undefined && ids.has(id)) ||
+        (event.type === "file_changed" && (ids.has(event.id) || ids.has(event.id.replace(/:\d+$/, ""))))) return true;
+  }
+  return false;
+}
+
+export function groupIncremental(prev: GroupCache | null, items: TranscriptItem[], turnDiffs: boolean, lastSeen: number | null, lineage?: object): GroupCache {
+  const history = prev && histories.get(prev);
+  const append = !!history && lineage !== undefined && lineage === history.lineage && items.length > history.items.length;
+  let cut = 0;
+  let checkpoint = emptyCheckpoint;
+  if (history && prev && history.turnDiffs === turnDiffs && history.lastSeen === lastSeen) {
+    if (history.items === items) return prev;
+    // Both the old and new suffix can contribute to the prefix. A replacement can remove such a contribution.
+    if (prev.cut > 0 && !history.crossesCut &&
+        (append || (history.items[prev.cut] === items[prev.cut] && samePrefix(history.items, items, prev.cut)))) {
+      if (!linksBeforeCut(items, append ? history.items.length : prev.cut, history.ids, history.taskIndices)) {
+        cut = prev.cut;
+        checkpoint = history.checkpoint;
+      }
+    }
+  }
+  const prefix = cut > 0 ? history : null;
+  const grouped = groupItems(items, turnDiffs, lastSeen, cut, checkpoint, prev, true, prefix);
+  if (append && prefix && prev) {
+    for (const index of prefix.originalTasks.keys()) {
+      const previous = prev.blocks[index] as TaskBlock;
+      const replayed = grouped.blocks[index] as TaskBlock;
+      if (replayed.latestSeq === previous.latestSeq) grouped.blocks[index] = previous;
+    }
+  }
+  const cache = { blocks: grouped.blocks, cut: grouped.cut };
+  let ids = cut > 0 ? history!.ids : new Set<string>();
+  let taskIndices = prefix?.taskIndices ?? new Map<string, number>();
+  const newTasks: [string, number][] = [];
+  // IDs shared with an ordinary tool still need a full pass: a late step can promote that tool into a task.
+  const ordinaryTools = new Set<string>();
+  for (let index = checkpoint.blockCount; index < grouped.checkpoint.blockCount; index++) {
+    const block = grouped.blocks[index]!;
+    if (block.kind === "task") newTasks.push([block.id, index]);
+    if (block.kind === "tools") {
+      for (const { event } of block.items) {
+        if (event.type === "tool_started" || event.type === "tool_finished") ordinaryTools.add(event.id);
+      }
+    }
+  }
+  if (grouped.cut > cut) {
+    ids = new Set(ids);
+    for (let index = cut; index < grouped.cut; index++) {
+      const id = linkedId(items[index]!.event);
+      if (id !== undefined) ids.add(id);
+    }
+  }
+  if (newTasks.length || ordinaryTools.size) {
+    taskIndices = new Map(taskIndices);
+    for (const [id, index] of newTasks) {
+      if (!prefix?.ids.has(id) || prefix.taskIndices.has(id)) taskIndices.set(id, index);
+    }
+    for (const id of ordinaryTools) taskIndices.delete(id);
+  }
+  histories.set(cache, { items, turnDiffs, lastSeen, checkpoint: grouped.checkpoint, ids, lineage, taskIndices,
+    originalTasks: grouped.originalTasks, crossesCut: linksBeforeCut(items, grouped.cut, ids, taskIndices) });
+  return cache;
+}
+
+function samePrefix(previous: TranscriptItem[], items: TranscriptItem[], cut: number): boolean {
+  for (let index = 0; index < cut; index++) {
+    if (previous[index] !== items[index]) return false;
+  }
+  return true;
+}
+
 export type ToolsBlock = { kind: "tools"; items: TranscriptItem[]; commands: number; edits: number; other: number; failed: number };
 export type PermissionBlock = { kind: "permission"; request: TranscriptItem; resolved?: TranscriptItem };
 export type QuestionBlock = { kind: "question"; request: TranscriptItem; resolved?: TranscriptItem };
@@ -48,19 +162,32 @@ const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
  * limits and deltas show nothing (a turn end only closes the run of tools).
  */
 export function groupTranscript(items: TranscriptItem[], turnDiffs = false, lastSeen: number | null = null): Block[] {
-  const blocks: Block[] = [];
+  return groupItems(items, turnDiffs, lastSeen).blocks;
+}
+
+function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: number | null,
+  start = 0, initial = emptyCheckpoint, prev: GroupCache | null = null, incremental = false, prefix: GroupHistory | null = null) {
+  const blocks = prev?.blocks.slice(0, initial.blockCount) ?? [];
+  // Restore the checkpoint before replaying the suffix that may have updated a finished card.
+  for (const [index, task] of prefix?.originalTasks ?? []) blocks[index] = task;
+  const originalTasks = new Map<number, TaskBlock>();
+  const taskIndices = new Map<string, number>();
+  let cut = start;
+  let checkpoint = initial;
   // A resolution closes every still-open card of its kind and id, even if the id was repeated.
   const asked = new Map<string, PermissionBlock[]>();
   const questions = new Map<string, QuestionBlock[]>();
   const startedIn = new Map<string, ToolsBlock>();
+  const pendingTools = new Set<string>();
   const tasks = new Map<string, TaskBlock>();
-  const closed = new Map<string, TaskBlock>();
+  const running = new Set<string>();
   const taskIds = new Set<string>();
   const lifecycleTaskIds = new Set<string>();
   const taskRun = new Map<TaskBlock, string | null>(); // the launch (session_started.run_id) a task began in
-  let launch: string | null = null;
+  let launch = initial.launch;
   // A shell can become a background task after its tool row has already appeared.
-  for (const { event } of items) {
+  for (let index = start; index < items.length; index++) {
+    const { event } = items[index]!;
     if (event.type === "task_started" || event.type === "task_progress" || event.type === "task_finished") {
       taskIds.add(event.id);
       lifecycleTaskIds.add(event.id);
@@ -68,8 +195,8 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
     else if (event.type === "task_step") taskIds.add(event.task_id);
   }
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
-  const changes = new Map<string, TurnDiffBlock["files"][number]>();
-  let crossedReadBoundary = false;
+  const changes = new Map(initial.changes);
+  let crossedReadBoundary = initial.crossedReadBoundary;
 
   const push = (block: Block) => {
     blocks.push(block);
@@ -92,22 +219,30 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       status: "running", progress: null, summary: null, steps: [],
     };
     tasks.set(id, block);
-    closed.delete(id);
+    running.add(id);
     taskRun.set(block, launch);
+    taskIndices.set(id, blocks.length);
     push(block);
     return block;
   };
 
-  for (const item of items) {
+  for (let index = start; index < items.length; index++) {
+    const item = items[index]!;
     if (lastSeen !== null && !crossedReadBoundary && item.seq > lastSeen) {
       // Keep unseen tool events from being folded into a run before the divider.
       run = null;
       startedIn.clear();
+      pendingTools.clear();
       crossedReadBoundary = true;
     }
     const e = item.event;
     switch (e.type) {
       case "user_message":
+        if (incremental && !asked.size && !questions.size && !running.size && !pendingTools.size) {
+          cut = index;
+          checkpoint = { blockCount: blocks.length, launch, crossedReadBoundary, changes: new Map(changes) };
+          originalTasks.clear();
+        }
         push({ kind: "user", item });
         break;
       case "assistant_text":
@@ -126,7 +261,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
           tasks.delete(task.id);
-          closed.set(task.id, task);
+          running.delete(task.id);
         }
         // fall through to show the process exit as a notice
       }
@@ -157,14 +292,17 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         else if (EDIT_TOOLS.has(e.name)) block.edits++;
         else block.other++;
         startedIn.set(e.id, block);
+        pendingTools.add(e.id);
         break;
       }
       case "tool_finished": {
+        pendingTools.delete(e.id);
         const task = tasks.get(e.id);
         if (task || taskIds.has(e.id)) {
           // Older transcripts may only have the tool pair. With lifecycle events, the task owns its status.
           if (task && !lifecycleTaskIds.has(e.id)) {
             task.status = e.ok ? "completed" : "failed";
+            running.delete(task.id);
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
           break;
@@ -185,7 +323,16 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         taskAt(e.id, item).progress = e.description;
         break;
       case "task_step": {
-        const task = tasks.get(e.task_id) ?? closed.get(e.task_id) ?? taskAt(e.task_id, item);
+        const index = taskIndices.get(e.task_id) ?? prefix?.taskIndices.get(e.task_id);
+        let task = index === undefined ? taskAt(e.task_id, item) : blocks[index] as TaskBlock;
+        if (index !== undefined && index < checkpoint.blockCount && !originalTasks.has(index)) {
+          originalTasks.set(index, task);
+          const copy = { ...task, steps: task.steps.map(step => ({ ...step })) };
+          blocks[index] = copy;
+          if (tasks.has(task.id)) tasks.set(task.id, copy);
+          taskRun.set(copy, taskRun.get(task) ?? null);
+          task = copy;
+        }
         task.latestSeq = Math.max(task.latestSeq, item.seq);
         const step = task.steps.find(step => step.id === e.id);
         if (step) {
@@ -203,6 +350,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       case "task_finished": {
         const task = taskAt(e.id, item);
         task.status = e.status;
+        running.delete(e.id);
         task.summary = e.summary;
         break;
       }
@@ -252,6 +400,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
         if (changes.size) push({ kind: "turn-diff", item, files: [...changes.values()] });
         changes.clear();
         startedIn.clear();
+        pendingTools.clear();
         run = null;
         break;
       case "session_started":
@@ -261,7 +410,7 @@ export function groupTranscript(items: TranscriptItem[], turnDiffs = false, last
       // session_started, rate_limit and assistant_delta are not shown
     }
   }
-  return blocks;
+  return { blocks, cut, checkpoint, originalTasks };
 }
 
 /** "Ran 3 commands, edited 2 files, 1 failed": the parts that are not zero, the first one with a capital. */
