@@ -379,7 +379,7 @@ test("failed_answer_flashes_and_can_be_retried", async () => {
   await openQueue(view);
   view.api.failNext("sessionPermission", "permission failed");
   await view.user.keyboard("a");
-  await waitFor(() => expect(useFlash.getState().text).toBe("permission failed"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "permission failed" }));
   expect(screen.getAllByRole("group")).toHaveLength(3);
   await view.user.keyboard("a");
   expect(answers(view.api)).toHaveLength(2);
@@ -641,7 +641,7 @@ test.each([false, true])("failed_spawn_answer_flashes_and_can_retry: edit=%s", a
   const view = await queueApp([spawn(edit)]); await view.open();
   view.answer.mockRejectedValueOnce(new Error("boom"));
   await view.user.keyboard(edit ? "aa" : "a");
-  await waitFor(() => expect(useFlash.getState().text).toBe("boom"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "boom" }));
   expect(spawnRow()).toBeInTheDocument(); expect(allowSpawn()).toHaveAccessibleName("Cho phép");
   await view.user.keyboard("a"); expect(view.answer).toHaveBeenCalledTimes(edit ? 1 : 2);
   if (edit) await view.user.keyboard("a");

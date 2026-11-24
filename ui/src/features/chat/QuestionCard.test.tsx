@@ -134,7 +134,7 @@ test("a failed answer says why and leaves the card as it was", async () => {
   api.failNext("sessionAnswerQuestion", "This request was already answered");
   await user.click(screen.getByRole("button", { name: /^Red/ }));
   await user.click(screen.getByRole("button", { name: "Trả lời" }));
-  expect(useFlash.getState().text).toBe("This request was already answered");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "This request was already answered" });
   expect(screen.getByRole("button", { name: "Trả lời" })).toBeEnabled();
 });
 

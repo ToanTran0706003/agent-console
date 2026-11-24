@@ -9,10 +9,11 @@ import css from "./changes.css?raw";
 test("git failure has an explanatory state and a working retry", async () => {
   const api = new FakeApi();
   api.seed.gitStatusBySession["s-run"] = { branch: "main", upstream: null, ahead: 0, behind: 0, files: [] };
-  api.failNext("gitStatus", "fatal: not a git repository");
+  api.failNext("gitStatus", "[git] fatal: not a git repository");
   const { user } = renderWithApi(<ChangesView sessionId="s-run" />, api);
   const error = await screen.findByRole("alert");
   expect(within(error).getByRole("heading", { name: "Không tải được danh sách thay đổi" })).toBeInTheDocument();
+  await user.click(within(error).getByText("Chi tiết", { selector: "summary" }));
   expect(within(error).getByText("fatal: not a git repository")).toHaveClass("raw-detail");
   expect(within(error).getByText("fatal: not a git repository")).toHaveAttribute("translate", "no");
   await user.click(within(error).getByRole("button", { name: "Thử lại" }));

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useTeam } from "../../state/team";
 import { useTranscript } from "../../state/transcript";
@@ -60,14 +60,14 @@ export function MeetingView({ leadId }: { leadId: string }) {
     if (currentId !== leadId && hydratedLead.current !== leadId) {
       hydratedLead.current = leadId;
       // sessionOpen marks the lead read; that is acceptable because its tile is on screen.
-      void useTranscript.getState().fetch(api, leadId).catch(e => flash(errorText(e)));
+      void useTranscript.getState().fetch(api, leadId).catch(e => flash(describeError(e)));
     }
   }, [api, leadId, currentId]);
   // The team's numbers are read once when its meeting opens; `team-changed` keeps them after that (no polling).
   useEffect(() => {
     const before = useTeam.getState().byLead[leadId];
     // an event that came while this read was on its way is newer than it
-    void api.teamView(leadId).then(read => { if (useTeam.getState().byLead[leadId] === before) useTeam.getState().set(read); }, e => flash(errorText(e)));
+    void api.teamView(leadId).then(read => { if (useTeam.getState().byLead[leadId] === before) useTeam.getState().set(read); }, e => flash(describeError(e)));
   }, [api, leadId]);
   const members = useMemo(() => lead ? buildMembers(lead, Object.values(sessions), items, view) : [], [lead, sessions, items, view, language]);
   const tasks = useMemo(() => groupTranscript(items).filter(b => b.kind === "task"), [items]);

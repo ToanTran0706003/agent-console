@@ -56,7 +56,9 @@ test("edit_budget_inline_and_save", async () => {
 
   fireEvent.change(field(), { target: { value: "2400000" } });
   await user.keyboard("{Enter}");
-  expect(await screen.findByText("Lỗi lưu thử nghiệm")).toHaveAttribute("role", "alert");
+  const error = await screen.findByRole("alert");
+  expect(error).toHaveTextContent("Đã xảy ra lỗi");
+  expect(error).toHaveTextContent("Lỗi lưu thử nghiệm");
   expect(field()).toHaveValue("2400000");
   await user.click(save());
   expect(await screen.findByText("Ngân sách: 1,2 triệu / 2,4 triệu token (50 %)")).toBeInTheDocument();

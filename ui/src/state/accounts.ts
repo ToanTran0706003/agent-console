@@ -7,7 +7,7 @@ import type { HealthReport } from "../bindings/HealthReport";
 import type { Provider } from "../bindings/Provider";
 import { t } from "../i18n";
 import { currentApi } from "../ipc/context";
-import { errorText } from "../ipc/errorText";
+import { describeError, withErrorTitle } from "../ipc/errorText";
 import { statusKey } from "../ipc/seed";
 import { flash } from "../ui/flash";
 import { resetters } from "./registry";
@@ -103,7 +103,10 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
   },
   select: async (provider, id) => {
     try { set({ list: await currentApi().accountSelect(provider, id) }); }
-    catch (e) { flash(`${t(`accounts.${provider}.failed`)} ${errorText(e)}`); throw e; }
+    catch (e) {
+      flash(withErrorTitle(describeError(e), t(`accounts.${provider}.failed`)));
+      throw e;
+    }
   },
   login: async (provider, accountId) => {
     if (get().pending[provider]) return;
@@ -121,9 +124,10 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
       if (provider === "claude" && !accountId) flash(`${t("accounts.claude.updated")} ${t("accounts.claude.added")}`);
     } catch (e) {
       if (accountId) await get().checkAccounts(provider);
-      const message = errorText(e).replace(/^invalid:\s*/i, "");
+      const error = describeError(e);
+      const message = error.detail.replace(/^invalid:\s*/i, "");
       if (message !== "cancelled") {
-        flash(`${t(`accounts.${provider}.failed`)} ${message}`);
+        flash(withErrorTitle(error, t(`accounts.${provider}.failed`)));
         throw e;
       }
     } finally {

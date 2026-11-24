@@ -1,8 +1,9 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useRef, useState } from "react";
 import type { SettingsPatch } from "../../../../bindings/SettingsPatch";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useAccounts } from "../../../../state/accounts";
 import { useSettings } from "../../../../state/settings";
 import { useProjects } from "../../../../state/projects";
@@ -26,23 +27,23 @@ export function SetupGuidePane() {
   const [focusedAgent, focusAgent] = useState<"claude" | "codex" | null>(null);
   const [selected, select] = useState<SetupStep | null>(null);
   const active = selected ?? SETUP_STEPS.find(id => !complete[id]) ?? SETUP_STEPS[0];
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [checking, setChecking] = useState(false);
   const buttons = useRef<Partial<Record<SetupStep, HTMLButtonElement | null>>>({});
   useEffect(() => {
     let live = true;
     setChecking(true);
-    void checkEverything().catch(e => { if (live) setError(errorText(e)); }).finally(() => { if (live) setChecking(false); });
+    void checkEverything().catch(e => { if (live) setError(describeError(e)); }).finally(() => { if (live) setChecking(false); });
     return () => { live = false; };
   }, [api]);
   const recheck = async () => {
     setChecking(true); setError("");
-    try { await checkEverything(); } catch (e) { setError(errorText(e)); } finally { setChecking(false); }
+    try { await checkEverything(); } catch (e) { setError(describeError(e)); } finally { setChecking(false); }
   };
   const save = async (patch: SettingsPatch) => {
     setError("");
     try { useSettings.getState().set(await api.settingsSet(patch)); }
-    catch (e) { setError(errorText(e)); }
+    catch (e) { setError(describeError(e)); }
   };
   // Prefer the current session's project, then a visible project; hidden projects still count for existing scripts.
   const sid = useUi(s => s.currentSessionId);
@@ -90,7 +91,7 @@ export function SetupGuidePane() {
                     <span className="setup-guide-agent-selection" aria-hidden={!chosen}><Icon name="check" size={12} />{t("sg.agent.selected")}</span>
                   </button>
                   <div className="setup-guide-agent-status">
-                    {!version && <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setError(errorText(e)))}><Icon name="external-link" />{t("a2a.installHelp")}</button>}
+                    {!version && <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setError(describeError(e)))}><Icon name="external-link" />{t("a2a.installHelp")}</button>}
                   </div>
                 </div>;
               })}
@@ -104,7 +105,7 @@ export function SetupGuidePane() {
           {active === "notify" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettings("notifications")}><Icon name="bell" />{t("sg.openNotifications")}</button>}
           {active === "setup-script" && (project ? <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openSettingsTarget({ pane: `repo-${project.id}`, sectionId: "projects.setup" })}><Icon name="folder" />{t("sg.openProjectSettings")}</button> : <p className="settings-description">{t("sg.projectFirst")}</p>)}
           {active === "parallel" && <button type="button" className="btn btn-outline btn-sm" onClick={() => useUi.getState().openCreate({ projectId: currentProject })}><Icon name="branch" />{t("create.title")}</button>}
-          {error && <p role="alert" className="settings-error">{error}</p>}
+          {error && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}
         </div>
       </section>
     </div>

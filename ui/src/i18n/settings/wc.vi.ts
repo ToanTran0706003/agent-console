@@ -15,6 +15,7 @@ export default {
   "settings.wc.freed": "Đã giải phóng: {size}",
   "settings.wc.sizeUnavailable": "Chưa có dung lượng đã giải phóng",
   "settings.wc.runError": "Lần chạy {when} không thể hoàn tất: {error}",
+  "settings.wc.runFailed": "Lần chạy {when} không thể hoàn tất",
   "settings.wc.couldNotFinish": "Không thể hoàn tất",
   "settings.wc.never": "Chưa có lần dọn dẹp nào.",
   "settings.wc.checking": "Đang kiểm tra các worktree phù hợp…",

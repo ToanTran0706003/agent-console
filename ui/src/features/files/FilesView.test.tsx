@@ -147,10 +147,11 @@ test("a folder loads when it is opened: its entries appear under it, one level d
 // S-DT-4
 test("S-GL-12 a failed files load shows diagnostics and retry restores the tree", async () => {
   const api = new FakeApi();
-  api.failNext("filesList", "Access is denied");
+  api.failNext("filesList", "[io] Access is denied");
   const { user } = await renderFiles(api);
   const alert = within(await screen.findByRole("alert"));
   expect(alert.getByRole("heading", { name: "Không tải được danh sách tệp" })).toBeInTheDocument();
+  await user.click(alert.getByText("Chi tiết", { selector: "summary" }));
   expect(alert.getByText("Access is denied")).toHaveClass("raw-detail");
   expect(screen.queryAllByRole("treeitem")).toHaveLength(0);
   await user.click(alert.getByRole("button", { name: "Thử lại" }));
@@ -184,7 +185,7 @@ test("a late failed Files retry cannot overwrite a newer successful refresh", as
 test("S-GL-12 a failed folder load retries that folder without clearing the tree", async () => {
   const { api, user } = await renderFiles();
   const folder = await screen.findByRole("treeitem", { name: "src" });
-  api.failNext("filesList", "folder is locked");
+  api.failNext("filesList", "[io] folder is locked");
   await user.click(folder);
   const alert = within(await screen.findByRole("alert"));
   expect(alert.getByRole("heading", { name: "Không tải được thư mục" })).toBeInTheDocument();
@@ -197,7 +198,7 @@ test("S-GL-12 a failed folder load retries that folder without clearing the tree
 test("S-GL-12 a failed file search retries the current query", async () => {
   const { api, user } = await renderFiles();
   await screen.findByRole("treeitem", { name: /README\.md/ });
-  api.failNext("filesFind", "search index is locked");
+  api.failNext("filesFind", "[io] search index is locked");
   await user.type(screen.getByRole("searchbox", { name: "Lọc theo tên" }), "orders");
   const alert = within(await screen.findByRole("alert"));
   expect(alert.getByRole("heading", { name: "Không tìm kiếm được tệp" })).toBeInTheDocument();
@@ -466,11 +467,11 @@ test("the menu key and Shift+F10 open the menu from the keyboard, and Esc gives 
 // S-DT-8
 test("a failure to open the editor is told in a flash, not a dialog", async () => {
   const api = new FakeApi();
-  api.failNext("openInEditor", "VS Code's `code` command was not found.");
+  api.failNext("openInEditor", "[vs_code_cli_missing] VS Code's `code` command was not found.");
   const { user } = await renderFiles(api);
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /package\.json/ }));
   await user.click(screen.getByRole("menuitem", { name: "Mở trong VS Code" }));
-  await waitFor(() => expect(useFlash.getState().text).toMatch(/not found/));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Không tìm thấy lệnh mở VS Code", detail: expect.stringMatching(/not found/i) }));
 });
 
 test("English labels", async () => {

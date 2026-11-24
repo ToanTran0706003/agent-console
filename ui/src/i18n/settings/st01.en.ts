@@ -15,5 +15,5 @@ export default {
   "quit.hint": "Turn this off in Settings › General",
   "quit.failed": "Could not quit {app}.",
   "quit.cancelFailed": "Could not cancel the quit request.",
-  "quit.pendingFailed": "Could not check for a pending quit request. {detail}",
+  "quit.pendingFailed": "Could not check for a pending quit request.",
 };

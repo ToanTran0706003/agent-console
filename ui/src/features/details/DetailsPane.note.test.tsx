@@ -51,7 +51,7 @@ test("note_saved_when_pane_closes", async () => {
 // S-DT-1
 test("note_save_failure_keeps_text", async () => {
   const { api, note, save } = await renderNote();
-  api.failNext("sessionUpdate", "[db] database is locked");
+  api.failNext("sessionUpdate", "[database] database is locked");
   fireEvent.change(note, { target: { value: "keep this" } });
   await advance(800);
   expect(screen.queryByRole("alert")).toHaveTextContent("Không lưu được ghi chú");
@@ -69,7 +69,7 @@ test("successful_note_save_restores_focus_only_from_the_error_block", async () =
   const { api, note, save } = await renderNote();
   const outside = screen.getByRole("tab", { selected: true });
   for (const moveOutside of [false, true]) {
-    api.failNext("sessionUpdate", "[db] database is locked");
+    api.failNext("sessionUpdate", "[database] database is locked");
     fireEvent.change(note, { target: { value: moveOutside ? "second note" : "first note" } });
     await advance(800);
     const retry = screen.getByRole("button", { name: "Thử lại" });
@@ -119,7 +119,7 @@ test("a reopened pane queues its edit behind the previous save", async () => {
 // S-DT-1
 test("a failed close save is visible when the pane reopens", async () => {
   const { api, note, unmount } = await renderNote();
-  api.failNext("sessionUpdate", "[db] database is locked");
+  api.failNext("sessionUpdate", "[database] database is locked");
   fireEvent.change(note, { target: { value: "keep after closing" } });
   unmount();
   await act(async () => {});

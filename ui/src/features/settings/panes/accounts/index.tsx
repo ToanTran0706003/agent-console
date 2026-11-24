@@ -1,10 +1,11 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import type { SettingsPane } from "../../registry";
 import { useEffect, useRef, useState } from "react";
 import type { Account } from "../../../../bindings/Account";
 import type { Provider } from "../../../../bindings/Provider";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, withErrorTitle, type DescribedError } from "../../../../ipc/errorText";
 import { accountDetail, statusKey, useAccounts } from "../../../../state/accounts";
 import { useUi } from "../../../../state/ui";
 import { useSettings } from "../../../../state/settings";
@@ -29,7 +30,7 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
   const language = useUi(s => s.language);
   const [removing, setRemoving] = useState<Account | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [copied, setCopied] = useState(false);
   useEffect(() => setCopied(false), [pending?.url]);
   const own = list.filter(a => a.provider === provider);
@@ -46,7 +47,9 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
     if (disabled) return;
     setBusy(true); setError("");
     try { await action(); }
-    catch (e) { setError(`${t(`accounts.${provider}.failed`)} ${errorText(e).replace(/^invalid:\s*/i, "")}`); }
+    catch (e) {
+      setError(withErrorTitle(describeError(e), t(`accounts.${provider}.failed`)));
+    }
     finally { setBusy(false); }
   };
   const systemLabel = systemEmail ? t("accounts.systemEmail", { email: systemEmail }) : t("accounts.system");
@@ -54,21 +57,21 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
   // P9b: one settings group per provider; rows are flat inside its card (no pills), state is a .badge, actions are icon buttons
   return <section id={`accounts-${provider}`} aria-label={name} className="provider-accounts-group" data-row={`accounts.${provider}`} data-settings-section={`accounts.${provider}`} data-settings-search-title={t(`accounts.${provider}.accounts`)}>
     <SettingsGroup title={name} description={t(`accounts.${provider}.optional`)} action={<div className="account-actions">
-      {pending && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}>{t("common.cancel")}</button>}
+      {pending && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(describeError(e)))}>{t("common.cancel")}</button>}
       <button type="button" className="btn btn-outline btn-sm" disabled={disabled || !installed} onClick={() => void run(() => useAccounts.getState().login(provider))}>
         {pending?.accountId === null ? <span className="account-spinner" /> : <Icon name="plus" size={16} />}{t("accounts.add")}
       </button>
     </div>}>
       {activeNeedsSignIn && <p role="alert" className="account-error">{t("accounts.codex.authWarning")}</p>}
       {!installed && <p className="account-error" role="alert">{t("onboarding.notInstalled")}</p>}
-      {error && <p className="account-error" role="alert">{error}</p>}
+      {error && <div className="account-error" role="alert"><ErrorMessage error={error} /></div>}
       {provider === "codex" && pending?.url && <div className="account-link" role="status">
         <p>{t("accounts.codex.linkNotice")}</p>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
           if (!navigator.clipboard) { setError(t("accounts.copyFailed")); return; }
           void navigator.clipboard.writeText(pending.url!).then(() => setCopied(true), () => setError(t("accounts.copyFailed")));
         }}>{t(copied ? "accounts.copied" : "accounts.copyLink")}</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.openLoginUrl(pending.url!).catch(e => setError(errorText(e)))}>{t("accounts.open")}</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.openLoginUrl(pending.url!).catch(e => setError(describeError(e)))}>{t("accounts.open")}</button>
       </div>}
       <div className="settings-field account-row" data-active={!active || undefined}>
         <button type="button" className="account-select" disabled={disabled} onClick={() => void run(() => useAccounts.getState().select(provider, null))}>
@@ -107,7 +110,7 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
     {removing && <Modal title={t(`accounts.${provider}.removeTitle`)} size="confirm" onClose={() => { if (!busy) setRemoving(null); }} footer={<>
       <button type="button" className="btn btn-outline" disabled={busy} onClick={() => setRemoving(null)}>{t("common.cancel")}</button>
       <button type="button" className="btn btn-destructive" disabled={busy} onClick={() => void run(async () => { await useAccounts.getState().remove(removing.id); setRemoving(null); })}>{t("accounts.removeAccount")}</button>
-    </>}><p className="ob-sub">{t(removing.source === "orca" ? "accounts.import.removeBody" : `accounts.${provider}.removeBody`)}</p>{error && <p role="alert" className="account-error">{error}</p>}</Modal>}
+    </>}><p className="ob-sub">{t(removing.source === "orca" ? "accounts.import.removeBody" : `accounts.${provider}.removeBody`)}</p>{error && <div role="alert" className="account-error"><ErrorMessage error={error} /></div>}</Modal>}
   </section>;
 }
 
@@ -119,7 +122,7 @@ export function AccountsSection({ visible }: SectionProps & { searching?: boolea
   const enabled = useSettings(s => s.settings?.orca_import_enabled) ?? true;
   const [syncing, setSyncing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useState<string | DescribedError>("");
   useEffect(() => {
     const store = useAccounts.getState();
     void store.syncOrca().then(() => Promise.all([store.refreshHealth(), store.checkAccounts()])).catch(() => setLoadError(t("accounts.loadFailed")));
@@ -141,10 +144,10 @@ export function AccountsSection({ visible }: SectionProps & { searching?: boolea
           useSettings.getState().set(settings);
           await useAccounts.getState().syncOrca();
           await useAccounts.getState().checkAccounts();
-        }).catch(e => setLoadError(errorText(e))).finally(() => setSyncing(false));
+        }).catch(e => setLoadError(describeError(e))).finally(() => setSyncing(false));
       }} />
     </SettingsRow></SettingsGroup>}
-    {loadError && <p role="alert" className="account-error">{loadError}</p>}
+    {loadError && <div role="alert" className="account-error"><ErrorMessage error={loadError} /></div>}
     {(["claude", "codex"] as const).map(provider => visible(`accounts.${provider}`) && <ProviderAccounts key={provider} provider={provider} />)}
     {visible("accounts.setup") && <SettingsGroup><SettingsRow id="accounts.setup" label={t("settings.accounts.setupRow")} description={t("settings.accounts.setupDescription")}>
       <button type="button" className="btn btn-outline btn-sm" onClick={() => useAccounts.getState().openSetup()}>{t("settings.accounts.setup")}</button>

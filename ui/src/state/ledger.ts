@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { LedgerBadge } from "../bindings/LedgerBadge";
 import type { Api } from "../ipc/api";
-import { errorText } from "../ipc/errorText";
+import { describeError } from "../ipc/errorText";
 import { flash } from "../ui/flash";
 import { resetters } from "./registry";
 
@@ -34,7 +34,7 @@ export function subscribeLedger(api: Api): () => void {
     const request = ++generation;
     void api.ledgerBadges().then(badges => {
       if (live && request === generation) useLedger.setState({ badges: Object.fromEntries(badges.map(b => [b.session_id, b])) });
-    }, error => { if (live && request === generation) flash(errorText(error)); });
+    }, error => { if (live && request === generation) flash(describeError(error)); });
   };
   const offs = [
     api.on("ledger-changed", badge => {

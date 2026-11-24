@@ -551,7 +551,7 @@ export const en = {
   "error.retry": "Try again",
   "error.copied": "Details copied",
   "error.copyFailed": "Could not copy details",
-  "error.changesLoad": "Could not load the changes list",
+  "error.changesLoad": "Couldn't load changes",
   "error.changesCommand": "Git operation failed",
   "error.diffLoad": "Could not load the diff",
   "error.filesLoad": "Could not load the file list",

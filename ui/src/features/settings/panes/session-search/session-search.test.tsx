@@ -102,7 +102,8 @@ it("search status retries errors, polls until complete, and ignores a late respo
   const { unmount } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
   try {
     await act(async () => {});
-    expect(screen.getByRole("status")).toHaveTextContent("Could not check search status. Retrying… index unavailable");
+    expect(screen.getByRole("status")).toHaveTextContent("Could not check search status. Retrying… Something went wrong");
+    expect(screen.getByText("index unavailable")).not.toBeVisible();
     expect(screen.getByRole("status").querySelector("svg")).not.toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(screen.getByRole("status")).toHaveTextContent("3 sessions searchable · Indexing in progress");

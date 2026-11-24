@@ -4,13 +4,13 @@ import remarkGfm from "remark-gfm";
 import type { DraftResult } from "../../bindings/DraftResult";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { Modal } from "../../ui/Modal";
 import { Tabs } from "../../ui/Tabs";
 import { Icon } from "../../ui/Icon";
-import { ErrorState } from "../../ui/ErrorState";
+import { ErrorMessage, ErrorState } from "../../ui/ErrorState";
 import { flash } from "../../ui/flash";
 import "./ledger.css";
 
@@ -29,7 +29,7 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
   const [draftAttempt, setDraftAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const [path, setPath] = useState("");
   const ticket = result?.draft.ticket ?? session?.ticket ?? "";
 
@@ -45,7 +45,7 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
         setBody(r.draft.body_md);
         setPath(list.find(p => p.id === r.draft.project_id)?.config.ledger?.path ?? "");
       } catch (e) {
-        if (live) setError(errorText(e));
+        if (live) setError(describeError(e));
       } finally {
         if (live) setDrafting(false);
       }
@@ -66,7 +66,7 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
         await api.ledgerDiscard(result.draft.id);
       }
       onClose();
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(describeError(e)); }
     finally { setBusy(false); }
   }
 
@@ -84,8 +84,8 @@ function Review({ sessionId, onClose }: { sessionId: string; onClose(): void }) 
         <textarea className="textarea ledger-editor" aria-label={t("ledger.title", { ticket })} rows={18} value={body} disabled={busy} onChange={e => setBody(e.target.value)} />}
     </div> : null}
     {error !== null && (result
-      ? <p role="alert" className="modal-error"><Icon name="alert" size={16} />{error}</p>
-      : <ErrorState title={t("error.ledgerLoad")} detail={error} onRetry={() => {
+      ? <div role="alert" className="modal-error"><Icon name="alert" size={16} /><ErrorMessage error={error} /></div>
+      : <ErrorState title={t("error.ledgerLoad")} error={error} onRetry={() => {
         setError(null);
         setDrafting(true);
         setDraftAttempt(n => n + 1);

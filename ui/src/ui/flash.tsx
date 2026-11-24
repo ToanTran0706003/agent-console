@@ -2,9 +2,11 @@
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { useT } from "../i18n";
+import type { DescribedError } from "../ipc/errorText";
 import { resetters } from "../state/registry";
 import { Icon } from "./Icon";
 import { Tooltip } from "./Tooltip";
+import { CopyErrorDetails, ErrorDetails } from "./ErrorState";
 import "./flash.css";
 
 type FlashOptions = {
@@ -13,7 +15,7 @@ type FlashOptions = {
   persistent?: boolean;
   action?: { label: string; onClick(): void };
 };
-type Message = FlashOptions & { id: number; text: string };
+type Message = FlashOptions & { id: number; text: string; detail?: string; code?: DescribedError["code"] };
 /** text remains the latest message for existing callers inspecting feedback. */
 export const useFlash = create<{ text: string | null; messages: Message[] }>()(() => ({ text: null, messages: [] }));
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -28,11 +30,17 @@ function dismiss(id: number) {
   });
 }
 
+function startTimer(message: Message) {
+  timers.set(message.id, setTimeout(() => dismiss(message.id), message.action ? 8000 : 5000));
+}
+
 /** Feedback lasts 5s, or 8s with an action. Blocking errors can explicitly persist. */
-export function flash(text: string, options: FlashOptions = {}): void {
-  const message = { ...options, id: ++nextId, text };
+export function flash(value: string | DescribedError, options: FlashOptions = {}): void {
+  const text = typeof value === "string" ? value : value.title;
+  const diagnostics = typeof value === "string" ? {} : { detail: value.detail, code: value.code };
+  const message = { ...options, id: ++nextId, text, ...diagnostics };
   useFlash.setState(state => ({ text, messages: [...state.messages, message] }));
-  if (!options.persistent) timers.set(message.id, setTimeout(() => dismiss(message.id), options.action ? 8000 : 5000));
+  if (!options.persistent) startTimer(message);
 }
 
 resetters.push(() => {
@@ -54,7 +62,15 @@ export function Flash() {
         const kind = message.kind ?? "info";
         return <div key={message.id} className={`flash flash-${kind}`} role={kind === "error" ? "alert" : "status"} aria-live={kind === "error" ? "assertive" : "polite"}>
           <Icon name={kind === "success" ? "check" : kind === "info" ? "info" : "alert"} />
-          <div className="flash-content"><div className="flash-title">{message.text}</div>{message.body ? <div className="flash-body">{message.body}</div> : null}</div>
+          <div className="flash-content"><div className="flash-title">{message.text}</div>{message.body ? <div className="flash-body">{message.body}</div> : null}
+            {message.detail && <ErrorDetails detail={message.detail} onToggle={event => {
+              if (message.persistent) return;
+              clearTimeout(timers.get(message.id));
+              if (event.currentTarget.open) timers.delete(message.id);
+              else startTimer(message);
+            }} />}
+            {message.code !== undefined && <CopyErrorDetails error={{ code: message.code, title: message.text, detail: message.detail ?? "" }} />}
+          </div>
           {message.action ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => { message.action!.onClick(); dismiss(message.id); }}>{message.action.label}</button> : null}
           {message.persistent ? <Tooltip content={t("common.close")}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("common.close")} onClick={() => dismiss(message.id)}><Icon name="x" size={12} /></button></Tooltip> : null}
         </div>;

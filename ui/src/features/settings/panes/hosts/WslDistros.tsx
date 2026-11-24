@@ -1,3 +1,4 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Distro } from "../../../../bindings/Distro";
 import type { Host } from "../../../../bindings/Host";
@@ -5,9 +6,9 @@ import type { OpJob } from "../../../../bindings/OpJob";
 import type { Session } from "../../../../bindings/Session";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { Modal } from "../../../../ui/Modal";
-import { JobProgress, opsErrorText } from "../../../ops/JobProgress";
+import { JobProgress, describeOpsError } from "../../../ops/JobProgress";
 import { BackupStep, type BackupStepHandle } from "../../../ops/BackupStep";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
@@ -22,10 +23,10 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
   const [hosts, setHosts] = useState<Host[]>([]);
   const [jobs, setJobs] = useState<OpJob[]>([]);
   const [loading, setLoading] = useState(true);
-  const [listError, setListError] = useState("");
-  const [actionError, setActionError] = useState("");
+  const [listError, setListError] = useState<string | DescribedError>("");
+  const [actionError, setActionError] = useState<string | DescribedError>("");
   const [pending, setPending] = useState<{ name: string; kind: "start" | "stop" }>();
-  const [dialogError, setDialogError] = useState("");
+  const [dialogError, setDialogError] = useState<string | DescribedError>("");
   const [action, setAction] = useState<Action>();
   const [name, setName] = useState("");
   const [folder, setFolder] = useState<string | null>(null);
@@ -66,14 +67,14 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
   }, [api]);
   useEffect(() => {
     alive.current = true;
-    void refresh().catch(e => { if (alive.current) setListError(opsErrorText(e)); }).finally(() => { if (alive.current) setLoading(false); });
+    void refresh().catch(e => { if (alive.current) setListError(describeOpsError(e)); }).finally(() => { if (alive.current) setLoading(false); });
     return () => { alive.current = false; readSequence.current++; };
   }, [refresh]);
   const onJobs = useCallback((next: OpJob[]) => {
     setJobs(next);
     const ended = next.some(job => job.phase !== "running" && !previousJobs.current.some(old => old.id === job.id && old.phase === job.phase));
     previousJobs.current = next;
-    if (ended) void refresh().catch(e => setListError(opsErrorText(e)));
+    if (ended) void refresh().catch(e => setListError(describeOpsError(e)));
   }, [refresh]);
   const target = distros.find(d => d.name === action?.distro);
   const targetHost = target?.hostId ?? (target ? `wsl:${target.name}` : undefined);
@@ -95,17 +96,17 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
     try { succeeded = (await work()) !== false; }
     catch (e) {
       let current = sessions;
-      if (errorText(e).startsWith("ops_busy:")) {
+      if (describeError(e).detail.startsWith("ops_busy:")) {
         try { current = await api.sessionsList(); if (alive.current) setSessions(current); } catch { /* Keep the last known names. */ }
       }
-      if (alive.current) (inDialog ? setDialogError : setActionError)(opsErrorText(e, current));
+      if (alive.current) (inDialog ? setDialogError : setActionError)(describeOpsError(e, current));
     }
     finally {
       try { await refresh(); }
       catch (e) {
         if (alive.current) {
           if (inDialog) setDialogReady(false);
-          setListError(opsErrorText(e, sessions));
+          setListError(describeOpsError(e, sessions));
         }
       }
       lock.current = false;
@@ -124,7 +125,7 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
   async function readDialog() {
     setDialogReady(false); setReadingDialog(true); setArmed(false);
     try { await refresh(); setDialogReady(true); setDialogError(""); }
-    catch (e) { setDialogError(opsErrorText(e, sessions)); }
+    catch (e) { setDialogError(describeOpsError(e, sessions)); }
     finally { setReadingDialog(false); }
   }
   const isNamed = action?.kind === "clone" || action?.kind === "import";
@@ -171,7 +172,7 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
           else { setTar(selected[0]!); setDialogError(""); }
         }
       }
-    } catch (e) { setDialogError(opsErrorText(e, sessions)); }
+    } catch (e) { setDialogError(describeOpsError(e, sessions)); }
     finally { lock.current = false; setBusy(false); }
   }
   return <div data-row="hosts.wsl" data-settings-section="hosts.wsl" data-settings-search-title={t("op15.title")}>
@@ -180,8 +181,8 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
       <button type="button" className="btn btn-outline btn-sm" disabled={busy || loading}
       onClick={() => void run(async () => {})}>{t("op15.refresh")}</button></div>}>
       {loading && <p className="settings-description" role="status">{t("op15.loading")}</p>}
-      {listError && <p className="settings-error" role="alert">{listError} <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void run(async () => {})}>{t("op15.retry")}</button></p>}
-      {actionError && <p className="settings-error" role="alert">{actionError} <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActionError("")}>{t("op15.dismiss")}</button></p>}
+      {listError && <div className="settings-error" role="alert"><ErrorMessage error={listError} /> <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void run(async () => {})}>{t("op15.retry")}</button></div>}
+      {actionError && <div className="settings-error" role="alert"><ErrorMessage error={actionError} /> <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActionError("")}>{t("op15.dismiss")}</button></div>}
       {!loading && !listError && !distros.length && <p className="settings-empty settings-description">{t("op15.empty")}</p>}
       {distros.map(d => {
         const unavailable = d.state !== "running" && d.state !== "stopped";
@@ -218,7 +219,7 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
         {readingDialog ? <p role="status">{t("op15.loading")}</p> : cut.length > 0 && <><h3>{t("op15.stopListTitle")}</h3><ul style={{ maxHeight: 180, overflowY: "auto" }}>{cut.map(s => <li key={s.id}>{s.title || s.creature}</li>)}</ul></>}
         {(!!target?.working || workingNames.length > 0) && <p role="status">{t("op15.stopWorking", { names: workingNames.join(", ") || t("op15.unnamedSession") })}</p>}
         <p className="sr-only" role="status">{armed ? t(confirmKey === "op15.stopArmed" ? "op15.stopConfirm" : confirmKey) : ""}</p>
-        <div data-backup-step>{backupStep ?? (target?.hostId && <BackupStep ref={backup} hostId={target.hostId} distro={action.distro} action="distro_stop" onPlan={setBacks} onSkip={() => { setFocusAfter(action.distro); setAction(undefined); void refresh().catch(e => setListError(opsErrorText(e))); }} />)}</div>
+        <div data-backup-step>{backupStep ?? (target?.hostId && <BackupStep ref={backup} hostId={target.hostId} distro={action.distro} action="distro_stop" onPlan={setBacks} onSkip={() => { setFocusAfter(action.distro); setAction(undefined); void refresh().catch(e => setListError(describeOpsError(e))); }} />)}</div>
       </> : <>
         <p>{t(action.kind === "export" ? "op15.exportIntro" : action.kind === "clone" ? "op15.cloneIntro" : "op15.importDescription", { name: action.distro ?? "" })}</p>
         {isNamed && <SettingsRow id={nameId} label={t("op15.name")} hint={t("op15.nameHint")} error={nameError}>
@@ -233,7 +234,7 @@ export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactN
         </SettingsRow>}
       </>}
       {targetReason && <p className="settings-description">{targetReason}</p>}
-      {dialogError && <p className="settings-error" role="alert">{dialogError} <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDialogError("")}>{t("op15.dismiss")}</button></p>}
+      {dialogError && <div className="settings-error" role="alert"><ErrorMessage error={dialogError} /> <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDialogError("")}>{t("op15.dismiss")}</button></div>}
       {action.kind === "stop" && !dialogReady && !readingDialog && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void readDialog()}>{t("op15.retry")}</button>}
       </form>
     </Modal>}

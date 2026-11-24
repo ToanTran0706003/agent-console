@@ -256,9 +256,24 @@ test("a_rejected_batch_reports_the_failure_for_every_session", async () => {
   restore.mockRejectedValueOnce(new Error("network unavailable"));
   fireEvent.click(await screen.findByRole("button", { name: "Khởi động WSL Test và khôi phục tất cả" }));
   await act(async () => {});
-  expect(screen.getAllByRole("status").map(row => row.textContent)).toEqual(["Không khôi phục: Không thể khôi phục phiên", "Không khôi phục: Không thể khôi phục phiên"]);
+  const statuses = screen.getAllByRole("status");
+  expect(statuses).toHaveLength(2);
+  for (const status of statuses) expect(within(status).getByText("Không khôi phục: Không thể khôi phục phiên")).toBeVisible();
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(screen.getByRole("button", { name: "Khởi động WSL Test và khôi phục tất cả" })).toBeEnabled();
+});
+
+// S-GL-13
+test("a coded restore failure keeps the safe recovery reason and the IPC code", async () => {
+  const { restore, user } = await setup();
+  restore.mockRejectedValueOnce(new Error("[host_busy] host_maintenance"));
+  fireEvent.click(await screen.findByRole("button", { name: "Khởi động WSL Test và khôi phục" }));
+  const status = within(await screen.findByRole("status"));
+  expect(status.getByText("Máy chủ đang bận")).toBeVisible();
+  await user.click(status.getByText("Chi tiết", { selector: "summary" }));
+  expect(status.getByText("host_maintenance")).toBeVisible();
+  await user.click(status.getByRole("button", { name: "Sao chép chi tiết" }));
+  expect(await navigator.clipboard.readText()).toContain("[host_busy] host_maintenance");
 });
 
 // S-UB-2
@@ -287,12 +302,14 @@ test.each(["vi", "en"] as const)("null_conversation_has_no_line_%s", async langu
 // S-UB-2
 test.each(["vi", "en"] as const)("list_load_failure_is_translated_%s", async language => {
   const api = new FakeApi();
-  vi.spyOn(api, "lostList").mockRejectedValue(new Error("ledger unavailable"));
+  vi.spyOn(api, "lostList").mockRejectedValue(new Error("[process] sk-test-SECRET-123"));
   setLanguage(language);
-  renderWithApi(<LostSessions />, api);
+  const { user } = renderWithApi(<LostSessions />, api);
   const alert = await screen.findByRole("alert");
+  expect(alert).not.toHaveTextContent("sk-test-SECRET-123");
   expect(alert).toHaveTextContent(language === "vi" ? "Không thể tải danh sách phiên đã mất" : "Could not load lost sessions");
-  expect(alert).not.toHaveTextContent("ledger unavailable");
+  await user.click(within(alert).getByRole("button", { name: language === "vi" ? "Sao chép chi tiết" : "Copy details" }));
+  expect(await navigator.clipboard.readText()).not.toContain("sk-test-SECRET-123");
 });
 
 // S-UB-5
@@ -301,7 +318,7 @@ test("discard_pending_changed_shows_message_and_rereads_count", async () => {
   vi.spyOn(api, "lostList").mockResolvedValue([{ ...entry("team-lead", "local"), teamLeadId: "team-lead" }]);
   vi.spyOn(api, "teamRestore").mockResolvedValue({ leadId: "team-lead", members: [], queueTotal: 1, queueRestored: 1, messagesTotal: 3, messagesDelivered: 1 });
   const count = vi.spyOn(api, "teamPendingCount").mockResolvedValueOnce({ tasks: 4, messages: 2 }).mockResolvedValue({ tasks: 1, messages: 0 });
-  const discard = vi.spyOn(api, "teamPendingDiscard").mockRejectedValueOnce(new Error("pending_changed")).mockResolvedValue();
+  const discard = vi.spyOn(api, "teamPendingDiscard").mockRejectedValueOnce(new Error("[invalid] pending_changed")).mockResolvedValue();
   renderWithApi(<LostSessions />, api);
   fireEvent.click(await screen.findByRole("button", { name: "Khôi phục nhóm" }));
   fireEvent.click(await screen.findByRole("button", { name: "Bỏ qua" }));

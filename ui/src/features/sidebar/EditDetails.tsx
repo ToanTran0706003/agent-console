@@ -3,7 +3,7 @@ import type { Session } from "../../bindings/Session";
 import type { SessionPatch } from "../../bindings/SessionPatch";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Modal } from "../../ui/Modal";
 import { composing } from "../../ui/hotkeys";
@@ -37,7 +37,7 @@ export function EditDetails(props: { session: Session; onClose(): void }) {
       await api.sessionUpdate(session.id, patch);
       onClose();
     } catch (e) {
-      flash(errorText(e));
+      flash(describeError(e));
     } finally {
       setBusy(false);
     }

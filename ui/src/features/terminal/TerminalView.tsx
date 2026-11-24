@@ -9,7 +9,7 @@ import type { TerminalSettings } from "../../bindings/TerminalSettings";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { resetters } from "../../state/registry";
@@ -141,7 +141,7 @@ export function TerminalView(props: { session: Session }) {
     const options = xtermOptions(current.current);
     const activateLink = (event: MouseEvent, url: string) => {
       if (!event.ctrlKey) return;
-      void api.openUrl(url).catch(e => flash(errorText(e)));
+      void api.openUrl(url).catch(e => flash(describeError(e)));
     };
     // the find bar's match highlights are xterm decorations, which xterm still ships as a proposed API (S-TM-4)
     const term = new Terminal({ ...options, allowProposedApi: true, linkHandler: { activate: activateLink, allowNonHttpProtocols: false } });
@@ -203,8 +203,9 @@ export function TerminalView(props: { session: Session }) {
           },
           e => {
             // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
-            const limit = /^Too many terminals open \(limit (\d+)\)/.exec(errorText(e))?.[1];
-            flash(limit ? translate.current("terminal.tooMany", { n: limit }) : errorText(e));
+            const error = describeError(e);
+            const limit = /^Too many terminals open \(limit (\d+)\)/.exec(error.detail)?.[1];
+            flash(limit ? { ...error, title: translate.current("terminal.tooMany", { n: limit }) } : error);
           },
         );
     };

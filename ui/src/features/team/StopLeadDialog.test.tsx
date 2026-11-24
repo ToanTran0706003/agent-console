@@ -218,7 +218,7 @@ test("stop_dialog_failure_keeps_lead_running", async () => {
   const view = await teamApp({ busy: true }); await openStop(view);
   const before = useSessions.getState().byId["s-wait"]!.state;
   view.api.failNext("teamStopAll", "boom"); await confirm(view);
-  await waitFor(() => expect(useFlash.getState().text).toBe("boom"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "boom" }));
   expect(calls(view.api, "sessionSleep")).toEqual([]);
   expect(useSessions.getState().byId["s-wait"]!.state).toBe(before);
   expect(screen.queryByRole("dialog")).toBeNull();

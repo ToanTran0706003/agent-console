@@ -232,7 +232,7 @@ test("a failed open is flashed and leaves the view on the session", async () => 
   });
   api.failNext("sessionOpen", "database is locked");
   await act(async () => useUi.getState().openSession("s-run"));
-  expect(useFlash.getState().text).toBe("database is locked");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "database is locked" });
   expect(useUi.getState().currentSessionId).toBe("s-run");
 });
 

@@ -152,5 +152,5 @@ test("stale_failure_is_not_shown_on_a_newer_request", async () => {
   await act(async () => fail(new Error("boom")));
   const dialog = screen.getByRole("dialog");
   expect(dialog).toHaveAccessibleDescription("3 agent sessions are still running. Quitting stops them.");
-  expect(within(dialog).queryByText("Could not quit Agent Console.")).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 });

@@ -11,5 +11,5 @@ export default {
   "quit.hint": "Tắt hỏi trong Cài đặt › Chung",
   "quit.failed": "Không thể thoát {app}.",
   "quit.cancelFailed": "Không thể hủy yêu cầu thoát.",
-  "quit.pendingFailed": "Không thể kiểm tra yêu cầu thoát đang chờ. {detail}",
+  "quit.pendingFailed": "Không thể kiểm tra yêu cầu thoát đang chờ.",
 };

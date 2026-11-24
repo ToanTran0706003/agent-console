@@ -116,13 +116,16 @@ test("the refresh button asks for the status again", async () => {
   expect(calls(api, "gitStatus")).toHaveLength(before + 1);
 });
 
-test("S-GL-12 a failed changes load shows diagnostics and retry restores the list", async () => {
+// S-GL-12
+// S-GL-13
+test.each(["", "[git] "])("a failed changes load shows context and diagnostics with prefix %j", async prefix => {
   const api = fakeWithStatus();
-  api.failNext("gitStatus", "fatal: could not read index");
+  api.failNext("gitStatus", `${prefix}fatal: not a git repository`);
   const { user } = renderWithApi(<ChangesView sessionId={SID} />, api);
   const alert = within(await screen.findByRole("alert"));
   expect(alert.getByRole("heading", { name: "Không tải được danh sách thay đổi" })).toBeInTheDocument();
-  expect(alert.getByText("fatal: could not read index")).toHaveClass("raw-detail");
+  await user.click(alert.getByText("Chi tiết", { selector: "summary" }));
+  expect(alert.getByText("fatal: not a git repository")).toHaveClass("raw-detail");
   await user.click(alert.getByRole("button", { name: "Thử lại" }));
   expect(await screen.findByText("b.txt")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -246,8 +249,8 @@ test("a session without a worktree says why instead of listing anything", async 
   const api = new FakeApi();
   api.sessions.find(s => s.id === "s-exit")!.worktree = null;
   renderWithApi(<ChangesView sessionId="s-exit" />, api);
-  expect(await screen.findByRole("alert")).toHaveTextContent("This session has no worktree");
-  expect(screen.queryAllByRole("group")).toHaveLength(0);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Không tìm thấy worktree của phiên");
+  expect(screen.queryAllByRole("group").filter(group => !group.matches(".error-state-diagnostics"))).toHaveLength(0);
 });
 
 test("copy_command_uses_powershell_quoting", async () => {

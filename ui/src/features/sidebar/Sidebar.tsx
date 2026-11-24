@@ -5,7 +5,7 @@ import type { Session } from "../../bindings/Session";
 import type { WorkStatus } from "../../bindings/WorkStatus";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
 import { needsYouCount, useSessions, visibleSessions } from "../../state/sessions";
@@ -240,7 +240,10 @@ export function Sidebar() {
     try {
       const results = await Promise.allSettled(own.map(({ id }) => action === "sleep" ? sleepLead(api, id, stopFirst.has(id)) : api.sessionMarkRead(id)));
       const failures = results.filter(result => result.status === "rejected");
-      if (failures.length) flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error" });
+      if (failures.length) {
+        const error = describeError(failures[0]!.reason);
+        flash({ ...error, title: t("sidebar.selection.failed", { n: failures.length, error: error.title }) }, { kind: "error" });
+      }
       else flash(t(action === "sleep" ? "sidebar.selection.slept" : "sidebar.selection.markedRead", { n: sessions.length }), { kind: "success" });
     } finally {
       setBulkBusy(false);
@@ -433,7 +436,7 @@ export function Sidebar() {
               type="button"
               className="nhid btn btn-ghost btn-xs"
               onClick={() => {
-                for (const p of hidden) api.projectUpdate(p.id, { hidden: false }).catch(e => flash(errorText(e)));
+                for (const p of hidden) api.projectUpdate(p.id, { hidden: false }).catch(e => flash(describeError(e)));
               }}
             >
               {hidden.length === 1 ? t("sidebar.hiddenProject") : t("sidebar.hiddenProjects", { n: hidden.length })}

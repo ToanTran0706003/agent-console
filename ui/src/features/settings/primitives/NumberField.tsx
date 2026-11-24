@@ -1,3 +1,4 @@
+import type { DescribedError } from "../../../ipc/errorText";
 import { useEffect, useState } from "react";
 import { useT } from "../../../i18n";
 import { SettingsRow } from "./SettingsRow";
@@ -5,7 +6,7 @@ import { composing } from "../../../ui/hotkeys";
 
 export function NumberField({ id, label, description, value, onChange, min = -Infinity, max = Infinity, integer, defaultValue, onClear, clearOnZero, suffix, disabled, error }: {
   id: string; label: string; description?: string; value: number | null; onChange: (value: number) => void;
-  min?: number; max?: number; integer?: boolean; defaultValue?: number; onClear?: () => void; clearOnZero?: boolean; suffix?: string; disabled?: boolean; error?: string;
+  min?: number; max?: number; integer?: boolean; defaultValue?: number; onClear?: () => void; clearOnZero?: boolean; suffix?: string; disabled?: boolean; error?: string | DescribedError;
 }) {
   const t = useT();
   const [draft, setDraft] = useState(String(value ?? ""));

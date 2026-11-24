@@ -17,6 +17,7 @@ export default {
   "settings.wc.freed": "Freed: {size}",
   "settings.wc.sizeUnavailable": "Freed size unavailable",
   "settings.wc.runError": "Run {when} couldn't finish: {error}",
+  "settings.wc.runFailed": "Run {when} couldn't finish",
   "settings.wc.couldNotFinish": "Couldn't finish",
   "settings.wc.never": "Cleanup has not run yet.",
   "settings.wc.checking": "Checking which worktrees match…",

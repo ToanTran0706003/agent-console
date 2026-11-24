@@ -22,10 +22,11 @@ it("draft substitutes the configured template once and keeps unknown placeholder
   expect(result.draft.body_md).toBe("## TICKET-12 — Gift {fix}\n\nGift {fix}\nTICKET-12 unknown {other} {constructor} {{title}}   - none");
 });
 
+// S-GL-13
 it("draft refuses unknown sessions, missing tickets and unconfigured ledgers", async () => {
   const api = new FakeApi();
   await expect(api.ledgerDraft("missing")).rejects.toThrow("not found: session missing");
-  await expect(api.ledgerDraft("s-a1")).rejects.toThrow("Session has no ticket");
+  await expect(api.ledgerDraft("s-a1")).rejects.toThrow("[ticket_missing] Session has no ticket");
   await expect(api.ledgerDraft("s-wait")).rejects.toThrow("Ledger is not configured for this project");
 });
 

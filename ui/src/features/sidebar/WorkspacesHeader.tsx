@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { SidebarPrefs } from "../../bindings/SidebarPrefs";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { DEFAULT_SIDEBAR, saveSidebarPrefs, useSettings } from "../../state/settings";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
@@ -24,7 +24,7 @@ export function WorkspacesHeader(props: { hostName?: string }) {
   const collapsed = useUi(sidebarIsCollapsed);
   const actionClass = `wsb btn btn-ghost ${collapsed ? "btn-icon" : "btn-icon-xs"}`;
 
-  const save = (patch: Partial<SidebarPrefs>) => void saveSidebarPrefs(api, patch).catch(e => flash(errorText(e)));
+  const save = (patch: Partial<SidebarPrefs>) => void saveSidebarPrefs(api, patch).catch(e => flash(describeError(e)));
   // a radio that keeps the menu open, so several options can be changed in one go
   const choice = (label: string, checked: boolean, patch: Partial<SidebarPrefs>): MenuItem => ({
     kind: "item",

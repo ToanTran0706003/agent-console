@@ -29,6 +29,22 @@ test("chip switches immediately, including System default, without a picker", as
   await waitFor(() => expect(api.seed.accounts.every(a => !a.is_default)).toBe(true));
 });
 
+// S-GL-13
+test.each([
+  ["[internal] select failed", "Claude account update failed."],
+  ["[account_provider_mismatch] the account belongs to another provider", "This account uses a different provider"],
+])("shows and copies the account switch title for %s", async (diagnostic, title) => {
+  const { api, user } = renderWithApi(<StatusBar />, profiles());
+  await user.click(await screen.findByRole("button", { name: /Open Claude details/ }));
+  const menu = await screen.findByRole("menu");
+  api.failNext("accountSelect", diagnostic);
+  await user.click(await within(menu).findByRole("menuitemradio", { name: "work@example.com" }));
+  const alert = await within(menu).findByRole("alert");
+  expect(alert.querySelector("strong")?.textContent).toBe(title);
+  await user.click(within(alert).getByRole("button", { name: "Copy details" }));
+  expect(await navigator.clipboard.readText()).toBe(`${title}\n\n${diagnostic}`);
+});
+
 // S-AC-11
 test.each(["claude", "codex"] as const)("Manage Accounts deep-links to %s", async provider => {
   const { user } = renderWithApi(<StatusBar />, profiles());

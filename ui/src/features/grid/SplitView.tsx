@@ -4,7 +4,7 @@ import type { Session } from "../../bindings/Session";
 import type { SessionPeek } from "../../bindings/SessionPeek";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useTeam } from "../../state/team";
 import { useUi } from "../../state/ui";
@@ -146,7 +146,7 @@ export function SplitView() {
     answered.current.add(pending.request_id);
     api.sessionPermission(s.id, pending.request_id, decision).catch(e => {
       answered.current.delete(pending.request_id);
-      flash(errorText(e));
+      flash(describeError(e));
     });
   };
 

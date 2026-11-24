@@ -3,7 +3,7 @@ import type { PermissionMode } from "../../bindings/PermissionMode";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
@@ -40,7 +40,7 @@ export function ModeChip({ session }: { session: Session }) {
         checked: m === mode,
         danger: m === "bypass",
         confirmLabel: m === "bypass" && mode !== "bypass" ? t("mode.bypass.confirm", { agent }) : undefined,
-        onSelect: () => void api.sessionSetPermissionMode(session.id, m).catch(e => flash(errorText(e))),
+        onSelect: () => void api.sessionSetPermissionMode(session.id, m).catch(e => flash(describeError(e))),
       }],
     ),
   ];

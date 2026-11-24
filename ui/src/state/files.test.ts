@@ -67,12 +67,12 @@ test("a failing read keeps what was shown and tells the reason; a folder that ca
   await refresh(api, SID);
   api.failNext("filesList", "Access is denied");
   await toggle(api, SID, "src");
-  expect(entry()!.error).toBe("Access is denied");
+  expect(entry()!.error?.detail).toBe("Access is denied");
   expect(entry()!.open.has("src")).toBe(false);
   expect(entry()!.dirs[""]).toBeDefined();
   api.failNext("filesList", "disk gone");
   await refresh(api, SID);
-  expect(entry()!.error).toBe("disk gone");
+  expect(entry()!.error?.detail).toBe("disk gone");
   expect(entry()!.dirs[""]).toBeDefined();
   await refresh(api, SID);
   expect(entry()!.error).toBeNull();
@@ -122,7 +122,7 @@ test("a folder with two entries, or one file, opens alone; an unreadable folder 
   await toggle(api, SID, "web");
   expect(entry()!.open.has("web")).toBe(true);
   expect(entry()!.open.has("web/app")).toBe(false);
-  expect(entry()!.error).toContain("access denied");
+  expect(entry()!.error?.detail).toContain("access denied");
   expect(entry()!.failedDir).toBe("web/app");
 });
 

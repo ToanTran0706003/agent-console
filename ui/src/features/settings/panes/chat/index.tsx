@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatSettings } from "../../../../bindings/ChatSettings";
 import { useT, type t } from "../../../../i18n";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
 import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
@@ -23,20 +23,20 @@ const appearance = ({ contrast, font_family, font_size, code_font_size, width }:
 export function ChatSection({ settings, visible }: PreferenceProps) {
   const t = useT();
   const [block, setBlock] = useSettingsBlock("chat");
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [contrast, setContrast] = useState(block.contrast);
   const pending = useRef(Promise.resolve(true));
   useEffect(() => setContrast(block.contrast), [block.contrast]);
   // Blur may write just before Reset. Serialize writes and merge against the latest complete block.
   const write = (id: string | string[], patch: Partial<ChatSettings>) => {
     const ids = typeof id === "string" ? [id] : id;
-    const report = (error: string) => setErrors(previous => ({ ...previous, ...Object.fromEntries(ids.map(row => [row, error])) }));
+    const report = (error: string | DescribedError) => setErrors(previous => ({ ...previous, ...Object.fromEntries(ids.map(row => [row, error])) }));
     const next = pending.current.then(async () => {
       try {
         await setBlock({ ...(useSettings.getState().settings?.chat ?? defaults), ...patch });
         report("");
         return true;
-      } catch (e) { report(errorText(e)); return false; }
+      } catch (e) { report(describeError(e)); return false; }
     });
     pending.current = next;
     return next;

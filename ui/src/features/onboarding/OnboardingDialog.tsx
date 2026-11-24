@@ -1,8 +1,9 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useState } from "react";
 import type { Provider } from "../../bindings/Provider";
 import { useT, type Key } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { statusKey, useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSettings } from "../../state/settings";
@@ -33,7 +34,7 @@ export async function checkEverything() {
 }
 
 /** A compact provider summary; account selection and management stay in Settings. */
-export function ProviderLogin({ provider, onError, defaultOnly = false }: { provider: Provider; onError: (message: string) => void; defaultOnly?: boolean }) {
+export function ProviderLogin({ provider, onError, defaultOnly = false }: { provider: Provider; onError: (message: DescribedError) => void; defaultOnly?: boolean }) {
   const t = useT();
   const api = useApi();
   const list = useAccounts(s => s.list);
@@ -65,12 +66,12 @@ export function ProviderLogin({ provider, onError, defaultOnly = false }: { prov
     <span className="ob-name">{t(`status.provider.${provider}`)}</span>
     <Tooltip content={label}><span className="ob-login-label" tabIndex={0} aria-label={label}>{label}</span></Tooltip>
     {!signedIn ? <button type="button" className="btn btn-outline btn-sm" disabled={reading || health?.[provider] === null || (!!pending && !pending.url)} aria-busy={!!pending}
-      onClick={() => void signIn().catch(e => onError(errorText(e)))}>{t("a2a.signIn")}</button> : null}
+      onClick={() => void signIn().catch(e => onError(describeError(e)))}>{t("a2a.signIn")}</button> : null}
   </section>;
 }
 
 /** The same tool rows serve the welcome dialog and the persistent setup guide. */
-export function ToolRows({ onError }: { onError: (message: string) => void }) {
+export function ToolRows({ onError }: { onError: (message: DescribedError) => void }) {
   const t = useT(), api = useApi();
   const health = useAccounts(s => s.health);
   return <ul className="ob-list" aria-label={t("onboarding.tools")}>
@@ -82,7 +83,7 @@ export function ToolRows({ onError }: { onError: (message: string) => void }) {
           <Icon name="check" size={12} /><span className="acc-status-text">{version}</span>
         </span></Tooltip> : health !== null ? <>
           <span className="acc-status badge badge-outline ob-missing"><Icon name="alert" size={12} /><span className="acc-status-text">{t("onboarding.notInstalled")}</span></span>
-          {tool.docs ? <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(tool.docs).catch(e => onError(errorText(e)))}>{t("a2a.installHelp")}</button> : null}
+          {tool.docs ? <button type="button" className="btn btn-link btn-sm" onClick={() => void api.openDocsUrl(tool.docs).catch(e => onError(describeError(e)))}>{t("a2a.installHelp")}</button> : null}
         </> : null}
       </li>;
     })}
@@ -98,12 +99,12 @@ export function ToolRows({ onError }: { onError: (message: string) => void }) {
 export function OnboardingDialog(props: { onClose: () => void }) {
   const t = useT();
   const api = useApi();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
-    void checkEverything().catch(e => setError(errorText(e)));
+    void checkEverything().catch(e => setError(describeError(e)));
   }, [api]);
 
   const finish = async () => {
@@ -115,7 +116,7 @@ export function OnboardingDialog(props: { onClose: () => void }) {
       props.onClose();
       return true;
     } catch (e) {
-      setError(errorText(e));
+      setError(describeError(e));
       setBusy(false);
       return false;
     }
@@ -133,7 +134,7 @@ export function OnboardingDialog(props: { onClose: () => void }) {
       document.querySelector<HTMLButtonElement>('[data-testid="shell-empty"] .btn-default')?.focus();
       useUi.getState().openDialog({ kind: "addProject", returnTo: "createWorktree" });
     } catch (e) {
-      flash(errorText(e), { kind: "error" });
+      flash(describeError(e), { kind: "error" });
     }
   };
 
@@ -160,7 +161,7 @@ export function OnboardingDialog(props: { onClose: () => void }) {
         <h3>{t("onboarding.tools")}</h3>
         <button type="button" className="btn btn-outline btn-sm" disabled={checking} aria-busy={checking} onClick={() => {
           setChecking(true); setError("");
-          void checkEverything().catch(e => setError(errorText(e))).finally(() => setChecking(false));
+          void checkEverything().catch(e => setError(describeError(e))).finally(() => setChecking(false));
         }}>
           <Icon name="refresh" />
           {t("settings.accounts.refresh")}
@@ -173,10 +174,10 @@ export function OnboardingDialog(props: { onClose: () => void }) {
       <div className="ob-list">{PROVIDERS.map(provider => <ProviderLogin key={provider} provider={provider} onError={setError} />)}</div>
       <button type="button" className="btn btn-link btn-sm ob-manage" disabled={busy} onClick={() => void finish().then(done => { if (done) useUi.getState().openSettings("accounts"); })}>{t("a2a.manageAccounts")}</button>
       {error ? (
-        <p role="alert" className="login-note bad">
+        <div role="alert" className="login-note bad">
           <Icon name="alert" size={12} />
-          {error}
-        </p>
+          <ErrorMessage error={error} />
+        </div>
       ) : null}
       </div>
     </Modal>

@@ -3,7 +3,7 @@ import type { RunningWork } from "../bindings/RunningWork";
 import { useT } from "../i18n";
 import type { Api } from "../ipc/api";
 import { useApi } from "../ipc/context";
-import { errorText } from "../ipc/errorText";
+import { describeError, withErrorTitle, type DescribedError } from "../ipc/errorText";
 import { ErrorState } from "../ui/ErrorState";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
@@ -28,7 +28,7 @@ export function QuitConfirm() {
   const shown = useRef<RunningWork | null>(null);
   shown.current = work;
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ quit: boolean; detail: string } | null>(null);
+  const [failure, setFailure] = useState<{ quit: boolean; error: DescribedError } | null>(null);
   const stayButton = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
   const pending = useRef<{ api: Api; read: Promise<RunningWork | null> } | null>(null);
@@ -46,7 +46,7 @@ export function QuitConfirm() {
       // An event supersedes the mount snapshot, even if the user has since dismissed it.
       if (live && !receivedEvent) setWork(value);
     }, error => {
-      if (live && !receivedEvent) flash(t("quit.pendingFailed", { detail: errorText(error) }));
+      if (live && !receivedEvent) flash(withErrorTitle(describeError(error), t("quit.pendingFailed")));
     });
     return () => { live = false; off(); };
   }, [api, t]);
@@ -66,7 +66,7 @@ export function QuitConfirm() {
       else await api.appQuitCancel();
       setWork(current => current === answered ? null : current);
     } catch (error) {
-      if (shown.current === answered) setFailure({ quit, detail: errorText(error) });
+      if (shown.current === answered) setFailure({ quit, error: describeError(error) });
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -84,6 +84,6 @@ export function QuitConfirm() {
         onClick={() => void answer(true)}><Icon name="stop" size={14} />{t("quit.quit")}</button>
     </>}>
     <p className="modal-description"><small>{t("quit.hint")}</small></p>
-    {failure && <ErrorState title={t(failure.quit ? "quit.failed" : "quit.cancelFailed")} detail={failure.detail} />}
+    {failure && <ErrorState title={t(failure.quit ? "quit.failed" : "quit.cancelFailed")} error={failure.error} />}
   </Modal>;
 }

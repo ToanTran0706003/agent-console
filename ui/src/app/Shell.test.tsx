@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "./App";
@@ -74,7 +74,9 @@ test("app info failure shows the error panel", async () => {
   const api = new FakeApi();
   api.appInfo = () => Promise.reject("database is locked");
   renderWithApi(<App />, api);
-  expect(await screen.findByText(/database is locked/)).toBeInTheDocument();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Đã xảy ra lỗi");
+  expect(alert).toHaveTextContent("database is locked");
 });
 
 // Extras beyond the plan: the App's start-up and the shell's navigation.
@@ -118,7 +120,10 @@ test("a failing settings_get shows the error panel, and its Close button closes 
   const api = new FakeApi();
   api.settingsGet = () => Promise.reject("unable to open database file");
   const { user } = renderWithApi(<App />, api);
-  expect(await screen.findByText(/unable to open database file/)).toBeInTheDocument();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Đã xảy ra lỗi");
+  await user.click(within(alert).getByText("Chi tiết", { selector: "summary" }));
+  expect(within(alert).getByText("unable to open database file")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Đóng" }));
   expect(api.calls.map(c => c.name)).toContain("windowClose");
 });

@@ -4,7 +4,7 @@ import type { Session } from "../../bindings/Session";
 import type { SessionPeek } from "../../bindings/SessionPeek";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
@@ -64,7 +64,7 @@ export function GridPane(props: {
       }
     } catch (e) {
       setText(now => (now === "" ? body : `${body} ${now}`)); // nothing went: the message comes back
-      flash(errorText(e));
+      flash(describeError(e));
     } finally {
       sending.current = false;
     }

@@ -4,7 +4,7 @@ import type { StatusbarSettings } from "../../../../bindings/StatusbarSettings";
 import type { Language } from "../../../../bindings/Language";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { saveSidebarPrefs, UI_SCALES, useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
 import { TextControl, type PreferenceProps } from "../../controls";
@@ -20,7 +20,7 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
   const api = useApi();
   const [appearance, setAppearance] = useSettingsBlock("appearance");
   const [statusbar, setStatusbar] = useSettingsBlock("statusbar");
-  const [blockErrors, setBlockErrors] = useState<Record<string, string>>({});
+  const [blockErrors, setBlockErrors] = useState<Record<string, string | DescribedError>>({});
   const pending = useRef(Promise.resolve(true));
   async function saveBlock(id: string, write: () => Promise<void>) {
     const result = pending.current.then(async () => {
@@ -29,7 +29,7 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
         setBlockErrors(previous => ({ ...previous, [id]: "" }));
         return true;
       } catch (error) {
-        setBlockErrors(previous => ({ ...previous, [id]: errorText(error) }));
+        setBlockErrors(previous => ({ ...previous, [id]: describeError(error) }));
         return false;
       }
     });

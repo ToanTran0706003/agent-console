@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { terminalTheme } from "../terminal/theme";
@@ -81,7 +81,7 @@ export function HostTerminal({ hostId, open, onEnd, onError }: {
     };
     const observer = new ResizeObserver(resize);
     observer.observe(container.current);
-    const input = term.onData(data => { if (key && live) void api.ptyWrite(key, data).catch(e => { if (onError) onError(e); else flash(errorText(e)); }); });
+    const input = term.onData(data => { if (key && live) void api.ptyWrite(key, data).catch(e => { if (onError) onError(e); else flash(describeError(e)); }); });
     async function poll() {
       if (!live || !key) return;
       try {
@@ -97,16 +97,16 @@ export function HostTerminal({ hostId, open, onEnd, onError }: {
       const write = (data: string) => { if (live) term.write(data); };
       void (open ? open(ptySize.cols, ptySize.rows, write) : api.hostQuickTerminal(hostId, ptySize.cols, ptySize.rows, write)).then(id => {
         key = id;
-        if (!live) void kill().catch(e => flash(errorText(e)));
+        if (!live) void kill().catch(e => flash(describeError(e)));
         else { setOpening(false); resize(); term.focus(); if (onEnd) void poll(); }
-      }, e => { if (live) { setOpening(false); setFailed(true); if (onError) onError(e); else flash(errorText(e)); } });
+      }, e => { if (live) { setOpening(false); setFailed(true); if (onError) onError(e); else flash(describeError(e)); } });
     });
     return () => {
       live = false; observer.disconnect();
       if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame);
       window.clearTimeout(resizeTimer);
       clearTimeout(pollTimer);
-      input?.dispose(); void kill().catch(e => flash(errorText(e))); term.dispose(); terminal.current = null;
+      input?.dispose(); void kill().catch(e => flash(describeError(e))); term.dispose(); terminal.current = null;
     };
   }, [api, hostId, retry, open, onEnd, onError]);
   return <section>

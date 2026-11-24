@@ -1,3 +1,5 @@
+import type { DescribedError } from "../../ipc/errorText";
+import { ErrorMessage } from "../../ui/ErrorState";
 import type { CleanupPreview } from "../../bindings/CleanupPreview";
 import { useT } from "../../i18n";
 import { useSessions } from "../../state/sessions";
@@ -7,7 +9,7 @@ import { Tooltip } from "../../ui/Tooltip";
 
 /** S-SE-13: this snapshot, not a background scan, is what the user approves for removal. */
 export function CandidateDialog({ preview, busy, error, needsConfirmation, onKeep, onRun, onConfirm, onClose }: {
-  preview: CleanupPreview; busy: boolean; error: string; needsConfirmation: boolean;
+  preview: CleanupPreview; busy: boolean; error: string | DescribedError; needsConfirmation: boolean;
   onKeep(id: string): void; onRun(): void; onConfirm(): void; onClose(): void;
 }) {
   const t = useT();
@@ -37,6 +39,6 @@ export function CandidateDialog({ preview, busy, error, needsConfirmation, onKee
         <div className="cleanup-item-content"><Tooltip content={title(kept.session_id)}><span className="cleanup-title">{title(kept.session_id)}</span></Tooltip><span className="settings-description">{t(`settings.wc.cause.${kept.cause}`)}</span></div>
       </li>)}</ul>
     </div>
-    {error && <p className="settings-error" role="alert"><Icon name="alert" size={14} />{error}</p>}
+    {error && <div className="settings-error" role="alert"><Icon name="alert" size={14} /><ErrorMessage error={error} /></div>}
   </Modal>;
 }

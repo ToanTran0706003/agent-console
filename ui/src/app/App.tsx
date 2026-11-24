@@ -1,3 +1,4 @@
+import { ErrorMessage } from "../ui/ErrorState";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
@@ -17,7 +18,7 @@ import { SidebarResizeHandle } from "../features/sidebar/SidebarResizeHandle";
 import { StatusBar } from "../features/statusbar/StatusBar";
 import { setLanguage, useT } from "../i18n";
 import { useApi } from "../ipc/context";
-import { errorText } from "../ipc/errorText";
+import { describeError, type DescribedError } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
@@ -40,7 +41,7 @@ import { QuitConfirm } from "./QuitConfirm";
 
 const DbView = lazy(() => import("../features/db/DbView"));
 
-type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
+type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; error: DescribedError };
 
 export default function App() {
   return <><ErrorBoundary><AppBody /><QuitConfirm /></ErrorBoundary><Flash /></>;
@@ -75,7 +76,7 @@ function AppBody() {
   }, []);
 
   useEffect(() => {
-    if (scale !== undefined) void api.setZoom(scale / 100).catch(e => flash(errorText(e)));
+    if (scale !== undefined) void api.setZoom(scale / 100).catch(e => flash(describeError(e)));
   }, [api, scale]);
 
   const changeScale = (direction: -1 | 0 | 1) => {
@@ -86,7 +87,7 @@ function AppBody() {
       const index = UI_SCALES.indexOf(settings.ui_scale);
       const next = direction === 0 ? 100 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, index + direction))]!;
       if (next !== settings.ui_scale) useSettings.getState().set(await api.settingsSet({ ui_scale: next }));
-    }).catch(e => flash(errorText(e)));
+    }).catch(e => flash(describeError(e)));
   };
   useHotkey("mod+=", () => changeScale(1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+-", () => changeScale(-1), { enabled: phase.name === "ready", allowInInput: true });
@@ -139,7 +140,7 @@ function AppBody() {
   useEffect(() => {
     let live = true;
     const fail = (e: unknown) => {
-      if (live) setPhase({ name: "failed", message: errorText(e) });
+      if (live) setPhase({ name: "failed", error: describeError(e) });
     };
     api.settingsGet().then(s => {
       if (!live) return;
@@ -171,7 +172,7 @@ function AppBody() {
     api.uiSetOpenSession(shown).catch(e => console.error("could not tell the core which chat is open", e));
   }, [api, phase.name, shown]);
 
-  if (phase.name === "failed") return <StartupFailure message={phase.message} />;
+  if (phase.name === "failed") return <StartupFailure error={phase.error} />;
   if (phase.name === "loading") return null;
 
   // the Details column only exists beside an open chat (S-SH-2); elsewhere there is nothing to describe
@@ -218,13 +219,13 @@ function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
 }
 
 /** The core could not open (corrupt or locked database, unwritable data folder): say why, nothing else. */
-function StartupFailure({ message }: { message: string }) {
+function StartupFailure({ error }: { error: DescribedError }) {
   const api = useApi();
   const t = useT();
   return (
     <div className="startup-failure" role="alert" data-tauri-drag-region>
       <h1>{t("app.startupError")}</h1>
-      <p>{message}</p>
+      <ErrorMessage error={error} />
       {/* the window has no frame: without this the only way out would be Alt+F4 */}
       <button type="button" className="btn btn-default btn-sm" onClick={() => void api.windowClose()}>
         {t("common.close")}
@@ -241,7 +242,7 @@ function ShellEmpty() {
   const recheck = async () => {
     setChecking(true);
     try { await useAccounts.getState().refreshHealth(); }
-    catch (e) { flash(errorText(e)); }
+    catch (e) { flash(describeError(e)); }
     finally { setChecking(false); }
   };
   return <div className="main-empty" data-testid="shell-empty">

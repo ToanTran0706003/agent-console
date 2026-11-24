@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Settings } from "../../../../bindings/Settings";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import { useSettingsBlock } from "../../useSettingsBlock";
@@ -30,7 +30,7 @@ export function NumberInput({ id, label, value, min, max, step, onChange, onClea
 /** Only the changed block is sent; read the latest snapshot so adjacent row commits retain one another. */
 export function useBlockEditor<K extends "terminal" | "network" | "agents_launch">(key: K) {
   const [value, replace] = useSettingsBlock(key);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [revision, setRevision] = useState(0);
   const queue = useRef(Promise.resolve());
   const save = (id: string, patch: Partial<Settings[K]> | ((current: Settings[K]) => Partial<Settings[K]>)) => {
@@ -41,7 +41,7 @@ export function useBlockEditor<K extends "terminal" | "network" | "agents_launch
         setErrors(old => ({ ...old, [id]: "" }));
         return true;
       } catch (e) {
-        setErrors(old => ({ ...old, [id]: errorText(e) }));
+        setErrors(old => ({ ...old, [id]: describeError(e) }));
         setRevision(old => old + 1);
         return false;
       }
@@ -55,7 +55,7 @@ export function useBlockEditor<K extends "terminal" | "network" | "agents_launch
 
 /** Commit on blur/Enter, retaining the persisted value after a validation error. Shift+Enter adds an env line. */
 export function TextRow({ id, label, description, value, error, multiline = false, onCommit, disabled }: {
-  id: string; label: string; description?: string; value: string; error?: string; multiline?: boolean;
+  id: string; label: string; description?: string; value: string; error?: string | DescribedError; multiline?: boolean;
   onCommit: (text: string) => Promise<boolean>; disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(value);

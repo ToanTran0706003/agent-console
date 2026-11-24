@@ -138,6 +138,21 @@ it("shows the test button as busy and reports the server version or raw authenti
   expect(error).toHaveTextContent('password authentication failed for user "reader"');
 });
 
+// S-GL-13
+it.each([["", "Lỗi nội bộ"], ["[process] ", "Lỗi nội bộ"], ["[project_name_taken] ", "Đã có dự án tên này"]])(
+  "shows the connection test title and keeps the IPC code with prefix %j", async (prefix, title) => {
+    const user = userEvent.setup();
+    const { api } = open();
+    vi.spyOn(api, "dbConnectionTest").mockRejectedValueOnce(new Error(`${prefix}connection failed`));
+    fill();
+    click("Kiểm tra kết nối");
+    const alert = within(await screen.findByRole("alert"));
+    expect(alert.getByRole("heading", { name: title })).toBeVisible();
+    await user.click(alert.getByRole("button", { name: "Sao chép chi tiết" }));
+    expect(await navigator.clipboard.readText()).toBe(`${title}\n\n${prefix}connection failed`);
+  },
+);
+
 // S-DB-1
 it("highlights the role warning with agent access and copies the read-only role SQL", async () => {
   userEvent.setup(); // Provide a clipboard in jsdom, as in the other UI clipboard tests.
@@ -182,7 +197,8 @@ it("shows a rejected save at the top and focuses the invalid field", async () =>
   click("Lưu");
   expect(await screen.findByRole("alert")).toHaveTextContent("Thông tin chưa hợp lệ");
   expect(field("Máy chủ")).toHaveFocus();
-  expect(field("Máy chủ")).toHaveAccessibleDescription("host must not be empty");
+  expect(field("Máy chủ")).toHaveAccessibleDescription(/Thông tin chưa hợp lệ/);
+  expect(screen.getAllByText("host must not be empty").every(detail => !detail.closest("details")?.open)).toBe(true);
   expect(onSaved).not.toHaveBeenCalled();
 });
 

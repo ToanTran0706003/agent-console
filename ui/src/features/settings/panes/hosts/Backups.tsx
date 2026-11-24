@@ -1,3 +1,5 @@
+import type { DescribedError } from "../../../../ipc/errorText";
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Backup } from "../../../../bindings/Backup";
 import type { OpJob } from "../../../../bindings/OpJob";
@@ -7,7 +9,7 @@ import { useApi } from "../../../../ipc/context";
 import { useHosts } from "../../../../state/hosts";
 import { useUi } from "../../../../state/ui";
 import { formatSize } from "../../../files/tree";
-import { JobProgress, opsErrorText } from "../../../ops/JobProgress";
+import { JobProgress, describeOpsError } from "../../../ops/JobProgress";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 
@@ -50,7 +52,7 @@ export function Backups() {
   const hosts = useHosts(s => s.hosts);
   const [backups, setBackups] = useState<Backup[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [armed, setArmed] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
@@ -71,7 +73,7 @@ export function Backups() {
   }, [api]);
   useEffect(() => {
     live.current = true;
-    void read().catch(e => setError(opsErrorText(e))).finally(() => setLoading(false));
+    void read().catch(e => setError(describeOpsError(e))).finally(() => setLoading(false));
     return () => {
       live.current = false;
       copyTimers.current.forEach(clearTimeout);
@@ -93,14 +95,14 @@ export function Backups() {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError("");
     try { await work(); await read(); }
-    catch (e) { if (live.current) setError(opsErrorText(e)); }
+    catch (e) { if (live.current) setError(describeOpsError(e)); }
     finally { lock.current = false; if (live.current) { setBusy(false); setLoading(false); } }
   }
   const onJobs = useCallback((next: OpJob[]) => {
     const ended = next.some(j => j.kind === "backup" && j.phase !== "running" && phases.current.get(j.id) !== j.phase);
     next.forEach(j => phases.current.set(j.id, j.phase));
     setJobs(next);
-    if (ended) void read().catch(e => setError(opsErrorText(e)));
+    if (ended) void read().catch(e => setError(describeOpsError(e)));
   }, [read]);
   function relative(value: string) {
     const minutes = Math.round((Date.parse(value) - Date.now()) / 60000);
@@ -132,7 +134,7 @@ export function Backups() {
         </SettingsRow>;
       })}
       {loading && <p role="status">{t("op16.loading")}</p>}
-      {error && <p role="alert" className="settings-error">{error} <button type="button" className="btn btn-outline btn-sm" disabled={busy} title={busy ? t("op16.running") : undefined} onClick={() => void run(async () => {})}>{t("op15.retry")}</button></p>}
+      {error && <div role="alert" className="settings-error"><ErrorMessage error={error} /> <button type="button" className="btn btn-outline btn-sm" disabled={busy} title={busy ? t("op16.running") : undefined} onClick={() => void run(async () => {})}>{t("op15.retry")}</button></div>}
       {!loading && !error && !backups.length && <p className="settings-empty settings-description">{t("op16.empty")}</p>}
       {backups.map((backup, index) => {
         const missing = !backup.complete || backup.worktrees.some(w => w.statusSkipped !== null);

@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import type { FileEntry } from "../bindings/FileEntry";
 import type { Api } from "../ipc/api";
-import { errorText } from "../ipc/errorText";
+import { describeError, type DescribedError } from "../ipc/errorText";
 import { resetters } from "./registry";
 
 /** What the Files tab knows of one session's folder: the folders it has read (by path, "" is the root), which are open, and what went wrong. */
-export type FilesEntry = { dirs: Record<string, FileEntry[] | undefined>; open: Set<string>; error: string | null; failedDir?: string; refreshing?: boolean };
+export type FilesEntry = { dirs: Record<string, FileEntry[] | undefined>; open: Set<string>; error: DescribedError | null; failedDir?: string; refreshing?: boolean };
 
 /** What a session that was never asked about has. One object, so a selector that returns it does not re-render. */
 export const EMPTY_FILES: FilesEntry = { dirs: {}, open: new Set(), error: null };
@@ -60,7 +60,7 @@ export const useFiles = create<FilesState>()((set, get) => {
             patch(id, e => ({ dirs: { ...e.dirs, [here]: entries }, error: null, failedDir: undefined }));
           } catch (e) {
             if (run !== epoch) return;
-            patch(id, entry => ({ open: without(entry.open, here), error: errorText(e), failedDir: here }));
+            patch(id, entry => ({ open: without(entry.open, here), error: describeError(e), failedDir: here }));
             return;
           }
         }
@@ -86,7 +86,7 @@ export const useFiles = create<FilesState>()((set, get) => {
           try {
             return { dir, entries: await api.filesList(id, dir) };
           } catch (e) {
-            return { dir, error: errorText(e) };
+            return { dir, error: describeError(e) };
           }
         }),
       );
@@ -95,7 +95,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       patch(id, entry => {
         const dirs = { ...entry.dirs };
         let open = entry.open;
-        let error: string | null = null;
+        let error: DescribedError | null = null;
         for (const answer of answers) {
           if ("entries" in answer) dirs[answer.dir] = answer.entries;
           else if (answer.dir === "") error = answer.error;

@@ -1,8 +1,9 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import type { AgentCommand } from "../../bindings/AgentCommand";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useCommands } from "../../state/commands";
 import { useQueue } from "../../state/queue";
@@ -71,7 +72,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
   const [closed, setClosed] = useState(false); // Esc closed the list; the next key typed opens it again
   const [active, setActive] = useState(0);
   const [caret, setCaret] = useState<number | null>(null);
-  const [found, setFound] = useState<{ sessionId: string; query: string; paths: string[]; error?: string } | null>(null);
+  const [found, setFound] = useState<{ sessionId: string; query: string; paths: string[]; error?: DescribedError } | null>(null);
   useEffect(() => {
     void useCommands.getState().load(api, id).catch(() => {}); // no list is no list: the hint says so
   }, [api, id]);
@@ -84,7 +85,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
     const timer = setTimeout(() => {
       void api.filesFind(id, query).then(
         ({ paths }) => { if (live) setFound({ sessionId: id, query, paths }); },
-        error => { if (live) setFound({ sessionId: id, query, paths: NO_PATHS, error: errorText(error) }); },
+        error => { if (live) setFound({ sessionId: id, query, paths: NO_PATHS, error: describeError(error) }); },
       );
     }, FIND_AFTER_MS);
     return () => {
@@ -96,7 +97,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
   const result = found?.sessionId === id && found.query === query ? found : null;
   const paths = result?.paths ?? NO_PATHS;
   const mentionStatus = query === "" ? t("composer.mention.prompt")
-    : result?.error ?? (result && paths.length === 0 ? t("composer.mention.none") : undefined);
+    : result && paths.length === 0 && !result.error ? t("composer.mention.none") : undefined;
   const word = focused && !closed && !mention ? slashQuery(text) : null;
   const matches = word === null ? [] : filterCommands(commands, word);
   const count = mention ? paths.length : matches.length;
@@ -120,7 +121,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
     insertedCaret.current = null;
   }, [text]);
   const current = () => useUnsent.getState().bySession[id] ?? NOTHING;
-  const stopAgent = () => void api.sessionStop(id).catch(e => flash(errorText(e)));
+  const stopAgent = () => void api.sessionStop(id).catch(e => flash(describeError(e)));
 
   const attach = useCallback((files: string[]) => useUnsent.getState().set(id, { attachments: withFiles((useUnsent.getState().bySession[id] ?? NOTHING).attachments, files) }), [id]);
   // files dropped on the window join the message of the session on screen
@@ -142,7 +143,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
       const paths = await api.attachmentsFromClipboard();
       if (paths.length > 0) attach(paths);
     } catch (error) {
-      flash(errorText(error));
+      flash(describeError(error));
     } finally {
       pastePending = false;
     }
@@ -182,7 +183,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
       if (finishSend(id, draft, {
         text: now.text === "" ? draft.text : `${draft.text}\n${now.text}`,
         attachments: withFiles(draft.attachments, now.attachments),
-      })) flash(errorText(e));
+      })) flash(describeError(e));
     }
   };
 
@@ -250,8 +251,8 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
         </div>
       ) : null}
         {mention ? (
-          <ComposerMenu id={listId} label={t("composer.mention.label")} items={paths} active={index}
-            onActive={setActive} onPick={insertPath} itemKey={path => path} renderItem={fileRow} status={mentionStatus} files />
+          <><ComposerMenu id={listId} label={t("composer.mention.label")} items={paths} active={index}
+            onActive={setActive} onPick={insertPath} itemKey={path => path} renderItem={fileRow} status={mentionStatus} files />{result?.error && <div role="alert"><ErrorMessage error={result.error} /></div>}</>
         ) : matches.length > 0 ? (
           <ComposerMenu id={listId} label={t("composer.commands.label")} items={matches} active={index}
             onActive={setActive} onPick={complete} itemKey={command => command.name} renderItem={commandRow} />
@@ -295,7 +296,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
         <ComposerToolbar sessionId={id} attach={
           <Tooltip content={t("composer.attach")}>
             <button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("composer.attach")}
-              onClick={() => void api.pickFiles().then(files => files.length > 0 && attach(files), e => flash(errorText(e)))}>
+              onClick={() => void api.pickFiles().then(files => files.length > 0 && attach(files), e => flash(describeError(e)))}>
               <Icon name="clip" size={16} />
             </button>
           </Tooltip>

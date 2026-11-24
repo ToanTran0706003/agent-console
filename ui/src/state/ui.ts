@@ -7,7 +7,7 @@ import type { Theme } from "../bindings/Theme";
 import { setLanguage as applyLanguage, type UiLanguage } from "../i18n";
 import type { Selection } from "../features/changes/diff";
 import { currentApi } from "../ipc/context";
-import { errorText } from "../ipc/errorText";
+import { describeError } from "../ipc/errorText";
 import { flash } from "../ui/flash";
 import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
@@ -198,7 +198,7 @@ export const useUi = create<UiState>()((set, get) => ({
     useTranscript
       .getState()
       .fetch(currentApi(), id)
-      .catch(e => flash(errorText(e)));
+      .catch(e => flash(describeError(e)));
   },
   toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
   selectRange: (toId, orderedIds, positions) => set(s => {

@@ -1,9 +1,10 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useRef, useState } from "react";
 import type { Host } from "../../../../bindings/Host";
 import type { Preflight } from "../../../../bindings/Preflight";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useHosts } from "../../../../state/hosts";
 import { Icon } from "../../../../ui/Icon";
 import type { SectionProps } from "../../controls";
@@ -89,14 +90,14 @@ export function HostsSection({ visible }: SectionProps) {
   const api = useApi();
   const t = useT();
   const hosts = useHosts(state => state.hosts);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
   const [picker, setPicker] = useState<{ kind: AddKind; targets: string[] }>();
   const [target, setTarget] = useState("");
   useEffect(() => {
     let live = true;
-    api.hostsList().then(h => { if (live) useHosts.setState({ hosts: h }); }, e => { if (live) setError(errorText(e)); });
+    api.hostsList().then(h => { if (live) useHosts.setState({ hosts: h }); }, e => { if (live) setError(describeError(e)); });
     return () => { live = false; };
   }, [api]);
 
@@ -105,7 +106,7 @@ export function HostsSection({ visible }: SectionProps) {
     active.current = true;
     setBusy(true);
     setError("");
-    void action().catch(e => setError(errorText(e))).finally(() => { active.current = false; setBusy(false); });
+    void action().catch(e => setError(describeError(e))).finally(() => { active.current = false; setBusy(false); });
   };
   const pick = (kind: AddKind) => run(async () => {
     const candidates = kind === "ssh"
@@ -150,7 +151,7 @@ export function HostsSection({ visible }: SectionProps) {
         </SettingsRow>
       </form>}
     </div>}
-    {error && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}
+    {error && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
   </SettingsGroup>{visible("hosts.wsl") && <WslDistros />}{visible("hosts.backups") && <Backups />}</>;
 }
 
