@@ -124,7 +124,8 @@ test("catalog_search_caps_rows_and_shows_remainder_before_tree", async () => {
   renderWithApi(<DbView />, api);
   fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "catalog_hit" } });
   const notice = await screen.findByText("và 401 kết quả khác");
-  expect(screen.getAllByRole("treeitem", { name: /^catalog_hit_/ })).toHaveLength(300);
+  expect(screen.getAllByRole("treeitem", { name: /^catalog_hit_/ }).length).toBeLessThan(40);
+  expect(screen.getAllByRole("treeitem", { name: /^catalog_hit_/ })[0]).toHaveAttribute("aria-setsize", "300");
   expect(notice.compareDocumentPosition(screen.getByRole("tree")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "does_not_exist" } });
   expect(await screen.findByText("Không tìm thấy đối tượng phù hợp.")).toBeInTheDocument();
@@ -186,12 +187,13 @@ test("catalog_search_keeps_loaded_routine_kinds", async () => {
 });
 
 // S-DB-2, S-DB-6
-test("opens data by default, keeps it on sub-tab changes, and closes its cursor", async () => {
+test("opens Structure preview, explicitly loads data, keeps it on sub-tab changes, and closes its cursor", async () => {
   const { api } = renderWithApi(<DbView />);
   await openSchema();
   await expand(/Bảng.*4/);
   expect(runs(api)).toHaveLength(0);
   await expand("don_hang");
+  fireEvent.click(screen.getByRole("tab", { name: "Dữ liệu" }));
   expect(screen.getByRole("tab", { name: "Dữ liệu" })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findAllByRole("gridcell", { name: "don_hang-1" })).not.toHaveLength(0);
   const grid = screen.getByRole("grid");
@@ -215,6 +217,7 @@ test("appends data pages and reruns an expired cursor in a fresh grid", async ()
     await openSchema();
     await expand(/Bảng.*4/);
     await expand("don_hang");
+    fireEvent.click(screen.getByRole("tab", { name: "Dữ liệu" }));
     const grid = await screen.findByRole("grid");
     expect(grid).toHaveAttribute("aria-rowcount", "1001");
     fireEvent.scroll(grid, { target: { scrollTop: 28 * 998 } });
@@ -244,6 +247,7 @@ test("quotes identifiers, cycles sort, and applies or clears one WHERE condition
   await openSchema();
   await expand(/Bảng.*4/);
   await expand('don"hang');
+  fireEvent.click(screen.getByRole("tab", { name: "Dữ liệu" }));
   const sql = 'SELECT * FROM "public"."don""hang"';
   const order = '\nORDER BY "ma""don"';
   const grid = await screen.findByRole("grid");
@@ -351,6 +355,7 @@ test.each([
 test("keyboard tab close focuses the active tab and then the first tree row", async () => {
   const { user } = await openDb();
   await openTable();
+  fireEvent.doubleClick(screen.getByRole("tab", { name: /^public.don_hang/ }));
   await expand("chi_tiet_don_hang");
   const firstTab = screen.getByRole("tab", { name: /^public.don_hang/ });
   screen.getByRole("button", { name: "Đóng public.chi_tiet_don_hang" }).focus();
@@ -562,10 +567,11 @@ test("retries an individual schema and collapses the tree on disconnect, then re
   await expand(/Bảng.*4/);
   await expand("don_hang");
   const tab = await screen.findByRole("tab", { name: /public.don_hang/ });
+  fireEvent.click(screen.getByRole("tab", { name: "Dữ liệu" }));
   const picker = screen.getByRole("button", { name: "Thao tác với Kho bán hàng (production)" });
   fireEvent.click(picker);
   fireEvent.click(screen.getByRole("menuitem", { name: "Ngắt kết nối" }));
-  await within(screen.getByRole("tabpanel", { name: "Dữ liệu" })).findByRole("button", { name: "Kết nối lại" });
+  await within(screen.getByRole("tabpanel", { name: /public.don_hang/ })).findByRole("button", { name: "Kết nối lại" });
   expect(screen.queryByRole("tree")).toBeNull();
   expect(tab).toBeInTheDocument();
   expect(api.calls).toContainEqual({ name: "dbDisconnect", args: ["db-production"] });

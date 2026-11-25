@@ -6,7 +6,7 @@ import { resetters } from "./registry";
 
 export type DbRunMeta = { keyword: string; rows: number | null; durationMs: number; finishedAt: string; sqlstate?: string; failed: boolean };
 export type DbTabState =
-  | { kind: "query"; id: string; connectionId: string; database: string; number: number; name?: string; sql: string; editorSize?: number; lastRun?: DbRunMeta; preview?: false }
+  | { kind: "query"; id: string; connectionId: string; database: string; number: number; name?: string; sql: string; defaultSchema?: string; editorSize?: number; lastRun?: DbRunMeta; preview?: false }
   | { kind: "object"; id: string; connectionId: string; location: ObjectLocation; mode: "data" | "structure" | "ddl"; preview: boolean; dataFilter?: string; dataSort?: { column: string; desc: boolean } };
 export interface DbWorkspace { version: 1; currentConnectionId: string | null; selectedDatabase: Record<string, string>; tabs: DbTabState[]; activeTabId: string | null; recent: Record<string, ObjectLocation[]>; panelWidth: number }
 export const DB_WORKSPACE_KEY = "ac.db.workspace";
@@ -44,7 +44,8 @@ function cleanTab(tab: DbTabState): DbTabState {
     dataSort: record(tab.dataSort) && text(tab.dataSort.column) ? { column: cap(tab.dataSort.column, 1024), desc: Boolean(tab.dataSort.desc) } : undefined };
   const meta = tab.lastRun;
   return { ...common, kind: "query", database: cap(tab.database, 1024), number: tab.number, name: text(tab.name) ? cap(tab.name, 1024) : undefined,
-    sql: cap(tab.sql, 256 * 1024), editorSize: typeof tab.editorSize === "number" ? Math.max(20, Math.min(75, tab.editorSize)) : undefined,
+    sql: cap(tab.sql, 256 * 1024), defaultSchema: text(tab.defaultSchema) ? cap(tab.defaultSchema, 1024) : undefined,
+    editorSize: typeof tab.editorSize === "number" ? Math.max(20, Math.min(75, tab.editorSize)) : undefined,
     lastRun: record(meta) && text(meta.keyword) && text(meta.finishedAt) && Number.isFinite(meta.durationMs) ? {
       keyword: cap(meta.keyword, 64), rows: typeof meta.rows === "number" && Number.isFinite(meta.rows) ? meta.rows : null,
       durationMs: meta.durationMs, finishedAt: cap(meta.finishedAt, 64), failed: Boolean(meta.failed),
@@ -112,7 +113,9 @@ export const useDbWorkspace = create<WorkspaceState>((set, get) => ({ workspace:
     set(state => ({ workspace: change(state.workspace) }));
     clearTimeout(timer); timer = setTimeout(flushDbWorkspace, 500);
   },
-  patchTab(id, patch) { get().update(w => ({ ...w, tabs: w.tabs.map(tab => tab.id === id ? { ...tab, ...patch } as DbTabState : tab) })); },
+  patchTab(id, patch) { get().update(w => ({ ...w, tabs: w.tabs.map(tab => tab.id === id ? { ...tab, ...patch,
+    ...(tab.kind === "object" && ("dataFilter" in patch || "dataSort" in patch || "mode" in patch && patch.mode === "data") ? { preview: false } : {}),
+  } as DbTabState : tab) })); },
 }));
 export function flushDbWorkspace() {
   clearTimeout(timer);

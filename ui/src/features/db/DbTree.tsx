@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { DbObject } from "../../bindings/DbObject";
 import type { DbCatalog } from "../../bindings/DbCatalog";
 import { locales, useT } from "../../i18n";
@@ -7,10 +7,14 @@ import { useUi } from "../../state/ui";
 import { composing } from "../../ui/hotkeys";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { Menu } from "../../ui/Menu";
 import { fold } from "../settings/filter";
 import { catalogFilter, groupIcons, groupObjects, objectKey, objectLabel, type DbCatalogHit, type GroupKind, type ObjectLocation } from "./catalog";
 import { DbFailure, DbLoading, useDbRequest, type Load } from "./requests";
 import "../files/files.css";
+
+// PostgreSQL 18 quote_identifier: only unreserved keywords may stay unquoted (src/include/parser/kwlist.h).
+const quotedKeywords = new Set("all analyse analyze and any array as asc asymmetric authorization between bigint binary bit boolean both case cast char character check coalesce collate collation column concurrently constraint create cross current_catalog current_date current_role current_schema current_time current_timestamp current_user dec decimal default deferrable desc distinct do else end except exists extract false fetch float for foreign freeze from full grant greatest group grouping having ilike in initially inner inout int integer intersect interval into is isnull join json json_array json_arrayagg json_exists json_object json_objectagg json_query json_scalar json_serialize json_table json_value lateral leading least left like limit localtime localtimestamp merge_action national natural nchar none normalize not notnull null nullif numeric offset on only or order out outer overlaps overlay placing position precision primary real references returning right row select session_user setof similar smallint some substring symmetric system_user table tablesample then time timestamp to trailing treat trim true union unique user using values varchar variadic verbose when where window with xmlattributes xmlconcat xmlelement xmlexists xmlforest xmlnamespaces xmlparse xmlpi xmlroot xmlserialize xmltable".split(" "));
 
 type Leaf = { id: string; location: ObjectLocation; icon: IconName; column?: { name: string; type_name: string } };
 type Branch = {
@@ -53,10 +57,12 @@ function treeRows(nodes: Node[], entries: Map<string, Load<Node[]>>, open: Set<s
   return rows;
 }
 
-export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, database, catalogs, onRefresh }: {
-  connectionId: string; filter: string; selected: string | null; onOpen(location: ObjectLocation): void;
+export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, database, catalogs, onRefresh, recent, onQuery }: {
+  connectionId: string; filter: string; selected: string | null; onOpen(location: ObjectLocation, pin?: boolean): void;
   onDatabase(name: string): void;
   database: string; catalogs: Record<string, Load<DbCatalog>>; onRefresh(database: string): void;
+  recent: ObjectLocation[];
+  onQuery(target: { database: string; schema: string; sql?: string; run?: boolean }): void;
 }) {
   const api = useApi();
   const t = useT();
@@ -66,6 +72,11 @@ export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, dat
   const [entries, setEntries] = useState(cache.current);
   const [active, setActive] = useState<string>();
   const elements = useRef(new Map<string, HTMLDivElement>());
+  const viewport = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<string | undefined>(undefined);
+  const [view, setView] = useState({ top: 0, height: 280 });
+  const [menu, setMenu] = useState<{ row: Row; anchor: HTMLElement; point?: { x: number; y: number } }>();
+  const [copyFailed, setCopyFailed] = useState(false);
   const loadDatabases = useCallback(async (): Promise<Node[]> => {
     const databases = await api.dbDatabases(connectionId);
     return databases.map(database => ({
@@ -92,10 +103,58 @@ export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, dat
   const root = useDbRequest(loadDatabases);
   const query = fold(filter.trim());
   const catalog = catalogs[JSON.stringify([connectionId, database])];
-  const hits = query && catalog?.status === "ready" ? catalogFilter(catalog.data, query, Infinity) : [];
-  const rows = query && catalog?.status === "ready" ? searchRows(hits.slice(0, 300))
-    : root.state.status === "ready" ? treeRows(root.state.data, entries, open, query) : [];
+  const hits = useMemo(() => query && catalog?.status === "ready" ? catalogFilter(catalog.data, query, Infinity) : [], [query, catalog]);
+  const rows = useMemo(() => query && catalog?.status === "ready" ? searchRows(hits.slice(0, 300))
+    : root.state.status === "ready" ? treeRows(root.state.data, entries, open, query) : [], [query, catalog, hits, root.state, entries, open]);
   const stop = rows.some(row => row.node.id === active) ? active : rows[0]?.node.id;
+  const positions = useMemo(() => {
+    const counts = new Map<string | undefined, number>();
+    const ordinal = rows.map(row => { const n = (counts.get(row.parent) ?? 0) + 1; counts.set(row.parent, n); return n; });
+    return rows.map((row, i) => ({ size: counts.get(row.parent), position: ordinal[i] }));
+  }, [rows]);
+  const start = Math.max(0, Math.min(Math.floor(view.top / 28), Math.max(0, rows.length - 1)) - 10);
+  const end = Math.min(rows.length, Math.ceil((view.top + view.height) / 28) + 10);
+  const windowRows = rows.slice(start, Math.max(start + 1, end));
+  const tabStop = windowRows.some(row => row.node.id === stop) ? stop : windowRows[0]?.node.id;
+  useLayoutEffect(() => {
+    const el = viewport.current!;
+    const update = () => {
+      // Reveal before changing the rendered window, which may otherwise unmount the focused row.
+      if (el.contains(document.activeElement)) focus(active);
+      setView(old => {
+        const next = { top: el.scrollTop, height: el.clientHeight || 280 };
+        return old.top === next.top && old.height === next.height ? old : next;
+      });
+    };
+    update(); const observer = new ResizeObserver(update); observer.observe(el);
+    return () => observer.disconnect();
+  }, [rows, active]);
+  useLayoutEffect(() => {
+    viewport.current!.scrollTop = 0;
+    pendingFocus.current = undefined;
+    setView(old => old.top === 0 ? old : { ...old, top: 0 });
+  }, [query]);
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return;
+    const el = elements.current.get(pendingFocus.current);
+    if (el) { el.focus({ preventScroll: true }); pendingFocus.current = undefined; }
+  });
+  function focus(id?: string) {
+    const index = rows.findIndex(row => row.node.id === id);
+    const el = viewport.current;
+    if (index < 0 || !id || !el) return;
+    pendingFocus.current = id;
+    const height = el.clientHeight || 280;
+    if (index * 28 < el.scrollTop) el.scrollTop = index * 28;
+    else if ((index + 1) * 28 > el.scrollTop + height) el.scrollTop = (index + 1) * 28 - height;
+    setView({ top: el.scrollTop, height }); setActive(id);
+  }
+  function refresh(target = database) {
+    onRefresh(target); cache.current = new Map(); setEntries(cache.current); setOpen(new Set()); root.retry();
+  }
+  function context(row: Row, anchor: HTMLElement, point?: { x: number; y: number }) {
+    anchor.focus(); setMenu({ row, anchor, point }); setCopyFailed(false);
+  }
 
   function searchRows(hits: DbCatalogHit[]): Row[] {
     const found: Row[] = [];
@@ -187,7 +246,9 @@ export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, dat
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>, row: Row, index: number) {
     if (event.target !== event.currentTarget || event.ctrlKey || event.altKey || event.metaKey || composing(event)) return;
-    const focus = (id?: string) => { if (id) elements.current.get(id)?.focus(); };
+    if (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey) {
+      event.preventDefault(); context(row, event.currentTarget); return;
+    }
     switch (event.key) {
       case "ArrowDown": focus(rows[index + 1]?.node.id); break;
       case "ArrowUp": focus(rows[index - 1]?.node.id); break;
@@ -209,54 +270,96 @@ export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, dat
   }
 
   return <>
-    <div className="db-table-meta">
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
-        onRefresh(database);
-        cache.current = new Map(); setEntries(cache.current); setOpen(new Set()); root.retry();
-      }}><Icon name="refresh" size={14} />{t("db.catalog.refresh")}</button>
+    <div className="db-tree-header">
+      <span>{t("db.tree")}</span>
+      <Tooltip content={t("db.catalog.refresh")}><button type="button" className="btn btn-ghost btn-icon-sm"
+        aria-label={t("db.catalog.refresh")} onClick={() => refresh()}><Icon name="refresh" size={14} /></button></Tooltip>
     </div>
+    {recent.length > 0 && <section className="db-recent" aria-label={t("db.tree.recent")}>
+      <div className="label-xs">{t("db.tree.recent")}</div><div className="db-recent-list">
+        {recent.map(location => <Tooltip key={objectKey(location, connectionId)} content={`${location.database} · ${location.schema}.${objectLabel(location.object)}`}>
+          <button type="button" className="btn btn-ghost btn-sm db-recent-item" onClick={() => onOpen(location)}
+            onDoubleClick={() => onOpen(location, true)}><Icon name="activity" size={12} /><span className="db-ellipsis">{location.schema}.{objectLabel(location.object)}</span></button>
+        </Tooltip>)}
+      </div>
+    </section>}
+    {copyFailed && <p className="fl-note" role="alert">{t("db.tree.copyFailed")}</p>}
     {catalog?.status === "loading" && <DbLoading region="tree" />}
     {catalog?.status === "error" && <DbFailure error={catalog.error} retry={() => onRefresh(database)} />}
     {catalog?.status === "ready" && catalog.data.truncated && <p className="fl-note" role="status">{t("db.catalog.truncated")}</p>}
     {hits.length > 300 && <p className="fl-note" role="status">{t("db.catalog.more", { count: hits.length - 300 })}</p>}
     {root.state.status === "loading" && catalog?.status !== "loading" && <DbLoading region="tree" />}
     {root.state.status === "error" && <DbFailure error={root.state.error} retry={root.retry} />}
-    <div className="fl-tree" role="tree" aria-label={t("db.tree")}>
-      {rows.map((row, index) => {
+    {rows.filter(row => row.opened).map(row => {
+      const entry = entries.get(row.node.id);
+      return entry?.status === "loading" ? <DbLoading key={row.node.id} region="tree" />
+        : entry?.status === "error" && "children" in row.node ? <DbFailure key={row.node.id} error={entry.error} retry={() => { focus(row.node.id); load(row.node as Branch); }} /> : null;
+    })}
+    {rows.length === 0 && root.state.status === "ready" && catalog?.status !== "loading" && <p className="fl-note">{t(query ? "db.catalog.noMatches" : "db.empty")}</p>}
+    <div ref={viewport} className="db-tree-viewport" onScroll={event => {
+      const el = event.currentTarget;
+      const first = Math.floor(el.scrollTop / 28);
+      const last = Math.ceil((el.scrollTop + (el.clientHeight || 280)) / 28) - 1;
+      const activeIndex = rows.findIndex(row => row.node.id === active);
+      if (el.contains(document.activeElement) && (activeIndex < first || activeIndex > last)) {
+        pendingFocus.current = rows[Math.max(0, Math.min(rows.length - 1, activeIndex < first ? first : last))]?.node.id;
+      }
+      setView({ top: el.scrollTop, height: el.clientHeight || 280 });
+    }}>
+    <div className="fl-tree db-virtual-tree" role="tree" aria-label={t("db.tree")} style={{ height: rows.length * 28 }}>
+      {windowRows.map((row, offset) => {
+        const index = start + offset;
         const { node, depth, opened } = row;
         const leaf = "location" in node;
         const name = leaf ? node.column ? `${node.column.name} · ${node.column.type_name}` : objectLabel(node.location.object) : node.group
           ? t("db.group", { kind: t(`db.kind.${node.group.kind}`), count: node.group.count }) : node.name;
         const count = leaf ? node.location.object.row_estimate : null;
-        const entry = opened ? entries.get(node.id) : undefined;
         return (
-          <div key={node.id} role="presentation" className={row.divider ? "db-system-start" : undefined}>
+          <div key={node.id} role="presentation" className={row.divider ? "db-system-start" : undefined}
+            style={{ position: "absolute", top: index * 28, height: 28, width: "100%" }}>
             <Tooltip content={name}>
               <div role="treeitem" aria-level={depth} aria-expanded={opened} aria-label={name}
+                aria-setsize={positions[index]?.size} aria-posinset={positions[index]?.position}
                 aria-selected={leaf ? selected === node.id : undefined}
                 ref={el => { if (el) elements.current.set(node.id, el); else elements.current.delete(node.id); }}
-                tabIndex={node.id === stop ? 0 : -1}
+                tabIndex={node.id === tabStop ? 0 : -1}
                 className={`fl-row${selected === node.id ? " on" : ""}`}
                 style={{ paddingLeft: `${8 + (depth - 1) * 12}px` }}
                 onFocus={() => setActive(node.id)} onKeyDown={event => onKeyDown(event, row, index)}
-                onClick={event => { event.currentTarget.focus(); activate(row); }}>
+                onClick={event => { event.currentTarget.focus(); activate(row); }}
+                onDoubleClick={() => { if (leaf) onOpen(node.location, true); }}
+                onContextMenu={event => { event.preventDefault(); context(row, event.currentTarget, { x: event.clientX, y: event.clientY }); }}>
                 {opened === undefined ? <span className="fl-gap" aria-hidden="true" /> : <Icon name={opened ? "chevd" : "chevr"} size={12} />}
                 <Icon name={node.icon} size={14} strokeWidth={1.5} />
                 <span className="fl-name">{name}</span>
                 {count !== null && <span className="db-row-estimate">{compact[lang].format(count)}</span>}
               </div>
             </Tooltip>
-            {entry?.status === "loading" && <DbLoading region="tree" />}
-            {entry?.status === "error" && !leaf && <div className="db-node-error" style={{ marginInlineStart: depth * 12 }}>
-              <DbFailure error={entry.error} retry={() => {
-                elements.current.get(node.id)?.focus();
-                load(node);
-              }} />
-            </div>}
           </div>
         );
       })}
     </div>
-    {rows.length === 0 && root.state.status === "ready" && catalog?.status !== "loading" && <p className="fl-note">{t(query ? "db.catalog.noMatches" : "db.empty")}</p>}
+    </div>
+    {menu && (() => {
+      const node = menu.row.node;
+      const location = "location" in node ? node.location : undefined;
+      const path: string[] = location ? [location.database, location.schema] : JSON.parse(node.id).slice("catalogRoutine" in node && node.catalogRoutine ? 1 : 0);
+      const target = { database: path[0]!, schema: path[1] ?? "public" };
+      const relation = location && ["table", "partitioned_table", "foreign_table", "view", "materialized_view"].includes(location.object.kind);
+      const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+      const identifier = (name: string) => /^[a-z_][a-z0-9_$]*$/.test(name) && !quotedKeywords.has(name) ? name : quote(name);
+      return <Menu anchor={menu.anchor} point={menu.point} label={t("db.tree.menu")} onClose={() => setMenu(undefined)} items={[
+        { kind: "item", label: t("db.tree.select100"), icon: "play", disabled: !relation,
+          description: relation ? undefined : t("db.tree.relationOnly"), onSelect: () => {
+            if (relation && location) onQuery({ ...target, sql: `SELECT * FROM ${quote(location.schema)}.${quote(location.object.name)} LIMIT 100;`, run: true });
+          } },
+        { kind: "item", label: t("db.tree.copyName"), icon: "copy", onSelect: () => {
+          const name = location ? `${identifier(location.schema)}.${identifier(location.object.name)}` : path.map(identifier).join(".");
+          void Promise.resolve().then(() => navigator.clipboard.writeText(name)).catch(() => setCopyFailed(true));
+        } },
+        { kind: "item", label: t("db.tree.newHere"), icon: "plus", onSelect: () => onQuery(target) },
+        { kind: "item", label: t("db.tree.refresh"), icon: "refresh", onSelect: () => refresh(target.database) },
+      ]} />;
+    })()}
   </>;
 }

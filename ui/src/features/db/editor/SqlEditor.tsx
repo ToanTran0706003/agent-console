@@ -72,7 +72,7 @@ function language(completions: Props["completions"]) {
       children: [],
     };
   }
-  return sql({ dialect: PostgreSQL, schema, defaultSchema: Object.hasOwn(schema, "public") ? "public" : undefined });
+  return sql({ dialect: PostgreSQL, schema, defaultSchema: completions?.defaultSchema ?? (Object.hasOwn(schema, "public") ? "public" : undefined) });
 }
 
 export function SqlEditor(props: Props) {

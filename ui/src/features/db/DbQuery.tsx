@@ -56,10 +56,11 @@ function affectedKinds(statements: DbStatement[]) {
   return [...counts];
 }
 
-export function DbQuery({ tabId, connection, database, label, active, blocked, completions, onCatalogRefresh }: {
+export function DbQuery({ tabId, connection, database, label, active, blocked, completions, onCatalogRefresh, takeRunRequest }: {
   tabId: string; connection: DbConnection; database: string; label: string; active: boolean; blocked?: ReactNode;
   completions?: ComponentProps<typeof SqlEditor>["completions"];
   onCatalogRefresh?(): void;
+  takeRunRequest?(id: string): boolean;
 }) {
   const api = useApi();
   const t = useT();
@@ -106,6 +107,10 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  useLayoutEffect(() => {
+    // Only the explicit SELECT 100 action supplies this transient, once-consumed request.
+    if (active && !blocked && takeRunRequest?.(tabId)) void start(currentRequest("all"));
+  }, [active, blocked, tabId, takeRunRequest]);
   useHotkey("ctrl+.", () => void cancel(), { enabled: active && (phase === "split" || phase === "run"), allowInInput: true });
 
   function change(value: string) {
