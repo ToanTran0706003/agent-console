@@ -77,7 +77,7 @@ section 16 (`~/.claude/dossiers/agent-console/2026-11-16-implement/mockups/audit
 | Item | DataGrip | TablePlus | DBeaver | pgAdmin 4 | Beekeeper Studio | M17 |
 |---|---|---|---|---|---|---|
 | Keep work | restores consoles and their text | restores tabs | restores editors, scripts on disk | loses the query tool on reload | restores tabs | restores tabs, SQL and the last run's metadata; never writes rows or passwords to disk; a restored tab never runs by itself |
-| EXPLAIN | flame graph + table, exclusive time | text | diagram, totals only | graphical, totals per node | text | exclusive time × loops, estimate error ×N flagged, filters and buffers on the node, hottest by own time; nothing is uploaded (explain.dalibo.com uploads the plan) |
+| EXPLAIN | flame graph + table, exclusive time | text | diagram, totals only | tree/table, exclusive and inclusive time | text | exclusive time × loops, estimate error ×N flagged, filters and buffers on the node, hottest by own time; nothing is uploaded (explain.dalibo.com uploads the plan) |
 | Export | wizard, many formats | CSV/JSON/SQL | wizard | CSV via query tool | CSV/JSON/Excel | 3 formats in two clicks, says plainly that it runs again read-only without the row cap, Huỷ removes the partial file |
 | Prod safety | colour + read-only per data source | colour tags + "safe mode" asks before writes | connection type colour + confirm | none | colour | colour tag everywhere + a typed database name for any write on prod, **checked in the core**; role check on Save |
 | Autocomplete | full introspection | full | full | partial | full | one catalog read per database, used by every tab and by the tree search |
@@ -320,6 +320,8 @@ restore tabs; we also restore the last run's metadata and never the rows, and ne
 
 ### Task M17-T02 (R+U): EXPLAIN that reads right
 
+> CEO DECISION 25/11 12:07: PostgreSQL 18 includes buffers by default with ANALYZE; its cluster assertion may be baseline-green. Add a RED unit test of the actual EXPLAIN options sent by the core, then explicit BUFFERS for PostgreSQL <=17. Model/UI remain RED first.
+
 **Files:** `crates/ac-core/src/pgclient/run.rs` (`EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS)` when `analyze`),
 `crates/ac-core/tests/pgclient_run.rs`; `ui/src/features/db/plan/planModel.ts` (new),
 `ui/src/features/db/plan/planModel.test.ts` (new), `ui/src/features/db/DbPlan.tsx` (rewrite),
@@ -346,18 +348,18 @@ export function buildPlan(json: string): { roots: PlanNode[]; executionMs?: numb
   conditions in monospace. The hottest node is marked "Tốn nhất (thời gian riêng)" and scrolled into view; a toggle
   shows the raw JSON. Without ANALYZE the row says that times need **EXPLAIN ANALYZE** (the existing toggle).
 
-- [ ] **Failing tests** (`// S-DB-11`):
+- [x] **Failing tests** (`// S-DB-11`):
   - Rust: `explain_analyze_includes_buffers` (the cluster; the plan JSON has `Shared Hit Blocks`);
   - `planModel.test.ts`: `own_time_subtracts_children_times_loops`, `hottest_is_max_own_time_not_root`,
     `estimate_ratio_flags_10x_both_ways`, `without_analyze_uses_own_cost`, `reads_filter_index_cond_buffers_loops`,
     `parallel_workers_not_counted_twice`, `own_values_never_negative` (CTE Scan, InitPlan), `share_sums_to_one`;
   - `DbPlan.test.tsx`: hottest row marked and focused, keyboard tree, raw JSON toggle, the "needs ANALYZE" line.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- explain_analyze_includes_buffers`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- explain_analyze_includes_buffers`;
   `npm --prefix ui test -- src/features/db/plan src/features/db/DbPlan.test.tsx`; `npm run check`.
 
 **Review:** numbers against a hand-checked plan fixture; Vietnamese wording of plan terms (kept: Seq Scan, Index Scan
-as PostgreSQL names them). **Benchmark:** pgAdmin shows totals per node, DBeaver a diagram of totals; DataGrip shows
-exclusive time. We show exclusive time × loops with estimate error and buffers on the node, inside the app.
+as PostgreSQL names them). **Benchmark:** pgAdmin already shows exclusive/inclusive time, loops and estimate errors;
+DataGrip offers tree/table and raw plans. We match those diagnostics inside the app, with buffers and keyboard access.
 
 ### Task M17-T03 (R+U): Export from the results
 

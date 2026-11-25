@@ -792,6 +792,26 @@ async fn explain_returns_json_and_analyze_delete_always_rolls_back() {
     );
 }
 
+// S-DB-11
+#[tokio::test]
+async fn explain_analyze_includes_buffers() {
+    let cluster = cluster().expect("M17 validation requires AC_PG_BIN");
+    let database = "run_explain_buffers";
+    let (pg, id, _admin) = setup(&cluster, database, false).await;
+    let run = pg
+        .run(
+            "buffers",
+            &id,
+            database,
+            "SELECT * FROM t",
+            Some(DbExplain { analyze: true }),
+        )
+        .await
+        .unwrap();
+    let plan: serde_json::Value = serde_json::from_str(&run.plan.unwrap()).unwrap();
+    assert!(plan[0]["Plan"]["Shared Hit Blocks"].as_u64().is_some());
+}
+
 // S-DB-3
 #[tokio::test]
 async fn returns_postgres_types_and_text_and_caps_buffered_results() {

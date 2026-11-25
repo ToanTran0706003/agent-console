@@ -394,7 +394,7 @@ test("runs an explicit selection and offers cached PostgreSQL identifiers", asyn
 });
 
 // S-DB-6
-test("shows the highest-cost plan node and restores history into the editor", async () => {
+test("shows the highest-own-cost plan node and restores history into the editor", async () => {
   const api = new FakeApi();
   const run = api.dbRun.bind(api);
   vi.spyOn(api, "dbRun").mockImplementation(async (...args) => ({
@@ -404,8 +404,8 @@ test("shows the highest-cost plan node and restores history into the editor", as
   const { editor } = await openQuery(api);
   enterSql(editor, "select 123");
   shortcut(editor, "E", true);
-  expect(await screen.findByText("Chi phí cao nhất")).toBeInTheDocument();
-  expect(screen.getByText("Chi phí cao nhất").closest("summary")).toHaveTextContent("Seq Scan");
+  expect(await screen.findByText("Tốn nhất (chi phí riêng)")).toBeInTheDocument();
+  expect(screen.getByText("Tốn nhất (chi phí riêng)").closest('[role="treeitem"]')).toHaveTextContent("Seq Scan");
   fireEvent.click(screen.getByRole("tab", { name: "Lịch sử" }));
   const entry = await screen.findByRole("button", { name: /select 123/ });
   fireEvent.keyDown(editor, { key: "a", ctrlKey: true });
