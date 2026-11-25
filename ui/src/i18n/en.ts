@@ -1017,6 +1017,7 @@ export const en = {
   "team.queue.terminal_limit": "The terminal limit is reached",
   "team.queue.low_memory": "Not enough free RAM",
   "team.queue.low_disk": "Not enough free disk space",
+  "team.queue.high_cpu": "The processor has been fully busy for a minute",
   "team.retry": "Retry",
   "team.switchTo": "Switch to {agent}",
   "team.skip": "Skip",

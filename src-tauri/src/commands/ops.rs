@@ -7,6 +7,16 @@ use ac_core::ops::{
 use tauri::AppHandle;
 
 #[tauri::command]
+pub async fn placement_suggest(
+    app: AppHandle,
+    agent: ac_core::model::AgentKind,
+    repo_id: String,
+) -> Result<Vec<ac_core::ops::placement::HostChoice>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.placement_suggest(agent, &repo_id)).await
+}
+
+#[tauri::command]
 pub async fn provision_check(
     app: AppHandle,
     host_id: String,

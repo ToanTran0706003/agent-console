@@ -395,6 +395,7 @@ test("header_only_on_the_lead_tile_and_worker_composer_is_private", async () => 
 const reasons: Record<QueueReason, string> = {
   session_limit: "Nhóm đã đủ số worker chạy cùng lúc", global_limit: "App đã đủ số worker chạy cùng lúc",
   terminal_limit: "Đã đủ số terminal tối đa", low_memory: "Máy còn ít RAM trống", low_disk: "Ổ đĩa còn ít dung lượng trống",
+  high_cpu: "CPU đã bận hết công suất suốt một phút",
 };
 // T17-14: Record exhaustiveness makes a new Rust QueueReason a typecheck failure.
 // S-TEAM-8

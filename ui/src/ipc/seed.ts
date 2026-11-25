@@ -98,6 +98,8 @@ export type Seed = {
   wslDataDir?: string;
   opsJobs?: import("../bindings/OpJob").OpJob[];
   backups?: import("../bindings/Backup").Backup[];
+  /** S-OPS-9: the hosts `placementSuggest` ranks; absent = this computer suggested, every other host without a reading. */
+  placement?: import("../bindings/HostChoice").HostChoice[];
   dirtyBackupHosts?: string[];
   /** Deterministic launch failures for the team recovery preview. */
   teamRestoreFailures?: Record<string, string>;

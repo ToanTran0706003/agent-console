@@ -548,7 +548,7 @@ placement_suggest(agent: AgentKind, repo_id: String) -> Vec<HostChoice>;
 - Eligible: enabled, running, a snapshot ≤ 30 s old, the last preflight passed for the agent, a repo mapping (S-VM-10), not
   held, no alert. The most headroom wins: free RAM share first, then CPU. A tie goes to `local`.
 
-- [ ] **Failing tests** (`// S-OPS-9`, `// S-OPS-10`):
+- [x] **Failing tests** (`// S-OPS-9`, `// S-OPS-10`):
   - `rank_table` (blocked reasons; headroom order; tie → local; at most one suggested);
   - `no_fresh_reading_not_suggested`;
   - `held_host_not_suggested`;
@@ -556,8 +556,16 @@ placement_suggest(agent: AgentKind, repo_id: String) -> Vec<HostChoice>;
   - `unknown_cpu_never_queues`;
   - `local_lead_gets_high_cpu_from_snapshot`;
   - `fake_placement_suggest` (`ui/src/ipc/fake.placement.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::placement admit:: local_lead_gets_high_cpu_from_snapshot`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::placement admit:: local_lead_gets_high_cpu_from_snapshot`;
   `npm --prefix ui test -- src/ipc/fake.placement.test.ts`; `npm run check`.
+> NOTE (26/11, CEO): `HostChoice` is camelCase like the other ops types. Headroom compares free RAM share, then idle
+> CPU, both in whole percent, so near-equal hosts tie and a tie goes to `local`; blocked hosts follow in input order.
+> Local is always preflight-ok and mapped; its free disk is read at the repo path, a remote host's from the `/` disk of
+> its snapshot. `high_cpu` is the S-VM-6 `Alert::HighCpu` of this computer's latest snapshot, read through
+> `TeamService::set_local_snapshot`, which `Core::monitor()` sets when the sampler starts (no reading = unknown, never
+> holds). Outside the listed files: `monitor/service.rs` (`local_reader`), `lib.rs` (the one wiring line), i18n
+> `team.queue.high_cpu` and the exhaustive reason table in `MeetingView.workers.test.tsx`. Red: Rust 6/7
+> (`unknown_cpu_never_queues` passes on the stub by design), UI 1/1.
 
 ### Task M14-T09 (R): High-CPU admission for a lead on a remote host
 

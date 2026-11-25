@@ -446,6 +446,14 @@ export class FakeApi implements Api {
     this.log("opsJobs");
     return structuredClone(this.seed.opsJobs ?? []);
   }
+  async placementSuggest(agent: import("../bindings/AgentKind").AgentKind, repoId: string): Promise<import("../bindings/HostChoice").HostChoice[]> {
+    this.log("placementSuggest", agent, repoId);
+    if (!this.seed.projects.some(p => p.repos.some(r => r.id === repoId))) throw new Error(`[not_found] not found: repo ${repoId}`);
+    if (this.seed.placement) return structuredClone(this.seed.placement);
+    return this.seed.hosts.map((host): import("../bindings/HostChoice").HostChoice => host.id === "local"
+      ? { hostId: "local", cpuPct: 18, freeRamMb: 9200, freeDiskGb: 120, blocked: null, suggested: true }
+      : { hostId: host.id, cpuPct: null, freeRamMb: null, freeDiskGb: null, blocked: host.enabled ? "no_reading" : "disabled", suggested: false });
+  }
   async opsJobCancel(id: string): Promise<void> {
     this.log("opsJobCancel", id);
     const job = this.seed.opsJobs?.find(job => job.id === id);
