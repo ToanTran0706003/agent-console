@@ -2670,6 +2670,7 @@ $SIGNAL" sh "$ACTION" $TRIPLES
                 ram_bytes: 101 * 1024 * 1024,
                 cpu_100ns: 0,
                 processes: 1,
+                pids: vec![],
             },
         )];
         let mut rows = crate::monitor::by_session(crate::monitor::session_usage(

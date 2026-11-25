@@ -7,6 +7,15 @@ use ac_core::ops::{
 use tauri::AppHandle;
 
 #[tauri::command]
+pub async fn dev_servers(
+    app: AppHandle,
+    host_id: String,
+) -> Result<Vec<ac_core::ops::devservers::DevServer>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.dev_servers(&host_id)).await
+}
+
+#[tauri::command]
 pub async fn placement_suggest(
     app: AppHandle,
     agent: ac_core::model::AgentKind,

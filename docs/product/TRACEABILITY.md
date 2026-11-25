@@ -241,7 +241,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-OPS-8 | ui/src/features/hosts/PrepareHost.test.tsx::Busy shows the working session names<br>ui/src/ipc/fake.ops.test.ts::fake_ops_jobs_and_cancel<br>crates/ac-core/src/ops/mod.rs::guard_refuses_while_working<br>crates/ac-core/src/ops/mod.rs::pending_workers_are_read_from_team_service<br>crates/ac-core/src/ops/mod.rs::second_op_on_host_refused<br>crates/ac-core/src/ops/mod.rs::hold_released_on_error_and_panic<br>crates/ac-core/src/ops/mod.rs::holds_block_create_while_op_runs<br>crates/ac-core/src/ops/mod.rs::busy_error_round_trip<br>crates/ac-core/src/ops/mod.rs::cancel_kills_job_and_runs_cleanup<br>crates/ac-core/src/ops/mod.rs::ops_log_keys_fixed<br>crates/ac-core/src/ops/mod.rs::failed_job_stops_handle_before_cleanup<br>crates/ac-core/src/ops/mod.rs::cleanup_skipped_on_success<br>crates/ac-core/src/ops/mod.rs::jobs_keep_recent_results_and_release_after_panic<br>crates/ac-core/src/ops/mod.rs::spawn_to_file_caps_and_never_overwrites<br>crates/ac-core/src/ops/mod.rs::spawn_output_fixture<br>crates/ac-core/src/ops/mod.rs::job_finalizes_after_kill_and_cleanup_panics<br>crates/ac-core/src/ops/mod.rs::cancel_after_body_finishes_preserves_done<br>crates/ac-core/src/ops/mod.rs::no_wsl_exe_outside_runner |
 | S-OPS-9 | ui/src/ipc/fake.placement.test.ts::fake_placement_suggest<br>crates/ac-core/src/ops/placement.rs::rank_table<br>crates/ac-core/src/ops/placement.rs::no_fresh_reading_not_suggested<br>crates/ac-core/src/ops/placement.rs::held_host_not_suggested |
 | S-OPS-10 | crates/ac-core/src/admit.rs::high_cpu_queues_worker<br>crates/ac-core/src/admit.rs::unknown_cpu_never_queues<br>crates/ac-core/src/team/mod.rs::local_lead_gets_high_cpu_from_snapshot |
-| S-OPS-11 | **ACCEPTED GAP**: Accepted gap: planned in M14-T10 |
+| S-OPS-11 | ui/src/ipc/fake.devservers.test.ts::fake_dev_servers<br>crates/ac-core/src/ops/devservers.rs::parse_netstat_ano_fixture<br>crates/ac-core/src/ops/devservers.rs::parse_ss_ltnp_users_field<br>crates/ac-core/src/ops/devservers.rs::foreign_socket_has_no_owner<br>crates/ac-core/src/ops/devservers.rs::local_owner_by_session_job<br>crates/ac-core/src/ops/devservers.rs::read_only_while_watched_or_running<br>crates/ac-core/src/ops/devservers.rs::read_never_forwards |
 | S-OPS-12 | **ACCEPTED GAP**: Accepted gap: planned in M14-T12 |
 | S-OPS-13 | **ACCEPTED GAP**: Accepted gap: planned in M14-T13 |
 | S-OPS-14 | **ACCEPTED GAP**: Accepted gap: planned in M14-T19 |
@@ -322,7 +322,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-MEET-16: Accepted gap: planned in M12-T13
 - S-MEET-17: Accepted gap: planned in M12-T09
 - S-MEET-18: Accepted gap: planned in M12-T02
-- S-OPS-11: Accepted gap: planned in M14-T10
 - S-OPS-12: Accepted gap: planned in M14-T12
 - S-OPS-13: Accepted gap: planned in M14-T13
 - S-OPS-14: Accepted gap: planned in M14-T19

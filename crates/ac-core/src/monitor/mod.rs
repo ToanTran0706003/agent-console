@@ -303,6 +303,7 @@ mod tests {
             cpu_100ns,
             ram_bytes,
             processes,
+            pids: vec![],
         }
     }
 

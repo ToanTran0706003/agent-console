@@ -100,6 +100,8 @@ export type Seed = {
   backups?: import("../bindings/Backup").Backup[];
   /** S-OPS-9: the hosts `placementSuggest` ranks; absent = this computer suggested, every other host without a reading. */
   placement?: import("../bindings/HostChoice").HostChoice[];
+  /** S-OPS-11: the listening ports `devServers` returns, any host. */
+  devServers?: import("../bindings/DevServer").DevServer[];
   dirtyBackupHosts?: string[];
   /** Deterministic launch failures for the team recovery preview. */
   teamRestoreFailures?: Record<string, string>;
@@ -435,6 +437,11 @@ export function defaultSeed(): Seed {
     wslDistros: [
       { name: "Ubuntu", state: "running", version: 2, isDefault: true, hostId: "wsl:Ubuntu", sessions: 2, working: 0 },
       { name: "Debian", state: "stopped", version: 2, isDefault: false, hostId: null, sessions: 0, working: 0 },
+    ],
+    devServers: [
+      { hostId: "local", port: 5173, address: "127.0.0.1", pid: 4120, program: null, sessionId: "s-run" },
+      { hostId: "local", port: 5432, address: "0.0.0.0", pid: 3880, program: null, sessionId: null },
+      { hostId: "wsl:Ubuntu", port: 3000, address: "0.0.0.0", pid: null, program: "node", sessionId: null },
     ],
     backups: [
       { id: "demo-work-complete", hostId: "wsl:Ubuntu", hostName: "Ubuntu", kind: "work", reason: "manual", path: "C:/demo/backups/ubuntu/20261124-090000", bytes: 5308416, complete: true, createdAt: new Date(now - 3 * 3600000).toISOString(), worktrees: [

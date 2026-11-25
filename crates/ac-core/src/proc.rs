@@ -167,7 +167,7 @@ impl JobGuard {
 }
 
 /// What the processes of one job use now (S-VM-4): the whole tree, the root and everything it started.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobUsage {
     /// CPU time of the job since it was made, in 100 ns ticks: user + kernel, ended processes included.
     pub cpu_100ns: u64,
@@ -175,6 +175,8 @@ pub struct JobUsage {
     pub ram_bytes: u64,
     /// How many processes run now.
     pub processes: u32,
+    /// The ids of the processes that run now (S-OPS-11: which session owns a listening port).
+    pub pids: Vec<u32>,
 }
 
 impl Drop for JobGuard {
@@ -253,13 +255,14 @@ mod job_query {
         if ids.is_empty() {
             return None;
         }
-        let ram_bytes = ids.into_iter().try_fold(0u64, |total, pid| {
-            Some(total.saturating_add(working_set(job, pid)?))
+        let ram_bytes = ids.iter().try_fold(0u64, |total, pid| {
+            Some(total.saturating_add(working_set(job, *pid)?))
         })?;
         Some(JobUsage {
             cpu_100ns: ticks(user).saturating_add(ticks(kernel)),
             ram_bytes,
             processes,
+            pids: ids,
         })
     }
 
@@ -955,7 +958,10 @@ pub(crate) mod tests {
         let deadline = Instant::now() + Duration::from_secs(15);
         let usage = loop {
             let usage = job.usage();
-            if let Some(usage) = usage.filter(|u| u.processes >= 2 && u.cpu_100ns > 0) {
+            if let Some(usage) = usage
+                .clone()
+                .filter(|u| u.processes >= 2 && u.cpu_100ns > 0)
+            {
                 break usage;
             }
             assert!(

@@ -1,0 +1,42 @@
+
+Active Connections
+
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1996
+  TCP    0.0.0.0:445            0.0.0.0:0              LISTENING       4
+  TCP    0.0.0.0:3306           0.0.0.0:0              LISTENING       7756
+  TCP    0.0.0.0:5040           0.0.0.0:0              LISTENING       11604
+  TCP    0.0.0.0:5432           0.0.0.0:0              LISTENING       9156
+  TCP    0.0.0.0:6379           0.0.0.0:0              LISTENING       7124
+  TCP    0.0.0.0:49664          0.0.0.0:0              LISTENING       1732
+  TCP    0.0.0.0:49665          0.0.0.0:0              LISTENING       1560
+  TCP    0.0.0.0:49666          0.0.0.0:0              LISTENING       2804
+  TCP    0.0.0.0:49667          0.0.0.0:0              LISTENING       4196
+  TCP    0.0.0.0:49668          0.0.0.0:0              LISTENING       4500
+  TCP    0.0.0.0:49669          0.0.0.0:0              LISTENING       6892
+  TCP    0.0.0.0:49670          0.0.0.0:0              LISTENING       1680
+  TCP    0.0.0.0:58739          0.0.0.0:0              LISTENING       20564
+  TCP    127.0.0.1:6768         0.0.0.0:0              LISTENING       18668
+  TCP    127.0.0.1:27015        0.0.0.0:0              LISTENING       7056
+  TCP    127.0.0.1:55085        0.0.0.0:0              LISTENING       18668
+  TCP    127.0.0.1:64659        0.0.0.0:0              LISTENING       19100
+  TCP    192.0.2.10:139         0.0.0.0:0              LISTENING       4
+  TCP    192.0.2.10:139         0.0.0.0:0              LISTENING       4
+  TCP    [::]:135               [::]:0                 LISTENING       1996
+  TCP    [::]:445               [::]:0                 LISTENING       4
+  TCP    [::]:3306              [::]:0                 LISTENING       7756
+  TCP    [::]:5432              [::]:0                 LISTENING       9156
+  TCP    [::]:6379              [::]:0                 LISTENING       7124
+  TCP    [::]:49664             [::]:0                 LISTENING       1732
+  TCP    [::]:49665             [::]:0                 LISTENING       1560
+  TCP    [::]:49666             [::]:0                 LISTENING       2804
+  TCP    [::]:49667             [::]:0                 LISTENING       4196
+  TCP    [::]:49668             [::]:0                 LISTENING       4500
+  TCP    [::]:49669             [::]:0                 LISTENING       6892
+  TCP    [::]:49670             [::]:0                 LISTENING       1680
+  TCP    [::]:58739             [::]:0                 LISTENING       20564
+  TCP    [::1]:42050            [::]:0                 LISTENING       9048
+  TCP    192.0.2.10:50123       203.0.113.7:443        ESTABLISHED     4242
+  TCP    127.0.0.1:50124        127.0.0.1:5432         TIME_WAIT       0
+  TCP    [::1]:50125            [::1]:3000             ESTABLISHED     4243
+  UDP    0.0.0.0:5353           *:*                                    4244

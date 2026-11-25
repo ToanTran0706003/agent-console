@@ -454,6 +454,11 @@ export class FakeApi implements Api {
       ? { hostId: "local", cpuPct: 18, freeRamMb: 9200, freeDiskGb: 120, blocked: null, suggested: true }
       : { hostId: host.id, cpuPct: null, freeRamMb: null, freeDiskGb: null, blocked: host.enabled ? "no_reading" : "disabled", suggested: false });
   }
+  async devServers(hostId: string): Promise<import("../bindings/DevServer").DevServer[]> {
+    this.log("devServers", hostId);
+    if (hostId !== "local" && !this.seed.hosts.some(h => h.id === hostId)) throw new Error(`[not_found] not found: host ${JSON.stringify(hostId)}`);
+    return structuredClone((this.seed.devServers ?? []).filter(server => server.hostId === hostId));
+  }
   async opsJobCancel(id: string): Promise<void> {
     this.log("opsJobCancel", id);
     const job = this.seed.opsJobs?.find(job => job.id === id);
