@@ -10082,6 +10082,55 @@ enabled = false
     }
 
     // S-CH-6
+    // S-HD-4
+    #[test]
+    fn chat_stores_a_capped_tool_input() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        let session = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        let big = "z".repeat(crate::agents::cap::MAX_STORED_VALUE + 5);
+        let line = serde_json::json!({"type": "assistant", "message": {"id": "m", "content": [
+            {"type": "tool_use", "id": "tool-1", "name": "Write", "input": {"file_path": "big.txt", "content": big}}
+        ]}})
+        .to_string();
+        for event in crate::agents::claude::parse_line(&line, &mut Default::default()) {
+            r.core.chat.test_inbound(&session.id, event);
+        }
+        let stored = r.core.sessions.transcript_tail(&session.id, 10).unwrap();
+        let input = stored
+            .iter()
+            .find_map(|item| match &item.event {
+                AgentEvent::ToolStarted { input, .. } => Some(input.clone()),
+                _ => None,
+            })
+            .expect("the tool row is stored");
+        assert!(
+            input["content"].as_str().unwrap().ends_with("… [+5]"),
+            "stored whole"
+        );
+        let shown = sink.events().into_iter().find_map(|event| match event {
+            CoreEvent::TranscriptAppended { item, .. } => match item.event {
+                AgentEvent::ToolStarted { input, .. } => Some(input),
+                _ => None,
+            },
+            _ => None,
+        });
+        assert!(
+            shown.unwrap()["content"]
+                .as_str()
+                .unwrap()
+                .ends_with("… [+5]"),
+            "emitted whole"
+        );
+    }
+
     #[test]
     fn plain_chat_failed_turn_keeps_live_event_order() {
         let sink = RecordingSink::new();

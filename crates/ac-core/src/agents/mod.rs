@@ -1,5 +1,6 @@
 use crate::error::ErrorCode;
 pub mod b64;
+pub mod cap;
 pub mod claude;
 pub mod codex;
 pub mod event;
