@@ -24,7 +24,6 @@ function formatSize(bytes: number, locale: string) {
 
 type ObjectPanel = {
   connectionId: string; location: ObjectLocation; blocked?: ReactNode;
-  onColumns?(id: string, location: ObjectLocation, columns: string[]): void;
 };
 
 type Mode = "data" | "structure" | "ddl";
@@ -63,16 +62,12 @@ export function DbTable(props: ObjectPanel & { tabId: string; label: string; act
   </>;
 }
 
-function Relation({ connectionId, location, showStructure, blocked, onColumns }: ObjectPanel & { showStructure: boolean }) {
+function Relation({ connectionId, location, showStructure, blocked }: ObjectPanel & { showStructure: boolean }) {
   const api = useApi();
   const t = useT();
   const locale = useUi(state => locales[state.language]);
   const { database, schema, object } = location;
-  const load = useCallback(async () => {
-    const info = await api.dbTableInfo(connectionId, database, schema, object.name);
-    onColumns?.(connectionId, location, info.columns.map(column => column.name));
-    return info;
-  }, [api, connectionId, database, schema, object.name, location, onColumns]);
+  const load = useCallback(() => api.dbTableInfo(connectionId, database, schema, object.name), [api, connectionId, database, schema, object.name]);
   const request = useDbRequest(load, !blocked);
   const { state } = request;
 

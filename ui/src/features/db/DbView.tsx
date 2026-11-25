@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
-import type { DbObject } from "../../bindings/DbObject";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { composing } from "../../ui/hotkeys";
@@ -12,7 +11,7 @@ import { ConnectionList, EnvironmentTag } from "./ConnectionList";
 import { DbQuery } from "./DbQuery";
 import { DbTable } from "./DbTable";
 import { DbTree } from "./DbTree";
-import { dataTabId, hasStructure, objectKey, objectLabel, type ObjectLocation, type QueryCatalog } from "./catalog";
+import { dataTabId, hasStructure, objectKey, objectLabel, useDbCatalog, type ObjectLocation, type QueryCatalog } from "./catalog";
 import { DbFailure, DbLoading, DbReconnect, useDbRequest } from "./requests";
 import "./db.css";
 import { flushDbWorkspace, useDbWorkspace, type DbTabState } from "../../state/dbWorkspace";
@@ -68,7 +67,12 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
   function setSelectedDatabase(value?: { connectionId: string; name: string }) {
     if (value) update(w => ({ ...w, selectedDatabase: { ...w.selectedDatabase, [value.connectionId]: value.name } }));
   }
-  const [catalog, setCatalog] = useState<Record<string, QueryCatalog>>({});
+  const { entries: catalogs, read: readCatalog, discard: discardCatalog } = useDbCatalog();
+  const catalog = useMemo(() => Object.fromEntries(Object.entries(catalogs).flatMap(([key, entry]) => entry.status !== "ready" ? [] : [[key, {
+    schemas: entry.data.schemas.map(schema => schema.name),
+    tables: entry.data.schemas.flatMap(schema => schema.relations.map(relation => ({ schema: schema.name, name: relation.name, columns: relation.columns }))),
+    functions: entry.data.schemas.flatMap(schema => schema.functions.map(name => ({ schema: schema.name, name }))),
+  }]])), [catalogs]);
   const [closeError, setCloseError] = useState<{ id: string; error: unknown }>();
   const nextQuery = useRef(1);
   const openCursors = useRef(new Set<string>());
@@ -103,34 +107,18 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
     };
   }, [api]);
 
-  const cacheSchemas = useCallback((connectionId: string, database: string, schemas: string[]) => {
-    const key = JSON.stringify([connectionId, database]);
-    setCatalog(current => ({ ...current, [key]: { ...current[key], schemas, tables: current[key]?.tables ?? [] } }));
-  }, []);
-  const cacheObjects = useCallback((connectionId: string, database: string, schema: string, objects: DbObject[]) => {
-    const key = JSON.stringify([connectionId, database]);
-    setCatalog(current => {
-      const previous = current[key];
-      const tables = objects.filter(object => hasStructure(object.kind)).map(({ name }) => ({
-        schema, name, columns: previous?.tables.find(table => table.schema === schema && table.name === name)?.columns,
-      }));
-      const functions = new Set(objects.filter(object => object.kind === "function" || object.kind === "aggregate").map(object => object.name));
-      return { ...current, [key]: {
-        schemas: previous?.schemas ?? [schema], tables: [...(previous?.tables.filter(table => table.schema !== schema) ?? []), ...tables],
-        functions: [...(previous?.functions?.filter(fn => fn.schema !== schema) ?? []), ...[...functions].map(name => ({ schema, name }))],
-      } };
-    });
-  }, []);
-  const cacheColumns = useCallback((connectionId: string, { database, schema, object }: ObjectLocation, columns: string[]) => {
-    const key = JSON.stringify([connectionId, database]);
-    setCatalog(current => {
-      const previous = current[key];
-      if (!previous) return current;
-      return { ...current, [key]: {
-        ...previous, tables: previous.tables.map(table => table.schema === schema && table.name === object.name ? { ...table, columns } : table),
-      } };
-    });
-  }, []);
+  useEffect(() => {
+    if (!initialized || list.state.status !== "ready") return;
+    const connections = savedConnections?.base === list.state.data ? savedConnections.data : list.state.data;
+    for (const tab of workspace.tabs) if (connections.some(connection => connection.id === tab.connectionId) && !disconnectedIds.has(tab.connectionId)) {
+      readCatalog(tab.connectionId, tab.kind === "query" ? tab.database : tab.location.database);
+    }
+    const connection = connections.find(item => item.id === requestedId) ?? connections[0];
+    if (connection && !disconnectedIds.has(connection.id)) {
+      const database = workspace.selectedDatabase[connection.id] ?? (filter.trim() ? connection.database : undefined);
+      if (database) readCatalog(connection.id, database);
+    }
+  }, [initialized, list.state, savedConnections, workspace.tabs, workspace.selectedDatabase, requestedId, disconnectedIds, filter, readCatalog]);
   useEffect(() => {
     // shortcut: native quit may skip beforeunload, losing <500 ms of typing; upgrade by flushing on a Rust quit event.
     window.addEventListener("beforeunload", flushDbWorkspace);
@@ -196,6 +184,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
   function openQuery(connection: DbConnection) {
     const id = crypto.randomUUID();
     const database = selectedDatabase?.connectionId === connection.id ? selectedDatabase.name : connection.database;
+    readCatalog(connection.id, database);
     const number = Math.max(nextQuery.current++, ...tabs.all.map(tab => tab.kind === "query" ? tab.number + 1 : 1));
     openCursors.current.add(id);
     setTabs(state => ({ active: id, all: [...state.all, { kind: "query", id, connectionId: connection.id, database, number, sql: "" }] }));
@@ -225,8 +214,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
       if (tab.connectionId === connectionId) closeTab(tab);
     }
     setTabs(state => withoutTabs(state, tab => tab.connectionId === connectionId));
-    setCatalog(state => Object.fromEntries(Object.entries(state)
-      .filter(([key]) => (JSON.parse(key) as string[])[0] !== connectionId)));
+    discardCatalog(connectionId);
   }
 
   function saved(connection: DbConnection) {
@@ -280,8 +268,9 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
             {disconnect?.id === current.id && disconnect.pending === false && <DbFailure error={disconnect.error} retry={() => void disconnectCurrent(current.id)} />}
             {reconnectNotice(current.id) ?? <DbTree key={JSON.stringify([current.id, current.host, current.port, current.database, current.username])}
               connectionId={current.id} filter={filter} selected={tabs.active}
-              onDatabase={name => setSelectedDatabase({ connectionId: current.id, name })}
-              onSchemas={cacheSchemas} onObjects={cacheObjects}
+              database={selectedDatabase?.name ?? current.database} catalogs={catalogs}
+              onRefresh={database => readCatalog(current.id, database, true)}
+              onDatabase={name => { setSelectedDatabase({ connectionId: current.id, name }); readCatalog(current.id, name); }}
               onOpen={location => openObject(location, current.id)} />}
           </div>
         </aside>
@@ -295,7 +284,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
           onRename={(id, name) => setTabs(state => ({
             ...state, all: state.all.map(tab => tab.id === id && !("location" in tab) ? { ...tab, name } : tab),
           }))}
-          onColumns={cacheColumns}
+          onCatalogRefresh={(id, database) => readCatalog(id, database, true)}
           onClose={(tab, next) => {
             setTabs(next);
             closeTab(tab);
@@ -339,12 +328,12 @@ function PanelSeparator({ width, onChange }: { width: number; onChange: (width: 
 }
 
 function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose, onNew, newDisabled,
-  onRename, catalog, onColumns, closeFailure, closingCursors, visible }: {
+  onRename, catalog, onCatalogRefresh, closeFailure, closingCursors, visible }: {
   visible: boolean;
   state: TabsState; connections: DbConnection[]; reconnectNotice(id: string): JSX.Element | undefined;
   onFocusTree(): void; onSelect(id: string): void; onClose(tab: Tab, state: TabsState): void;
   onNew(): void; newDisabled: boolean; onRename(id: string, name: string): void;
-  catalog: Record<string, QueryCatalog>; onColumns(connectionId: string, location: ObjectLocation, columns: string[]): void;
+  catalog: Record<string, QueryCatalog>; onCatalogRefresh(connectionId: string, database: string): void;
   closeFailure?: JSX.Element;
   closingCursors: ReadonlyMap<string, Promise<void>>;
 }) {
@@ -450,9 +439,10 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
           aria-labelledby={`${prefix}-tab-${index}`} hidden={state.active !== tab.id}>
           {"location" in tab
             ? <DbTable tabId={tab.id} active={visible && state.active === tab.id} closing={closingCursors.get(dataTabId(tab.id))}
-                connectionId={tab.connectionId} location={tab.location} label={labelFor(tab)} onColumns={onColumns}
+                connectionId={tab.connectionId} location={tab.location} label={labelFor(tab)}
                 blocked={reconnectNotice(tab.connectionId)} />
             : <DbQuery tabId={tab.id} connection={tab.connection} database={tab.database} label={labelFor(tab)} active={visible && state.active === tab.id}
+                onCatalogRefresh={() => onCatalogRefresh(tab.connectionId, tab.database)}
                 blocked={reconnectNotice(tab.connectionId)} completions={catalog[JSON.stringify([tab.connectionId, tab.database])]} />}
         </div>
     ))}
