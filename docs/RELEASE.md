@@ -37,6 +37,7 @@ Run these checks in the installed app using a throwaway local Git repository and
 10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
 11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
 12. Verify Agent Console appears in Windows Settings › Apps.
+13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, run a git action (Commit or Sync): no console window flashes at any point, and nothing fails for lack of symbolic-link rights (S-HD-3).
 
 ## Separate uninstall check
 
