@@ -8,7 +8,7 @@ import type { TeamView } from "../../bindings/TeamView";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { setLanguage, t, vi as viLocale } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
-import { defaultSeed } from "../../ipc/seed";
+import { defaultSeed, teamSeed } from "../../ipc/seed";
 import { resetters } from "../../state/registry";
 import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
@@ -137,6 +137,19 @@ test.each(["retry", "switch", "skip"])("failed_worker_card_retry_switch_skip: %s
     await other.user.click(action("worker0", /^Đổi sang Claude Code:/));
     expect(calls(other.api, "teamWorkerRetry").map(c => c.args)).toEqual([["worker0", "claude"]]);
   }
+});
+
+// S-TEAM-11
+test("seeded_failed_worker_card_is_translated", async () => {
+  renderWithApi(<App />, new FakeApi(teamSeed()));
+  await screen.findByRole("navigation");
+  await act(async () => useUi.getState().openSession("team-lead"));
+
+  const failed = within(tile("team-w3"));
+  const row = await failed.findByText(/Worker could not start|Không khởi động được w3/);
+  expect.soft(row).toHaveTextContent("Không khởi động được w3");
+  act(() => setLanguage("en"));
+  expect(tile("team-w3")).toHaveTextContent("Could not start w3");
 });
 
 // T17-03

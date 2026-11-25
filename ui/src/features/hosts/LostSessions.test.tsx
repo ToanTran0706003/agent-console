@@ -142,6 +142,21 @@ test("palette_has_one_lost_list_entry_and_opens_the_list", async () => {
   expect(useUi.getState().paletteOpen).toBe(false);
 });
 
+// S-UB-2
+test("palette_lost_sessions_has_one_title_and_a_close_button", async () => {
+  const { user } = await setup(1, "palette");
+  setLanguage("en");
+  act(() => useUi.getState().setPaletteOpen(true));
+  await user.click(await screen.findByRole("option", { name: /^Lost sessions ·/ }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Lost sessions" });
+  expect.soft(within(dialog).getAllByRole("heading", { name: "Lost sessions" })).toHaveLength(1);
+  const close = within(dialog).queryByRole("button", { name: "Close" });
+  expect(close).toBeVisible();
+  await user.click(close!);
+  expect(dialog).not.toBeInTheDocument();
+});
+
 // S-UB-5
 test("team_report_lists_all_members_counts_and_confirms_discard_twice", async () => {
   const api = new FakeApi(teamSeed());

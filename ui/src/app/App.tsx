@@ -19,7 +19,7 @@ import { SidebarResizeHandle } from "../features/sidebar/SidebarResizeHandle";
 import { StatusBar } from "../features/statusbar/StatusBar";
 import { setLanguage, useT } from "../i18n";
 import { useApi } from "../ipc/context";
-import { describeError, type DescribedError } from "../ipc/errorText";
+import { describeError } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
@@ -42,7 +42,7 @@ import { QuitConfirm } from "./QuitConfirm";
 
 const DbView = lazy(() => import("../features/db/DbView"));
 
-type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; error: DescribedError };
+type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; error: unknown };
 
 export default function App() {
   return <><ErrorBoundary><AppBody /><QuitConfirm /></ErrorBoundary><Flash /></>;
@@ -149,7 +149,9 @@ function AppBody() {
       useUi.setState({ theme: s.theme, sidebarCollapsed: s.sidebar.collapsed });
       setPhase({ name: "ready" });
     }, error => {
-      if (live) setPhase({ name: "failed", error: describeError(error) });
+      if (!live) return;
+      setLanguage("system");
+      setPhase({ name: "failed", error });
     });
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).
     void api.appInfo().then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, () => undefined);
@@ -228,9 +230,10 @@ function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
 }
 
 /** The core could not open (corrupt or locked database, unwritable data folder): say why, nothing else. */
-function StartupFailure({ error }: { error: DescribedError }) {
+function StartupFailure({ error: cause }: { error: unknown }) {
   const api = useApi();
   const t = useT();
+  const error = describeError(cause);
   return (
     <section className="error-state error-state-page startup-failure" role="alert" data-tauri-drag-region>
       <h1 className="error-state-title"><Icon name="alert" /><span>{t("app.startupError")}</span></h1>

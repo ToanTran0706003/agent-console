@@ -1104,7 +1104,27 @@ event).
 
 ### Task M16-T18 (L): Close the milestone
 
-- [ ] Every M16 gap line gone from TRACEABILITY; ROADMAP ticked; `npm run check` green on `main`.
-- [ ] The audit's P0/P1 items of this milestone re-checked in the fake UI (vi and en) with the quality-bar checklist;
+- [x] Every M16 gap line gone from TRACEABILITY; ROADMAP ticked; `npm run check` green on `main`.
+- [x] The audit's P0/P1 items of this milestone re-checked in the fake UI (vi and en) with the quality-bar checklist;
   findings fixed or filed.
-- [ ] The two quit-confirm branches deleted after the user agrees (D1).
+- [x] The two quit-confirm branches deleted after the user agrees (D1).
+
+> NOTE (done 25/11): No M16 requirement is an accepted gap in TRACEABILITY (S-GL-13/14, S-CH-13..17, S-TM-5,
+> S-TEAM-15/16 covered). QA: every audit item of this milestone (P0 #1, 2, 5, 7–11; P1 #12–15; terminal, palette,
+> recovery) re-checked in the fake UI in vi and en against the quality-bar checklist; screenshots in
+> `Desktop/agent-console-screenshots-24-11/M16/T18` (+ T14b confirm state light/dark); items with no fake-UI surface
+> (cache tokens, risky list, sidebar renders, team_wait) are proven by their named tests. Fixed here: the start-up
+> settings-error screen uses the system language when settings cannot be read and re-translates from the error code
+> (shots with browser locale vi-VN / en-US); the seeded failed worker card shows the translated notice instead of raw
+> English (the fixture reuses the real notice text `notice.team_worker_start_failed` on the card to check its
+> translation; the real app writes it as a Notice in the lead's transcript, team/mod.rs); the Lost sessions dialog from the
+> palette shows one title and a Close button; a dismissed entry leaving the list is proven by `LostSessions.test.tsx`
+> (the seeded lost entry is a team, which has no Dismiss). `npm run check` green on `main`: proven by the merge gate
+> of this commit (merge.sh runs the full check on the merge result before main moves). Filed as follow-ups (not fixed in M16): (a) when the session list fails
+> at start, the main area's empty state outweighs the sidebar's retry — show the same error and Thử lại / Try again in
+> the main area; (b) the palette cuts the ledger-model setting's description — shorten palette descriptions to one
+> sentence. Rejected: the p05 screenshot keeps "Cần quyền" after the closed permission card only because the fake's
+> appendItem does not change the session state; the real restart path sets it (`restart_closes_open_permission_and_question`).
+> "worker" stays the Vietnamese glossary term for team members (vi.ts `team.*`). D1: the branches `rust/quit-confirm`,
+> `ui/quit-confirm` (local and origin) and `origin/m16/t01b-quit-dialog` were deleted by the CEO with the user's
+> consent on 25/11/2026.
