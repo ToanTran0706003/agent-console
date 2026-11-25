@@ -808,9 +808,11 @@ fn queued_worker_starts_when_slot_frees() {
     let stopped = f.core.team.stop(&lead.id, "w1").unwrap();
     assert_eq!(stopped["worker"], "w1");
     f.core.team.tick().unwrap();
-    let view = f.core.team.view(&lead.id).unwrap();
-    assert!(view.queued.is_empty());
-    assert_eq!(view.running, 1);
+    // drain() skips while another tick holds the restore gate; that tick starts the queued worker itself.
+    wait_for("the queued worker to start", || {
+        let view = f.core.team.view(&lead.id).unwrap();
+        view.queued.is_empty() && view.running == 1
+    });
     let second = f
         .workers()
         .into_iter()
