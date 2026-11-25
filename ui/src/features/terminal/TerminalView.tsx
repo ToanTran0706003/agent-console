@@ -17,11 +17,12 @@ import { resetters } from "../../state/registry";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { flash } from "../../ui/flash";
-import { composing } from "../../ui/hotkeys";
+import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { FOCUSABLE } from "../../ui/Modal";
 import { Tooltip } from "../../ui/Tooltip";
 import { terminalSearchDecorations, terminalTheme } from "./theme";
+import { clearRequests, isTmuxTerminal } from "./tmux";
 import "./terminal.css";
 
 const FIND_LIMIT = 1000;
@@ -102,8 +103,39 @@ function isFindShortcut(e: KeyboardEvent) {
  * because the session's state must stay the agent's. Unmounting leaves the PTY running: the next mount attaches again and
  * gets the backlog.
  */
+/** xterm's mouse-reporting modes (S-UB-12): what "Chọn chữ không cần Shift" refuses for a remote tmux terminal. */
+const MOUSE_MODES = new Set([1000, 1002, 1003, 1005, 1006, 1015]);
+const CLEAR_ARM_MS = 4000;
+
+/** S-UB-13: the countdown to the next automatic reconnect, with Thử ngay and Dừng tự nối. */
+function ReconnectCard({ session }: { session: Session }) {
+  const t = useT();
+  const api = useApi();
+  const plan = session.reconnect;
+  const [left, setLeft] = useState(plan?.next_in_s ?? 0);
+  useEffect(() => {
+    if (!plan) return;
+    const start = Date.now();
+    setLeft(plan.next_in_s);
+    const timer = setInterval(() => setLeft(Math.max(0, plan.next_in_s - Math.floor((Date.now() - start) / 1000))), 1000);
+    return () => clearInterval(timer);
+  }, [plan]);
+  if (session.state !== "disconnected" || !plan) return null;
+  const fail = (e: unknown) => flash(describeError(e));
+  return <div className="term-exit" role="status">
+    <span>{left > 0 ? t("ub24.reconnectIn", { n: left }) : t("ub24.reconnecting")}</span>
+    <button type="button" className="btn btn-default btn-sm" onClick={() => void api.sessionReconnect(session.id).catch(fail)}>{t("ub24.retryNow")}</button>
+    <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.sessionReconnectStop(session.id).catch(fail)}>{t("ub24.stopRetry")}</button>
+  </div>;
+}
+
 export function TerminalView({ session, hidden = false }: { session: Session; hidden?: boolean }) {
   const id = session.id;
+  const tmux = isTmuxTerminal(session);
+  const tmuxRef = useRef(tmux);
+  tmuxRef.current = tmux;
+  const [focused, setFocused] = useState(false);
+  const [clearArmed, setClearArmed] = useState(false);
   const t = useT();
   const api = useApi();
   const [block] = useSettingsBlock("terminal");
@@ -204,8 +236,18 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     // ponytail: an open the core never answers would hold back later opens of this view; add a timeout if that is ever seen.
     let openChain: Promise<unknown> = Promise.resolve();
     let firstSuccessfulOpen = Infinity;
+    // What the last tmux scroll reported (S-UB-12): copy mode is left before a key goes in; on the alternate screen the
+    // wheel goes to the program. ponytail: learnt from the scroll reply only; a key resets it, so the next wheel asks again.
+    let inCopy = false;
+    let alternate = false;
     // A write or resize to a PTY that has exited rejects: the banner already says so.
-    const write = (data: string) => { if (!terminalInputBlocked(session.host_id)) void api.ptyWrite(id, data).catch(() => {}); };
+    const write = (data: string) => {
+      if (terminalInputBlocked(session.host_id)) return;
+      alternate = false;
+      if (!inCopy) { void api.ptyWrite(id, data).catch(() => {}); return; }
+      inCopy = false;
+      void api.sessionScroll(id, "exit", 1).catch(() => {}).then(() => api.ptyWrite(id, data)).catch(() => {});
+    };
     const open = (restart = false) => {
       const generation = attachGeneration.current;
       // Share an in-flight or successful open for this generation. A failed open can be retried.
@@ -378,6 +420,31 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     };
     el.addEventListener("contextmenu", paste, true);
     el.addEventListener("auxclick", paste, true);
+    // S-UB-12: with "Chọn chữ không cần Shift" a remote tmux terminal never turns mouse reporting on, so a drag selects.
+    // ponytail: a request mixing mouse and other modes in one sequence passes whole; tmux sends them one by one.
+    const mouseModes = term.parser.registerCsiHandler({ prefix: "?", final: "h" }, params =>
+      tmuxRef.current && current.current.select_without_shift && params.length > 0 && params.every(p => typeof p === "number" && MOUSE_MODES.has(p)));
+    // The wheel scrolls tmux's history (copy mode), one call per animation frame with the lines summed.
+    let wheelLines = 0;
+    let wheelFrame = 0;
+    const wheel = (e: WheelEvent) => {
+      if (!tmuxRef.current || isHidden.current || alternate || e.deltaY === 0) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      wheelLines += Math.sign(e.deltaY) * (e.deltaMode === 1 ? Math.ceil(Math.abs(e.deltaY)) : Math.max(1, Math.round(Math.abs(e.deltaY) / 33)));
+      if (wheelFrame) return;
+      wheelFrame = requestAnimationFrame(() => {
+        wheelFrame = 0;
+        const lines = wheelLines;
+        wheelLines = 0;
+        if (!lines || !live) return;
+        void api.sessionScroll(id, lines < 0 ? "up" : "down", Math.abs(lines)).then(state => {
+          inCopy = state.in_copy_mode;
+          alternate = state.alternate;
+        }, () => {});
+      });
+    };
+    el.addEventListener("wheel", wheel, { capture: true, passive: false });
     const themeObserver = new MutationObserver(() => {
       term.options.theme = terminalTheme(current.current);
       term.options.minimumContrastRatio = minimumContrast(current.current);
@@ -446,6 +513,9 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       el.removeEventListener("copy", copy, true);
       el.removeEventListener("contextmenu", paste, true);
       el.removeEventListener("auxclick", paste, true);
+      el.removeEventListener("wheel", wheel, true);
+      if (wheelFrame) cancelAnimationFrame(wheelFrame);
+      mouseModes.dispose();
       osc.dispose();
       bell.dispose();
       offCompletion();
@@ -490,6 +560,31 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     if (findOpen && !isHidden.current) findInput.current?.focus();
   }, [findOpen]);
 
+  // S-UB-12: Xoá lịch sử cuộn takes two presses (Ctrl K in the terminal, the session menu, or the bar's button).
+  function pressClear() {
+    if (!clearArmed) { setClearArmed(true); return; }
+    setClearArmed(false);
+    attached.current?.term.clear();
+    void api.sessionClearHistory(id).catch(e => flash(describeError(e)));
+    attached.current?.term.focus();
+  }
+  const pressRef = useRef(pressClear);
+  pressRef.current = pressClear;
+  useEffect(() => {
+    if (!tmux) return;
+    const press = () => pressRef.current();
+    clearRequests.set(id, press);
+    return () => { if (clearRequests.get(id) === press) clearRequests.delete(id); };
+  }, [id, tmux]);
+  useEffect(() => {
+    if (!clearArmed) return;
+    const timer = setTimeout(() => setClearArmed(false), CLEAR_ARM_MS);
+    return () => clearTimeout(timer);
+  }, [clearArmed]);
+  useHotkey("mod+k", () => pressClear(), { priority: true, allowInInput: true, enabled: tmux && focused && !hidden });
+  // Esc only takes the arming back while it is armed; otherwise it stays the shell's key.
+  useHotkey("escape", () => { setClearArmed(false); attached.current?.term.focus(); }, { priority: true, allowInInput: true, enabled: clearArmed && !hidden });
+
   function closeFind() {
     setFindOpen(false);
     attached.current?.clearFind();
@@ -528,7 +623,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   }
 
   return (
-    <div ref={pane} className={`term${attention && settings.attention_highlight ? " term-attention" : ""}`} onFocusCapture={() => setAttention(false)}>
+    <div ref={pane} className={`term${attention && settings.attention_highlight ? " term-attention" : ""}`} onFocusCapture={() => { setAttention(false); setFocused(true); }}
+      onBlurCapture={e => { if (!pane.current?.contains(e.relatedTarget as Node | null)) setFocused(false); }}>
       <div className="term-host" ref={host} style={settings.padding_x !== null || settings.padding_y !== null ? { margin: `${settings.padding_y ?? 12}px ${settings.padding_x ?? 0}px ${settings.padding_y ?? 0}px ${settings.padding_x ?? 16}px` } : undefined} />
       {findOpen && (
         <div className="term-find" role="search" aria-label={t("terminal.findLabel")} onKeyDown={onFindKey}>
@@ -555,6 +651,12 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
         </div>
       )}
       <RebootBanner hostId={session.host_id} />
+      <ReconnectCard session={session} />
+      {clearArmed ? <div className="term-exit" role="status">
+        <span>{t("ub24.clearArmed")}</span>
+        <button type="button" className="btn btn-destructive btn-sm" onClick={pressClear}>{t("ub24.clear")}</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setClearArmed(false); attached.current?.term.focus(); }}>{t("ub24.cancel")}</button>
+      </div> : null}
       {session.watchdog_frozen ? <div className="term-exit" role="status">{t("ub23.frozenBanner")}</div> : null}
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">

@@ -29,7 +29,7 @@ vi.mock("@xterm/xterm", () => ({
       cols: 80, rows: 24, options: {}, loadAddon() {}, open() {}, write() {}, dispose() {}, clearSelection() {},
       focus: mocks.focus, attachCustomKeyEventHandler: mocks.keyHandler, onData() {},
       onSelectionChange: mocks.selectionChange, getSelection: mocks.getSelection,
-      onBell: () => ({ dispose() {} }), parser: { registerOscHandler: () => ({ dispose() {} }) },
+      onBell: () => ({ dispose() {} }), parser: { registerOscHandler: () => ({ dispose() {} }), registerCsiHandler: () => ({ dispose() {} }) },
     };
   }), { strings: {} }),
 }));

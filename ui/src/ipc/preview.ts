@@ -24,6 +24,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * The plain-browser preview: the fake plus one account found already signed in elsewhere, so the linked state shows.
  * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3); accents (UI_AUDIT_4); db-huge; db-error.
  * `?scenario=ssh-host` adds an SSH host (build-box) for the reboot dialog (M13-T22).
+ * `?scenario=tmux` puts the terminal session "Dò lỗi bằng terminal" on build-box, dropped and reconnecting (M13-T24).
  * `?scenario=watchdog` adds build-box with watchdog findings, a session over its CPU limit and a frozen session (M13-T23).
  * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
@@ -92,6 +93,11 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
         { rule: { RamMb: 6144 }, pids: [3120], sessionId: null, firstSeenMs: 0 },
       ],
     };
+  }
+  if (scenario === "tmux") {
+    seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
+    const term = seed.sessions.find(x => x.id === "s-sleep");
+    if (term) { term.host_id = "ssh:build-box"; term.state = "disconnected"; term.reconnect = { attempt: 2, next_in_s: 15 }; }
   }
   if (scenario === "ssh-host") seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
   if (scenario === "fresh") {

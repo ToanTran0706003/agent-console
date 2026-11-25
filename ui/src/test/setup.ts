@@ -11,7 +11,7 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     options = {};
-    parser = { registerOscHandler: () => ({ dispose() {} }) };
+    parser = { registerOscHandler: () => ({ dispose() {} }), registerCsiHandler: () => ({ dispose() {} }) };
     loadAddon() {}
     open() {}
     write() {}
