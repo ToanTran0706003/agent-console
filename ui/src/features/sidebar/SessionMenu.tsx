@@ -18,6 +18,7 @@ import { DeleteSessionDialog } from "./DeleteSessionDialog";
 import { EditDetails } from "./EditDetails";
 import { workStatusKey } from "./status";
 import { invalidate, outcomeText } from "../hosts/LostSessions";
+import { isTmuxTerminal, requestClearHistory } from "../terminal/tmux";
 
 const WORK_STATUSES: WorkStatus[] = ["todo", "in_progress", "in_review", "done"];
 /** A session can be put to sleep while it has a process, and woken once that has ended on purpose or by itself. Error and Done have neither. */
@@ -110,6 +111,11 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
       : [{ kind: "item", label: t("session.openInCode"), icon: "external-link", onSelect: () => void api.openInEditor(session.cwd).catch(fail) } satisfies MenuItem]),
     { kind: "item", label: t("session.copyPath"), icon: "copy", onSelect: () => copy(session.cwd) },
     ...(branch ? [{ kind: "item", label: t("session.copyBranch"), icon: "branch", onSelect: () => copy(branch) } satisfies MenuItem] : []),
+    // S-UB-12: the first of two presses; the terminal shows the second (its bar, or Ctrl K).
+    ...(isTmuxTerminal(session) ? [{ kind: "item", label: t("ub24.clearMenu"), icon: "x", onSelect: () => {
+      useUi.getState().openSession(session.id);
+      requestAnimationFrame(() => requestClearHistory(session.id));
+    } } satisfies MenuItem] : []),
     {
       kind: "item",
       label: t("session.newChild"),

@@ -1206,9 +1206,16 @@ card that shows "Mất kết nối" today (the dev finds it from M11-T22), `ui/s
   - Xoá lịch sử cuộn takes two presses (terminal menu and Ctrl K), then `sessionClearHistory` and `term.clear()`.
 - S-UB-13: "Mất kết nối · tự nối lại sau n s" with Thử ngay and Dừng tự nối, from `Session.reconnect`.
 
-- [ ] **Failing tests:** `TerminalView.tmux.test.tsx` (new; `// S-UB-12`, `// S-UB-13`): the mouse-mode request is swallowed only for a
+- [x] **Failing tests:** `TerminalView.tmux.test.tsx` (new; `// S-UB-12`, `// S-UB-13`): the mouse-mode request is swallowed only for a
   remote tmux session with the setting on; the wheel → `sessionScroll`; the clear takes two presses; the countdown card.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/terminal`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/terminal`; `npm run check`.
+
+> NOTE (25/11, CEO): there was no terminal menu, so the first press of Xoá lịch sử cuộn is Ctrl K in the terminal or
+> the session menu item (SessionMenu.tsx); the bar in the terminal holds the second press, Esc or 4 s takes it back. The
+> select_without_shift switch sits with the clipboard rows (labels in i18n/settings/t.*.ts, which the settings tests read).
+> The reconnect card lives in TerminalView; ChatHeader hides its Kết nối lại while the card shows Thử ngay. The shared
+> xterm stubs (test/setup.ts and four test files) gained registerCsiHandler. Preview: `?scenario=tmux`.
+> Shots: Desktop/agent-console-screenshots-25-11/M13/T24.
 
 ### Task M13-T25 (U): Settings › Hosts › SSH keys
 

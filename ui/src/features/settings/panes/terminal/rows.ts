@@ -16,7 +16,7 @@ export const flags: { key: FlagKey; group: string }[] = [
   { key: "cursor_blink", group: "cursor" }, { key: "scroll_on_input", group: "scrolling" },
   { key: "copy_on_select", group: "clipboard" }, { key: "copy_trims_gutter", group: "clipboard" },
   { key: "right_click_paste", group: "clipboard" }, { key: "middle_click_paste", group: "clipboard" },
-  { key: "allow_osc52", group: "clipboard" }, { key: "use_separate_light", group: "colours" },
+  { key: "allow_osc52", group: "clipboard" }, { key: "select_without_shift", group: "clipboard" }, { key: "use_separate_light", group: "colours" },
   { key: "bell_notify", group: "attention" }, { key: "attention_highlight", group: "attention" },
 ];
 export const colourSlots = ["foreground", "background", "cursor", "cursorAccent", "selectionBackground", "selectionForeground",
