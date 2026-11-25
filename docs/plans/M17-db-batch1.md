@@ -428,30 +428,32 @@ ALTER TABLE db_connections ADD COLUMN environment TEXT NOT NULL DEFAULT 'none'
 #[derive(TS)] pub struct DbConnectionState { pub id: String, pub status: DbConnectionStatus }
 
 db_connection_save(input: DbConnectionInput, accept_unsafe_role: bool) -> Result<DbSaveOutcome, DbError>;
-db_connection_duplicate(id: String) -> Result<DbConnection, DbError>;   // "<name> (bản sao)"; write and agent off
+db_connection_duplicate(id: String, name: String) -> Result<DbConnection, DbError>; // localized name from caller; write and agent off
 db_connection_status() -> Vec<DbConnectionState>;                       // from the client cache; no network
 db_run(tab_id, connection_id, database, sql, explain, prod_confirm: Option<String>) -> Result<DbRun, DbError>;
 // new DbErrorKind: ProdConfirm (a write on prod without the database name typed), UnsafeRole (agent access on an unsafe role)
 ```
 - **Prod confirm:** for a `Prod` connection, a run whose statements are not all reads (the existing classifier) is
-  refused with `ProdConfirm` before any statement, unless `prod_confirm` equals the connection's database name. It is
+  refused with `ProdConfirm` before any statement, unless `prod_confirm` equals the run's actual target `database`
+  (CEO decision 25/11 14:06; the saved default must not confirm a different target). It is
   checked in addition to `write_enabled` and the existing write confirm.
 - **Role check on Save:** Save connects with the saved password (introspection pool, 5 s) and reads `server_info`.
   `Unsafe` is returned for information; when `agent_access` is on and the role is unsafe, Save is refused with
   `UnsafeRole` unless `accept_unsafe_role`. A server that cannot be reached saves with `Unchecked`.
 - **Duplicate:** copies every field, sets `write_enabled = false` and `agent_access = false`, and copies the password
-  inside the core (`SecretStore` read then write under the new id). The password never crosses IPC.
+  inside the core (`SecretStore` read then write under the new id). The password never crosses IPC. The caller supplies
+  the name via `t("db.connection.copyName", { name })` (CEO review 25/11 15:10); the core never translates it.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `db_m17.rs`: `migration_m17_keeps_connections`, `environment_checked`;
   - `pgclient_safety.rs` (`// S-DB-13`; the cluster and the in-memory store):
     `prod_write_without_typed_name_refused_before_any_statement` (re-reads the table: unchanged),
     `prod_write_with_wrong_name_refused`, `prod_write_with_typed_name_runs_after_write_confirm`, `prod_read_needs_no_name`,
     `save_with_agent_access_and_superuser_needs_accept`, `save_unreachable_server_saves_with_unchecked_role`,
     `duplicate_copies_password_inside_core_and_resets_write_and_agent`, `duplicate_never_returns_password`,
-    `status_lists_connected_without_network`;
+    `status_lists_connected_without_network`, `prod_confirm_matches_run_target_not_saved_default`;
   - `fake.db-safety.test.ts`: `fake_save_outcome_duplicate_status_and_prod_confirm`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test pgclient_safety --test db_m17`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test pgclient_safety --test db_m17`;
   `npm --prefix ui test -- src/ipc/fake.db-safety.test.ts`; `npm run check`.
 
 **Review:** security: the prod check sits on the core path every run takes; duplicate keeps the secret in the core; no
@@ -472,6 +474,7 @@ password in logs (grep the diff). Migration on a database with rows.
   amber, DEV green; none shows nothing), status dot and text from `dbConnectionStatus` (read on open, after each
   connect/disconnect, and every 30 s only while the list is on screen), and a row menu: Kết nối / Ngắt kết nối, Sửa,
   Nhân bản, Xoá (two presses). Empty: "Thêm kết nối PostgreSQL" + "Dán chuỗi kết nối" (DB_CLIENT §7).
+- Duplicate passes `t("db.connection.copyName", { name: connection.name })` to `dbConnectionDuplicate(id, name)`.
 - The tag also shows on every tab of that connection, in the status line and in the write confirm.
 - Dialog: "Môi trường" select (Không đặt, dev, staging, prod). After Save, the role result shows in the dialog:
   Safe → nothing; Unsafe → the existing warning and the read-only role snippet; Unchecked → "Chưa kiểm tra được quyền

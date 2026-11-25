@@ -674,6 +674,7 @@ impl PgClient {
         database: &str,
         sql: &str,
         explain: Option<DbExplain>,
+        prod_confirm: Option<&str>,
     ) -> impl Future<Output = Result<DbRun, DbError>> + Send + 'static {
         let reservation = self.tabs.reserve(tab_id, Some(connection_id));
         let (connection_id, database, sql) = (
@@ -682,6 +683,7 @@ impl PgClient {
             sql.to_owned(),
         );
         let pg = self.clone();
+        let prod_confirm = prod_confirm.map(str::to_owned);
         async move {
             pg.on_runtime(move |pg| async move {
                 let start = Instant::now();
@@ -689,8 +691,15 @@ impl PgClient {
                 let started_at = now_rfc3339();
                 let result = match reservation {
                     Ok(reservation) => {
-                        pg.run_tab(&reservation, &connection_id, &database, &sql, explain)
-                            .await
+                        pg.run_tab(
+                            &reservation,
+                            &connection_id,
+                            &database,
+                            &sql,
+                            explain,
+                            prod_confirm.as_deref(),
+                        )
+                        .await
                     }
                     Err(error) => Err(error),
                 };
@@ -873,6 +882,7 @@ impl PgClient {
         database: &str,
         sql: &str,
         explain: Option<DbExplain>,
+        prod_confirm: Option<&str>,
     ) -> Result<DbRun, DbError> {
         let start = Instant::now();
         let tab_id = reservation.tab_id.as_str();
@@ -894,6 +904,17 @@ impl PgClient {
                 DbGuard::ReadOnly
             };
             let checked = script::check(sql, guard).map_err(rejected)?;
+            if connection.environment == super::model::DbEnvironment::Prod
+                && checked
+                    .iter()
+                    .any(|statement| statement.kind != DbStatementKind::Read)
+                && prod_confirm != Some(database)
+            {
+                return Err(DbError::new(
+                    DbErrorKind::ProdConfirm,
+                    "Type the target database name before writing to prod",
+                ));
+            }
             if explain.is_some() && checked.len() != 1 {
                 return Err(DbError::invalid("EXPLAIN requires exactly one statement"));
             }
@@ -1352,12 +1373,12 @@ mod tests {
             Arc::new(super::super::secrets::MemoryStore::default()),
             Handle::current(),
         );
-        let running = pg.run("tab", "missing", "database", "SELECT 1", None);
+        let running = pg.run("tab", "missing", "database", "SELECT 1", None, None);
         let cancel = pg.cancel("tab");
         assert_eq!(running.await.unwrap_err().kind, DbErrorKind::Cancelled);
         cancel.await.unwrap();
 
-        let running = pg.run("tab", "missing", "database", "SELECT 1", None);
+        let running = pg.run("tab", "missing", "database", "SELECT 1", None, None);
         let close = pg.close_tab("tab");
         assert_eq!(running.await.unwrap_err().kind, DbErrorKind::Closed);
         close.await.unwrap();

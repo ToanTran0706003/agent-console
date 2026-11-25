@@ -45,6 +45,70 @@ impl DbSslMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DbEnvironment {
+    #[default]
+    None,
+    Dev,
+    Staging,
+    Prod,
+}
+
+impl DbEnvironment {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Dev => "dev",
+            Self::Staging => "staging",
+            Self::Prod => "prod",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "none" => Some(Self::None),
+            "dev" => Some(Self::Dev),
+            "staging" => Some(Self::Staging),
+            "prod" => Some(Self::Prod),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DbRoleCheck {
+    Safe,
+    Unsafe { superuser: bool, can_write: bool },
+    Unchecked { kind: DbErrorKind },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbSaveOutcome {
+    pub connection: DbConnection,
+    pub role: DbRoleCheck,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DbConnectionStatus {
+    Connected,
+    Idle,
+    Failed { kind: DbErrorKind },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DbConnectionState {
+    pub id: String,
+    pub status: DbConnectionStatus,
+}
+
 /// A saved connection. The password is never part of it: `has_password` says one is in the credential store.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -58,6 +122,7 @@ pub struct DbConnection {
     pub sslmode: DbSslMode,
     /// One of `PROJECT_COLORS`.
     pub color: String,
+    pub environment: DbEnvironment,
     pub write_enabled: bool,
     pub agent_access: bool,
     pub has_password: bool,
@@ -78,6 +143,8 @@ pub struct DbConnectionInput {
     pub username: String,
     pub sslmode: DbSslMode,
     pub color: String,
+    #[serde(default)]
+    pub environment: DbEnvironment,
     pub write_enabled: bool,
     pub agent_access: bool,
     /// `null` keeps the saved password (a new connection has none), `""` removes it, any other text replaces it.
@@ -333,6 +400,8 @@ pub enum DbErrorKind {
     Cancelled,
     /// The server-side cursor has been closed.
     Expired,
+    ProdConfirm,
+    UnsafeRole,
     Internal,
 }
 

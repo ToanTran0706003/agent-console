@@ -47,6 +47,7 @@ impl TestCluster {
             username: "ac_test".into(),
             sslmode: DbSslMode::Disable,
             color: PROJECT_COLORS[0].into(),
+            environment: Default::default(),
             write_enabled: false,
             agent_access: false,
             password: None,

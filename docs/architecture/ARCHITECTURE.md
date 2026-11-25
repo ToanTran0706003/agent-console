@@ -1127,7 +1127,7 @@ Idle, Failed { kind } }`, `DbConnectionState { id, status }`; `DbCatalog`, `DbCa
 | Command | Args | Returns |
 |---|---|---|
 | `db_connection_save` (changed) | `input, accept_unsafe_role: bool` | `DbSaveOutcome` |
-| `db_connection_duplicate` | `id` | `DbConnection` (password copied inside the core) |
+| `db_connection_duplicate` | `id, name` (localized by caller) | `DbConnection` (password copied inside the core) |
 | `db_connection_status` | – | `Vec<DbConnectionState>` (client cache only, no network) |
 | `db_catalog` | `connection_id, database` | `DbCatalog` |
 | `db_run` (changed) | `…, prod_confirm: Option<String>` | `DbRun` |

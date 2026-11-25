@@ -63,6 +63,8 @@ import type { CleanupPreview } from "../bindings/CleanupPreview";
 import type { CleanupRun } from "../bindings/CleanupRun";
 import type { DbConnection } from "../bindings/DbConnection";
 import type { DbConnectionInput } from "../bindings/DbConnectionInput";
+import type { DbSaveOutcome } from "../bindings/DbSaveOutcome";
+import type { DbConnectionState } from "../bindings/DbConnectionState";
 import type { DbObject } from "../bindings/DbObject";
 import type { DbObjectKind } from "../bindings/DbObjectKind";
 import type { DbSchema } from "../bindings/DbSchema";
@@ -774,8 +776,14 @@ export class TauriApi implements Api {
   dbConnectionsList(): Promise<DbConnection[]> {
     return invoke<DbConnection[]>("db_connections_list");
   }
-  dbConnectionSave(input: DbConnectionInput): Promise<DbConnection> {
-    return invoke<DbConnection>("db_connection_save", { input });
+  dbConnectionSave(input: DbConnectionInput, acceptUnsafeRole = false): Promise<DbSaveOutcome> {
+    return invoke<DbSaveOutcome>("db_connection_save", { input, acceptUnsafeRole });
+  }
+  dbConnectionDuplicate(id: string, name: string): Promise<DbConnection> {
+    return invoke<DbConnection>("db_connection_duplicate", { id, name });
+  }
+  dbConnectionStatus(): Promise<DbConnectionState[]> {
+    return invoke<DbConnectionState[]>("db_connection_status");
   }
   dbConnectionDelete(id: string): Promise<null> {
     return invoke<null>("db_connection_delete", { id });
@@ -809,8 +817,8 @@ export class TauriApi implements Api {
     return invoke("db_split", { sql });
   }
 
-  dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null): Promise<DbRun> {
-    return invoke("db_run", { tabId, connectionId, database, sql, explain });
+  dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null, prodConfirm: string | null = null): Promise<DbRun> {
+    return invoke("db_run", { tabId, connectionId, database, sql, explain, prodConfirm });
   }
 
   dbFetch(tabId: string): Promise<DbPage> {

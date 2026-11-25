@@ -59,11 +59,15 @@ fn pgclient_caches_one_connection_per_database_and_closes_them_on_disconnect_sav
         ] {
             admin.batch_execute(sql).await.unwrap();
         }
-        let saved = pg.save(cluster.input("live_cache")).unwrap();
+        let saved = pg
+            .save(cluster.input("live_cache"), false)
+            .await
+            .unwrap()
+            .connection;
         assert_eq!(
             app_connections(&cluster, "live_cache", 0).await,
             0,
-            "saving connects"
+            "Save releases its role probe"
         );
         let databases = pg.databases(&saved.id).await.unwrap();
         assert!(
@@ -109,7 +113,7 @@ fn pgclient_caches_one_connection_per_database_and_closes_them_on_disconnect_sav
         let mut edit = cluster.input("live_cache");
         edit.id = Some(saved.id.clone());
         edit.name = "renamed".into();
-        pg.save(edit).unwrap();
+        pg.save(edit, false).await.unwrap();
         assert_eq!(app_connections(&cluster, "live_cache", 0).await, 0, "save");
         pg.databases(&saved.id).await.unwrap();
         pg.close_all();
@@ -151,26 +155,26 @@ fn pgclient_sends_the_saved_password_and_reports_auth_and_database_errors() {
         assert!(!info.superuser && !info.can_write, "{info:?}");
         assert!(!info.server_version.is_empty());
 
-        let saved = pg.save(input.clone()).unwrap();
+        let saved = pg.save(input.clone(), false).await.unwrap().connection;
         input.id = Some(saved.id.clone());
         input.password = None;
         pg.test(input.clone()).await.unwrap();
         pg.databases(&saved.id).await.unwrap();
 
         input.password = Some(Password("wrong".into()));
-        pg.save(input.clone()).unwrap();
+        pg.save(input.clone(), false).await.unwrap();
         assert_eq!(
             pg.databases(&saved.id).await.unwrap_err().kind,
             DbErrorKind::Auth
         );
         input.password = Some(Password(String::new()));
-        pg.save(input.clone()).unwrap();
+        pg.save(input.clone(), false).await.unwrap();
         let error = pg.databases(&saved.id).await.unwrap_err();
         assert_eq!(error.kind, DbErrorKind::Auth, "{error:?}");
 
         input.password = Some(Password("right".into()));
         input.database = "live_missing".into();
-        pg.save(input).unwrap();
+        pg.save(input, false).await.unwrap();
         let error = pg.databases(&saved.id).await.unwrap_err();
         assert_eq!(
             (error.kind, error.sqlstate.as_deref()),

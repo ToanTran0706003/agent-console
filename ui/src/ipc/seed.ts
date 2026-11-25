@@ -254,9 +254,9 @@ function demoDbSeed(): Pick<Seed, "dbConnections" | "dbCatalog"> {
   };
   const dbConnections: DbConnection[] = [
     { ...base, id: "db-production", name: "Kho bán hàng (production)", host: "banhang.example.com",
-      username: "bao_cao", sslmode: "require", color: PROJECT_COLORS[0], has_password: true, write_enabled: false },
+      username: "bao_cao", sslmode: "require", color: PROJECT_COLORS[0], has_password: true, write_enabled: false, environment: "prod" },
     { ...base, id: "db-local", name: "Thử nghiệm cục bộ", host: "localhost",
-      username: "postgres", sslmode: "prefer", color: PROJECT_COLORS[2], has_password: false, write_enabled: true },
+      username: "postgres", sslmode: "prefer", color: PROJECT_COLORS[2], has_password: false, write_enabled: true, environment: "dev" },
   ];
   return { dbConnections, dbCatalog: new Map(dbConnections.map(connection => [connection.id, demoDbCatalog()])) };
 }

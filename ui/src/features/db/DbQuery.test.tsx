@@ -63,10 +63,10 @@ test("runs the statement at the cursor, runs all, and closes the renamed tab", a
   shortcut(editor, "Enter");
   expect(await screen.findByRole("gridcell", { name: "42" })).toBeInTheDocument();
   const run = api.calls.find(call => call.name === "dbRun")!;
-  expect(run.args.slice(1)).toEqual(["db-production", "banhang", "select 42", null]);
+  expect(run.args.slice(1)).toEqual(["db-production", "banhang", "select 42", null, null]);
   shortcut(editor, "Enter", true);
   await waitFor(() => expect(api.calls).toContainEqual({
-    name: "dbRun", args: [run.args[0], "db-production", "banhang", "select 1; select 42", null],
+    name: "dbRun", args: [run.args[0], "db-production", "banhang", "select 1; select 42", null, null],
   }));
   const picker = await screen.findByRole("combobox", { name: "Chọn kết quả theo câu lệnh" });
   expect(picker.parentElement).toHaveClass("select-wrap");
@@ -82,7 +82,9 @@ test("runs the statement at the cursor, runs all, and closes the renamed tab", a
 
 // S-DB-6
 test("requires both write confirmations as soon as the connection is saved", async () => {
-  const { api, editor } = await openQuery();
+  const api = new FakeApi();
+  api.seed.dbConnections[0]!.environment = "dev";
+  const { editor } = await openQuery(api);
   const reload = vi.spyOn(api, "dbConnectionsList").mockReturnValueOnce(new Promise(() => {}));
   fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Sửa kết nối…" }));

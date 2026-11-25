@@ -71,7 +71,11 @@ fn export_csv_and_json_match_2500_rows_of_server_text() {
     let Some(cluster) = cluster() else { return };
     let (rt, _, pg) = service();
     rt.block_on(async {
-        let saved = pg.save(cluster.input("postgres")).unwrap();
+        let saved = pg
+            .save(cluster.input("postgres"), false)
+            .await
+            .unwrap()
+            .connection;
         let client = cluster.client("postgres").await;
         let sql = r#"SELECT n AS id,
             CASE WHEN n % 2 = 0 THEN n || E',Tiếng Việt 😀 "x"\r\n' ELSE '' END AS note,
@@ -133,7 +137,11 @@ fn export_empty_results_and_duplicate_json_columns() {
     let Some(cluster) = cluster() else { return };
     let (rt, _, pg) = service();
     rt.block_on(async {
-        let saved = pg.save(cluster.input("postgres")).unwrap();
+        let saved = pg
+            .save(cluster.input("postgres"), false)
+            .await
+            .unwrap()
+            .connection;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("empty");
         for (format, expected) in [(Csv, "\u{feff}id,message\r\n"), (Json, "[]")] {
@@ -172,7 +180,7 @@ fn export_rejections_and_server_errors_clean_up_and_record_history() {
     let Some(cluster) = cluster() else { return };
     let (rt, db, pg) = service();
     rt.block_on(async {
-        let saved = pg.save(cluster.input("postgres")).unwrap();
+        let saved = pg.save(cluster.input("postgres"), false).await.unwrap().connection;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("result");
         let rejected = ["DELETE FROM t", "COMMIT; SELECT 1", "SELECT 1; SELECT 2"];
@@ -235,7 +243,7 @@ fn export_on_write_enabled_connection_is_read_only_and_closes_its_session() {
         server.batch_execute("CREATE SEQUENCE export_seq").await.unwrap();
         let mut input = cluster.input(database);
         input.write_enabled = true;
-        let saved = pg.save(input).unwrap();
+        let saved = pg.save(input, false).await.unwrap().connection;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("modes.json");
         pg.export(&saved.id, database,

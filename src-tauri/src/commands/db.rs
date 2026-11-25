@@ -6,6 +6,7 @@ use ac_core::pgclient::model::{
     DbConnection, DbConnectionInput, DbError, DbExplain, DbHistoryEntry, DbObject, DbObjectKind,
     DbPage, DbRun, DbSchema, DbServerInfo, DbTableInfo,
 };
+use ac_core::pgclient::model::{DbConnectionState, DbSaveOutcome};
 use ac_core::pgclient::script::{self, DbStatement};
 use ac_core::pgclient::{parse_uri, PgClient};
 use tauri::AppHandle;
@@ -37,9 +38,25 @@ pub async fn db_connections_list(app: AppHandle) -> Result<Vec<DbConnection>, Db
 pub async fn db_connection_save(
     app: AppHandle,
     input: DbConnectionInput,
+    accept_unsafe_role: bool,
+) -> Result<DbSaveOutcome, DbError> {
+    pg(&app)?.save(input, accept_unsafe_role).await
+}
+
+#[tauri::command]
+pub async fn db_connection_duplicate(
+    app: AppHandle,
+    id: String,
+    name: String,
 ) -> Result<DbConnection, DbError> {
     let pg = pg(&app)?;
-    blocking(move || pg.save(input)).await
+    blocking(move || pg.duplicate(&id, &name)).await
+}
+
+#[tauri::command]
+pub async fn db_connection_status(app: AppHandle) -> Result<Vec<DbConnectionState>, DbError> {
+    let pg = pg(&app)?;
+    blocking(move || pg.status()).await
 }
 
 #[tauri::command]
@@ -143,9 +160,17 @@ pub async fn db_run(
     database: String,
     sql: String,
     explain: Option<DbExplain>,
+    prod_confirm: Option<String>,
 ) -> Result<DbRun, DbError> {
     pg(&app)?
-        .run(&tab_id, &connection_id, &database, &sql, explain)
+        .run(
+            &tab_id,
+            &connection_id,
+            &database,
+            &sql,
+            explain,
+            prod_confirm.as_deref(),
+        )
         .await
 }
 
