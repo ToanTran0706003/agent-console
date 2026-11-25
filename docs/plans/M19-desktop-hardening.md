@@ -64,16 +64,20 @@ pub(crate) fn prune_backups(dir: &Path, keep: usize) -> Result<()>;   // keep = 
 - Backup failure: `CoreError::Invalid("could not back up the database before updating it: <io error>. Free some
   space in <folder> and start again.")`, and `to_latest` is not called.
 
-- [ ] **Failing tests** (`// S-HD-1`, in `db/backup.rs`, all in a `TempDir`): `old_schema_is_copied_before_migrating`
+- [x] **Failing tests** (`// S-HD-1`, in `db/backup.rs`, all in a `TempDir`): `old_schema_is_copied_before_migrating`
   (open_at_version(N-1), add a row, Db::open → backup exists, opens at version N-1 with the row), `new_database_is_not_copied`,
   `current_schema_is_not_copied`, `backup_failure_blocks_migration` (db-backups is a file, so the folder cannot be
   made → error, user_version unchanged), `only_three_backups_are_kept`, `backup_path_is_bound_not_formatted` (a folder
   name with `'` works).
-- [ ] **Verify:** `cargo test -p ac-core --all-features db::backup`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features db::backup`; `npm run check`.
 
 **Review:** the copy is complete with WAL content (VACUUM INTO reads through the connection); nothing runs between
 backup and migration that could write. **Benchmark:** t3code copies main/WAL/SHM before a trial migration; ours is one
 consistent file.
+> NOTE (25/11, CEO): `src-tauri/src/state.rs` needed no change: the startup error already shows the core's message,
+> which names the folder (copy failed) or the copy (migration failed). `migrate` takes the path; the in-memory and test
+> callers pass `None`. Red: 4 of 7 failed for the stated reason (no copy, open not blocked); the negative tests and
+> the prune unit passed before wiring, as they should.
 
 ---
 
