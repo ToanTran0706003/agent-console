@@ -725,3 +725,58 @@
 }
 .turn-diff-counts > :first-child { color: var(--status-success); }
 .turn-diff-counts > :last-child { color: var(--destructive-text); }
+/* S-IMG-1/2: a picture tile; the box keeps its size while the picture loads, so nothing around it jumps. */
+.img-tile {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.img-tile > .tooltip-trigger:first-child {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+.img-tile-open {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+  cursor: zoom-in;
+}
+.img-tile-open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.img-tile-open img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.img-tile-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--popover);
+  color: var(--foreground);
+  opacity: 0;
+}
+.img-tile:hover .img-tile-remove,
+.img-tile:focus-within .img-tile-remove {
+  opacity: 1;
+}
+@media (hover: none) {
+  .img-tile-remove {
+    opacity: 1;
+  }
+}

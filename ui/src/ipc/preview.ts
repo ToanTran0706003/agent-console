@@ -73,6 +73,26 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     };
   }
   if (scenario === "onboarding") seed.settings.onboarding_done = false;
+  // M19-T07: two pictures and a text file to attach with "Đính kèm file", drawn here so the preview needs no file.
+  if (scenario === "images") {
+    const folder = "C:\\Users\\demo\\AppData\\Roaming\\com.agentconsole.app\\pasted\\";
+    const picture = (from: string, to: string) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 320; canvas.height = 200;
+      const g = canvas.getContext("2d");
+      if (g) {
+        const fill = g.createLinearGradient(0, 0, 320, 200);
+        fill.addColorStop(0, from); fill.addColorStop(1, to);
+        g.fillStyle = fill; g.fillRect(0, 0, 320, 200);
+        g.fillStyle = "rgba(255,255,255,.85)"; g.fillRect(24, 24, 180, 18); g.fillRect(24, 56, 120, 12);
+      }
+      const data = canvas.toDataURL("image/png").split(",")[1] ?? "";
+      return { mime: "image/png", data, size: Math.floor(data.length * 3 / 4) };
+    };
+    fake.chatImages.set(`${folder}loi-don-hang.png`, picture("#2563eb", "#9333ea"));
+    fake.chatImages.set(`${folder}bang-gia.png`, picture("#059669", "#f59e0b"));
+    fake.nextPickedFiles = [`${folder}loi-don-hang.png`, `${folder}bang-gia.png`, "C:\\code\\demo\\notes.md"];
+  }
   // M13-T22: an SSH host for the reboot dialog and the terminal banner
   if (scenario === "watchdog") {
     seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
