@@ -703,7 +703,7 @@ export function teamSeed(seed: Seed = defaultSeed()): Seed {
       input: { command: index === 0 ? "npm test" : "git push" }, reason: null,
       deadline: new Date(Date.now() + 600_000).toISOString(),
     }));
-    if (index === 2) result.transcripts[id]!.push(item(2, 1, { type: "error", message: "Worker could not start" }));
+    if (index === 2) result.transcripts[id]!.push(item(2, 1, { type: "error", message: "notice.team_worker_start_failed|w3" }));
     if (index === 3) result.transcripts[id]!.push(item(2, 1, { type: "notice", text: "notice.team_app_closed" }));
   }
   result.teamQueued = [{ queue_id: "team-q1", lead_id: lead.id, handle: "w6", title: "Queued worker", agent: "codex", edit: false, position: 1, reason: "session_limit" }];

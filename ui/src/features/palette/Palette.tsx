@@ -53,7 +53,7 @@ export function Palette() {
   useHotkey("mod+p", () => useUi.getState().setPaletteOpen(true, "files"), { allowInInput: true });
   return <>
     {open && <OpenPalette onLost={() => setLost(true)} />}
-    {lost && <Modal title={t("ub21.title")} onClose={() => setLost(false)} size="list"><LostSessions /></Modal>}
+    {lost && <Modal title={t("ub21.title")} closeLabel={t("common.close")} onClose={() => setLost(false)} size="list"><LostSessions hideHeading /></Modal>}
   </>;
 }
 
