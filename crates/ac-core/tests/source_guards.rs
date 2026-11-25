@@ -1,0 +1,183 @@
+//! Promises kept by reading the shipped source (SPEC §25): what the app may do on the network (S-HD-2). Test code is
+//! left out: whole test-only files, and every item under `#[cfg(test)]`.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Files compiled only for tests (`#[cfg(test)]` / `feature = "testing"` modules, the fake agent binary).
+const TEST_ONLY_FILES: &[&str] = &[
+    "crates/ac-core/src/testing.rs",
+    "crates/ac-core/src/pgclient/test_cluster.rs",
+    "crates/ac-core/src/background/tests.rs",
+    "crates/ac-core/src/bin/fake_agent.rs",
+];
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// `(path relative to the repo with /, line number, line)` of every shipped line of Rust.
+fn shipped_lines() -> Vec<(String, usize, String)> {
+    let root = repo();
+    let mut files = Vec::new();
+    rust_files(&root.join("crates/ac-core/src"), &mut files);
+    rust_files(&root.join("src-tauri/src"), &mut files);
+    let mut out = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if TEST_ONLY_FILES.contains(&rel.as_str()) {
+            continue;
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        for (n, line) in without_test_items(&text) {
+            out.push((rel.clone(), n, line));
+        }
+    }
+    out
+}
+
+/// Drops each item that follows a `#[cfg(test)]` attribute: up to its `;`, or to the brace that closes it.
+/// ponytail: braces are counted without parsing strings; good enough for this code base, a parser if it ever misleads.
+fn without_test_items(text: &str) -> Vec<(usize, String)> {
+    let mut kept = Vec::new();
+    let mut skipping = false;
+    let mut depth = 0i32;
+    let mut opened = false;
+    for (i, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if !skipping && trimmed.starts_with("#[cfg(test)]") {
+            skipping = true;
+            depth = 0;
+            opened = false;
+            continue;
+        }
+        if skipping {
+            if !opened && trimmed.starts_with("#[") {
+                continue;
+            }
+            for c in line.chars() {
+                match c {
+                    '{' => {
+                        depth += 1;
+                        opened = true;
+                    }
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+            }
+            if (opened && depth <= 0) || (!opened && trimmed.ends_with(';')) {
+                skipping = false;
+            }
+            continue;
+        }
+        kept.push((i + 1, line.to_string()));
+    }
+    kept
+}
+
+/// Every shipped `(file, pattern)` that matches one of `patterns`.
+fn uses(patterns: &[&'static str]) -> BTreeSet<(String, &'static str)> {
+    let mut found = BTreeSet::new();
+    for (file, _, line) in shipped_lines() {
+        let code = line.split("//").next().unwrap_or("");
+        for p in patterns {
+            if code.contains(p) {
+                found.insert((file.clone(), *p));
+            }
+        }
+    }
+    found
+}
+
+const NETWORK: &[&str] = &[
+    "TcpStream::connect",
+    "TcpListener::bind",
+    "UdpSocket::bind",
+    ".connect(",
+    "tokio::net::",
+    "reqwest",
+    "ureq",
+    "hyper::",
+];
+
+/// Where the shipped code may open a socket, and why (S-HD-2).
+const NETWORK_ALLOWED: &[(&str, &str, &str)] = &[
+    (
+        "crates/ac-core/src/team/http.rs",
+        "TcpListener::bind",
+        "the agents' tool server, bound to 127.0.0.1",
+    ),
+    (
+        "crates/ac-core/src/hosts/ports.rs",
+        "TcpListener::bind",
+        "picks a free 127.0.0.1 port for an SSH forward",
+    ),
+    (
+        "crates/ac-core/src/monitor/info.rs",
+        "UdpSocket::bind",
+        "route lookup for the primary IP; sends no packet",
+    ),
+    (
+        "crates/ac-core/src/monitor/info.rs",
+        ".connect(",
+        "UDP connect only selects a route; sends no packet",
+    ),
+    (
+        "crates/ac-core/src/pgclient/connect.rs",
+        ".connect(",
+        "the PostgreSQL server the user added",
+    ),
+];
+
+// S-HD-2
+#[test]
+fn network_apis_are_allow_listed() {
+    let found = uses(NETWORK);
+    let allowed: BTreeSet<(String, &str)> = NETWORK_ALLOWED
+        .iter()
+        .map(|(file, p, _)| (file.to_string(), *p))
+        .collect();
+    let unexpected: Vec<_> = found.difference(&allowed).collect();
+    assert!(
+        unexpected.is_empty(),
+        "network use not on the allow-list of S-HD-2 (add it with a reason only if it is loopback, a user's host, or sends nothing): {unexpected:?}"
+    );
+    let stale: Vec<_> = allowed.difference(&found).collect();
+    assert!(
+        stale.is_empty(),
+        "allow-list entries no longer used, remove them: {stale:?}"
+    );
+}
+
+// S-HD-2
+#[test]
+fn test_items_are_left_out() {
+    let text = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn b() { TcpStream::connect(x) }\n}\nfn c() {}\n";
+    let kept: Vec<_> = without_test_items(text)
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
+    assert_eq!(kept, ["fn a() {}", "fn c() {}"]);
+    let one = "#[cfg(test)]\nuse std::net::TcpStream;\nfn d() {}\n";
+    let kept: Vec<_> = without_test_items(one)
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
+    assert_eq!(kept, ["fn d() {}"]);
+}

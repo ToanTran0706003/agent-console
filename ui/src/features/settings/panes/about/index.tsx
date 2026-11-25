@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../../../app/constants";
 import { ErrorMessage } from "../../../../ui/ErrorState";
 import type { SettingsPane } from "../../registry";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
@@ -43,6 +44,7 @@ export function AboutSection({ visible }: SectionProps) {
       {health && tool === "git" && !health.git && <p className="settings-error">{t("settings.health.gitMissing")}</p>}
       {health && tool === "claude" && !health.claude && !health.codex && <p className="settings-error">{t("settings.health.noAgent")}</p>}
     </Field>)}
+    {visible("about.privacy") && <Field id="about.privacy" label={t("settings.about.privacy")} description={t("settings.about.privacyDescription")}><output id="about.privacy">{t("settings.about.privacyText", { app: APP_NAME })}</output></Field>}
     {visible("about.logs") && <Field id="about.logs" label={t("settings.about.logs")} description={t("settings.about.logsDescription")}><input id="about.logs" readOnly value={logs ?? ""} /><button type="button" className="btn btn-outline btn-sm" aria-label={t("settings.about.openLogs")} disabled={!logs} onClick={() => logs && openFolder(logs)}>{t("settings.about.open")}</button></Field>}
   </>;
 }
@@ -57,6 +59,7 @@ export const pane = {
     { id: "about.claude", titleKey: "settings.about.claude", descKey: "settings.a.claude.installedDescription", keywords: ["health", "version"] },
     { id: "about.codex", titleKey: "settings.about.codex", descKey: "settings.a.codex.installedDescription", keywords: ["health", "version"] },
     { id: "about.webview", titleKey: "settings.about.webview", descKey: "settings.about.webviewDescription", keywords: ["health", "version"] },
+    { id: "about.privacy", titleKey: "settings.about.privacy", descKey: "settings.about.privacyDescription", keywords: ["privacy", "telemetry", "tracking", "data"] },
     { id: "about.logs", titleKey: "settings.about.logs", descKey: "settings.about.logsDescription", keywords: ["logs", "folder", "path"] },
   ],
   Component: props => <SettingsGroup><AboutSection {...props} /></SettingsGroup>,

@@ -100,12 +100,18 @@ consistent file.
   `EventSource`, `sendBeacon`; allow-list: `features/background/firstFrame.ts` (`acbg` scheme only).
 - About: one row "Quyền riêng tư" / "Privacy" with the S-HD-2 sentence.
 
-- [ ] **Failing tests** (`// S-HD-2`): the two guards (each first proven red by adding a temporary `fetch("https://x")`
+- [x] **Failing tests** (`// S-HD-2`): the two guards (each first proven red by adding a temporary `fetch("https://x")`
   / `TcpStream::connect` line, recorded in the red log), `about_states_no_telemetry` (vi + en).
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test source_guards`; `npm --prefix ui test -- src/noNetwork.test.ts
+- [x] **Verify:** `cargo test -p ac-core --all-features --test source_guards`; `npm --prefix ui test -- src/noNetwork.test.ts
   src/features/settings/panes/about`; `npm run check`.
 
 **Benchmark:** t3code shipped telemetry on by default and removed its "no telemetry" line (#4123); ours is a test.
+> NOTE (25/11, CEO): the UI guard lives in `ui/src/noNetwork.test.ts`; the About test was added to the existing
+> `ui/src/features/settings/AboutSection.test.tsx`. Test-only files are listed in the guard (`testing.rs`,
+> `pgclient/test_cluster.rs`, `background/tests.rs`, the fake-agent binary); `#[cfg(test)]` items are skipped by brace
+> counting. `UdpSocket::connect` is matched as `.connect(`. A typed method signature `fetch(api: Api, …)` is not a call.
+> Red: About text missing; each guard failed on a temporary `fetch("https://…")` / `TcpStream::connect` line (seen by the CEO,
+> not kept). Screenshots: Desktop/agent-console-screenshots-25-11/M19/T02.
 
 ---
 
