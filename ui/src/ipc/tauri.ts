@@ -779,8 +779,8 @@ export class TauriApi implements Api {
   dbConnectionSave(input: DbConnectionInput, acceptUnsafeRole = false): Promise<DbSaveOutcome> {
     return invoke<DbSaveOutcome>("db_connection_save", { input, acceptUnsafeRole });
   }
-  dbConnectionDuplicate(id: string): Promise<DbConnection> {
-    return invoke<DbConnection>("db_connection_duplicate", { id });
+  dbConnectionDuplicate(id: string, name: string): Promise<DbConnection> {
+    return invoke<DbConnection>("db_connection_duplicate", { id, name });
   }
   dbConnectionStatus(): Promise<DbConnectionState[]> {
     return invoke<DbConnectionState[]>("db_connection_status");

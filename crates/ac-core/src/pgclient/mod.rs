@@ -164,12 +164,12 @@ impl PgClient {
         .await
     }
 
-    pub fn duplicate(&self, id: &str) -> Result<DbConnection, DbError> {
+    pub fn duplicate(&self, id: &str, name: &str) -> Result<DbConnection, DbError> {
         let original = get_connection(&self.db.conn(), id)?;
         let password = self.secrets.get(id)?.map(Password);
         self.persist(DbConnectionInput {
             id: None,
-            name: format!("{} (bản sao)", original.name),
+            name: name.to_owned(),
             host: original.host,
             port: original.port,
             database: original.database,

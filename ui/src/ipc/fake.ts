@@ -3306,10 +3306,10 @@ export class FakeApi implements Api {
     return structuredClone(connection);
   }
 
-  async dbConnectionDuplicate(id: string): Promise<DbConnection> {
-    await this.beforeDbCall("dbConnectionDuplicate", id);
+  async dbConnectionDuplicate(id: string, name: string): Promise<DbConnection> {
+    await this.beforeDbCall("dbConnectionDuplicate", id, name);
     const original = this.dbConnection(id);
-    const copy = this.persistDbConnection({ ...original, id: null, name: `${original.name} (bản sao)`, write_enabled: false, agent_access: false, password: this.dbPasswords.get(id) ?? null });
+    const copy = this.persistDbConnection({ ...original, id: null, name, write_enabled: false, agent_access: false, password: this.dbPasswords.get(id) ?? null });
     const catalog = this.seed.dbCatalog.get(id);
     if (catalog) this.seed.dbCatalog.set(copy.id, structuredClone(catalog));
     return copy;

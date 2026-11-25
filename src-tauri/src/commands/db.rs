@@ -44,9 +44,13 @@ pub async fn db_connection_save(
 }
 
 #[tauri::command]
-pub async fn db_connection_duplicate(app: AppHandle, id: String) -> Result<DbConnection, DbError> {
+pub async fn db_connection_duplicate(
+    app: AppHandle,
+    id: String,
+    name: String,
+) -> Result<DbConnection, DbError> {
     let pg = pg(&app)?;
-    blocking(move || pg.duplicate(&id)).await
+    blocking(move || pg.duplicate(&id, &name)).await
 }
 
 #[tauri::command]

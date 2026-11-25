@@ -428,7 +428,7 @@ ALTER TABLE db_connections ADD COLUMN environment TEXT NOT NULL DEFAULT 'none'
 #[derive(TS)] pub struct DbConnectionState { pub id: String, pub status: DbConnectionStatus }
 
 db_connection_save(input: DbConnectionInput, accept_unsafe_role: bool) -> Result<DbSaveOutcome, DbError>;
-db_connection_duplicate(id: String) -> Result<DbConnection, DbError>;   // "<name> (bản sao)"; write and agent off
+db_connection_duplicate(id: String, name: String) -> Result<DbConnection, DbError>; // localized name from caller; write and agent off
 db_connection_status() -> Vec<DbConnectionState>;                       // from the client cache; no network
 db_run(tab_id, connection_id, database, sql, explain, prod_confirm: Option<String>) -> Result<DbRun, DbError>;
 // new DbErrorKind: ProdConfirm (a write on prod without the database name typed), UnsafeRole (agent access on an unsafe role)
@@ -441,7 +441,8 @@ db_run(tab_id, connection_id, database, sql, explain, prod_confirm: Option<Strin
   `Unsafe` is returned for information; when `agent_access` is on and the role is unsafe, Save is refused with
   `UnsafeRole` unless `accept_unsafe_role`. A server that cannot be reached saves with `Unchecked`.
 - **Duplicate:** copies every field, sets `write_enabled = false` and `agent_access = false`, and copies the password
-  inside the core (`SecretStore` read then write under the new id). The password never crosses IPC.
+  inside the core (`SecretStore` read then write under the new id). The password never crosses IPC. The caller supplies
+  the name via `t("db.connection.copyName", { name })` (CEO review 25/11 15:10); the core never translates it.
 
 - [x] **Failing tests:**
   - `db_m17.rs`: `migration_m17_keeps_connections`, `environment_checked`;
@@ -473,6 +474,7 @@ password in logs (grep the diff). Migration on a database with rows.
   amber, DEV green; none shows nothing), status dot and text from `dbConnectionStatus` (read on open, after each
   connect/disconnect, and every 30 s only while the list is on screen), and a row menu: Kết nối / Ngắt kết nối, Sửa,
   Nhân bản, Xoá (two presses). Empty: "Thêm kết nối PostgreSQL" + "Dán chuỗi kết nối" (DB_CLIENT §7).
+- Duplicate passes `t("db.connection.copyName", { name: connection.name })` to `dbConnectionDuplicate(id, name)`.
 - The tag also shows on every tab of that connection, in the status line and in the write confirm.
 - Dialog: "Môi trường" select (Không đặt, dev, staging, prod). After Save, the role result shows in the dialog:
   Safe → nothing; Unsafe → the existing warning and the read-only role snippet; Unchecked → "Chưa kiểm tra được quyền

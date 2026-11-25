@@ -324,11 +324,11 @@ async fn duplicate_copies_password_inside_core_and_resets_write_and_agent() {
     input.agent_access = true;
     input.password = Some(Password("duplicate-private".into()));
     let original = pg.save(input, true).await.unwrap().connection;
-    let result = pg.duplicate(&original.id);
+    let result = pg.duplicate(&original.id, "Staging (copy)");
     assert!(result.is_ok(), "duplicate must succeed: {result:?}");
     let copy = result.unwrap();
     assert_ne!(copy.id, original.id);
-    assert_eq!(copy.name, format!("{} (bản sao)", original.name));
+    assert_eq!(copy.name, "Staging (copy)");
     assert_eq!(copy.environment, DbEnvironment::Staging);
     assert_eq!(
         (
@@ -364,7 +364,7 @@ async fn duplicate_never_returns_password() {
     let mut input = cluster.input("postgres");
     input.password = Some(Password("ipc-private-canary".into()));
     let original = pg.save(input, false).await.unwrap();
-    let result = pg.duplicate(&original.connection.id);
+    let result = pg.duplicate(&original.connection.id, "Safe copy");
     assert!(
         result.is_ok(),
         "duplicate must return a connection: {result:?}"

@@ -23,7 +23,7 @@ it.each([
   ["db_connections_list", {}, () => api.dbConnectionsList()],
   ["db_connection_save", { input, acceptUnsafeRole: false }, () => api.dbConnectionSave(input)],
   ["db_connection_save", { input, acceptUnsafeRole: true }, () => api.dbConnectionSave(input, true)],
-  ["db_connection_duplicate", { id: connectionId }, () => api.dbConnectionDuplicate(connectionId)],
+  ["db_connection_duplicate", { id: connectionId, name: "Sales (copy)" }, () => api.dbConnectionDuplicate(connectionId, "Sales (copy)")],
   ["db_connection_status", {}, () => api.dbConnectionStatus()],
   ["db_connection_delete", { id: connectionId }, () => api.dbConnectionDelete(connectionId)],
   ["db_connection_test", { input }, () => api.dbConnectionTest(input)],

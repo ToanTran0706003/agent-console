@@ -441,7 +441,7 @@ export interface Api {
   /** Creates (`input.id` null) or edits a connection. `input.password`: `null` keeps the saved one, `""` removes it, other text replaces it. Rejects `invalid` (empty name, host, database or user, port 0, a colour that is not one of the six) and `not_found` (an unknown id). */
   dbConnectionSave(input: DbConnectionInput, acceptUnsafeRole?: boolean): Promise<DbSaveOutcome>;
   /** Copies the connection and its secret inside the core, with writing and agent access off. */
-  dbConnectionDuplicate(id: string): Promise<DbConnection>;
+  dbConnectionDuplicate(id: string, name: string): Promise<DbConnection>;
   /** Cached status of every saved connection; never connects to a server. */
   dbConnectionStatus(): Promise<DbConnectionState[]>;
   /** Removes the connection and its saved password. Rejects `not_found` for an unknown id. */

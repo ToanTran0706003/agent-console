@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { FakeApi } from "./fake";
+import { setLanguage, t } from "../i18n";
 
 // S-DB-13
 it("fake_save_outcome_duplicate_status_and_prod_confirm", async () => {
@@ -10,8 +11,8 @@ it("fake_save_outcome_duplicate_status_and_prod_confirm", async () => {
   expect(outcome).toMatchObject({ connection: { name: input.name, environment: "prod" }, role: { unsafe: { superuser: true, can_write: true } } });
   const { connection } = outcome;
   await expect(api.dbConnectionSave(input, false)).rejects.toMatchObject({ kind: "unsafe_role" });
-  const copy = await api.dbConnectionDuplicate(connection.id);
-  expect(copy).toMatchObject({ name: "Prod safety (bản sao)", environment: "prod", write_enabled: false, agent_access: false, has_password: true });
+  const copy = await api.dbConnectionDuplicate(connection.id, "Prod safety (copy)");
+  expect(copy).toMatchObject({ name: "Prod safety (copy)", environment: "prod", write_enabled: false, agent_access: false, has_password: true });
   expect(copy.id).not.toBe(connection.id);
   expect(JSON.stringify({ outcome, copy, calls: api.calls })).not.toContain("m17-private");
   expect(await api.dbConnectionStatus()).toContainEqual({ id: connection.id, status: "idle" });
@@ -23,6 +24,21 @@ it("fake_save_outcome_duplicate_status_and_prod_confirm", async () => {
   await expect(api.dbRun("prod", connection.id, connection.database, "SELECT 1", null, null)).resolves.toMatchObject({ read_only: true });
   await api.dbDisconnect(connection.id);
   expect(await api.dbConnectionStatus()).toContainEqual({ id: connection.id, status: "idle" });
+});
+
+// S-DB-13
+it.each([ ["vi", "Sales (bản sao)"], ["en", "Sales (copy)"] ] as const)("duplicate_name_comes_from_t_in_%s", async (language, expected) => {
+  setLanguage(language);
+  try {
+    const api = new FakeApi();
+    const [original] = await api.dbConnectionsList();
+    const name = t("db.connection.copyName", { name: "Sales" });
+    expect(name).toBe(expected);
+    const copy = await api.dbConnectionDuplicate(original!.id, name);
+    expect(copy.name).toBe(expected);
+  } finally {
+    setLanguage("vi");
+  }
 });
 
 // S-DB-13
