@@ -89,7 +89,8 @@ export function ChatHeader(props: { session: Session }) {
           {s.agent !== defaultAgent ? <span className="agpill">{t(`agent.${s.agent}`)}</span> : null}
         </div>
       </div>
-      {s.state === "disconnected" && s.mode === "terminal" && s.host_id !== "local" && <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(reconnecting ? "vm22.reconnecting" : "vm22.reconnect")} disabled={reconnecting || !host?.enabled} aria-busy={reconnecting} onClick={() => {
+      {/* While the terminal reconnects by itself, its card offers Thử ngay (S-UB-13). */}
+      {s.state === "disconnected" && s.mode === "terminal" && s.host_id !== "local" && !s.reconnect && <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(reconnecting ? "vm22.reconnecting" : "vm22.reconnect")} disabled={reconnecting || !host?.enabled} aria-busy={reconnecting} onClick={() => {
         if (reconnectingRef.current.has(s.id)) return;
         reconnectingRef.current.add(s.id); setPendingReconnects(new Set(reconnectingRef.current));
         void api.sessionReconnect(s.id).catch(e => flash(describeError(e))).finally(() => { reconnectingRef.current.delete(s.id); setPendingReconnects(new Set(reconnectingRef.current)); });
