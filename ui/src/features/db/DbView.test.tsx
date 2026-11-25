@@ -1,6 +1,6 @@
 import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import appSource from "../../app/App.tsx?raw";
 import App from "../../app/App";
 import dbStyles from "./db.css?raw";
@@ -8,9 +8,11 @@ import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import type { ConnectionDialog } from "./ConnectionDialog";
 import DbView from "./DbView";
+import { useDbWorkspace } from "../../state/dbWorkspace";
 
 const dialog = vi.hoisted(() => vi.fn<typeof ConnectionDialog>(() => null));
 vi.mock("./ConnectionDialog", () => ({ ConnectionDialog: dialog }));
+beforeEach(() => { localStorage.removeItem("ac.db.workspace"); localStorage.removeItem("ac.db.workspace.trimmed"); });
 afterEach(() => vi.useRealTimers());
 
 // findBy and waitFor give up after 1 s by default, which fits work that is quick. A step here renders the whole <App /> in jsdom and loads the tree
@@ -207,6 +209,8 @@ test.each([
   else {
     expect(tab === null).toBe(true);
     expect(info).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Truy vấn mới" }));
+    expect(useDbWorkspace.getState().workspace.tabs[0]).toHaveProperty("database", saved.database);
   }
 });
 
@@ -460,7 +464,8 @@ test("resizes the tree panel by keyboard, clamps the width and restores it on re
     for (let i = 0; i < 24; i++) fireEvent.keyDown(handle, { key: "ArrowRight" });
     expect(handle).toHaveAttribute("aria-valuenow", "360");
     fireEvent.click(screen.getByRole("button", { name: /Xem song song/ }));
-    await waitFor(() => expect(handle).not.toBeInTheDocument());
+    expect(handle).toBeInTheDocument();
+    expect(handle).not.toBeVisible();
     fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
     expect(await screen.findByRole("separator", { name: "Độ rộng cây cơ sở dữ liệu" })).toHaveAttribute("aria-valuenow", "360");
   } finally {

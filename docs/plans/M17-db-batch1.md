@@ -129,8 +129,9 @@ section 16 (`~/.claude/dossiers/agent-console/2026-11-16-implement/mockups/audit
 
 ## Edge cases (each has a red test in the task named)
 
-- **A saved workspace points at a deleted connection or database:** its tabs are dropped with one Notice. T01
-  `deleted_connection_tabs_are_dropped_with_notice`.
+- **A saved workspace points at a deleted connection:** its tabs are dropped with one Notice. T01
+  `deleted_connection_tabs_are_dropped_with_notice`. CEO review T01 R1: preserve SQL for an unlisted database;
+  the CONNECT-filtered catalog cannot prove deletion. An explicit run reports the server error instead.
 - **Saved workspace unreadable or from a newer version:** start empty, keep nothing broken. T01
   `corrupt_saved_workspace_starts_empty`.
 - **Hidden DB view and shortcuts:** Ctrl+Enter in the chat never runs SQL. T01 `hidden_db_view_owns_no_shortcuts`.
@@ -298,7 +299,7 @@ export function restore(raw: string | null, connections: DbConnection[]): { work
 - A cursor still open when the view hides stays open; the server's 5-min idle close (DB_CLIENT §5) applies and
   "Tải thêm" then says the result expired, with Chạy lại.
 
-- [ ] **Failing tests** (`// S-DB-10`):
+- [x] **Failing tests** (`// S-DB-10`):
   - `dbWorkspace.test.ts`: `persistable_drops_rows_and_error_detail`, `persistable_caps_tabs_and_sql`,
     `restore_drops_unknown_connections`, `corrupt_saved_workspace_starts_empty`, `newer_version_starts_empty`,
     `panel_width_migrated_once`;
@@ -307,7 +308,7 @@ export function restore(raw: string | null, connections: DbConnection[]): { work
     `workspace_never_persists_rows_passwords_or_error_detail` (inspects `localStorage` after a failed run and a
     connection save), `deleted_connection_tabs_are_dropped_with_notice`, `hidden_db_view_owns_no_shortcuts`
     (Ctrl+Enter in the chat composer while the DB view is hidden calls no `dbRun`).
-- [ ] **Verify:** `npm --prefix ui test -- src/state/dbWorkspace.test.ts src/features/db`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state/dbWorkspace.test.ts src/features/db`; `npm run check`.
 
 **Review:** data loss (debounce plus flush; nothing typed is lost on view switch); privacy (what reaches
 `localStorage`); UX: restored, expired and dropped states; Vietnamese wording. **Benchmark:** DataGrip and TablePlus

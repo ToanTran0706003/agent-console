@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { DbRun } from "../../bindings/DbRun";
+import { useDbWorkspace, useDbMemory } from "../../state/dbWorkspace";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { composing } from "../../ui/hotkeys";
@@ -23,8 +24,12 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
   const t = useT();
   const filterErrorId = useId();
   const paging = useDbPaging(tabId);
-  const [draft, setDraft] = useState("");
-  const [outcome, setOutcome] = useState<Outcome>();
+  const objectId = tabId.startsWith("data:") ? tabId.slice(5) : tabId;
+  const saved = useDbWorkspace(state => state.workspace.tabs.find(tab => tab.id === objectId));
+  const patch = useDbWorkspace(state => state.patchTab);
+  const initialRequest = useRef<Request>({ filter: saved?.kind === "object" ? saved.dataFilter ?? "" : "", sort: saved?.kind === "object" && saved.dataSort ? { column: saved.dataSort.column, direction: saved.dataSort.desc ? "DESC" : "ASC" } : undefined });
+  const [draft, setDraft] = useState(initialRequest.current.filter);
+  const [outcome, setOutcome] = useDbMemory<Outcome>(tabId);
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [failure, setFailure] = useState<{ problem: unknown; request: Request }>();
@@ -64,6 +69,7 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
     setInvalid(false);
     setFailure(undefined);
     const { filter, sort } = request;
+    patch(objectId, { dataFilter: filter, dataSort: sort ? { column: sort.column, desc: sort.direction === "DESC" } : undefined });
     let sql = `SELECT * FROM ${quoteIdentifier(schema)}.${quoteIdentifier(name)}`;
     if (filter) sql += ` WHERE ${filter}`;
     // On its own line: a line comment ending the filter must not swallow the ORDER BY.
@@ -98,12 +104,12 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
       running.current = false;
       if (live.current) setBusy(false);
     }
-  }, [api, closing, connectionId, database, name, pendingPage, resetPaging, schema, tabId]);
+  }, [api, closing, connectionId, database, name, pendingPage, resetPaging, schema, tabId, patch, objectId]);
 
   useEffect(() => {
     if (!active || blocked || started.current) return;
     let live = true;
-    queueMicrotask(() => { if (live) void run({ filter: "" }); });
+    queueMicrotask(() => { if (live) void run(initialRequest.current); });
     return () => { live = false; };
   }, [active, blocked, busy, run]);
 

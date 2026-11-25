@@ -15,9 +15,9 @@ import { DbTree } from "./DbTree";
 import { dataTabId, hasStructure, objectKey, objectLabel, type ObjectLocation, type QueryCatalog } from "./catalog";
 import { DbFailure, DbLoading, DbReconnect, useDbRequest } from "./requests";
 import "./db.css";
+import { flushDbWorkspace, useDbWorkspace, type DbTabState } from "../../state/dbWorkspace";
 
-type QueryTab = { id: string; connectionId: string; database: string; number: number; name?: string };
-type Tab = { id: string; connectionId: string; location: ObjectLocation } | QueryTab;
+type Tab = DbTabState;
 type TabsState = { all: Tab[]; active: string | null };
 type DialogTarget = { connection: DbConnection | null; startWithUri?: boolean };
 
@@ -26,21 +26,9 @@ function cursorTabId(tab: Tab) {
   if (hasStructure(tab.location.object.kind)) return dataTabId(tab.id);
 }
 
-const WIDTH_KEY = "ac.db.panelWidth";
 const MIN_WIDTH = 240;
 const MAX_WIDTH = 360;
-const DEFAULT_WIDTH = 280;
 const clamp = (width: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(width)));
-
-function savedWidth() {
-  try {
-    const saved = Number(localStorage.getItem(WIDTH_KEY) ?? DEFAULT_WIDTH);
-    return Number.isFinite(saved) ? clamp(saved) : DEFAULT_WIDTH;
-  } catch {
-    return DEFAULT_WIDTH;
-  }
-}
-
 function connectionColor({ color }: DbConnection): CSSProperties {
   return { "--db-connection-color": PROJECT_COLORS.find(swatch => swatch === color) ?? "var(--muted-foreground)" } as CSSProperties;
 }
@@ -51,11 +39,18 @@ function withoutTabs(state: TabsState, remove: (tab: Tab) => boolean): TabsState
   return { all, active: all.some(tab => tab.id === state.active) ? state.active : all[Math.min(index, all.length - 1)]?.id ?? null };
 }
 
-export default function DbView() {
+export default function DbView({ visible = true }: { visible?: boolean }) {
   const api = useApi();
   const t = useT();
-  const [width, setWidth] = useState(savedWidth);
-  const [requestedId, setRequestedId] = useState<string>();
+  const workspace = useDbWorkspace(state => state.workspace);
+  const initialized = useDbWorkspace(state => state.initialized);
+  const dropped = useDbWorkspace(state => state.dropped);
+  const trimmed = useDbWorkspace(state => state.trimmed);
+  const update = useDbWorkspace(state => state.update);
+  const width = workspace.panelWidth;
+  const setWidth = (panelWidth: number) => update(w => ({ ...w, panelWidth }));
+  const requestedId = workspace.currentConnectionId;
+  const setRequestedId = (id?: string) => update(w => ({ ...w, currentConnectionId: id ?? null }));
   const [disconnectedIds, setDisconnectedIds] = useState(new Set<string>());
   const [disconnect, setDisconnect] = useState<{ id: string; pending: true } | { id: string; pending: false; error: unknown }>();
   const [menu, setMenu] = useState(false);
@@ -64,8 +59,17 @@ export default function DbView() {
   const tree = useRef<HTMLDivElement>(null);
   const [dialog, setDialog] = useState<DialogTarget>();
   const [filter, setFilter] = useState("");
-  const [tabs, setTabs] = useState<TabsState>({ all: [], active: null });
-  const [selectedDatabase, setSelectedDatabase] = useState<{ connectionId: string; name: string }>();
+  const tabs: TabsState = { all: workspace.tabs, active: workspace.activeTabId };
+  function setTabs(change: TabsState | ((state: TabsState) => TabsState)) {
+    update(w => {
+      const next = typeof change === "function" ? change({ all: w.tabs, active: w.activeTabId }) : change;
+      return { ...w, tabs: next.all, activeTabId: next.active };
+    });
+  }
+  const selectedDatabase = requestedId && workspace.selectedDatabase[requestedId] ? { connectionId: requestedId, name: workspace.selectedDatabase[requestedId]! } : undefined;
+  function setSelectedDatabase(value?: { connectionId: string; name: string }) {
+    if (value) update(w => ({ ...w, selectedDatabase: { ...w.selectedDatabase, [value.connectionId]: value.name } }));
+  }
   const [catalog, setCatalog] = useState<Record<string, QueryCatalog>>({});
   const [closeError, setCloseError] = useState<{ id: string; error: unknown }>();
   const nextQuery = useRef(1);
@@ -78,7 +82,13 @@ export default function DbView() {
   const [savedConnections, setSavedConnections] = useState<{ base: DbConnection[]; data: DbConnection[] }>();
 
   useLayoutEffect(() => {
-    if (list.state.status === "ready") latestList.current = list.state.data;
+    if (list.state.status === "ready") {
+      latestList.current = list.state.data;
+      useDbWorkspace.getState().initialize(list.state.data);
+      for (const tab of useDbWorkspace.getState().workspace.tabs) {
+        const id = cursorTabId(tab); if (id) openCursors.current.add(id);
+      }
+    }
   }, [list.state]);
 
   useEffect(() => {
@@ -124,11 +134,11 @@ export default function DbView() {
     });
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(WIDTH_KEY, String(width)); }
-    catch { /* The current width still works when storage is unavailable. */ }
-  }, [width]);
-
-  if (list.state.status === "loading") return <DbLoading region="view" />;
+    // shortcut: native quit may skip beforeunload, losing <500 ms of typing; upgrade by flushing on a Rust quit event.
+    window.addEventListener("beforeunload", flushDbWorkspace);
+    return () => { flushDbWorkspace(); window.removeEventListener("beforeunload", flushDbWorkspace); };
+  }, []);
+  if (list.state.status === "loading" || (list.state.status === "ready" && !initialized)) return <DbLoading region="view" />;
   if (list.state.status === "error") return <DbFailure error={list.state.error} retry={list.retry} page />;
   const listed = list.state.data;
   const connections = savedConnections?.base === listed ? savedConnections.data : listed;
@@ -152,7 +162,6 @@ export default function DbView() {
   function select(id: string) {
     if (id !== current?.id || disconnected) {
       setFilter("");
-      setSelectedDatabase(undefined);
     }
     setRequestedId(id);
     reconnect(id);
@@ -181,16 +190,16 @@ export default function DbView() {
     }
     setTabs(state => ({
       active: id,
-      all: state.all.some(tab => tab.id === id) ? state.all : [...state.all, { id, connectionId, location }],
+      all: state.all.some(tab => tab.id === id) ? state.all : [...state.all, { kind: "object", id, connectionId, location, mode: "data", preview: false }],
     }));
   }
 
   function openQuery(connection: DbConnection) {
     const id = crypto.randomUUID();
     const database = selectedDatabase?.connectionId === connection.id ? selectedDatabase.name : connection.database;
-    const number = nextQuery.current++;
+    const number = Math.max(nextQuery.current++, ...tabs.all.map(tab => tab.kind === "query" ? tab.number + 1 : 1));
     openCursors.current.add(id);
-    setTabs(state => ({ active: id, all: [...state.all, { id, connectionId: connection.id, database, number }] }));
+    setTabs(state => ({ active: id, all: [...state.all, { kind: "query", id, connectionId: connection.id, database, number, sql: "" }] }));
   }
 
   function closeCursor(id: string) {
@@ -207,6 +216,7 @@ export default function DbView() {
   }
 
   function closeTab(tab: Tab) {
+    useDbWorkspace.setState(state => ({ memory: Object.fromEntries(Object.entries(state.memory).filter(([id]) => id !== tab.id && id !== dataTabId(tab.id))) }));
     const id = cursorTabId(tab);
     if (id !== undefined) closeCursor(id);
   }
@@ -221,6 +231,10 @@ export default function DbView() {
   }
 
   return <>
+    {dropped > 0 && <p className="db-query-message" role="status">{t("db.workspace.dropped", { count: dropped })}
+      <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.workspace.dismiss")} onClick={() => useDbWorkspace.setState({ dropped: 0 })}><Icon name="x" size={12} /></button></p>}
+    {trimmed && <p className="db-query-message" role="status">{t("db.workspace.trimmed")}
+      <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.workspace.dismiss")} onClick={() => useDbWorkspace.setState({ trimmed: false })}><Icon name="x" size={12} /></button></p>}
     {current ? (
       <section className="db-view" aria-label={t("db.title")}>
         <aside className="db-panel" style={{ width }}>
@@ -232,7 +246,7 @@ export default function DbView() {
                 <span className="db-ellipsis">{current.name}</span><Icon name="chevd" size={12} />
               </button>
             </Tooltip>
-            {menu && <Menu label={t("db.connections")} anchor={picker.current ?? undefined} onClose={() => setMenu(false)}
+            {visible && menu && <Menu label={t("db.connections")} anchor={picker.current ?? undefined} onClose={() => setMenu(false)}
               items={[
                 ...connections.map(connection => ({
                   kind: "item" as const, label: connection.name, checked: connection.id === current.id, onSelect: () => select(connection.id),
@@ -256,7 +270,7 @@ export default function DbView() {
           </div>
         </aside>
         <PanelSeparator width={width} onChange={setWidth} />
-        <DbTabs state={tabs} connections={connections} reconnectNotice={reconnectNotice} catalog={catalog}
+        <DbTabs visible={visible} state={tabs} connections={connections} reconnectNotice={reconnectNotice} catalog={catalog}
           closingCursors={closingCursors.current}
           closeFailure={closeError && <DbFailure error={closeError.error} retry={() => closeCursor(closeError.id)} />}
           onNew={() => openQuery(current)} newDisabled={disconnected || Boolean(disconnect?.pending)}
@@ -284,7 +298,7 @@ export default function DbView() {
         </div>
       </section>
     )}
-    {dialog && <ConnectionDialog connection={dialog.connection} startWithUri={dialog.startWithUri}
+    {visible && dialog && <ConnectionDialog connection={dialog.connection} startWithUri={dialog.startWithUri}
       onClose={() => setDialog(undefined)}
       onSaved={connection => {
         const base = latestList.current;
@@ -299,7 +313,7 @@ export default function DbView() {
           previous.database !== connection.database || previous.username !== connection.username)) {
           // Close tabs from the old target. Their object names may not exist on the new target.
           closeConnectionTabs(connection.id);
-          setSelectedDatabase(undefined);
+          update(w => ({ ...w, selectedDatabase: Object.fromEntries(Object.entries(w.selectedDatabase).filter(([id]) => id !== connection.id)) }));
           setFilter("");
         }
         setDialog(undefined);
@@ -312,11 +326,11 @@ export default function DbView() {
         setDialog(undefined);
         if (id === current?.id) {
           setRequestedId(undefined);
-          setSelectedDatabase(undefined);
           setDisconnect(undefined);
           setFilter("");
         }
         reconnect(id);
+        update(w => ({ ...w, selectedDatabase: Object.fromEntries(Object.entries(w.selectedDatabase).filter(([key]) => key !== id)) }));
         closeConnectionTabs(id);
         list.retry();
       }} />}
@@ -347,7 +361,8 @@ function PanelSeparator({ width, onChange }: { width: number; onChange: (width: 
 }
 
 function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose, onNew, newDisabled,
-  onRename, catalog, onColumns, closeFailure, closingCursors }: {
+  onRename, catalog, onColumns, closeFailure, closingCursors, visible }: {
+  visible: boolean;
   state: TabsState; connections: DbConnection[]; reconnectNotice(id: string): JSX.Element | undefined;
   onFocusTree(): void; onSelect(id: string): void; onClose(tab: Tab, state: TabsState): void;
   onNew(): void; newDisabled: boolean; onRename(id: string, name: string): void;
@@ -455,10 +470,10 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
         <div className={`db-tab-panel${"location" in tab ? "" : " db-query-panel"}`} key={tab.id} role="tabpanel" id={`${prefix}-panel-${index}`}
           aria-labelledby={`${prefix}-tab-${index}`} hidden={state.active !== tab.id}>
           {"location" in tab
-            ? <DbTable tabId={tab.id} active={state.active === tab.id} closing={closingCursors.get(dataTabId(tab.id))}
+            ? <DbTable tabId={tab.id} active={visible && state.active === tab.id} closing={closingCursors.get(dataTabId(tab.id))}
                 connectionId={tab.connectionId} location={tab.location} label={labelFor(tab)} onColumns={onColumns}
                 blocked={reconnectNotice(tab.connectionId)} />
-            : <DbQuery tabId={tab.id} connection={tab.connection} database={tab.database} label={labelFor(tab)} active={state.active === tab.id}
+            : <DbQuery tabId={tab.id} connection={tab.connection} database={tab.database} label={labelFor(tab)} active={visible && state.active === tab.id}
                 blocked={reconnectNotice(tab.connectionId)} completions={catalog[JSON.stringify([tab.connectionId, tab.database])]} />}
         </div>
     ))}

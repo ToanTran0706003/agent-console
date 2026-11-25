@@ -16,6 +16,7 @@ import "./DbView";
 configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
+  localStorage.removeItem("ac.db.workspace"); localStorage.removeItem("ac.db.workspace.trimmed");
   // jsdom has no Range layout. CodeMirror measures its rendered text on the next frame.
   Object.defineProperties(Range.prototype, {
     getClientRects: { configurable: true, value: () => [] },
@@ -265,9 +266,16 @@ test("shows query status and history text through shared tooltips", async () => 
     fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
   }
   tooltip(screen.getByText("Kho bán hàng (production) · banhang"));
-  tooltip(screen.getByText("0 dòng"));
-  tooltip(screen.getByText("0 ms"));
+  expect(document.querySelector(".db-query-status")).toHaveTextContent(/^Chỉ đọc$/);
+  enterSql(editor, "select 42");
+  shortcut(editor, "Enter");
+  await screen.findByRole("gridcell", { name: "42" });
+  const status = within(document.querySelector<HTMLElement>(".db-query-status")!);
+  tooltip(status.getByText("1 dòng"));
+  tooltip(status.getByText(/\d+ ms/));
   const sql = "UPDATE don_hang SET x = 1";
+  const view = EditorView.findFromDOM(editor)!;
+  act(() => view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }));
   enterSql(editor, sql);
   shortcut(editor, "Enter");
   await screen.findByRole("alert");
@@ -408,4 +416,3 @@ test("shows the highest-cost plan node and restores history into the editor", as
   expect(api.dbRun).toHaveBeenCalledTimes(1);
   expect(api.dbRun).toHaveBeenCalledWith(expect.any(String), "db-production", "banhang", "select 123", { analyze: false });
 });
-

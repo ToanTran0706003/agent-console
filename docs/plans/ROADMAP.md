@@ -348,7 +348,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 Song song (∥) với milestone khác: T02, T07–T10 (chỉ file trong `ui/src/features/db/` và `ui/src/state/dbWorkspace.ts`). T03, T04, T06 thêm IPC: gộp lần lượt. Test Rust chỉ dùng cụm PostgreSQL tạm (`AC_PG_BIN`), không bao giờ kết nối tới máy chủ của người dùng hay đọc mật khẩu đã lưu. Mỗi task UI so với DataGrip, TablePlus, DBeaver, pgAdmin, Beekeeper, qua review tiếng Việt và review UX ngoài code review. Sau đợt 1 (cần duyệt riêng): lưu câu hay dùng, định dạng SQL (cần thư viện `sql-formatter`), agent tự truy vấn chỉ đọc (DB-R3), sơ đồ ER, SSH tunnel, sửa dữ liệu trong lưới.
 
 - [x] M17-T00 Docs: SPEC §17 S-DB-10..17, ARCHITECTURE §18, plan, roadmap, accepted gaps
-- [ ] M17-T01 Màn DB luôn giữ (không huỷ khi đổi màn); lưu và khôi phục tab, SQL, thông tin lần chạy (không lưu dữ liệu dòng, mật khẩu) (mất dữ liệu)
+- [x] M17-T01 Màn DB luôn giữ (không huỷ khi đổi màn); lưu và khôi phục tab, SQL, thông tin lần chạy (không lưu dữ liệu dòng, mật khẩu) (mất dữ liệu)
 - [ ] M17-T02 EXPLAIN đúng: BUFFERS khi ANALYZE, thời gian riêng × loops, ước tính/thực tế, điều kiện, nút tốn nhất theo thời gian riêng
 - [ ] M17-T03 Xuất CSV/JSON/Markdown từ kết quả, ghi rõ chạy lại chỉ đọc không giới hạn dòng, Huỷ xoá file dở + FakeApi
 - [ ] M17-T04 Migration môi trường; gõ tên CSDL khi ghi vào prod (kiểm ở core); kiểm tra quyền khi Lưu; nhân bản; trạng thái kết nối + FakeApi (review bảo mật)
