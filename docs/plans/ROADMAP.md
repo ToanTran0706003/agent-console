@@ -404,7 +404,7 @@ Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (b�
 - [x] M19-T00 Đặc tả, kiến trúc, truy vết
 - [x] M19-T01 Sao lưu file DB trước khi nâng cấp schema (migration, mất dữ liệu)
 - [x] M19-T02 Cam kết không telemetry: test chặn API mạng ở Rust và UI + dòng Quyền riêng tư trong Giới thiệu
-- [ ] M19-T03 Mọi tiến trình con ẩn cửa sổ, không symlink (test quét mã) + bước cài trên tài khoản Windows sạch
+- [x] M19-T03 Mọi tiến trình con ẩn cửa sổ, không symlink (test quét mã) + bước cài trên tài khoản Windows sạch
 - [ ] M19-T04 Giới hạn dung lượng lưu của input công cụ (64 KiB/giá trị) và diff (512 KiB)
 - [ ] M19-T05 Dữ liệu ứng dụng trong Cài đặt › Nâng cao: dung lượng + Thu gọn + Mở thư mục (DB)
 - [ ] M19-T06 Đọc ảnh chat an toàn (danh sách cho phép, kiểm nội dung) + phân loại đính kèm theo nội dung (review bảo mật)

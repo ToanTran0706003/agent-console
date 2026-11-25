@@ -132,10 +132,15 @@ consistent file.
 - RELEASE.md: "Install on a clean Windows user account (no Developer Mode, not an administrator); start one Chat and one
   Terminal session; no console window flashes."
 
-- [ ] **Failing tests** (`// S-HD-3`): the three guards, each proven red with a temporary offending line.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test source_guards`; `npm run check`.
+- [x] **Failing tests** (`// S-HD-3`): the three guards, each proven red with a temporary offending line.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test source_guards`; `npm run check`.
 
 **Benchmark:** t3code flashed 43 `cmd.exe` windows every 5 minutes (#2537) and broke without Developer Mode (#14325).
+> NOTE (25/11, CEO): `std::process::Command` as a type stays allowed (callers receive one from `proc::cmd`); only the
+> constructor is checked. Link creation is matched as `fs::symlink_file(` / `fs::symlink_dir(` / `fs::symlink(` /
+> `CreateSymbolicLink` / a `mklink` without `/J`, so the read-only `is_symlink_dir()` is not a hit; hard links
+> (`hosts/sshkey.rs`) need no right and stay allowed. Red: a temporary probe module (`Command::new`, `symlink_file`) and
+> `creation_flags(0)` in `proc::cmd` failed all three guards.
 
 ---
 

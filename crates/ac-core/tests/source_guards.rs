@@ -1,5 +1,5 @@
-//! Promises kept by reading the shipped source (SPEC §25): what the app may do on the network (S-HD-2). Test code is
-//! left out: whole test-only files, and every item under `#[cfg(test)]`.
+//! Promises kept by reading the shipped source (SPEC §25): what the app may do on the network (S-HD-2), how it starts
+//! processes and makes links (S-HD-3). Test code is left out: whole test-only files, and every item under `#[cfg(test)]`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -180,4 +180,72 @@ fn test_items_are_left_out() {
         .map(|(_, l)| l)
         .collect();
     assert_eq!(kept, ["fn d() {}"]);
+}
+
+/// Every shipped `(file:line)` whose code (comments cut) satisfies `hit`.
+fn lines_where(hit: impl Fn(&str) -> bool) -> Vec<String> {
+    shipped_lines()
+        .into_iter()
+        .filter(|(_, _, line)| hit(line.split("//").next().unwrap_or("")))
+        .map(|(file, n, _)| format!("{file}:{n}"))
+        .collect()
+}
+
+// S-HD-3
+#[test]
+fn process_starts_use_the_helper() {
+    let commands = lines_where(|code| code.contains("Command::new("));
+    assert!(
+        commands
+            .iter()
+            .all(|at| at.starts_with("crates/ac-core/src/proc.rs:")),
+        "start processes through proc::cmd, which hides the console window: {commands:?}"
+    );
+    assert_eq!(
+        commands.len(),
+        1,
+        "proc::cmd is the one constructor: {commands:?}"
+    );
+    let ptys = lines_where(|code| code.contains("CommandBuilder::new("));
+    assert!(
+        !ptys.is_empty()
+            && ptys
+                .iter()
+                .all(|at| at.starts_with("crates/ac-core/src/pty.rs:")),
+        "terminals start only in pty.rs (ConPTY has no window of its own): {ptys:?}"
+    );
+}
+
+// S-HD-3
+#[test]
+fn helper_sets_create_no_window() {
+    let text = fs::read_to_string(repo().join("crates/ac-core/src/proc.rs")).unwrap();
+    assert!(text.contains("const CREATE_NO_WINDOW: u32 = 0x0800_0000;"));
+    let body = &text[text.find("pub fn cmd(").expect("proc::cmd")..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(
+        body.contains("Command::new(program)")
+            && body.contains("c.creation_flags(CREATE_NO_WINDOW);"),
+        "{body}"
+    );
+}
+
+// S-HD-3
+#[test]
+fn no_symbolic_links() {
+    let made = lines_where(|code| {
+        [
+            "fs::symlink_file(",
+            "fs::symlink_dir(",
+            "fs::symlink(",
+            "CreateSymbolicLink",
+        ]
+        .iter()
+        .any(|p| code.contains(p))
+            || (code.contains("mklink") && !code.contains("/J"))
+    });
+    assert!(
+        made.is_empty(),
+        "a symbolic link needs Developer Mode or an administrator; use a junction (mklink /J): {made:?}"
+    );
 }
