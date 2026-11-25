@@ -18,6 +18,7 @@ import { HostHealth } from "./HostHealth";
 import { LostSessions } from "./LostSessions";
 import { HostTerminal as QuickTerminal } from "./HostTerminal";
 import { PrepareHost } from "./PrepareHost";
+import { RebootDialog } from "./RebootDialog";
 import "./host-panel.css";
 import "@xterm/xterm/css/xterm.css";
 
@@ -39,6 +40,7 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   const busyRef = useRef(false);
   const [quick, setQuick] = useState(false);
   const [prepare, setPrepare] = useState(false);
+  const [reboot, setReboot] = useState(false);
   const live = useRef(false);
   const allowed = useRef(eligible);
   allowed.current = eligible;
@@ -68,8 +70,10 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
       <button type="button" className="btn btn-ghost btn-sm" disabled={!eligible || !!busy || !path} aria-busy={busy === "vscode"} onClick={() => void act("vscode", () => api.hostOpenVscode(host.id, path!))}>{t(busy === "vscode" ? "vm22.opening" : "vm22.vscode")}</button>
       {host.enabled && (host.kind === "wsl" || host.kind === "ssh") && <button type="button" className="btn btn-outline btn-sm" aria-expanded={prepare} onClick={() => setPrepare(open => !open)}>{t("op14.title")}</button>}
+      {host.enabled && host.kind === "ssh" && <button type="button" className="btn btn-outline btn-sm" aria-haspopup="dialog" onClick={() => setReboot(true)}>{t("ub22.menu")}</button>}
       <button type="button" className="btn btn-ghost btn-sm" disabled={!eligible || !!busy} aria-expanded={quick} onClick={() => setQuick(open => !open)}>{t(quick ? "vm22.closeQuick" : "vm22.quick")}</button>
     </div>
+    {reboot && <RebootDialog host={host} onClose={() => setReboot(false)} />}
     {quick && eligible && <QuickTerminal hostId={host.id} />}
     {prepare && host.enabled && <PrepareHost host={host} eligible={eligible} onQuickTerminal={() => { setQuick(true); requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-modal-terminal] textarea")?.focus()); }} />}
     {error && <div className="modal-error" role="alert"><ErrorMessage error={error} /></div>}

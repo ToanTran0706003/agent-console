@@ -32,3 +32,15 @@
 .prepare-install { display: grid; gap: 8px; }
 
 .prepare-summary.ready { color: var(--status-success); }
+/* M13-T22: reboot dialog */
+.reboot-check { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px 16px; margin: 0 0 16px; }
+.reboot-check dt { color: var(--muted-foreground); }
+.reboot-check dd { margin: 0; font-variant-numeric: tabular-nums; }
+.reboot-form { display: grid; gap: 12px; }
+.reboot-mode { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.reboot-mode legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.reboot-mode > label { display: flex; align-items: center; gap: 8px; }
+.reboot-mode .reboot-wait { padding-left: 24px; }
+.reboot-mode .reboot-wait input { width: 96px; }
+.reboot-name { display: grid; gap: 6px; }
+.reboot-hint { display: block; padding: 8px; margin: 8px 0; border-radius: 6px; background: var(--hover-fill); overflow-wrap: anywhere; }

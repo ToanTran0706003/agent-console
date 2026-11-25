@@ -1,4 +1,5 @@
 import { FitAddon } from "@xterm/addon-fit";
+import { RebootBanner, terminalInputBlocked } from "../hosts/RebootDialog";
 import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITerminalOptions } from "@xterm/xterm";
@@ -204,7 +205,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     let openChain: Promise<unknown> = Promise.resolve();
     let firstSuccessfulOpen = Infinity;
     // A write or resize to a PTY that has exited rejects: the banner already says so.
-    const write = (data: string) => void api.ptyWrite(id, data).catch(() => {});
+    const write = (data: string) => { if (!terminalInputBlocked(session.host_id)) void api.ptyWrite(id, data).catch(() => {}); };
     const open = (restart = false) => {
       const generation = attachGeneration.current;
       // Share an in-flight or successful open for this generation. A failed open can be retried.
@@ -553,6 +554,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
           </Tooltip>
         </div>
       )}
+      <RebootBanner hostId={session.host_id} />
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
           <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(exit.code) })}</span>

@@ -1140,9 +1140,15 @@ only), `ui/src/features/terminal/TerminalView.tsx` (the waiting banner, input re
   - "ask again" after the max wait.
 - An app modal (S-GL-5).
 
-- [ ] **Failing tests:** `RebootDialog.test.tsx` (new; `// S-UB-7`, `// S-UB-8`): not offered for local, WSL or Docker; a wrong
+- [x] **Failing tests:** `RebootDialog.test.tsx` (new; `// S-UB-7`, `// S-UB-8`): not offered for local, WSL or Docker; a wrong
   name keeps the button disabled; the two presses for Now; Huỷ calls `rebootCancel`; the banner.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/terminal`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/terminal`; `npm run check`.
+
+> NOTE (25/11, CEO): the Now count is the number of host sessions in the states the core cuts (starting, working,
+> needs_permission, sleeping, disconnected), read from the session list; a change before the send is refused by the core
+> (`reboot_confirmation_changed`) and the check is read again. Restart stays disabled until the backup step knows whether
+> a backup is offered (BackupStep now reports `onPlan` only once the need is loaded — before, a fast click did nothing).
+> Preview: `?scenario=ssh-host` adds an SSH host. Shots: Desktop/agent-console-screenshots-25-11/M13/T22.
 
 ### Task M13-T23 (U): Watchdog tab, actions, rules, limits
 
