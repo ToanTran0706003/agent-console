@@ -153,6 +153,8 @@ const codes = {
   watchdog_local_unsupported: true,
   watchdog_processes_changed: true,
   storage_space: true,
+  image_refused: true,
+  image_missing: true,
 } satisfies Record<ErrorCode, true>;
 
 // S-DB-1

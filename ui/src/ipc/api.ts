@@ -1,3 +1,4 @@
+import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
 import type { Account } from "../bindings/Account";
@@ -402,6 +403,8 @@ export interface Api {
    * Returns `[]` if neither is present. Leaves the clipboard untouched.
    */
   attachmentsFromClipboard(): Promise<string[]>;
+  /** S-IMG-3: a picture the session may show; refused with `image_refused`, gone with `image_missing`. */
+  chatImage(sessionId: string, path: string): Promise<ChatImage>;
   /** `handler` gets the paths of the files dropped on the window; the returned function stops listening. */
   onFileDrop(handler: (paths: string[]) => void): () => void;
 

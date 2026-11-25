@@ -149,6 +149,8 @@ const TITLES: Record<ErrorCode, Key> = {
   watchdog_local_unsupported: "error.code.watchdog_local_unsupported",
   watchdog_processes_changed: "error.code.watchdog_processes_changed",
   storage_space: "error.code.storage_space",
+  image_refused: "error.code.image_refused",
+  image_missing: "error.code.image_missing",
 };
 
 function message(e: unknown): string {

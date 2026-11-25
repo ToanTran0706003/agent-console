@@ -149,4 +149,6 @@ export default {
   "error.code.watchdog_local_unsupported": "Máy này không hỗ trợ thao tác này",
   "error.code.watchdog_processes_changed": "Tiến trình đã thay đổi. Hãy xem lại rồi thử lại.",
   "error.code.storage_space": "Ổ đĩa không đủ chỗ trống để thu gọn. Cần trống ít nhất bằng dung lượng cơ sở dữ liệu.",
+  "error.code.image_refused": "Không thể hiển thị ảnh này.",
+  "error.code.image_missing": "Ảnh không còn.",
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

@@ -406,7 +406,13 @@ async fn first_message_bounds_branch_recipe_and_uses_slug_on_timeout() {
 fn oversized_image_does_not_change_session_or_transcript() {
     let t = setup("claude-steer.jsonl", true, false);
     let path = t._data.path().join("large.png");
-    extend_sparse(&std::fs::File::create(&path).unwrap(), 5 * 1024 * 1024 + 1).unwrap();
+    // S-IMG-1: an image by its content, so the size limit applies.
+    std::fs::write(&path, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+    extend_sparse(
+        &std::fs::OpenOptions::new().write(true).open(&path).unwrap(),
+        5 * 1024 * 1024 + 1,
+    )
+    .unwrap();
     let before = t.core.sessions.get(&t.session.id).unwrap();
     let transcript = t.core.sessions.open(&t.session.id, 0).unwrap().items;
     let error = t

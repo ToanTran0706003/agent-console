@@ -167,7 +167,10 @@ impl Attachment {
             ));
         }
         let path = std::path::absolute(path)?;
-        let Some(media_type) = Self::image_media_type(&path) else {
+        // S-IMG-1: the content decides, not the name.
+        let mut head = [0u8; 64];
+        let read = std::io::Read::read(&mut std::fs::File::open(&path)?, &mut head)?;
+        let Some(media_type) = crate::chat_image::chat_mime(&head[..read]) else {
             return Ok(Attachment::File { path });
         };
         if path.metadata()?.len() > 5 * 1024 * 1024 {
@@ -211,4 +214,32 @@ fn preview(content: &Value) -> String {
         _ => String::new(),
     };
     text.chars().take(400).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Attachment;
+
+    // S-IMG-1
+    #[test]
+    fn attachment_classified_by_content() {
+        let dir = crate::testing::temp_dir();
+        let png =
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89";
+        let fake = dir.path().join("notes.png");
+        std::fs::write(&fake, "just text").unwrap();
+        let real = dir.path().join("shot.dat");
+        std::fs::write(&real, png).unwrap();
+        assert!(matches!(
+            Attachment::from_path(fake.to_str().unwrap()).unwrap(),
+            Attachment::File { .. }
+        ));
+        assert!(matches!(
+            Attachment::from_path(real.to_str().unwrap()).unwrap(),
+            Attachment::Image {
+                media_type: "image/png",
+                ..
+            }
+        ));
+    }
 }

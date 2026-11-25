@@ -150,6 +150,8 @@ pub enum ErrorCode {
     WatchdogLocalUnsupported,
     WatchdogProcessesChanged,
     StorageSpace,
+    ImageRefused,
+    ImageMissing,
 }
 
 /// Every failure `ac-core` can report. Display preserves the original detail.

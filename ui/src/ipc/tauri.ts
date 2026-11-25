@@ -1,3 +1,4 @@
+import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
@@ -722,6 +723,10 @@ export class TauriApi implements Api {
 
   pickSavePath(defaultName: string, filters: SavePathFilter[]): Promise<string | null> {
     return save({ defaultPath: defaultName, filters });
+  }
+
+  chatImage(sessionId: string, path: string): Promise<ChatImage> {
+    return invoke<ChatImage>("chat_image", { sessionId, path });
   }
 
   attachmentsFromClipboard(): Promise<string[]> {

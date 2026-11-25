@@ -207,6 +207,7 @@ fn main() {
             commands::ubuntu::team_pending_count,
             commands::ubuntu::team_pending_discard,
             commands::sessions::sessions_list,
+            commands::sessions::chat_image,
             commands::sessions::session_create,
             commands::sessions::session_update,
             commands::sessions::session_delete,

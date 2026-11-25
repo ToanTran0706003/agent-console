@@ -1686,7 +1686,7 @@ mod tests {
     fn encode_user_keeps_unicode_and_attachments() {
         let dir = tempfile::tempdir().unwrap();
         let png = dir.path().join("a.PNG");
-        std::fs::write(&png, [0x89, b'P', b'N', b'G']).unwrap();
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
         let md = dir.path().join("notes.md");
         std::fs::write(&md, "x").unwrap();
         let atts = [
@@ -1707,7 +1707,7 @@ mod tests {
             .contains(&format!("@{}", md.display())));
         assert_eq!(
             c[1],
-            json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw=="}})
+            json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUg=="}})
         );
         assert!(Attachment::from_path("C:/missing.png").is_err());
     }
