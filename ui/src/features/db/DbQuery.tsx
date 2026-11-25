@@ -4,7 +4,8 @@ import type { DbExplain } from "../../bindings/DbExplain";
 import type { DbRejection } from "../../bindings/DbRejection";
 import type { DbRun } from "../../bindings/DbRun";
 import type { DbStatement } from "../../bindings/DbStatement";
-import { useT } from "../../i18n";
+import { formatDateTime, useT } from "../../i18n";
+import { useDbWorkspace, useDbMemory } from "../../state/dbWorkspace";
 import { useApi } from "../../ipc/context";
 import { dbRejectKey, isDbError } from "../../ipc/dbError";
 import { composing, useHotkey } from "../../ui/hotkeys";
@@ -59,7 +60,11 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const api = useApi();
   const t = useT();
   const id = useId();
-  const [sql, setSql] = useState("");
+  const tab = useDbWorkspace(state => state.workspace.tabs.find(item => item.id === tabId));
+  const saved = tab?.kind === "query" ? tab : undefined;
+  const patch = useDbWorkspace(state => state.patchTab);
+  const sql = saved?.sql ?? "";
+  const setSql = (sql: string) => patch(tabId, { sql });
   const text = useRef(sql);
   const selection = useRef<Selection | null>(null);
   const [errorRange, setErrorRange] = useState<{ from: number; to: number } | null>(null);
@@ -67,8 +72,9 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const [cancelError, setCancelError] = useState<unknown>(null);
   const paging = useDbPaging(tabId);
   const [phase, setPhase] = useState<"split" | "run" | "cancel">();
+  const [hasRun, setHasRun] = useState(false);
   const [confirm, setConfirm] = useState<{ execution: Execution; step: 1 | 2 }>();
-  const [outcome, setOutcome] = useState<Outcome>();
+  const [outcome, setOutcome] = useDbMemory<Outcome>(tabId);
   const [section, setSection] = useState<Section>("results");
   const [resultIndex, setResultIndex] = useState(0);
   const [menu, setMenu] = useState(false);
@@ -82,10 +88,13 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const previous = useRef<Request | null>(null);
   const live = useRef(false);
   const unavailable = useRef(blocked);
+  const visible = useRef(active);
+  useLayoutEffect(() => { visible.current = active; }, [active]);
   const writeEnabled = useRef(connection.write_enabled);
   const workspace = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; size: number } | null>(null);
-  const [editorSize, setEditorSize] = useState(40);
+  const editorSize = saved?.editorSize ?? 40;
+  const setEditorSize = (editorSize: number) => patch(tabId, { editorSize });
   useLayoutEffect(() => { unavailable.current = blocked; }, [blocked]);
   useLayoutEffect(() => { writeEnabled.current = connection.write_enabled; }, [connection.write_enabled]);
   useLayoutEffect(() => {
@@ -101,8 +110,10 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     setErrorRange(null);
   }
 
-  function showError(problem: unknown, requestText: string, offset: number) {
+  function showError(problem: unknown, requestText: string, offset: number, keyword = "", durationMs = 0) {
     setError(problem);
+    patch(tabId, { lastRun: { keyword, rows: null, durationMs, finishedAt: new Date().toISOString(), failed: true,
+      sqlstate: isDbError(problem) ? problem.sqlstate ?? undefined : undefined } });
     if (!isDbError(problem) || text.current !== requestText) return;
     const rejection = problem.rejection as Partial<DbRejection> | null;
     if (problem.kind === "rejected" && typeof rejection?.from === "number" && typeof rejection.to === "number") {
@@ -131,14 +142,17 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     paging.reset();
     setSection("results");
     const number = ++runNumber.current;
+    const startedAt = performance.now();
     try {
       const run = await api.dbRun(tabId, connection.id, database, execution.sql, execution.explain);
       if (!live.current) return;
       setOutcome({ run, execution, id: number });
+      patch(tabId, { lastRun: { keyword: run.results.at(-1)?.keyword ?? "EXPLAIN", rows: run.results.some(item => item.has_more || item.truncated) ? null : run.results.reduce((n, item) => n + (item.rows_affected ?? item.rows.length), 0), durationMs: run.duration_ms, finishedAt: new Date().toISOString(), failed: false } });
       setResultIndex(Math.max(0, run.results.length - 1));
       if (run.plan !== null) setSection("plan");
     } catch (problem) {
-      if (live.current) showError(problem, execution.request.text, execution.offset);
+      if (live.current) showError(problem, execution.request.text, execution.offset,
+        execution.explain ? "EXPLAIN" : execution.statements.at(-1)?.keyword ?? "", Math.round(performance.now() - startedAt));
     } finally {
       // Finish the cancel IPC before another run can reuse this tab's client.
       await cancelRequest.current?.catch(() => {});
@@ -155,7 +169,8 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   }
 
   async function start(request: Request) {
-    if (operation.current || paging.pending.current || unavailable.current || !request.text.trim()) return;
+    if (!visible.current || operation.current || paging.pending.current || unavailable.current || !request.text.trim()) return;
+    setHasRun(true);
     operation.current = "split";
     splitCancelled.current = false;
     previous.current = request;
@@ -249,9 +264,16 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     index: item.statement + 1, keyword: item.keyword, rows: item.rows_affected ?? item.rows.length,
   });
   const resize = (value: number) => setEditorSize(Math.min(75, Math.max(20, Math.round(value))));
+  const restored = !outcome && !hasRun && !phase && saved?.lastRun;
 
   return <div className="db-query">
     {blocked}
+    {restored && <div className="db-query-toolbar" role="status">
+      <span>{t(restored.failed ? "db.workspace.lastFailed" : restored.rows === null ? "db.workspace.lastRunUnknownRows" : "db.workspace.lastRun", {
+        rows: restored.rows ?? 0, ms: restored.durationMs, at: formatDateTime(restored.finishedAt), state: restored.sqlstate ? ` · ${restored.sqlstate}` : "",
+      })}</span>
+      <button type="button" className="btn btn-outline btn-sm" disabled={!active || Boolean(blocked || phase)} onClick={() => void start(currentRequest("all"))}>{t("db.workspace.rerun")}</button>
+    </div>}
     <div className="db-query-toolbar db-query-controls">
       <button type="button" className="btn btn-sm" onClick={() => void start(currentRequest("statement"))} disabled={disabled} aria-keyshortcuts="Control+Enter">
         <Icon name="play" size={14} />{t("db.query.run")}
@@ -263,7 +285,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
         onClick={() => setMenu(!menu)} disabled={disabled}>
         {t("db.query.explain")}<Icon name="chevd" size={12} />
       </button>
-      {menu && <Menu anchor={anchor.current ?? undefined} label={t("db.query.explain")} onClose={() => setMenu(false)} items={[
+      {active && menu && <Menu anchor={anchor.current ?? undefined} label={t("db.query.explain")} onClose={() => setMenu(false)} items={[
         { kind: "item", label: t("db.query.explain"), onSelect: () => void start(currentRequest("explain")) },
         { kind: "item", label: t("db.query.analyze"), onSelect: () => void start(currentRequest("analyze")) },
       ]} />}
@@ -313,7 +335,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       </div>
       <div id={id} role="tabpanel" aria-label={t("db.query.section", { name: label })} className="db-query-content">
         {section === "results" && (!result || !outcome
-          ? <p className="db-query-message db-muted">{t(outcome || phase ? "db.empty" : "db.query.emptyResults")}</p>
+          ? <p className="db-query-message db-muted">{t(restored ? "db.workspace.resultsNotKept" : outcome || phase ? "db.empty" : "db.query.emptyResults")}</p>
           : <>
             {outcome.run.results.length > 1 && <div className="db-query-toolbar">
               <span className="select-wrap"><select className="select select-compact db-ellipsis" aria-label={t("db.query.pickResult")} value={resultIndex}
@@ -345,13 +367,13 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       </div>
     </div>
     <div className="db-query-status">
-      <Tooltip content={rowLabel}><span className="db-ellipsis">{rowLabel}</span></Tooltip><span>·</span>
-      <Tooltip content={durationLabel}><span className="db-ellipsis">{durationLabel}</span></Tooltip><span>·</span>
+      {run && <><Tooltip content={rowLabel}><span className="db-ellipsis">{rowLabel}</span></Tooltip><span>·</span>
+      <Tooltip content={durationLabel}><span className="db-ellipsis">{durationLabel}</span></Tooltip><span>·</span></>}
       <span className={writable ? "db-mode-write" : undefined}>{writable && <Icon name="alert" size={12} />}
         {t(writable ? "db.write" : "db.readonly")}
       </span>
     </div>
-    {confirm && <Modal role="alertdialog" size="confirm" title={t(confirm.step === 1 ? "db.query.writeTitle" : "db.query.confirmTitle")}
+    {active && confirm && <Modal role="alertdialog" size="confirm" title={t(confirm.step === 1 ? "db.query.writeTitle" : "db.query.confirmTitle")}
       description={t(confirm.execution.explain?.analyze ? "db.query.analyzeWarning" : "db.query.writeWarning")}
       onClose={dismissConfirmation} footer={<>
         <button className="btn btn-outline" type="button" onClick={dismissConfirmation}>{t("db.query.cancel")}</button>
