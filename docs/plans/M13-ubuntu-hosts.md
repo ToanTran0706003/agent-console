@@ -1273,11 +1273,16 @@ the same need as M11-T24.
 
 ### Task M13-T27 (L): Close the milestone
 
-- [ ] Every S-UB gap line removed or rewritten with a reason (live-only parts stay as accepted gaps naming T26);
+- [x] Every S-UB gap line removed or rewritten with a reason (live-only parts stay as accepted gaps naming T26);
   `node scripts/traceability.mjs --check` green.
-- [ ] ARCHITECTURE §15 matches what was built.
-- [ ] ROADMAP ticked.
-- [ ] CEO re-runs `npm run check`.
+- [x] ARCHITECTURE §15 matches what was built.
+- [x] ROADMAP ticked.
+- [x] CEO re-runs `npm run check`.
+> NOTE (25/11, CEO): closed without T01 and T26, which need a disposable host and stay open (TRACEABILITY "Checked by
+> hand" names them). The only S-UB gap line (S-UB-10, "planned in M13-T18") was stale and is removed; every S-UB id has
+> tests. ARCHITECTURE §15 describes the core (scripts, types, IPC) and matches what was built; the UI placements are in
+> each task's NOTE (T22 RebootDialog, T23 Watchdog.tsx, T24 TerminalView + tmux.ts + SessionMenu item, T25 SshKeys.tsx
+> with HostTerminal). `npm run check` ran in the merge gate of this branch.
 
 ---
 

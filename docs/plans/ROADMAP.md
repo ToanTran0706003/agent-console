@@ -262,7 +262,7 @@ Song song với M12 (∥M12, không chung file và không chờ task M12 nào đ
 - [x] M13-T24 UI terminal: lọc báo cáo chuột, cuộn tmux, xoá lịch sử cuộn, thẻ tự nối lại
 - [x] M13-T25 UI Cài đặt › Máy chủ › Khoá SSH
 - [ ] M13-T26 Test chạy thật (AC_LIVE) trên máy dùng một lần; khởi động lại cần opt-in riêng
-- [ ] M13-T27 Đóng milestone
+- [x] M13-T27 Đóng milestone (T01, T26 còn mở: cần máy dùng một lần)
 
 ### M14 — Vận hành máy Ubuntu
 
