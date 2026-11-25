@@ -402,7 +402,7 @@ Task xếp theo giá trị ÷ công sức. Song song (∥) với milestone khác
 ### M19 — Desktop vững & ảnh trong chat
 Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (bảng ưu tiên mục 1–3, 10) và `Desktop/agent-console-research/research_notes/Orca chat images/orca_chat_images.md`. Đặc tả SPEC §25 (S-HD-1..5, S-IMG-1..4), kiến trúc ARCHITECTURE §21.
 - [x] M19-T00 Đặc tả, kiến trúc, truy vết
-- [ ] M19-T01 Sao lưu file DB trước khi nâng cấp schema (migration, mất dữ liệu)
+- [x] M19-T01 Sao lưu file DB trước khi nâng cấp schema (migration, mất dữ liệu)
 - [ ] M19-T02 Cam kết không telemetry: test chặn API mạng ở Rust và UI + dòng Quyền riêng tư trong Giới thiệu
 - [ ] M19-T03 Mọi tiến trình con ẩn cửa sổ, không symlink (test quét mã) + bước cài trên tài khoản Windows sạch
 - [ ] M19-T04 Giới hạn dung lượng lưu của input công cụ (64 KiB/giá trị) và diff (512 KiB)

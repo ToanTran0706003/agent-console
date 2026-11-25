@@ -1,3 +1,4 @@
+pub(crate) mod backup;
 pub mod meeting;
 pub(crate) mod sessions;
 
@@ -23,11 +24,11 @@ type HostOperations = HashMap<String, Weak<Mutex<()>>>;
 impl Db {
     /// Opens (creating it if needed) the database file and brings the schema up to date.
     pub fn open(path: &Path) -> Result<Db> {
-        Db::init(Connection::open(path)?)
+        Db::init(Connection::open(path)?, Some(path))
     }
 
     pub fn open_in_memory() -> Result<Db> {
-        Db::init(Connection::open_in_memory()?)
+        Db::init(Connection::open_in_memory()?, None)
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -39,11 +40,12 @@ impl Db {
         Db(Arc::new(Mutex::new(conn)), Arc::default(), Arc::default())
     }
 
-    fn init(mut conn: Connection) -> Result<Db> {
+    /// `path` is the database file, `None` in memory: only a file is backed up before a schema change (S-HD-1).
+    fn init(mut conn: Connection, path: Option<&Path>) -> Result<Db> {
         conn.execute_batch(
             "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
         )?;
-        migrate(&mut conn)?;
+        migrate(&mut conn, path)?;
         // System default is a virtual row. ON DELETE SET NULL preserves legacy sessions.
         let tx = conn.transaction()?;
         // A pre-existing installation must not look like a first run after its legacy default row disappears.
@@ -82,14 +84,43 @@ impl Db {
 /// foreign keys off (sqlite.org/lang_altertable.html, "Making Other Kinds Of Table Schema Changes"; the
 /// `rusqlite_migration` docs advise the same). So a migration that deletes rows must delete their children itself:
 /// `ON DELETE` actions do not fire here.
-fn migrate(conn: &mut Connection) -> Result<()> {
+///
+/// S-HD-1: a file database that already has a schema (`user_version` > 0) and has migrations pending is copied first;
+/// when the copy fails nothing is migrated, and when a migration fails the error names the copy.
+fn migrate(conn: &mut Connection, path: Option<&Path>) -> Result<()> {
+    let from: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let pending = migrations()
+        .pending_migrations(conn)
+        .map_err(|e| CoreError::Invalid(format!("database migration failed: {e}")))?;
+    let copy = match path {
+        Some(path) if from > 0 && pending > 0 => {
+            Some(backup::backup_before_migration(conn, path, from as usize)?)
+        }
+        _ => None,
+    };
     conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
-    let migrated = migrations().to_latest(conn).map_err(|e| match e {
-        rusqlite_migration::Error::RusqliteError { err, .. } => CoreError::Db(err),
-        other => CoreError::Invalid(format!("database migration failed: {other}")),
+    let migrated = migrations().to_latest(conn).map_err(|e| {
+        let saved = copy
+            .as_ref()
+            .map(|p| format!(" The data as it was is in {}.", p.display()))
+            .unwrap_or_default();
+        match e {
+            rusqlite_migration::Error::RusqliteError { err, .. } if saved.is_empty() => {
+                CoreError::Db(err)
+            }
+            other => CoreError::Invalid(format!("database migration failed: {other}.{saved}")),
+        }
     });
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-    migrated
+    migrated?;
+    if let Some(copy) = &copy {
+        if let Some(dir) = copy.parent() {
+            if let Err(error) = backup::prune_backups(dir, backup::KEEP) {
+                tracing::warn!(%error, "old database backups could not be removed");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn migrations() -> Migrations<'static> {
@@ -410,7 +441,7 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&mut conn).unwrap();
+        migrate(&mut conn, None).unwrap();
 
         assert_eq!(number(&conn, "SELECT count(*) FROM sessions"), 2);
         assert_eq!(number(&conn, "SELECT count(*) FROM hosts"), 1);
