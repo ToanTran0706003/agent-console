@@ -56,9 +56,10 @@ function affectedKinds(statements: DbStatement[]) {
   return [...counts];
 }
 
-export function DbQuery({ tabId, connection, database, label, active, blocked, completions }: {
+export function DbQuery({ tabId, connection, database, label, active, blocked, completions, onCatalogRefresh }: {
   tabId: string; connection: DbConnection; database: string; label: string; active: boolean; blocked?: ReactNode;
   completions?: ComponentProps<typeof SqlEditor>["completions"];
+  onCatalogRefresh?(): void;
 }) {
   const api = useApi();
   const t = useT();
@@ -150,6 +151,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     const startedAt = performance.now();
     try {
       const run = await api.dbRun(tabId, connection.id, database, execution.sql, execution.explain, prodConfirm ?? null);
+      if (!execution.explain && execution.statements.some(statement => ["CREATE", "ALTER", "DROP", "COMMENT", "RENAME"].includes(statement.keyword))) onCatalogRefresh?.();
       if (!live.current) return;
       setOutcome({ run, execution, id: number });
       patch(tabId, { lastRun: { keyword: run.results.at(-1)?.keyword ?? "EXPLAIN", rows: run.results.some(item => item.has_more || item.truncated) ? null : run.results.reduce((n, item) => n + (item.rows_affected ?? item.rows.length), 0), durationMs: run.duration_ms, finishedAt: new Date().toISOString(), failed: false } });

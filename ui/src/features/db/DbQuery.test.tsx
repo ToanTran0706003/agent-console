@@ -1,4 +1,4 @@
-import { completionStatus } from "@codemirror/autocomplete";
+import { completionStatus, currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -60,6 +60,54 @@ async function confirmWrite() {
   fireEvent.click(dialog.getByRole("button", { name: "Tiếp tục" }));
   fireEvent.click(screen.getByRole("button", { name: "Xác nhận chạy" }));
 }
+
+function unopenedTable(api: FakeApi) {
+  const schemas = api.seed.dbCatalog.get("db-production")!.get("banhang")!;
+  const original = schemas.get("public")!.find(object => object.name === "don_hang")!;
+  schemas.set("kho", [{ ...original, name: "ton_kho", info: { ...original.info!, columns: [
+    { name: "ma_hang", data_type: "bigint", nullable: false, default: null, comment: null },
+    { name: "gia_ban", data_type: "numeric(12,2)", nullable: false, default: null, comment: null },
+  ] } }]);
+}
+
+// S-DB-14
+test("autocomplete_knows_tables_never_opened", async () => {
+  const api = new FakeApi(); unopenedTable(api);
+  const { editor } = await openQuery(api);
+  const view = EditorView.findFromDOM(editor)!;
+  act(() => { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "select * from kho." }, selection: { anchor: 18 } }); startCompletion(view); });
+  await waitFor(() => expect(currentCompletions(view.state).map(option => option.label)).toContain("ton_kho"));
+  fireEvent.click(screen.getByRole("button", { name: "Truy vấn mới" }));
+  const second = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Trình soạn SQL" }))!;
+  act(() => { second.dispatch({ changes: { from: 0, to: second.state.doc.length, insert: "select public." }, selection: { anchor: 14 } }); startCompletion(second); });
+  await waitFor(() => expect(currentCompletions(second.state).map(option => option.label)).toContain("tong_don_hang"));
+  expect(api.calls.filter(call => call.name === "dbCatalog")).toHaveLength(1);
+  expect(api.calls.filter(call => call.name === "dbObjects" || call.name === "dbRun")).toHaveLength(0);
+});
+
+// S-DB-14
+test("alias_columns_complete", async () => {
+  const api = new FakeApi(); unopenedTable(api);
+  const { editor } = await openQuery(api);
+  const view = EditorView.findFromDOM(editor)!;
+  act(() => { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "select o. from kho.ton_kho o" }, selection: { anchor: 9 } }); startCompletion(view); });
+  await waitFor(() => expect(currentCompletions(view.state).find(option => option.label === "gia_ban")).toMatchObject({ detail: "numeric(12,2)" }));
+  expect(api.calls.filter(call => call.name === "dbObjects" || call.name === "dbTableInfo" || call.name === "dbRun")).toHaveLength(0);
+});
+
+// S-DB-14
+test("ddl_run_refreshes_catalog_once", async () => {
+  const { api, editor } = await openQuery(new FakeApi(), true);
+  enterSql(editor, "CREATE TABLE catalog_fresh(id int); ALTER TABLE catalog_fresh ADD COLUMN value text; COMMENT ON TABLE catalog_fresh IS 'metadata';");
+  shortcut(editor, "Enter", true); await confirmWrite();
+  await waitFor(() => expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(1));
+  await waitFor(() => expect(api.calls.filter(call => call.name === "dbCatalog")).toHaveLength(2));
+  const view = EditorView.findFromDOM(editor)!;
+  act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "select 1" } }));
+  shortcut(editor, "Enter");
+  await waitFor(() => expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(2));
+  expect(api.calls.filter(call => call.name === "dbCatalog")).toHaveLength(2);
+});
 
 // S-DB-13
 test("prod write needs the exact typed target database and sends prod_confirm", async () => {

@@ -359,7 +359,7 @@ Song song (∥) với milestone khác: T02, T07–T10 (chỉ file trong `ui/src/
 - [x] M17-T04 Migration môi trường; gõ tên CSDL khi ghi vào prod (kiểm ở core); kiểm tra quyền khi Lưu; nhân bản; trạng thái kết nối + FakeApi (review bảo mật)
 - [x] M17-T05 UI danh sách kết nối có trạng thái, nhãn môi trường khắp nơi, hộp thoại ghi vào prod, nhân bản, công tắc agent "Sắp có"
 - [x] M17-T06 Đọc cấu trúc một lần mỗi CSDL: `db_catalog` + FakeApi
-- [ ] M17-T07 Dùng cấu trúc cho gợi ý mọi tab, tìm trên cây cả schema chưa mở, tóm tắt schema cho agent
+- [x] M17-T07 Dùng cấu trúc cho gợi ý mọi tab, tìm trên cây cả schema chưa mở, tóm tắt schema cho agent
 - [ ] M17-T08 Cây ảo hoá, tab xem trước / ghim, menu chuột phải (SELECT 100, sao chép tên, truy vấn mới, làm mới), bảng gần đây
 - [ ] M17-T09 Lưới: tải thêm không chép lại (hết O(n²)), sao chép vùng chọn kèm tiêu đề 5 dạng, Ctrl A, kéo chọn
 - [ ] M17-T10 Lưới: tìm trong kết quả, ô giá trị có Sao chép + cây JSON, lọc nhanh theo cột (review bảo mật)

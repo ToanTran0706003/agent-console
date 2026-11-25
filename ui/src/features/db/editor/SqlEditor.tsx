@@ -61,7 +61,10 @@ function language(completions: Props["completions"]) {
   const schema: Record<string, Record<string, SQLNamespace>> = Object.create(null);
   for (const name of completions?.schemas ?? []) schema[name] = Object.create(null);
   for (const table of completions?.tables ?? []) {
-    (schema[table.schema] ??= Object.create(null))[table.name] = table.columns ?? [];
+    (schema[table.schema] ??= Object.create(null))[table.name] = (table.columns ?? []).map(column => typeof column === "string" ? column : ({
+      label: column.name, type: "property", detail: column.type_name,
+      apply: /^[a-z_][a-z0-9_$]*$/.test(column.name) ? column.name : `"${column.name.replaceAll('"', '""')}"`,
+    }));
   }
   for (const fn of completions?.functions ?? []) {
     (schema[fn.schema] ??= Object.create(null))[fn.name] ??= {

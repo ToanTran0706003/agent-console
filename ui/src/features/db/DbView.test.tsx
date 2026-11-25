@@ -52,6 +52,139 @@ async function openTable() {
 const runs = (api: FakeApi) => api.calls.filter(call => call.name === "dbRun");
 const tableSql = 'SELECT * FROM "public"."don_hang"';
 
+function wholeCatalog(api: FakeApi) {
+  const schemas = api.seed.dbCatalog.get("db-production")!.get("banhang")!;
+  const object = schemas.get("public")!.find(object => object.name === "don_hang")!;
+  schemas.set("kho", [{ ...object, name: "ton_kho", info: { ...object.info!, columns: [
+    { name: "giá_bán", data_type: "numeric(12,2)", nullable: false, default: null, comment: null },
+  ] } }]);
+}
+
+// S-DB-14
+test("tree_search_over_whole_catalog", async () => {
+  const api = new FakeApi(); wholeCatalog(api);
+  renderWithApi(<DbView />, api);
+  await expand("banhang");
+  expect(await findRow("kho")).toHaveAttribute("aria-expanded", "false");
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "GIA_BAN" } });
+  expect(await findRow(/giá_bán/)).toHaveAttribute("aria-level", "5");
+  expect(row("kho")).toHaveAttribute("aria-expanded", "true");
+  expect(row("ton_kho")).toHaveAttribute("aria-expanded", "true");
+  expect(api.calls.filter(call => call.name === "dbObjects" || call.name === "dbRun")).toHaveLength(0);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+  expect(await findRow("kho")).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(screen.getByRole("button", { name: "Thử nghiệm cục bộ" }));
+  await expand("banhang");
+  fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
+  await expand("banhang");
+  expect(api.calls.filter(call => call.name === "dbCatalog" && call.args[0] === "db-production")).toHaveLength(1);
+});
+
+// S-DB-14
+test("catalog_error_keeps_tree", async () => {
+  const api = new FakeApi(); wholeCatalog(api);
+  const read = vi.spyOn(api, "dbCatalog").mockRejectedValueOnce({ kind: "connect", message: "catalog unavailable", sqlstate: null, detail: null, hint: null, position: null, rejection: null });
+  renderWithApi(<DbView />, api);
+  await expand("banhang");
+  const alert = within(await screen.findByRole("alert"));
+  expect(alert.getByText("catalog unavailable")).toBeInTheDocument();
+  await expand("public");
+  expect(await findRow(/Bảng.*4/)).toBeInTheDocument();
+  expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(0);
+  fireEvent.click(alert.getByRole("button", { name: "Thử lại" }));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "GIA_BAN" } });
+  expect(await findRow(/giá_bán/)).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// S-DB-14
+test("catalog_loading_truncation_and_explicit_refresh", async () => {
+  const api = new FakeApi();
+  const catalog = await api.dbCatalog("db-production", "banhang"); api.calls.length = 0;
+  let resolve!: (value: typeof catalog) => void;
+  const read = vi.spyOn(api, "dbCatalog").mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  renderWithApi(<StrictMode><DbView /></StrictMode>, api);
+  await expand("banhang");
+  expect(await screen.findByRole("status", { name: "Đang tải cơ sở dữ liệu…" })).toBeInTheDocument();
+  await act(async () => resolve({ ...catalog, truncated: true }));
+  expect(await screen.findByText("Cấu trúc quá lớn, gợi ý chỉ gồm một phần")).toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Làm mới cấu trúc" }));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText("Cấu trúc quá lớn, gợi ý chỉ gồm một phần")).toBeNull());
+});
+
+// S-DB-14: the cap must be visible without scrolling through hundreds of hits.
+test("catalog_search_caps_rows_and_shows_remainder_before_tree", async () => {
+  const api = new FakeApi();
+  const schemas = api.seed.dbCatalog.get("db-production")!.get("banhang")!;
+  const original = schemas.get("public")![0]!;
+  schemas.set("many", Array.from({ length: 701 }, (_, i) => ({ ...original, name: "catalog_hit_" + i })));
+  renderWithApi(<DbView />, api);
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "catalog_hit" } });
+  const notice = await screen.findByText("và 401 kết quả khác");
+  expect(screen.getAllByRole("treeitem", { name: /^catalog_hit_/ })).toHaveLength(300);
+  expect(notice.compareDocumentPosition(screen.getByRole("tree")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "does_not_exist" } });
+  expect(await screen.findByText("Không tìm thấy đối tượng phù hợp.")).toBeInTheDocument();
+  expect(runs(api)).toHaveLength(0);
+});
+
+// S-DB-14
+test("catalog_refresh_ignores_late_snapshot", async () => {
+  const api = new FakeApi(); wholeCatalog(api);
+  const old = await api.dbCatalog("db-production", "banhang");
+  const fresh = structuredClone(old); fresh.schemas.find(schema => schema.name === "kho")!.relations[0]!.name = "fresh_table";
+  let resolve!: (value: typeof old) => void;
+  const read = vi.spyOn(api, "dbCatalog").mockImplementationOnce(() => new Promise(done => { resolve = done; })).mockResolvedValueOnce(fresh);
+  renderWithApi(<DbView />, api);
+  await expand("banhang");
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Làm mới cấu trúc" }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "fresh_table" } });
+  expect(await findRow("fresh_table")).toBeInTheDocument();
+  await act(async () => resolve(old));
+  expect(row("fresh_table")).toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+// S-DB-14: refreshing the header also invalidates in-flight lazy tree reads.
+test("catalog_refresh_ignores_late_lazy_children", async () => {
+  const api = new FakeApi();
+  let resolve!: (value: { name: string; system: boolean }[]) => void;
+  const schemas = vi.spyOn(api, "dbSchemas").mockImplementationOnce(() => new Promise(done => { resolve = done; }))
+    .mockResolvedValueOnce([{ name: "fresh_schema", system: false }]);
+  renderWithApi(<DbView />, api);
+  await expand("banhang");
+  await waitFor(() => expect(schemas).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Làm mới cấu trúc" }));
+  await waitFor(() => expect(row("banhang")).toHaveAttribute("aria-expanded", "false"));
+  await expand("banhang");
+  expect(await findRow("fresh_schema")).toBeInTheDocument();
+  await act(async () => resolve([{ name: "stale_schema", system: false }]));
+  expect(row("fresh_schema")).toBeInTheDocument();
+  expect(screen.queryByRole("treeitem", { name: "stale_schema" })).toBeNull();
+});
+
+// S-DB-14: a partial catalog must not classify a same-named relation as a routine overload.
+test("catalog_search_keeps_loaded_routine_kinds", async () => {
+  const api = new FakeApi();
+  const objects = api.seed.dbCatalog.get("db-production")!.get("banhang")!.get("public")!;
+  objects.push({ ...objects.find(object => object.kind === "table")!, name: "tong_don_hang" });
+  const catalog = await api.dbCatalog("db-production", "banhang");
+  catalog.schemas.find(schema => schema.name === "public")!.relations = [];
+  vi.spyOn(api, "dbCatalog").mockResolvedValue({ ...catalog, truncated: true });
+  renderWithApi(<DbView />, api);
+  await openSchema();
+  await findRow(/Bảng.*5/);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tong_don_hang" } });
+  expect(await findRow("tong_don_hang(ma_khach bigint)")).toBeInTheDocument();
+  expect(row("tong_don_hang(ma_don text)")).toBeInTheDocument();
+  expect(screen.queryByRole("treeitem", { name: "tong_don_hang" })).toBeNull();
+  expect(runs(api)).toHaveLength(0);
+});
+
 // S-DB-2, S-DB-6
 test("opens data by default, keeps it on sub-tab changes, and closes its cursor", async () => {
   const { api } = renderWithApi(<DbView />);
