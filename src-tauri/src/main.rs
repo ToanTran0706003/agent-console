@@ -134,6 +134,7 @@ fn main() {
             commands::db::db_disconnect,
             commands::db::db_databases,
             commands::db::db_schemas,
+            commands::db::db_catalog,
             commands::db::db_objects,
             commands::db::db_table_info,
             commands::db::db_object_ddl,

@@ -7,6 +7,7 @@ import type { DbColumn } from "../bindings/DbColumn";
 import type { DbColumnMeta } from "../bindings/DbColumnMeta";
 import type { DbConnection } from "../bindings/DbConnection";
 import type { DbConstraint } from "../bindings/DbConstraint";
+import type { DbCatalogForeignKey } from "../bindings/DbCatalogForeignKey";
 import type { DbObject } from "../bindings/DbObject";
 import type { DbTableInfo } from "../bindings/DbTableInfo";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -155,7 +156,7 @@ export type Seed = {
   ignoredPathsBySession?: Record<string, string[]>;
 };
 
-export type FakeDbObject = DbObject & { info?: DbTableInfo; ddl?: string };
+export type FakeDbObject = DbObject & { info?: DbTableInfo; ddl?: string; primaryKeys?: string[]; foreignKeys?: DbCatalogForeignKey[] };
 
 export type FakeDbRows = {
   columns: DbColumnMeta[];
@@ -240,6 +241,12 @@ function demoDbCatalog(): Map<string, Map<string, FakeDbObject[]>> {
       ddl: `CREATE FUNCTION public.tong_don_hang(ma_don text) RETURNS numeric LANGUAGE sql AS $$ SELECT tong_tien FROM public.don_hang WHERE ma = ma_don $$;` },
     { name: "lam_moi_doanh_thu", kind: "procedure", signature: "", row_estimate: null,
       ddl: `CREATE PROCEDURE public.lam_moi_doanh_thu() LANGUAGE sql AS $$ REFRESH MATERIALIZED VIEW public.mv_doanh_thu $$;` },
+  ];
+  for (const object of objects) if (object.kind === "table") object.primaryKeys = ["id"];
+  orders.foreignKeys = [{ columns: ["khach_hang_id"], ref_schema: "public", ref_table: "khach_hang", ref_columns: ["id"] }];
+  objects.find(object => object.name === "chi_tiet_don_hang")!.foreignKeys = [
+    { columns: ["don_hang_id"], ref_schema: "public", ref_table: "don_hang", ref_columns: ["id"] },
+    { columns: ["san_pham_id"], ref_schema: "public", ref_table: "san_pham", ref_columns: ["id"] },
   ];
   return new Map([
     ["banhang", new Map([["public", objects], ["kho", []], ["pg_catalog", []], ["information_schema", []]])],

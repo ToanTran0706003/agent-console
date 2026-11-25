@@ -62,6 +62,7 @@ import type { DbConnectionState } from "../bindings/DbConnectionState";
 import type { DbObject } from "../bindings/DbObject";
 import type { DbObjectKind } from "../bindings/DbObjectKind";
 import type { DbSchema } from "../bindings/DbSchema";
+import type { DbCatalog } from "../bindings/DbCatalog";
 import type { DbServerInfo } from "../bindings/DbServerInfo";
 import type { DbTableInfo } from "../bindings/DbTableInfo";
 import type { DbExplain } from "../bindings/DbExplain";
@@ -464,6 +465,7 @@ export interface Api {
   dbDatabases(connectionId: string): Promise<string[]>;
   /** The schemas of a database: the user's first, then the system ones. */
   dbSchemas(connectionId: string, database: string): Promise<DbSchema[]>;
+  dbCatalog(connectionId: string, database: string): Promise<DbCatalog>;
   /** What a schema holds, sorted by name: relations, sequences and routines (overloads share a name; `signature` tells them apart). Rejects `not_found` for a schema that is not there. */
   dbObjects(connectionId: string, database: string, schema: string): Promise<DbObject[]>;
   /** The structure of a table, partitioned table, view, materialized view or foreign table: columns, indexes, constraints, triggers, estimate and size. Any other kind rejects `invalid`. */

@@ -71,6 +71,7 @@ import type { DbConnectionState } from "../bindings/DbConnectionState";
 import type { DbObject } from "../bindings/DbObject";
 import type { DbObjectKind } from "../bindings/DbObjectKind";
 import type { DbSchema } from "../bindings/DbSchema";
+import type { DbCatalog } from "../bindings/DbCatalog";
 import type { DbServerInfo } from "../bindings/DbServerInfo";
 import type { DbTableInfo } from "../bindings/DbTableInfo";
 import type { DbExplain } from "../bindings/DbExplain";
@@ -817,6 +818,9 @@ export class TauriApi implements Api {
   }
   dbSchemas(connectionId: string, database: string): Promise<DbSchema[]> {
     return invoke<DbSchema[]>("db_schemas", { connectionId, database });
+  }
+  dbCatalog(connectionId: string, database: string): Promise<DbCatalog> {
+    return invoke<DbCatalog>("db_catalog", { connectionId, database });
   }
   dbObjects(connectionId: string, database: string, schema: string): Promise<DbObject[]> {
     return invoke<DbObject[]>("db_objects", { connectionId, database, schema });
