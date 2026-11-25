@@ -79,13 +79,15 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
   const load = useCallback(() => api.dbConnectionsList(), [api]);
   const list = useDbRequest(load);
   const latestList = useRef<DbConnection[]>([]);
-  const validated = useRef(false);
   const [savedConnections, setSavedConnections] = useState<{ base: DbConnection[]; data: DbConnection[] }>();
 
   useLayoutEffect(() => {
     if (list.state.status === "ready") {
       latestList.current = list.state.data;
       useDbWorkspace.getState().initialize(list.state.data);
+      for (const tab of useDbWorkspace.getState().workspace.tabs) {
+        const id = cursorTabId(tab); if (id) openCursors.current.add(id);
+      }
     }
   }, [list.state]);
 
@@ -103,33 +105,6 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
     };
   }, [api]);
 
-  useEffect(() => {
-    if (!initialized || validated.current) return;
-    validated.current = true;
-    const restored = useDbWorkspace.getState().workspace.tabs;
-    for (const tab of restored) { const id = cursorTabId(tab); if (id) openCursors.current.add(id); }
-    const ids = [...new Set(restored.map(tab => tab.connectionId))];
-    let live = true;
-    void Promise.all(ids.map(async connectionId => {
-      try { return { connectionId, databases: await api.dbDatabases(connectionId) }; }
-      catch { return undefined; } // An unreachable connection is not evidence its database was deleted.
-    })).then(results => {
-      if (!live) return;
-      const deleted = new Set(restored.filter(tab => {
-        const known = results.find(item => item?.connectionId === tab.connectionId);
-        return known && !known.databases.includes(tab.kind === "query" ? tab.database : tab.location.database);
-      }).map(tab => tab.id));
-      if (!deleted.size) return;
-      useDbWorkspace.setState(state => ({ dropped: state.dropped + deleted.size }));
-      update(w => {
-        const tabs = w.tabs.filter(tab => !deleted.has(tab.id));
-        const selectedDatabase = { ...w.selectedDatabase };
-        for (const item of results) if (item && !item.databases.includes(selectedDatabase[item.connectionId] ?? "")) delete selectedDatabase[item.connectionId];
-        return { ...w, tabs, selectedDatabase, activeTabId: deleted.has(w.activeTabId ?? "") ? tabs.at(-1)?.id ?? null : w.activeTabId };
-      });
-    });
-    return () => { live = false; validated.current = false; };
-  }, [api, initialized, update]);
   const cacheSchemas = useCallback((connectionId: string, database: string, schemas: string[]) => {
     const key = JSON.stringify([connectionId, database]);
     setCatalog(current => ({ ...current, [key]: { ...current[key], schemas, tables: current[key]?.tables ?? [] } }));
@@ -159,6 +134,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
     });
   }, []);
   useEffect(() => {
+    // shortcut: native quit may skip beforeunload, losing <500 ms of typing; upgrade by flushing on a Rust quit event.
     window.addEventListener("beforeunload", flushDbWorkspace);
     return () => { flushDbWorkspace(); window.removeEventListener("beforeunload", flushDbWorkspace); };
   }, []);
@@ -255,8 +231,10 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
   }
 
   return <>
-    {dropped > 0 && <p className="db-query-message" role="status">{t("db.workspace.dropped", { count: dropped })}</p>}
-    {trimmed && <p className="db-query-message" role="status">{t("db.workspace.trimmed")}</p>}
+    {dropped > 0 && <p className="db-query-message" role="status">{t("db.workspace.dropped", { count: dropped })}
+      <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.workspace.dismiss")} onClick={() => useDbWorkspace.setState({ dropped: 0 })}><Icon name="x" size={12} /></button></p>}
+    {trimmed && <p className="db-query-message" role="status">{t("db.workspace.trimmed")}
+      <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.workspace.dismiss")} onClick={() => useDbWorkspace.setState({ trimmed: false })}><Icon name="x" size={12} /></button></p>}
     {current ? (
       <section className="db-view" aria-label={t("db.title")}>
         <aside className="db-panel" style={{ width }}>

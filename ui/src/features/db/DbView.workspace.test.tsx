@@ -1,9 +1,10 @@
-import { act, configure, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
+import { setLanguage } from "../../i18n";
 import "./DbView";
 
 configure({ asyncUtilTimeout: 10_000 });
@@ -58,6 +59,8 @@ test("restores_tabs_and_sql_after_restart_without_rows", async () => {
   expect(screen.getByText(/Lần chạy trước:/)).toHaveTextContent("320 ms");
   expect(screen.queryByRole("gridcell")).toBeNull();
   expect(runs(api)).toHaveLength(0);
+  expect(document.querySelector(".db-query-status")).toHaveTextContent(/^Chỉ đọc$/);
+  expect(screen.getByText("Kết quả cũ không được lưu. Bấm Chạy lại để xem.")).toBeVisible();
 });
 
 // S-DB-10
@@ -84,6 +87,7 @@ test("workspace_never_persists_rows_passwords_or_error_detail", async () => {
   vi.spyOn(api, "dbRun").mockRejectedValueOnce({ kind: "server", message: "ROW-SECRET", detail: "PASSWORD-SECRET", sqlstate: "42703", hint: null, position: null, rejection: null });
   fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
   await waitFor(() => expect(screen.getByRole("alert")).toBeVisible());
+  expect(screen.queryByText(/Lần chạy trước/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Sửa kết nối…" }));
   fireEvent.click(await screen.findByRole("button", { name: "Đổi" }));
@@ -113,24 +117,86 @@ test("hidden_db_view_owns_no_shortcuts", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Truy vấn mới" }));
   const editor = await screen.findByRole("textbox", { name: "Trình soạn SQL" });
   paste(editor, "select 42");
-  act(() => useUi.getState().setView("chat"));
+  act(() => useUi.getState().openSession("s-run"));
   expect(editor).toBeInTheDocument();
-  expect(editor.closest("[inert]")).not.toBeNull();
-  fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+  const composer = await screen.findByRole("textbox", { name: /Nhắn cho Claude/ });
+  fireEvent.keyDown(composer, { key: "Enter", ctrlKey: true });
+  fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
   await act(async () => { await Promise.resolve(); });
   expect(runs(api)).toHaveLength(0);
+  expect(editor.closest("[inert]")).not.toBeNull();
 });
 
 // S-DB-10
-test("deleted_database_tabs_are_dropped_without_running_sql", async () => {
+test("unlisted_database_keeps_restored_sql_without_running_it", async () => {
   const value = saved();
   value.tabs[0]!.database = "deleted_database";
   value.selectedDatabase["db-production"] = "deleted_database";
   localStorage.setItem(key, JSON.stringify(value));
-  const { api } = await open();
-  expect(await screen.findByText(/không còn tồn tại/)).toBeVisible();
-  expect(screen.queryByRole("textbox", { name: "Trình soạn SQL" })).toBeNull();
+  const api = new FakeApi();
+  vi.spyOn(api, "dbDatabases").mockResolvedValue([]);
+  await open(api);
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByRole("textbox", { name: "Trình soạn SQL" })).toHaveTextContent("select 42");
+  fireEvent(window, new Event("beforeunload"));
+  expect(localStorage.getItem(key)).toContain("select 42");
   expect(runs(api)).toHaveLength(0);
+});
+
+// S-DB-10
+test.each(["has_more", "truncated"] as const)("incomplete_%s_result_metadata_omits_unknown_row_count", async flag => {
+  localStorage.setItem(key, JSON.stringify(saved()));
+  const api = new FakeApi();
+  const original = api.dbRun.bind(api);
+  vi.spyOn(api, "dbRun").mockImplementation(async (...args) => {
+    const run = await original(...args); run.results[0]![flag] = true; return run;
+  });
+  const first = await open(api);
+  fireEvent.click(screen.getByRole("button", { name: "Chạy lại" }));
+  await screen.findByRole("gridcell", { name: "42" });
+  fireEvent(window, new Event("beforeunload"));
+  expect(JSON.parse(localStorage.getItem(key)!).tabs[0].lastRun.rows).toBeNull();
+  first.unmount();
+  await open();
+  expect(screen.getByText(/Lần chạy trước:/)).not.toHaveTextContent("dòng");
+});
+
+// S-DB-10
+test("restored_banner_disappears_when_a_run_starts", async () => {
+  localStorage.setItem(key, JSON.stringify(saved()));
+  const api = new FakeApi();
+  const original = api.dbRun.bind(api);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const run = vi.spyOn(api, "dbRun").mockImplementation(async (...args) => { await pending; return original(...args); });
+  await open(api);
+  fireEvent.click(screen.getByRole("button", { name: "Chạy lại" }));
+  await waitFor(() => expect(run).toHaveBeenCalled());
+  expect(screen.queryByText(/Lần chạy trước/)).toBeNull();
+  await act(async () => release());
+  await screen.findByRole("gridcell", { name: "42" });
+});
+
+// S-DB-10
+test("workspace_notices_are_dismissible_and_english_uses_singular_tab", async () => {
+  localStorage.setItem(key, JSON.stringify(saved("deleted-connection")));
+  localStorage.setItem(`${key}.trimmed`, "1");
+  await open();
+  act(() => setLanguage("en"));
+  const dropped = screen.getByText(/Dropped 1 tab because/).closest('[role="status"]')! as HTMLElement;
+  const trimmed = screen.getByText(/Some saved SQL/).closest('[role="status"]')! as HTMLElement;
+  fireEvent.click(within(dropped).getByRole("button", { name: "Dismiss notice" }));
+  fireEvent.click(within(trimmed).getByRole("button", { name: "Dismiss notice" }));
+  expect(dropped).not.toBeInTheDocument();
+  expect(trimmed).not.toBeInTheDocument();
+});
+
+// S-DB-10
+test("restored_failed_run_without_sqlstate_has_no_dangling_separator", async () => {
+  const value = saved(); value.tabs[0]!.lastRun.failed = true;
+  localStorage.setItem(key, JSON.stringify(value));
+  await open();
+  expect(screen.getByText(/Lần chạy trước chưa thành công/).textContent).not.toMatch(/·\s*$/);
 });
 
 // S-DB-10

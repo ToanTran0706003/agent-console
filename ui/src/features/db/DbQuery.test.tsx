@@ -266,9 +266,16 @@ test("shows query status and history text through shared tooltips", async () => 
     fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
   }
   tooltip(screen.getByText("Kho bán hàng (production) · banhang"));
-  tooltip(screen.getByText("0 dòng"));
-  tooltip(screen.getByText("0 ms"));
+  expect(document.querySelector(".db-query-status")).toHaveTextContent(/^Chỉ đọc$/);
+  enterSql(editor, "select 42");
+  shortcut(editor, "Enter");
+  await screen.findByRole("gridcell", { name: "42" });
+  const status = within(document.querySelector<HTMLElement>(".db-query-status")!);
+  tooltip(status.getByText("1 dòng"));
+  tooltip(status.getByText(/\d+ ms/));
   const sql = "UPDATE don_hang SET x = 1";
+  const view = EditorView.findFromDOM(editor)!;
+  act(() => view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }));
   enterSql(editor, sql);
   shortcut(editor, "Enter");
   await screen.findByRole("alert");

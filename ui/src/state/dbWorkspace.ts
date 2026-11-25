@@ -71,17 +71,20 @@ export function persistable(w: DbWorkspace): DbWorkspace {
 export function restore(raw: string | null, connections: DbConnection[]): { workspace: DbWorkspace; dropped: number } {
   try {
     const value: unknown = JSON.parse(raw ?? "null");
-    if (!record(value) || value.version !== 1 || !Array.isArray(value.tabs) || !value.tabs.every(validTab) ||
-      !record(value.selectedDatabase) || !record(value.recent) || typeof value.panelWidth !== "number" ||
-      !(value.currentConnectionId === null || text(value.currentConnectionId)) || !(value.activeTabId === null || text(value.activeTabId))) return { workspace: empty(), dropped: 0 };
-    const w = value as unknown as DbWorkspace;
+    if (!record(value) || value.version !== 1 || !Array.isArray(value.tabs)) return { workspace: empty(), dropped: 0 };
+    const w: DbWorkspace = { ...empty(), tabs: value.tabs.filter(validTab),
+      currentConnectionId: text(value.currentConnectionId) ? value.currentConnectionId : null,
+      activeTabId: text(value.activeTabId) ? value.activeTabId : null,
+      panelWidth: typeof value.panelWidth === "number" ? value.panelWidth : 280,
+      selectedDatabase: record(value.selectedDatabase) ? value.selectedDatabase as Record<string, string> : {},
+      recent: record(value.recent) ? value.recent as Record<string, ObjectLocation[]> : {} };
     const ids = new Set(connections.map(item => item.id));
     const tabs = w.tabs.filter(tab => ids.has(tab.connectionId));
     const workspace = persistable({ ...w, tabs, recent: {}, selectedDatabase: Object.fromEntries(Object.entries(w.selectedDatabase).filter(([id]) => ids.has(id))) });
     workspace.recent = Object.fromEntries(Object.entries(w.recent).filter(([id, entries]) => ids.has(id) && Array.isArray(entries)).map(([id, entries]) => [id, (entries as unknown[]).filter(location).slice(0, 10).map(cleanLocation)]));
     workspace.currentConnectionId = ids.has(w.currentConnectionId ?? "") ? w.currentConnectionId : connections[0]?.id ?? null;
     workspace.tabs = workspace.tabs.map(tab => tab.kind === "object" ? { ...tab, mode: "structure" as const } : tab);
-    return { workspace: persistable(workspace), dropped: w.tabs.length - tabs.length };
+    return { workspace: persistable(workspace), dropped: value.tabs.length - tabs.length };
   } catch { return { workspace: empty(), dropped: 0 }; }
 }
 export function migratePanelWidth(w: DbWorkspace): DbWorkspace {
@@ -117,9 +120,11 @@ export function flushDbWorkspace() {
   if (!state.initialized) return;
   const clean = persistable(state.workspace);
   try {
-    if (clean.tabs.length !== state.workspace.tabs.length || clean.tabs.some(tab => tab.kind === "query" && tab.sql !== (state.workspace.tabs.find(item => item.id === tab.id) as { sql?: string })?.sql)) localStorage.setItem(NOTICE_KEY, "1");
     localStorage.setItem(DB_WORKSPACE_KEY, JSON.stringify(clean));
   } catch { /* Full or unavailable storage must not interrupt editing. */ }
+  try {
+    if (clean.tabs.length !== state.workspace.tabs.length || clean.tabs.some(tab => tab.kind === "query" && tab.sql !== (state.workspace.tabs.find(item => item.id === tab.id) as { sql?: string })?.sql)) localStorage.setItem(NOTICE_KEY, "1");
+  } catch { /* A notice must not prevent saving the user's SQL. */ }
 }
 // Runtime payloads are never passed to persistable, including paged rows and raw plan/error detail.
 export function useDbMemory<T>(key: string): [T | undefined, (value: SetStateAction<T | undefined>) => void] {

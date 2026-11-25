@@ -129,8 +129,9 @@ section 16 (`~/.claude/dossiers/agent-console/2026-11-16-implement/mockups/audit
 
 ## Edge cases (each has a red test in the task named)
 
-- **A saved workspace points at a deleted connection or database:** its tabs are dropped with one Notice. T01
-  `deleted_connection_tabs_are_dropped_with_notice`.
+- **A saved workspace points at a deleted connection:** its tabs are dropped with one Notice. T01
+  `deleted_connection_tabs_are_dropped_with_notice`. CEO review T01 R1: preserve SQL for an unlisted database;
+  the CONNECT-filtered catalog cannot prove deletion. An explicit run reports the server error instead.
 - **Saved workspace unreadable or from a newer version:** start empty, keep nothing broken. T01
   `corrupt_saved_workspace_starts_empty`.
 - **Hidden DB view and shortcuts:** Ctrl+Enter in the chat never runs SQL. T01 `hidden_db_view_owns_no_shortcuts`.
