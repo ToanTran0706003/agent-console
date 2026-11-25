@@ -339,7 +339,7 @@ pub(crate) fn request_quit(app: &AppHandle, force: bool);   // close button (no 
 ```
 - Windows ending the session (shutdown, sign-out) is never held: `RunEvent::ExitRequested` without a user request exits.
 
-- [ ] **Failing tests** (`// S-SE-10`):
+- [x] **Failing tests** (`// S-SE-10`):
   - `crates/ac-core/src/lib.rs`: `running_work_counts_busy_chats`, `running_work_reports_uncounted_sessions` (ported);
   - `src-tauri/src/quit.rs`: `quit_confirmation_respects_setting_and_running_work`, `quit_force_always_exits`,
     `quit_two_force_requests_exit_exactly_once`, `quit_second_request_exits`, `quit_cancel_then_request_asks_again`,
@@ -348,7 +348,7 @@ pub(crate) fn request_quit(app: &AppHandle, force: bool);   // close button (no 
     `quit_request_finishing_work_read_after_exit_does_nothing`, `quit_ask_decided_before_exit_is_not_published_after_exit`
     (ported), `close_hides_to_tray_without_asking` (new);
   - `ui/src/ipc/fake.quit.test.ts`: `fake_quit_pending_cancel_and_force`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features running_work`; `cargo test -p agent-console quit`;
+- [x] **Verify:** `cargo test -p ac-core --all-features running_work`; `cargo test -p agent-console quit`;
   `npm --prefix ui test -- src/ipc/fake.quit.test.ts`; `npm run check`.
 
 **Review:** code; data loss: every path that ends the app (close, Alt+F4, tray Quit, a second launch's quit, Windows
@@ -371,10 +371,10 @@ the focus. A hint under the body: "Tắt hỏi trong Cài đặt › Chung". The
 **Benchmark:** VS Code asks only for dirty editors/running tasks and names them; Conductor quits silently. M16 names the
 counts and defaults to staying.
 
-- [ ] **Failing tests** (`QuitConfirm.test.tsx`, `// S-SE-10`): `asks_with_counts_and_defaults_to_stay`,
+- [x] **Failing tests** (`QuitConfirm.test.tsx`, `// S-SE-10`): `asks_with_counts_and_defaults_to_stay`,
   `zero_counts_are_dropped`, `uncounted_uses_generic_sentence`, `quit_calls_app_quit_force`,
   `stay_cancels_and_closes`, `failed_quit_keeps_dialog_and_focus`, `pending_request_at_mount_is_shown`.
-- [ ] **Verify:** `npm --prefix ui test -- src/app/QuitConfirm.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/app/QuitConfirm.test.tsx`; `npm run check`.
 
 **Review:** code; wording (vi + en, counts per S-GL-1 plural rule); UX (focus trap, Esc = stay, screen reader reads the
 title and body, reduced motion).
@@ -403,7 +403,7 @@ fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Ve
 ```
 - UI: `watchChanges` also reloads one second after `turn_completed` of the session (catches Bash edits).
 
-- [ ] **Failing tests** (`// S-CH-13`; `// S-CG-4` for the UI one):
+- [x] **Failing tests** (`// S-CH-13`; `// S-CG-4` for the UI one):
   - `claude::tests::claude_edit_write_multiedit_notebook_report_file_changed` (one fixture line each);
   - `claude::tests::claude_failed_or_denied_edit_reports_nothing` (`is_error`, string `tool_use_result` like
     "User rejected tool use" in `claude-deny.jsonl`);
@@ -411,7 +411,7 @@ fn file_changes(tool: &str, tool_use_id: &str, result: &serde_json::Value) -> Ve
   - `claude::tests::structured_patch_renders_unified_diff`;
   - `ledger::draft::tests::claude_edits_reach_the_draft_prompt` (replay → `build_draft_prompt` contains `[file modify]`);
   - `changes.test.ts`: `refreshes_one_second_after_turn_completed`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- claude:: ledger::draft`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- claude:: ledger::draft`;
   `npm --prefix ui test -- src/state/changes.test.ts`; `npm run check`.
 
 **Review:** code; that the turn-diff block (group.ts) now shows Claude's line counts in the fake UI (`npm --prefix ui run
@@ -447,12 +447,12 @@ QuestionResolved   { request_id, answers, auto, #[serde(default)] app_closed: bo
 - **Benchmark:** Claude desktop marks an interrupted reply "Response interrupted"; Cursor shows "Stopped". M16 also says
   why and what to do, and closes the stale request instead of leaving a live-looking button.
 
-- [ ] **Failing tests** (`// S-CH-14`):
+- [x] **Failing tests** (`// S-CH-14`):
   - `recovery.rs`: `restart_closes_open_permission_and_question`, `restart_appends_interrupted_notice_once`
     (a second start adds nothing), `notice_precedes_auto_resume` (with `auto_resume_on_restart`), `sleeping_session_gets_no_notice`;
   - `event.rs`: `resolved_without_app_closed_reads_false`;
   - `group.restart.test.ts`: `closed_by_restart_card_cannot_be_answered` (no pending id, card text), `notice_key_translates`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test recovery`; `cargo test -p ac-core --all-features event::`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test recovery`; `cargo test -p ac-core --all-features event::`;
   `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 **Review:** code; data loss: nothing is re-sent, a resolved request is never resolved twice, the transaction writes all
@@ -482,12 +482,12 @@ impl AgentEvent { pub fn decode(json: &str) -> AgentEvent }   // parse error →
   by another app version)" with a "Chi tiết" disclosure showing `raw` in monospace with Copy. Grouping, turn diffs,
   pending detection and the ledger skip it.
 
-- [ ] **Failing tests** (`// S-CH-15`):
+- [x] **Failing tests** (`// S-CH-15`):
   - `transcript_unknown.rs`: `unknown_row_never_blocks_open`, `transcript_page_tolerates_unknown_row`,
     `unknown_is_never_written`, `damaged_row_is_kept_unchanged`;
   - `event.rs`: `decode_known_and_unknown`;
   - `UnknownRow.test.tsx`: `shows_muted_line_with_details_and_copy`, `grouping_skips_unknown`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test transcript_unknown`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test transcript_unknown`;
   `npm --prefix ui test -- src/features/chat`; `npm run check`.
 
 **Review:** code; data loss (the row in the DB is byte-identical after open); wording + UX (not alarming, keyboard
@@ -515,10 +515,10 @@ export const NOTE_SAVE_MS = 800;   // DetailsPane: save 800 ms after the last ke
   keeps the text.
 - **Benchmark:** Linear and Slack keep per-conversation drafts across restarts; VS Code hot-exit keeps unsaved text.
 
-- [ ] **Failing tests** (`// S-CH-16`; `// S-DT-1`): `draft_survives_reload` (rehydrate from storage),
+- [x] **Failing tests** (`// S-CH-16`; `// S-DT-1`): `draft_survives_reload` (rehydrate from storage),
   `attachments_are_not_persisted`, `corrupt_draft_storage_is_ignored`, `removed_session_drops_draft`, `draft_cap_never_splits_char`;
   `note_saved_after_pause`, `note_saved_when_pane_closes`, `note_save_failure_keeps_text`.
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/features/details/DetailsPane.note.test.tsx`;
+- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/features/details/DetailsPane.note.test.tsx`;
   `npm run check`.
 
 **Review:** code; data loss (no path where typed text is dropped: send failure restores it as today, `Composer.tsx:181`);
@@ -541,9 +541,9 @@ already includes cached tokens (`agents/codex.rs:246-248`). The team budget sums
 **Interfaces:** `input_tokens = sum of usage.input_tokens, usage.cache_creation_input_tokens,
 usage.cache_read_input_tokens` (absent parts count 0; all absent → `None`), D3.
 
-- [ ] **Failing tests** (`// S-TEAM-11`): `claude::tests::claude_turn_counts_cache_tokens`,
+- [x] **Failing tests** (`// S-TEAM-11`): `claude::tests::claude_turn_counts_cache_tokens`,
   `claude::tests::claude_usage_absent_is_none`, `team::tests::old_rows_keep_their_count` (a stored pre-M16 row sums as before).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- claude:: old_rows_keep_their_count`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- claude:: old_rows_keep_their_count`; `npm run check`.
 
 **Review:** code; money: the composer cost/context chips (S-CX-1) do not read `input_tokens`, so only budgets and
 limits change (the dev confirms with a grep).
@@ -565,9 +565,9 @@ team_budget_set(lead_id: String, budget: Option<u64>) -> TeamView; // None = fol
 // The row is deleted with the lead (the existing lead clean-up, team/mod.rs:374-382).
 ```
 
-- [ ] **Failing tests** (`// S-TEAM-15`): `budget_follows_setting_until_set`, `budget_per_team_pauses_only_that_team`,
+- [x] **Failing tests** (`// S-TEAM-15`): `budget_follows_setting_until_set`, `budget_per_team_pauses_only_that_team`,
   `raising_budget_lifts_pause`, `budget_row_removed_with_lead`; `fake.team-budget.test.ts`: `fake_team_budget_set`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- team::tests::budget`; `npm --prefix ui test --
+- [x] **Verify:** `cargo test -p ac-core --all-features -- team::tests::budget`; `npm --prefix ui test --
   src/ipc/fake.team-budget.test.ts`; `npm run check`.
 
 **Review:** code; money: a pause can only be lifted by the user's change.
@@ -584,9 +584,9 @@ formatting), "Theo cài đặt chung (2 triệu)" option, Lưu / Huỷ, Enter sa
 hạn". While paused, the header says how to resume ("Tăng ngân sách để chạy tiếp").
 **Benchmark:** Cursor shows spend limits per team in settings only; M16 puts it where the pause happens.
 
-- [ ] **Failing tests** (`// S-TEAM-15`): `edit_budget_inline_and_save`, `follow_default_option`, `zero_reads_unlimited`,
+- [x] **Failing tests** (`// S-TEAM-15`): `edit_budget_inline_and_save`, `follow_default_option`, `zero_reads_unlimited`,
   `paused_header_explains_resume`, `esc_cancels_during_ime_does_not`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/team/TeamHeader.budget.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/team/TeamHeader.budget.test.tsx`; `npm run check`.
 
 **Review:** code; wording + UX.
 
@@ -607,10 +607,10 @@ fn git_risky(args: &[&str]) -> bool;   // pure; replaces the push-only loop, sam
 // regex adds: \b(Invoke-Expression|iex)\b, (powershell|pwsh)(\.exe)?\b.*\s-(e|ec|enc|encodedcommand)\b
 ```
 
-- [ ] **Failing tests** (`// S-TEAM-16`): `peek::tests::risk_table` (one row per command above, risky and not risky:
+- [x] **Failing tests** (`// S-TEAM-16`): `peek::tests::risk_table` (one row per command above, risky and not risky:
   `git reset --soft`, `git restore --staged x`, `git branch -d`, `git clean -n`, `git checkout main` are not;
   `git -C ..\x reset --hard`, `cmd /c "git clean -fdx"`, `pwsh -enc AAA`, `iex (irm x)` are), `remove_item_stays_risky`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features peek::`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features peek::`; `npm run check`.
 
 **Review:** code; security: no false negative for the listed forms through quoting, `;`/`&&`/`|` chains, `git.exe`
 paths or `-c` options; D4 justified in the PR text.
@@ -648,15 +648,22 @@ impl CoreError { pub fn code(&self) -> ErrorCode; pub fn coded(code: ErrorCode, 
 pub fn ipc_error(e: &CoreError) -> String;   // "[<code>] <detail>"  (D5)
 ```
 
-- [ ] **Failing tests** (`// S-GL-13`): `error::tests::every_core_error_has_a_code` (each variant → its generic code),
+- [x] **Failing tests** (`// S-GL-13`): `error::tests::every_core_error_has_a_code` (each variant → its generic code),
   `error::tests::ipc_error_format`, `projects::tests::duplicate_name_is_project_name_taken`,
   `files::tests::outside_path_is_path_outside_worktree`; src-tauri `commands::tests::core_errors_go_through_ipc_error`
   (scans `commands/*.rs` sources: no `e.to_string()` on a `CoreError`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features error::`; `cargo test -p agent-console commands::tests`;
+- [x] **Verify:** `cargo test -p ac-core --all-features error::`; `cargo test -p agent-console commands::tests`;
   `npm run check`.
 
 **Review:** code; security (no new logging of details); the inventory is complete for the files listed (reviewer greps
 for capitalised literals in `CoreError::…(` again).
+
+> NOTE (M16-FU-stderr, CEO ruling 24/11, done): the source control recipe agent, the ledger draft agent and the
+> worktree setup script now report fixed text + exit code (`recipe_agent_failed`, `draft_agent_failed`, invalid JSON
+> codes); raw stderr, an `is_error` result and serde parse errors go only to the local log target
+> `ac_core::private_process_output` (last 2 KB, dropped from the stderr fallback), never to a transcript, note or IPC.
+> Follow-ups found by the security review, not done here: `open.rs:122` (VS Code launcher stderr),
+> `git/mod.rs:332` (git and commit-hook stderr in `GitError::Failed`), `team/launch.rs:207` (icacls stderr).
 
 ### Task M16-T08b (U): Translated error titles everywhere
 
@@ -682,10 +689,10 @@ const TITLES: Record<ErrorCode, Key>;                         // exhaustive: typ
 - **Benchmark:** VS Code and Linear show a short translated sentence and keep the technical part behind "Copy"/"Show
   details". Same here, and the detail is always selectable.
 
-- [ ] **Failing tests** (`// S-GL-13`): `describe_error_table` (coded, uncoded CoreError text, DbError, plain Error,
+- [x] **Failing tests** (`// S-GL-13`): `describe_error_table` (coded, uncoded CoreError text, DbError, plain Error,
   string), `uncoded_error_gets_kind_title`, `error_codes_have_vi_and_en`, `copy_details_includes_code_and_detail`;
   `AddProjectDialog.test.tsx`: `duplicate_name_shows_translated_title_and_detail`.
-- [ ] **Verify:** `npm --prefix ui test -- src/ipc/errorText.test.ts src/ui src/features/projects`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/ipc/errorText.test.ts src/ui src/features/projects`; `npm run check`.
 
 **Review:** code; wording (every code's title reads naturally in vi and en, consistent terms); UX (title + detail +
 Copy in every error spot, no raw English title in the vi UI: the reviewer switches to vi in the fake UI and triggers
@@ -725,14 +732,21 @@ export function leftovers(root) { … }   // pure over a directory listing, test
   `Get-ChildItem $env:TEMP -Directory -Filter '.tmp*' | Where-Object { (Test-Path (Join-Path $_.FullName 'app.db')) -or (Test-Path (Join-Path $_.FullName 'repo\.git')) } | Remove-Item -Recurse -Force`
   (the user reviews the list first by dropping the last pipe).
 
-- [ ] **Failing tests:** `testing::tests::checked_temp_dir_panics_when_not_removed` (a file held open on Windows),
+- [x] **Failing tests:** `testing::tests::checked_temp_dir_panics_when_not_removed` (a file held open on Windows),
   `scripts/cargo-test-tmp.test.mjs`: `leftover_entries_fail_the_run`, `empty_root_passes`, `only_own_root_is_deleted`.
   Then run the script once: every leftover it lists is a red to fix in this task (or a `> NOTE:` for an owned file).
-- [ ] **Verify:** `node --test scripts/cargo-test-tmp.test.mjs`; `cargo test -p ac-core --all-features testing::`;
+- [x] **Verify:** `node --test scripts/cargo-test-tmp.test.mjs`; `cargo test -p ac-core --all-features testing::`;
   `npm run check` (which now runs the leak check).
 
 **Review:** code; data loss: the script's delete is confined to `target/test-tmp/<run id>` (reviewer reads every
 `rm`/`rmSync`); no test sleeps to "wait for Windows" without a bound.
+> NOTE (lead, 24/11): the lead's clean run listed 74 leftover folders. Each one was fixed in test teardown: drop order,
+> waiting for the processes and threads a test starts, TestDir everywhere. `TestDir` waits at most 2 s for a late release
+> before it panics. One production cause is known: `pty.rs` marks a PTY dead before `on_exit` runs, so a caller that
+> waits on `is_alive` can still find app.db open. It is not changed here. The final run had 0 leftovers.
+> NOTE (CEO, 24/11 13:40): run folders go under `%TEMP%gent-console-tests	est-tmpun-*`, not under `target/test-tmp`. A
+> `target/` inside the repo put every test temp folder inside a checkout. "Not a checkout" tests (S-SE-8 files, the
+> S-TEAM-6 Codex-config walk) then saw the repo above them: gates 8017 and 3731 were red.
 
 ### Task M16-T10 (U): Startup failures stay local
 
@@ -753,13 +767,19 @@ lại app** (`app_restart` → `AppHandle::restart`), **Đóng**. `appInfo` fail
 shows in its own section (projects/sessions in Workspaces, hosts in Máy chủ) with Thử lại; the rest works.
 **Benchmark:** VS Code shows a failed extension view in place with Retry; Linear keeps the shell up when one list fails.
 
-- [ ] **Failing tests** (`// S-GL-12`): `sessions_failure_keeps_shell_and_offers_retry`, `hosts_failure_is_local`,
+- [x] **Failing tests** (`// S-GL-12`): `sessions_failure_keeps_shell_and_offers_retry`, `hosts_failure_is_local`,
   `app_info_failure_is_silent`, `settings_failure_offers_restart_and_copy`, `retry_reloads_only_that_store`;
   `fake.test.ts`: `fake_app_restart`.
-- [ ] **Verify:** `npm --prefix ui test -- src/app/App.startup.test.tsx src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/app/App.startup.test.tsx src/features/sidebar`; `npm run check`.
 
 **Review:** code; wording + UX (loading skeleton vs error vs empty for each section; focus lands on Thử lại after a
 failure is announced).
+
+> NOTE (M16-T10, CEO ruling 24/11): `app_info` returns `data_dir` only after `core.health(false)` succeeds
+> (`src-tauri/src/commands/app.rs`). When app info stays unreadable, About keeps **Mở thư mục dữ liệu** disabled with the
+> reason "Chưa đọc được thư mục dữ liệu. Khởi động lại app để thử lại.". Follow-up: return `data_dir` independently of
+> the health check so the folder opens even then. On an `updated_at` tie between a session event and a reload snapshot,
+> the snapshot wins (removals always apply).
 
 ---
 
@@ -789,9 +809,9 @@ sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
 sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage>;
 ```
 
-- [ ] **Failing tests** (`// S-CH-17`): `open_reads_one_page` (20 000 rows → 200 + has_more),
+- [x] **Failing tests** (`// S-CH-17`): `open_reads_one_page` (20 000 rows → 200 + has_more),
   `open_page_includes_older_pending_request`, `open_still_marks_read`; `fake.transcript.test.ts`: `fake_open_pages_and_earlier_page`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test transcript_page`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test transcript_page`;
   `npm --prefix ui test -- src/ipc/fake.transcript.test.ts`; `npm run check`.
 
 **Review:** code; the team token count (`team/mod.rs:2722`) still reads every page.
@@ -822,12 +842,20 @@ export function groupIncremental(prev: GroupCache | null, items: TranscriptItem[
 // permission, question or task before it; only items[cut..] are grouped again
 ```
 
-- [ ] **Failing tests** (`// S-CH-17`; `// S-GL-14`): `open_loads_one_page_then_earlier_from_core`,
+- [x] **Failing tests** (`// S-CH-17`; `// S-GL-14`): `open_loads_one_page_then_earlier_from_core`,
   `evicted_session_is_read_again_on_open`, `appended_item_for_evicted_session_is_ignored`,
   `incremental_grouping_equals_full_for_every_split` (every fixture-like seed transcript, every split point),
   `delta_burst_renders_once_per_frame` (100 deltas in one frame → one draft render), `append_regroups_tail_only`
   (spy on the grouping of earlier items).
-- [ ] **Verify:** `npm --prefix ui test -- src/state src/features/chat`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state src/features/chat`; `npm run check`.
+
+> NOTE (done 24/11): the team panel needs task rows older than the newest page (S-TEAM-3), so the core gained a bounded
+> read `Sessions::task_transcript` / IPC `session_task_transcript` / `Api.sessionTaskTranscript` (200 most recent tasks;
+> per task its start and finish rows of each kind and the last 20 step/progress rows). Older chat pages are read only
+> when the user asks; the button reads "Hiện tin cũ hơn" when the count is not known locally. Evidence (huge scenario,
+> perf-5k, 5 000 rows, Edge headless, 3 runs each): open 303 → 316 ms (same within noise; only 200 rows rendered before
+> too); 100 deltas in one frame: 100 React commits / 239.7 ms → 1 commit / 1.1 ms (Transcript.perf.test.tsx); appends
+> regroup only the tail (5 000 loaded blocks reused).
 
 **Review:** code; UX (scroll position kept when an earlier page is prepended; "Mới" boundary still correct; screen
 reader order unchanged); performance evidence in the PR: a 5 000-row seeded session opened in the fake UI, with the
@@ -846,9 +874,9 @@ React profiler numbers before and after.
 one before in any field other than `updated_at`, or when only `updated_at` changed and the last emission for that
 session is older than `ACTIVITY_EMIT_EVERY = 30 s` (the Recent sort, `ui/src/state/sessions.ts:67`).
 
-- [ ] **Failing tests** (`// S-GL-14`): `append_without_card_change_emits_no_session_changed` (100 tool rows → 1 event),
+- [x] **Failing tests** (`// S-GL-14`): `append_without_card_change_emits_no_session_changed` (100 tool rows → 1 event),
   `state_change_always_emits`, `unread_change_always_emits`, `activity_only_change_throttled_30s` (injected clock).
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test session_changed_rate`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test session_changed_rate`; `npm run check`.
 
 **Review:** code; every UI listener of `session-changed` checked (list in the PR).
 
@@ -867,9 +895,9 @@ session is older than `ACTIVITY_EMIT_EVERY = 30 s` (the Recent sort, `ui/src/sta
 `childCounts: Map<string, number>` and team counts built once per render of the list (`useMemo`); the health effect
 re-runs only when `claude_path`, `codex_path` or the git path setting changes (selector + shallow compare).
 
-- [ ] **Failing tests** (`// S-GL-14`): `unrelated_card_does_not_rerender` (render counter), `child_count_map_matches_filter`,
+- [x] **Failing tests** (`// S-GL-14`): `unrelated_card_does_not_rerender` (render counter), `child_count_map_matches_filter`,
   `zoom_change_does_not_probe_versions`, `claude_path_change_probes_once`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/sidebar`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/sidebar`; `npm run check`.
 
 **Review:** code; UX unchanged (keyboard nav, selection, menus behave the same: existing sidebar tests stay green).
 
@@ -889,9 +917,9 @@ palette re-renders on every session event.
 identity; the palette reads sessions through a selector returning the searchable rows (title, branch, ticket, project,
 needs-you state) with an equality that ignores other fields.
 
-- [ ] **Failing tests** (`// S-GL-14`; `// S-PA-2`): `index_built_once_per_language`, `language_switch_rebuilds_index`,
+- [x] **Failing tests** (`// S-GL-14`; `// S-PA-2`): `index_built_once_per_language`, `language_switch_rebuilds_index`,
   `palette_ignores_unrelated_session_changes`, `palette_updates_when_title_changes`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/palette src/features/settings`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/palette src/features/settings`; `npm run check`.
 
 **Review:** code; results identical to before (existing palette/settings search tests stay green).
 
@@ -918,16 +946,26 @@ pub const DRAFT_INPUT_CHARS: usize = 40_000;   // over it: drop the oldest succe
 ledger_draft(session_id: String, fresh: bool) -> DraftResult;   // !fresh and an unsent draft exists → that row, no CLI call
 ```
 
-- [ ] **Failing tests** (`// S-LG-3`): `draft_command_has_no_tools_one_turn_and_model`, `useful_lines_skip_noise`,
+- [x] **Failing tests** (`// S-LG-3`): `draft_command_has_no_tools_one_turn_and_model`, `useful_lines_skip_noise`,
   `rejected_attempt_early_in_long_transcript_kept` (a failure at row 10 of 5 000), `input_capped_at_40000_chars`,
   `reopen_returns_pending_draft_without_call`, `fresh_calls_again`; `fake.test.ts`: `fake_ledger_draft_reuses_pending`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test ledger_draft`; `cargo test -p ac-core --all-features
+- [x] **Verify:** `cargo test -p ac-core --all-features --test ledger_draft`; `cargo test -p ac-core --all-features
   source_control`; `npm run check`.
+
+> NOTE (done 25/11): known limit, lead decision (money review findings 1–2 rejected): hooks in the account's own Claude
+> settings and a user-chosen wrapper set as `claude_path` are user-owned configuration with the same trust as every
+> session launch; the app never asks for tools or more turns. Isolating `CLAUDE_CONFIG_DIR` would break sign-in.
+> `DraftSource` gained `saved` (a draft read back from the store). Failures alone over 40 000 chars: names + shortened
+> messages first, then the oldest kept with an omitted count; the diff keeps its 60 000-byte cap.
 
 **Review:** code; money (no path calls the CLI with tools on); the prompt holds no secrets beyond what the old one held
 (tool input capped at 300 characters as today).
 
 ### Task M16-T14b (U): Ledger model setting and honest destination
+
+> NOTE: The UI keeps edited ledger text per session in localStorage (`ac.ledgerEdits.v2`: `{ draftId, text }`, up to
+> 200 000 characters per stored copy; v1 is dropped). Reopening restores it only when the opened draft has the same id;
+> otherwise the stale edit is dropped (its draft was written or replaced). No core save command is needed.
 
 **Files:** `ui/src/features/settings/panes/source-control/contrib.tsx`,
 `ui/src/features/ledger/LedgerReviewDialog.tsx`, `ui/src/features/ledger/LedgerReviewDialog.test.tsx`,
@@ -941,13 +979,21 @@ in both languages). Review dialog: "Ghi vào docs/LEDGER.md trong thư mục ch�
 (asks `fresh`, confirms in place when the text was edited: "Bản đang sửa sẽ bị thay"); reopening shows the edited
 text. **Benchmark:** Cursor's commit-message generation lets the user pick the model and keeps edits until committed.
 
-- [ ] **Failing tests** (`// S-LG-3`; `// S-LG-4`): `reopen_shows_edited_draft`, `redraft_confirms_when_edited`,
+- [x] **Failing tests** (`// S-LG-3`; `// S-LG-4`): `reopen_shows_edited_draft`, `redraft_confirms_when_edited`,
   `dialog_names_file_and_uncommitted`, `ledger_model_setting_saves_and_is_searchable`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/ledger src/features/settings`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/ledger src/features/settings`; `npm run check`.
 
 **Review:** code; wording + UX.
 
 ### Task M16-T15 (R): `team_wait` on events, with a structured report
+
+> NOTE: Recorded live runs in [PROTOCOLS.md:333](../architecture/PROTOCOLS.md#5-codex-tool-timeout) confirm Codex
+> honours `tool_timeout_sec`. [PROTOCOLS.md:337](../architecture/PROTOCOLS.md#6-claude-tool-timeout) confirms
+> Claude's `MCP_TOOL_TIMEOUT` lifts the 60 s default. D8 sets `WAIT_CAP` to 600 s. A quiet ten-minute worker costs
+> the lead 2 calls instead of 13 (one blocking call plus the finish). Claude's `MCP_TOOL_TIMEOUT` is believed to
+> also apply to the user's other MCP servers in each lead or worker process and only lengthens their timeout
+> ([PROTOCOLS.md:359](../architecture/PROTOCOLS.md#settings-for-t10-t11-t13)).
+> `team_wait` waits up to 300 ms for the `Error` after a `TurnCompleted` row, within the call's deadline.
 
 **Where it is today:** `crates/ac-core/src/team/wait.rs:11` (`WAIT_CAP` 50 s), `:13` (`WAIT_EVERY` 500 ms polling),
 `:15` (`TEXT_MAX` 20 000); `team/mcp.rs:112-117` (clamp 1–50), `:186` (tool description "for at most 50 seconds…
@@ -970,10 +1016,15 @@ pub const WAIT_CAP: Duration = Duration::from_secs(600);          // D8; 50 s if
 // a team_wait answer is at most 8 000 chars; the tool description says what it returns and the cap
 ```
 
-- [ ] **Failing tests** (`// S-TEAM-5`): `wait_wakes_on_worker_finish_without_polling` (no 500 ms tick: wakes within
+- [x] **Failing tests** (`// S-TEAM-5`): `wait_wakes_on_worker_finish_without_polling` (no 500 ms tick: wakes within
   50 ms of the signal), `wait_returns_at_once_when_nothing_runs`, `wait_report_is_structured_and_capped`,
   `launch_sets_client_tool_timeouts`, `wait_cap_matches_description`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- team::wait team::mcp team::launch`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- team::wait team::mcp team::launch`; `npm run check`.
+
+> NOTE (follow-up, CEO ruling 25/11): `TeamSignal` is one signal for the whole app, so a row or state change of a
+> worker outside a call's wait set (another worker, another lead) wakes the waiter, which re-reads its roster and
+> sleeps again. CPU/DB only: the call does not return early and the lead is not called more often
+> (`rows_of_another_leads_worker_do_not_end_the_wait_early`). Follow-up: one signal per lead.
 
 **Review:** code; money (fewer lead calls per hour: the PR states the before/after count for a 10-minute worker);
 security (the report holds agent text only, never tool output or secrets beyond what the lead could read before).
@@ -991,9 +1042,9 @@ security (the report holds agent text only, never tool output or secrets beyond 
 (typing echo not delayed); reads that follow within 16 ms are joined and sent when 16 ms have passed or 64 KiB are
 waiting; the backlog (`BACKLOG_CAP`, `pty.rs:11`) is unchanged; the forwarder ends with the PTY.
 
-- [ ] **Failing tests** (`// S-TM-5`): `burst_coalesces_into_one_chunk` (100 writes in 5 ms → ≤ 2 chunks),
+- [x] **Failing tests** (`// S-TM-5`): `burst_coalesces_into_one_chunk` (100 writes in 5 ms → ≤ 2 chunks),
   `first_chunk_after_idle_flushes_at_once`, `chunk_never_exceeds_64k`, `forwarder_ends_with_pty`, `utf8_split_across_reads_is_joined`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features pty::`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features pty::`; `npm run check`.
 
 **Review:** code; no thread outlives its PTY (process-leak flag).
 
@@ -1011,9 +1062,9 @@ switching disposes xterm (`TerminalView.tsx:401`) and coming back replays only t
 **Interfaces:** `KEEP_TERMINALS = 3`; `TerminalStack` renders the open session's view plus up to two hidden ones
 (`hidden`, `inert`, `aria-hidden`), least recently used disposed first; a deleted session's view is disposed at once.
 
-- [ ] **Failing tests** (`// S-TM-5`): `switching_back_keeps_scrollback` (no second `pty_open` backlog replay),
+- [x] **Failing tests** (`// S-TM-5`): `switching_back_keeps_scrollback` (no second `pty_open` backlog replay),
   `fourth_terminal_disposes_least_recent`, `hidden_terminal_takes_no_focus_or_keys`, `deleted_session_disposes_view`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/terminal src/features/chat/ChatView`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/terminal src/features/chat/ChatView`; `npm run check`.
 
 **Review:** code; UX (focus goes to the shown terminal; Ctrl+Tab escape still works, S-GL-6; find bar state per view).
 
@@ -1031,18 +1082,49 @@ rows change: start-up detection, dismiss, restore, the lifecycle stop record), `
 **Interfaces:** event `lost-changed` (payload `null`), emitted once per change of the lost rows (a restore of n sessions:
 one event at the end).
 
-- [ ] **Failing tests** (`// S-UB-2`; `// S-GL-14`): `lost_changed_on_detect_dismiss_restore`,
+- [x] **Failing tests** (`// S-UB-2`; `// S-GL-14`): `lost_changed_on_detect_dismiss_restore`,
   `no_lost_changed_on_plain_session_change`; `LostSessions.test.tsx`: `refreshes_on_lost_changed_only`;
   `fake.test.ts`: `fake_emits_lost_changed_on_dismiss`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test lost_changed`; `npm --prefix ui test --
+- [x] **Verify:** `cargo test -p ac-core --all-features --test lost_changed`; `npm --prefix ui test --
   src/features/hosts`; `npm run check`.
+
+> NOTE (done 25/11, CEO rulings): helpers that change lost rows return whether they did and the outer operation
+> (startup detection, dismiss, recovery restore, team stop, team/member restore, lifecycle stop record) emits
+> `LostChanged` once after its write. Accepted known limits (ponytail comments at the sites): a restore whose terminal
+> read sees a new host boot id may emit twice (detection emits on its own, sessions/terminal.rs); a team stop racing
+> the app's shutdown may emit twice (runtime_chat stop_locked). The payload is null and the UI only re-reads the list,
+> so a duplicate costs one read; upgrade path: return the change to the outer operation. A panic in an event callback
+> after the SQLite write can skip the emit; that is a bug in the callback, not designed around. Lost-row writers outside
+> the listed files, with reason: hosts/health.rs, hosts/reboot.rs, monitor/service.rs, ops/wsl.rs, projects.rs,
+> sessions/terminal.rs, sessions/runtime*.rs, team/mod.rs (each changes lost rows). SessionMenu reads the list when its
+> menu opens, unchanged.
 
 **Review:** code; the sidebar badge and palette entry that read the lost list still update (they listen to the same
 event).
 
 ### Task M16-T18 (L): Close the milestone
 
-- [ ] Every M16 gap line gone from TRACEABILITY; ROADMAP ticked; `npm run check` green on `main`.
-- [ ] The audit's P0/P1 items of this milestone re-checked in the fake UI (vi and en) with the quality-bar checklist;
+- [x] Every M16 gap line gone from TRACEABILITY; ROADMAP ticked; `npm run check` green on `main`.
+- [x] The audit's P0/P1 items of this milestone re-checked in the fake UI (vi and en) with the quality-bar checklist;
   findings fixed or filed.
-- [ ] The two quit-confirm branches deleted after the user agrees (D1).
+- [x] The two quit-confirm branches deleted after the user agrees (D1).
+
+> NOTE (done 25/11): No M16 requirement is an accepted gap in TRACEABILITY (S-GL-13/14, S-CH-13..17, S-TM-5,
+> S-TEAM-15/16 covered). QA: every audit item of this milestone (P0 #1, 2, 5, 7–11; P1 #12–15; terminal, palette,
+> recovery) re-checked in the fake UI in vi and en against the quality-bar checklist; screenshots in
+> `Desktop/agent-console-screenshots-24-11/M16/T18` (+ T14b confirm state light/dark); items with no fake-UI surface
+> (cache tokens, risky list, sidebar renders, team_wait) are proven by their named tests. Fixed here: the start-up
+> settings-error screen uses the system language when settings cannot be read and re-translates from the error code
+> (shots with browser locale vi-VN / en-US); the seeded failed worker card shows the translated notice instead of raw
+> English (the fixture reuses the real notice text `notice.team_worker_start_failed` on the card to check its
+> translation; the real app writes it as a Notice in the lead's transcript, team/mod.rs); the Lost sessions dialog from the
+> palette shows one title and a Close button; a dismissed entry leaving the list is proven by `LostSessions.test.tsx`
+> (the seeded lost entry is a team, which has no Dismiss). `npm run check` green on `main`: proven by the merge gate
+> of this commit (merge.sh runs the full check on the merge result before main moves). Filed as follow-ups (not fixed in M16): (a) when the session list fails
+> at start, the main area's empty state outweighs the sidebar's retry — show the same error and Thử lại / Try again in
+> the main area; (b) the palette cuts the ledger-model setting's description — shorten palette descriptions to one
+> sentence. Rejected: the p05 screenshot keeps "Cần quyền" after the closed permission card only because the fake's
+> appendItem does not change the session state; the real restart path sets it (`restart_closes_open_permission_and_question`).
+> "worker" stays the Vietnamese glossary term for team members (vi.ts `team.*`). D1: the branches `rust/quit-confirm`,
+> `ui/quit-confirm` (local and origin) and `origin/m16/t01b-quit-dialog` were deleted by the CEO with the user's
+> consent on 25/11/2026.

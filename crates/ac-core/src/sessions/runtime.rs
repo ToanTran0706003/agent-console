@@ -69,6 +69,10 @@ pub trait RuntimeReporter: Send + Sync {
     }
 
     fn report(&self, session_id: &str, input: StateInput<'_>);
+    fn report_restore_start(&self, session_id: &str) -> bool {
+        self.report(session_id, StateInput::Spawned);
+        false
+    }
     fn bell(&self, session_id: &str);
     /// The terminal rang its bell: a BEL that is not the end of a window title. `bell` is told of both; this one is
     /// what a toast is for (`notifications.5`). Nothing by default.
@@ -78,6 +82,10 @@ pub trait RuntimeReporter: Send + Sync {
 
 /// Process lifecycle seam; session persistence and worktrees belong to `SessionService`.
 pub trait SessionRuntime: Send + Sync {
+    /// Whether this session has an open chat permission request or question.
+    fn has_pending(&self, _id: &str) -> bool {
+        false
+    }
     fn reconnect_plan(&self, _id: &str) -> Option<crate::model::ReconnectPlan> {
         None
     }

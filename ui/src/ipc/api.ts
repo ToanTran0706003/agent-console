@@ -7,6 +7,7 @@ import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -31,6 +32,7 @@ import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
+import type { TranscriptPage } from "../bindings/TranscriptPage";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
 import type { SessionSearchStatus } from "../bindings/SessionSearchStatus";
@@ -69,7 +71,9 @@ export type SavePathFilter = { name: string; extensions: string[] };
 
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
+  "app://quit-requested": RunningWork;
   "team-changed": TeamView;
+  "lost-changed": null;
   /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
   "window-visible": boolean;
   "settings-changed": Settings;
@@ -105,6 +109,8 @@ export interface Api {
   wslClone(source: string, name: string): Promise<import("../bindings/OpJob").OpJob>;
   wslStart(name: string): Promise<void>;
   wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void>;
+  provisionCheck(hostId: string): Promise<import("../bindings/ProvisionReport").ProvisionReport>;
+  provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string>;
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]>;
   opsJobCancel(id: string): Promise<void>;
   backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed>;
@@ -126,11 +132,16 @@ export interface Api {
   /** Rejects with `pending_changed` and deletes nothing when the rows no longer match `expected`. */
   teamPendingDiscard(leadId: string, expected: import("../bindings/PendingCount").PendingCount): Promise<void>;
   teamView(leadId: string): Promise<TeamView>;
+  teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView>;
   teamRequests(): Promise<SpawnRequest[]>;
   teamSpawnAnswer(requestId: string, allow: boolean): Promise<void>;
   teamStopAll(leadId: string): Promise<number>;
   teamWorkerRetry(workerId: string, agent: AgentKind | null): Promise<Session>;
   appInfo(): Promise<AppInfo>;
+  appRestart(): Promise<void>;
+  appQuit(force: boolean): Promise<void>;
+  appQuitPending(): Promise<RunningWork | null>;
+  appQuitCancel(): Promise<void>;
   settingsGet(): Promise<Settings>;
   keybindingsPath(): Promise<string>;
   keybindingsReload(): Promise<KeybindingsReload>;
@@ -233,8 +244,11 @@ export interface Api {
   sessionUpdate(id: string, patch: SessionPatch): Promise<Session>;
   /** Removes the worktree and the session; resolves with whether the branch went too (only when asked and fully merged). Rejects, keeping the session, when git refuses (uncommitted changes). */
   sessionDelete(id: string, deleteBranch: boolean): Promise<boolean>;
-  /** The saved transcript. Marks the session read and makes it the focused one. */
-  sessionOpen(id: string): Promise<TranscriptItem[]>;
+  /** The newest transcript page, extended to include unresolved requests. Marks the session read and focuses it. */
+  sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
+  /** Transcript rows strictly before the cursor, or the newest page when the cursor is null. */
+  sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage>;
+  sessionTaskTranscript(id: string): Promise<TranscriptItem[]>;
   sessionMarkRead(id: string): Promise<void>;
   sessionMarkUnread(id: string): Promise<void>;
   /** The session whose chat is on screen, or `null`: what arrives for it does not make it unread. */
@@ -343,7 +357,7 @@ export interface Api {
   notifyTest(): Promise<void>;
   /** Opens a folder in Explorer. Rejects with "Path does not exist" for a folder that is gone. */
   openFolder(path: string): Promise<void>;
-  ledgerDraft(sessionId: string): Promise<DraftResult>;
+  ledgerDraft(sessionId: string, fresh: boolean): Promise<DraftResult>;
   ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null>;
   ledgerWrite(draftId: string, body: string): Promise<LedgerDraft>;
   ledgerDiscard(draftId: string): Promise<void>;

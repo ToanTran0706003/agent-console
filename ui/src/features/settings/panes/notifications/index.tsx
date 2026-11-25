@@ -3,7 +3,7 @@ import type { NotificationsSettings } from "../../../../bindings/NotificationsSe
 import { APP_NAME } from "../../../../app/constants";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { Switch } from "../../../../ui/Switch";
 import type { PreferenceProps } from "../../controls";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
@@ -12,19 +12,19 @@ import type { SettingsPane } from "../../registry";
 import { useSettingsBlock } from "../../useSettingsBlock";
 
 /** What the last press of "Send test notification" came to: nothing yet, a toast went out, or Windows refused it. */
-type TestResult = { kind: "none" } | { kind: "sent" } | { kind: "refused"; text: string };
+type TestResult = { kind: "none" } | { kind: "sent" } | { kind: "refused"; text: DescribedError };
 
 /** S-SE-9: a master switch over the per-kind toggles; the test button works regardless, to check Windows' side. */
 export function NotificationsSection({ settings: s, save, errors, visible }: PreferenceProps) {
   const t = useT();
   const api = useApi();
   const [block, setBlock] = useSettingsBlock("notifications");
-  const [blockError, setBlockError] = useState("");
+  const [blockError, setBlockError] = useState<string | DescribedError>("");
   const [result, setResult] = useState<TestResult>({ kind: "none" });
-  const write = (next: NotificationsSettings) => { setBlockError(""); setBlock(next).catch(e => setBlockError(errorText(e))); };
+  const write = (next: NotificationsSettings) => { setBlockError(""); setBlock(next).catch(e => setBlockError(describeError(e))); };
   const sendTest = () => {
     setResult({ kind: "none" });
-    api.notifyTest().then(() => setResult({ kind: "sent" }), e => setResult({ kind: "refused", text: errorText(e) }));
+    api.notifyTest().then(() => setResult({ kind: "sent" }), e => setResult({ kind: "refused", text: describeError(e) }));
   };
   const off = !block.enabled;
   return <>

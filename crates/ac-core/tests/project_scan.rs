@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use ac_core::{
     model::ScanKind,
     projects::scan_folder,
@@ -19,9 +20,8 @@ fn scan_single_repo() {
 fn scan_multi_repo_parent() {
     let root = temp_dir();
     for n in ["api", "web"] {
-        let r = TestRepo::new();
-        std::fs::rename(&r.path, root.path().join(n)).unwrap();
-        std::mem::forget(r); // the TempDir now points at a moved folder; root owns the content
+        let (_parent, path) = TestRepo::new().into_parts();
+        std::fs::rename(path, root.path().join(n)).unwrap();
     }
     std::fs::create_dir(root.path().join("node_modules")).unwrap();
     let s = scan_folder(root.path()).unwrap();
@@ -60,11 +60,10 @@ fn scan_no_git_and_missing() {
 #[test]
 fn scan_handles_unicode_and_spaces() {
     let root = temp_dir();
-    let r = TestRepo::new();
+    let (_parent, path) = TestRepo::new().into_parts();
     let target = root.path().join("Dự án").join("app one");
     std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-    std::fs::rename(&r.path, &target).unwrap();
-    std::mem::forget(r);
+    std::fs::rename(path, &target).unwrap();
     let s = scan_folder(&target).unwrap();
     assert_eq!(s.kind, ScanKind::Repo);
     assert_eq!(s.name, "app one");
@@ -96,7 +95,7 @@ fn scan_rejects_file_and_reports_invalid_path() {
     for path in [file, root.path().join("missing")] {
         let err = scan_folder(&path).unwrap_err();
         assert!(
-            matches!(err, ac_core::CoreError::Invalid(ref msg) if msg == &format!("Folder does not exist: {}", path.display()))
+            matches!(err, ac_core::CoreError::Coded { code: ErrorCode::FolderMissing, detail: ref msg } if msg == &format!("Folder does not exist: {}", path.display()))
         );
     }
 }

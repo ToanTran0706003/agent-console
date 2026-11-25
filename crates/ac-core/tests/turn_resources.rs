@@ -53,8 +53,8 @@ fn soak_fixture(dir: &Path) -> String {
 
 #[test]
 fn a_hundred_turns_leave_no_handles_behind() {
-    let data = tempfile::tempdir().unwrap();
-    let folder = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
+    let folder = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let project = core
         .projects
@@ -99,10 +99,7 @@ fn a_hundred_turns_leave_no_handles_behind() {
         turn();
     }
     let after = handles();
-    let answers = core
-        .sessions
-        .open(&session.id)
-        .unwrap()
+    let answers = ac_core::testing::transcript_items(&core.sessions, &session.id)
         .into_iter()
         .filter(|item| {
             matches!(

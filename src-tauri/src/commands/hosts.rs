@@ -15,8 +15,8 @@ pub async fn hosts_detect(app: AppHandle) -> Result<Vec<Host>, String> {
     // `wsl.exe` is a process: keep it off the async workers.
     tauri::async_runtime::spawn_blocking(move || core.hosts.detect())
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+        .map_err(super::join)?
+        .map_err(|error| super::ipc_error(&error))
 }
 
 /// The core checks the alias (`hosts::valid_target`); nothing is run or contacted.

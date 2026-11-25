@@ -7,7 +7,7 @@ use crate::Result;
 
 // Kept private here: the public MCP SERVER_NAME belongs to team::mcp (T10).
 const SERVER_NAME: &str = "ac_team";
-const CODEX_TOOL_TIMEOUT_SEC: u16 = 120;
+const CODEX_TOOL_TIMEOUT_SEC: u16 = 660;
 
 pub struct TeamEndpoint {
     pub port: u16,
@@ -81,7 +81,8 @@ pub fn terminal_args(
         }
         AgentKind::Blank => {}
     }
-    TerminalTeamArgs { args, env: vec![] }
+    let env = team_agent_env(agent);
+    TerminalTeamArgs { args, env }
 }
 
 /// The `-a`/`-s` values the Codex TUI accepts (M10-T27, live on `codex-cli 0.166.0`): its `-a` takes only `on-request` and
@@ -266,6 +267,14 @@ pub fn codex_lead_env(token: &str) -> Vec<(String, String)> {
     vec![("AC_TEAM_TOKEN".into(), token.into())]
 }
 
+pub(crate) fn team_agent_env(agent: AgentKind) -> Vec<(String, String)> {
+    if agent == AgentKind::Claude {
+        vec![("MCP_TOOL_TIMEOUT".into(), "660000".into())]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Remove only a direct child of an app-derived `<data_dir>/team` directory.
 /// Reject traversal and a linked team root before deletion; data ancestors may be links.
 /// Rust's remove_dir_all
@@ -363,7 +372,6 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
-    use tempfile::TempDir;
 
     fn terminal(mode: Option<PermissionMode>, agent: AgentKind) -> TerminalTeamArgs {
         terminal_args(
@@ -460,7 +468,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn writing_and_removing_reject_invalid_session_paths() {
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let invalid = data.path().join("team").join("bad_id");
         let ep = TeamEndpoint {
             port: 43210,
@@ -556,7 +564,7 @@ mod tests {
 
     #[test]
     fn mcp_config_shape() {
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let ep = TeamEndpoint {
             port: 43210,
             token: "quote\"backslash\\token".into(),
@@ -612,7 +620,7 @@ mod tests {
                 "-c",
                 "mcp_servers.ac_team.default_tools_approval_mode=\"approve\"",
                 "-c",
-                "mcp_servers.ac_team.tool_timeout_sec=120",
+                "mcp_servers.ac_team.tool_timeout_sec=660",
             ]
         );
         assert_eq!(
@@ -624,11 +632,64 @@ mod tests {
             .any(|arg| arg.contains("secret-token")));
     }
 
+    // S-TEAM-5
+    #[test]
+    fn launch_sets_client_tool_timeouts() {
+        use std::time::Duration;
+
+        assert!(
+            team_agent_env(AgentKind::Claude)
+                .iter()
+                .any(|(key, value)| key == "MCP_TOOL_TIMEOUT" && value == "660000"),
+            "Claude team launches must set a 660000 ms tool timeout"
+        );
+        assert!(
+            codex_lead_args(54321)
+                .iter()
+                .any(|arg| arg == "mcp_servers.ac_team.tool_timeout_sec=660"),
+            "Codex team server must set a 660 s tool timeout"
+        );
+        let claude_ms: u64 = team_agent_env(AgentKind::Claude)
+            .into_iter()
+            .find(|(key, _)| key == "MCP_TOOL_TIMEOUT")
+            .unwrap()
+            .1
+            .parse()
+            .unwrap();
+        let codex_secs: u64 = codex_lead_args(54321)
+            .iter()
+            .find_map(|arg| arg.strip_prefix("mcp_servers.ac_team.tool_timeout_sec="))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let wait_cap = super::super::wait::WAIT_CAP;
+        assert_eq!(wait_cap, Duration::from_secs(600));
+        let with_margin = wait_cap + Duration::from_secs(30);
+        assert!(with_margin < Duration::from_millis(claude_ms));
+        assert!(with_margin < Duration::from_secs(codex_secs));
+        for mode in [None, Some(PermissionMode::Ask)] {
+            let files = TeamFiles {
+                mcp_config: PathBuf::from("mcp.json"),
+                auth_header: PathBuf::from("auth.txt"),
+            };
+            let launch = terminal_args(
+                AgentKind::Claude,
+                mode,
+                &files,
+                None,
+                54321,
+                "sid",
+                Path::new("curl"),
+            );
+            assert_eq!(launch.env, [("MCP_TOOL_TIMEOUT".into(), "660000".into())]);
+        }
+    }
+
     // The endpoint listens on 127.0.0.1 only; `localhost` can resolve to ::1 and never connect.
     #[test]
     fn team_urls_use_ipv4_loopback() {
         const LOOPBACK: &str = "http://127.0.0.1:";
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let ep = TeamEndpoint {
             port: 43210,
             token: "secret".into(),
@@ -660,7 +721,7 @@ mod tests {
 
     #[test]
     fn stale_dirs_removed() {
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let root = data.path().join("team");
         let a = root.join("a");
         let b = root.join("b");
@@ -690,8 +751,8 @@ mod tests {
     fn cleanup_does_not_follow_junctions() {
         // Exercise a real Windows junction without requiring symlink privileges.
         use std::os::windows::process::CommandExt;
-        let data = TempDir::new().unwrap();
-        let outside = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
+        let outside = crate::testing::temp_dir();
         fs::write(outside.path().join("keep"), b"must survive").unwrap();
         let root = data.path().join("team");
         let session = root.join("sid");
@@ -734,7 +795,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn cleanup_through_junction_keeps_outside_files() {
-        let temp = TempDir::new().unwrap();
+        let temp = crate::testing::temp_dir();
         let real = temp.path().join("real");
         let link = temp.path().join("link");
         let outside = temp.path().join("outside");
@@ -781,7 +842,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn team_files_are_private_to_owner_and_system() {
-        let data = TempDir::new().unwrap();
+        let data = crate::testing::temp_dir();
         let icacls =
             PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
                 .join("System32")

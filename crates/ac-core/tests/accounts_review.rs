@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -53,7 +54,7 @@ fn forget_folder_rejects_parent_components_and_the_root_itself() {
 // S-AC-3
 #[test]
 fn add_rejects_parent_components_even_when_the_folder_exists() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let root = data.path().join("accounts");
     std::fs::create_dir(&root).unwrap();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
@@ -74,7 +75,7 @@ type Pause = (String, mpsc::Sender<()>, mpsc::Receiver<()>);
 // S-AC-3
 #[test]
 fn orca_claude_add_does_not_select_and_codex_add_does() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let root = data.path().join("accounts");
     let claude = core
@@ -95,7 +96,7 @@ fn orca_claude_add_does_not_select_and_codex_add_does() {
 // S-AC-9
 #[test]
 fn orca_remove_selected_falls_back_to_virtual_system_default() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let root = data.path().join("accounts");
     core.accounts
@@ -121,7 +122,7 @@ fn orca_remove_selected_falls_back_to_virtual_system_default() {
 #[test]
 fn orca_folder_in_use_keeps_the_account_and_selection() {
     use std::os::windows::fs::OpenOptionsExt;
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let account = core
         .accounts
@@ -179,9 +180,9 @@ fn orca_migrates_legacy_system_records_and_session_references() {
 // S-AC-2 S-AC-9
 #[tokio::test]
 async fn orca_global_selection_changes_future_launches_but_not_running_agents() {
-    let data = tempfile::tempdir().unwrap();
-    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let data = ac_core::testing::temp_dir();
     let repo = TestRepo::new();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let project = core
         .projects
         .add(AddProjectInput {
@@ -257,6 +258,7 @@ async fn orca_global_selection_changes_future_launches_but_not_running_agents() 
         "System default launch must survive removal of the previous account"
     );
     assert!(!core.chat.is_running(&second.id));
+    core.chat.sleep(&first.id).unwrap();
 }
 
 #[derive(Default)]
@@ -287,12 +289,12 @@ impl EventSink for PauseAccountChange {
 // S-AC-8
 #[test]
 fn switching_holds_the_operation_lock_while_setting_the_account() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
+    let repo = TestRepo::new();
     let sink = Arc::new(PauseAccountChange::default());
     let core = Arc::new(
         Core::open_with_runtime(data.path(), sink.clone(), Arc::new(NoopRuntime)).unwrap(),
     );
-    let repo = TestRepo::new();
     let project = core
         .projects
         .add(AddProjectInput {
@@ -344,9 +346,9 @@ fn switching_holds_the_operation_lock_while_setting_the_account() {
 // S-AC-9
 #[tokio::test]
 async fn removing_an_account_stops_pinned_and_default_agents_before_deleting_the_folder() {
-    let data = tempfile::tempdir().unwrap();
-    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let data = ac_core::testing::temp_dir();
     let repo = TestRepo::new();
+    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let project = core
         .projects
         .add(AddProjectInput {
@@ -448,7 +450,7 @@ impl EventSink for PauseAccountRemoval {
 // S-AC-9
 #[test]
 fn removal_refuses_send_wake_and_terminal_launch_on_the_leaving_account() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let sink = Arc::new(PauseAccountRemoval::default());
     let core = Arc::new(
         Core::open_with_runtime(data.path(), sink.clone(), Arc::new(NoopRuntime)).unwrap(),
@@ -522,15 +524,15 @@ fn removal_refuses_send_wake_and_terminal_launch_on_the_leaving_account() {
     let removed = removing.join().unwrap();
     core.shutdown();
     assert!(
-        matches!(&wake, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        matches!(&wake, Err(ac_core::CoreError::Coded { code: ErrorCode::AccountRemoving, detail } ) if detail.contains("being removed")),
         "wake must reject the leaving account: {wake:?}"
     );
     assert!(
-        matches!(&send, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        matches!(&send, Err(ac_core::CoreError::Coded { code: ErrorCode::AccountRemoving, detail } ) if detail.contains("being removed")),
         "send must reject the leaving account: {send:?}"
     );
     assert!(
-        matches!(&terminal_launch, Err(ac_core::CoreError::Conflict(message)) if message.contains("being removed")),
+        matches!(&terminal_launch, Err(ac_core::CoreError::Coded { code: ErrorCode::AccountRemoving, detail } ) if detail.contains("being removed")),
         "terminal launch must reject the leaving account: {terminal_launch:?}"
     );
     removed.unwrap();

@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,13 +17,23 @@ use crate::{CoreError, Result};
 
 /// S-SE-5: same feedback for stored prefixes and the live settings preview.
 pub fn branch_prefix_check(prefix: &str) -> Option<String> {
+    branch_prefix_error(prefix).map(|error| error.to_string())
+}
+
+fn branch_prefix_error(prefix: &str) -> Option<CoreError> {
     if prefix.is_empty() {
-        Some("Enter a prefix or choose another option".into())
+        Some(CoreError::coded(
+            ErrorCode::BranchPrefixRequired,
+            "Enter a prefix or choose another option",
+        ))
     } else if prefix
         .chars()
         .any(|c| c <= '\u{20}' || c == '\u{7f}' || "~^:?*[\\".contains(c))
     {
-        Some("Branch prefix cannot contain whitespace, control characters or ~ ^ : ? * [ \\".into())
+        Some(CoreError::coded(
+            ErrorCode::BranchPrefixUnsafeCharacters,
+            "Branch prefix cannot contain whitespace, control characters or ~ ^ : ? * [ \\",
+        ))
     } else if prefix.starts_with('/')
         || prefix.ends_with(['/', '.'])
         || prefix.contains("//")
@@ -33,7 +44,10 @@ pub fn branch_prefix_check(prefix: &str) -> Option<String> {
             .split('/')
             .any(|part| part.starts_with('.') || part.ends_with(".lock"))
     {
-        Some("Branch prefix is not a valid Git ref prefix".into())
+        Some(CoreError::coded(
+            ErrorCode::BranchPrefixInvalid,
+            "Branch prefix is not a valid Git ref prefix",
+        ))
     } else {
         None
     }
@@ -41,8 +55,8 @@ pub fn branch_prefix_check(prefix: &str) -> Option<String> {
 
 pub(crate) fn validate_branch_prefix(prefix: &crate::model::BranchPrefix) -> Result<()> {
     if let crate::model::BranchPrefix::Custom(prefix) = prefix {
-        if let Some(issue) = branch_prefix_check(prefix) {
-            return Err(CoreError::Invalid(issue));
+        if let Some(error) = branch_prefix_error(prefix) {
+            return Err(error);
         }
     }
     Ok(())
@@ -65,10 +79,10 @@ fn scanned_repo(path: &Path) -> Result<ScannedRepo> {
 
 pub fn scan_folder(path: &Path) -> Result<ScanResult> {
     if !path.is_dir() {
-        return Err(CoreError::Invalid(format!(
-            "Folder does not exist: {}",
-            path.display()
-        )));
+        return Err(CoreError::coded(
+            ErrorCode::FolderMissing,
+            format!("Folder does not exist: {}", path.display()),
+        ));
     }
     let path = std::path::absolute(path)?;
     let mut repos = Vec::new();
@@ -197,7 +211,10 @@ impl ProjectService {
             if let Some(name) = &patch.name {
                 let name = name.trim();
                 if name.is_empty() {
-                    return Err(CoreError::Invalid("Project name is required".to_string()));
+                    return Err(CoreError::coded(
+                        ErrorCode::ProjectNameRequired,
+                        "Project name is required",
+                    ));
                 }
                 let mut stmt = tx.prepare("SELECT name FROM projects WHERE id != ?1")?;
                 let others = stmt.query_map([id], |r| r.get::<_, String>(0))?;
@@ -215,9 +232,10 @@ impl ProjectService {
             if let Some(color) = &patch.color {
                 let hex = color.strip_prefix('#').unwrap_or(color);
                 if !matches!(hex.len(), 3 | 6) || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
-                    return Err(CoreError::Invalid(format!(
-                        "Unknown project colour: {color}"
-                    )));
+                    return Err(CoreError::coded(
+                        ErrorCode::UnknownProjectColor,
+                        format!("Unknown project colour: {color}"),
+                    ));
                 }
                 let color = if hex.len() == 3 {
                     let expanded: String = hex.chars().flat_map(|c| [c, c]).collect();
@@ -256,8 +274,12 @@ impl ProjectService {
                         })?;
                     crate::ledger::ticket::validate_ledger_path(Path::new(&root), &ledger.path)?;
                 }
-                let json = serde_json::to_string(&config)
-                    .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
+                let json = serde_json::to_string(&config).map_err(|e| {
+                    CoreError::coded(
+                        ErrorCode::ProjectConfigInvalid,
+                        format!("project config: {e}"),
+                    )
+                })?;
                 tx.execute(
                     "UPDATE projects SET config_json = ?1 WHERE id = ?2",
                     params![json, id],
@@ -274,12 +296,24 @@ impl ProjectService {
     /// Removes the project from the app: the row goes and the foreign keys take its repos, worktrees,
     /// sessions, transcripts and queues with it. Nothing on disk is touched.
     pub fn remove(&self, id: &str) -> Result<()> {
-        let removed = self
-            .db
-            .conn()
-            .execute("DELETE FROM projects WHERE id = ?1", [id])?;
-        if removed == 0 {
-            return Err(CoreError::NotFound(format!("project {id}")));
+        let lost_changed: bool = {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let lost_changed = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE lost_reason IS NOT NULL
+                   AND (project_id=?1 OR team_lead_id IN (SELECT id FROM sessions WHERE project_id=?1)))",
+                [id],
+                |row| row.get(0),
+            )?;
+            if tx.execute("DELETE FROM projects WHERE id = ?1", [id])? == 0 {
+                return Err(CoreError::NotFound(format!("project {id}")));
+            }
+            crate::db::sessions::forget_deleted_team_budgets(&tx)?;
+            tx.commit()?;
+            lost_changed
+        };
+        if lost_changed {
+            self.sink.emit(CoreEvent::LostChanged);
         }
         self.announce()?;
         Ok(())
@@ -295,7 +329,7 @@ impl ProjectService {
     pub fn clone(self: &Arc<Self>, url: &str, dest_dir: &Path) -> Result<Project> {
         let url = url.trim();
         let name = repo_name_from_url(url)
-            .ok_or_else(|| CoreError::Invalid("Invalid Git URL".to_string()))?;
+            .ok_or_else(|| CoreError::coded(ErrorCode::InvalidGitUrl, "Invalid Git URL"))?;
         self.ensure_name_free(&name)?; // before the slow part
         let target = free_target(dest_dir, &name)?;
         git::run_git(dest_dir, &["clone", "--", url, &target.to_string_lossy()])
@@ -308,7 +342,10 @@ impl ProjectService {
     pub fn create(&self, name: &str, parent_dir: &Path) -> Result<Project> {
         let name = name.trim();
         if !valid_project_name(name) {
-            return Err(CoreError::Invalid("Invalid project name".to_string()));
+            return Err(CoreError::coded(
+                ErrorCode::InvalidProjectName,
+                "Invalid project name",
+            ));
         }
         self.ensure_name_free(name)?;
         let target = free_target(parent_dir, name)?;
@@ -339,7 +376,10 @@ impl ProjectService {
         });
         match added {
             Ok(mut projects) if !projects.is_empty() => Ok(projects.remove(0)),
-            Ok(_) => Err(CoreError::Invalid("No project was added".to_string())),
+            Ok(_) => Err(CoreError::coded(
+                ErrorCode::ProjectAddEmpty,
+                "No project was added",
+            )),
             Err(e) => {
                 discard(target);
                 Err(e)
@@ -381,15 +421,20 @@ impl ProjectService {
             branch_prefix: settings.default_branch_prefix,
             ..ProjectConfig::default()
         })
-        .map_err(|e| CoreError::Invalid(format!("project config: {e}")))?;
+        .map_err(|e| {
+            CoreError::coded(
+                ErrorCode::ProjectConfigInvalid,
+                format!("project config: {e}"),
+            )
+        })?;
         let mut ids = Vec::new();
         for (i, d) in drafts.into_iter().enumerate() {
             // The repo check comes first: adding the same folder twice should say so, not complain about the name.
             if let Some(r) = d.repos.iter().find(|r| !paths.insert(path_key(&r.path))) {
-                return Err(CoreError::Conflict(format!(
-                    "Repository already added: {}",
-                    r.path
-                )));
+                return Err(CoreError::coded(
+                    ErrorCode::RepositoryAlreadyAdded,
+                    format!("Repository already added: {}", r.path),
+                ));
             }
             if !names.insert(d.name.to_lowercase()) {
                 return Err(name_taken(&d.name));
@@ -441,11 +486,12 @@ fn drafts(scan: ScanResult, mode: AddMode) -> Result<Vec<Draft>> {
     let path = scan.path.clone();
     match (mode, scan.kind) {
         (AddMode::Repo, ScanKind::Repo) => {
-            let repo = scan
-                .repos
-                .into_iter()
-                .next()
-                .ok_or_else(|| CoreError::Invalid(format!("Not a Git repository: {path}")))?;
+            let repo = scan.repos.into_iter().next().ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::NotGitRepository,
+                    format!("Not a Git repository: {path}"),
+                )
+            })?;
             Ok(vec![Draft {
                 name: repo.name.clone(),
                 root_path: repo.path.clone(),
@@ -453,9 +499,10 @@ fn drafts(scan: ScanResult, mode: AddMode) -> Result<Vec<Draft>> {
                 repos: vec![repo],
             }])
         }
-        (AddMode::Repo, _) => Err(CoreError::Invalid(format!(
-            "Not a single Git repository: {path}"
-        ))),
+        (AddMode::Repo, _) => Err(CoreError::coded(
+            ErrorCode::NotSingleGitRepository,
+            format!("Not a single Git repository: {path}"),
+        )),
         (AddMode::Group, ScanKind::MultiRepo) => Ok(vec![Draft {
             name: scan.name,
             root_path: scan.path,
@@ -472,9 +519,10 @@ fn drafts(scan: ScanResult, mode: AddMode) -> Result<Vec<Draft>> {
                 repos: vec![r],
             })
             .collect()),
-        (AddMode::Group | AddMode::Separate, _) => Err(CoreError::Invalid(format!(
-            "Not a folder with several Git repositories: {path}"
-        ))),
+        (AddMode::Group | AddMode::Separate, _) => Err(CoreError::coded(
+            ErrorCode::NotMultiGitRepository,
+            format!("Not a folder with several Git repositories: {path}"),
+        )),
         (AddMode::Folder, _) => Ok(vec![Draft {
             name: scan.name,
             root_path: scan.path,
@@ -506,15 +554,18 @@ fn valid_project_name(name: &str) -> bool {
 /// Exclusively claims `parent/name` for this call: `parent` must exist, the folder must not.
 fn free_target(parent: &Path, name: &str) -> Result<PathBuf> {
     if !parent.is_dir() {
-        return Err(CoreError::Invalid(format!(
-            "Folder does not exist: {}",
-            parent.display()
-        )));
+        return Err(CoreError::coded(
+            ErrorCode::FolderMissing,
+            format!("Folder does not exist: {}", parent.display()),
+        ));
     }
     let target = parent.join(name);
     std::fs::create_dir(&target).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
-            CoreError::Conflict(format!("Folder already exists: {}", target.display()))
+            CoreError::coded(
+                ErrorCode::FolderExists,
+                format!("Folder already exists: {}", target.display()),
+            )
         } else {
             error.into()
         }
@@ -532,7 +583,10 @@ fn discard(created: &Path) {
 }
 
 fn name_taken(name: &str) -> CoreError {
-    CoreError::Conflict(format!("A project named \"{name}\" already exists"))
+    CoreError::coded(
+        ErrorCode::ProjectNameTaken,
+        format!("A project named \"{name}\" already exists"),
+    )
 }
 
 /// A path as a comparison key: separators and trailing slash normalised, case folded on Windows.
@@ -565,9 +619,10 @@ fn kind_from_db(kind: &str) -> Result<ProjectKind> {
         "repo" => Ok(ProjectKind::Repo),
         "group" => Ok(ProjectKind::Group),
         "folder" => Ok(ProjectKind::Folder),
-        other => Err(CoreError::Invalid(format!(
-            "unknown project kind {other:?}"
-        ))),
+        other => Err(CoreError::coded(
+            ErrorCode::UnknownProjectKind,
+            format!("unknown project kind {other:?}"),
+        )),
     }
 }
 
@@ -631,6 +686,17 @@ fn load_all(conn: &Connection) -> Result<Vec<Project>> {
 mod tests {
     use super::*;
 
+    // S-GL-13
+    #[test]
+    fn duplicate_name_is_project_name_taken() {
+        let error = name_taken("Example");
+        assert_eq!(error.code(), crate::error::ErrorCode::ProjectNameTaken);
+        assert_eq!(
+            error.to_string(),
+            "A project named \"Example\" already exists"
+        );
+    }
+
     // S-AP-3
     #[test]
     fn safety_free_target_claims_directory_before_returning() {
@@ -643,7 +709,10 @@ mod tests {
         std::fs::write(target.join("keep.txt"), "winner").unwrap();
         assert!(matches!(
             free_target(parent.path(), "repo"),
-            Err(CoreError::Conflict(_))
+            Err(CoreError::Coded {
+                code: ErrorCode::FolderExists,
+                ..
+            })
         ));
         assert_eq!(
             std::fs::read_to_string(target.join("keep.txt")).unwrap(),
@@ -669,7 +738,13 @@ mod tests {
         assert_eq!(
             results
                 .iter()
-                .filter(|r| matches!(r, Err(CoreError::Conflict(_))))
+                .filter(|r| matches!(
+                    r,
+                    Err(CoreError::Coded {
+                        code: ErrorCode::FolderExists,
+                        ..
+                    })
+                ))
                 .count(),
             1
         );

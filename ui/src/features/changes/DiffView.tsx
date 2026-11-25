@@ -1,3 +1,4 @@
+import type { DescribedError } from "../../ipc/errorText";
 import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import { ErrorState } from "../../ui/ErrorState";
@@ -53,7 +54,7 @@ function Lines({ text }: { text: string }) {
  * The right half of the tab: the unified diff of the picked file, or what to do (pick one), or why there is none
  * (loading, a git error, nothing to show).
  */
-export function DiffView(props: { path: string | null; text: string | null; error: string | null; onRetry?: () => void }) {
+export function DiffView(props: { path: string | null; text: string | null; error: DescribedError | null; onRetry?: () => void }) {
   const { path, text, error, onRetry } = props;
   const t = useT();
   return (
@@ -61,7 +62,7 @@ export function DiffView(props: { path: string | null; text: string | null; erro
       {path === null ? (
         <p className="chg-note">{t("changes.selectFile")}</p>
       ) : error !== null ? (
-        <ErrorState size="page" title={t("error.diffLoad")} detail={error} onRetry={onRetry} />
+        <ErrorState size="page" title={t("error.diffLoad")} error={error} onRetry={onRetry} />
       ) : text === null ? (
         <p className="chg-note">{t("changes.diffLoading")}</p>
       ) : (

@@ -1,3 +1,4 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useState, type SetStateAction } from "react";
 import { createStore, useStore } from "zustand";
 import type { LostEntry } from "../../bindings/LostEntry";
@@ -7,22 +8,23 @@ import type { TeamRestoreReport } from "../../bindings/TeamRestoreReport";
 import { formatDateTime, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import type { Api } from "../../ipc/api";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
 import { useMonitor } from "../../state/monitor";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 
-// Local invalidation after actions; no additional core event or snapshot polling.
+// Local invalidation for recovery actions that also update shared view state.
 const changes = new EventTarget();
 export const invalidate = () => changes.dispatchEvent(new Event("change"));
 const lossKey = (entry: LostEntry) => JSON.stringify([entry.sessionId, entry.hostId, entry.foundAt, entry.reason]);
 
-type TeamResult = { key: string; report?: TeamRestoreReport; busy: boolean; error: string; discarded?: boolean };
+type TeamResult = { key: string; report?: TeamRestoreReport; busy: boolean; error: DescribedError | ""; discarded?: boolean };
+type RestoreResult = RestoreOutcome | { kind: "IpcFailure"; error: DescribedError };
 type RecoveryState = {
   retained: Record<string, LostEntry>;
   dismissed: string[];
-  results: Record<string, RestoreOutcome>;
+  results: Record<string, RestoreResult>;
   busy: string[];
   teams: Record<string, TeamResult>;
 };
@@ -42,6 +44,14 @@ function useRecoveryField<K extends keyof RecoveryState>(api: Api, key: K): [Rec
   return [value, next => store.setState(s => ({ ...s, [key]: typeof next === "function" ? next(s[key]) : next }))];
 }
 const restoreErrors = new Set(["session_not_found", "host_maintenance", "host_offline", "already_running", "session_not_lost", "restore_unavailable", "ledger_write_failed", "ledger_read_failed", "restore_timed_out", "restore_failed", "preflight_failed", "delivery_uncertain", "remote_team_not_supported", "team_paused", "lead_restore_failed", "lead_not_restored", "session_deleted", "worker_restore_failed", "worker_not_running"]);
+function recoveryError(error: DescribedError, t: ReturnType<typeof useT>): DescribedError {
+  return {
+    ...error,
+    title: error.code === null ? error.title : t(`error.code.${error.code}`),
+    detail: restoreErrors.has(error.detail) ? error.detail : "",
+  };
+}
+
 function restoreError(t: ReturnType<typeof useT>, code: string) {
   return t(code === "delivery_uncertain" ? "ub21.uncertain" : `ub21.restoreError.${restoreErrors.has(code) ? code : "restore_failed"}`);
 }
@@ -55,20 +65,20 @@ export function useLostEntries() {
   const hosts = useHosts(s => JSON.stringify(s.hosts));
   const states = useMonitor(s => JSON.stringify(Object.values(s.snapshots).map(h => [h.host_id, h.state, h.health?.bootId]).sort()));
   const [entries, setEntries] = useState<LostEntry[]>([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DescribedError | "">("");
   useEffect(() => {
     let active = true;
     let version = 0;
     const refresh = () => {
       const request = ++version;
       void api.lostList().then(rows => { if (active && request === version) { setEntries(rows); setError(""); } }, e => {
-        if (active && request === version) setError(errorText(e));
+        if (active && request === version) setError(describeError(e));
       });
     };
     refresh();
-    const offs = [api.on("session-changed", refresh), api.on("session-removed", refresh), api.on("team-changed", refresh)];
+    const off = api.on("lost-changed", refresh);
     changes.addEventListener("change", refresh);
-    return () => { active = false; offs.forEach(off => off()); changes.removeEventListener("change", refresh); };
+    return () => { active = false; off(); changes.removeEventListener("change", refresh); };
   }, [api, hosts, states]);
   return { entries, error };
 }
@@ -100,7 +110,7 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
       const result = await api.teamRestore(leadId);
       setTeams(old => ({ ...old, [leadId]: { key, report: result, busy: false, error: "" } }));
       invalidate();
-    } catch (e) { setTeams(old => ({ ...old, [leadId]: { key, busy: false, error: errorText(e) } })); }
+    } catch (e) { setTeams(old => ({ ...old, [leadId]: { key, busy: false, error: describeError(e) } })); }
     finally {
       pending.delete(leadId);
       ids.forEach(id => shared(api).pending.current.delete(id));
@@ -112,7 +122,7 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
     pending.add(leadId);
     setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: true, error: "" } }));
     const readCount = async () => setConfirm({ report, count: await api.teamPendingCount(leadId) });
-    let error = "";
+    let error: DescribedError | "" = "";
     let discarded = false;
     try {
       if (confirm?.report !== report) await readCount();
@@ -123,12 +133,12 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
           setConfirm(undefined);
           invalidate();
         } catch (e) {
-          error = errorText(e);
+          error = describeError(e);
           // The rows changed since the confirm opened: nothing was deleted; show the new counts for a fresh press.
-          if (error === "pending_changed") await readCount(); else setConfirm(undefined);
+          if (error.detail === "pending_changed") await readCount(); else setConfirm(undefined);
         }
       }
-    } catch (e) { error = errorText(e); setConfirm(undefined); }
+    } catch (e) { error = describeError(e); setConfirm(undefined); }
     finally {
       pending.delete(leadId);
       setTeams(old => ({ ...old, [leadId]: { ...old[leadId]!, busy: false, error, ...(discarded ? { discarded: true } : {}) } }));
@@ -139,7 +149,7 @@ function TeamEntry({ leadId, entries, onRestore, startDistro }: { leadId: string
     <p>{t("ub21.workers", { n: workers.length })}</p>
     {entries.map(entry => <SessionFacts key={entry.sessionId} entry={entry} />)}
     <button type="button" className="btn btn-default btn-sm" disabled={busy} aria-busy={busy} onClick={() => void restore()}>{t(startDistro ? "ub21.startWslTeam" : "ub21.restoreTeam", { distro: startDistro ?? "" })}</button>
-    {result?.error && <p role="alert">{result.error === "pending_changed" ? t("ub21.pendingChanged") : t("ub21.error", { reason: restoreError(t, result.error) })}</p>}
+    {result?.error && <div role="alert"><ErrorMessage error={recoveryError(result.error, t)} title={result.error.detail === "pending_changed" ? t("ub21.pendingChanged") : t("ub21.error", { reason: restoreError(t, result.error.detail) })} /></div>}
     {report && <section aria-label={t("ub21.teamReport")}>
       <h4>{t("ub21.teamReport")}</h4>
       <p>{t("ub21.queueReport", { n: report.queueRestored, m: report.queueTotal })}</p>
@@ -166,7 +176,7 @@ function SessionFacts({ entry }: { entry: LostEntry }) {
   </div>;
 }
 
-export function LostSessions({ hostId }: { hostId?: string }) {
+export function LostSessions({ hostId, hideHeading = false }: { hostId?: string; hideHeading?: boolean }) {
   const api = useApi();
   const t = useT();
   const { entries, error } = useLostEntries();
@@ -176,7 +186,7 @@ export function LostSessions({ hostId }: { hostId?: string }) {
   const [retained, setRetained] = useRecoveryField(api, "retained");
   const [dismissed, setDismissed] = useRecoveryField(api, "dismissed");
   const [results, setResults] = useRecoveryField(api, "results");
-  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [actionErrors, setActionErrors] = useState<Record<string, DescribedError | "">>({});
   const [busy, setBusy] = useRecoveryField(api, "busy");
   const pending = shared(api).pending;
   const [pages, setPages] = useState<Record<string, number>>({});
@@ -196,22 +206,22 @@ export function LostSessions({ hostId }: { hostId?: string }) {
     try {
       const restored = await api.lostRestore(ids, fresh);
       setResults(old => ({ ...old, ...Object.fromEntries(restored.map(r => [r.sessionId, r.outcome])) }));
-      invalidate();
     } catch (e) {
-      setResults(old => ({ ...old, ...Object.fromEntries(ids.map(id => [id, { kind: "Failed", reason: errorText(e) } as RestoreOutcome])) }));
+      const failure: RestoreResult = { kind: "IpcFailure", error: describeError(e) };
+      setResults(old => ({ ...old, ...Object.fromEntries(ids.map(id => [id, failure])) }));
     } finally { ids.forEach(id => pending.current.delete(id)); setBusy([...pending.current]); }
   }
   async function dismissOne(entry: LostEntry) {
     if (pending.current.has(entry.sessionId)) return;
     pending.current.add(entry.sessionId); setBusy([...pending.current]);
     setActionErrors(old => ({ ...old, [lossKey(entry)]: "" }));
-    try { await api.lostDismiss([entry.sessionId]); setDismissed(old => [...old, lossKey(entry)]); invalidate(); }
-    catch (e) { setActionErrors(old => ({ ...old, [lossKey(entry)]: errorText(e) })); }
+    try { await api.lostDismiss([entry.sessionId]); setDismissed(old => [...old, lossKey(entry)]); }
+    catch (e) { setActionErrors(old => ({ ...old, [lossKey(entry)]: describeError(e) })); }
     finally { pending.current.delete(entry.sessionId); setBusy([...pending.current]); }
   }
   return <section className="host-panel" aria-label={t("ub21.title")}>
-    <h3>{t("ub21.title")}</h3>
-    {error && <p role="alert">{t("ub21.loadFailed")}</p>}
+    {!hideHeading && <h3>{t("ub21.title")}</h3>}
+    {error && <div role="alert"><ErrorMessage error={recoveryError(error, t)} title={t("ub21.loadFailed")} /></div>}
     {rows.length === 0 && !error && <p>{t("ub21.empty")}</p>}
     {groups.map(id => {
       const host = hosts.find(h => h.id === id);
@@ -234,13 +244,16 @@ export function LostSessions({ hostId }: { hostId?: string }) {
           const session = sessions[entry.sessionId];
           const outcome = outcomeFor(entry);
           const title = session?.title ?? entry.sessionId;
+          const actionError = actionErrors[lossKey(entry)];
           return <article key={entry.sessionId} aria-label={title} style={{ borderBottom: "1px solid var(--border)", paddingBlock: "var(--space-2)", overflowWrap: "anywhere" }}>
             <h4>{title}</h4>
             <SessionFacts entry={entry} />
             <button type="button" className="btn btn-default btn-sm" disabled={busy.includes(entry.sessionId) || finished(entry)} aria-busy={busy.includes(entry.sessionId)} onClick={() => void restore([entry])}>{t(startDistro ? "ub21.startWsl" : "ub21.restore", { distro: startDistro ?? "" })}</button>{" "}
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void dismissOne(entry)}>{t("ub21.dismiss")}</button>
-            {outcome && <p role="status">{outcomeText(t, outcome)}</p>}
-            {actionErrors[lossKey(entry)] && <p role="alert">{t("ub21.dismissFailed")}</p>}
+            {outcome?.kind === "IpcFailure"
+              ? <div role="status"><ErrorMessage error={recoveryError(outcome.error, t)} title={t("ub21.notRestored", { reason: restoreError(t, outcome.error.detail) })} /></div>
+              : outcome && <p role="status">{outcomeText(t, outcome)}</p>}
+            {actionError && <div role="alert"><ErrorMessage error={recoveryError(actionError, t)} title={t("ub21.dismissFailed")} /></div>}
             {outcome?.kind === "NoConversation" && <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void restore([entry], true)}>{t("ub21.fresh")}</button>}
           </article>;
         })}

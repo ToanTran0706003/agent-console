@@ -6,7 +6,7 @@ import { CAN_SLEEP, runningWorkers } from "../sidebar/SessionMenu";
 import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useHosts } from "../../state/hosts";
 import { useSettings } from "../../state/settings";
@@ -58,7 +58,7 @@ export function ChatHeader(props: { session: Session }) {
   const rest = () =>
     (sleeps ? api.sessionSleep(s.id) : api.sessionWake(s.id)).then(
       session => useSessions.getState().upsert(session),
-      e => flash(errorText(e)),
+      e => flash(describeError(e)),
     );
 
   return (
@@ -92,7 +92,7 @@ export function ChatHeader(props: { session: Session }) {
       {s.state === "disconnected" && s.mode === "terminal" && s.host_id !== "local" && <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(reconnecting ? "vm22.reconnecting" : "vm22.reconnect")} disabled={reconnecting || !host?.enabled} aria-busy={reconnecting} onClick={() => {
         if (reconnectingRef.current.has(s.id)) return;
         reconnectingRef.current.add(s.id); setPendingReconnects(new Set(reconnectingRef.current));
-        void api.sessionReconnect(s.id).catch(e => flash(errorText(e))).finally(() => { reconnectingRef.current.delete(s.id); setPendingReconnects(new Set(reconnectingRef.current)); });
+        void api.sessionReconnect(s.id).catch(e => flash(describeError(e))).finally(() => { reconnectingRef.current.delete(s.id); setPendingReconnects(new Set(reconnectingRef.current)); });
       }}><Icon name="refresh" size={16} /><span className="ch-action-label">{t(reconnecting ? "vm22.reconnecting" : "vm22.reconnect")}</span></button>}
       {sleeps || wakes ? (
         <Tooltip content={t(restLabel)}>
@@ -114,10 +114,10 @@ export function ChatHeader(props: { session: Session }) {
       </button>
       </Tooltip>
       {confirmSleep && confirmedSession && CAN_SLEEP.includes(confirmedSession.state) ? <SleepConfirm onClose={() => setConfirmSleep(null)} onConfirm={() => {
-        void api.sessionSleep(confirmSleep.id).then(session => useSessions.getState().upsert(session), e => flash(errorText(e)));
+        void api.sessionSleep(confirmSleep.id).then(session => useSessions.getState().upsert(session), e => flash(describeError(e)));
       }} /> : null}
       {askWorkers && sleeps ? <StopLeadDialog n={workers} onClose={() => setAskWorkers(false)} onChoose={stopWorkers => {
-        void sleepLead(api, s.id, stopWorkers).then(session => useSessions.getState().upsert(session), e => flash(errorText(e)));
+        void sleepLead(api, s.id, stopWorkers).then(session => useSessions.getState().upsert(session), e => flash(describeError(e)));
       }} /> : null}
     </header>
   );

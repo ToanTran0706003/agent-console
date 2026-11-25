@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -363,7 +364,10 @@ enum RemoteTerminalAction {
 }
 
 fn remote_refused() -> CoreError {
-    CoreError::Invalid("Remote terminal operation refused".into())
+    CoreError::coded(
+        ErrorCode::RemoteTerminalRefused,
+        "Remote terminal operation refused",
+    )
 }
 
 fn restore_lock<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
@@ -384,11 +388,10 @@ fn restore_lock<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
 }
 
 fn remote_pty_error(error: CoreError) -> CoreError {
-    match error {
-        CoreError::Invalid(ref text) if text.starts_with("Too many terminals open (limit ") => {
-            error
-        }
-        _ => remote_refused(),
+    if error.code() == ErrorCode::TerminalLimit {
+        error
+    } else {
+        remote_refused()
     }
 }
 
@@ -746,7 +749,10 @@ fn validate_team_task(task: &str) -> Result<()> {
             .chars()
             .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
     {
-        return Err(CoreError::Invalid("invalid terminal worker task".into()));
+        return Err(CoreError::coded(
+            ErrorCode::InvalidTerminalWorkerTask,
+            "invalid terminal worker task",
+        ));
     }
     Ok(())
 }
@@ -1562,11 +1568,17 @@ impl TerminalRuntime {
             .get_mut(id)
             .filter(|_| self.pty_alive(id))
             .and_then(|t| t.worker.as_mut())
-            .ok_or_else(|| CoreError::Process("terminal worker is not running".into()))?;
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::TerminalWorkerNotRunning,
+                    "terminal worker is not running",
+                )
+            })?;
         // A task whose hand-off is under way (waiting, pasted, or not yet acknowledged) keeps the worker.
         if startup.task.is_some() || startup.pasted.is_some() || startup.queue_id.is_some() {
-            return Err(CoreError::Process(
-                "terminal worker is busy with a task".into(),
+            return Err(CoreError::coded(
+                ErrorCode::SessionBusy,
+                "terminal worker is busy with a task",
             ));
         }
         startup.task = Some(task.into());
@@ -2238,8 +2250,9 @@ impl TerminalRuntime {
 
     fn tmux_context(&self, session: &Session) -> Result<RemoteTerminalContext> {
         if session.host_id == "local" || session.mode != SessionMode::Terminal {
-            return Err(CoreError::Invalid(
-                "This session has no remote tmux terminal".into(),
+            return Err(CoreError::coded(
+                ErrorCode::RemoteTmuxTerminalMissing,
+                "This session has no remote tmux terminal",
             ));
         }
         let context = self.remote_context(session)?.ok_or_else(remote_refused)?;
@@ -2580,7 +2593,10 @@ impl TerminalRuntime {
         }
         let mut trackers = self.trackers.lock().unwrap();
         if self.pty.is_alive(&session.id) {
-            return Err(CoreError::Conflict("Terminal is already attached".into()));
+            return Err(CoreError::coded(
+                ErrorCode::TerminalAlreadyAttached,
+                "Terminal is already attached",
+            ));
         }
         while trackers.contains_key(&session.id) {
             let budget = crate::hosts::gate::remaining(Duration::from_secs(60));
@@ -2820,6 +2836,10 @@ impl TerminalRuntime {
                 let health = io.health(&context.host, &still_wanted).ok().flatten();
                 r.record_retry_boot(&session.id, &context.host, health.as_ref())?;
             } else {
+                // ponytail: when the host's boot id changed, this read runs host detection, which emits its own
+                // LostChanged; a recovery restore around it then emits a second one. Payload is null and the UI only
+                // re-reads the list, so the duplicate costs one read. Upgrade path: detection returns `changed` to the
+                // restore instead of emitting.
                 record_remote_seen(r.as_ref(), session, &context.host, |host| {
                     io.health(host, &|| true)
                 })?;
@@ -2930,6 +2950,134 @@ impl TerminalRuntime {
             self.quick.lock().unwrap().remove(&id);
             let _ = self.pty.forget(&id);
             return Err(error);
+        }
+        Ok(id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn host_provision_terminal(
+        &self,
+        host: &Host,
+        keys: &[&str],
+        cols: u16,
+        rows: u16,
+        on_data: Box<dyn Fn(String) + Send>,
+        keep: Box<dyn Send>,
+        #[cfg(test)] pretend: Option<PtySpec>,
+    ) -> Result<String> {
+        use crate::hosts::gate::ops_log;
+        if keys.is_empty()
+            || keys
+                .iter()
+                .any(|key| !["git", "tmux", "work_root"].contains(key))
+        {
+            return Err(CoreError::Invalid("provision_key".into()));
+        }
+        let host_operation = self
+            .reporter()
+            .ok_or_else(remote_refused)?
+            .terminal_host_operation(&host.id)?;
+        let _host_operation = host_operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let validate = || -> Result<()> {
+            let fresh = self
+                .reporter()
+                .ok_or_else(remote_refused)?
+                .terminal_host(&host.id)?;
+            if fresh != *host
+                || !host.enabled
+                || !matches!(host.kind, HostKind::Wsl | HostKind::Ssh)
+                || crate::ops::provision::terminal_ready(
+                    host,
+                    crate::monitor::remote::read_wsl_running,
+                )
+                .is_err()
+                || self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(remote_refused());
+            }
+            Ok(())
+        };
+        validate()?;
+        let build_spec = || -> Result<PtySpec> {
+            let (program, args) = crate::ops::provision::terminal_argv(host, keys)?;
+            let program = program
+                .to_str()
+                .and_then(crate::proc::resolve_program)
+                .ok_or_else(remote_refused)?;
+            Ok(PtySpec {
+                program: program.to_string_lossy().into_owned(),
+                args: args
+                    .into_iter()
+                    .map(|a| a.into_string().map_err(|_| remote_refused()))
+                    .collect::<Result<Vec<_>>>()?,
+                cwd: std::env::temp_dir(),
+                env: vec![],
+                cols,
+                rows,
+            })
+        };
+        #[cfg(test)]
+        let spec = match pretend {
+            Some(spec) => spec,
+            None => build_spec()?,
+        };
+        #[cfg(not(test))]
+        let spec = build_spec()?;
+        let id = format!("host-provision:{}", uuid::Uuid::new_v4());
+        let keep = Arc::new(Mutex::new(Some(keep)));
+        ops_log(&host.id, None, "provision_install", "started");
+        {
+            let mut quick = self.quick.lock().unwrap();
+            validate()?;
+            let runtime = self.weak_self.clone();
+            let exit_id = id.clone();
+            let exit_host = host.id.clone();
+            let exit_keep = keep.clone();
+            if self
+                .pty
+                .open(
+                    &id,
+                    spec,
+                    PtyHooks {
+                        on_bytes: Box::new(|_| {}),
+                        on_exit: Box::new(move |code| {
+                            if let Some(runtime) = runtime.upgrade() {
+                                runtime.quick.lock().unwrap().remove(&exit_id);
+                                let _ = runtime.pty.forget(&exit_id);
+                            }
+                            ops_log(
+                                &exit_host,
+                                None,
+                                "provision_install",
+                                if code == Some(0) { "done" } else { "failed" },
+                            );
+                            drop(
+                                exit_keep
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .take(),
+                            );
+                        }),
+                    },
+                )
+                .is_err()
+            {
+                ops_log(&host.id, None, "provision_install", "failed");
+                return Err(remote_refused());
+            }
+            // The host hold belongs to this PTY. Input takes a permit keyed by the ephemeral id, like key install.
+            quick.insert(id.clone(), id.clone());
+        }
+        if self.pty.watch(&id, on_data).is_err() {
+            self.quick.lock().unwrap().remove(&id);
+            let _ = self.pty.forget(&id);
+            drop(keep.lock().unwrap_or_else(PoisonError::into_inner).take());
+            ops_log(&host.id, None, "provision_install", "failed");
+            return Err(remote_refused());
         }
         Ok(id)
     }
@@ -3097,7 +3245,8 @@ impl TerminalRuntime {
             };
             // A view mounted twice in a row (React dev mode) asks twice: the loser only finds it running.
             match started {
-                Err(CoreError::Conflict(_)) => {}
+                // As before T08a: any conflict (also a coded one, e.g. the account being removed) is the loser's case.
+                Err(error) if error.code().is_conflict() => {}
                 other => other?,
             }
         }
@@ -3116,7 +3265,17 @@ impl TerminalRuntime {
     pub(crate) fn sleep_automatically(&self, session_id: &str) -> Result<()> {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-        self.sleep_inner(session_id, false)
+        self.sleep_inner(session_id, false, None)
+    }
+
+    pub(crate) fn sleep_for_team_stop(
+        &self,
+        session_id: &str,
+        lost_changed: &mut bool,
+    ) -> Result<()> {
+        let operation = self.operation(session_id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        self.sleep_inner(session_id, true, Some(lost_changed))
     }
 
     /// "Dừng" in Settings › Terminal: a PTY that runs a terminal session is put to sleep (a user stop, so no error
@@ -3195,7 +3354,11 @@ impl TerminalRuntime {
             }
             match self.pty.kill_if_alive(&entry.id) {
                 Ok(true) => ended += 1,
-                Ok(false) | Err(CoreError::NotFound(_)) => {}
+                Ok(false)
+                | Err(CoreError::Coded {
+                    code: ErrorCode::PtyNotFound,
+                    ..
+                }) => {}
                 Err(failure) => {
                     error.get_or_insert(failure);
                 }
@@ -3205,10 +3368,15 @@ impl TerminalRuntime {
     }
 
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
-        self.sleep_inner(session_id, true)
+        self.sleep_inner(session_id, true, None)
     }
 
-    fn sleep_inner(&self, session_id: &str, deliberate: bool) -> Result<()> {
+    fn sleep_inner(
+        &self,
+        session_id: &str,
+        deliberate: bool,
+        lost_changed: Option<&mut bool>,
+    ) -> Result<()> {
         if let Some(team) = self.team() {
             if deliberate
                 && !self
@@ -3223,7 +3391,12 @@ impl TerminalRuntime {
                     .flatten()
                     .is_some_and(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
                 {
-                    team.stop_terminal_worker(session_id)?;
+                    let changed = team.stop_terminal_worker(session_id)?;
+                    if let Some(lost_changed) = lost_changed {
+                        *lost_changed |= changed;
+                    } else {
+                        team.emit_lost_changed(changed);
+                    }
                 }
             }
         }
@@ -3362,6 +3535,7 @@ impl TerminalRuntime {
         &self,
         session: &Session,
         _permits: &[crate::hosts::maintenance::OperationPermit],
+        lost_changed: Option<&mut bool>,
     ) -> Result<()> {
         if let Some(context) = self.remote_context(session)? {
             if session.state == SessionState::Disconnected {
@@ -3382,26 +3556,30 @@ impl TerminalRuntime {
         // exit before preparing launch files, without holding the global tracker lock.
         let mut trackers = self.trackers.lock().unwrap();
         if self.pty.is_alive(&session.id) {
-            return Err(CoreError::Conflict(format!(
-                "PTY already alive: {}",
-                session.id
-            )));
+            return Err(CoreError::coded(
+                ErrorCode::PtyAlreadyAlive,
+                format!("PTY already alive: {}", session.id),
+            ));
         }
         // PtyManager clears alive just before invoking on_exit. Finish reporting
         // that exit before starting a replacement under the same key.
         while trackers.contains_key(&session.id) {
             trackers = self.exited.wait(trackers).unwrap();
             if self.pty.is_alive(&session.id) {
-                return Err(CoreError::Conflict(format!(
-                    "PTY already alive: {}",
-                    session.id
-                )));
+                return Err(CoreError::coded(
+                    ErrorCode::PtyAlreadyAlive,
+                    format!("PTY already alive: {}", session.id),
+                ));
             }
         }
         drop(trackers);
         let reporter = self.reporter();
         if let Some(r) = &reporter {
-            r.report(&session.id, StateInput::Spawned);
+            if let Some(lost_changed) = lost_changed {
+                *lost_changed |= r.report_restore_start(&session.id);
+            } else {
+                r.report(&session.id, StateInput::Spawned);
+            }
         }
         let result = (|| {
             let settings = self.settings.get()?;
@@ -3423,7 +3601,12 @@ impl TerminalRuntime {
                 .flatten();
             let team = if session.team.is_some() {
                 self.team()
-                    .ok_or_else(|| CoreError::Process("team service is unavailable".into()))?
+                    .ok_or_else(|| {
+                        CoreError::coded(
+                            ErrorCode::TeamServiceUnavailable,
+                            "team service is unavailable",
+                        )
+                    })?
                     .terminal_launch(session)?
             } else {
                 None
@@ -3506,6 +3689,44 @@ impl TerminalRuntime {
     }
 }
 
+impl TerminalRuntime {
+    pub(crate) fn start_for_team_restore(
+        &self,
+        session: &Session,
+        lost_changed: &mut bool,
+    ) -> Result<()> {
+        let permits = self.maintenance_permits(session)?;
+        self.start_for_team_restore_if(session, &mut || Ok(true), &permits, lost_changed)
+            .map(|_| ())
+    }
+
+    pub(crate) fn start_for_team_restore_if(
+        &self,
+        session: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+        lost_changed: &mut bool,
+    ) -> Result<bool> {
+        self.start_with(session, allow, permits, Some(lost_changed))
+    }
+
+    fn start_with(
+        &self,
+        session: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+        lost_changed: Option<&mut bool>,
+    ) -> Result<bool> {
+        let operation = self.operation(&session.id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if !allow()? {
+            return Ok(false);
+        }
+        self.start_locked(session, permits, lost_changed)
+            .map(|_| true)
+    }
+}
+
 impl SessionRuntime for TerminalRuntime {
     fn reconnect_plan(&self, id: &str) -> Option<crate::model::ReconnectPlan> {
         self.retries
@@ -3550,12 +3771,7 @@ impl SessionRuntime for TerminalRuntime {
         allow: &mut dyn FnMut() -> Result<bool>,
         permits: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<bool> {
-        let operation = self.operation(&session.id);
-        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-        if !allow()? {
-            return Ok(false);
-        }
-        self.start_locked(session, permits).map(|_| true)
+        self.start_with(session, allow, permits, None)
     }
 
     fn stop(&self, session_id: &str) -> Result<()> {
@@ -3626,7 +3842,7 @@ fn pty_program(
     resolve(&program)
         .and_then(|found| std::path::absolute(found).ok())
         .map(|found| found.to_string_lossy().into_owned())
-        .ok_or_else(|| CoreError::Invalid(CLI_MISSING.into()))
+        .ok_or_else(|| CoreError::coded(ErrorCode::CliMissing, CLI_MISSING))
 }
 
 /// What `start` gives the PTY of a session (a seam: the spec is built without starting anything).
@@ -3690,7 +3906,10 @@ fn refuse_batch_args(spec: &PtySpec) -> Result<()> {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
     let operators = |text: &String| text.contains(['&', '|', '<', '>', '^', '%', '!', '\n', '\r']);
     if batch && (operators(&spec.program) || spec.args.iter().any(operators)) {
-        return Err(CoreError::Invalid(LAUNCH_ARG_REFUSED.into()));
+        return Err(CoreError::coded(
+            ErrorCode::LaunchArgRefused,
+            LAUNCH_ARG_REFUSED,
+        ));
     }
     Ok(())
 }
@@ -3909,7 +4128,7 @@ mod tests {
         }
         drop_attach(&f);
         let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
-        let marker_dir = tempfile::TempDir::new().unwrap();
+        let marker_dir = crate::testing::temp_dir();
         let marker = marker_dir.path().join("health-ran");
         let io = CommandRetryIo {
             marker: Some(marker.clone()),
@@ -4009,7 +4228,7 @@ mod tests {
                 .unwrap();
             drop_attach(&f);
             let token = f.runtime.retries.lock().unwrap()[&f.id].token.clone();
-            let marker_dir = tempfile::TempDir::new().unwrap();
+            let marker_dir = crate::testing::temp_dir();
             let marker = marker_dir.path().join("health-ran");
             let transport = SystemRetryTransport(CommandRetryIo {
                 marker: Some(marker.clone()),
@@ -4800,9 +5019,9 @@ mod tests {
     use crate::model::{SessionState, WorkStatus};
 
     /// A lead and its terminal worker (Claude), on a runtime that starts nothing.
-    fn hold_worker_rig() -> (tempfile::TempDir, crate::Core, Session) {
+    fn hold_worker_rig() -> (crate::testing::TestDir, crate::Core, Session) {
         use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -4961,7 +5180,7 @@ mod tests {
     // S-UB-8
     #[test]
     fn quick_input_refused_for_held_host() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -5241,7 +5460,7 @@ mod tests {
                     // must end with a failure code, which is a failed lookup and never "no conversation".
                     "script_read_failure" => {
                         use crate::hosts::conversation::tests::{finder_result, put};
-                        let home = tempfile::TempDir::new().unwrap();
+                        let home = crate::testing::temp_dir();
                         let folder = cwd.replace(['/', '.'], "-");
                         let transcript = "019a9c20-1234-7000-8000-12345678abcd";
                         put(
@@ -5365,7 +5584,7 @@ mod tests {
         let second = f.runtime.pty.reserve_restore("second").unwrap();
         let transport = PretendRestore::default();
         assert!(
-            matches!(f.runtime.restore_remote_with(&f.sessions, &f.id, true, &transport), Err(CoreError::Invalid(text)) if text.starts_with("Too many terminals open (limit 2)"))
+            matches!(f.runtime.restore_remote_with(&f.sessions, &f.id, true, &transport), Err(CoreError::Coded { code: ErrorCode::TerminalLimit, detail } ) if detail.starts_with("Too many terminals open (limit 2)"))
         );
         assert_eq!(*transport.calls.borrow(), ["preflight", "has"]);
         drop((first, second));
@@ -5570,7 +5789,7 @@ echo "$T_ALT $T_MODE"
         state: (&str, &str),
         fail: bool,
     ) -> ScrollRun {
-        let home = tempfile::TempDir::new().unwrap();
+        let home = crate::testing::temp_dir();
         let output = crate::hosts::conversation::tests::run_sh(
             home.path(),
             r#"sh -c "$T_SCRIPT" sh "$T_NATIVE" ac-sock "$T_TARGET" "$T_OP" "$T_LINES""#,
@@ -5778,7 +5997,7 @@ echo "$T_ALT $T_MODE"
     // S-UB-13
     #[test]
     fn tmux_command_not_started_when_not_ready_after_admission() {
-        let dir = tempfile::TempDir::new().unwrap();
+        let dir = crate::testing::temp_dir();
         let marker = dir.path().join("ran.txt");
         let (program, args) = marker_command(&marker);
         let gate = crate::hosts::gate::HostGate::default();
@@ -5808,7 +6027,7 @@ echo "$T_ALT $T_MODE"
     // S-UB-13: the tmux path itself asks the distro list after admission (a stopped distro runs nothing)
     #[test]
     fn tmux_capture_refuses_a_stopped_distro() {
-        let dir = tempfile::TempDir::new().unwrap();
+        let dir = crate::testing::temp_dir();
         let marker = dir.path().join("ran.txt");
         let (program, args) = marker_command(&marker);
         let (host, _) = resume_fixture();
@@ -5945,7 +6164,7 @@ echo "$T_ALT $T_MODE"
             .err()
             .unwrap();
         assert!(
-            matches!(error, CoreError::Invalid(ref text) if text == "Remote terminal operation refused")
+            matches!(error, CoreError::Coded { code: ErrorCode::RemoteTerminalRefused, ref detail } if detail == "Remote terminal operation refused")
         );
     }
 
@@ -6197,7 +6416,7 @@ echo "$T_ALT $T_MODE"
             fn bell(&self, _: &str) {}
             fn exited(&self, _: &str, _: Option<i32>) {}
         }
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6250,7 +6469,7 @@ echo "$T_ALT $T_MODE"
             fn bell(&self, _: &str) {}
             fn exited(&self, _: &str, _: Option<i32>) {}
         }
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6274,7 +6493,7 @@ echo "$T_ALT $T_MODE"
 
     #[test]
     fn round1_late_exit_preserves_new_run() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6334,7 +6553,7 @@ echo "$T_ALT $T_MODE"
     }
 
     fn team_launch_requires_service(expired: bool) {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6365,7 +6584,13 @@ echo "$T_ALT $T_MODE"
         let alive = runtime.is_running(&session.id);
         let _ = runtime.stop(&session.id);
         assert!(
-            matches!(result, Err(CoreError::Process(_))),
+            matches!(
+                result,
+                Err(CoreError::Coded {
+                    code: ErrorCode::TeamServiceUnavailable,
+                    ..
+                })
+            ),
             "team session must fail closed"
         );
         assert!(!alive);
@@ -6373,7 +6598,7 @@ echo "$T_ALT $T_MODE"
 
     #[test]
     fn round1_queue_rejects_unsafe_and_oversize_tasks() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6418,7 +6643,7 @@ echo "$T_ALT $T_MODE"
     // S-UB-5
     #[test]
     fn team_restore_terminal_start_gate_checks_owner_under_operation_lock() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6494,7 +6719,7 @@ echo "$T_ALT $T_MODE"
     #[test]
     fn round1_trust_timeout_then_late_ready_restores_waiting_input() {
         use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6568,7 +6793,7 @@ echo "$T_ALT $T_MODE"
     #[test]
     fn codex_worker_without_an_idle_gets_one_open_the_terminal_notice() {
         use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -6895,7 +7120,7 @@ echo "$T_ALT $T_MODE"
     // S-TEAM-12
     #[test]
     fn codex_readiness_is_the_latest_state_the_tracker_parsed() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             crate::events::RecordingSink::new(),
@@ -7047,7 +7272,7 @@ echo "$T_ALT $T_MODE"
 
     #[cfg(windows)]
     fn kill_all_with_stale_snapshot(forget: bool) {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
         for key in ["a-live", "b-stale", "c-live"] {
             core.pty
@@ -7094,7 +7319,7 @@ echo "$T_ALT $T_MODE"
             Core,
         };
         use std::sync::mpsc;
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = Core::open(data.path(), RecordingSink::new()).unwrap();
         core.settings
             .set(SettingsPatch {
@@ -7758,7 +7983,7 @@ mod sshkey_install_tests {
     fn password_never_logged() {
         use std::sync::mpsc;
         use std::time::{Duration, Instant};
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
         let receipt = data.path().join("received");
         let release = data.path().join("release");

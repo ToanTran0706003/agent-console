@@ -1,4 +1,6 @@
-use crate::agents::event::AgentEvent;
+use std::collections::BTreeSet;
+
+use crate::agents::event::{AgentEvent, PermissionDecision};
 use crate::db::{sessions as queries, Db};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::now_rfc3339;
@@ -14,18 +16,19 @@ pub(crate) fn record_team_stop(
     conn: &rusqlite::Connection,
     id: &str,
     boot_marker: fn() -> Option<String>,
-) -> Result<()> {
+) -> Result<bool> {
     // Capture the turn before stop/restart changes the state. Preserve the recovery id on retries.
     conn.execute("INSERT OR IGNORE INTO settings(key,value_json) SELECT 'team.cut:' || id,json_quote(?2) FROM sessions WHERE id=?1 AND team_role IS NOT NULL AND state IN ('working','needs_permission')", rusqlite::params![id, crate::ids::new_id()])?;
-    conn.execute(
-        "UPDATE sessions SET lost_reason=CASE
-             WHEN boot_id IS NOT NULL AND ?2 IS NOT NULL AND boot_id<>?2 THEN 'host_rebooted'
-             ELSE 'app_stopped' END, lost_dismissed=0
-         WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'",
+    let changed = conn.execute(
+        "UPDATE sessions SET lost_reason=stop.reason, lost_dismissed=0
+         FROM (SELECT CASE WHEN boot_id IS NOT NULL AND ?2 IS NOT NULL AND boot_id<>?2
+                 THEN 'host_rebooted' ELSE 'app_stopped' END AS reason FROM sessions WHERE id=?1) AS stop
+         WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'
+           AND (lost_reason IS NOT stop.reason OR lost_dismissed<>0)",
         rusqlite::params![id, boot_marker()],
     )?;
     clear_team_live(conn, id)?;
-    Ok(())
+    Ok(changed != 0)
 }
 
 pub(crate) fn clear_team_live(conn: &rusqlite::Connection, id: &str) -> Result<()> {
@@ -54,27 +57,36 @@ pub(crate) fn is_user_stopped(conn: &rusqlite::Connection, id: &str) -> Result<b
     )?)
 }
 
-pub(crate) fn record_team_boot(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+pub(crate) fn record_team_boot(conn: &rusqlite::Connection, id: &str) -> Result<bool> {
     // Internal durable launch marker: WaitingInput does not tell us whether a
     // chat process was still live when the app died. Explicit ends remove it.
     conn.execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'team.live:' || id,'true' FROM sessions WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'", [id])?;
+    let lost = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND team_role IS NOT NULL
+                       AND host_id='local' AND lost_reason IS NOT NULL)",
+        [id],
+        |row| row.get(0),
+    )?;
     conn.execute(
         "UPDATE sessions SET boot_id=?2, lost_reason=NULL, lost_boot_id=NULL, lost_dismissed=0
          WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'",
         rusqlite::params![id, windows_boot_marker()],
     )?;
-    Ok(())
+    Ok(lost)
 }
 
 pub(crate) fn recover_after_restart(
     db: &Db,
     sink: &dyn EventSink,
+    remote: Option<&crate::recovery::RecoveryService>,
 ) -> Result<(Vec<Session>, Vec<String>)> {
-    recover_after_restart_with_boot_marker(db, sink, windows_boot_marker)
-}
-
-pub(crate) fn detect_remote_startup(db: &Db) -> Result<()> {
-    crate::recovery::RecoveryService::new(std::sync::Arc::new(db.clone())).startup()
+    let (detected, remote_changed) = remote.map_or((Ok(()), false), |remote| remote.startup());
+    let result = detected
+        .and_then(|()| recover_after_restart_with_boot_marker(db, sink, windows_boot_marker));
+    if remote_changed || result.as_ref().is_ok_and(|(_, _, changed)| *changed) {
+        sink.emit(CoreEvent::LostChanged);
+    }
+    result.map(|(changed, resume, _)| (changed, resume))
 }
 
 /// Injectable boot reader: no global test state, and no T05 module dependency.
@@ -82,13 +94,14 @@ fn recover_after_restart_with_boot_marker(
     db: &Db,
     sink: &dyn EventSink,
     boot_marker: fn() -> Option<String>,
-) -> Result<(Vec<Session>, Vec<String>)> {
-    let (changed, resume, notices) = {
+) -> Result<(Vec<Session>, Vec<String>, bool)> {
+    let (changed, resume, appended, lost_changed) = {
         let mut conn = db.conn();
         let mut tx = conn.transaction()?;
         let mut changed = Vec::new();
         let mut resume = Vec::new();
-        let mut notices = Vec::new();
+        let mut appended = Vec::new();
+        let mut lost_changed = false;
         for mut session in queries::list(&tx)? {
             let worker = matches!(session.team, Some(TeamRole::Worker { .. }));
             if !worker
@@ -117,7 +130,7 @@ fn recover_after_restart_with_boot_marker(
                         )?
                         .unwrap_or(false))
             {
-                record_team_stop(&tx, &session.id, boot_marker)?;
+                lost_changed |= record_team_stop(&tx, &session.id, boot_marker)?;
             }
             let state = match (&session.mode, &session.state) {
                 (
@@ -146,34 +159,74 @@ fn recover_after_restart_with_boot_marker(
                 }
                 _ => continue,
             };
+            // A turn was cut only where one ran (S-CH-14); a worker keeps its own notice wherever it stood.
+            let cut = worker
+                || matches!(
+                    session.state,
+                    SessionState::Working | SessionState::NeedsPermission
+                );
             session.state = state;
             session.updated_at = now_rfc3339();
-            if worker && session.mode == SessionMode::Chat {
-                let notice = (|| -> Result<TranscriptItem> {
+            if session.mode == SessionMode::Chat && cut {
+                // All of a session's rows or none of them; a session whose transcript cannot be read (or written)
+                // still moves to its new state, as before, and never blocks the other sessions' recovery.
+                let closed = (|| -> Result<(Vec<TranscriptItem>, Session)> {
                     let savepoint = tx.savepoint()?;
+                    let (permissions, questions) = open_requests(&savepoint, &session.id)?;
+                    let notice = AgentEvent::Notice {
+                        text: if worker {
+                            "notice.team_app_closed"
+                        } else {
+                            "notice.turn_interrupted_app_closed"
+                        }
+                        .into(),
+                    };
+                    // These rows describe the dead process in the transcript only.
+                    let events = permissions
+                        .into_iter()
+                        .map(|request_id| AgentEvent::PermissionResolved {
+                            request_id,
+                            decision: PermissionDecision::Deny { reason: None },
+                            auto: true,
+                            app_closed: true,
+                        })
+                        .chain(questions.into_iter().map(|request_id| {
+                            AgentEvent::QuestionResolved {
+                                request_id,
+                                answers: None,
+                                auto: true,
+                                app_closed: true,
+                            }
+                        }))
+                        .chain(std::iter::once(notice));
                     let last_seq: i64 = savepoint.query_row(
                         "SELECT last_seq FROM sessions WHERE id=?1",
                         [&session.id],
                         |row| row.get(0),
                     )?;
-                    let item = TranscriptItem {
-                        seq: last_seq + 1,
-                        at: session.updated_at.clone(),
-                        event: AgentEvent::Notice {
-                            text: "notice.team_app_closed".into(),
-                        },
-                    };
-                    queries::append(&savepoint, &session, &item, false)?;
-                    savepoint.commit()?;
-                    Ok(item)
-                })();
-                match notice {
-                    Ok(item) => {
-                        notices.push((session.id.clone(), item));
-                        session = queries::get(&tx, &session.id)?;
+                    let mut items = Vec::new();
+                    for (seq, event) in (last_seq + 1..).zip(events) {
+                        let item = TranscriptItem {
+                            seq,
+                            at: session.updated_at.clone(),
+                            event,
+                        };
+                        queries::append(&savepoint, &session, &item, false)?;
+                        items.push(item);
                     }
-                    Err(_) => {
-                        tracing::warn!(id = %session.id, "cannot append team recovery notice");
+                    let saved = queries::get(&savepoint, &session.id)?;
+                    savepoint.commit()?;
+                    Ok((items, saved))
+                })();
+                match closed {
+                    Ok((items, saved)) => {
+                        appended.extend(items.into_iter().map(|item| (session.id.clone(), item)));
+                        session = saved;
+                    }
+                    Err(error) => {
+                        tracing::warn!(id = %session.id, %error, "cannot close the requests of a session after restart");
+                        // never resume a session whose notice is missing
+                        resume.retain(|id| id != &session.id);
                         queries::save(&tx, &session)?;
                     }
                 }
@@ -183,15 +236,42 @@ fn recover_after_restart_with_boot_marker(
             changed.push(session);
         }
         tx.commit()?;
-        (changed, resume, notices)
+        (changed, resume, appended, lost_changed)
     };
-    for (session_id, item) in notices {
+    for (session_id, item) in appended {
         sink.emit(CoreEvent::TranscriptAppended { session_id, item });
     }
     for session in &changed {
         sink.emit(CoreEvent::SessionChanged(session.clone()));
     }
-    Ok((changed, resume))
+    Ok((changed, resume, lost_changed))
+}
+
+fn open_requests(
+    conn: &rusqlite::Connection,
+    id: &str,
+) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+    let mut permissions = BTreeSet::new();
+    let mut questions = BTreeSet::new();
+    // An unresolved request can be older than the visible tail.
+    for item in queries::transcript(conn, id)? {
+        match item.event {
+            AgentEvent::PermissionRequested { request_id, .. } => {
+                permissions.insert(request_id);
+            }
+            AgentEvent::QuestionAsked { request_id, .. } => {
+                questions.insert(request_id);
+            }
+            AgentEvent::PermissionResolved { request_id, .. } => {
+                permissions.remove(&request_id);
+            }
+            AgentEvent::QuestionResolved { request_id, .. } => {
+                questions.remove(&request_id);
+            }
+            _ => {}
+        }
+    }
+    Ok((permissions, questions))
 }
 
 pub(crate) fn start(service: &std::sync::Arc<super::super::SessionService>) {
@@ -231,8 +311,6 @@ pub(crate) fn tick(
     service: &super::super::SessionService,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Vec<String>> {
-    use crate::agents::event::AgentEvent;
-    use std::collections::HashSet;
     let Some(minutes) = service.settings.get()?.worktree.idle_sleep_minutes else {
         return Ok(vec![]);
     };
@@ -250,26 +328,7 @@ pub(crate) fn tick(
             if !is_idle(&session, now, minutes) {
                 return Ok(false);
             }
-            let mut permissions = HashSet::new();
-            let mut questions = HashSet::new();
-            // Full history: an unresolved request can be older than the visible tail.
-            for item in queries::transcript(&tx, &session.id)? {
-                match item.event {
-                    AgentEvent::PermissionRequested { request_id, .. } => {
-                        permissions.insert(request_id);
-                    }
-                    AgentEvent::QuestionAsked { request_id, .. } => {
-                        questions.insert(request_id);
-                    }
-                    AgentEvent::PermissionResolved { request_id, .. } => {
-                        permissions.remove(&request_id);
-                    }
-                    AgentEvent::QuestionResolved { request_id, .. } => {
-                        questions.remove(&request_id);
-                    }
-                    _ => {}
-                }
-            }
+            let (permissions, questions) = open_requests(&tx, &session.id)?;
             if !permissions.is_empty() || !questions.is_empty() {
                 return Ok(false);
             }
@@ -379,7 +438,7 @@ mod tests {
         ] {
             for role in ["lead", "worker"] {
                 db.conn().execute("UPDATE sessions SET state='working', team_role=?1, team_lead_id=CASE WHEN ?1='worker' THEN 'lead' ELSE NULL END, boot_id='boot-a', lost_reason=NULL WHERE id='lead'", [role]).unwrap();
-                let (_, resume) = super::recover_after_restart_with_boot_marker(
+                let (_, resume, _) = super::recover_after_restart_with_boot_marker(
                     &db,
                     RecordingSink::new().as_ref(),
                     marker,
@@ -442,7 +501,7 @@ mod tests {
     // LaunchProbe replaces every runtime start, so no host/agent can be contacted.
     #[test]
     fn restart_never_reattaches() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let launch = Arc::new(LaunchProbe::default());
         let core =
             Core::open_with_runtime(dir.path(), RecordingSink::new(), launch.clone()).unwrap();

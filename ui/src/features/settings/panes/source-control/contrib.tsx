@@ -1,8 +1,9 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useRef, useState } from "react";
 import type { Recipe } from "../../../../bindings/Recipe";
 import type { SourceControlSettings } from "../../../../bindings/SourceControlSettings";
 import { useT } from "../../../../i18n";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
 import { Disclosure } from "../../primitives/Disclosure";
@@ -10,6 +11,7 @@ import { Segmented } from "../../primitives/Segmented";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsContribution, SettingsEntry } from "../../registry";
 import { useSettingsBlock } from "../../useSettingsBlock";
+import { TextRow } from "../terminal/fields";
 import "./source-control.css";
 
 type RecipeId = keyof SourceControlSettings["recipes"];
@@ -28,7 +30,7 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
   const t = useT();
   const [block, setBlock] = useSettingsBlock("source_control");
   const [draft, setDraft] = useState<Partial<Recipe>>({});
-  const [saving, setSaving] = useState(false), [error, setError] = useState("");
+  const [saving, setSaving] = useState(false), [error, setError] = useState<string | DescribedError>("");
   const textarea = useRef<HTMLTextAreaElement>(null);
   const caretSeen = useRef(false);
   const saved = block.recipes[recipe];
@@ -44,7 +46,7 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
     try {
       await setBlock({ ...latest, recipes: { ...latest.recipes, [recipe]: { ...latest.recipes[recipe], ...draft } } });
       setDraft({});
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(describeError(e)); }
     finally { setSaving(false); }
   }
 
@@ -83,17 +85,22 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
       {dirty && <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={() => { setDraft({}); setError(""); }}>{t("settings.g1.discard")}</button>}
       <button type="button" className={`btn btn-sm ${dirty ? "btn-default" : "btn-outline"}`} disabled={!dirty || saving} onClick={() => void save()}>{t(saving ? "settings.g1.saving" : "settings.g1.save")}</button>
     </div>
-    {error && <p className="settings-error" role="alert">{error}</p>}
+    {error && <div className="settings-error" role="alert"><ErrorMessage error={error} /></div>}
   </fieldset>;
 }
 
 function useSourceControlWriter() {
   const [block, setBlock] = useSettingsBlock("source_control");
-  const [error, setError] = useState(""), [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | DescribedError>(""), [saving, setSaving] = useState(false);
   const write = async (patch: Partial<SourceControlSettings>) => {
     setError(""); setSaving(true);
-    try { await setBlock({ ...currentBlock(block), ...patch }); }
-    catch (e) { setError(errorText(e)); }
+    try {
+      await setBlock({ ...currentBlock(block), ...patch });
+      return true;
+    } catch (e) {
+      setError(describeError(e));
+      return false;
+    }
     finally { setSaving(false); }
   };
   return { block, write, error, saving };
@@ -112,8 +119,10 @@ function SourceControlRows() {
     <SettingsRow id="source_control.auto_rename_branch" label={t("settings.g1.autoRename")} description={t("settings.g1.autoRenameDescription")}>
       <Switch id="source_control.auto_rename_branch" checked={block.auto_rename_branch} disabled={saving} onCheckedChange={auto_rename_branch => void write({ auto_rename_branch })} />
     </SettingsRow>
+    <TextRow id="source_control.ledger_model" label={t("settings.g1.ledgerModel")} description={t("settings.g1.ledgerModelDescription")}
+      value={block.ledger_model} disabled={saving} onCommit={ledger_model => write({ ledger_model })} />
     <Disclosure title={t("settings.g1.advanced")}><RecipeEditor recipe="branch_name" advanced /></Disclosure>
-    {error && <p className="settings-error" role="alert">{error}</p>}
+    {error && <div className="settings-error" role="alert"><ErrorMessage error={error} /></div>}
   </>;
 }
 
@@ -128,7 +137,7 @@ function AiRows() {
       <RecipeEditor recipe="commit_message" />
       <RecipeEditor recipe="branch_name" />
     </div>
-    {error && <p className="settings-error" role="alert">{error}</p>}
+    {error && <div className="settings-error" role="alert"><ErrorMessage error={error} /></div>}
   </>;
 }
 
@@ -146,6 +155,7 @@ export const contributions: SettingsContribution[] = [
     entry("source_control.group_order", "groupOrder", ["git.4", "staged", "changes", "order", "thứ tự", "stage"]),
     entry("source_control.compare_base", "compareBase", ["git.5", "upstream", "compare", "base", "nhánh gốc", "so sánh"]),
     entry("source_control.auto_rename_branch", "autoRename", ["git.6", "rename", "branch", "worktree", "đổi tên", "nhánh"]),
+    entry("source_control.ledger_model", "ledgerModel", ["ledger", "sổ công việc", "sổ ticket", "haiku", "Claude Code"]),
     entry(templateId("branch_name", true), "branchTemplate", ["git.6a", "git.6b", "git.6c", "git.6d", "git.6e", "advanced", "template", "firstPrompt", "assistantMessage", "mẫu lệnh", "nâng cao"]),
   ] },
   { pane: "git", group: "settings.g1.aiDefaults", order: 40, Rows: AiRows, entries: [

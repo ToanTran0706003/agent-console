@@ -10,7 +10,7 @@ use ac_core::{
 fn g2b_linked_paths_normalize_and_keep_first() {
     let d = temp_dir();
     let core = Core::open(d.path(), RecordingSink::new()).unwrap();
-    let (project, _) = two_projects(&core);
+    let (project, _) = two_projects(&core, d.path());
     let mut config = project.config;
     config.workflow.linked_paths = vec![
         " /shared ".into(),
@@ -157,7 +157,7 @@ fn g2_custom_colours_normalize_and_invalid_colours_change_nothing() {
     let d = temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(d.path(), sink.clone()).unwrap();
-    let (project, _) = two_projects(&core);
+    let (project, _) = two_projects(&core, d.path());
     for (input, expected) in [
         ("#ABC", "#aabbcc"),
         ("def", "#ddeeff"),
@@ -207,7 +207,7 @@ fn g2_invalid_workflow_changes_nothing() {
     let d = temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(d.path(), sink.clone()).unwrap();
-    let (project, _) = two_projects(&core);
+    let (project, _) = two_projects(&core, d.path());
     let events = sink.events().len();
     let mut config = project.config.clone();
     config.workflow.base_ref = Some("-x".into());
@@ -234,7 +234,7 @@ fn g2_update_refuses_drive_dependent_worktree_roots() {
     let d = temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(d.path(), sink.clone()).unwrap();
-    let (project, _) = two_projects(&core);
+    let (project, _) = two_projects(&core, d.path());
     let events = sink.events().len();
     for root in ["C:wt", "\\wt", "/wt"] {
         let mut config = project.config.clone();
@@ -297,10 +297,8 @@ fn remove_project_removes_its_sessions_from_lists() {
 }
 
 // Extras beyond the plan.
-fn two_projects(core: &Core) -> (Project, Project) {
-    let a = temp_dir();
-    let b = temp_dir();
-    let (fa, fb) = (a.path().join("alpha"), b.path().join("beta"));
+fn two_projects(core: &Core, root: &std::path::Path) -> (Project, Project) {
+    let (fa, fb) = (root.join("alpha"), root.join("beta"));
     std::fs::create_dir(&fa).unwrap();
     std::fs::create_dir(&fb).unwrap();
     let add = |p: &std::path::Path| {
@@ -312,16 +310,14 @@ fn two_projects(core: &Core) -> (Project, Project) {
             .unwrap()
             .remove(0)
     };
-    let pair = (add(&fa), add(&fb));
-    std::mem::forget((a, b)); // the folders only have to exist while the projects are added
-    pair
+    (add(&fa), add(&fb))
 }
 
 #[test]
 fn rename_checks_names_and_a_failed_patch_changes_nothing() {
     let d = temp_dir();
     let core = Core::open(d.path(), RecordingSink::new()).unwrap();
-    let (alpha, beta) = two_projects(&core);
+    let (alpha, beta) = two_projects(&core, d.path());
     // same name in other letters is this project's own name: allowed
     let p = core
         .projects
@@ -379,7 +375,7 @@ fn config_and_sort_persist_and_every_change_announces_the_list() {
     let d = temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(d.path(), sink.clone()).unwrap();
-    let (alpha, beta) = two_projects(&core);
+    let (alpha, beta) = two_projects(&core, d.path());
     let before = sink.events().len();
     let config = ProjectConfig {
         branch_prefix: BranchPrefix::Custom("feature".into()),

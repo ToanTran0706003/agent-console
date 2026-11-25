@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
-import { dbErrorTitleKey, isDbError } from "../../ipc/dbError";
-import { errorText } from "../../ipc/errorText";
+import { isDbError } from "../../ipc/dbError";
+import { describeError } from "../../ipc/errorText";
 import { ErrorState } from "../../ui/ErrorState";
 import { DbSkeleton } from "./DbSkeleton";
 
@@ -58,7 +58,5 @@ export function DbLoading({ region }: { region: "view" | "tree" | "tab" }) {
 
 export function DbFailure({ error, retry, page }: { error: unknown; retry(): void; page?: boolean }) {
   const t = useT();
-  return <ErrorState size={page ? "page" : "inline"}
-    title={t(isDbError(error) ? dbErrorTitleKey(error.kind) : "db.error.internal")}
-    detail={isDbError(error) ? error.message : errorText(error)} onRetry={retry} />;
+  return <ErrorState size={page ? "page" : "inline"} title={isDbError(error) ? undefined : t("db.error.internal")} error={describeError(error)} onRetry={retry} />;
 }

@@ -1,4 +1,6 @@
 //! S-PM-1 and S-PM-3: how freely the agent of a session may act without asking, kept per session.
+
+use ac_core::error::ErrorCode;
 use std::sync::Arc;
 
 use ac_core::db::Db;
@@ -17,11 +19,11 @@ struct World {
     settings: Arc<SettingsService>,
     sink: Arc<RecordingSink>,
     project: Project,
-    _dir: tempfile::TempDir,
+    _dir: ac_core::testing::TestDir,
 }
 
 fn world() -> World {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let db = Arc::new(Db::open_in_memory().unwrap());
     let sink = RecordingSink::new();
     let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
@@ -66,7 +68,7 @@ fn worker_refuses_bypass() {
             .unwrap();
         let before = w.sink.events().len();
         assert!(
-            matches!(w.svc.set_permission_mode(&worker.id, PermissionMode::Bypass), Err(CoreError::Invalid(text)) if text == "a team worker never runs in bypass")
+            matches!(w.svc.set_permission_mode(&worker.id, PermissionMode::Bypass), Err(CoreError::Coded { code: ErrorCode::WorkerBypassRefused, detail } ) if detail == "a team worker never runs in bypass")
         );
         assert_eq!(
             w.svc.get(&worker.id).unwrap().permission_mode,
@@ -186,7 +188,10 @@ fn a_mode_the_agent_cannot_have_is_refused_and_changes_nothing() {
         (&blank.id, PermissionMode::AcceptEdits),
     ] {
         let error = w.svc.set_permission_mode(id, mode).unwrap_err();
-        assert!(matches!(error, CoreError::Invalid(_)), "{mode:?}: {error}");
+        assert!(
+            error.code() == ErrorCode::SessionModeUnavailable,
+            "{mode:?}: {error}"
+        );
         assert_eq!(w.svc.get(id).unwrap().permission_mode, PermissionMode::Ask);
     }
     assert!(matches!(

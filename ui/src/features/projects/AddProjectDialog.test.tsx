@@ -31,14 +31,17 @@ test("browse a multi-repo folder and import as group", async () => {
 });
 
 // S-AP-2
-test("duplicate name error shows inline and keeps the dialog", async () => {
+// S-GL-13
+test("duplicate_name_shows_translated_title_and_detail", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\elsewhere\\Project B";
   api.seed.scans["C:\\elsewhere\\Project B"] = { kind: "no_git", path: "C:\\elsewhere\\Project B", name: "Project B", repos: [] };
   renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
   await userEvent.click(await screen.findByRole("button", { name: "Mở như thư mục" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent('A project named "Project B" already exists');
+  expect(await screen.findByRole("alert")).toHaveTextContent("Đã có dự án tên này");
+  await userEvent.click(screen.getByText("Chi tiết", { selector: "summary" }));
+  expect(screen.getByText('A project named "Project B" already exists')).toBeVisible();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 

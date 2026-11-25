@@ -1,15 +1,18 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useRef, useState } from "react";
 import type { Host } from "../../../../bindings/Host";
 import type { Preflight } from "../../../../bindings/Preflight";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useHosts } from "../../../../state/hosts";
 import { Icon } from "../../../../ui/Icon";
 import type { SectionProps } from "../../controls";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsPane } from "../../registry";
+import { WslDistros } from "./WslDistros";
+import { Backups } from "./Backups";
 
 type AddKind = "ssh" | "docker";
 type Run = (action: () => Promise<void>) => void;
@@ -87,14 +90,14 @@ export function HostsSection({ visible }: SectionProps) {
   const api = useApi();
   const t = useT();
   const hosts = useHosts(state => state.hosts);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
   const [picker, setPicker] = useState<{ kind: AddKind; targets: string[] }>();
   const [target, setTarget] = useState("");
   useEffect(() => {
     let live = true;
-    api.hostsList().then(h => { if (live) useHosts.setState({ hosts: h }); }, e => { if (live) setError(errorText(e)); });
+    api.hostsList().then(h => { if (live) useHosts.setState({ hosts: h }); }, e => { if (live) setError(describeError(e)); });
     return () => { live = false; };
   }, [api]);
 
@@ -103,7 +106,7 @@ export function HostsSection({ visible }: SectionProps) {
     active.current = true;
     setBusy(true);
     setError("");
-    void action().catch(e => setError(errorText(e))).finally(() => { active.current = false; setBusy(false); });
+    void action().catch(e => setError(describeError(e))).finally(() => { active.current = false; setBusy(false); });
   };
   const pick = (kind: AddKind) => run(async () => {
     const candidates = kind === "ssh"
@@ -114,7 +117,7 @@ export function HostsSection({ visible }: SectionProps) {
     setTarget("");
   });
 
-  return <SettingsGroup title={t("settings.hosts.list")} action={visible("hosts.detect") &&
+  return <><SettingsGroup title={t("settings.hosts.list")} action={visible("hosts.detect") &&
     <button type="button" className="btn btn-outline btn-sm" data-row="hosts.detect"
       data-settings-section="hosts.detect" data-settings-search-title={t("settings.a.detect")} disabled={busy}
       onClick={() => run(async () => useHosts.setState({ hosts: await api.hostsDetect() }))}>
@@ -148,14 +151,16 @@ export function HostsSection({ visible }: SectionProps) {
         </SettingsRow>
       </form>}
     </div>}
-    {error && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}
-  </SettingsGroup>;
+    {error && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
+  </SettingsGroup>{visible("hosts.wsl") && <WslDistros />}{visible("hosts.backups") && <Backups />}</>;
 }
 
 export const pane = {
   id: "hosts", group: "advanced", icon: "server", order: 0,
   titleKey: "settings.section.hosts", descKey: "settings.pane.hosts.description",
   entries: [
+    { id: "hosts.backups", titleKey: "op16.title", descKey: "op16.description", keywords: ["backup", "restore", "sao lưu", "khôi phục"] },
+    { id: "hosts.wsl", titleKey: "op15.title", descKey: "op15.description", keywords: ["WSL", "distro", "Ubuntu", "export", "import", "clone", "xuất", "nhập", "dừng", "nhân bản"] },
     { id: "hosts.list", titleKey: "settings.hosts.list", descKey: "vm21.workFolderDescription", keywords: ["WSL", "local", "SSH", "Docker"] },
     { id: "hosts.detect", titleKey: "settings.a.detect", keywords: ["detect", "phát hiện"] },
   ],

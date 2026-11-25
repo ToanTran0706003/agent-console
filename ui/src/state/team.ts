@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { TeamView } from "../bindings/TeamView";
 import type { Api } from "../ipc/api";
-import { errorText } from "../ipc/errorText";
+import { describeError } from "../ipc/errorText";
 import { flash } from "../ui/flash";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
@@ -54,7 +54,7 @@ resetters.push(() => useTeam.getState().reset());
 export function subscribeTeam(api: Api): () => void {
   const hydrate = () => {
     if (Object.values(useSessions.getState().byId).some(s => s.team?.role === "lead")) {
-      void useTeam.getState().hydrate(api).catch(e => flash(errorText(e)));
+      void useTeam.getState().hydrate(api).catch(e => flash(describeError(e)));
     }
   };
   const offs = [

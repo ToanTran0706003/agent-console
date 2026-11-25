@@ -15,6 +15,7 @@ pub enum CoreEvent {
     UsageChanged(UsageSnapshot),
     ProjectsChanged(Vec<Project>),
     SessionChanged(Session),
+    LostChanged,
     /// A terminal session rang its bell (S-NT-1, `notifications.5`), with the session as stored. Only the desktop
     /// notifier hears of it: it decides whether a toast is due, and nothing is sent to the window.
     TerminalBell(Session),
@@ -66,6 +67,7 @@ impl CoreEvent {
             CoreEvent::UsageChanged(_) => "usage-changed",
             CoreEvent::ProjectsChanged(_) => "projects-changed",
             CoreEvent::SessionChanged(_) => "session-changed",
+            CoreEvent::LostChanged => "lost-changed",
             CoreEvent::TerminalBell(_) => "terminal-bell",
             CoreEvent::ResourceLimit { .. } => "resource-limit",
             CoreEvent::SessionRemoved { .. } => "session-removed",
@@ -87,6 +89,7 @@ impl CoreEvent {
             CoreEvent::UsageChanged(s) => to_json(s),
             CoreEvent::ProjectsChanged(p) => to_json(p),
             CoreEvent::SessionChanged(s) => to_json(s),
+            CoreEvent::LostChanged => serde_json::Value::Null,
             CoreEvent::TerminalBell(s) => to_json(s),
             CoreEvent::ResourceLimit { session, rule } => {
                 serde_json::json!({ "session": session, "rule": rule })
@@ -225,6 +228,7 @@ mod tests {
             per_session_limit: 4,
             tokens_used: 0,
             token_budget: 0,
+            budget_custom: false,
             paused: false,
         });
         assert_eq!(event.name(), "team-changed");
@@ -235,7 +239,7 @@ mod tests {
                 "queued": [{ "queue_id": "q", "lead_id": "lead", "handle": "w2", "title": "Second",
                     "agent": "codex", "edit": true, "position": 1, "reason": "session_limit" }],
                 "spawn_requests": [], "running": 1, "per_session_limit": 4,
-                "tokens_used": 0, "token_budget": 0, "paused": false
+                "tokens_used": 0, "token_budget": 0, "budget_custom": false, "paused": false
             })
         );
     }

@@ -39,12 +39,13 @@ use ts_rs::TS;
 
 use crate::admit::{self, Admission, Load, QueueReason};
 use crate::agents::event::AgentEvent;
+use crate::error::ErrorCode;
 use crate::events::{CoreEvent, EventSink};
 use crate::git::worktree;
 use crate::ids::new_id;
 use crate::model::{
     AgentKind, CreateSessionInput, Project, Provider, Repo, SendOutcome, Session, SessionMode,
-    SessionState, Settings, TeamRole,
+    SessionState, Settings, SettingsPatch, TeamRole,
 };
 use crate::projects::ProjectService;
 use crate::sessions::hooks::lifecycle::{is_user_stopped, mark_user_stopped};
@@ -118,8 +119,6 @@ const COUNT_PAGE: u32 = 500;
 struct Timing {
     /// The most one `team_wait` blocks, whatever the lead asks for.
     wait_cap: Duration,
-    /// How often a waiting call looks at its workers.
-    wait_every: Duration,
     idle_sleep: Duration,
 }
 
@@ -127,7 +126,6 @@ impl Default for Timing {
     fn default() -> Self {
         Timing {
             wait_cap: wait::WAIT_CAP,
-            wait_every: wait::WAIT_EVERY,
             idle_sleep: IDLE_SLEEP,
         }
     }
@@ -169,6 +167,7 @@ pub struct TeamView {
     pub tokens_used: u64,
     #[ts(type = "number")]
     pub token_budget: u64,
+    pub budget_custom: bool,
     pub paused: bool,
 }
 
@@ -239,22 +238,51 @@ struct Team {
     numbers: HashSet<u32>,
 }
 
-/// The tokens of one session counted so far: what its finished turns used, up to row `seq` of its transcript.
-#[derive(Clone, Copy, Default)]
-struct Counted {
-    seq: i64,
-    tokens: u64,
-}
-
 /// What `team_wait` last told a lead about one worker.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 struct Told {
     /// The word it used: `done`, `error`, `needs_you` or `stopped`.
     word: &'static str,
-    /// The newest turn, error or question in the worker's transcript then: a newer one is news.
+    /// The newest turn or error in the worker's transcript then: a newer one is news.
     news: i64,
+    /// The displayed open request and whether it is a permission.
+    request: Option<(String, bool)>,
     /// The newest row of the worker's transcript then: while it is the same, nothing changed, and nothing is read.
     seq: i64,
+}
+
+enum WorkerReport {
+    Gone,
+    Pending,
+    Ready(Value),
+}
+
+struct WaitSettle {
+    deadline: Instant,
+    next: Option<Instant>,
+    completions: HashMap<String, (i64, Instant)>,
+}
+
+impl WaitSettle {
+    fn pending(&mut self, id: &str, seq: i64) -> bool {
+        let now = Instant::now();
+        if now >= self.deadline {
+            return false;
+        }
+        let completion = self
+            .completions
+            .entry(id.into())
+            .or_insert((seq, now + wait::SETTLE));
+        if completion.0 != seq {
+            *completion = (seq, now + wait::SETTLE);
+        }
+        if now >= completion.1 {
+            return false;
+        }
+        let until = self.deadline.min(completion.1);
+        self.next = Some(self.next.map_or(until, |next| next.min(until)));
+        true
+    }
 }
 
 /// What the service remembers about one lead's team across the runs of its agents.
@@ -272,8 +300,8 @@ struct Ledger {
 struct Budget {
     /// The `budget_level` the lead last heard of: it hears each step once, and again after the budget was raised.
     told: u8,
-    /// The tokens the UI was last shown as used.
-    shown: u64,
+    /// The effective budget and usage the UI was last shown.
+    shown: (u64, u64),
 }
 
 /// How far a team is into its token budget (S-TEAM-11): 0 below 80%, 1 from 80%, 2 from 100% (the team is paused).
@@ -337,7 +365,7 @@ struct State {
     attempts: Vec<Attempt>,
     next_attempt: u64,
     /// Tokens counted so far, for each session of a lead or of its workers.
-    counted: HashMap<String, Counted>,
+    counted: HashMap<String, crate::db::sessions::TokenCount>,
     /// What each lead heard of its budget.
     budgets: HashMap<String, Budget>,
     /// Workers that have a session and were not handed their task yet: they are not done, whatever their state says.
@@ -637,6 +665,10 @@ pub type LeadLaunch = (Vec<String>, Vec<(String, String)>);
 pub struct TeamService {
     run_id: String,
     restore_gate: Mutex<()>,
+    // Orders the periodic budget check and edits, including the transition that sleeps workers.
+    budget_gate: Mutex<()>,
+    // Orders budget writes with runtime starts. Budget edits release this before sleeping workers.
+    budget_start_gate: Mutex<()>,
     terminal: OnceLock<Weak<crate::sessions::terminal::TerminalRuntime>>,
     terminal_sessions: Mutex<HashSet<String>>,
     data_dir: PathBuf,
@@ -654,6 +686,8 @@ pub struct TeamService {
     state: Mutex<State>,
     /// Signalled when a spawn request is answered or withdrawn, or a call ends.
     changed: Condvar,
+    // One signal for roster changes and shutdown. Rechecks fetch only the lead's workers.
+    worker_changed: Arc<wait::TeamSignal>,
     /// Held while the limits are checked and the slot is taken, so that two callers cannot both take the last one.
     admit_gate: Mutex<()>,
     confirm_wait: Mutex<Duration>,
@@ -670,6 +704,8 @@ pub struct TeamService {
     test_point: Mutex<Option<Arc<dyn Fn(&str, &str) + Send + Sync>>>,
     #[cfg(test)]
     before_pending_write: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    release_retries: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl TeamService {
@@ -741,7 +777,14 @@ impl TeamService {
     }
 
     pub(crate) fn stop_session(&self, lead_id: &str, id: &str) -> Result<()> {
-        self.chat.clear_idle_sleep(id);
+        self.emit_lost_changed(self.stop_session_rows(lead_id, id)?);
+        Ok(())
+    }
+
+    fn stop_session_rows(&self, lead_id: &str, id: &str) -> Result<bool> {
+        if self.chat.clear_idle_sleep(id) {
+            self.worker_changed.bump();
+        }
         self.chat.sleep_then(id, || {
             let mut state = self.lock();
             let mut conn = self.sessions.db.conn();
@@ -754,34 +797,42 @@ impl TeamService {
             for queue_id in &ids {
                 tx.execute("DELETE FROM team_pending WHERE id=?1", [queue_id])?;
             }
-            tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [id])?;
+            let changed = clear_worker_lost(&tx, id)?;
             tx.execute("DELETE FROM settings WHERE key='team.cut:' || ?1", [id])?;
             mark_user_stopped(&tx, id)?;
             tx.commit()?;
+            let before = state.queue.len();
             state.queue.retain(|q| !ids.contains(&q.queue_id));
-            Ok(())
+            if state.queue.len() != before {
+                self.worker_changed.bump();
+            }
+            Ok(changed)
         })
     }
 
     pub(crate) fn restore(&self, lead_id: &str) -> Result<crate::recovery::TeamRestoreReport> {
-        self.restore_with(
+        self.restore_with_lost(
             lead_id,
-            &|session| self.restore_start(session),
+            &|session, lost_changed| self.restore_start(session, lost_changed),
             &|worker, id| self.chat.restore_queue_send_now(worker, id).map(|_| ()),
         )
     }
 
-    fn restore_start(&self, session: &Session) -> Result<()> {
+    fn restore_start(&self, session: &Session, lost_changed: &mut bool) -> Result<()> {
         if session.host_id != "local" {
             return Err(CoreError::Invalid("remote_team_not_supported".into()));
         }
         match session.mode {
-            SessionMode::Chat => self.chat.wake_for_team(&session.id).map(|_| ()),
+            SessionMode::Chat => self
+                .chat
+                .wake_for_team(&session.id, lost_changed)
+                .map(|_| ()),
             SessionMode::Terminal => {
                 if is_user_stopped(&self.sessions.db.conn(), &session.id)? {
                     return Err(CoreError::Conflict(USER_STOPPED.into()));
                 }
-                self.terminal()?.start(session)
+                self.terminal()?
+                    .start_for_team_restore(session, lost_changed)
             }
         }
     }
@@ -807,7 +858,7 @@ impl TeamService {
         &self,
         session: &Session,
         lost: &Option<(String, Option<String>)>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         // Resolve the handle before taking SQLite: other team paths take State before the database.
         let news = match &session.team {
             Some(TeamRole::Worker { lead_id }) => Some((
@@ -819,13 +870,15 @@ impl TeamService {
         };
         let mut conn = self.sessions.db.conn();
         let tx = conn.transaction()?;
-        if let Some((reason, boot)) = lost {
+        let changed = if let Some((reason, boot)) = lost {
             // The launch hooks also clear Lost. Never clear a newer loss registered during launch.
             tx.execute(
                 "UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND lost_reason IS ?2 AND lost_boot_id IS ?3",
                 rusqlite::params![session.id,reason,boot],
-            )?;
-        }
+            )?
+        } else {
+            0
+        };
         use rusqlite::OptionalExtension;
         let cut: Option<String> = tx
             .query_row(
@@ -836,7 +889,7 @@ impl TeamService {
             .optional()?;
         let Some(cut) = cut else {
             tx.commit()?;
-            return Ok(());
+            return Ok(changed != 0);
         };
         let current = crate::db::sessions::get(&tx, &session.id)?;
         let last_seq: i64 = tx.query_row(
@@ -867,36 +920,68 @@ impl TeamService {
         )?;
         tx.commit()?;
         drop(conn);
+        if matches!(current.team, Some(TeamRole::Worker { .. })) {
+            self.worker_changed.bump();
+        }
         self.sink.emit(CoreEvent::TranscriptAppended {
             session_id: session.id.clone(),
             item,
         });
-        Ok(())
+        Ok(changed != 0)
     }
 
     fn restore_member(
         &self,
         session: &Session,
-        run: &impl Fn(&Session) -> Result<()>,
+        run: &impl Fn(&Session, &mut bool) -> Result<()>,
+        lost_changed: &mut bool,
     ) -> std::result::Result<(), MemberFail> {
         let lost = self.lost_identity(&session.id).map_err(MemberFail::Start)?;
         if !self.restore_running(session) {
-            if let Err(error) = run(session) {
+            if let Err(error) = run(session, lost_changed) {
                 if let Some((reason, boot)) = lost {
-                    self.sessions.db.conn().execute("UPDATE sessions SET lost_reason=?2,lost_boot_id=?3 WHERE id=?1 AND lost_reason IS NULL", rusqlite::params![session.id,reason,boot]).map_err(CoreError::from).map_err(MemberFail::Start)?;
+                    let changed = self.sessions.db.conn().execute("UPDATE sessions SET lost_reason=?2,lost_boot_id=?3 WHERE id=?1 AND lost_reason IS NULL", rusqlite::params![session.id,reason,boot]).map_err(CoreError::from).map_err(MemberFail::Start)?;
+                    *lost_changed |= changed != 0;
                 }
                 return Err(MemberFail::Start(error));
             }
         }
-        self.restored_member(session, &lost)
-            .map_err(MemberFail::Notice)
+        *lost_changed |= self
+            .restored_member(session, &lost)
+            .map_err(MemberFail::Notice)?;
+        Ok(())
     }
 
+    #[cfg(test)]
     fn restore_with(
         &self,
         lead_id: &str,
         run: &impl Fn(&Session) -> Result<()>,
         send: &impl Fn(&str, &str) -> Result<()>,
+    ) -> Result<crate::recovery::TeamRestoreReport> {
+        self.restore_with_lost(lead_id, &|session, _| run(session), send)
+    }
+
+    fn restore_with_lost(
+        &self,
+        lead_id: &str,
+        run: &impl Fn(&Session, &mut bool) -> Result<()>,
+        send: &impl Fn(&str, &str) -> Result<()>,
+    ) -> Result<crate::recovery::TeamRestoreReport> {
+        let mut lost_changed = false;
+        // A panic in an event callback after the SQLite write skips this emit; that is a bug in the callback, not a
+        // case to design around (CEO ruling 25/11, plan NOTE).
+        let result = self.restore_rows(lead_id, run, send, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
+        result
+    }
+
+    fn restore_rows(
+        &self,
+        lead_id: &str,
+        run: &impl Fn(&Session, &mut bool) -> Result<()>,
+        send: &impl Fn(&str, &str) -> Result<()>,
+        lost_changed: &mut bool,
     ) -> Result<crate::recovery::TeamRestoreReport> {
         use crate::recovery::{MemberOutcome, TeamRestoreReport};
         let _restore = self
@@ -929,7 +1014,7 @@ impl TeamService {
         };
         let refusal = if lead.host_id != "local" {
             Some("remote_team_not_supported")
-        } else if self.is_paused(lead_id, self.settings.get()?.team.token_budget)? {
+        } else if self.is_paused(lead_id, self.budget_for(lead_id)?)? {
             Some("team_paused")
         } else {
             None
@@ -944,7 +1029,12 @@ impl TeamService {
             ));
             false
         } else if self.restore_running(&lead) {
-            let done = self.restored_member(&lead, &lost).is_ok();
+            let done = self
+                .restored_member(&lead, &lost)
+                .map(|changed| {
+                    *lost_changed |= changed;
+                })
+                .is_ok();
             report.members.push((
                 lead_id.into(),
                 if done {
@@ -960,7 +1050,7 @@ impl TeamService {
             // Remove obsolete credentials before the normal launch issues a new token. No durable work is discarded.
             self.tokens.revoke(lead_id);
             self.lock().live.remove(lead_id);
-            match self.restore_member(&lead, run) {
+            match self.restore_member(&lead, run, lost_changed) {
                 Ok(()) => {
                     report
                         .members
@@ -1004,6 +1094,15 @@ impl TeamService {
         // Load saved jobs once, in ledger order, before admitting any linked Lost worker.
         {
             let mut state = self.lock();
+            let queue_ids = |state: &State| {
+                state
+                    .queue
+                    .iter()
+                    .filter(|job| job.lead_id == lead_id)
+                    .map(|job| job.queue_id.clone())
+                    .collect::<Vec<_>>()
+            };
+            let before = queue_ids(&state);
             self.reclaim_stale(lead_id)?;
             // Read again while holding the queue mutation lock: the lead launch may
             // have overlapped a cancellation, a new task, or a generation change.
@@ -1102,6 +1201,9 @@ impl TeamService {
                 }
                 // Loading the queue is explicit, durable and idempotent; drain still applies admission.
             }
+            if queue_ids(&state) != before {
+                self.worker_changed.bump();
+            }
         }
         // Existing members retain their session/worktree and go through normal admission.
         for worker in &workers {
@@ -1114,7 +1216,10 @@ impl TeamService {
                 MemberOutcome::Queued
             } else if self.restore_running(worker) {
                 match self.restored_member(worker, &self.lost_identity(&worker.id)?) {
-                    Ok(()) => MemberOutcome::Restored,
+                    Ok(changed) => {
+                        *lost_changed |= changed;
+                        MemberOutcome::Restored
+                    }
                     Err(_) => MemberOutcome::NotRestored {
                         reason: "worker_restore_failed".into(),
                     },
@@ -1127,14 +1232,14 @@ impl TeamService {
             {
                 MemberOutcome::LeftStopped
             } else {
-                self.restore_worker(&lead, worker, run)
+                self.restore_worker(&lead, worker, run, lost_changed)
                     .unwrap_or(MemberOutcome::NotRestored {
                         reason: "worker_restore_failed".into(),
                     })
             };
             report.members.push((worker.id.clone(), outcome));
         }
-        let drained = self.drain_for(Some(lead_id))?;
+        let drained = self.drain_rows(Some(lead_id), lost_changed)?;
         for (id, kind, worker_id, _, _) in &mut rows {
             if kind == "worker" && drained.get(id) == Some(&false) {
                 use rusqlite::OptionalExtension;
@@ -1292,11 +1397,12 @@ impl TeamService {
         &self,
         lead: &Session,
         worker: &Session,
-        run: &impl Fn(&Session) -> Result<()>,
+        run: &impl Fn(&Session, &mut bool) -> Result<()>,
+        lost_changed: &mut bool,
     ) -> Result<crate::recovery::MemberOutcome> {
         use crate::recovery::MemberOutcome;
         if self.restore_running(worker) {
-            self.restored_member(worker, &self.lost_identity(&worker.id)?)?;
+            *lost_changed |= self.restored_member(worker, &self.lost_identity(&worker.id)?)?;
             return Ok(MemberOutcome::Restored);
         }
         self.check_not_paused(&lead.id)?;
@@ -1357,15 +1463,17 @@ impl TeamService {
                         job.generation = state.generation(&lead.id);
                         self.save_pending_job(&job)?;
                         state.queue.push(job);
+                        self.worker_changed.bump();
                         return Ok(MemberOutcome::Queued);
                     }
                     self.sessions.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at) VALUES (?1,?2,'worker',?3,(SELECT COALESCE(MAX(ord),-1)+1 FROM team_pending WHERE kind='worker'),?4,?5)", rusqlite::params![job.queue_id, lead.id,worker.id,serde_json::to_string(&job).expect("job serializes"),crate::ids::now_rfc3339()])?;
                     state.queue.push(job);
+                    self.worker_changed.bump();
                     return Ok(MemberOutcome::Queued);
                 }
             }
         };
-        self.restore_member(worker, run)?;
+        self.restore_member(worker, run, lost_changed)?;
         drop(reservation);
         Ok(MemberOutcome::Restored)
     }
@@ -1413,7 +1521,11 @@ impl TeamService {
             rusqlite::params![lead_id, run],
         )?;
         tx.commit()?;
+        let before = state.queue.len();
         state.queue.retain(|q| q.lead_id != lead_id);
+        if state.queue.len() != before {
+            self.worker_changed.bump();
+        }
         drop(conn);
         drop(state);
         self.emit_changed(lead_id);
@@ -1512,7 +1624,9 @@ impl TeamService {
                 &session.id,
                 &curl,
             );
-            args.env = env;
+            if !worker {
+                args.env = env;
+            }
             Ok(Some(args))
         })();
         if result.is_err() {
@@ -1526,7 +1640,7 @@ impl TeamService {
         self.tokens.revoke(session_id);
         hooks::forget(self, session_id);
         self.terminal_sessions.lock().unwrap().remove(session_id);
-        self.lock().delivering.remove(session_id);
+        self.terminal_delivered(session_id);
         self.lead_exited(session_id);
         if let Ok(dir) = launch::session_dir(&self.data_dir, session_id) {
             launch::remove_dir(&dir);
@@ -1558,7 +1672,9 @@ impl TeamService {
     }
 
     pub(crate) fn terminal_delivered(&self, id: &str) {
-        self.lock().delivering.remove(id);
+        if self.lock().delivering.remove(id) {
+            self.worker_changed.bump();
+        }
     }
 
     pub(crate) fn new(
@@ -1570,9 +1686,13 @@ impl TeamService {
         sink: Arc<dyn EventSink>,
         rt: tokio::runtime::Handle,
     ) -> Arc<TeamService> {
+        let worker_changed = Arc::new(wait::TeamSignal::default());
+        sessions.set_team_signal(worker_changed.clone());
         Arc::new_cyclic(|weak| TeamService {
             run_id: new_id(),
             restore_gate: Mutex::new(()),
+            budget_gate: Mutex::new(()),
+            budget_start_gate: Mutex::new(()),
             terminal: OnceLock::new(),
             terminal_sessions: Mutex::new(HashSet::new()),
             data_dir,
@@ -1588,6 +1708,7 @@ impl TeamService {
             ticker: Mutex::new(None),
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
+            worker_changed,
             admit_gate: Mutex::new(()),
             confirm_wait: Mutex::new(CONFIRM_WAIT),
             tick_every: Mutex::new(TICK_EVERY),
@@ -1601,6 +1722,8 @@ impl TeamService {
             test_point: Mutex::new(None),
             #[cfg(test)]
             before_pending_write: Mutex::new(None),
+            #[cfg(test)]
+            release_retries: Mutex::new(Vec::new()),
         })
     }
 
@@ -1788,12 +1911,11 @@ impl TeamService {
         *self.timing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Testing seam: the most one `team_wait` blocks (the product's is 50 s), and how often it looks (500 ms).
+    /// Testing seam: the most one `team_wait` blocks.
     #[cfg(any(test, feature = "testing"))]
-    pub fn set_wait(&self, cap: Duration, every: Duration) {
+    pub fn set_wait(&self, cap: Duration, _former_poll_interval: Duration) {
         let mut timing = self.timing.lock().unwrap_or_else(PoisonError::into_inner);
         timing.wait_cap = cap;
-        timing.wait_every = every;
     }
 
     /// Testing seam: how long a finished worker is idle before its process ends (the product's is 60 s).
@@ -1847,6 +1969,7 @@ impl TeamService {
             replaced
         };
         if replaced {
+            self.worker_changed.bump();
             self.emit_changed(&lead.id);
         }
         let dir = launch::session_dir(&self.data_dir, &lead.id)?;
@@ -1885,7 +2008,10 @@ impl TeamService {
                 launch::codex_lead_args(port),
                 launch::codex_lead_env(&token),
             ),
-            _ => (launch::claude_lead_args(&files), Vec::new()),
+            _ => (
+                launch::claude_lead_args(&files),
+                launch::team_agent_env(lead.agent),
+            ),
         })
     }
 
@@ -1934,10 +2060,118 @@ impl TeamService {
             state.clear_lead(lead_id);
             self.changed.notify_all();
         }
+        self.worker_changed.bump();
         if let Ok(dir) = launch::session_dir(&self.data_dir, lead_id) {
             launch::remove_dir(&dir);
         }
         self.emit_changed(lead_id);
+    }
+
+    fn resolve_budget(&self, lead_id: &str, default: u64) -> Result<(u64, bool)> {
+        use rusqlite::OptionalExtension;
+
+        let raw: Option<Vec<u8>> = self
+            .sessions
+            .db
+            .conn()
+            .query_row(
+                "SELECT CAST(value_json AS BLOB) FROM settings WHERE key='team.budget:' || ?1",
+                [lead_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(raw) = raw {
+            match serde_json::from_slice(&raw) {
+                Ok(budget) => return Ok((budget, true)),
+                Err(_) => {
+                    tracing::warn!(%lead_id, "invalid team budget override; using the global budget")
+                }
+            }
+        }
+        Ok((default, false))
+    }
+
+    /// The team's override, including zero for unlimited, or the current Settings › Team budget.
+    pub fn budget_for(&self, lead_id: &str) -> Result<u64> {
+        Ok(self
+            .resolve_budget(lead_id, self.settings.get()?.team.token_budget)?
+            .0)
+    }
+
+    /// Applies a user edit to the global budget, including teams with no active runtime to tick.
+    pub fn set_global_settings(&self, patch: SettingsPatch) -> Result<Settings> {
+        if patch.team.is_none() {
+            return self.settings.set(patch);
+        }
+        let _budget = self
+            .budget_gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let previous = self.settings.get()?.team.token_budget;
+        let saved = {
+            let _start = self
+                .budget_start_gate
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            self.settings.set(patch)?
+        };
+        let default = saved.team.token_budget;
+        if previous != default {
+            for lead in self
+                .sessions
+                .list()?
+                .into_iter()
+                .filter(|s| s.team == Some(TeamRole::Lead))
+            {
+                let update = (|| -> Result<()> {
+                    let (budget, custom) = self.resolve_budget(&lead.id, default)?;
+                    if !custom {
+                        let checked = self.watch_budget(&lead.id, budget, false);
+                        self.emit_changed(&lead.id);
+                        checked?;
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = update {
+                    tracing::warn!(%error, "the budget change could not be applied to a team");
+                }
+            }
+        }
+        Ok(saved)
+    }
+
+    /// Changes the lead's budget and applies the same pause transition used by the periodic check.
+    pub fn set_budget(&self, lead_id: &str, budget: Option<u64>) -> Result<TeamView> {
+        let _budget = self
+            .budget_gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        {
+            let _start = self
+                .budget_start_gate
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let conn = self.sessions.db.conn();
+            if crate::db::sessions::get(&conn, lead_id)?.team != Some(TeamRole::Lead) {
+                return Err(CoreError::Invalid("not a team lead".into()));
+            }
+            if let Some(budget) = budget {
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings(key,value_json) VALUES ('team.budget:' || ?1, ?2)",
+                    rusqlite::params![lead_id, budget.to_string()],
+                )?;
+            } else {
+                conn.execute(
+                    "DELETE FROM settings WHERE key='team.budget:' || ?1",
+                    [lead_id],
+                )?;
+            }
+        }
+        let checked = self.watch_budget(lead_id, self.budget_for(lead_id)?, false);
+        let view = self.view(lead_id)?;
+        self.sink.emit(CoreEvent::TeamChanged(view.clone()));
+        checked?;
+        Ok(view)
     }
 
     /// What the lead's team looks like now: the whole of it, for the UI to replace what it shows.
@@ -1947,6 +2181,8 @@ impl TeamService {
             return Err(CoreError::NotFound(format!("team lead {lead_id}")));
         }
         let settings = self.settings.get()?;
+        let (token_budget, budget_custom) =
+            self.resolve_budget(lead_id, settings.team.token_budget)?;
         let running = self
             .running_workers()?
             .iter()
@@ -1972,8 +2208,9 @@ impl TeamService {
             running,
             per_session_limit: u32::from(settings.team.max_workers_per_session),
             tokens_used,
-            token_budget: settings.team.token_budget,
-            paused: budget_level(tokens_used, settings.team.token_budget) == 2,
+            token_budget,
+            budget_custom,
+            paused: budget_level(tokens_used, token_budget) == 2,
         })
     }
 
@@ -2020,7 +2257,11 @@ impl TeamService {
             // A worker that was admitted and is not running yet (its call is between the user's "allow" and the start of
             // its agent, or a tick picked it) was admitted under the generation that ends here: it never starts.
             state.bump(lead_id);
+            let before = state.queue.len();
             state.queue.retain(|q| q.lead_id != lead_id);
+            if state.queue.len() != before {
+                self.worker_changed.bump();
+            }
             // A request that leaves the list without an answer is denied: its waiting call wakes up and says so.
             state.requests.retain(|r| r.lead_id != lead_id);
             self.changed.notify_all();
@@ -2032,7 +2273,9 @@ impl TeamService {
         // What the app put to sleep for lack of work is stopped now too: a message does not start it again. This comes
         // first: putting the running workers to sleep takes seconds, and a message in that time must not start one.
         self.forget_idle_sleeps(lead_id);
-        let stopped = self.sleep_workers(lead_id, true);
+        let mut lost_changed = false;
+        let stopped = self.sleep_workers(lead_id, true, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
         self.emit_changed(lead_id);
         stopped
     }
@@ -2163,7 +2406,9 @@ impl TeamService {
         match self.workers_of(lead_id) {
             Ok(workers) => {
                 for worker in workers {
-                    self.chat.clear_idle_sleep(&worker.id);
+                    if self.chat.clear_idle_sleep(&worker.id) {
+                        self.worker_changed.bump();
+                    }
                 }
             }
             Err(error) => {
@@ -2177,7 +2422,12 @@ impl TeamService {
     /// `on_purpose` (the user stops the team) each worker is looked at and put to sleep under its own lock, and one the
     /// app had put to sleep for lack of work is stopped too: a message does not start it. The pause of the budget leaves
     /// those alone, so that they start again when the budget is raised.
-    fn sleep_workers(&self, lead_id: &str, on_purpose: bool) -> Result<u32> {
+    fn sleep_workers(
+        &self,
+        lead_id: &str,
+        on_purpose: bool,
+        lost_changed: &mut bool,
+    ) -> Result<u32> {
         let mut slept = 0;
         let mut failure = None;
         for worker in self.workers_of(lead_id)? {
@@ -2186,7 +2436,9 @@ impl TeamService {
                 let running = terminal.is_running(&worker.id);
                 if running || on_purpose {
                     if on_purpose {
-                        terminal.sleep(&worker.id).map(|_| running)
+                        terminal
+                            .sleep_for_team_stop(&worker.id, lost_changed)
+                            .map(|_| running)
                     } else {
                         terminal.sleep_automatically(&worker.id).map(|_| running)
                     }
@@ -2195,7 +2447,10 @@ impl TeamService {
                 }
             } else if on_purpose {
                 let running = self.chat.is_running(&worker.id);
-                self.stop_session(lead_id, &worker.id).map(|_| running)
+                self.stop_session_rows(lead_id, &worker.id).map(|changed| {
+                    *lost_changed |= changed;
+                    running
+                })
             } else if self.sessions.is_running(&worker.id) {
                 self.chat.sleep(&worker.id).map(|_| true)
             } else {
@@ -2204,19 +2459,6 @@ impl TeamService {
             match was_running {
                 Ok(running) => {
                     slept += u32::from(running);
-                    if on_purpose && worker.mode == SessionMode::Terminal {
-                        let result = (|| -> Result<()> {
-                            let mut conn = self.sessions.db.conn();
-                            let tx = conn.transaction()?;
-                            tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [&worker.id])?;
-                            mark_user_stopped(&tx, &worker.id)?;
-                            tx.commit()?;
-                            Ok(())
-                        })();
-                        if let Err(error) = result {
-                            failure = failure.or(Some(error));
-                        }
-                    }
                 }
                 Err(error) => failure = failure.or(Some(error)),
             }
@@ -2249,29 +2491,35 @@ impl TeamService {
     /// app from starting or waking workers, it does not take back a worker whose user woke it. Raising the budget
     /// unpauses the team at once: what is remembered is only what was said, never whether it is paused.
     fn watch_budgets(&self) -> Result<()> {
-        let budget = self.settings.get()?.team.token_budget;
-        if budget == 0 {
-            // Off: when it is set again, the lead hears every step again.
-            self.lock().budgets.clear();
-            return Ok(());
-        }
         let mut leads = self.running_workers()?;
         leads.extend(self.lock().live.iter().cloned());
         leads.sort();
         leads.dedup();
         // A team that cannot be looked at does not keep the others from it.
         for lead_id in leads {
-            if let Err(error) = self.watch_budget(&lead_id, budget) {
+            let _budget = self
+                .budget_gate
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let result = self
+                .budget_for(&lead_id)
+                .and_then(|budget| self.watch_budget(&lead_id, budget, true));
+            if let Err(error) = result {
                 tracing::warn!(%error, "the budget of a team could not be checked");
             }
         }
         Ok(())
     }
 
-    fn watch_budget(&self, lead_id: &str, budget: u64) -> Result<()> {
-        let used = self.tokens_used(lead_id)?;
+    fn watch_budget(&self, lead_id: &str, budget: u64, publish: bool) -> Result<()> {
+        // When disabled, only changes to the budget itself require a refresh.
+        let used = if budget == 0 {
+            0
+        } else {
+            self.tokens_used(lead_id)?
+        };
         let level = budget_level(used, budget);
-        let (rising, shown) = {
+        let (rising, shown, pause_changed) = {
             let mut state = self.lock();
             let heard = state.budgets.entry(lead_id.to_owned()).or_default();
             let rising = (level > heard.told).then_some(level);
@@ -2279,11 +2527,16 @@ impl TeamService {
                 // The budget was raised: each step is told again when it is reached again.
                 heard.told = level;
             }
-            (rising, std::mem::replace(&mut heard.shown, used) != used)
+            let previous = std::mem::replace(&mut heard.shown, (budget, used));
+            let pause_changed = (budget_level(previous.1, previous.0) == 2) != (level == 2);
+            (rising, previous != (budget, used), pause_changed)
         };
+        if pause_changed {
+            self.worker_changed.bump();
+        }
         // The step to the whole budget is only said, and remembered, once every worker sleeps: a failure is tried again.
         let slept = match rising {
-            Some(2) => self.sleep_workers(lead_id, false),
+            Some(2) => self.sleep_workers(lead_id, false, &mut false),
             _ => Ok(0),
         };
         let told = rising.filter(|_| slept.is_ok());
@@ -2301,7 +2554,7 @@ impl TeamService {
                 tracing::debug!(%error, "cannot tell the lead's session");
             }
         }
-        if told.is_some() || shown || matches!(slept, Ok(n) if n > 0) {
+        if publish && (told.is_some() || shown || matches!(slept, Ok(n) if n > 0)) {
             self.emit_changed(lead_id);
         }
         slept.map(|_| ())
@@ -2314,6 +2567,8 @@ impl TeamService {
         let idle_for = self.timing().idle_sleep;
         let sessions = self.sessions.list()?;
         let existing: HashSet<String> = sessions.iter().map(|s| s.id.clone()).collect();
+        // Check against the database so a lead created during this sweep keeps its override.
+        crate::db::sessions::forget_deleted_team_budgets(&self.sessions.db.conn())?;
         let mut finished = Vec::new();
         for worker in sessions {
             let idle = matches!(worker.team, Some(TeamRole::Worker { .. }))
@@ -2416,17 +2671,30 @@ impl TeamService {
     }
 
     fn drain_for(&self, lead_id: Option<&str>) -> Result<HashMap<String, bool>> {
+        let mut lost_changed = false;
+        let result = self.drain_rows(lead_id, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
+        result
+    }
+
+    fn drain_rows(
+        &self,
+        lead_id: Option<&str>,
+        lost_changed: &mut bool,
+    ) -> Result<HashMap<String, bool>> {
         let mut results = HashMap::new();
         while let Some((job, reservation, claim, permits)) = self.pick_for(lead_id)? {
             self.point("picked", &job.queue_id);
             let lead_id = job.lead_id.clone();
-            let result = self.start_job(&job, reservation, &claim, &permits);
+            let result = self.start_job_rows(&job, reservation, &claim, &permits, lost_changed);
             // S-UB-8: a hold that began after the pick keeps the job, in its place, for the release.
             let held =
                 matches!(&result, Err(CoreError::Conflict(key)) if key == "host_maintenance");
+            let paused = matches!(&result, Err(CoreError::Invalid(text)) if text == PAUSED);
             // The slot-free path only hands off to the runtime it observed. A new
             // pick must pass admission if that runtime disappeared meanwhile.
             if held
+                || paused
                 || claim.handoff_only
                     && matches!(&result, Err(CoreError::Conflict(text)) if text == RUNTIME_GONE)
                     && claim.owns()
@@ -2441,6 +2709,9 @@ impl TeamService {
                     queued.starting = false;
                 }
                 drop(claim);
+                if paused {
+                    continue;
+                }
                 if held {
                     if let Ok(lead) = self.sessions.get(&lead_id) {
                         self.retry_after_release(&lead.host_id);
@@ -2452,7 +2723,14 @@ impl TeamService {
                 self.point("handed_off", &job.queue_id);
             }
             results.insert(job.queue_id.clone(), result.is_ok());
-            self.lock().queue.retain(|q| q.queue_id != job.queue_id);
+            {
+                let mut state = self.lock();
+                let before = state.queue.len();
+                state.queue.retain(|q| q.queue_id != job.queue_id);
+                if state.queue.len() != before {
+                    self.worker_changed.bump();
+                }
+            }
             match result {
                 Ok(true) => claim.finish(),
                 Ok(false) => claim.keep(),
@@ -2524,9 +2802,13 @@ impl TeamService {
         crate::hosts::maintenance::on_release(host_id, move || {
             if let Some(team) = weak.upgrade() {
                 let retry = team.clone();
-                team.rt.spawn_blocking(move || {
+                let task = team.rt.spawn_blocking(move || {
                     let _ = retry.drain();
                 });
+                #[cfg(test)]
+                team.release_retries.lock().unwrap().push(task);
+                #[cfg(not(test))]
+                drop(task);
             }
         });
     }
@@ -2558,21 +2840,22 @@ impl TeamService {
         Ok(())
     }
 
-    pub(crate) fn stop_terminal_worker(&self, id: &str) -> Result<()> {
+    pub(crate) fn stop_terminal_worker(&self, id: &str) -> Result<bool> {
         let mut state = self.lock();
         let mut conn = self.sessions.db.conn();
         let tx = conn.transaction()?;
         mark_user_stopped(&tx, id)?;
         tx.execute("DELETE FROM team_pending WHERE kind='worker' AND (worker_id=?1 OR json_extract(payload,'$.restore_session')=?1)", [id])?;
-        tx.execute(
-            "UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1",
-            [id],
-        )?;
+        let changed = clear_worker_lost(&tx, id)?;
         tx.commit()?;
+        let before = state.queue.len();
         state
             .queue
             .retain(|q| q.restore_session.as_deref() != Some(id));
-        Ok(())
+        if state.queue.len() != before {
+            self.worker_changed.bump();
+        }
+        Ok(changed)
     }
 
     fn discard_worker_rows(&self, lead_id: &str) -> Result<()> {
@@ -2591,6 +2874,7 @@ impl TeamService {
             self.discard_worker_rows(lead_id)?;
             state.clear_lead(lead_id);
             self.changed.notify_all();
+            self.worker_changed.bump();
         }
         Ok(())
     }
@@ -2598,6 +2882,7 @@ impl TeamService {
     /// The app is closing: nothing new starts, every waiting call is released as denied, the endpoint goes.
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
+        self.worker_changed.bump();
         hooks::cancel_all(self);
         {
             let mut state = self.lock();
@@ -2631,6 +2916,12 @@ impl TeamService {
         match self.view(lead_id) {
             Ok(view) => self.sink.emit(CoreEvent::TeamChanged(view)),
             Err(error) => tracing::debug!(%error, "no team view to report"),
+        }
+    }
+
+    pub(crate) fn emit_lost_changed(&self, changed: bool) {
+        if changed {
+            self.sink.emit(CoreEvent::LostChanged);
         }
     }
 
@@ -2681,69 +2972,27 @@ impl TeamService {
     /// reported, input and output. Each session is read from where the last look ended, so a look at a session with
     /// nothing new costs one row.
     fn tokens_used(&self, lead_id: &str) -> Result<u64> {
-        let mut ids = vec![lead_id.to_owned()];
-        ids.extend(self.workers_of(lead_id)?.into_iter().map(|w| w.id));
-        let mut total = 0u64;
+        use crate::db::sessions::{count_tokens, removed_worker_tokens};
+
+        let mut state = self.lock();
+        // Read active and removed workers under one connection guard so a deletion cannot move
+        // spending between the two reads.
+        let conn = self.sessions.db.conn();
+        let mut ids = conn
+            .prepare("SELECT id FROM sessions WHERE team_lead_id=?1 AND team_role='worker'")?
+            .query_map([lead_id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        ids.push(lead_id.to_owned());
+        let mut total = removed_worker_tokens(&conn, lead_id)?;
         for id in ids {
-            let seen = self.lock().counted.get(&id).copied().unwrap_or_default();
-            let counted = match self.count_tokens(&id, seen) {
-                Ok(counted) => counted,
-                // deleted since the list was read: nothing more to count
-                Err(CoreError::NotFound(_)) => seen,
-                Err(error) => return Err(error),
-            };
+            let seen = state.counted.get(&id).copied().unwrap_or_default();
+            let counted = count_tokens(&conn, &id, seen)?;
             if counted.seq > seen.seq {
-                let mut state = self.lock();
-                let kept = state.counted.entry(id).or_default();
-                if counted.seq > kept.seq {
-                    *kept = counted;
-                }
+                state.counted.insert(id, counted);
             }
             total = total.saturating_add(counted.tokens);
         }
         Ok(total)
-    }
-
-    /// `seen` plus the tokens of the turns that finished after the transcript row it ends at.
-    fn count_tokens(&self, id: &str, seen: Counted) -> Result<Counted> {
-        let newest = self
-            .sessions
-            .transcript_page(id, None, 1)?
-            .items
-            .last()
-            .map(|item| item.seq);
-        let Some(newest) = newest.filter(|seq| *seq > seen.seq) else {
-            return Ok(seen);
-        };
-        let limit = (newest - seen.seq).min(i64::from(COUNT_PAGE)) as u32;
-        let mut counted = seen;
-        let mut before = None;
-        loop {
-            let page = self.sessions.transcript_page(id, before, limit)?;
-            let mut reached = !page.has_more;
-            for item in page.items.iter().rev() {
-                if item.seq <= seen.seq {
-                    reached = true;
-                    break;
-                }
-                counted.seq = counted.seq.max(item.seq);
-                if let AgentEvent::TurnCompleted {
-                    input_tokens,
-                    output_tokens,
-                    ..
-                } = &item.event
-                {
-                    counted.tokens = counted
-                        .tokens
-                        .saturating_add(input_tokens.unwrap_or(0))
-                        .saturating_add(output_tokens.unwrap_or(0));
-                }
-            }
-            match page.items.first() {
-                Some(oldest) if !reached => before = Some(oldest.seq),
-                _ => return Ok(counted),
-            }
-        }
     }
 
     /// Whether the team's token budget is used up (S-TEAM-11). A budget of 0 is off.
@@ -2753,11 +3002,20 @@ impl TeamService {
 
     /// A team whose budget is used up starts no worker until the user raises the budget.
     fn check_not_paused(&self, lead_id: &str) -> Result<()> {
-        let budget = self.settings.get()?.team.token_budget;
+        let budget = self.budget_for(lead_id)?;
         if self.is_paused(lead_id, budget)? {
             return Err(CoreError::Invalid(PAUSED.into()));
         }
         Ok(())
+    }
+
+    fn lock_start_budget(&self, lead_id: &str) -> Result<MutexGuard<'_, ()>> {
+        let start = self
+            .budget_start_gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.check_not_paused(lead_id)?;
+        Ok(start)
     }
 
     /// What `team_wait` tells of a worker that is not at work, `None` while there is nothing to tell. With `only_news` a
@@ -2768,38 +3026,84 @@ impl TeamService {
         &self,
         lead_id: &str,
         generation: u64,
-        member: &Member,
-        session: &Session,
+        member: &mut Member,
         only_news: bool,
-    ) -> Result<Option<Value>> {
-        let word = member.word();
-        let before = self
-            .lock()
-            .ledgers
-            .get(lead_id)
-            .and_then(|ledger| ledger.reported.get(&session.id))
-            .copied();
-        let newest = self
-            .sessions
-            .transcript_page(&session.id, None, 1)?
-            .items
-            .last()
-            .map_or(0, |item| item.seq);
-        if only_news && before.is_some_and(|told| told.word == word && told.seq == newest) {
-            return Ok(None);
-        }
-        let (found, seq) = self.news_of(&session.id)?;
-        let fresh = before.is_none_or(|told| told.word != word || found > told.news);
-        let news = found.max(before.map_or(0, |told| told.news));
-        let told = Told { word, news, seq };
+        settle: &mut WaitSettle,
+    ) -> Result<WorkerReport> {
+        use crate::db::sessions as queries;
+
+        let Place::Started(session) = &mut member.place else {
+            return Ok(WorkerReport::Pending);
+        };
+        let (before, delivering) = {
+            let state = self.lock();
+            let before = state
+                .ledgers
+                .get(lead_id)
+                .and_then(|ledger| ledger.reported.get(&session.id))
+                .cloned();
+            (before, state.delivering.contains(&session.id))
+        };
+        let idle_slept = !delivering && self.chat.idle_slept(&session.id);
+        let (word, items, open_request, seq) = {
+            let mut conn = self.sessions.db.conn();
+            let tx = conn.transaction()?;
+            let current = match queries::get(&tx, &session.id) {
+                Ok(current) => current,
+                Err(CoreError::NotFound(_)) => return Ok(WorkerReport::Gone),
+                Err(error) => return Err(error),
+            };
+            if !matches!(current.team, Some(TeamRole::Worker { lead_id: owner }) if owner == lead_id)
+            {
+                return Ok(WorkerReport::Gone);
+            }
+            session.state = Self::worker_state(current.state, delivering, || idle_slept);
+            let word = wait::lead_state(session.state);
+            if word == "running" {
+                return Ok(WorkerReport::Pending);
+            }
+            let seq = queries::transcript_end(&tx, &session.id)?.unwrap_or(0);
+            if only_news
+                && before
+                    .as_ref()
+                    .is_some_and(|told| told.word == word && told.seq == seq)
+            {
+                return Ok(WorkerReport::Pending);
+            }
+            let items = queries::transcript_page(&tx, &session.id, None, 200)?.items;
+            let open_request = if session.state == SessionState::NeedsPermission {
+                queries::latest_open_request(&tx, &session.id)?
+            } else {
+                None
+            };
+            (word, items, open_request, seq)
+        };
+        let found = Self::news_of(&items);
+        let request = open_request
+            .as_ref()
+            .map(|open| (open.request_id.clone(), open.tool.is_some()));
+        let fresh = before
+            .as_ref()
+            .is_none_or(|told| told.word != word || found > told.news || request != told.request);
+        let news = found.max(before.as_ref().map_or(0, |told| told.news));
+        let told = Told {
+            word,
+            news,
+            seq,
+            request,
+        };
         if only_news && !fresh {
             self.remember(lead_id, generation, &session.id, Some(before), told);
-            return Ok(None);
+            return Ok(WorkerReport::Pending);
         }
-        let peek = self.sessions.peek(&session.id)?;
-        let Some(mut result) = wait::wait_result(session, &peek) else {
-            return Ok(None);
-        };
+        if items.last().is_some_and(|item| {
+            item.seq == seq && matches!(item.event, AgentEvent::TurnCompleted { .. })
+        }) && settle.pending(&session.id, seq)
+        {
+            return Ok(WorkerReport::Pending);
+        }
+        let result =
+            wait::wait_report(&member.handle, session.state, &items, open_request.as_ref());
         // Another call of this lead may have told it since `before` was read: of two calls only one tells each news.
         if !self.remember(
             lead_id,
@@ -2808,31 +3112,23 @@ impl TeamService {
             only_news.then_some(before),
             told,
         ) {
-            return Ok(None);
+            return Ok(WorkerReport::Pending);
         }
-        result["worker"] = json!(member.handle);
-        Ok(Some(result))
+        Ok(WorkerReport::Ready(result))
     }
 
-    /// The newest turn, error or question of a worker (0 if it has none) and the newest row of its transcript, as far as
-    /// the newest rows go: the same window `peek` reads.
-    fn news_of(&self, id: &str) -> Result<(i64, i64)> {
-        let items = self.sessions.transcript_page(id, None, 200)?.items;
-        let seq = items.last().map_or(0, |item| item.seq);
-        let news = items
+    /// The newest turn or error in the report window (0 if it has none).
+    fn news_of(items: &[crate::model::TranscriptItem]) -> i64 {
+        items
             .iter()
             .rev()
             .find(|item| {
                 matches!(
                     item.event,
-                    AgentEvent::TurnCompleted { .. }
-                        | AgentEvent::Error { .. }
-                        | AgentEvent::PermissionRequested { .. }
-                        | AgentEvent::QuestionAsked { .. }
+                    AgentEvent::TurnCompleted { .. } | AgentEvent::Error { .. }
                 )
             })
-            .map_or(0, |item| item.seq);
-        Ok((news, seq))
+            .map_or(0, |item| item.seq)
     }
 
     /// Keeps what the lead was told of a worker, unless the lead's agent was replaced (or its team stopped) since the call
@@ -2851,7 +3147,7 @@ impl TeamService {
         if ledger.generation != generation {
             return true;
         }
-        if expected.is_some_and(|expected| ledger.reported.get(worker_id).copied() != expected) {
+        if expected.is_some_and(|expected| ledger.reported.get(worker_id) != expected.as_ref()) {
             return false;
         }
         ledger.reported.insert(worker_id.to_owned(), told);
@@ -2860,7 +3156,7 @@ impl TeamService {
 
     /// The workers of the lead, queued and started, by number: what the lead may address, and no one else's (S-TEAM-5).
     fn roster(&self, lead: &Session) -> Result<Vec<Member>> {
-        let sessions = self.workers_of(&lead.id)?;
+        let sessions = crate::db::sessions::team_workers(&self.sessions.db.conn(), &lead.id)?;
         let (handles, titles, delivering, queued) = {
             let state = self.lock();
             let team = state.teams.get(&lead.id);
@@ -2890,15 +3186,10 @@ impl TeamService {
             // A worker that has not been handed its task is still starting to the lead, whatever its terminal says
             // meanwhile: except that it needs the user (a Codex that never says idle shows its prompt, T27), which the
             // lead must hear of too.
-            if delivering.contains(&session.id) {
-                if session.state != SessionState::NeedsPermission {
-                    session.state = SessionState::Starting;
-                }
-            } else if session.state == SessionState::Sleeping && self.chat.idle_slept(&session.id) {
-                // The app ended its process for lack of work: to the lead it is done, not stopped, and a message
-                // starts it again.
-                session.state = SessionState::Done;
-            }
+            session.state =
+                Self::worker_state(session.state, delivering.contains(&session.id), || {
+                    self.chat.idle_slept(&session.id)
+                });
             members.push(Member {
                 n,
                 title: titles
@@ -2924,6 +3215,21 @@ impl TeamService {
         }
         members.sort_by_key(|m| m.n);
         Ok(members)
+    }
+
+    fn worker_state(
+        state: SessionState,
+        delivering: bool,
+        idle_slept: impl FnOnce() -> bool,
+    ) -> SessionState {
+        if delivering && state != SessionState::NeedsPermission {
+            SessionState::Starting
+        } else if !delivering && state == SessionState::Sleeping && idle_slept() {
+            // The app ended its process for lack of work. A message starts it again.
+            SessionState::Done
+        } else {
+            state
+        }
     }
 
     /// The worker `w<n>` of this lead and of no other lead (S-TEAM-5).
@@ -3287,7 +3593,9 @@ impl TeamService {
                     continue;
                 }
             };
-            if self.is_paused(&candidate.lead_id, settings.team.token_budget)? {
+            let (budget, _) =
+                self.resolve_budget(&candidate.lead_id, settings.team.token_budget)?;
+            if self.is_paused(&candidate.lead_id, budget)? {
                 continue;
             }
             let running = candidate
@@ -3347,6 +3655,7 @@ impl TeamService {
                     )?;
                     if !exists {
                         state.queue.retain(|q| q.queue_id != candidate.queue_id);
+                        self.worker_changed.bump();
                     }
                 }
             }
@@ -3391,6 +3700,20 @@ impl TeamService {
         claim: &Claim<'_>,
         inherited: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<bool> {
+        let mut lost_changed = false;
+        let result = self.start_job_rows(job, reservation, claim, inherited, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
+        result
+    }
+
+    fn start_job_rows(
+        &self,
+        job: &Queued,
+        reservation: Held<'_>,
+        claim: &Claim<'_>,
+        inherited: &[crate::hosts::maintenance::OperationPermit],
+        lost_changed: &mut bool,
+    ) -> Result<bool> {
         if self.is_stopped() {
             return Err(CoreError::Invalid("the app is closing".into()));
         }
@@ -3408,8 +3731,31 @@ impl TeamService {
         if !self.still_wanted(job) {
             return Err(CoreError::Conflict(STOPPED.into()));
         }
-        if let Some(id) = &job.restore_session {
-            let worker = self.sessions.get(id)?;
+        self.check_not_paused(&job.lead_id)?;
+        let restore = job
+            .restore_session
+            .as_deref()
+            .map(|id| self.sessions.get(id).map(|worker| (id, worker)))
+            .transpose();
+        let restore = match restore {
+            Err(CoreError::NotFound(_)) if !job.resume_only && !job.task.trim().is_empty() => {
+                if let Some(queued) = self
+                    .lock()
+                    .queue
+                    .iter_mut()
+                    .find(|q| q.queue_id == job.queue_id)
+                {
+                    queued.restore_session = None;
+                }
+                // A slot-free handoff must go back through admission to start a fresh worker.
+                if claim.handoff_only {
+                    return Err(CoreError::Conflict(RUNTIME_GONE.into()));
+                }
+                None
+            }
+            result => result?,
+        };
+        if let Some((id, worker)) = restore {
             if is_user_stopped(&self.sessions.db.conn(), id)? {
                 return Err(CoreError::Conflict(USER_STOPPED.into()));
             }
@@ -3423,6 +3769,7 @@ impl TeamService {
                 ));
             }
             let lost = self.lost_identity(id)?;
+            let start_budget = std::cell::RefCell::new(None);
             if !self.restore_running(&worker) {
                 if !claim.owns() {
                     return Err(CoreError::Conflict(STOPPED.into()));
@@ -3431,47 +3778,62 @@ impl TeamService {
                     return Err(CoreError::Conflict(RUNTIME_GONE.into()));
                 }
                 self.tokens.revoke(id);
-                self.restore_member(&worker, &|session| {
-                    if session.mode == SessionMode::Chat {
-                        self.chat
-                            .wake_for_team_if(&session.id, &mut || {
-                                let state = self.lock();
-                                if state.generation(&job.lead_id) != job.generation || !claim.owns()
-                                {
-                                    return Err(CoreError::Conflict(STOPPED.into()));
-                                }
-                                self.sessions.set_state_input(&session.id, StateInput::Woke)
-                            })
-                            .map(|_| ())
-                    } else {
-                        let _state = self.lock();
-                        if !claim.owns() {
-                            return Err(CoreError::Conflict(STOPPED.into()));
-                        }
-                        drop(_state);
-                        self.point("terminal_start", &session.id);
-                        self.terminal()?
-                            .start_if(
-                                session,
-                                &mut || {
+                self.restore_member(
+                    &worker,
+                    &|session, lost_changed| {
+                        if session.mode == SessionMode::Chat {
+                            self.chat
+                                .wake_for_team_if(&session.id, lost_changed, || {
+                                    start_budget
+                                        .replace(Some(self.lock_start_budget(&job.lead_id)?));
                                     let state = self.lock();
                                     if state.generation(&job.lead_id) != job.generation
                                         || !claim.owns()
                                     {
                                         return Err(CoreError::Conflict(STOPPED.into()));
                                     }
-                                    if is_user_stopped(&self.sessions.db.conn(), &session.id)? {
-                                        return Err(CoreError::Conflict(USER_STOPPED.into()));
-                                    }
-                                    Ok(true)
-                                },
-                                &permits,
-                            )
-                            .map(|_| ())
-                    }
-                })?;
+                                    // ponytail: a sleeping worker deleted between the lookup above and this wake fails the start
+                                    // like any start error: the job leaves the in-memory queue but its row stays and recovery
+                                    // re-admits it; retry admission here if that race is ever seen.
+                                    self.sessions
+                                        .set_restore_state(&session.id, StateInput::Woke)
+                                })
+                                .map(|_| ())
+                        } else {
+                            let _state = self.lock();
+                            if !claim.owns() {
+                                return Err(CoreError::Conflict(STOPPED.into()));
+                            }
+                            drop(_state);
+                            self.point("terminal_start", &session.id);
+                            self.terminal()?
+                                .start_for_team_restore_if(
+                                    session,
+                                    &mut || {
+                                        start_budget
+                                            .replace(Some(self.lock_start_budget(&job.lead_id)?));
+                                        let state = self.lock();
+                                        if state.generation(&job.lead_id) != job.generation
+                                            || !claim.owns()
+                                        {
+                                            return Err(CoreError::Conflict(STOPPED.into()));
+                                        }
+                                        if is_user_stopped(&self.sessions.db.conn(), &session.id)? {
+                                            return Err(CoreError::Conflict(USER_STOPPED.into()));
+                                        }
+                                        Ok(true)
+                                    },
+                                    &permits,
+                                    lost_changed,
+                                )
+                                .map(|_| ())
+                        }
+                    },
+                    lost_changed,
+                )?;
             } else {
-                self.restored_member(&worker, &lost)?;
+                start_budget.replace(Some(self.lock_start_budget(&job.lead_id)?));
+                *lost_changed |= self.restored_member(&worker, &lost)?;
             }
             drop(reservation);
             if !job.resume_only {
@@ -3498,6 +3860,8 @@ impl TeamService {
         // The last look is the session service's, right before the agent would start: the user may stop the team any
         // time until then.
         let first_check = std::cell::Cell::new(true);
+        let budget_error = std::cell::RefCell::new(None);
+        let start_budget = std::cell::RefCell::new(None);
         let created = self.sessions.create_worker_if_admitted(
             input,
             &lead.id,
@@ -3506,7 +3870,21 @@ impl TeamService {
                 if first_check.replace(false) {
                     self.before_start();
                 }
-                self.may_start(job, s) && claim.owns()
+                if !self.may_start(job, s) || !claim.owns() {
+                    return false;
+                }
+                let checked = if start_budget.borrow().is_some() {
+                    self.check_not_paused(&job.lead_id)
+                } else {
+                    self.lock_start_budget(&job.lead_id).map(|guard| {
+                        start_budget.replace(Some(guard));
+                    })
+                };
+                if let Err(error) = checked {
+                    budget_error.replace(Some(error));
+                    return false;
+                }
+                true
             },
             &permits,
         );
@@ -3537,6 +3915,18 @@ impl TeamService {
                 return Err(CoreError::Conflict(USER_STOPPED.into()));
             }
         }
+        if let Some(error) = budget_error.into_inner() {
+            // A session created before the final check is asleep. Reuse it when the same job resumes.
+            if let Some(queued) = self
+                .lock()
+                .queue
+                .iter_mut()
+                .find(|q| q.queue_id == job.queue_id)
+            {
+                queued.restore_session = Some(worker.id);
+            }
+            return Err(error);
+        }
         self.point("linked", &worker.id);
         if !self.still_wanted(job) {
             // The agent did not start, or the team was stopped in the very moment it did: nothing of it may run.
@@ -3551,9 +3941,10 @@ impl TeamService {
             // Until it has its task a worker that waits for input is not done.
             state.delivering.insert(worker.id.clone());
         }
+        self.worker_changed.bump();
         let delivered = self.deliver(&worker.id, job, claim, &permits);
         if worker.mode == SessionMode::Chat || delivered.is_err() {
-            self.lock().delivering.remove(&worker.id);
+            self.terminal_delivered(&worker.id);
         }
         if delivered.is_err() && !self.still_wanted(job) {
             // It was the stop that took the worker from its task, not a failure of the worker.
@@ -3619,17 +4010,21 @@ impl TeamService {
                 return Err(CoreError::Conflict(STOPPED.into()));
             }
             drop(state);
-            self.lock().delivering.insert(worker_id.into());
+            if self.lock().delivering.insert(worker_id.into()) {
+                self.worker_changed.bump();
+            }
             self.point("terminal_deliver", worker_id);
             return self
                 .terminal()?
                 .queue_team_task(worker_id, &job.task, Some((&claim.id, &claim.owner)))
                 .map_err(|error| match error {
-                    // The terminal ended after the hand-off was decided without admission: its task keeps its place and
-                    // the next pick goes through admission (`drain_for`).
-                    CoreError::Process(_) if claim.handoff_only => {
-                        CoreError::Conflict(RUNTIME_GONE.into())
-                    }
+                    // The terminal became unavailable after the hand-off was decided without admission:
+                    // its task keeps its place for the next pick (`drain_for`).
+                    CoreError::Process(_)
+                    | CoreError::Coded {
+                        code: ErrorCode::TerminalWorkerNotRunning | ErrorCode::SessionBusy,
+                        ..
+                    } if claim.handoff_only => CoreError::Conflict(RUNTIME_GONE.into()),
                     error => error,
                 });
         }
@@ -3815,6 +4210,7 @@ impl TeamService {
         };
         match verdict {
             Verdict::Queued(position) => {
+                self.worker_changed.bump();
                 self.emit_changed(&lead.id);
                 Ok(json!({"worker": handle, "status": "queued", "position": position}))
             }
@@ -3832,6 +4228,10 @@ impl TeamService {
                     Err(CoreError::Conflict(ref text)) if text == USER_STOPPED => {
                         claim.cancel()?;
                         return Err(CoreError::Conflict(USER_STOPPED.into()));
+                    }
+                    Err(CoreError::Invalid(ref text)) if text == PAUSED => {
+                        claim.cancel()?;
+                        return Err(CoreError::Invalid(PAUSED.into()));
                     }
                     Err(error) => return Err(error),
                 }
@@ -3922,6 +4322,10 @@ impl TeamOps for TeamService {
     /// never more than the cap. A worker that is no longer at work answers with its state and last words; one asked for
     /// by name answers every time, but for `any` each piece of news is told once (S-TEAM-11). When nothing is new the
     /// answer is `running` with the workers that were looked at.
+    fn wait_cap_s(&self) -> u64 {
+        self.timing().wait_cap.as_secs().max(1)
+    }
+
     fn wait(&self, lead_id: &str, worker: &str, timeout_s: u64) -> Result<Value> {
         self.live_lead(lead_id)?;
         {
@@ -3937,6 +4341,9 @@ impl TeamOps for TeamService {
                 news
             };
             let mut handles = Vec::new();
+            let mut answer =
+                json!({"state":"restored", "workers":[], "notice":"notice.team_restored_cut"});
+            let mut remaining = wait::ANSWER_MAX - wait::json_chars(&answer);
             for (key, value) in news {
                 let handle: Option<String> = serde_json::from_str(&value)
                     .map_err(|_| CoreError::Invalid("invalid restore news".into()))?;
@@ -3944,15 +4351,16 @@ impl TeamOps for TeamService {
                     || handle.as_deref() == Some(worker)
                     || handle.as_deref() == Some("lead")
                 {
+                    if !wait::push_answer_entry(&mut handles, &mut remaining, handle) {
+                        break;
+                    }
                     tx.execute("DELETE FROM settings WHERE key=?1", [&key])?;
-                    handles.push(handle);
                 }
             }
             tx.commit()?;
             if !handles.is_empty() {
-                return Ok(
-                    json!({"state":"restored", "workers":handles,"notice":"notice.team_restored_cut"}),
-                );
+                answer["workers"] = json!(handles);
+                return Ok(answer);
             }
         }
         let timing = self.timing();
@@ -3960,11 +4368,19 @@ impl TeamOps for TeamService {
         // A lead has only so many calls that block at once. The place lasts as long as this thread does: it goes on after
         // its client gave up.
         let _place = self.call_place(lead_id)?;
+        self.point("team_wait_call", lead_id);
         // What this call tells is remembered for the lead's agent that asked, not for one that took its place meanwhile.
         let generation = self.lock().generation(lead_id);
-        // ponytail: polling has a 50 s ceiling (a call holds one thread of the HTTP layer that long); switch to a notify
-        // from the runtime when a worker's state changes once many leads wait.
+        let mut settle = WaitSettle {
+            deadline,
+            next: None,
+            completions: HashMap::new(),
+        };
+        let selected = |member: &Member| worker == "any" || member.handle == worker;
         loop {
+            settle.next = None;
+            // Take the revision before looking at persistent state, so a change during the look cannot be missed.
+            let revision = self.worker_changed.revision();
             // Every look checks the lead again: one whose agent ended (its token is revoked) has no one to answer, and
             // neither has one that waits while the app closes.
             if self.is_stopped() {
@@ -3972,10 +4388,30 @@ impl TeamOps for TeamService {
             }
             let lead = self.live_lead(lead_id)?;
             let roster = self.roster(&lead)?;
-            let asked: Vec<&Member> = roster
+            self.point("team_wait_roster", lead_id);
+            let queued = roster
                 .iter()
-                .filter(|member| worker == "any" || member.handle == worker)
-                .collect();
+                .any(|member| selected(member) && member.word() == "queued");
+            let paused_queue = queued
+                && !roster.iter().any(|member| member.word() == "running")
+                && self.is_paused(lead_id, self.budget_for(lead_id)?)?;
+            let mut asked = Vec::new();
+            for mut member in roster.into_iter().filter(selected) {
+                if !paused_queue && !matches!(member.word(), "queued" | "running") {
+                    match self.report(
+                        lead_id,
+                        generation,
+                        &mut member,
+                        worker == "any",
+                        &mut settle,
+                    )? {
+                        WorkerReport::Gone => continue,
+                        WorkerReport::Pending => {}
+                        WorkerReport::Ready(result) => return Ok(result),
+                    }
+                }
+                asked.push(member);
+            }
             if asked.is_empty() {
                 return Err(CoreError::Invalid(if worker == "any" {
                     "no workers".into()
@@ -3983,36 +4419,37 @@ impl TeamOps for TeamService {
                     format!("no such worker: {worker}")
                 }));
             }
-            for member in &asked {
-                let Place::Started(session) = &member.place else {
-                    continue;
-                };
-                if wait::lead_state(session.state) == "running" {
-                    continue;
+            let active =
+                !paused_queue && (queued || asked.iter().any(|member| member.word() == "running"));
+            if settle.next.is_none() && (!active || Instant::now() >= deadline) {
+                let mut answer =
+                    json!({"state": if active { "running" } else { "done" }, "workers": []});
+                let mut budget = wait::ANSWER_MAX - wait::json_chars(&answer);
+                let mut workers = Vec::new();
+                for member in asked {
+                    if !wait::push_answer_entry(
+                        &mut workers,
+                        &mut budget,
+                        json!({"worker": member.handle, "state": member.word()}),
+                    ) {
+                        break;
+                    }
                 }
-                if let Some(result) =
-                    self.report(lead_id, generation, member, session, worker == "any")?
-                {
-                    return Ok(result);
-                }
-            }
-            let now = Instant::now();
-            if now >= deadline {
-                let workers: Vec<Value> = asked
-                    .iter()
-                    .map(|member| json!({"worker": member.handle, "state": member.word()}))
-                    .collect();
-                return Ok(json!({"state": "running", "workers": workers}));
+                answer["workers"] = json!(workers);
+                return Ok(answer);
             }
             // No lock is held while the call sleeps.
-            std::thread::sleep(timing.wait_every.min(deadline - now));
+            self.point("team_wait_block", lead_id);
+            let until = settle.next.unwrap_or(deadline);
+            self.worker_changed
+                .wait_for_change(revision, until.saturating_duration_since(Instant::now()));
         }
     }
 
     /// Every worker of this lead: its handle, title, agent, state and last line; the queued ones with their place.
     fn status(&self, lead_id: &str) -> Result<Value> {
         let lead = self.live_lead(lead_id)?;
-        let budget = self.settings.get()?.team.token_budget;
+        let budget = self.budget_for(lead_id)?;
         let paused = self.is_paused(lead_id, budget)?;
         let mut workers = Vec::new();
         for member in self.roster(&lead)? {
@@ -4040,41 +4477,59 @@ impl TeamOps for TeamService {
 
     /// Stops one worker of this lead: a queued one is dropped, a running one is put to sleep (its history stays).
     fn stop(&self, lead_id: &str, worker: &str) -> Result<Value> {
+        let mut lost_changed = false;
+        let result = self.stop_worker_rows(lead_id, worker, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
+        result?;
+        self.emit_changed(lead_id);
+        Ok(json!({"worker": worker, "status": "stopped"}))
+    }
+}
+
+impl TeamService {
+    fn stop_worker_rows(&self, lead_id: &str, worker: &str, lost_changed: &mut bool) -> Result<()> {
         self.live_lead(lead_id)?;
         let (dropped, linked) = {
             let mut state = self.lock();
             let before = state.queue.len();
             let mut linked = Vec::new();
+            let mut conn = self.sessions.db.conn();
+            let tx = conn.transaction()?;
+            let mut changed = 0;
             for job in state
                 .queue
                 .iter()
                 .filter(|q| q.lead_id == lead_id && q.handle() == worker)
             {
                 if let Some(id) = &job.restore_session {
-                    self.sessions.db.conn().execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND team_lead_id=?2", rusqlite::params![id,lead_id])?;
-                    mark_user_stopped(&self.sessions.db.conn(), id)?;
+                    changed += tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND team_lead_id=?2 AND lost_reason IS NOT NULL", rusqlite::params![id,lead_id])?;
+                    mark_user_stopped(&tx, id)?;
                     linked.push(id.clone());
                 }
-                self.sessions.db.conn().execute(
+                tx.execute(
                     "DELETE FROM team_pending WHERE kind='worker' AND id=?1",
                     [&job.queue_id],
                 )?;
             }
+            tx.commit()?;
+            drop(conn);
+            *lost_changed |= changed != 0;
             state
                 .queue
                 .retain(|q| !(q.lead_id == lead_id && q.handle() == worker));
             let dropped = state.queue.len() != before;
             if dropped {
                 state.forget_attempts(lead_id, worker);
+                self.worker_changed.bump();
             }
             (dropped, linked)
         };
         for id in linked {
             let session = self.sessions.get(&id)?;
             if session.mode == SessionMode::Chat {
-                self.stop_session(lead_id, &id)?;
+                *lost_changed |= self.stop_session_rows(lead_id, &id)?;
             } else {
-                self.terminal()?.sleep(&id)?;
+                self.terminal()?.sleep_for_team_stop(&id, lost_changed)?;
             }
         }
         if !dropped {
@@ -4082,22 +4537,22 @@ impl TeamOps for TeamService {
             // Running, or put to sleep for lack of work, it is stopped on purpose now: a message does not start it. The
             // look and the stop are one step under the worker's lock: a message that is starting it just now ends first.
             if session.mode == SessionMode::Terminal {
-                self.terminal()?.sleep(&session.id)?;
-                // A terminal stop and its durable mark are separate operations.
-                let mut conn = self.sessions.db.conn();
-                let tx = conn.transaction()?;
-                tx.execute("DELETE FROM team_pending WHERE lead_id=?1 AND kind='worker' AND (worker_id=?2 OR json_extract(payload,'$.restore_session')=?2)", rusqlite::params![lead_id, session.id])?;
-                tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [&session.id])?;
-                mark_user_stopped(&tx, &session.id)?;
-                tx.commit()?;
+                self.terminal()?
+                    .sleep_for_team_stop(&session.id, lost_changed)?;
             } else {
-                self.stop_session(lead_id, &session.id)?;
+                *lost_changed |= self.stop_session_rows(lead_id, &session.id)?;
             }
             self.lock().forget_attempts(lead_id, worker);
         }
-        self.emit_changed(lead_id);
-        Ok(json!({"worker": worker, "status": "stopped"}))
+        Ok(())
     }
+}
+
+fn clear_worker_lost(conn: &rusqlite::Connection, id: &str) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND lost_reason IS NOT NULL",
+        [id],
+    )? != 0)
 }
 
 /// Keep the stricter of the worker's stored mode and its lead's current cap.
@@ -4419,6 +4874,7 @@ mod tests {
     use crate::sessions::runtime::NoopRuntime;
     use crate::testing::TestRepo;
     use crate::Core;
+    use rusqlite::OptionalExtension;
 
     #[test]
     fn worker_numbers_come_from_this_leads_branches_and_names_only() {
@@ -4474,7 +4930,7 @@ mod tests {
 
     #[test]
     fn a_project_server_named_ac_team_is_refused_and_others_are_not() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         assert!(check_mcp_name(dir.path()).is_ok(), "no file");
         let write = |text: &str| std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
         // a file that does not parse is not known to be free of the name: the lead does not start
@@ -4492,7 +4948,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_server_name_that_claude_turns_into_ac_team_is_refused_too() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let named = |name: &str| {
             let text = json!({"mcpServers": {"docs": {}, name: {"command": "x"}}}).to_string();
             std::fs::write(dir.path().join(".mcp.json"), text).unwrap();
@@ -4530,7 +4986,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_file_that_cannot_be_read_as_a_whole_is_not_known_to_be_free() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let path = dir.path().join(".mcp.json");
         let checked = |bytes: &[u8]| {
             std::fs::write(&path, bytes).unwrap();
@@ -4567,7 +5023,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_folder_named_mcp_json_is_refused_as_unreadable() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         std::fs::create_dir(dir.path().join(".mcp.json")).unwrap();
         assert_eq!(
             check_mcp_name(dir.path()).unwrap_err().to_string(),
@@ -4676,7 +5132,7 @@ mod tests {
             std::fs::write(dir.join(".codex").join("config.toml"), text).unwrap();
         };
         let own = "[mcp_servers.ac_team]\nenabled = false\n";
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let (repo, sub) = (tmp.path().join("repo"), tmp.path().join("repo").join("sub"));
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::create_dir_all(repo.join(".git")).unwrap();
@@ -4694,7 +5150,9 @@ mod tests {
         std::fs::remove_dir_all(repo.join(".codex")).unwrap();
         write(tmp.path(), own);
         assert!(!codex_config_names_ac_team(&sub, None));
-        // a folder that is no checkout: its own file only
+        // a folder that is no checkout: its own file only. The temp folder may itself sit in a checkout (`npm run check`
+        // keeps TMP under target/), so the file above the repo goes first.
+        std::fs::remove_dir_all(tmp.path().join(".codex")).unwrap();
         let plain = tmp.path().join("plain");
         std::fs::create_dir_all(&plain).unwrap();
         assert!(!codex_config_names_ac_team(&plain, None));
@@ -4716,7 +5174,7 @@ mod tests {
     // S-TEAM-6
     #[test]
     fn a_codex_lead_is_told_when_the_project_config_has_an_ac_team_of_its_own() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
                 .unwrap();
@@ -4809,7 +5267,7 @@ enabled = false
     // file of another folder
     #[test]
     fn a_codex_config_that_is_a_link_is_not_read() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let own = "[mcp_servers.ac_team]
 enabled = false
 ";
@@ -4844,7 +5302,7 @@ enabled = false
     #[cfg(windows)]
     #[test]
     fn a_codex_folder_that_is_a_link_is_not_read() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::testing::temp_dir();
         let own = "[mcp_servers.ac_team]\nenabled = false\n";
         let elsewhere = tmp.path().join("elsewhere");
         std::fs::create_dir_all(&elsewhere).unwrap();
@@ -4879,7 +5337,7 @@ enabled = false
         core: Core,
         lead: Session,
         _repo: TestRepo,
-        _data: tempfile::TempDir,
+        _data: crate::testing::TestDir,
     }
 
     fn rig() -> Rig {
@@ -4887,11 +5345,13 @@ enabled = false
     }
 
     fn rig_with_endpoint(endpoint: bool) -> Rig {
+        rig_with_sink(endpoint, RecordingSink::new())
+    }
+
+    fn rig_with_sink(endpoint: bool, sink: Arc<RecordingSink>) -> Rig {
         let repo = TestRepo::new();
-        let data = tempfile::tempdir().unwrap();
-        let core =
-            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
-                .unwrap();
+        let data = crate::testing::temp_dir();
+        let core = Core::open_with_runtime(data.path(), sink, Arc::new(NoopRuntime)).unwrap();
         let project = core
             .projects
             .add(AddProjectInput {
@@ -4921,8 +5381,8 @@ enabled = false
         }
     }
 
-    fn terminal_worker_rig() -> (Core, tempfile::TempDir, Session, Session) {
-        let data = tempfile::tempdir().unwrap();
+    fn terminal_worker_rig() -> (crate::testing::TestDir, Core, Session, Session) {
+        let data = crate::testing::temp_dir();
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
                 .unwrap();
@@ -4960,12 +5420,12 @@ enabled = false
                 crate::model::PermissionMode::Ask,
             )
             .unwrap();
-        (core, data, lead, worker)
+        (data, core, lead, worker)
     }
 
     #[test]
     fn round1_terminal_send_is_unsupported() {
-        let (core, _data, lead, worker) = terminal_worker_rig();
+        let (_data, core, lead, worker) = terminal_worker_rig();
         let result = core.team.send(&lead.id, "w1", "work");
         core.chat.stop(&worker.id).unwrap();
         assert!(
@@ -4981,7 +5441,7 @@ enabled = false
 
     #[test]
     fn round1_terminal_retry_and_replace_are_unsupported() {
-        let (core, _data, _lead, worker) = terminal_worker_rig();
+        let (_data, core, _lead, worker) = terminal_worker_rig();
         for agent in [None, Some(AgentKind::Claude), Some(AgentKind::Codex)] {
             let result = core.team.retry(&worker.id, agent);
             assert!(
@@ -4994,7 +5454,7 @@ enabled = false
 
     #[cfg(windows)]
     fn stop_terminal_worker(all: bool) {
-        let (core, data, lead, worker) = terminal_worker_rig();
+        let (data, core, lead, worker) = terminal_worker_rig();
         core.pty
             .open(
                 &worker.id,
@@ -5096,6 +5556,176 @@ enabled = false
                 &|_, _| Ok(()),
             )
             .unwrap()
+    }
+
+    fn lost_event_count(sink: &RecordingSink) -> usize {
+        sink.events()
+            .iter()
+            .filter(|event| matches!(event, CoreEvent::LostChanged))
+            .count()
+    }
+
+    // S-UB-2
+    #[test]
+    fn team_restore_emits_for_running_lost_lead() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        r.core.chat.test_successful_handle(&r.lead.id);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET lost_reason='app_stopped' WHERE id=?1",
+                [&r.lead.id],
+            )
+            .unwrap();
+        let report = r.core.team.restore(&r.lead.id).unwrap();
+        assert!(matches!(
+            report.members[0].1,
+            crate::recovery::MemberOutcome::Restored
+        ));
+        assert!(r.core.team.lost_identity(&r.lead.id).unwrap().is_none());
+        assert_eq!(
+            lost_event_count(&sink),
+            1,
+            "clearing Lost on a running lead emits once"
+        );
+    }
+
+    // S-UB-2
+    #[test]
+    fn team_restore_batches_chat_wakes() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        let workers = [message_worker_n(&r, 1), message_worker_n(&r, 2)];
+        r.core.chat.test_successful_handle(&r.lead.id);
+        let mut settings = r.core.settings.get().unwrap().team;
+        settings.min_free_ram_mb = 0;
+        settings.min_free_disk_gb = 0;
+        settings.max_workers_per_session = 2;
+        settings.max_workers_global = 2;
+        r.core
+            .settings
+            .set(crate::model::SettingsPatch {
+                team: Some(settings),
+                ..Default::default()
+            })
+            .unwrap();
+        for worker in &workers {
+            r.core
+                .db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET state='sleeping',lost_reason='app_stopped' WHERE id=?1",
+                    [&worker.id],
+                )
+                .unwrap();
+        }
+        let report = r
+            .core
+            .team
+            .restore_with_lost(
+                &r.lead.id,
+                &|session, lost_changed| {
+                    let (_, changed) = r
+                        .core
+                        .sessions
+                        .set_restore_state(&session.id, StateInput::Woke)?;
+                    *lost_changed |= changed;
+                    r.core.chat.test_successful_handle(&session.id);
+                    Ok(())
+                },
+                &|_, _| Ok(()),
+            )
+            .unwrap();
+        assert!(
+            report
+                .members
+                .iter()
+                .all(|(_, outcome)| matches!(outcome, crate::recovery::MemberOutcome::Restored)),
+            "{report:?}"
+        );
+        assert_eq!(
+            lost_event_count(&sink),
+            1,
+            "two chat wakes emit one LostChanged"
+        );
+    }
+
+    // S-UB-2
+    #[test]
+    fn team_restore_emits_after_failed_start_restores_lost_row() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        r.core.db.conn().execute("UPDATE sessions SET state='sleeping',lost_reason='app_stopped',lost_boot_id='boot' WHERE id=?1", [&r.lead.id]).unwrap();
+        let report = r
+            .core
+            .team
+            .restore_with_lost(
+                &r.lead.id,
+                &|session, lost_changed| {
+                    let (_, changed) = r
+                        .core
+                        .sessions
+                        .set_restore_state(&session.id, StateInput::Woke)?;
+                    *lost_changed |= changed;
+                    assert_eq!(
+                        lost_event_count(&sink),
+                        0,
+                        "a failed launch must not emit before Lost is written back"
+                    );
+                    Err(CoreError::Process("fixture launch failure".into()))
+                },
+                &|_, _| Ok(()),
+            )
+            .unwrap();
+        assert!(matches!(
+            report.members[0].1,
+            crate::recovery::MemberOutcome::NotRestored { .. }
+        ));
+        assert_eq!(
+            r.core.team.lost_identity(&r.lead.id).unwrap(),
+            Some(("app_stopped".into(), Some("boot".into())))
+        );
+        assert_eq!(
+            lost_event_count(&sink),
+            1,
+            "a failed start that re-marks Lost emits once"
+        );
+    }
+
+    // S-UB-2
+    #[test]
+    fn unrelated_session_changed_during_restore_is_delivered() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        r.core.db.conn().execute(
+            "INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at,team_role,lost_reason)
+             VALUES ('unrelated',?1,'local','Other lead','otter','claude','chat','sleeping','now','now','lead','app_stopped')",
+            [&r.lead.project_id],
+        ).unwrap();
+        r.core
+            .team
+            .restore_with(
+                &r.lead.id,
+                &|_| {
+                    r.core
+                        .sessions
+                        .set_state_input("unrelated", StateInput::Woke)?;
+                    assert!(sink.events().iter().any(|event| matches!(event,
+                        CoreEvent::SessionChanged(session) if session.id == "unrelated"
+                    )));
+                    assert_eq!(
+                        lost_event_count(&sink),
+                        1,
+                        "the unrelated wake emits before the restore returns"
+                    );
+                    Ok(())
+                },
+                &|_, _| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(lost_event_count(&sink), 1);
     }
 
     // S-UB-5
@@ -5813,6 +6443,428 @@ enabled = false
         assert!(r.core.queue.list(&worker.id).unwrap().is_empty());
     }
 
+    // S-TEAM-11
+    #[test]
+    fn old_rows_keep_their_count() {
+        let r = rig_with_endpoint(false);
+        r.core
+            .sessions
+            .append_event(
+                &r.lead.id,
+                AgentEvent::TurnCompleted {
+                    input_tokens: Some(100),
+                    output_tokens: Some(5),
+                    cost_usd: None,
+                    duration_ms: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(r.core.team.tokens_used(&r.lead.id).unwrap(), 105);
+    }
+
+    fn set_default_budget(core: &Core, token_budget: u64) {
+        let mut team = core.settings.get().unwrap().team;
+        team.token_budget = token_budget;
+        core.settings
+            .set(crate::model::SettingsPatch {
+                team: Some(team),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    fn record_budget_usage(core: &Core, lead_id: &str, tokens: u64) {
+        core.sessions
+            .append_event(
+                lead_id,
+                AgentEvent::TurnCompleted {
+                    input_tokens: Some(tokens),
+                    output_tokens: None,
+                    cost_usd: None,
+                    duration_ms: None,
+                },
+            )
+            .unwrap();
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn budget_stays_paused_after_worker_removal_and_reopen() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        record_budget_usage(&r.core, &r.lead.id, 60);
+        record_budget_usage(&r.core, &worker.id, 40);
+        assert!(
+            r.core
+                .team
+                .set_budget(&r.lead.id, Some(100))
+                .unwrap()
+                .paused
+        );
+        r.core.sessions.delete(&worker.id, false).unwrap();
+        drop(r.core);
+
+        let core =
+            Core::open_with_runtime(r._data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        let view = core.team.view(&r.lead.id).unwrap();
+        assert_eq!(
+            (view.tokens_used, view.paused),
+            (100, true),
+            "deleted worker spend must survive reopen"
+        );
+        assert!(!core.team.set_budget(&r.lead.id, Some(101)).unwrap().paused);
+        core.sessions.delete(&r.lead.id, false).unwrap();
+        let saved: bool = core
+            .db
+            .conn()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM settings WHERE key='team.spent:' || ?1)",
+                [&r.lead.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!saved, "the spent row is deleted with the lead");
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn budget_malformed_override_uses_global_and_keeps_queue_moving() {
+        let r = pending_rig();
+        let team = &r.core.team;
+        let other = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        set_default_budget(&r.core, 100);
+        queue_job(&r, "first team").unwrap();
+        {
+            let mut state = team.lock();
+            state.live.insert(other.id.clone());
+            state.starting.insert(other.id.clone(), 1);
+        }
+        let project = r.core.projects.get(&other.project_id).unwrap();
+        let generation = team.lock().generation(&other.id);
+        team.spawn(&other, &project, args_of("second team"), generation, false)
+            .unwrap();
+        team.lock().starting.clear();
+
+        record_budget_usage(&r.core, &r.lead.id, 100);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "INSERT INTO settings(key,value_json) VALUES ('team.budget:' || ?1, 'broken')",
+                [&r.lead.id],
+            )
+            .unwrap();
+        let picked = team
+            .pick_for(None)
+            .map(|job| job.map(|(job, _, _, _)| job.lead_id));
+        let view = team
+            .view(&r.lead.id)
+            .map(|view| (view.token_budget, view.budget_custom, view.paused));
+        assert_eq!(
+            (
+                team.budget_for(&r.lead.id).ok(),
+                view.ok(),
+                picked.ok().flatten()
+            ),
+            (Some(100), Some((100, false, true)), Some(other.id)),
+            "the global budget must pause the first team and allow the next job",
+        );
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE settings SET value_json=x'FF' WHERE key='team.budget:' || ?1",
+                [&r.lead.id],
+            )
+            .unwrap();
+        assert_eq!(team.budget_for(&r.lead.id).unwrap(), 100);
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn budget_lowered_after_pick_keeps_job_queued() {
+        let (r, runtime) = counted_rig();
+        let team = &r.core.team;
+        set_default_budget(&r.core, 200);
+        record_budget_usage(&r.core, &r.lead.id, 100);
+        team.lock().starting.insert(r.lead.id.clone(), 1);
+        queue_job(&r, "queued before the budget change").unwrap();
+        team.lock().starting.clear();
+        let started_before = runtime.1.lock().unwrap().len();
+        let (picked, release) = pause_at(team, "picked");
+        let thread_team = team.clone();
+        let lead = r.lead.id.clone();
+        let drain = std::thread::spawn(move || thread_team.drain_for(Some(&lead)));
+        picked.recv_timeout(Duration::from_secs(10)).unwrap();
+        let paused = team.set_budget(&r.lead.id, Some(100));
+        release.wait();
+        drain.join().unwrap().unwrap();
+        assert!(paused.unwrap().paused);
+        assert_eq!(
+            (
+                runtime.1.lock().unwrap().len() - started_before,
+                team.view(&r.lead.id).unwrap().queued.len(),
+                pending(&r.core, &r.lead.id, "worker").len()
+            ),
+            (0, 1, 1),
+            "a job picked before the pause must stay queued without starting",
+        );
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn budget_resumes_queued_task_after_sleeping_worker_is_deleted() {
+        let (r, runtime) = counted_rig();
+        let team = &r.core.team;
+        set_default_budget(&r.core, 200);
+        record_budget_usage(&r.core, &r.lead.id, 100);
+        team.lock().starting.insert(r.lead.id.clone(), 1);
+        queue_job(&r, "keep this task").unwrap();
+        team.lock().starting.clear();
+        runtime.1.lock().unwrap().clear();
+
+        let start_team = Arc::downgrade(team);
+        let lead_id = r.lead.id.clone();
+        team.set_before_spawn(move || {
+            assert!(
+                start_team
+                    .upgrade()
+                    .unwrap()
+                    .set_budget(&lead_id, Some(100))
+                    .unwrap()
+                    .paused
+            );
+        });
+        team.drain_for(Some(&r.lead.id)).unwrap();
+        *team.before_spawn.lock().unwrap() = None;
+        let sleeping_id = team.lock().queue[0].restore_session.clone().unwrap();
+        assert_eq!(
+            r.core.sessions.get(&sleeping_id).unwrap().state,
+            SessionState::Sleeping
+        );
+        assert!(runtime.1.lock().unwrap().is_empty());
+        r.core.sessions.delete(&sleeping_id, false).unwrap();
+
+        assert!(!team.set_budget(&r.lead.id, Some(200)).unwrap().paused);
+        team.lock().starting.insert(r.lead.id.clone(), 1);
+        team.drain_for(Some(&r.lead.id)).unwrap();
+        assert_eq!(team.view(&r.lead.id).unwrap().queued.len(), 1);
+        assert!(runtime.1.lock().unwrap().is_empty());
+
+        team.lock().starting.clear();
+        team.drain_for(Some(&r.lead.id)).unwrap();
+        let started = runtime.1.lock().unwrap();
+        assert_eq!(
+            started.len(),
+            1,
+            "resuming after deletion must start a replacement worker for the queued task"
+        );
+        assert_ne!(started[0], sleeping_id);
+        assert!(team.view(&r.lead.id).unwrap().queued.is_empty());
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn budget_global_changes_publish_team_view_with_unchanged_usage() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        record_budget_usage(&r.core, &r.lead.id, 100);
+        let mut observed = Vec::new();
+        for budget in [100, 200, 100, 0, 250] {
+            let before = sink.events().len();
+            set_default_budget(&r.core, budget);
+            r.core.team.watch_budgets().unwrap();
+            observed.push(
+                sink.events()[before..]
+                    .iter()
+                    .find_map(|event| match event {
+                        CoreEvent::TeamChanged(view) if view.lead_id == r.lead.id => {
+                            Some((view.token_budget, view.tokens_used, view.paused))
+                        }
+                        _ => None,
+                    }),
+            );
+        }
+        assert_eq!(
+            observed,
+            [
+                Some((100, 100, true)),
+                Some((200, 100, false)),
+                Some((100, 100, true)),
+                Some((0, 100, false)),
+                Some((250, 100, false))
+            ],
+            "every effective budget change must publish even when usage is unchanged"
+        );
+
+        // An idle follower may have no ticker. The user-facing settings path still publishes.
+        r.core.team.lock().live.clear();
+        let before = sink.events().len();
+        let mut team = r.core.settings.get().unwrap().team;
+        team.token_budget = 100;
+        r.core
+            .team
+            .set_global_settings(SettingsPatch {
+                team: Some(team),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(sink.events()[before..].iter().any(|event| matches!(
+            event, CoreEvent::TeamChanged(view) if view.lead_id == r.lead.id && view.paused
+        )));
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn budget_follows_setting_until_set() {
+        let r = rig_with_endpoint(false);
+        let team = &r.core.team;
+        let id = &r.lead.id;
+        set_default_budget(&r.core, 200);
+        assert_eq!(team.budget_for(id).unwrap(), 200);
+        assert!(!team.view(id).unwrap().budget_custom);
+        let custom = team.set_budget(id, Some(u64::MAX)).unwrap();
+        assert_eq!(
+            custom.token_budget,
+            u64::MAX,
+            "explicit budget overrides the setting"
+        );
+        assert!(custom.budget_custom);
+        set_default_budget(&r.core, 300);
+        assert_eq!(team.budget_for(id).unwrap(), u64::MAX);
+        let inherited = team.set_budget(id, None).unwrap();
+        assert_eq!(inherited.token_budget, 300);
+        assert!(!inherited.budget_custom);
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn budget_per_team_pauses_only_that_team() {
+        let (r, _) = counted_rig();
+        let team = &r.core.team;
+        let other = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let worker = message_worker(&r);
+        let other_worker = r
+            .core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: other.project_id.clone(),
+                    ..Default::default()
+                },
+                &other.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        r.core.chat.test_successful_handle(&worker.id);
+        r.core.chat.test_successful_handle(&other_worker.id);
+        assert_eq!(team.view(&r.lead.id).unwrap().running, 1);
+        assert_eq!(team.view(&other.id).unwrap().running, 1);
+        set_default_budget(&r.core, 0);
+        record_budget_usage(&r.core, &r.lead.id, 100);
+        record_budget_usage(&r.core, &other.id, 100);
+        assert!(
+            team.set_budget(&r.lead.id, Some(100)).unwrap().paused,
+            "lowering to usage pauses immediately"
+        );
+        assert_eq!(team.status(&r.lead.id).unwrap()["paused"], true);
+        assert_eq!(
+            r.core.sessions.get(&worker.id).unwrap().state,
+            SessionState::Sleeping
+        );
+        assert!(team.check_not_paused(&r.lead.id).is_err());
+        assert_eq!(team.lock().budgets[&r.lead.id].told, 2);
+        assert!(!team.view(&other.id).unwrap().paused);
+        assert_eq!(team.view(&other.id).unwrap().running, 1);
+        assert!(team.check_not_paused(&other.id).is_ok());
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn raising_budget_lifts_pause() {
+        let r = rig_with_endpoint(false);
+        let team = &r.core.team;
+        let id = &r.lead.id;
+        set_default_budget(&r.core, 100);
+        record_budget_usage(&r.core, id, 100);
+        team.watch_budgets().unwrap();
+        assert!(team.view(id).unwrap().paused);
+        assert!(
+            !team.set_budget(id, Some(101)).unwrap().paused,
+            "raising above usage lifts the pause"
+        );
+        assert!(team.check_not_paused(id).is_ok());
+        assert!(team.set_budget(id, None).unwrap().paused);
+        assert!(team.set_budget(id, Some(100)).unwrap().paused);
+        set_default_budget(&r.core, 200);
+        assert!(team.view(id).unwrap().paused);
+        assert!(!team.set_budget(id, None).unwrap().paused);
+        let unlimited = team.set_budget(id, Some(0)).unwrap();
+        assert!(unlimited.budget_custom);
+        assert!(!unlimited.paused);
+    }
+
+    // S-TEAM-15
+    #[test]
+    fn budget_row_removed_with_lead() {
+        let r = rig_with_endpoint(false);
+        let id = &r.lead.id;
+        let saved_budget = || {
+            r.core
+                .db
+                .conn()
+                .query_row(
+                    "SELECT value_json FROM settings WHERE key='team.budget:' || ?1",
+                    [id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+                .unwrap()
+        };
+        r.core.team.set_budget(id, Some(42)).unwrap();
+        assert_eq!(
+            saved_budget().as_deref(),
+            Some("42"),
+            "the override is stored as a JSON u64"
+        );
+        r.core.team.lead_exited(id);
+        r.core.sessions.delete(id, false).unwrap();
+        assert_eq!(saved_budget(), None);
+
+        let other = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        r.core.team.set_budget(&other.id, Some(42)).unwrap();
+        r.core.projects.remove(&r.lead.project_id).unwrap();
+        assert_eq!(
+            r.core.team.resolve_budget(&other.id, 7).unwrap(),
+            (7, false)
+        );
+    }
+
     // S-UB-5
     #[test]
     fn paused_budget_stays_paused() {
@@ -5913,7 +6965,7 @@ enabled = false
     // S-UB-5
     #[test]
     fn fresh_team_tokens() {
-        let (core, _data, lead, worker) = terminal_worker_rig();
+        let (_data, core, lead, worker) = terminal_worker_rig();
         core.team.lead_launch(&lead).unwrap();
         core.team.terminal_launch(&worker).unwrap();
         let auth = |id: &str| {
@@ -6167,6 +7219,20 @@ enabled = false
         r
     }
 
+    fn join_release_retries(team: &TeamService) {
+        let tasks = std::mem::take(&mut *team.release_retries.lock().unwrap());
+        assert!(!tasks.is_empty(), "release must retry held workers");
+        team.rt.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                for task in tasks {
+                    task.await.unwrap();
+                }
+            })
+            .await
+            .expect("release retries did not finish");
+        });
+    }
+
     struct Counted(OnceLock<Weak<ChatRuntime>>, Mutex<Vec<String>>);
     impl SessionRuntime for Counted {
         fn start(&self, s: &Session) -> Result<()> {
@@ -6186,7 +7252,7 @@ enabled = false
 
     fn counted_rig() -> (Rig, Arc<Counted>) {
         let repo = TestRepo::new();
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let counted = Arc::new(Counted(OnceLock::new(), Mutex::new(Vec::new())));
         let core =
             Core::open_with_runtime(data.path(), RecordingSink::new(), counted.clone()).unwrap();
@@ -6362,7 +7428,7 @@ enabled = false
     // S-UB-5
     #[test]
     fn team_restore_sleep_before_task_link_never_starts() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = Core::open(data.path(), RecordingSink::new()).unwrap();
         core.chat.set_test_program(
             AgentKind::Claude,
@@ -6642,7 +7708,7 @@ enabled = false
     // S-UB-5
     #[test]
     fn team_restore_terminal_user_sleep_cancels_saved_row() {
-        let (core, _data, lead, worker) = terminal_worker_rig();
+        let (_data, core, lead, worker) = terminal_worker_rig();
         core.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at) VALUES ('saved',?1,'worker',?2,0,'{}','now')", rusqlite::params![lead.id,worker.id]).unwrap();
         core.sleep_session(&worker.id).unwrap();
         assert!(is_user_stopped(&core.db.conn(), &worker.id).unwrap());
@@ -7041,6 +8107,7 @@ enabled = false
         assert_eq!(snapshot(), before, "Cancel itself changes nothing");
         // The Release effect: the hold ends, and what was refused goes out now, in order, once.
         drop(hold);
+        join_release_retries(&r.core.team);
         for _ in 0..2 {
             drains.recv_timeout(Duration::from_secs(5)).unwrap();
         }
@@ -7859,7 +8926,7 @@ enabled = false
             }
         }
         {
-            let data = tempfile::tempdir().unwrap();
+            let data = crate::testing::temp_dir();
             let runtime = Arc::new(PretendRuntime::default());
             let core = Core::open_with_runtime(data.path(), RecordingSink::new(), runtime.clone())
                 .unwrap();
@@ -7989,7 +9056,12 @@ enabled = false
                                 crate::pty::PtyHooks::none(),
                             )
                             .unwrap();
-                        assert_eq!(core.team.sleep_workers(&lead.id, false).unwrap(), 1);
+                        assert_eq!(
+                            core.team
+                                .sleep_workers(&lead.id, false, &mut false)
+                                .unwrap(),
+                            1
+                        );
                     } else {
                         // A ready tracker whose actual PTY writer has disappeared.
                         core.terminal
@@ -8301,12 +9373,7 @@ enabled = false
         assert_eq!(messages[0], before_messages[0]);
         assert_eq!(messages[1].2["text"], "new held message");
         drop(hold);
-        for _ in 0..100 {
-            if r.core.team.lock().queue.iter().all(|job| job.starting) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        join_release_retries(&r.core.team);
         assert!(
             r.core.team.lock().queue.iter().all(|job| job.starting),
             "release retries held workers without a manual pick"
@@ -8454,8 +9521,9 @@ enabled = false
         let notices: Vec<String> = r
             .core
             .sessions
-            .open(&r.lead.id)
+            .open(&r.lead.id, 0)
             .unwrap()
+            .items
             .into_iter()
             .filter_map(|item| match item.event {
                 AgentEvent::Notice { text } => Some(text),
@@ -8660,28 +9728,34 @@ enabled = false
             word: "done",
             news: 4,
             seq: 9,
+            request: None,
         };
         let mut state = State::default();
         state
             .ledger("lead")
             .reported
-            .insert("worker-1".into(), told);
+            .insert("worker-1".into(), told.clone());
         state
             .ledger("gone-lead")
             .reported
             .insert("worker-9".into(), told);
         for (id, seq) in [("worker-1", 9), ("worker-9", 2)] {
-            state
-                .counted
-                .insert(id.into(), super::Counted { seq, tokens: 5 });
+            state.counted.insert(
+                id.into(),
+                crate::db::sessions::TokenCount { seq, tokens: 5 },
+            );
         }
         state
             .idle
             .insert("worker-9".into(), ("t".into(), Instant::now()));
         for lead in ["lead", "gone-lead"] {
-            state
-                .budgets
-                .insert(lead.into(), Budget { told: 2, shown: 7 });
+            state.budgets.insert(
+                lead.into(),
+                Budget {
+                    told: 2,
+                    shown: (7, 7),
+                },
+            );
         }
         // the lead's agent ends: what it was told is not what the next agent knows, and what began before may not start
         let before = state.generation("lead");
@@ -8720,27 +9794,587 @@ enabled = false
             word: "done",
             news: 3,
             seq: 3,
+            request: None,
         };
-        let kept = || team.lock().ledger(lead_id).reported.get("worker").copied();
+        let kept = || team.lock().ledger(lead_id).reported.get("worker").cloned();
         // two calls looked at the worker before either wrote what it told: the first one tells, the second does not
-        assert!(team.remember(lead_id, generation, "worker", Some(None), told));
+        assert!(team.remember(lead_id, generation, "worker", Some(None), told.clone()));
         assert!(!team.remember(
             lead_id,
             generation,
             "worker",
             Some(None),
-            Told { seq: 4, ..told }
+            Told {
+                seq: 4,
+                ..told.clone()
+            }
         ));
-        assert_eq!(kept(), Some(told));
+        assert_eq!(kept(), Some(told.clone()));
         // a call for the worker by name answers whatever was told before, and keeps what it told
-        let by_name = Told { seq: 5, ..told };
-        assert!(team.remember(lead_id, generation, "worker", None, by_name));
+        let by_name = Told {
+            seq: 5,
+            ..told.clone()
+        };
+        assert!(team.remember(lead_id, generation, "worker", None, by_name.clone()));
         assert_eq!(kept(), Some(by_name));
         // a call of an agent that was replaced since may still answer (its client is gone), but keeps nothing: the
         // agent that took its place is told again
         team.lock().bump(lead_id);
         assert!(team.remember(lead_id, generation, "other", Some(None), told));
         assert!(!team.lock().ledger(lead_id).reported.contains_key("other"));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_wakes_on_worker_finish_without_polling() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        let (ready, reached) = std::sync::mpsc::sync_channel(1);
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "team_wait_block" {
+                let _ = ready.try_send(());
+            }
+        });
+        let (answer, received) = std::sync::mpsc::channel();
+        let team = r.core.team.clone();
+        let lead = r.lead.id.clone();
+        let waiting = std::thread::spawn(move || {
+            answer.send(team.wait(&lead, "w1", 1)).ok();
+        });
+        reached.recv_timeout(Duration::from_secs(1)).unwrap();
+        r.core
+            .sessions
+            .set_state_input(&worker.id, StateInput::MarkedDone)
+            .unwrap();
+        let result = received.recv_timeout(Duration::from_millis(50));
+        waiting.join().unwrap();
+        assert_eq!(
+            result
+                .expect("wait must wake within 50 ms of worker finish")
+                .unwrap()["state"],
+            "done"
+        );
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_returns_at_once_when_nothing_runs() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        r.core
+            .sessions
+            .set_state_input(&worker.id, StateInput::MarkedDone)
+            .unwrap();
+        assert_eq!(
+            r.core.team.wait(&r.lead.id, "any", 0).unwrap()["state"],
+            "done"
+        );
+        let start = Instant::now();
+        let result = r.core.team.wait(&r.lead.id, "any", 1).unwrap();
+        assert!(
+            start.elapsed() < Duration::from_millis(100),
+            "wait must return at once when no worker runs"
+        );
+        assert_eq!(result["state"], "done");
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn quiet_worker_waits_until_its_deadline() {
+        let r = rig_with_endpoint(false);
+        let _worker = message_worker(&r);
+        let start = Instant::now();
+        let result = r.core.team.wait(&r.lead.id, "w1", 1).unwrap();
+        assert!(
+            start.elapsed() >= Duration::from_millis(950),
+            "the waiter returned before its deadline"
+        );
+        assert_eq!(result["state"], "running");
+    }
+
+    // S-TEAM-5: rows of another lead's worker may wake the waiter to re-check (CPU only, plan NOTE), but the
+    // call never returns early: the lead is not called more often.
+    #[test]
+    fn rows_of_another_leads_worker_do_not_end_the_wait_early() {
+        let r = rig_with_endpoint(false);
+        let _watched = message_worker_n(&r, 1);
+        // a worker of ANOTHER lead in the same app
+        let other_lead = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let other = r
+            .core
+            .sessions
+            .create_worker(
+                CreateSessionInput {
+                    project_id: r.lead.project_id.clone(),
+                    name: Some(launch::worker_name(&other_lead.creature, 1)),
+                    ..Default::default()
+                },
+                &other_lead.id,
+                crate::model::PermissionMode::Ask,
+            )
+            .unwrap();
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='working' WHERE id=?1",
+                [&other.id],
+            )
+            .unwrap();
+        let start = Instant::now();
+        let writer = {
+            let sessions = r.core.sessions.clone();
+            let id = other.id.clone();
+            std::thread::spawn(move || {
+                for i in 0..8 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    sessions
+                        .append_event(
+                            &id,
+                            AgentEvent::AssistantText {
+                                id: format!("t{i}"),
+                                text: format!("other worker line {i}"),
+                            },
+                        )
+                        .unwrap();
+                }
+            })
+        };
+        let result = r.core.team.wait(&r.lead.id, "w1", 1).unwrap();
+        writer.join().unwrap();
+        assert!(
+            start.elapsed() >= Duration::from_millis(950),
+            "another worker's rows ended the wait early"
+        );
+        assert_eq!(result["state"], "running");
+    }
+
+    fn completion() -> AgentEvent {
+        AgentEvent::TurnCompleted {
+            duration_ms: None,
+            input_tokens: Some(3),
+            output_tokens: Some(4),
+            cost_usd: None,
+        }
+    }
+
+    fn blocked_wait(
+        r: &Rig,
+    ) -> (
+        std::thread::JoinHandle<()>,
+        std::sync::mpsc::Receiver<Result<Value>>,
+    ) {
+        let (ready, reached) = std::sync::mpsc::sync_channel(1);
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "team_wait_block" {
+                let _ = ready.try_send(());
+            }
+        });
+        let (answer, received) = std::sync::mpsc::channel();
+        let team = r.core.team.clone();
+        let lead = r.lead.id.clone();
+        let waiting = std::thread::spawn(move || {
+            answer.send(team.wait(&lead, "any", 2)).unwrap();
+        });
+        reached.recv_timeout(Duration::from_secs(1)).unwrap();
+        (waiting, received)
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_reports_a_success_after_the_settle() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        let (waiting, received) = blocked_wait(&r);
+        let start = Instant::now();
+        r.core
+            .sessions
+            .append_event(&worker.id, completion())
+            .unwrap();
+        let report = received
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap()
+            .unwrap();
+        waiting.join().unwrap();
+        assert!(
+            start.elapsed() >= Duration::from_millis(300),
+            "wait reported success before the 300 ms settle"
+        );
+        assert_eq!(report["state"], "done");
+        assert_eq!(report["turn_ok"], true);
+    }
+
+    fn failed_adapter_wait(frame: Vec<crate::agents::Inbound>) {
+        use crate::agents::Inbound;
+        assert!(matches!(
+            frame.as_slice(),
+            [
+                Inbound::Event(AgentEvent::TurnCompleted { .. }),
+                Inbound::Event(AgentEvent::Error { .. })
+            ]
+        ));
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        r.core
+            .sessions
+            .append_event(
+                &worker.id,
+                AgentEvent::FileChanged {
+                    id: "edit".into(),
+                    path: "fixed.txt".into(),
+                    kind: "modify".into(),
+                    diff: None,
+                },
+            )
+            .unwrap();
+        let (waiting, received) = blocked_wait(&r);
+        let mut early = None;
+        for (index, event) in frame.into_iter().enumerate() {
+            r.core.chat.test_inbound(&worker.id, event);
+            if index == 0 {
+                let start = Instant::now();
+                early = received.recv_timeout(Duration::from_millis(50)).ok();
+                std::thread::sleep(Duration::from_millis(50).saturating_sub(start.elapsed()));
+            }
+        }
+        let first = early.or_else(|| received.recv_timeout(Duration::from_secs(1)).ok());
+        waiting.join().unwrap();
+        let result = first.expect("wait did not report the turn").unwrap();
+        assert_eq!(
+            result["state"], "error",
+            "wait exposed completion before the error"
+        );
+        assert_eq!(result["turn_ok"], false);
+        assert_eq!(result["tokens"], 7);
+        assert_eq!(result["files_changed"], json!(["fixed.txt"]));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_reports_claude_failed_turn_after_trailing_error() {
+        failed_adapter_wait(crate::agents::claude::parse_line(
+            r#"{"type":"result","is_error":true,"result":"failure","usage":{"input_tokens":3,"output_tokens":4}}"#,
+            &mut Default::default(),
+        ));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_reports_codex_failed_turn_after_trailing_error() {
+        use crate::agents::codex::parse_line;
+        let mut parser = Default::default();
+        parse_line(
+            r#"{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"inputTokens":3,"outputTokens":4}}}}"#,
+            &mut parser,
+        );
+        failed_adapter_wait(parse_line(
+            r#"{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"failure"}}}}"#,
+            &mut parser,
+        ));
+    }
+
+    // S-CH-6
+    #[test]
+    fn plain_chat_failed_turn_keeps_live_event_order() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        let session = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        r.core
+            .sessions
+            .set_state_input(&session.id, StateInput::UserSent)
+            .unwrap();
+        let before = sink.events().len();
+        let frame = crate::agents::claude::parse_line(
+            r#"{"type":"result","is_error":true,"result":"failure","usage":{"input_tokens":3,"output_tokens":4}}"#,
+            &mut Default::default(),
+        );
+        for event in frame {
+            r.core.chat.test_inbound(&session.id, event);
+        }
+        let events = sink.events();
+        let order: Vec<_> = events[before..]
+            .iter()
+            .filter_map(|event| match event {
+                CoreEvent::TranscriptAppended { session_id, item } if session_id == &session.id => {
+                    match &item.event {
+                        AgentEvent::TurnCompleted { .. } => Some("turn_completed"),
+                        AgentEvent::Error { .. } => Some("error"),
+                        _ => None,
+                    }
+                }
+                CoreEvent::SessionChanged(card) if card.id == session.id => match card.state {
+                    SessionState::WaitingInput => Some("waiting_input"),
+                    SessionState::Error => Some("session_error"),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            order,
+            ["turn_completed", "waiting_input", "error", "session_error"]
+        );
+    }
+
+    fn wait_permission(r: &Rig, worker: &Session, request: &str, tool: String) {
+        r.core
+            .sessions
+            .append_event(
+                &worker.id,
+                AgentEvent::PermissionRequested {
+                    request_id: request.into(),
+                    tool,
+                    input: json!({"secret":"private input"}),
+                    reason: Some("private reason".into()),
+                    deadline: String::new(),
+                    choices: None,
+                },
+            )
+            .unwrap();
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_rechecks_a_worker_whose_last_request_was_resolved_after_roster() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        wait_permission(&r, &worker, "last", "Read".into());
+        assert_eq!(
+            r.core.team.wait(&r.lead.id, "any", 0).unwrap()["needs"],
+            "permission: Read"
+        );
+        let sessions = r.core.sessions.clone();
+        let once = std::sync::Mutex::new(Some(worker.id));
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "team_wait_roster" {
+                if let Some(id) = once.lock().unwrap().take() {
+                    sessions
+                        .append_event(
+                            &id,
+                            AgentEvent::PermissionResolved {
+                                request_id: "last".into(),
+                                decision: crate::agents::event::PermissionDecision::Deny {
+                                    reason: None,
+                                },
+                                auto: false,
+                                app_closed: false,
+                            },
+                        )
+                        .unwrap();
+                }
+            }
+        });
+        let report = r.core.team.wait(&r.lead.id, "any", 1).unwrap();
+        assert_eq!(
+            report,
+            json!({"state":"running","workers":[{"worker":"w1","state":"running"}]}),
+            "a resolved request must not return a needs_you report"
+        );
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_finds_an_open_request_beyond_the_report_window() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        wait_permission(
+            &r,
+            &worker,
+            "old",
+            format!("Read\u{202e}{}", "x".repeat(100)),
+        );
+        for _ in 0..200 {
+            r.core
+                .sessions
+                .append_event(
+                    &worker.id,
+                    AgentEvent::Notice {
+                        text: "notice".into(),
+                    },
+                )
+                .unwrap();
+        }
+        let report = r.core.team.wait(&r.lead.id, "any", 0).unwrap();
+        assert_eq!(
+            report["needs"],
+            format!("permission: Read{}", "x".repeat(76)),
+            "old open permission must be found and its tool cleaned and capped"
+        );
+        assert!(!report.to_string().contains("private"));
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_any_reports_a_different_open_request_with_the_same_tool() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        wait_permission(&r, &worker, "old", "Read".into());
+        wait_permission(&r, &worker, "new", "Read".into());
+        let wait = || r.core.team.wait(&r.lead.id, "any", 0).unwrap();
+        assert_eq!(wait()["worker"], "w1");
+        r.core
+            .sessions
+            .append_event_with_state(
+                &worker.id,
+                AgentEvent::PermissionResolved {
+                    request_id: "new".into(),
+                    decision: crate::agents::event::PermissionDecision::Deny { reason: None },
+                    auto: false,
+                    app_closed: false,
+                },
+                Some(StateInput::InteractiveWait),
+            )
+            .unwrap();
+        let report = wait();
+        assert_eq!(
+            report["worker"], "w1",
+            "resolving the newest request must expose the older one"
+        );
+        assert_eq!(report["needs"], "permission: Read");
+        assert!(wait().get("worker").is_none());
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_needs_does_not_expose_question_text() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        let secret = "sk-private-question-test";
+        r.core
+            .sessions
+            .append_event(
+                &worker.id,
+                AgentEvent::QuestionAsked {
+                    request_id: "question".into(),
+                    questions: vec![crate::agents::event::AskQuestion {
+                        header: "Private".into(),
+                        question: secret.into(),
+                        options: vec![],
+                        multi_select: false,
+                        allow_other: true,
+                        secret: true,
+                    }],
+                    deadline: String::new(),
+                },
+            )
+            .unwrap();
+        let report = r.core.team.wait(&r.lead.id, "w1", 0).unwrap();
+        assert!(
+            !report.to_string().contains(secret),
+            "question text leaked into the wait report"
+        );
+        assert_eq!(report["needs"], "question");
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_returns_a_roster_when_budget_blocks_the_only_queued_worker() {
+        let (r, _) = counted_rig();
+        let team = &r.core.team;
+        set_default_budget(&r.core, 200);
+        record_budget_usage(&r.core, &r.lead.id, 100);
+        team.lock().starting.insert(r.lead.id.clone(), 1);
+        queue_job(&r, "queued before the budget change").unwrap();
+        let (blocked, reached) = std::sync::mpsc::sync_channel(1);
+        team.set_test_point(move |phase, _| {
+            if phase == "team_wait_block" {
+                let _ = blocked.try_send(());
+            }
+        });
+        let (out, answer) = std::sync::mpsc::channel();
+        let waiting_team = team.clone();
+        let lead = r.lead.id.clone();
+        let waiting = std::thread::spawn(move || out.send(waiting_team.wait(&lead, "any", 2)));
+        reached.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(team.set_budget(&r.lead.id, Some(100)).unwrap().paused);
+        team.lock().starting.clear();
+        let woke = answer.recv_timeout(Duration::from_secs(1));
+        waiting.join().unwrap().unwrap();
+        let roster = json!({"state":"done","workers":[{"worker":"w1","state":"queued"}]});
+        assert_eq!(
+            woke.expect("the pause must wake the existing waiter")
+                .unwrap(),
+            roster
+        );
+        team.set_test_point(|phase, _| {
+            assert_ne!(
+                phase, "team_wait_block",
+                "paused queue must return without blocking"
+            )
+        });
+        assert_eq!(team.wait(&r.lead.id, "any", 1).unwrap(), roster);
+    }
+
+    // S-TEAM-5
+    #[test]
+    fn wait_does_not_wake_when_a_worker_transcript_opens() {
+        let r = rig_with_endpoint(false);
+        let worker = message_worker(&r);
+        let (blocked, reached) = std::sync::mpsc::channel();
+        r.core.team.set_test_point(move |phase, _| {
+            if phase == "team_wait_block" {
+                let _ = blocked.send(());
+            }
+        });
+        let team = r.core.team.clone();
+        let lead = r.lead.id.clone();
+        let waiting = std::thread::spawn(move || team.wait(&lead, "any", 10));
+        reached.recv_timeout(Duration::from_secs(1)).unwrap();
+        let before = r.core.team.worker_changed.revision();
+        r.core.sessions.open(&worker.id, 200).unwrap();
+        let after = r.core.team.worker_changed.revision();
+        let other = r
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: r.lead.project_id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(other.team.is_none());
+        r.core
+            .sessions
+            .set_state_input(&other.id, StateInput::MarkedDone)
+            .unwrap();
+        r.core
+            .sessions
+            .append_event(
+                &other.id,
+                AgentEvent::Notice {
+                    text: "notice".into(),
+                },
+            )
+            .unwrap();
+        r.core.sessions.delete(&other.id, false).unwrap();
+        assert_eq!(
+            after,
+            r.core.team.worker_changed.revision(),
+            "non-team session signaled a worker change"
+        );
+        r.core
+            .sessions
+            .set_state_input(&worker.id, StateInput::MarkedDone)
+            .unwrap();
+        assert_eq!(waiting.join().unwrap().unwrap()["state"], "done");
+        assert_eq!(
+            before, after,
+            "opening a transcript signaled a worker change"
+        );
     }
 
     // S-TEAM-9
@@ -8777,6 +10411,7 @@ enabled = false
             word: "done",
             news: 2,
             seq: 2,
+            request: None,
         };
         team.lock()
             .ledger(&r.lead.id)

@@ -1,9 +1,10 @@
+import { CopyErrorDetails, ErrorDetails, ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useRef, useState } from "react";
 import type { CleanupPreview } from "../../../../bindings/CleanupPreview";
 import type { CleanupSettings } from "../../../../bindings/CleanupSettings";
 import { formatDateTime, locales, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, withErrorTitle, type DescribedError } from "../../../../ipc/errorText";
 import { useSessions } from "../../../../state/sessions";
 import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
@@ -30,7 +31,7 @@ export function CleanupSection({ visible }: PreferenceProps) {
   const [preview, setPreview] = useState<CleanupPreview | null>(null);
   const [review, setReview] = useState<CleanupPreview | null>(null);
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [rulesChanged, setRulesChanged] = useState(false);
   const locked = useRef(true);
   const enabled = cleanup.merged || cleanup.unchanged || cleanup.inactive;
@@ -45,7 +46,15 @@ export function CleanupSection({ visible }: PreferenceProps) {
   const minutes = Math.ceil(remaining / 60000);
   const relative = remaining <= 0 ? t("settings.wc.due") : remaining < 60000 ? t("settings.wc.underMinute") : new Intl.RelativeTimeFormat(locales[language]).format(minutes < 60 ? minutes : minutes < 1440 ? Math.round(minutes / 60) : Math.round(minutes / 1440), minutes < 60 ? "minute" : minutes < 1440 ? "hour" : "day");
   const nextLabel = nextAt ? t("settings.wc.nextRun", { when: relative, at: formatDateTime(nextAt) }) : "";
-  const lastLabel = lastRun ? [lastRun.error ? t("settings.wc.runError", { when: formatDateTime(lastRun.at), error: lastRun.error }) : t("settings.wc.lastRun", { when: formatDateTime(lastRun.at) }), lastRun.freed_bytes === null ? "" : t("settings.wc.freed", { size: formatSize(lastRun.freed_bytes, language) })].filter(Boolean).join(" · ") : t("settings.wc.never");
+  const lastWhen = lastRun ? formatDateTime(lastRun.at) : "";
+  const lastRunLabel = t("settings.wc.lastRun", { when: lastWhen });
+  const lastError = lastRun?.error ? describeError(lastRun.error) : null;
+  const shownLastError = lastError ? withErrorTitle(lastError, t("settings.wc.runFailed", { when: lastWhen })) : null;
+  const lastLabel = lastRun ? [
+    shownLastError?.title,
+    shownLastError === lastError ? lastRunLabel : null,
+    lastRun.freed_bytes === null ? null : t("settings.wc.freed", { size: formatSize(lastRun.freed_bytes, language) }),
+  ].filter(Boolean).join(" · ") : t("settings.wc.never");
 
   useEffect(() => {
     let live = true;
@@ -54,7 +63,7 @@ export function CleanupSection({ visible }: PreferenceProps) {
         if (!useSessions.getState().loaded) await useSessions.getState().load(api);
         const next = await api.cleanupPreview();
         if (live) setPreview(next);
-      } catch (e) { if (live) setError(errorText(e)); }
+      } catch (e) { if (live) setError(describeError(e)); }
       finally { if (live) { locked.current = false; setBusy(false); } }
     };
     void load();
@@ -73,7 +82,7 @@ export function CleanupSection({ visible }: PreferenceProps) {
       try {
         const next = await api.cleanupPreview();
         if (live) setPreview(next);
-      } catch (e) { if (live) setError(errorText(e)); }
+      } catch (e) { if (live) setError(describeError(e)); }
       finally { if (live) { locked.current = false; setBusy(false); } }
     };
     const timer = window.setInterval(() => void refresh(), 30000);
@@ -91,7 +100,7 @@ export function CleanupSection({ visible }: PreferenceProps) {
     if (locked.current) return;
     locked.current = true; setBusy(true); setError("");
     try { await action(); }
-    catch (e) { setError(errorText(e)); }
+    catch (e) { setError(describeError(e)); }
     finally { locked.current = false; setBusy(false); }
   };
   const scan = async () => {
@@ -142,9 +151,10 @@ export function CleanupSection({ visible }: PreferenceProps) {
         {!busy && nextAt && <Tooltip content={nextLabel}><span className="cleanup-status-line" aria-label={nextLabel}>{nextLabel}</span></Tooltip>}
       </span>}>
         <button type="button" className={`btn btn-sm ${needsConfirmation ? "btn-default" : "btn-outline"}`} disabled={disabled} onClick={openReview}>{t("settings.wc.review")}</button>
+        {shownLastError && <><ErrorDetails detail={shownLastError.detail} /><CopyErrorDetails error={shownLastError} /></>}
       </SettingsRow>
     </SettingsGroup>}
-    {error && !review && <p className="settings-error" role="alert"><Icon name="alert" size={14} />{error}</p>}
+    {error && !review && <div className="settings-error" role="alert"><Icon name="alert" size={14} /><ErrorMessage error={error} /></div>}
     <SettingsGroup title={t("settings.wc.rules")} description={t("settings.wc.branchNote")}>
       {(["merged", "unchanged", "inactive"] as const).map(rule => {
         const match = cleanup[rule] ? busy ? t("settings.wc.checking") : preview ? t("settings.wc.matches", { count: preview.remove.filter(c => c.reasons.includes(rule)).length }) : undefined : undefined;

@@ -73,9 +73,13 @@ pub async fn session_delete(
 }
 
 #[tauri::command]
-pub async fn session_open(app: AppHandle, id: String) -> Result<Vec<TranscriptItem>, String> {
+pub async fn session_open(
+    app: AppHandle,
+    id: String,
+    limit: Option<u32>,
+) -> Result<TranscriptPage, String> {
     let core = state::core(&app)?;
-    blocking(move || core.sessions.open(&id)).await
+    blocking(move || core.sessions.open(&id, limit.unwrap_or(0))).await
 }
 
 #[tauri::command]
@@ -91,6 +95,15 @@ pub async fn session_transcript_page(
             .transcript_page(&id, before_seq, limit.unwrap_or(0))
     })
     .await
+}
+
+#[tauri::command]
+pub async fn session_task_transcript(
+    app: AppHandle,
+    id: String,
+) -> Result<Vec<TranscriptItem>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.task_transcript(&id)).await
 }
 
 #[tauri::command]

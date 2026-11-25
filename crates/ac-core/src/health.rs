@@ -254,7 +254,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn detect_system_finds_a_cmd_shim_by_its_bare_name() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         std::fs::write(dir.path().join("fakeagent.cmd"), "@echo fakeagent 9.8.7\n").unwrap();
         let old = std::env::var("PATH").unwrap();
         std::env::set_var("PATH", format!("{};{old}", dir.path().display()));
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn version_probe_trims_first_line_and_handles_failure_and_timeout() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let src = dir.path().join("probe.rs");
         let exe = dir
             .path()

@@ -331,7 +331,7 @@ it("S-SE-11 palette refuses hidden terminals, reports write errors and lists ter
   act(() => useUi.setState({ view: "chat" }));
   api.failNext("ptyWrite", "Terminal closed");
   items[0]!.run();
-  await waitFor(() => expect(useFlash.getState().text).toBe("Terminal closed"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Something went wrong", detail: "Terminal closed" }));
   // Removing an item while the palette is open must also revoke the old result's action.
   act(() => useSettings.getState().set({ ...api.seed.settings, quick_commands: { items: [] } }));
   items[0]!.run();
@@ -431,12 +431,12 @@ it("S-SE-11 a refused create sends nothing, and a refused send says so while the
   expect(items.map(item => item.title)).toEqual(["Review"]);
   api.failNext("sessionCreate", "Cannot start the session");
   items[0]!.run();
-  await waitFor(() => expect(useFlash.getState().text).toBe("Cannot start the session"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Something went wrong", detail: "Cannot start the session" }));
   expect(api.calls.some(call => call.name === "sessionSend")).toBe(false);
   expect(useUi.getState().currentSessionId).toBe(session.id);
   api.failNext("sessionSend", "Agent exited");
   items[0]!.run();
-  await waitFor(() => expect(useFlash.getState().text).toBe("Agent exited"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Something went wrong", detail: "Agent exited" }));
   expect(useUi.getState().currentSessionId).not.toBe(session.id);
   expect(useUi.getState().view).toBe("chat");
 });

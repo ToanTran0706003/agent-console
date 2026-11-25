@@ -155,7 +155,8 @@ test.each(["claude", "codex"] as const)("trust_tile_text: %s", async agent => {
 test.each(["lead", "worker"] as const)("terminal_big_tile_has_no_composer: %s", async selected => {
   const { api } = await teamApp({ onWorker: selected === "worker" ? "worker0" : undefined });
   if (selected === "lead") {
-    expect(within(stage()).getByText("1/4 worker · token 40%")).toBeInTheDocument();
+    expect(within(stage()).getByText("1/4 worker")).toBeInTheDocument();
+    expect(within(stage()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
     expect(within(stage()).getByRole("button", { name: "Dừng cả nhóm" })).toBeInTheDocument();
   }
   noComposer();

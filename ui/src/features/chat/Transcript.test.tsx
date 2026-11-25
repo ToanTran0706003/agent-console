@@ -48,9 +48,9 @@ test("renders markdown, notice keys and streaming draft", async () => {
   act(() => api.emit("transcript-appended", { session_id: "s-run", item: item({ type: "notice", text: "notice.steered" }) }));
   expect(screen.getByText("Steered into the running turn")).toBeInTheDocument();
   act(() => api.emit("assistant-delta", { session_id: "s-run", id: "msg_D", delta: "Hel" }));
-  expect(screen.getByText("Hel").closest('[aria-busy="true"]')).not.toBeNull();
+  expect((await screen.findByText("Hel")).closest('[aria-busy="true"]')).not.toBeNull();
   act(() => api.emit("assistant-delta", { session_id: "s-run", id: "msg_D", delta: "lo" }));
-  expect(screen.getByText("Hello").closest('[aria-busy="true"]')).not.toBeNull();
+  expect((await screen.findByText("Hello")).closest('[aria-busy="true"]')).not.toBeNull();
   act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("msg_D:0", "Hello, done") }));
   expect(screen.queryByText("Hello")).toBeNull();
   expect(screen.getByText("Hello, done")).toBeInTheDocument();
@@ -58,21 +58,37 @@ test("renders markdown, notice keys and streaming draft", async () => {
 });
 
 // S-CH-2
-test("a Codex draft is replaced by a final text that has the same id", () => {
+test("a Codex draft is replaced by a final text that has the same id", async () => {
   const { api } = show([userItem("hi")]);
   act(() => api.emit("assistant-delta", { session_id: "s-run", id: "item_1", delta: "Working on" }));
-  expect(screen.getByText("Working on")).toBeInTheDocument();
+  expect(await screen.findByText("Working on")).toBeInTheDocument();
   act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("item_1", "Working on it") }));
   expect(screen.queryByText("Working on")).toBeNull();
   expect(screen.getByText("Working on it")).toBeInTheDocument();
 });
 
-test("a draft shows even before the session has any item, and is not the empty state", () => {
+test("a draft shows even before the session has any item, and is not the empty state", async () => {
   const { api } = show([]);
   expect(screen.getByText("No messages yet")).toBeInTheDocument();
   act(() => api.emit("assistant-delta", { session_id: "s-run", id: "m", delta: "first words" }));
+  expect(await screen.findByText("first words")).toBeInTheDocument();
   expect(screen.queryByText("No messages yet")).toBeNull();
-  expect(screen.getByText("first words")).toBeInTheDocument();
+});
+
+// S-CH-17
+test("a_mounted_live_region_announces_a_draft_until_it_ends", async () => {
+  const { api } = show([]);
+  const status = screen.getByRole("status");
+  expect(status).toBeEmptyDOMElement();
+  act(() => api.emit("assistant-delta", { session_id: "s-run", id: "m", delta: "First" }));
+  expect((await screen.findByText("Agent is writing")).parentElement).toBe(status);
+  expect(status.closest("[aria-busy]")).toBeNull();
+  const text = status.firstChild;
+  act(() => api.emit("assistant-delta", { session_id: "s-run", id: "m", delta: " chunk" }));
+  expect(await screen.findByText("First chunk")).toBeInTheDocument();
+  expect(status.firstChild).toBe(text);
+  act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("m", "Done") }));
+  expect(status).toBeEmptyDOMElement();
 });
 
 // S-CH-2
@@ -236,14 +252,14 @@ test("jump to latest appears when scrolled up", async () => {
 });
 
 // S-CH-3
-test("scrolling back to the bottom by hand hides the pill, and a streaming draft counts as news", () => {
+test("scrolling back to the bottom by hand hides the pill, and a streaming draft counts as news", async () => {
   const { api } = show([userItem("a")]);
   const list = screen.getByTestId("transcript-list");
   geometry(list);
   list.scrollTop = 0;
   fireEvent.scroll(list);
   act(() => api.emit("assistant-delta", { session_id: "s-run", id: "m", delta: "typing" }));
-  expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
   list.scrollTop = 1480; // within 40 px of the bottom
   fireEvent.scroll(list);
   expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();

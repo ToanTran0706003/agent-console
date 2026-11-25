@@ -404,7 +404,7 @@ test("a message that fails to go keeps its text and says why", async () => {
   api.failNext("sessionSend", "agent exited");
   await user.type(box, "keep me{Enter}");
   expect(box).toHaveValue("keep me");
-  expect(useFlash.getState().text).toBe("agent exited");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "agent exited" });
 });
 
 test("an Enter that confirms an IME composition is not a send", async () => {
@@ -500,6 +500,7 @@ test("a pane whose peek fails still has its title and its reply box", async () =
 // S-SV-1
 test("the host that is picked in the sidebar narrows the panes", async () => {
   const api = new FakeApi();
+  for (const session of api.sessions) session.host_id = "local";
   api.sessions.find(s => s.id === "s-run")!.host_id = "wsl:Ubuntu";
   await renderGrid(api);
   act(() => useUi.getState().setHostFilter("wsl:Ubuntu"));

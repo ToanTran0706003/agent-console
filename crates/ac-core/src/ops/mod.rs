@@ -1,5 +1,6 @@
 //! Explicit host operations, with injected process execution.
 pub mod backup;
+pub mod provision;
 pub mod wsl;
 use crate::{
     hosts::{
@@ -328,10 +329,17 @@ pub struct Busy {
 impl Busy {
     fn conflict(&self, host: &str, kind: OpKind) -> CoreError {
         gate::ops_log(host, None, kind.action(), "busy");
-        CoreError::Conflict(format!(
-            "ops_busy:{}",
-            serde_json::to_string(self).expect("busy serializes")
-        ))
+        self.error()
+    }
+
+    fn error(&self) -> CoreError {
+        CoreError::coded(
+            crate::error::ErrorCode::HostBusy,
+            format!(
+                "ops_busy:{}",
+                serde_json::to_string(self).expect("busy serializes")
+            ),
+        )
     }
     pub fn from_error(error: &str) -> Option<Self> {
         serde_json::from_str(error.strip_prefix("ops_busy:")?).ok()
@@ -690,7 +698,7 @@ impl OpKind {
             Self::Backup => "backup_create",
             Self::DiskScan => "op_disk_scan",
             Self::Cleanup => "op_cleanup",
-            Self::Provision => "op_provision",
+            Self::Provision => "provision_install",
         }
     }
 }
@@ -700,8 +708,8 @@ mod tests {
     use super::*;
     use crate::hosts::maintenance;
     use crate::model::{SessionState, TeamRole};
-    fn service() -> (tempfile::TempDir, crate::Core, OpsService) {
-        let dir = tempfile::tempdir().unwrap();
+    fn service() -> (crate::testing::TestDir, crate::Core, OpsService) {
+        let dir = crate::testing::temp_dir();
         let core = crate::Core::open(dir.path(), Arc::new(crate::events::NullSink)).unwrap();
         let ops = OpsService::new(
             Arc::new(RecordingRunner::default()),
@@ -1204,7 +1212,7 @@ mod tests {
     // S-OPS-8
     #[test]
     fn spawn_to_file_caps_and_never_overwrites() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let out = dir.path().join("output");
         let exe = std::env::current_exe().unwrap();
         let args: Vec<OsString> = [

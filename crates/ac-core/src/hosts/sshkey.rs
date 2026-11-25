@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use crate::{proc, Core, CoreError, Result};
 use std::ffi::OsString;
 use std::io::Read;
@@ -76,7 +77,7 @@ struct KeyTarget {
 }
 
 fn refused() -> CoreError {
-    CoreError::Invalid("SSH key operation refused".into())
+    CoreError::coded(ErrorCode::SshKeyRefused, "SSH key operation refused")
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -295,7 +296,10 @@ fn create_with_cleanup(
         || check_member(&public)?
         || check_member(&private.with_extension("target"))?
     {
-        return Err(CoreError::Conflict("SSH key already exists".into()));
+        return Err(CoreError::coded(
+            ErrorCode::SshKeyExists,
+            "SSH key already exists",
+        ));
     }
     let staging = root.join(format!(".create-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&staging)?;
@@ -344,14 +348,14 @@ fn create_with_cleanup(
     drop(staging_guard);
     let cleanup = remove(&staging);
     if cleanup_failed || cleanup.is_err() {
-        return Err(CoreError::Invalid(
-            if result.is_err() {
-                "SSH key operation refused; cleanup failed"
-            } else {
-                "SSH key cleanup failed"
-            }
-            .into(),
-        ));
+        return Err(if result.is_err() {
+            CoreError::coded(
+                ErrorCode::SshKeyRefusalCleanupFailed,
+                "SSH key operation refused; cleanup failed",
+            )
+        } else {
+            CoreError::coded(ErrorCode::SshKeyCleanupFailed, "SSH key cleanup failed")
+        });
     }
     result?;
     Ok(_operation)
@@ -916,7 +920,7 @@ mod tests {
     fn create_delete_serialized_until_publication() {
         use std::sync::mpsc;
         use std::time::Duration;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = std::sync::Arc::new(
             Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap(),
         );
@@ -959,7 +963,7 @@ mod tests {
     fn create_delete_serialized_until_described() {
         use std::sync::mpsc;
         use std::time::Duration;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = std::sync::Arc::new(
             Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap(),
         );
@@ -1019,7 +1023,7 @@ mod tests {
     // S-UB-14
     #[test]
     fn public_lookup_refuses_half_pair() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
         std::fs::create_dir(dir.path().join("ssh")).unwrap();
         std::fs::write(dir.path().join("ssh/key.pub"), KEY).unwrap();
@@ -1062,8 +1066,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn junction_ssh_root_refused_without_reading_or_changing_target() {
-        let data = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
+        let outside = crate::testing::temp_dir();
         std::fs::write(outside.path().join("key"), "private sentinel").unwrap();
         std::fs::write(outside.path().join("key.pub"), KEY).unwrap();
         let root = data.path().join("ssh");
@@ -1104,8 +1108,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn key_files_and_staging_refuse_reparse_points() {
-        let dir = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
+        let outside = crate::testing::temp_dir();
         let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
         let root = dir.path().join("ssh");
         std::fs::create_dir(&root).unwrap();
@@ -1121,14 +1125,32 @@ mod tests {
                 .success());
             assert!(matches!(
                 open_checked(&junction, true),
-                Err(CoreError::Invalid(_))
+                Err(CoreError::Coded {
+                    code: ErrorCode::SshKeyRefused,
+                    ..
+                })
             ));
-            assert!(matches!(read_public(&junction), Err(CoreError::Invalid(_))));
-            assert!(matches!(core.ssh_key_list(), Err(CoreError::Invalid(_))));
+            assert!(matches!(
+                read_public(&junction),
+                Err(CoreError::Coded {
+                    code: ErrorCode::SshKeyRefused,
+                    ..
+                })
+            ));
+            assert!(matches!(
+                core.ssh_key_list(),
+                Err(CoreError::Coded {
+                    code: ErrorCode::SshKeyRefused,
+                    ..
+                })
+            ));
             if name != ".create-fixture" {
                 assert!(matches!(
                     core.ssh_key_delete("key".into()),
-                    Err(CoreError::Invalid(_))
+                    Err(CoreError::Coded {
+                        code: ErrorCode::SshKeyRefused,
+                        ..
+                    })
                 ));
             }
             std::fs::remove_dir(&junction).unwrap();
@@ -1140,7 +1162,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn create_then_list_preserves_target() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), crate::events::RecordingSink::new()).unwrap();
         // No real home config is read: the test-only config path is disabled below.
         let created = core
@@ -1370,7 +1392,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn acl_checked_user_only() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let path = dir.path().join("key");
         std::fs::write(&path, "private").unwrap();
         let user = std::env::var("USERNAME").unwrap();

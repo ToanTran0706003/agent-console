@@ -5,9 +5,9 @@ import type { DbServerInfo } from "../../bindings/DbServerInfo";
 import type { DbSslMode } from "../../bindings/DbSslMode";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { dbErrorTitleKey, isDbError } from "../../ipc/dbError";
-import { errorText } from "../../ipc/errorText";
-import { ErrorState } from "../../ui/ErrorState";
+import { isDbError } from "../../ipc/dbError";
+import { describeError, withErrorTitle, type DescribedError } from "../../ipc/errorText";
+import { ErrorMessage, ErrorState } from "../../ui/ErrorState";
 import { flash } from "../../ui/flash";
 import { composing } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
@@ -23,8 +23,8 @@ const roleSql = "CREATE ROLE agent_ro LOGIN PASSWORD '…';\nGRANT pg_read_all_d
 
 type Draft = Omit<DbConnectionInput, "id" | "port"> & { port: string };
 type Field = typeof fields[number] | "password" | "sslmode" | "color";
-type FieldErrors = Partial<Record<Field, string>>;
-type Failure = { kind: string; message: string };
+type FieldErrors = Partial<Record<Field, string | DescribedError>>;
+type Failure = DescribedError & { kind?: string };
 type TestResult = { info: DbServerInfo } | { error: Failure };
 type Operation = "parse" | "test" | "save" | "delete";
 
@@ -40,9 +40,9 @@ function initialDraft(connection: DbConnection | null): Draft {
 
 function invalidField(error: Failure): Field | undefined {
   if (error.kind !== "invalid") return;
-  if (/^(?:unknown|invalid) (?:connection )?colou?r\b/i.test(error.message)) return "color";
+  if (/^(?:unknown|invalid) (?:connection )?colou?r\b/i.test(error.detail)) return "color";
   return ([...fields, "password", "sslmode", "color"] as const).find(field =>
-    error.message.toLowerCase().startsWith(`${field} `),
+    error.detail.toLowerCase().startsWith(`${field} `),
   );
 }
 
@@ -102,7 +102,10 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
       const data = await request();
       if (mounted.current) success(data);
     } catch (error) {
-      if (mounted.current) failure(isDbError(error) ? error : { kind: "internal", message: errorText(error) });
+      if (mounted.current) {
+        const described = describeError(error);
+        failure(isDbError(error) ? { ...described, kind: error.kind } : withErrorTitle(described, t("db.error.internal")));
+      }
     } finally {
       inFlight.current = null;
       if (mounted.current) setPending(null);
@@ -163,7 +166,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
         const field = invalidField(error);
         if (field) {
           if (field === "password") setShowPassword(true);
-          setErrors({ [field]: error.message });
+          setErrors({ [field]: error });
         }
         setFocusTarget(field ?? "form-error");
       });
@@ -205,7 +208,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
     "aria-describedby": errors[field] ? `${id}-${field}-error` : undefined,
   });
   const fieldError = (field: Field) => errors[field] && (
-    <p id={`${id}-${field}-error`} className="modal-error">{errors[field]}</p>
+    <div id={`${id}-${field}-error`} className="modal-error"><ErrorMessage error={errors[field]} /></div>
   );
 
   const footer = <div className="db-conn-footer">
@@ -230,7 +233,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
       event.preventDefault();
       if (!confirm) submit("save");
     }}>
-      {formError && <div id={`${id}-form-error`} tabIndex={-1}><ErrorState title={t(dbErrorTitleKey(formError.kind))} detail={formError.message} /></div>}
+      {formError && <div id={`${id}-form-error`} tabIndex={-1}><ErrorState error={formError} /></div>}
       <fieldset className="db-conn-fields" disabled={busy}>
         <div className="db-conn-field">
           <label htmlFor={`${id}-uri`}>{t("db.conn.uri")}</label>
@@ -248,7 +251,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
           </div>
           {uriError && <div id={`${id}-uri-error`} className="modal-error" role="alert">
             <Icon name="alert" />
-            <div><strong>{t(dbErrorTitleKey(uriError.kind))}</strong><div className="raw-detail" translate="no">{uriError.message}</div></div>
+            <ErrorMessage error={uriError} />
           </div>}
         </div>
 
@@ -324,7 +327,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
       </fieldset>
 
       {result && <div className="db-conn-feedback" ref={testFeedback}>
-        {"error" in result && <ErrorState title={t(dbErrorTitleKey(result.error.kind))} detail={result.error.message} />}
+        {"error" in result && <ErrorState error={result.error} />}
         {info && <p className="db-conn-notice db-conn-success" role="status">
           <Icon name="check" />{t("db.conn.connected", { version: info.server_version, user: info.user })}
         </p>}

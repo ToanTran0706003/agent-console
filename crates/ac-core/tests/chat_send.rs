@@ -8,7 +8,7 @@ use ac_core::model::{
     AddMode, AddProjectInput, CreateSessionInput, SendOutcome, Session, SessionState,
 };
 use ac_core::sessions::runtime::SessionRuntime;
-use ac_core::testing::TestRepo;
+use ac_core::testing::{extend_sparse, temp_dir, TestDir, TestRepo};
 use ac_core::Core;
 use serde_json::{json, Value};
 
@@ -18,12 +18,18 @@ struct Harness {
     session: Session,
     log: PathBuf,
     args: PathBuf,
-    _data: tempfile::TempDir,
+    _data: TestDir,
     _repo: TestRepo,
 }
 
+impl Drop for Harness {
+    fn drop(&mut self) {
+        self.core.shutdown();
+    }
+}
+
 fn setup(fixture: &str, auto: bool, crash: bool) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
     let repo = TestRepo::new();
@@ -123,10 +129,7 @@ async fn wait_until(condition: impl Fn() -> bool) {
 }
 
 fn messages(t: &Harness) -> Vec<(String, bool)> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .filter_map(|i| match i.event {
             AgentEvent::UserMessage { text, steered, .. } => Some((text, steered)),
@@ -197,7 +200,7 @@ async fn ctrl_enter_steers_with_notice() {
         SendOutcome::Sent
     );
     wait_until(|| log(&t).iter().any(|v| v["message"]["content"] == "now")).await;
-    let items = t.core.sessions.open(&t.session.id).unwrap();
+    let items = t.core.sessions.open(&t.session.id, 0).unwrap().items;
     let pos = items.iter().position(|i| matches!(&i.event, AgentEvent::UserMessage { text, steered: true, .. } if text == "now")).unwrap();
     assert!(matches!(&items[pos-1].event, AgentEvent::Notice { text } if text == "notice.steered"));
     assert!(t.core.queue.list(&t.session.id).unwrap().is_empty());
@@ -214,8 +217,9 @@ async fn interrupt_sends_control_request_and_waits_for_input() {
     wait_until(|| {
         t.core
             .sessions
-            .open(&t.session.id)
+            .open(&t.session.id, 0)
             .unwrap()
+            .items
             .iter()
             .any(|i| matches!(i.event, AgentEvent::ToolStarted { .. }))
     })
@@ -233,8 +237,9 @@ async fn interrupt_sends_control_request_and_waits_for_input() {
     assert!(t
         .core
         .sessions
-        .open(&t.session.id)
+        .open(&t.session.id, 0)
         .unwrap()
+        .items
         .iter()
         .any(|i| matches!(&i.event, AgentEvent::Notice { text } if text == "notice.stopped")));
 }
@@ -401,12 +406,9 @@ async fn first_message_bounds_branch_recipe_and_uses_slug_on_timeout() {
 fn oversized_image_does_not_change_session_or_transcript() {
     let t = setup("claude-steer.jsonl", true, false);
     let path = t._data.path().join("large.png");
-    std::fs::File::create(&path)
-        .unwrap()
-        .set_len(5 * 1024 * 1024 + 1)
-        .unwrap();
+    extend_sparse(&std::fs::File::create(&path).unwrap(), 5 * 1024 * 1024 + 1).unwrap();
     let before = t.core.sessions.get(&t.session.id).unwrap();
-    let transcript = t.core.sessions.open(&t.session.id).unwrap();
+    let transcript = t.core.sessions.open(&t.session.id, 0).unwrap().items;
     let error = t
         .core
         .chat
@@ -419,7 +421,10 @@ fn oversized_image_does_not_change_session_or_transcript() {
         .unwrap_err();
     assert_eq!(error.to_string(), "Image is larger than 5 MB: large.png");
     assert_eq!(t.core.sessions.get(&t.session.id).unwrap(), before);
-    assert_eq!(t.core.sessions.open(&t.session.id).unwrap(), transcript);
+    assert_eq!(
+        t.core.sessions.open(&t.session.id, 0).unwrap().items,
+        transcript
+    );
 }
 
 #[tokio::test]
@@ -432,8 +437,9 @@ async fn process_crash_sets_error_and_keeps_queue() {
     wait_until(|| {
         t.core
             .sessions
-            .open(&t.session.id)
+            .open(&t.session.id, 0)
             .unwrap()
+            .items
             .iter()
             .any(|i| matches!(i.event, AgentEvent::ToolStarted { .. }))
     })

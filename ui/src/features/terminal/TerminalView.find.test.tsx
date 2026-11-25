@@ -227,5 +227,5 @@ test("only Ctrl-click opens a terminal link and a rejected open shows feedback",
   expect(api.calls.filter(call => call.name === "openUrl")).toEqual([{ name: "openUrl", args: [url] }]);
   api.failNext("openUrl", "Browser unavailable");
   activate(new MouseEvent("click", { ctrlKey: true }), url);
-  await waitFor(() => expect(useFlash.getState().text).toBe("Browser unavailable"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Something went wrong", detail: "Browser unavailable" }));
 });

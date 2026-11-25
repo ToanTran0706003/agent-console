@@ -1,6 +1,6 @@
 import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { composing } from "./hotkeys";
+import { composing, isLocalEscape } from "./hotkeys";
 import "./primitives.css";
 
 let lastClosedAt = -Infinity;
@@ -58,7 +58,7 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
   useEffect(() => {
     if (!visible || !dismissOnEscape) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || composing(event)) return;
+      if (event.key !== "Escape" || composing(event) || isLocalEscape(event)) return;
       event.preventDefault();
       event.stopPropagation();
       close();

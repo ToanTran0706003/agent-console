@@ -1,14 +1,37 @@
 use ac_core::model::{AppInfo, Settings, SettingsPatch};
+use ac_core::RunningWork;
 use tauri::AppHandle;
 
-use crate::state;
+use crate::{quit, state};
+
+#[tauri::command]
+pub async fn app_restart(app: AppHandle) {
+    app.restart();
+}
+
+#[tauri::command]
+pub fn app_quit(app: AppHandle, force: bool) {
+    quit::request_quit(&app, force);
+}
+
+#[tauri::command]
+pub fn app_quit_pending(app: AppHandle) -> Option<RunningWork> {
+    quit::gate(&app).pending_work()
+}
+
+#[tauri::command]
+pub fn app_quit_cancel(app: AppHandle) {
+    quit::gate(&app).cancel();
+}
 
 #[tauri::command]
 pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
     let core = state::core(&app)?;
     // The versions come from the last probe (warmed at startup); a first probe starts processes: off the async worker.
     tauri::async_runtime::spawn_blocking(move || {
-        let health = core.health(false).map_err(|e| e.to_string())?;
+        let health = core
+            .health(false)
+            .map_err(|error| super::ipc_error(&error))?;
         Ok(AppInfo {
             version: env!("CARGO_PKG_VERSION").into(),
             data_dir: core.data_dir.to_string_lossy().into_owned(),
@@ -19,7 +42,7 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
         })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(super::join)?
 }
 
 #[tauri::command]
@@ -46,7 +69,7 @@ pub async fn settings_set(app: AppHandle, patch: SettingsPatch) -> Result<Settin
     let core = state::core(&app)?;
     super::blocking(move || {
         let sync = patch.orca_import_enabled.is_some();
-        let saved = core.settings.set(patch)?;
+        let saved = core.team.set_global_settings(patch)?;
         if sync {
             core.sync_orca_accounts()?;
         }

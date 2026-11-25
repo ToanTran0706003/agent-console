@@ -1,8 +1,9 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useRef, useState } from "react";
 import type { QuickCommand } from "../../../../bindings/QuickCommand";
 import type { QuickCommandScope } from "../../../../bindings/QuickCommandScope";
 import { useT } from "../../../../i18n";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useProjects } from "../../../../state/projects";
 import { useSessions } from "../../../../state/sessions";
 import { useUi } from "../../../../state/ui";
@@ -45,7 +46,7 @@ function Counter({ count, max }: { count: number; max: number }) {
 function CommandForm({ initial, editing, onClose, onSave }: { initial: QuickCommand; editing: boolean; onClose: () => void; onSave: (command: QuickCommand) => Promise<void> }) {
   const t = useT();
   const [draft, setDraft] = useState(initial);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const projects = useProjects(s => s.projects);
@@ -65,7 +66,7 @@ function CommandForm({ initial, editing, onClose, onSave }: { initial: QuickComm
     try {
       await onSave({ ...draft, label: draft.label.trim(), command: terminal ? draft.command.trimEnd() : "", prompt: terminal ? "" : draft.prompt.trimEnd() });
       onClose();
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(describeError(e)); }
     finally { pending.current = false; setSaving(false); }
   };
   return <Modal size="form" title={t(editing ? "settings.q.editTitle" : "settings.q.addTitle")} description={t("settings.q.formDescription")} onClose={close} footer={<>
@@ -109,7 +110,7 @@ function CommandForm({ initial, editing, onClose, onSave }: { initial: QuickComm
           {!validScope && <option value={scopeValue(draft.scope)} disabled>{t("settings.q.missingProject")}</option>}
         </select>
       </SettingsRow>
-      {error && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}
+      {error && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
     </form>
   </Modal>;
 }
@@ -124,7 +125,7 @@ export function QuickCommandsSection(_props: PreferenceProps) {
   const [deleting, setDeleting] = useState<QuickCommand | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | DescribedError>("");
   const write = async (items: QuickCommand[]) => {
     pending.current = true; setBusy(true); setError("");
     try { await setBlock({ ...block, items }); }
@@ -144,7 +145,7 @@ export function QuickCommandsSection(_props: PreferenceProps) {
     if (pending.current) return;
     const suffix = t("settings.q.copySuffix");
     const label = Array.from(command.label).slice(0, Math.max(0, 80 - length(suffix))).join("") + suffix;
-    void write([...block.items, { ...command, id: crypto.randomUUID(), label }]).catch(e => setError(errorText(e)));
+    void write([...block.items, { ...command, id: crypto.randomUUID(), label }]).catch(e => setError(describeError(e)));
   };
   const copyText = async (command: QuickCommand) => {
     const text = textOf(command);
@@ -179,7 +180,7 @@ export function QuickCommandsSection(_props: PreferenceProps) {
         </SettingsRow>)}
         {!items.length && <p className="settings-description settings-empty" role="status">{t(!block.items.length ? "settings.q.empty" : needle ? "settings.q.noSearch" : "settings.q.noScope")}</p>}
       </div>
-      {error && !deleting && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}
+      {error && !deleting && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
     </SettingsGroup>
     {draft && <CommandForm initial={draft.command} editing={draft.editing} onClose={() => setDraft(null)} onSave={async command => {
       await write(draft.editing ? block.items.map(item => item.id === command.id ? command : item) : [...block.items, command]);
@@ -188,9 +189,9 @@ export function QuickCommandsSection(_props: PreferenceProps) {
       <button type="button" className="btn btn-outline" disabled={busy} onClick={() => setDeleting(null)}>{t("common.cancel")}</button>
       <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => {
         if (pending.current) return;
-        void write(block.items.filter(item => item.id !== deleting.id)).then(() => setDeleting(null), e => setError(errorText(e)));
+        void write(block.items.filter(item => item.id !== deleting.id)).then(() => setDeleting(null), e => setError(describeError(e)));
       }}><Icon name="trash" />{t("settings.q.deleteAction")}</button>
-    </>}>{error && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{error}</p>}</Modal>}
+    </>}>{error && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}</Modal>}
   </div>;
 }
 

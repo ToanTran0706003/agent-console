@@ -516,7 +516,7 @@ provision_terminal(host_id: String, items: Vec<ProvisionKey>, cols: u16, rows: u
 - `copy_command` holds the official install command for Claude and Codex, and `git config --global user.name "<name>"` with
   a placeholder. These are constants, never run by the app.
 
-- [ ] **Failing tests** (`// S-OPS-1`, `// S-OPS-2`):
+- [x] **Failing tests** (`// S-OPS-1`, `// S-OPS-2`):
   - `parse_provision_table` (all ready, tmux missing, no apt, sudo needs a password, unreadable → Unknown);
   - `provision_check_script_constant_read_only`;
   - `provision_keys_allowlist`;
@@ -525,7 +525,7 @@ provision_terminal(host_id: String, items: Vec<ProvisionKey>, cols: u16, rows: u
   - `pty_input_never_logged` (captured log during a pretend install with typed bytes holds none of them);
   - `agent_clis_are_copy_only`;
   - `fake_provision_check` (`ui/src/ipc/fake.provision.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::provision pty_input_never_logged`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::provision pty_input_never_logged`;
   `npm --prefix ui test -- src/ipc/fake.provision.test.ts`; `npm run check`.
 
 **Review:** security: sudo only through the user's own typing; the install script never upgrades and never fetches code.
@@ -702,9 +702,9 @@ sudo, no symlink, one file system.
 returned PTY key under the notice "Gõ mật khẩu sudo vào terminal; app không lưu mật khẩu"; Copy for each copy command;
 Terminal nhanh; the check runs again when the terminal ends; a Busy refusal lists the working sessions.
 
-- [ ] **Failing tests:** `PrepareHost.test.tsx` (new; `// S-OPS-1`, `// S-OPS-2`): every state; only fixable items are
+- [x] **Failing tests:** `PrepareHost.test.tsx` (new; `// S-OPS-1`, `// S-OPS-2`): every state; only fixable items are
   offered for install; Copy; no password field anywhere.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
 
 ### Task M14-T15 (U): Settings › Hosts › WSL
 
@@ -717,12 +717,14 @@ Terminal nhanh; the check runs again when the terminal ends; a Busy refusal list
 sends the count; the backup step slot is filled by T16); S-OPS-4 Xuất (folder picker optional); S-OPS-5 Nhập and Nhân
 bản (name validated inline, existing names refused); `JobProgress` polls `opsJobs` every 1 s while on screen, with Huỷ.
 
-- [ ] **Failing tests:** `WslDistros.test.tsx` (new; `// S-OPS-3`, `// S-OPS-4`, `// S-OPS-5`): stop needs two presses and
+- [x] **Failing tests:** `WslDistros.test.tsx` (new; `// S-OPS-3`, `// S-OPS-4`, `// S-OPS-5`): stop needs two presses and
   sends the shown count; a Busy refusal shows the sessions; an invalid or existing name is an inline error; job progress
   and Huỷ.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts src/features/ops`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts src/features/ops`; `npm run check`.
 
 ### Task M14-T16 (U): Backups pane and the backup step
+
+> NOTE: reboot backup step waits M13-T22 (not merged on 2026-11-24)
 
 **Files:** `ui/src/features/settings/panes/hosts/Backups.tsx` (new), `ui/src/features/ops/BackupStep.tsx` (new),
 `ui/src/features/settings/panes/hosts/WslDistros.tsx` (the stop dialog uses `BackupStep`), the M13 reboot dialog (after
@@ -735,9 +737,9 @@ M13-T22; the dev reads its file first), `ui/src/i18n/settings/op16.{vi,en}.ts` (
 "Xuất toàn bộ distro" for WSL, off; runs the backup job and passes `backup_id` to the action; a failure stops it and offers
 Bỏ qua sao lưu as a second choice. If M13-T22 is not merged, the reboot step is left out, with a `> NOTE:` under this task.
 
-- [ ] **Failing tests:** `Backups.test.tsx`, `BackupStep.test.tsx` (new; `// S-OPS-6`, `// S-OPS-7`): default on only when
+- [x] **Failing tests:** `Backups.test.tsx`, `BackupStep.test.tsx` (new; `// S-OPS-6`, `// S-OPS-7`): default on only when
   dirty; the action waits for the job; a failure stops it; Bỏ qua needs its own press; delete takes two presses.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts src/features/ops`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts src/features/ops`; `npm run check`.
 
 ### Task M14-T17 (U): Host suggestion and dev server chips
 
@@ -772,6 +774,14 @@ sizes, the `BackupStep`, two presses, sends the total; the report (deleted, skip
 - [ ] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
 
 ---
+
+### Follow-ups (CEO rulings 24/11, after the T04 audit)
+
+- [ ] **FU-1 (U):** the Backups list flags a work backup whose worktrees have Git LFS files: "tệp LFS chỉ lưu con trỏ" /
+  "LFS files saved as pointers only" (pointers-only is accepted; core must report which worktrees use LFS).
+- [ ] **FU-2 (R):** a failed work backup names the worktree that failed. Today a failing `git status`/`diff` (for example a
+  required global filter) ends the job with `op_backup_status_failed` and no worktree; the job stays cancellable (Huỷ).
+  Return the worktree path (fixed key + path field, never output) and show it in BackupStep and JobProgress.
 
 ## Phase 6: live and closeout
 

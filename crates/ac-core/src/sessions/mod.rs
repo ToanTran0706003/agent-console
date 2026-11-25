@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 pub(crate) mod hooks;
 pub mod peek;
 pub mod queue;
@@ -10,8 +11,8 @@ pub mod terminal;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::agents::event::AgentEvent;
 use crate::db::{sessions as queries, Db};
@@ -20,8 +21,8 @@ use crate::git::{self, worktree};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
     AgentKind, BranchPlan, CreateSessionInput, PermissionMode, Project, ProjectKind, Repo, Session,
-    SessionMode, SessionPatch, SessionPeek, SessionState, TeamRole, TranscriptItem, WorkStatus,
-    Worktree,
+    SessionMode, SessionPatch, SessionPeek, SessionState, TeamRole, TranscriptItem, TranscriptPage,
+    WorkStatus, Worktree,
 };
 use crate::names::{branch_name, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -32,10 +33,82 @@ use runtime::{RuntimeReporter, SessionRuntime};
 use state::{next_state, StateInput};
 
 type DeleteCheck<'a> = dyn Fn(&Session) -> Result<()> + 'a;
+type ActivityClock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
+const ACTIVITY_EMIT_EVERY: Duration = Duration::from_secs(30);
+
+/// When a session was last announced, and the card announced.
+type Announced = (Instant, Session);
+
+struct ActivityEmissions {
+    clock: ActivityClock,
+    /// Per session: when it was last announced and the card announced (its `updated_at` aside).
+    last: HashMap<String, Arc<Mutex<Option<Announced>>>>,
+}
+
+/// Tracks all session announcements, including those emitted by lifecycle and naming hooks.
+struct SessionEvents {
+    inner: Arc<dyn EventSink>,
+    activity: Mutex<ActivityEmissions>,
+    team_signal: OnceLock<Arc<crate::team::wait::TeamSignal>>,
+}
+
+impl SessionEvents {
+    fn bump_team_signal(&self) {
+        if let Some(signal) = self.team_signal.get() {
+            signal.bump();
+        }
+    }
+
+    /// `force`: announce even when only `updated_at` moved within the 30 s window. An append is compared with the
+    /// card last ANNOUNCED (not the row before it), so an activity skipped by the window surfaces with the first
+    /// append after it, and a stale snapshot announced out of order is corrected by the next append.
+    fn emit_session_changed(&self, session: Session, force: bool) {
+        let (clock, slot) = {
+            let mut activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
+            let slot = activity.last.entry(session.id.clone()).or_default().clone();
+            (activity.clock.clone(), slot)
+        };
+        // One announcement of a session at a time, held across the emit, so the card recorded is always the one the
+        // UI got last (two appends racing cannot record one order and announce the other). Other sessions never wait.
+        // ponytail: an entry re-created by an announcement racing a delete stays; prune by age if that ever matters.
+        let mut last = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = clock();
+        let quiet = last.as_ref().is_some_and(|(at, card)| {
+            now.duration_since(*at) < ACTIVITY_EMIT_EVERY
+                && Session {
+                    updated_at: card.updated_at.clone(),
+                    ..session.clone()
+                } == *card
+        });
+        if quiet && !force {
+            return;
+        }
+        *last = Some((now, session.clone()));
+        self.inner.emit(CoreEvent::SessionChanged(session));
+    }
+
+    fn forget(&self, id: &str) {
+        self.activity
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .last
+            .remove(id);
+    }
+}
+
+impl EventSink for SessionEvents {
+    fn emit(&self, event: CoreEvent) {
+        match event {
+            CoreEvent::SessionChanged(session) => self.emit_session_changed(session, true),
+            event => self.inner.emit(event),
+        }
+    }
+}
 
 pub struct SessionService {
     pub(crate) db: Arc<Db>,
-    sink: Arc<dyn EventSink>,
+    sink: SessionEvents,
     runtime: Arc<dyn SessionRuntime>,
     settings: Arc<SettingsService>,
     projects: Arc<ProjectService>,
@@ -80,7 +153,7 @@ impl RuntimeReporter for SessionService {
         health: Option<&crate::hosts::health::HostHealth>,
     ) -> Result<()> {
         if let Some(health) = health {
-            crate::hosts::health::save_read(&self.db, host, health)?;
+            crate::hosts::health::save_read(&self.db, self.event_sink(), host, health)?;
         }
         self.record_retry_boot(id, host, health)
     }
@@ -102,7 +175,7 @@ impl RuntimeReporter for SessionService {
         queries::set_boot_id(&self.db.conn(), id, &boot)
     }
     fn detect_remote_loss(&self, host: &crate::model::Host) -> Result<()> {
-        crate::recovery::RecoveryService::new(self.db.clone()).reconnect(host)
+        self.recovery_service().reconnect(host)
     }
     fn remote_missing(
         &self,
@@ -111,7 +184,7 @@ impl RuntimeReporter for SessionService {
         boot: &crate::hosts::boot::BootId,
         stopped: bool,
     ) -> Result<()> {
-        crate::recovery::RecoveryService::new(self.db.clone())
+        self.recovery_service()
             .record_missing(id, host, boot, stopped)?;
         if !self.remote_is_lost(id)? {
             self.remote_ended(id, SessionState::Exited);
@@ -180,6 +253,16 @@ impl RuntimeReporter for SessionService {
         }
     }
 
+    fn report_restore_start(&self, session_id: &str) -> bool {
+        match self.set_restore_state(session_id, StateInput::Spawned) {
+            Ok((_, lost_changed)) => lost_changed,
+            Err(error) => {
+                tracing::warn!(%session_id, %error, "cannot report runtime state");
+                false
+            }
+        }
+    }
+
     fn bell(&self, session_id: &str) {
         // Use the same focus/DB lock order as open and append_event. Keep the
         // focus check atomic with marking unread, but emit after releasing locks.
@@ -228,17 +311,18 @@ impl RuntimeReporter for SessionService {
 /// A chat session can be put in the modes its agent has; a terminal has no such control (S-PM-1).
 pub(crate) fn check_permission_mode(session: &Session, mode: PermissionMode) -> Result<()> {
     if matches!(session.team, Some(TeamRole::Worker { .. })) && mode == PermissionMode::Bypass {
-        return Err(CoreError::Invalid(
-            "a team worker never runs in bypass".into(),
+        return Err(CoreError::coded(
+            ErrorCode::WorkerBypassRefused,
+            "a team worker never runs in bypass",
         ));
     }
     if session.mode == SessionMode::Chat && mode.supported_by(session.agent) {
         Ok(())
     } else {
-        Err(CoreError::Invalid(format!(
-            "This session cannot be put in {} mode",
-            mode.name()
-        )))
+        Err(CoreError::coded(
+            ErrorCode::SessionModeUnavailable,
+            format!("This session cannot be put in {} mode", mode.name()),
+        ))
     }
 }
 
@@ -251,8 +335,15 @@ impl SessionService {
         projects: Arc<ProjectService>,
     ) -> Arc<SessionService> {
         let service = Arc::new_cyclic(|weak| Self {
+            sink: SessionEvents {
+                inner: sink,
+                team_signal: OnceLock::new(),
+                activity: Mutex::new(ActivityEmissions {
+                    clock: Arc::new(Instant::now),
+                    last: HashMap::new(),
+                }),
+            },
             db,
-            sink,
             runtime,
             settings,
             projects,
@@ -266,11 +357,26 @@ impl SessionService {
         service
     }
 
+    pub(crate) fn set_team_signal(&self, signal: Arc<crate::team::wait::TeamSignal>) {
+        let _ = self.sink.team_signal.set(signal);
+    }
+
+    #[cfg(feature = "testing")]
+    #[doc(hidden)]
+    pub fn set_activity_clock(&self, clock: ActivityClock) {
+        self.sink
+            .activity
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clock = clock;
+    }
+
     pub fn create(&self, input: CreateSessionInput) -> Result<Session> {
         let team = if input.team == Some(true) {
             if input.agent == AgentKind::Blank {
-                return Err(CoreError::Invalid(
-                    "a blank terminal cannot lead a team".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::BlankTerminalCannotLead,
+                    "a blank terminal cannot lead a team",
                 ));
             }
             Some(TeamRole::Lead)
@@ -318,8 +424,9 @@ impl SessionService {
             inherited,
         )?;
         if mode == PermissionMode::Bypass {
-            return Err(CoreError::Invalid(
-                "a team worker never runs in bypass".into(),
+            return Err(CoreError::coded(
+                ErrorCode::WorkerBypassRefused,
+                "a team worker never runs in bypass",
             ));
         }
         self.create_inner(
@@ -354,13 +461,15 @@ impl SessionService {
         let remote = hooks::worktree::remote_context(self, repo, &host_id)?;
         if let Some((git::Runner::Host(host), _)) = &remote {
             if input.mode != SessionMode::Terminal || team.is_some() {
-                return Err(CoreError::Invalid(
-                    "This session requires a local host".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::LocalHostRequired,
+                    "This session requires a local host",
                 ));
             }
             if !self.runtime.supports_remote_terminal() {
-                return Err(CoreError::Invalid(
-                    "Remote terminal startup is unavailable".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::RemoteTerminalStartupUnavailable,
+                    "Remote terminal startup is unavailable",
                 ));
             }
             let preflight = crate::hosts::preflight::preflight(host)?;
@@ -370,7 +479,12 @@ impl SessionService {
                 AgentKind::Codex => preflight.codex.is_some(),
             };
             if !preflight.ok || !native {
-                return Err(CoreError::Invalid("Remote host preflight failed".into()));
+                let code = if preflight.reason.as_deref() == Some("unreachable") {
+                    ErrorCode::HostUnreachable
+                } else {
+                    ErrorCode::RemoteHostPreflightFailed
+                };
+                return Err(CoreError::coded(code, "Remote host preflight failed"));
             }
         }
         // Reject missing foreign keys before creating anything on disk.
@@ -399,7 +513,10 @@ impl SessionService {
                     |r| r.get(0),
                 )?;
                 if !exists {
-                    return Err(CoreError::Invalid("team lead not found".into()));
+                    return Err(CoreError::coded(
+                        ErrorCode::TeamLeadMissing,
+                        "team lead not found",
+                    ));
                 }
             }
         }
@@ -457,8 +574,9 @@ impl SessionService {
             || repo.map(|repo| (&repo.id, &repo.path))
                 != current_repo.map(|repo| (&repo.id, &repo.path))
         {
-            return Err(CoreError::Conflict(
-                "Project repository changed while creating session".into(),
+            return Err(CoreError::coded(
+                ErrorCode::ProjectRepositoryChanged,
+                "Project repository changed while creating session",
             ));
         }
         let repo_id = current_repo.map(|repo| repo.id.clone());
@@ -687,7 +805,11 @@ impl SessionService {
                 if !may_start(&session) {
                     return Ok(false);
                 }
-                hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
+                let lost_changed =
+                    hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
+                if lost_changed {
+                    self.sink.emit(CoreEvent::LostChanged);
+                }
                 Ok(true)
             },
             &permits,
@@ -770,11 +892,12 @@ impl SessionService {
     }
 
     pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
-        if self.runtime.supports_remote_terminal() {
-            hooks::lifecycle::detect_remote_startup(&self.db)?;
-        }
+        let remote = self
+            .runtime
+            .supports_remote_terminal()
+            .then(|| self.recovery_service());
         let (mut changed, resume) =
-            hooks::lifecycle::recover_after_restart(&self.db, self.sink.as_ref())?;
+            hooks::lifecycle::recover_after_restart(&self.db, &self.sink, remote.as_ref())?;
         if self.settings.get()?.worktree.auto_resume_on_restart {
             for id in resume {
                 let session = self.set_state_input(&id, StateInput::Woke)?;
@@ -844,11 +967,11 @@ impl SessionService {
         let conn = self.db.conn();
         // the LIKE only narrows the rows (`_` in a key matches any one character); each one is read to be sure
         let mut stmt = conn.prepare(
-            "SELECT event_json FROM transcript WHERE session_id = ?1 AND event_json LIKE '%' || ?2 || '%'",
+            "SELECT CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND event_json LIKE '%' || ?2 || '%'",
         )?;
-        let rows = stmt.query_map(rusqlite::params![id, text], |row| row.get::<_, String>(0))?;
+        let rows = stmt.query_map(rusqlite::params![id, text], |row| row.get::<_, Vec<u8>>(0))?;
         for json in rows {
-            if let Ok(AgentEvent::Notice { text: found }) = serde_json::from_str(&json?) {
+            if let AgentEvent::Notice { text: found } = AgentEvent::decode_stored(&json?) {
                 if found == text {
                     return Ok(true);
                 }
@@ -861,7 +984,7 @@ impl SessionService {
     pub fn transcript_tail(&self, id: &str, limit: usize) -> Result<Vec<TranscriptItem>> {
         let conn = self.db.conn();
         queries::get(&conn, id)?;
-        let mut stmt = conn.prepare("SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2")?;
+        let mut stmt = conn.prepare("SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2")?;
         let mut items = stmt
             .query_map(
                 rusqlite::params![id, i64::try_from(limit).unwrap_or(i64::MAX)],
@@ -869,7 +992,7 @@ impl SessionService {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
+                        r.get::<_, Vec<u8>>(2)?,
                     ))
                 },
             )?
@@ -878,8 +1001,7 @@ impl SessionService {
                 Ok(TranscriptItem {
                     seq,
                     at,
-                    event: serde_json::from_str(&json)
-                        .map_err(|e| CoreError::Invalid(format!("session data: {e}")))?,
+                    event: AgentEvent::decode_stored(&json),
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -901,14 +1023,20 @@ impl SessionService {
     pub fn worktree_path(&self, id: &str) -> Result<PathBuf> {
         let session = self.get(id)?;
         if self.remote_worktree_repo(&session)?.is_some() {
-            return Err(CoreError::Invalid(
-                "This operation requires a local worktree".into(),
+            return Err(CoreError::coded(
+                ErrorCode::LocalWorktreeRequired,
+                "This operation requires a local worktree",
             ));
         }
         session
             .worktree
             .map(|worktree| PathBuf::from(worktree.path))
-            .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::SessionWorktreeMissing,
+                    "This session has no worktree",
+                )
+            })
     }
 
     pub(crate) fn remote_worktree_repo(&self, session: &Session) -> Result<Option<String>> {
@@ -947,8 +1075,9 @@ impl SessionService {
                 return Ok(root);
             }
         }
-        Err(CoreError::Invalid(
-            "Files require a running WSL host".into(),
+        Err(CoreError::coded(
+            ErrorCode::WslFilesHostNotRunning,
+            "Files require a running WSL host",
         ))
     }
 
@@ -958,7 +1087,12 @@ impl SessionService {
         let path = session
             .worktree
             .as_ref()
-            .ok_or_else(|| CoreError::Invalid("This session has no worktree".into()))?
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::SessionWorktreeMissing,
+                    "This session has no worktree",
+                )
+            })?
             .path
             .clone();
         if let Some(remote_repo) = self.remote_worktree_repo(&session)? {
@@ -970,8 +1104,9 @@ impl SessionService {
                         .is_some_and(|distro| crate::monitor::remote::is_running(&running, distro))
                 })
             {
-                return Err(CoreError::Invalid(
-                    "Changes require a running WSL host".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::WslChangesHostNotRunning,
+                    "Changes require a running WSL host",
                 ));
             }
             let (_, _, root) = git::Runner::Host(host.clone()).host_context(&remote_repo)?;
@@ -1080,7 +1215,10 @@ impl SessionService {
             let conn = self.db.conn();
             let session = queries::get(&conn, id)?;
             if team && session.team != Some(TeamRole::Lead) {
-                return Err(CoreError::Invalid("session is not a team lead".into()));
+                return Err(CoreError::coded(
+                    ErrorCode::SessionIsNotTeamLead,
+                    "session is not a team lead",
+                ));
             }
             let sql = if team {
                 "UPDATE sessions SET team_ram_limit_mb=?2,team_cpu_limit_pct=?3,updated_at=?4 WHERE id=?1"
@@ -1167,8 +1305,9 @@ impl SessionService {
             let mut session = queries::get(&conn, id)?;
             if session.mode != SessionMode::Chat || session.agent == crate::model::AgentKind::Blank
             {
-                return Err(CoreError::Invalid(
-                    "This session has no model controls".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::SessionModelControlsUnavailable,
+                    "This session has no model controls",
                 ));
             }
             session.model = model;
@@ -1222,11 +1361,12 @@ impl SessionService {
         }
         let mut branch_deleted = false;
         let mut orphaned_workers = Vec::new();
+        let mut lost_changed = false;
         self.runtime.stop_then(id, &mut || {
             let fresh = self.get(id)?;
             if check.is_some() && fresh != session {
-                return Err(CoreError::Invalid(
-                    "session changed during deletion; preview again".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::SessionChangedDuringDeletion, "session changed during deletion; preview again",
                 ));
             }
             if let Some(check) = check {
@@ -1254,8 +1394,8 @@ impl SessionService {
                 } else {
                     let path = Path::new(&w.path);
                     if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
-                        return Err(CoreError::Git(
-                            "Worktree has modified or untracked files".into(),
+                        return Err(CoreError::coded(
+                            ErrorCode::WorktreeDirty, "git: Worktree has modified or untracked files",
                         ));
                     }
                     hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
@@ -1278,6 +1418,11 @@ impl SessionService {
                     .prepare("SELECT id FROM sessions WHERE team_lead_id = ?1")?
                     .query_map([id], |r| r.get::<_, String>(0))?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
+                lost_changed = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sessions WHERE lost_reason IS NOT NULL AND (id=?1 OR team_lead_id=?1))",
+                    [id],
+                    |row| row.get(0),
+                )?;
                 queries::delete(&mut conn, &session)?;
                 for worker_id in worker_ids {
                     orphaned_workers.push(queries::get(&conn, &worker_id)?);
@@ -1292,11 +1437,19 @@ impl SessionService {
         for worker in orphaned_workers {
             self.sink.emit(CoreEvent::SessionChanged(worker));
         }
-        self.forget_removed(id)?;
+        if lost_changed {
+            self.sink.emit(CoreEvent::LostChanged);
+        }
+        self.forget_removed(&session)?;
         Ok(branch_deleted)
     }
 
-    pub(crate) fn forget_removed(&self, id: &str) -> Result<()> {
+    pub(crate) fn forget_removed(&self, session: &Session) -> Result<()> {
+        let id = session.id.as_str();
+        if matches!(session.team, Some(TeamRole::Worker { .. })) {
+            self.sink.bump_team_signal();
+        }
+        self.sink.forget(id);
         self.runtime.forget(id)?;
         self.first_message_prefixes
             .lock()
@@ -1319,24 +1472,31 @@ impl SessionService {
         id: &str,
         before_seq: Option<i64>,
         limit: u32,
-    ) -> Result<crate::model::TranscriptPage> {
+    ) -> Result<TranscriptPage> {
         let conn = self.db.conn();
         queries::get(&conn, id)?;
         queries::transcript_page(&conn, id, before_seq, limit)
     }
 
-    pub fn open(&self, id: &str) -> Result<Vec<TranscriptItem>> {
-        let (items, session) = {
+    /// Read task history for the team without changing focus or unread state.
+    pub fn task_transcript(&self, id: &str) -> Result<Vec<TranscriptItem>> {
+        let conn = self.db.conn();
+        queries::get(&conn, id)?;
+        queries::task_transcript(&conn, id)
+    }
+
+    pub fn open(&self, id: &str, limit: u32) -> Result<TranscriptPage> {
+        let (page, session) = {
             let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
             let conn = self.db.conn();
-            queries::get(&conn, id)?;
-            let items = queries::transcript(&conn, id)?;
+            let page =
+                queries::open_transcript_page(&conn, id, limit, self.runtime.has_pending(id))?;
             queries::mark_read(&conn, id, false)?;
             *focused = Some(id.into());
-            (items, queries::get(&conn, id)?)
+            (page, queries::get(&conn, id)?)
         };
         self.sink.emit(CoreEvent::SessionChanged(session));
-        Ok(items)
+        Ok(page)
     }
 
     pub fn set_focused(&self, id: Option<String>) {
@@ -1365,13 +1525,30 @@ impl SessionService {
         self.append_event_with_state(id, ev, None)
     }
 
-    /// Apply the remaining hook wait's state in the same transaction as its resolution.
+    /// Apply the remaining wait's state in the same transaction as its resolution.
     pub(crate) fn append_event_with_state(
         &self,
         id: &str,
         ev: AgentEvent,
         remaining: Option<StateInput<'_>>,
     ) -> Result<TranscriptItem> {
+        self.append_event_after_commit(id, ev, remaining, || {})
+    }
+
+    /// Updates in-memory state after persistence, while transcript opens are still excluded.
+    fn append_event_after_commit(
+        &self,
+        id: &str,
+        ev: AgentEvent,
+        remaining: Option<StateInput<'_>>,
+        after_commit: impl FnOnce(),
+    ) -> Result<TranscriptItem> {
+        if matches!(ev, AgentEvent::Unknown { .. }) {
+            return Err(CoreError::coded(
+                ErrorCode::UnknownTranscriptReadOnly,
+                "unknown transcript events are read-only",
+            ));
+        }
         let ticket_pattern = if matches!(ev, AgentEvent::UserMessage { .. }) {
             let session = self.get(id)?;
             self.projects
@@ -1425,7 +1602,11 @@ impl SessionService {
                 (&session.ticket, ticket_pattern.as_deref(), &ev)
             {
                 let has_user: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM transcript WHERE session_id = ?1 AND json_extract(event_json, '$.type') = 'user_message')", [id], |r| r.get(0))?;
+                    "SELECT EXISTS(SELECT 1 FROM transcript WHERE session_id = ?1
+                     AND CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.type') END = 'user_message')",
+                    [id],
+                    |r| r.get(0),
+                )?;
                 if !has_user {
                     session.ticket = crate::ledger::ticket::detect_ticket(
                         pattern,
@@ -1456,23 +1637,48 @@ impl SessionService {
             queries::append(&tx, &session, &item, focused.as_deref() == Some(id))?;
             let session = queries::get(&tx, id)?;
             tx.commit()?;
+            after_commit();
+
             (item, session)
         };
+        if matches!(session.team, Some(TeamRole::Worker { .. })) {
+            self.sink.bump_team_signal();
+        }
         self.sink.emit(CoreEvent::TranscriptAppended {
             session_id: id.into(),
             item: item.clone(),
         });
-        self.sink.emit(CoreEvent::SessionChanged(session));
+        self.sink.emit_session_changed(session, false);
         Ok(item)
     }
 
     pub fn set_state_input(&self, id: &str, input: StateInput<'_>) -> Result<Session> {
-        let (session, changed) = {
+        self.apply_state_input(id, input, |changed| {
+            if changed {
+                self.sink.emit(CoreEvent::LostChanged);
+            }
+        })
+    }
+
+    pub(crate) fn set_restore_state(
+        &self,
+        id: &str,
+        input: StateInput<'_>,
+    ) -> Result<(Session, bool)> {
+        let mut lost_changed = false;
+        let session = self.apply_state_input(id, input, |changed| lost_changed = changed)?;
+        Ok((session, lost_changed))
+    }
+
+    fn apply_state_input(
+        &self,
+        id: &str,
+        input: StateInput<'_>,
+        lost_written: impl FnOnce(bool),
+    ) -> Result<Session> {
+        let (session, changed, lost_changed) = {
             let conn = self.db.conn();
             let mut session = queries::get(&conn, id)?;
-            if matches!(input, StateInput::Woke | StateInput::Spawned) {
-                hooks::lifecycle::record_team_boot(&conn, id)?;
-            }
             if matches!(
                 input,
                 StateInput::Slept
@@ -1488,20 +1694,41 @@ impl SessionService {
                 session.updated_at = now_rfc3339();
                 queries::save(&conn, &session)?;
             }
-            (session, changed)
+            let lost_changed = matches!(input, StateInput::Woke | StateInput::Spawned)
+                && hooks::lifecycle::record_team_boot(&conn, id)?;
+            (session, changed, lost_changed)
         };
+        lost_written(lost_changed);
         if changed {
+            if matches!(session.team, Some(TeamRole::Worker { .. })) {
+                self.sink.bump_team_signal();
+            }
             self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         }
         Ok(session)
     }
 
     pub(crate) fn record_team_stop(&self, id: &str) -> Result<()> {
-        hooks::lifecycle::record_team_stop(
-            &self.db.conn(),
-            id,
-            hooks::lifecycle::windows_boot_marker,
-        )
+        let changed = {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let changed =
+                hooks::lifecycle::record_team_stop(&tx, id, hooks::lifecycle::windows_boot_marker)?;
+            tx.commit()?;
+            changed
+        };
+        if changed {
+            self.sink.emit(CoreEvent::LostChanged);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn event_sink(&self) -> Arc<dyn EventSink> {
+        self.sink.inner.clone()
+    }
+
+    pub(crate) fn recovery_service(&self) -> crate::recovery::RecoveryService {
+        crate::recovery::RecoveryService::new(self.db.clone()).with_sink(self.event_sink())
     }
 
     /// First-prompt naming (S-CW-9, S-SE-12): independent title/branch switches;
@@ -1512,7 +1739,7 @@ impl SessionService {
         }
         hooks::first_prompt::rename_from_first_message(
             &self.db,
-            self.sink.as_ref(),
+            &self.sink,
             &self.settings.get()?,
             id,
             text,
@@ -1579,7 +1806,7 @@ mod team_tests {
         let events = sink.events().len();
         for id in [&ordinary.id, &worker.id, &"missing".to_string()] {
             assert!(
-                matches!(svc.create_worker(input(), id, PermissionMode::AcceptEdits), Err(CoreError::Invalid(text)) if text == "team lead not found")
+                matches!(svc.create_worker(input(), id, PermissionMode::AcceptEdits), Err(CoreError::Coded { code: ErrorCode::TeamLeadMissing, detail } ) if detail == "team lead not found")
             );
         }
         assert_eq!(svc.list().unwrap().len(), count);
@@ -1741,7 +1968,7 @@ mod team_tests {
         let count = svc.list().unwrap().len();
         let events = sink.events().len();
         assert!(
-            matches!(svc.create_worker(input(), &lead.id, PermissionMode::Bypass), Err(CoreError::Invalid(text)) if text == "a team worker never runs in bypass")
+            matches!(svc.create_worker(input(), &lead.id, PermissionMode::Bypass), Err(CoreError::Coded { code: ErrorCode::WorkerBypassRefused, detail } ) if detail == "a team worker never runs in bypass")
         );
         assert!(svc
             .create_worker(input(), "missing-lead", PermissionMode::AcceptEdits)

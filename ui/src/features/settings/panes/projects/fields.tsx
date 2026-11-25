@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Api } from "../../../../ipc/api";
 import type { WorktreeSettings } from "../../../../bindings/WorktreeSettings";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { useSettingsBlock } from "../../useSettingsBlock";
 import { SettingsRow } from "../../primitives/SettingsRow";
@@ -13,7 +13,7 @@ const queues = new WeakMap<Api, Promise<unknown>>();
 export function useWorktreeEditor() {
   const api = useApi();
   const [value, replace] = useSettingsBlock("worktree");
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const save = (id: string, patch: Partial<WorktreeSettings> | ((latest: WorktreeSettings) => Partial<WorktreeSettings>)) => {
     const result = (queues.get(api) ?? Promise.resolve()).then(async () => {
       try {
@@ -21,7 +21,7 @@ export function useWorktreeEditor() {
         await replace({ ...latest, ...(typeof patch === "function" ? patch(latest) : patch) });
         setErrors(old => ({ ...old, [id]: "" }));
         return true;
-      } catch (error) { setErrors(old => ({ ...old, [id]: errorText(error) })); return false; }
+      } catch (error) { setErrors(old => ({ ...old, [id]: describeError(error) })); return false; }
     });
     queues.set(api, result);
     return result;
@@ -31,7 +31,7 @@ export function useWorktreeEditor() {
 
 /** A draft commits on blur or Enter, never on each script keystroke. */
 export function DraftRow({ id, label, description, error, value, save, multiline, placeholder }: {
-  id: string; label: string; description: string; error?: string; value: string; save(value: string): Promise<boolean>;
+  id: string; label: string; description: string; error?: string | DescribedError; value: string; save(value: string): Promise<boolean>;
   multiline?: boolean; placeholder?: string;
 }) {
   const [draft, setDraft] = useState(value);

@@ -202,7 +202,7 @@ fn testing_an_unreachable_connection_reports_connect_without_saving() {
 // S-DB-1
 #[test]
 fn core_opens_with_a_lazy_postgres_service() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
     assert!(core.pg.list().unwrap().is_empty());
     let saved = core.pg.save(input("Offline")).unwrap();

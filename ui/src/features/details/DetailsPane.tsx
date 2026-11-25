@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Account } from "../../bindings/Account";
 import { formatDateTime, useT, type Key } from "../../i18n";
+import type { Api } from "../../ipc/api";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
 import { useHosts } from "../../state/hosts";
 import { useLedger } from "../../state/ledger";
@@ -10,8 +11,9 @@ import { formatRam, useMonitor, useMonitorPolling } from "../../state/monitor";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useUi, type DetailsTab } from "../../state/ui";
+import { ErrorState } from "../../ui/ErrorState";
 import { flash } from "../../ui/flash";
-import { composing } from "../../ui/hotkeys";
+import { composing, isLocalEscape } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
@@ -21,6 +23,7 @@ import "./details.css";
 
 // Keep in sync with the Details overlay breakpoint in app/layout.css.
 const DETAILS_OVERLAY = "(max-width: 1099px)";
+export const NOTE_SAVE_MS = 800;
 
 const detailsToggle = () => document.querySelector<HTMLButtonElement>('button[aria-controls="session-details"]');
 
@@ -31,7 +34,7 @@ function dismissDetails(event: Event, button = detailsToggle()) {
 }
 
 export function dismissDetailsOnEscape(event: KeyboardEvent): boolean {
-  if (event.key !== "Escape" || composing(event) || anyOpen() ||
+  if (event.key !== "Escape" || composing(event) || isLocalEscape(event) || anyOpen() ||
       !document.getElementById("session-details") || !window.matchMedia(DETAILS_OVERLAY).matches) return false;
   event.stopPropagation();
   dismissDetails(event);
@@ -44,10 +47,139 @@ const TABS: { key: DetailsTab; label: Key }[] = [
   { key: "files", label: "details.tab.files" },
 ];
 
+type NoteView = {
+  text: string;
+  saved: boolean;
+  error: DescribedError | null;
+};
+
+type NoteDraft = {
+  view: NoteView;
+  savedText: string;
+  timer?: ReturnType<typeof setTimeout>;
+  saving: boolean;
+  flushQueued: boolean;
+  notify?: (view: NoteView) => void;
+};
+
+// Pending saves and failures survive closing and reopening the pane during this app session.
+const pendingNotes = new WeakMap<Api, Map<string, NoteDraft>>();
+
+function SessionNote({ sessionId, note }: { sessionId: string; note: string }) {
+  const t = useT();
+  const api = useApi();
+  const errorId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const errorBlock = useRef<HTMLDivElement>(null);
+  const [draft] = useState<NoteDraft>(() => pendingNotes.get(api)?.get(sessionId) ?? {
+    view: { text: note, saved: false, error: null },
+    savedText: note,
+    saving: false,
+    flushQueued: false,
+  });
+  const [view, setView] = useState(draft.view);
+
+  const publish = useCallback((view: NoteView) => {
+    draft.view = view;
+    draft.notify?.(view);
+  }, [draft]);
+
+  const save = useCallback(async (): Promise<void> => {
+    clearTimeout(draft.timer);
+    draft.timer = undefined;
+    if (draft.saving) {
+      draft.flushQueued = true;
+      return;
+    }
+    const text = draft.view.text;
+    if (text === draft.savedText) {
+      pendingNotes.get(api)?.delete(sessionId);
+      return;
+    }
+
+    draft.saving = true;
+    try {
+      await api.sessionUpdate(sessionId, { note: text });
+      draft.savedText = text;
+      if (draft.view.text === text) {
+        pendingNotes.get(api)?.delete(sessionId);
+        publish({ text, saved: true, error: null });
+      }
+    } catch (error) {
+      if (draft.view.text === text) {
+        publish({ text, saved: false, error: describeError(error) });
+      }
+    } finally {
+      draft.saving = false;
+      if (draft.flushQueued) {
+        draft.flushQueued = false;
+        if (draft.view.text !== text) void save();
+      }
+    }
+  }, [api, draft, publish, sessionId]);
+
+  useEffect(() => {
+    draft.notify = view => {
+      if (view.saved && errorBlock.current?.contains(document.activeElement)) field.current?.focus();
+      setView(view);
+    };
+    setView(draft.view);
+    return () => {
+      draft.notify = undefined;
+      if (draft.timer !== undefined) void save();
+    };
+  }, [draft, save]);
+
+  useEffect(() => {
+    // Follow edits made elsewhere only while this field has no unsaved edit or write in flight.
+    if (draft.saving || draft.view.text !== draft.savedText || note === draft.savedText) return;
+    draft.savedText = note;
+    publish({ text: note, saved: false, error: null });
+  }, [draft, note, publish]);
+
+  function change(text: string) {
+    let notes = pendingNotes.get(api);
+    if (!notes) pendingNotes.set(api, notes = new Map());
+    notes.set(sessionId, draft);
+    publish({ text, saved: false, error: null });
+    clearTimeout(draft.timer);
+    draft.flushQueued = false;
+    draft.timer = setTimeout(() => void save(), NOTE_SAVE_MS);
+  }
+
+  return (
+    <div className="dt-note">
+      <label htmlFor={`${errorId}-field`}>
+        {t("details.note")}
+      </label>
+      <textarea
+        ref={field}
+        id={`${errorId}-field`}
+        className="textarea"
+        value={view.text}
+        rows={3}
+        placeholder={t("details.notePh")}
+        aria-invalid={view.error ? true : undefined}
+        aria-describedby={view.error ? errorId : undefined}
+        onChange={e => change(e.currentTarget.value)}
+        onBlur={() => void save()}
+      />
+      <small className="dt-note-status" aria-live="polite" role="status">
+        {view.saved ? t("details.noteSaved") : ""}
+      </small>
+      {view.error ? (
+        <div ref={errorBlock} id={errorId}>
+          <ErrorState title={t("details.noteSaveFailed")} error={view.error} onRetry={() => void save()} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * The right column of the chat view (S-DT-1, S-DT-2), in tabs (user decision 17/11/2026). Details: where a session lives
  * (project, repo, worktree, branch, base, host), who runs it (agent, account), its ticket and start time, then its note (saved
- * when the box loses focus and the text changed), its parent and children, and the buttons that open the worktree in VS Code
+ * on pause, blur or close), its parent and children, and the buttons that open the worktree in VS Code
  * or in Explorer. A session with no worktree (a folder project) has no worktree, branch, base or buttons. Changes: the
  * worktree's git changes (S-CG-*), counted on the tab whichever tab is open, so that tab's panel stays mounted (hidden).
  * Files: the session's folder as a tree (S-DT-4), mounted only while its tab is open.
@@ -105,7 +237,7 @@ export function DetailsPane(props: { sessionId: string }) {
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const account =
     session.account_id === null ? t("details.accountDefault") : accounts === null ? t("details.loading") : (accounts.find(a => a.id === session.account_id)?.label ?? session.account_id);
-  const fail = (e: unknown) => flash(errorText(e));
+  const fail = (e: unknown) => flash(describeError(e));
   const value = (text: string | null | undefined, mono = false, description?: string, empty = false) => {
     const label = text?.trim() ? text : t("details.none");
     return <Tooltip content={description ?? label}><span aria-label={description} className={`dt-value${mono ? " dt-mono" : ""}${!text?.trim() || empty ? " empty" : ""}`}>{label}</span></Tooltip>;
@@ -204,22 +336,7 @@ export function DetailsPane(props: { sessionId: string }) {
           ))}
         </dl>
 
-        <label className="dt-note">
-          <span>{t("details.note")}</span>
-          {/* uncontrolled: the key starts it over when the note changes elsewhere (the Edit details menu) */}
-          <textarea
-            className="textarea"
-            key={`${session.id}:${session.note}`}
-            defaultValue={session.note}
-            rows={3}
-            placeholder={t("details.notePh")}
-            aria-label={t("details.note")}
-            onBlur={e => {
-              const note = e.currentTarget.value;
-              if (note !== session.note) api.sessionUpdate(session.id, { note }).catch(fail);
-            }}
-          />
-        </label>
+        <SessionNote key={session.id} sessionId={session.id} note={session.note} />
 
         {parent ? (
           <div className="dt-links" role="group" aria-label={t("details.parent")}>

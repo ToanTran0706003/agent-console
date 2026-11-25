@@ -632,7 +632,7 @@ mod tests {
                 false
             }
         }
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let (entered_tx, entered_rx) = mpsc::channel();
         let (finish_tx, finish_rx) = mpsc::channel();
         let runtime = Arc::new(Runtime(std::sync::atomic::AtomicBool::new(false)));
@@ -704,12 +704,12 @@ mod tests {
     fn rig(
         alias: &str,
     ) -> (
-        tempfile::TempDir,
+        crate::testing::TestDir,
         Core,
         crate::model::Session,
         crate::model::Host,
     ) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open_with_runtime(dir.path(), RecordingSink::new(), Arc::new(NoopRuntime))
             .unwrap();
         let project = core

@@ -3,6 +3,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FakeApi } from "../../ipc/fake";
 import { useHosts } from "../../state/hosts";
+import { useSessions } from "../../state/sessions";
 import { renderWithApi } from "../../test/render";
 import { HostsSection } from "./HostsSection";
 
@@ -15,10 +16,13 @@ async function setup(state: "running" | "stopped" | "unreachable" | "unknown" = 
   api.seed.monitorSnapshots[1] = { ...local, host_id: "database-id", state, sample: { ...local.sample!, cpu_pct: 37, ram_used_mb: 4096, ram_total_mb: 8192 } };
   const watch = vi.spyOn(api, "monitorWatch");
   const view = renderWithApi(<HostsSection />, api);
-  await act(async () => { useHosts.setState({ hosts: [
-    LOCAL,
-    { id: "database-id", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true, target: null, work_root: null },
-  ] }); });
+  await act(async () => {
+    useHosts.setState({ hosts: [
+      LOCAL,
+      { id: "database-id", kind: "wsl", name: "Ubuntu", distro: "Ubuntu", enabled: true, target: null, work_root: null },
+    ] });
+    await useSessions.getState().load(api);
+  });
   return { api, watch, view };
 }
 // S-VM-2
@@ -44,7 +48,10 @@ test.each(["stopped", "unknown", "unreachable"] as const)("%s row has no stale p
 // S-SB-2
 test("one enabled host still shows the Máy chủ section: heading, its row with usage, and the info button", async () => {
   const view = renderWithApi(<HostsSection />);
-  await act(async () => { useHosts.setState({ hosts: [LOCAL] }); });
+  await act(async () => {
+    useHosts.setState({ hosts: [LOCAL] });
+    await useSessions.getState().load(view.api);
+  });
   expect(screen.getByText("Máy chủ")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Máy này.*phiên/ })).toHaveTextContent(/CPU \d+% · RAM \d+%/);
   fireEvent.click(screen.getByRole("button", { name: "Thông tin máy này" }));
@@ -64,8 +71,11 @@ test("two enabled hosts render both rows, each with its own info button", async 
 
 // S-SB-2
 test("a disabled host has no row", async () => {
-  renderWithApi(<HostsSection />);
-  await act(async () => { useHosts.setState({ hosts: [LOCAL, { ...LOCAL, id: "wsl:Debian", kind: "wsl", name: "Debian", distro: "Debian", enabled: false }] }); });
+  const { api } = renderWithApi(<HostsSection />);
+  await act(async () => {
+    useHosts.setState({ hosts: [LOCAL, { ...LOCAL, id: "wsl:Debian", kind: "wsl", name: "Debian", distro: "Debian", enabled: false }] });
+    await useSessions.getState().load(api);
+  });
   expect(screen.getAllByRole("button", { name: /phiên/ })).toHaveLength(1);
   expect(screen.queryByRole("button", { name: /Debian/ })).toBeNull();
 });

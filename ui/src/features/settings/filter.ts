@@ -1,6 +1,7 @@
-import type { t as translate } from "../../i18n";
+import { t as translate, type UiLanguage } from "../../i18n";
+import type { Project } from "../../bindings/Project";
 import type { IconName } from "../../ui/Icon";
-import { paneEntries, type SettingsPane, type SettingsRegistry } from "./registry";
+import { paneEntries, settingsPanes, type SettingsPane, type SettingsRegistry } from "./registry";
 
 export function fold(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
@@ -32,6 +33,26 @@ export function buildSettingsIndex(panes: SettingsPane[], registry: SettingsRegi
       description: entry.descKey ? t(entry.descKey, entry.descParams?.(t)) : "", icon: pane.icon, kind: "entry" as const, keywords: entry.keywords ?? [],
     })),
   ]);
+}
+
+const panesByRegistry = new WeakMap<SettingsRegistry, WeakMap<Project[], Partial<Record<UiLanguage, SettingsPane[]>>>>();
+const indexesByPanes = new WeakMap<SettingsPane[], WeakMap<SettingsRegistry, Partial<Record<UiLanguage, SettingsSearchItem[]>>>>();
+
+export function settingsPanesFor(language: UiLanguage, projects: Project[], registry: SettingsRegistry): SettingsPane[] {
+  const byProjects = panesByRegistry.get(registry) ?? new WeakMap();
+  panesByRegistry.set(registry, byProjects);
+  const byLanguage = byProjects.get(projects) ?? {};
+  byProjects.set(projects, byLanguage);
+  // Hidden projects have a translated suffix in their pane title.
+  return byLanguage[language] ??= settingsPanes(registry, projects);
+}
+
+export function settingsIndexFor(language: UiLanguage, panes: SettingsPane[], registry: SettingsRegistry): SettingsSearchItem[] {
+  const byRegistry = indexesByPanes.get(panes) ?? new WeakMap();
+  indexesByPanes.set(panes, byRegistry);
+  const byLanguage = byRegistry.get(registry) ?? {};
+  byRegistry.set(registry, byLanguage);
+  return byLanguage[language] ??= buildSettingsIndex(panes, registry, translate);
 }
 
 function score(value: string, query: string, base: number): number {

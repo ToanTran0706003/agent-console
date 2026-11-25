@@ -1,3 +1,5 @@
+import { describeError } from "../../ipc/errorText";
+import { ErrorMessage } from "../../ui/ErrorState";
 import type { CleanupRun } from "../../bindings/CleanupRun";
 import { formatDateTime, useT } from "../../i18n";
 import { useSessions } from "../../state/sessions";
@@ -13,8 +15,10 @@ export function ActivityList({ runs }: { runs: CleanupRun[] }) {
   const sessions = useSessions(s => s.byId);
   if (!runs.length) return <p className="settings-description settings-empty">{t("settings.wc.never")}</p>;
   const formatter = new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  return <div className="cleanup-activity">{runs.map((run, index) => <div key={`${run.at}-${index}`}>
-    {run.error && <p className="settings-error" role="status"><Icon name="alert" size={14} />{t("settings.wc.runError", { when: formatDateTime(run.at), error: run.error })}</p>}
+  return <div className="cleanup-activity">{runs.map((run, index) => {
+    const failure = run.error ? describeError(run.error) : null;
+    return <div key={`${run.at}-${index}`}>
+    {failure && <div className="settings-error" role="status"><Icon name="alert" size={14} /><ErrorMessage error={{ ...failure, title: t("settings.wc.runError", { when: formatDateTime(run.at), error: failure.title }) }} /></div>}
     <Disclosure defaultOpen={index === 0}
     title={`${formatter.format(new Date(run.at))} · ${t(`settings.wc.trigger.${run.trigger}`)} · ${run.error ? `${t("settings.wc.couldNotFinish")} · ` : ""}${t("settings.wc.summary", { removed: run.removed.length, kept: run.kept_count, failed: run.errors.length })}`}>
     {!!run.removed.length && <><h4>{t("settings.wc.removed", { count: run.removed.length })}</h4><ul className="cleanup-list">{run.removed.map(removed => {
@@ -28,6 +32,7 @@ export function ActivityList({ runs }: { runs: CleanupRun[] }) {
       </li>;
     })}</ul></>}
     <p className="settings-description">{t("settings.wc.kept", { count: run.kept_count })}</p>
-    {!!run.errors.length && <><h4>{t("settings.wc.failed", { count: run.errors.length })}</h4><ul className="cleanup-list">{run.errors.map(error => <li className="cleanup-receipt" key={error.session_id}><span>{sessions[error.session_id]?.title || t("settings.wc.unknownSession")}</span><span className="settings-error">{error.error}</span></li>)}</ul></>}
-  </Disclosure></div>)}</div>;
+    {!!run.errors.length && <><h4>{t("settings.wc.failed", { count: run.errors.length })}</h4><ul className="cleanup-list">{run.errors.map(error => <li className="cleanup-receipt" key={error.session_id}><span>{sessions[error.session_id]?.title || t("settings.wc.unknownSession")}</span><div className="settings-error"><ErrorMessage error={describeError(error.error)} /></div></li>)}</ul></>}
+  </Disclosure></div>;
+  })}</div>;
 }

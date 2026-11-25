@@ -1,26 +1,23 @@
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useRef, useState } from "react";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
 import type { Host } from "../../bindings/Host";
 import type { HostInfo } from "../../bindings/HostInfo";
 import type { Sample } from "../../bindings/Sample";
 import type { ListeningPort } from "../../bindings/ListeningPort";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
-import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
-import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
-import { terminalTheme } from "../terminal/theme";
-import { flash } from "../../ui/flash";
 import { formatGb, formatRam, useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
 import { useSessions } from "../../state/sessions";
-import { FOCUSABLE, Modal } from "../../ui/Modal";
+import { Modal } from "../../ui/Modal";
 import { Sparkline } from "../../ui/Sparkline";
 import { Tooltip } from "../../ui/Tooltip";
 import { HostHealth } from "./HostHealth";
 import { LostSessions } from "./LostSessions";
+import { HostTerminal as QuickTerminal } from "./HostTerminal";
+import { PrepareHost } from "./PrepareHost";
 import "./host-panel.css";
 import "@xterm/xterm/css/xterm.css";
 
@@ -28,92 +25,6 @@ export const monitorHostId = (host: Host): string => host.id;
 
 const validPort = (port: number) => Number.isInteger(port) && port > 0 && port <= 65535;
 const posixPath = (path: string | null | undefined): path is string => !!path && /^\/(?!\/)/.test(path) && !/[\\\x00-\x1f\x7f]/.test(path) && !path.split("/").includes("..");
-
-/** An ephemeral PTY belongs to this mount, including an open that finishes after close. */
-function QuickTerminal({ hostId }: { hostId: string }) {
-  const api = useApi();
-  const t = useT();
-  const container = useRef<HTMLDivElement>(null);
-  const settings = useSettings(s => s.settings?.terminal ?? SETTINGS_BLOCK_DEFAULTS.terminal);
-  const [opening, setOpening] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const initialSettings = useRef(settings);
-  const terminal = useRef<Terminal | null>(null);
-  useEffect(() => { terminal.current?.textarea?.setAttribute("aria-label", t("terminal.inputLabel")); }, [t]);
-  useEffect(() => {
-    if (!container.current) return;
-    let live = true;
-    let key: string | null = null;
-    let killed = false;
-    setOpening(true); setFailed(false);
-    const options = initialSettings.current;
-    Terminal.strings.promptLabel = t("terminal.inputLabel");
-    const term = new Terminal({ fontSize: options.font_size, fontFamily: options.font_family, cursorBlink: options.cursor_blink, scrollback: options.scrollback, theme: terminalTheme(options) });
-    terminal.current = term;
-    const fit = new FitAddon();
-    term.loadAddon(fit); term.open(container.current); fit.fit();
-    term.textarea?.setAttribute("aria-label", t("terminal.inputLabel"));
-    const el = container.current;
-    term.attachCustomKeyEventHandler(e => {
-      if (e.ctrlKey && e.key === "Tab") {
-        if (e.type === "keydown") {
-          e.preventDefault();
-          const items = [...(el.closest('[role="dialog"]') ?? document).querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && !el.contains(item) && !item.closest("[hidden], [inert]"));
-          const after = (item: HTMLElement) => (el.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-          (e.shiftKey ? items.filter(item => !after(item)).at(-1) ?? items.at(-1) : items.find(after) ?? items[0])?.focus();
-        }
-        return false;
-      }
-      return true;
-    });
-    const kill = () => {
-      if (!key || killed) return;
-      killed = true;
-      void api.ptyKill(key).catch(e => flash(errorText(e)));
-    };
-    let resizeFrame: number | undefined;
-    let resizeTimer: number | undefined;
-    let ptySize = { cols: term.cols, rows: term.rows };
-    const resize = () => {
-      if (!live || resizeFrame !== undefined) return;
-      resizeFrame = window.requestAnimationFrame(() => {
-        resizeFrame = undefined;
-        if (!live) return;
-        fit.fit();
-        window.clearTimeout(resizeTimer);
-        resizeTimer = window.setTimeout(() => {
-          if (!key || !live || (ptySize.cols === term.cols && ptySize.rows === term.rows)) return;
-          ptySize = { cols: term.cols, rows: term.rows };
-          void api.ptyResize(key, ptySize.cols, ptySize.rows).catch(() => {});
-        }, 100);
-      });
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(container.current);
-    const input = term.onData(data => { if (key && live) void api.ptyWrite(key, data).catch(e => flash(errorText(e))); });
-    queueMicrotask(() => {
-      if (!live) return;
-      ptySize = { cols: term.cols, rows: term.rows };
-      void api.hostQuickTerminal(hostId, ptySize.cols, ptySize.rows, data => { if (live) term.write(data); }).then(id => {
-        key = id;
-        if (!live) kill();
-        else { setOpening(false); resize(); term.focus(); }
-      }, e => { if (live) { setOpening(false); setFailed(true); flash(errorText(e)); } });
-    });
-    return () => {
-      live = false; observer.disconnect();
-      if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame);
-      window.clearTimeout(resizeTimer);
-      input?.dispose(); kill(); term.dispose(); terminal.current = null;
-    };
-  }, [api, hostId, retry]);
-  return <section>
-    {opening && <p role="status">{t("vm22.opening")}</p>}
-    {failed && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRetry(n => n + 1)}>{t("vm22.retry")}</button>}
-    <div ref={container} data-modal-terminal style={{ height: 220, minWidth: 0 }} />
-  </section>;
-}
 
 function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   const api = useApi();
@@ -124,9 +35,10 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<DescribedError | string>("");
   const busyRef = useRef(false);
   const [quick, setQuick] = useState(false);
+  const [prepare, setPrepare] = useState(false);
   const live = useRef(false);
   const allowed = useRef(eligible);
   allowed.current = eligible;
@@ -149,16 +61,18 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   async function act(action: string, run: () => Promise<void>) {
     if (!allowed.current || busyRef.current) return;
     busyRef.current = true; setBusy(action); setError("");
-    try { await run(); } catch (e) { if (stillAllowed()) setError(errorText(e)); }
+    try { await run(); } catch (e) { if (stillAllowed()) setError(describeError(e)); }
     finally { busyRef.current = false; if (live.current) setBusy(null); }
   }
   return <section style={{ display: "grid", gap: 8 }}>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
       <button type="button" className="btn btn-ghost btn-sm" disabled={!eligible || !!busy || !path} aria-busy={busy === "vscode"} onClick={() => void act("vscode", () => api.hostOpenVscode(host.id, path!))}>{t(busy === "vscode" ? "vm22.opening" : "vm22.vscode")}</button>
+      {host.enabled && (host.kind === "wsl" || host.kind === "ssh") && <button type="button" className="btn btn-outline btn-sm" aria-expanded={prepare} onClick={() => setPrepare(open => !open)}>{t("op14.title")}</button>}
       <button type="button" className="btn btn-ghost btn-sm" disabled={!eligible || !!busy} aria-expanded={quick} onClick={() => setQuick(open => !open)}>{t(quick ? "vm22.closeQuick" : "vm22.quick")}</button>
     </div>
     {quick && eligible && <QuickTerminal hostId={host.id} />}
-    {error && <p className="modal-error" role="alert">{error}</p>}
+    {prepare && host.enabled && <PrepareHost host={host} eligible={eligible} onQuickTerminal={() => { setQuick(true); requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-modal-terminal] textarea")?.focus()); }} />}
+    {error && <div className="modal-error" role="alert"><ErrorMessage error={error} /></div>}
     <h3>{t("vm22.ports")}</h3>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
     {eligible && (failed ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRetry(n => n + 1)}>{t("vm22.retry")}</button> : ports === null ? <p>{t("vm22.loading")}</p> : ports.length === 0 ? <p>{t("vm22.emptyPorts")}</p> : ports.map(row => <div key={row.port}>
@@ -191,9 +105,9 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const [infoFailed, setInfoFailed] = useState(false);
   const [reopening, setReopening] = useState(false);
   const reopenPending = useRef<object | null>(null);
-  const [reopenError, setReopenError] = useState("");
+  const [reopenError, setReopenError] = useState<DescribedError | null>(null);
   useEffect(() => {
-    reopenPending.current = null; setReopening(false); setReopenError("");
+    reopenPending.current = null; setReopening(false); setReopenError(null);
     return () => { reopenPending.current = null; };
   }, [hostId]);
   useEffect(() => {
@@ -224,11 +138,11 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   async function reopen() {
     if (reopenPending.current) return;
     const request = {};
-    reopenPending.current = request; setReopening(true); setReopenError("");
+    reopenPending.current = request; setReopening(true); setReopenError(null);
     try { await api.monitorReopen(hostId); }
     catch (e) {
       if (reopenPending.current !== request) return;
-      setReopenError(errorText(e));
+      setReopenError(describeError(e));
       reopenPending.current = null; setReopening(false);
     }
   }
@@ -238,7 +152,7 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
     {!snapshot ? <p>{t("vm09.loading")}</p> : snapshot.state === "no_data" ? <section className="host-panel" aria-label={t("ub20.noData")}>
       <h3>{t("ub20.noData")}</h3>
       <button type="button" className="btn btn-ghost btn-sm" disabled={reopening} aria-busy={reopening} onClick={() => void reopen()}>{t("ub20.reopen")}</button>
-      {reopenError && <p className="modal-error" role="alert">{t("ub20.reopenFailed", { detail: reopenError })}</p>}
+      {reopenError && <div className="modal-error" role="alert"><ErrorMessage error={reopenError} title={t("ub20.reopenFailed")} /></div>}
     </section> : snapshot.state !== "running" ? <p>{t(snapshot.state === "stopped" ? "vm09.stoppedDescription" : "vm09.unavailable")}</p> : <div className="host-panel">
       {ubuntu && <HostHealth health={snapshot.health} disks={snapshot.disks} />}
       {hostId.startsWith("wsl:") && <p>{t("vm09.sharedWsl")}</p>}

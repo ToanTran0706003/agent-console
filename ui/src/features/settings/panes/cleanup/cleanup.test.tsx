@@ -117,6 +117,26 @@ it.each(["en", "vi"] as const)("S-SE-13 status shows relative and absolute next 
   expect(status.getByText(language === "en" ? /Freed: 1.5 KB/ : /Đã giải phóng: 1,5 KB/)).toHaveTextContent(formatDateTime(run.at));
 });
 
+// S-GL-13
+it.each([
+  ["internal", "Repository is unavailable", null],
+  ["worktree_dirty", "Worktree has changes", "The worktree has uncommitted changes"],
+] as const)("copies the displayed cleanup status title for %s", async (code, detail, specificTitle) => {
+  const { api } = setup();
+  api.seed.settings.cleanup.runs = [{ ...run, freed_bytes: null, error: `[${code}] ${detail}` }];
+  const { container, user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  await screen.findByRole("switch", { name: "Delete merged worktrees" });
+  const row = within(container.querySelector<HTMLElement>('[data-row="cleanup.status"]')!);
+  const status = await row.findByRole("status");
+  const title = specificTitle ?? `Run ${formatDateTime(run.at)} couldn't finish`;
+  if (specificTitle) expect(status).not.toHaveTextContent("couldn't finish");
+  await user.click(row.getByRole("button", { name: "Copy details" }));
+  expect(await navigator.clipboard.readText()).toBe(`${title}\n\n[${code}] ${detail}`);
+  expect(status).toHaveTextContent(title);
+  expect(status).toHaveTextContent(formatDateTime(run.at));
+  expect(status).not.toHaveTextContent("Something went wrong");
+});
+
 // S-SE-13: wc.12a keeps failed empty runs visible in both status and history.
 it.each(["en", "vi"] as const)("S-SE-13 run-level errors have time, danger icon and status semantics in %s", async language => {
   const { api } = setup();
@@ -130,7 +150,10 @@ it.each(["en", "vi"] as const)("S-SE-13 run-level errors have time, danger icon 
     const failure = area.getByRole("status");
     expect(failure).toBeVisible();
     expect(failure).toHaveClass("settings-error");
-    expect(failure).toHaveTextContent("Repository is unavailable");
+    expect(failure).toHaveTextContent(area === row
+      ? t("settings.wc.runFailed", { when: formatDateTime(run.at) })
+      : language === "en" ? "Something went wrong" : "Đã xảy ra lỗi");
+    expect(area.getByText("Repository is unavailable")).not.toBeVisible();
     expect(failure).toHaveTextContent(formatDateTime(run.at));
     expect(failure.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   }
@@ -340,7 +363,8 @@ it("S-SE-13 activity opens only the newest run and shows branches and errors", a
   expect(await screen.findByRole("button", { name: /Clean up now.*1 removed.*3 kept.*1 failed/ })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("button", { name: /Hourly/ })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByText("feature/orders")).toBeVisible();
-  expect(screen.getByText("Git refused removal")).toBeVisible();
+  expect(screen.getByText("Something went wrong")).toBeVisible();
+  expect(screen.getByText("Git refused removal")).not.toBeVisible();
   expect(screen.getByText("older/branch")).not.toBeVisible();
 });
 
@@ -432,4 +456,15 @@ it("S-SE-13 FakeApi invalidates confirmation on a rule change and caps activity 
   await expect(api.cleanupConfirmRules()).rejects.toThrow("preview cleanup rules again");
   for (let i = 0; i < 22; i++) await api.cleanupRun([]);
   expect(api.seed.settings.cleanup.runs).toHaveLength(20);
+});
+
+// S-GL-13
+it("FakeApi stores the cleanup failure detail in the receipt", async () => {
+  const api = new FakeApi();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, unchanged: true } });
+  const { remove: [candidate] } = await api.cleanupPreview();
+  api.failNext("sessionDelete", "[worktree_dirty] Worktree is dirty");
+  const receipt = await api.cleanupRun([candidate!.session_id]);
+  expect(receipt.errors).toEqual([{ session_id: candidate!.session_id, error: "Worktree is dirty" }]);
+  expect(api.seed.settings.cleanup.runs[0]).toEqual(receipt);
 });

@@ -1,13 +1,16 @@
+use crate::error::ErrorCode;
 use std::{
     collections::HashMap,
     io::Write,
     path::Path,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, Weak},
 };
+
+use rusqlite::{OptionalExtension, Row};
 
 use crate::{
     accounts::AccountService,
-    db::Db,
+    db::{sessions as session_queries, Db},
     events::{CoreEvent, EventSink},
     git::run_git,
     ids::{new_id, now_rfc3339},
@@ -22,7 +25,7 @@ use crate::{
 };
 
 use super::{
-    draft::{build_draft_prompt, normalize_draft, run_draft},
+    draft::{normalize_draft, run_draft, DraftTranscript},
     file::{parse_ledger, render_template, upsert_section},
     ticket::{detect_ticket, validate_ledger_path},
 };
@@ -56,6 +59,25 @@ pub struct LedgerService {
     settings: Arc<SettingsService>,
     sink: Arc<dyn EventSink>,
     writes: Mutex<()>,
+    drafting: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
+}
+
+fn draft_row(row: &Row<'_>) -> rusqlite::Result<LedgerDraft> {
+    let status: String = row.get(5)?;
+    Ok(LedgerDraft {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        project_id: row.get(2)?,
+        ticket: row.get(3)?,
+        body_md: row.get(4)?,
+        status: match status.as_str() {
+            "written" => DraftStatus::Written,
+            "discarded" => DraftStatus::Discarded,
+            _ => DraftStatus::Draft,
+        },
+        created_at: row.get(6)?,
+        written_at: row.get(7)?,
+    })
 }
 
 impl LedgerService {
@@ -121,22 +143,14 @@ impl LedgerService {
             settings,
             sink,
             writes: Mutex::new(()),
+            drafting: Mutex::new(HashMap::new()),
         }
     }
 
     fn saved_draft(&self, id: &str) -> Result<LedgerDraft> {
-        use rusqlite::OptionalExtension;
         self.db.conn().query_row(
             "SELECT id,session_id,project_id,ticket,body_md,status,created_at,written_at FROM ledger_drafts WHERE id=?1",
-            [id], |row| {
-                let status: String = row.get(5)?;
-                Ok(LedgerDraft {
-                    id: row.get(0)?, session_id: row.get(1)?, project_id: row.get(2)?,
-                    ticket: row.get(3)?, body_md: row.get(4)?,
-                    status: match status.as_str() { "written" => DraftStatus::Written, "discarded" => DraftStatus::Discarded, _ => DraftStatus::Draft },
-                    created_at: row.get(6)?, written_at: row.get(7)?,
-                })
-            },
+            [id], draft_row,
         ).optional()?.ok_or_else(|| CoreError::NotFound(format!("ledger draft {id}")))
     }
 
@@ -146,7 +160,10 @@ impl LedgerService {
         let mut draft = self.saved_draft(draft_id)?;
         let project = self.projects.get(&draft.project_id)?;
         let config = project.config.ledger.ok_or_else(|| {
-            CoreError::Invalid("Ledger is not configured for this project".into())
+            CoreError::coded(
+                ErrorCode::LedgerNotConfigured,
+                "Ledger is not configured for this project",
+            )
         })?;
         let path = validate_ledger_path(Path::new(&project.root_path), &config.path)?;
         let md = match std::fs::read_to_string(&path) {
@@ -254,8 +271,40 @@ impl LedgerService {
         Ok(())
     }
 
-    pub async fn draft(&self, session_id: &str) -> Result<DraftResult> {
+    pub async fn draft(&self, session_id: &str, fresh: bool) -> Result<DraftResult> {
+        let gate = {
+            let mut drafting = self.drafting.lock().unwrap_or_else(PoisonError::into_inner);
+            drafting.retain(|_, gate| gate.strong_count() > 0);
+            drafting
+                .get(session_id)
+                .and_then(Weak::upgrade)
+                .unwrap_or_else(|| {
+                    let gate = Arc::new(tokio::sync::Mutex::new(()));
+                    drafting.insert(session_id.into(), Arc::downgrade(&gate));
+                    gate
+                })
+        };
+        // Concurrent opens of the same session must see the row from the first call.
+        let guard = gate.lock_owned().await;
+        if !fresh {
+            let db = self.db.clone();
+            let session_id = session_id.to_owned();
+            let pending = tokio::task::spawn_blocking(move || {
+                db.conn().query_row(
+                    "SELECT id,session_id,project_id,ticket,body_md,status,created_at,written_at FROM ledger_drafts WHERE session_id=?1 AND status='draft' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                    [&session_id], draft_row,
+                ).optional()
+            }).await.map_err(|e| CoreError::Process(e.to_string()))??;
+            if let Some(draft) = pending {
+                return Ok(DraftResult {
+                    draft,
+                    source: DraftSource::Saved,
+                    note: None,
+                });
+            }
+        }
         let sessions = self.sessions.clone();
+        let db = self.db.clone();
         let projects = Arc::clone(&self.projects);
         let accounts = self.accounts.clone();
         let settings = self.settings.clone();
@@ -263,18 +312,20 @@ impl LedgerService {
         let (session, project, config, fields, prompt, account, settings) =
             tokio::task::spawn_blocking(move || -> Result<_> {
                 let session = sessions.get(&session_id)?;
-                let ticket = session
-                    .ticket
-                    .as_deref()
-                    .ok_or_else(|| CoreError::Invalid("Session has no ticket".into()))?;
+                let ticket = session.ticket.as_deref().ok_or_else(|| {
+                    CoreError::coded(ErrorCode::TicketMissing, "Session has no ticket")
+                })?;
                 let project = projects.get(&session.project_id)?;
                 let config = project.config.ledger.as_ref().ok_or_else(|| {
-                    CoreError::Invalid("Ledger is not configured for this project".into())
+                    CoreError::coded(
+                        ErrorCode::LedgerNotConfigured,
+                        "Ledger is not configured for this project",
+                    )
                 })?;
                 let cwd = Path::new(&session.cwd);
                 if let Some(w) = &session.worktree {
                     crate::git::validate_ref_argument(&w.base_ref)
-                        .map_err(|error| CoreError::Invalid(error.to_string()))?;
+                        .map_err(|error| CoreError::coded(error.code(), error.to_string()))?;
                 }
                 let diff = session
                     .worktree
@@ -305,8 +356,28 @@ impl LedgerService {
                         "date" => fields.date.clone(),
                         _ => fields.commit.clone(),
                     });
-                let transcript = sessions.transcript_tail(&session_id, 200)?;
-                let prompt = build_draft_prompt(&transcript, &diff, &template);
+                let mut transcript = DraftTranscript::default();
+                let end = session_queries::transcript_end(&db.conn(), &session_id)?;
+                if let Some(end) = end {
+                    let mut after = None;
+                    loop {
+                        let page = session_queries::transcript_page_forward(
+                            &db.conn(),
+                            &session_id,
+                            after,
+                            end,
+                        )?;
+                        let Some(last) = page.last() else {
+                            break;
+                        };
+                        transcript.push_page(&page);
+                        if last.seq == end {
+                            break;
+                        }
+                        after = Some(last.seq);
+                    }
+                }
+                let prompt = transcript.prompt(&diff, &template);
                 let account = accounts.default_for(Provider::Claude)?;
                 let settings = settings.get()?;
                 let config = config.clone();
@@ -342,10 +413,18 @@ impl LedgerService {
         };
         let db = self.db.clone();
         let draft = tokio::task::spawn_blocking(move || -> Result<_> {
-            db.conn().execute(
+            let _guard = guard;
+            let mut conn = db.conn();
+            let tx = conn.transaction()?;
+            tx.execute(
+                "UPDATE ledger_drafts SET status='discarded' WHERE session_id=?1 AND status='draft'",
+                [&draft.session_id],
+            )?;
+            tx.execute(
                 "INSERT INTO ledger_drafts(id, session_id, project_id, ticket, body_md, status, created_at, written_at) VALUES (?1, ?2, ?3, ?4, ?5, 'draft', ?6, NULL)",
                 rusqlite::params![draft.id, draft.session_id, draft.project_id, draft.ticket, draft.body_md, draft.created_at],
             )?;
+            tx.commit()?;
             Ok(draft)
         }).await.map_err(|e| CoreError::Process(e.to_string()))??;
         Ok(DraftResult {

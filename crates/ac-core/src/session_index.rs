@@ -302,7 +302,7 @@ mod tests {
     // S-SE-14: upgrading an existing index preserves its count and saved progress.
     #[test]
     fn se_search_status_upgrade_preserves_existing_index() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let path = dir.path().join("agent-console.db");
         // v14 has FTS and its triggers but predates the regular count index.
         let svc = service_with_db(Arc::new(Db::open_at_version(&path, 14)));
@@ -375,7 +375,7 @@ mod tests {
     // S-SE-14
     #[test]
     fn se_search_complete_backfill_reopen_reads_no_transcript_rows() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let path = dir.path().join("agent-console.db");
         let svc = service_with_db(Arc::new(Db::open(&path).unwrap()));
         for seq in 1..=1200 {
@@ -393,7 +393,7 @@ mod tests {
     // S-SE-14
     #[test]
     fn se_search_failed_second_chunk_reopen_resumes_saved_cursor() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let path = dir.path().join("agent-console.db");
         let mut svc = service_with_db(Arc::new(Db::open(&path).unwrap()));
         for seq in 1..=1200 {
@@ -523,7 +523,7 @@ mod tests {
     // S-SE-14
     #[test]
     fn se_search_failed_backfill_keeps_settings_event_and_reopen_recovers() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let db = Arc::new(Db::open(&dir.path().join("agent-console.db")).unwrap());
         let mut svc = service_with_db(db.clone());
         for seq in 1..=1200 {

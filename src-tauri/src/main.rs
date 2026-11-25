@@ -7,11 +7,12 @@ mod clipboard;
 mod commands;
 mod logging;
 mod notify;
+mod quit;
 mod state;
 mod tray;
 mod window_visible;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ac_core::Core;
@@ -30,6 +31,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(notifier.clone())
+        .manage(Mutex::new(quit::QuitGate::default()))
         .manage(window_visible::WindowVisible::default())
         .register_asynchronous_uri_scheme_protocol("acbg", background_scheme::handle)
         .on_window_event(|window, event| {
@@ -59,16 +61,9 @@ fn main() {
                         }
                     }
                 }
-                // Hidden to the tray when the setting asks for it (S-SE-8); a tray that fails quits as before.
                 WindowEvent::CloseRequested { api, .. } => {
-                    match tray::hides_on_close(window).then(|| tray::hide(window)) {
-                        Some(Ok(())) => api.prevent_close(),
-                        Some(Err(e)) => {
-                            tracing::warn!("could not hide to the tray: {e}");
-                            shutdown(window.app_handle());
-                        }
-                        None => shutdown(window.app_handle()),
-                    }
+                    api.prevent_close();
+                    quit::close(window);
                 }
                 _ => {}
             }
@@ -90,9 +85,9 @@ fn main() {
                     app.manage(state::AppState { core });
                 }
                 // The window still loads; `app_info` returns this message and the UI shows it.
-                Err(message) => {
-                    tracing::error!("could not open the app data: {message}");
-                    app.manage(state::StartupError(message));
+                Err(error) => {
+                    tracing::error!("could not open the app data: {}", error.detail);
+                    app.manage(error);
                 }
             }
             Ok(())
@@ -116,6 +111,10 @@ fn main() {
             commands::auth::login_close,
             commands::auth::session_set_account,
             commands::app::app_info,
+            commands::app::app_restart,
+            commands::app::app_quit,
+            commands::app::app_quit_pending,
+            commands::app::app_quit_cancel,
             commands::app::settings_get,
             commands::app::settings_set,
             commands::background::background_import,
@@ -169,6 +168,8 @@ fn main() {
             commands::hosts::ssh_aliases,
             commands::monitor::monitor_snapshot,
             commands::ops::ops_jobs,
+            commands::ops::provision_check,
+            commands::ops::provision_terminal,
             commands::ops::wsl_distros,
             commands::ops::wsl_export,
             commands::ops::wsl_import,
@@ -208,6 +209,7 @@ fn main() {
             commands::sessions::session_delete,
             commands::sessions::session_open,
             commands::sessions::session_transcript_page,
+            commands::sessions::session_task_transcript,
             commands::sessions::session_mark_read,
             commands::sessions::session_mark_unread,
             commands::sessions::session_focus,
@@ -274,6 +276,7 @@ fn main() {
             commands::files::files_read,
             commands::files::files_find,
             commands::team::team_view,
+            commands::team::team_budget_set,
             commands::team::team_requests,
             commands::team::team_spawn_answer,
             commands::team::team_stop_all,
@@ -282,6 +285,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Agent Console")
         .run(|app, event| {
+            // Let OS session-end requests proceed without a confirmation.
             if matches!(
                 event,
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
@@ -291,19 +295,24 @@ fn main() {
         });
 }
 
-fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, String> {
-    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, state::StartupError> {
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| state::StartupError::from_detail(error.to_string()))?;
     let sink = bridge::event_sink(app, notifier);
     Core::open(&data_dir, sink)
         .map(Arc::new)
-        .map_err(|e| e.to_string())
+        .map_err(state::StartupError::from_core)
 }
 
 fn shutdown(app: &AppHandle) {
+    if !quit::gate(app).start_shutdown() {
+        return;
+    }
     if let Some(notifier) = app.try_state::<Arc<Notifier>>() {
         notifier.begin_shutdown();
     }
-    // Core::shutdown is idempotent; close and exit events may both reach this hook.
     if let Some(state) = app.try_state::<state::AppState>() {
         state.core.shutdown();
     }

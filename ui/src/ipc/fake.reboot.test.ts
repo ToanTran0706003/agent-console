@@ -1,6 +1,18 @@
 import { expect, it, vi } from "vitest";
 import { FakeApi } from "./fake";
 
+// S-GL-13
+it.each(["local", "ssh:demo"])("fake_reboot_rejects_ineligible_host_before_check (%s)", async hostId => {
+  const api = new FakeApi();
+  const ssh = await api.hostsAddSsh("demo");
+  await api.hostUpdate(ssh.id, { enabled: false });
+  const host = (await api.hostsList()).find(host => host.id === hostId)!;
+  const check = vi.spyOn(api, "rebootCheck");
+  await expect(api.rebootStart(hostId, host.name, { Now: { confirmed_cut: 0 } }))
+    .rejects.toThrow(/^\[invalid\] reboot_name_or_host_invalid$/);
+  expect(check).not.toHaveBeenCalled();
+});
+
 // S-UB-7, S-UB-8
 it("fake_reboot_cancel_during_check_schedules_nothing", async () => {
   const api = new FakeApi();

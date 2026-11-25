@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { errorText } from "../ipc/errorText";
+import { describeError } from "../ipc/errorText";
 import { flash } from "./flash";
 
 /** Put text on the clipboard and show the result in the app's feedback stack. */
@@ -10,6 +10,6 @@ export function copy(text: string, done: string): void {
   }
   navigator.clipboard.writeText(text).then(
     () => flash(done),
-    e => flash(errorText(e)),
+    e => flash(describeError(e)),
   );
 }

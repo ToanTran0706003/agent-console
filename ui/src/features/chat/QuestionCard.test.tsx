@@ -134,7 +134,7 @@ test("a failed answer says why and leaves the card as it was", async () => {
   api.failNext("sessionAnswerQuestion", "This request was already answered");
   await user.click(screen.getByRole("button", { name: /^Red/ }));
   await user.click(screen.getByRole("button", { name: "Trả lời" }));
-  expect(useFlash.getState().text).toBe("This request was already answered");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "This request was already answered" });
   expect(screen.getByRole("button", { name: "Trả lời" })).toBeEnabled();
 });
 
@@ -148,14 +148,14 @@ test("A and D are the permission keys: they never answer a question", async () =
 
 // S-CH-11
 test("an answered question is one line with the answers, a skipped one says so, a refusal of the core says so", async () => {
-  const answered = await renderAsked([colour], { resolved: { type: "question_resolved", request_id: "req-1", answers: [["Green"]], auto: false } });
+  const answered = await renderAsked([colour], { resolved: { type: "question_resolved", request_id: "req-1", answers: [["Green"]], auto: false, app_closed: false } });
   expect(screen.queryByRole("group", { name: /có câu hỏi/ })).not.toBeInTheDocument();
   expect(screen.getByText(/Bạn đã trả lời · Green/)).toBeInTheDocument();
   answered.unmount();
-  const skipped = await renderAsked([colour], { resolved: { type: "question_resolved", request_id: "req-1", answers: null, auto: false } });
+  const skipped = await renderAsked([colour], { resolved: { type: "question_resolved", request_id: "req-1", answers: null, auto: false, app_closed: false } });
   expect(screen.getByText(/Bạn đã bỏ qua/)).toBeInTheDocument();
   skipped.unmount();
-  await renderAsked([colour], { resolved: { type: "question_resolved", request_id: "req-1", answers: null, auto: true } });
+  await renderAsked([colour], { resolved: { type: "question_resolved", request_id: "req-1", answers: null, auto: true, app_closed: false } });
   expect(screen.getByText(/Tự bỏ qua/)).toBeInTheDocument();
 });
 

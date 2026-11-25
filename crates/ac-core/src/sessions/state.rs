@@ -9,6 +9,7 @@ pub enum StateInput<'a> {
     RemoteEnded(SessionState),
     RemoteLaunchUncertain,
     Agent(&'a AgentEvent),
+    InteractiveWait,
     UserSent,
     UserStopped,
     Slept,
@@ -53,7 +54,8 @@ pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
             Working,
             StateInput::Agent(
                 AgentEvent::PermissionRequested { .. } | AgentEvent::QuestionAsked { .. },
-            ),
+            )
+            | StateInput::InteractiveWait,
         ) => NeedsPermission,
         (
             NeedsPermission,
@@ -138,6 +140,7 @@ mod tests {
             request_id: "1".into(),
             decision: PermissionDecision::Allow,
             auto: false,
+            app_closed: false,
         };
         let done = AgentEvent::TurnCompleted {
             duration_ms: None,

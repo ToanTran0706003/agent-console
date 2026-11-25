@@ -1185,9 +1185,15 @@ impl ChatRuntime {
                 tracing::debug!(%id, %error, "queued message retained");
             }
             #[cfg(test)]
-            if let Some(done) = runtime.test_drain_done.lock().unwrap().as_ref() {
-                let _ = done.send(());
-            };
+            {
+                let done = runtime.test_drain_done.lock().unwrap().clone();
+                drop(_operation);
+                drop(agent);
+                drop(runtime);
+                if let Some(done) = done {
+                    let _ = done.send(());
+                }
+            }
         });
     }
 
@@ -1230,6 +1236,16 @@ impl ChatRuntime {
     }
 
     fn start_locked(&self, session: &Session) -> Result<()> {
+        self.start_locked_with(session, |sessions| {
+            sessions.set_state_input(&session.id, StateInput::Spawned)
+        })
+    }
+
+    fn start_locked_with(
+        &self,
+        session: &Session,
+        spawned: impl FnOnce(&SessionService) -> Result<Session>,
+    ) -> Result<()> {
         let _launch = self.accounts.launch_guard();
         if session.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("blank sessions have no agent".into()));
@@ -1249,7 +1265,7 @@ impl ChatRuntime {
             state.generation = generation.clone();
             state.active = true;
             state.idle_slept = false;
-            sessions.set_state_input(&session.id, StateInput::Spawned)?;
+            spawned(&sessions)?;
         }
         let result = (|| {
             let settings = self.settings.get()?;
@@ -1309,6 +1325,10 @@ impl ChatRuntime {
             // through the child's own environment, added after the test seam above, which replaces the environment.
             let (team_args, team_env) = match (&session.team, self.team()) {
                 (Some(TeamRole::Lead), Some(team)) => team.lead_launch(session)?,
+                (Some(TeamRole::Worker { .. }), _) => (
+                    Vec::new(),
+                    crate::team::launch::team_agent_env(session.agent),
+                ),
                 _ => (Vec::new(), Vec::new()),
             };
             let opts = super::hooks::spawn::with_team_env(opts, team_env);
@@ -1371,6 +1391,9 @@ impl ChatRuntime {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             let sessions = self.sessions()?;
             if state.active && self.shutting_down.load(Ordering::Acquire) {
+                // ponytail: a team stop racing the app's shutdown marks the row here (one LostChanged) and the stop's
+                // callback clears it again (a second one from stop_all). A duplicate null event costs one list read.
+                // Upgrade path: return the change to the team stop instead of emitting here.
                 sessions.record_team_stop(id)?;
             } else {
                 super::hooks::lifecycle::clear_team_live(&sessions.db.conn(), id)?;
@@ -1414,19 +1437,16 @@ impl ChatRuntime {
     }
 
     /// From now on the agent counts as stopped on purpose: a message of the team lead does not start it.
-    pub fn clear_idle_sleep(&self, id: &str) {
+    pub(crate) fn clear_idle_sleep(&self, id: &str) -> bool {
         let Some(agent) = self.existing_agent(id) else {
-            return;
+            return false;
         };
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        agent
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .idle_slept = false;
+        let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut state.idle_slept)
     }
 
     /// A stop on purpose by the user or the lead of a team (S-TEAM-9): a running agent is put to sleep, and one the app
@@ -1506,16 +1526,17 @@ impl ChatRuntime {
         sessions.get(id)
     }
 
-    pub(crate) fn wake_for_team(&self, id: &str) -> Result<Session> {
-        self.wake_for_team_if(id, &mut || {
-            self.sessions()?.set_state_input(id, StateInput::Woke)
+    pub(crate) fn wake_for_team(&self, id: &str, lost_changed: &mut bool) -> Result<Session> {
+        self.wake_for_team_if(id, lost_changed, || {
+            self.sessions()?.set_restore_state(id, StateInput::Woke)
         })
     }
 
     pub(crate) fn wake_for_team_if(
         &self,
         id: &str,
-        wake: &mut dyn FnMut() -> Result<Session>,
+        lost_changed: &mut bool,
+        wake: impl FnOnce() -> Result<(Session, bool)>,
     ) -> Result<Session> {
         let agent = self.agent(id);
         let _operation = agent
@@ -1526,8 +1547,13 @@ impl ChatRuntime {
         if super::hooks::lifecycle::is_user_stopped(&sessions.db.conn(), id)? {
             return Err(CoreError::Conflict(crate::team::USER_STOPPED.into()));
         }
-        let session = wake()?;
-        self.start_locked(&session)?;
+        let (session, changed) = wake()?;
+        *lost_changed |= changed;
+        self.start_locked_with(&session, |sessions| {
+            let (session, changed) = sessions.set_restore_state(id, StateInput::Spawned)?;
+            *lost_changed |= changed;
+            Ok(session)
+        })?;
         sessions.get(id)
     }
 
@@ -1718,6 +1744,14 @@ impl ChatRuntime {
 }
 
 impl SessionRuntime for ChatRuntime {
+    fn has_pending(&self, id: &str) -> bool {
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .any(|(session_id, _)| session_id == id)
+    }
+
     fn start_if(
         &self,
         s: &Session,
@@ -1824,7 +1858,7 @@ mod lifecycle_tests {
     #[test]
     fn usage_all_reads_the_process_tree_of_a_running_agent() {
         for kind in [AgentKind::Claude, AgentKind::Codex] {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = crate::testing::temp_dir();
             let core = Arc::new(Core::open(dir.path(), RecordingSink::new()).unwrap());
             let project = core
                 .projects
@@ -1918,7 +1952,7 @@ mod lifecycle_tests {
     // same held handle of an agent that runs is busy (a send holds it): it exists, it was just not read.
     #[test]
     fn usage_all_skips_a_stopped_agent_whose_handle_is_held() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
         let agent = core.chat.agent("agent");
         assert!(!core.chat.is_running("agent"));
@@ -1942,7 +1976,7 @@ mod lifecycle_tests {
     // S-SB-7, S-CH-10
     #[test]
     fn forget_only_discards_stopped_session_runtime_memory() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
         let chat = &core.chat;
         let agent = chat.agent("session");
@@ -1976,7 +2010,7 @@ mod lifecycle_tests {
     // S-SB-7, S-CH-1
     #[test]
     fn delete_holds_operation_until_row_is_gone_and_waiting_send_is_not_found() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
         let project = core
             .projects
@@ -2071,6 +2105,7 @@ mod tests {
         events::RecordingSink,
         model::{AddMode, AddProjectInput, CreateSessionInput},
     };
+    use serde_json::Value;
     use std::time::Duration;
 
     struct FailingHandle {
@@ -2079,8 +2114,8 @@ mod tests {
         unsent: bool,
         messages: Arc<Mutex<Vec<String>>>,
     }
-    fn maintenance_rig() -> (tempfile::TempDir, crate::Core, Session) {
-        let data = tempfile::tempdir().unwrap();
+    fn maintenance_rig() -> (crate::testing::TestDir, crate::Core, Session) {
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             RecordingSink::new(),
@@ -2112,6 +2147,51 @@ mod tests {
             .unwrap();
         session.host_id = host.id;
         (data, core, session)
+    }
+
+    // S-CH-17
+    #[test]
+    fn failed_second_request_append_does_not_keep_session_waiting() {
+        for question in [false, true] {
+            let (_data, core, session) = maintenance_rig();
+            let id = &session.id;
+            core.chat.test_unsent_handle(id);
+            core.sessions
+                .set_state_input(id, StateInput::UserSent)
+                .unwrap();
+            core.chat
+                .permission_ask(id, "first".into(), "Read".into(), Value::Null, vec![])
+                .unwrap();
+            assert_eq!(
+                core.sessions.get(id).unwrap().state,
+                SessionState::NeedsPermission
+            );
+
+            core.db
+                .conn()
+                .execute_batch(
+                    "CREATE TEMP TRIGGER reject_second_request BEFORE INSERT ON transcript
+                     WHEN json_extract(NEW.event_json, '$.request_id') = 'second'
+                     BEGIN SELECT RAISE(ABORT, 'request write failed'); END;",
+                )
+                .unwrap();
+            let error = if question {
+                core.chat.question_ask(id, "second".into(), vec![])
+            } else {
+                core.chat
+                    .permission_ask(id, "second".into(), "Read".into(), Value::Null, vec![])
+            }
+            .unwrap_err();
+            assert!(error.to_string().contains("request write failed"));
+            core.chat
+                .answer_permission(id, "first", PermissionDecision::Allow)
+                .unwrap();
+            assert_eq!(
+                core.sessions.get(id).unwrap().state,
+                SessionState::Working,
+                "answering the only visible request must leave NeedsPermission after a failed append"
+            );
+        }
     }
 
     // S-UB-8
@@ -2147,12 +2227,13 @@ mod tests {
     fn released_backlog_precedes_normal_and_steer() {
         for steer in [false, true] {
             let (_data, core, session) = maintenance_rig();
+            let drains = core.chat.test_watch_drains();
             let received = core.chat.test_successful_handle(&session.id);
             core.sessions
                 .set_state_input(&session.id, StateInput::Spawned)
                 .unwrap();
             let agent = core.chat.agent(&session.id);
-            let _operation = agent.operation.lock().unwrap();
+            let operation = agent.operation.lock().unwrap();
             let hold = crate::hosts::maintenance::hold_for_op(&session.host_id);
             core.chat
                 .send_locked(&session.id, "old", vec![], false, None, None, &mut |_| {
@@ -2178,6 +2259,11 @@ mod tests {
                     .collect::<Vec<_>>(),
                 ["old", "new"]
             );
+            drop(operation);
+            // Releasing the hold and queuing the new message each schedule a drain.
+            for _ in 0..2 {
+                drains.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
         }
     }
 
@@ -2261,8 +2347,9 @@ mod tests {
         assert_eq!(*received.lock().unwrap(), ["maybe"]);
         let notices = || {
             core.sessions
-                .open(&session.id)
+                .open(&session.id, 0)
                 .unwrap()
+                .items
                 .into_iter()
                 .filter(|item| {
                     matches!(&item.event, AgentEvent::Notice { text } if text == "notice.delivery_uncertain")
@@ -2328,6 +2415,9 @@ mod tests {
                 None,
             );
             self.retry_held(id);
+        }
+        pub(crate) fn test_inbound(self: &Arc<Self>, id: &str, event: Inbound) {
+            self.on_inbound(id, event, None);
         }
         pub(crate) fn test_remove_handle(&self, id: &str) {
             *self.agent(id).handle.lock().unwrap() = None;
@@ -2425,7 +2515,7 @@ mod tests {
     // S-UB-5
     #[test]
     fn team_restore_exit_before_handoff_keeps_message_claimable() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             RecordingSink::new(),
@@ -2477,7 +2567,7 @@ mod tests {
     // stays in the queue, claimable again by the next restore.
     #[test]
     fn team_restore_unsent_write_keeps_message_claimable() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             RecordingSink::new(),
@@ -2529,7 +2619,7 @@ mod tests {
     // S-UB-5
     #[test]
     fn team_message_delivery_acknowledges_only_success() {
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
             RecordingSink::new(),
@@ -2620,7 +2710,7 @@ mod tests {
     #[test]
     fn failed_send_restores_state_reports_error_and_keeps_prefix() {
         for steer in [false, true] {
-            let data = tempfile::tempdir().unwrap();
+            let data = crate::testing::temp_dir();
             let core = crate::Core::open(data.path(), RecordingSink::new()).unwrap();
             let project = core
                 .projects
@@ -2660,7 +2750,7 @@ mod tests {
                 core.sessions.get(&session.id).unwrap().state,
                 SessionState::Working
             );
-            assert!(core.sessions.open(&session.id).unwrap().iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("write failed"))));
+            assert!(core.sessions.open(&session.id, 0).unwrap().items.iter().any(|i| matches!(&i.event, AgentEvent::Error { message } if message.contains("write failed"))));
             assert_eq!(
                 core.chat.send(&session.id, "retry", vec![], false).unwrap(),
                 SendOutcome::Sent

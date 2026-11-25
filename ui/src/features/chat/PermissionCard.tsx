@@ -4,7 +4,7 @@ import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -46,17 +46,18 @@ function Answered(props: { request: Asked; asked: string; resolved: Answer }) {
   const reason = reasonOf(resolved.decision);
   // an answer the core gave itself says why in its own words: the deadline passed, or the turn was stopped
   const plan = planOf(request.tool, request.input) !== null;
-  const label = !resolved.auto
+  const label = resolved.app_closed ? t("request.app_closed") : !resolved.auto
     ? t(resolved.decision.type !== "deny" ? (plan ? "plan.approved" : "perm.allowed") : plan ? "plan.revised" : "perm.denied")
     : reason === "stopped"
       ? t("perm.stopped")
       : t("perm.auto_denied", { min: Math.round((Date.parse(request.deadline) - Date.parse(props.asked)) / 60_000) });
   const shown = resolved.auto ? null : reason;
-  const look = resolved.decision.type !== "deny" ? "ok" : "no";
+  // closed by a restart: neither granted nor refused, so neutral
+  const look = resolved.app_closed ? "closed" : resolved.decision.type !== "deny" ? "ok" : "no";
   return (
     <div className={`tr-sys ${look}`}>
       <span>
-        <Icon name={look === "ok" ? "check" : "x"} size={12} />
+        <Icon name={look === "closed" ? "stop" : look === "ok" ? "check" : "x"} size={12} />
         {`${label} · ${request.tool}${shown ? ` · “${shown}”` : ""}`}
       </span>
     </div>
@@ -134,7 +135,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
     setBusy(true);
     api
       .sessionPermission(sessionId, ask.request_id, decision)
-      .catch(e => flash(errorText(e)))
+      .catch(e => flash(describeError(e)))
       .finally(() => { sending.current = false; setBusy(false); });
   };
   return (

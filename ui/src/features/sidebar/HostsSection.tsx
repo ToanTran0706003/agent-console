@@ -1,9 +1,12 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { Host } from "../../bindings/Host";
 import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { describeError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
-import { useSessions } from "../../state/sessions";
+import { sessionsListReady, useSessions } from "../../state/sessions";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
+import { SidebarLoadError } from "../../ui/ErrorState";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
@@ -15,15 +18,22 @@ import { useLostEntries } from "../hosts/LostSessions";
  * (S-SB-2). Pressing a row narrows the sessions below to it (`useUi.hostFilter`); pressing it again clears that. Each shows
  * how many of its sessions are not finished, its CPU/RAM, and an info button for the host panel.
  */
-export function HostsSection() {
+export function HostsSection({ fallbackFocus }: { fallbackFocus?: RefObject<HTMLElement | null> }) {
   const t = useT();
+  const api = useApi();
+  const error = useHosts(s => s.error);
+  const loading = useHosts(s => s.loading);
+  const collapsed = useUi(sidebarIsCollapsed);
   const enabled = useHosts(s => s.hosts).filter(h => h.enabled);
   const { entries } = useLostEntries();
-  if (enabled.length === 0) return null;
+  if (!error && !loading && enabled.length === 0) return null;
   return (
     <>
       <div className="nsec">{t("sidebar.hosts")}</div>
       <div className="ngrp">
+        {error ? <SidebarLoadError title={t("sidebar.hostsLoadFailed")} error={describeError(error.cause)}
+          collapsed={collapsed} fallbackFocus={fallbackFocus} retrying={loading} onRetry={() => void useHosts.getState().load(api).catch(() => undefined)} /> : null}
+        {loading && !error && enabled.length === 0 ? <div className="sidebar-load-placeholder" role="status" aria-label={t("sidebar.hostsLoading")} /> : null}
         {enabled.map(h => <HostRow key={h.id} h={h} lost={entries.filter(e => e.hostId === h.id).length} />)}
       </div>
     </>
@@ -34,6 +44,7 @@ function HostRow({ h, lost }: { h: Host; lost: number }) {
   const t = useT();
   const filter = useUi(s => s.hostFilter);
   const sessions = useSessions(s => s.byId);
+  const sessionsReady = useSessions(sessionsListReady);
   const collapsed = useUi(sidebarIsCollapsed);
   const [panel, setPanel] = useState(false);
   const row = useRef<HTMLDivElement>(null);
@@ -52,7 +63,7 @@ function HostRow({ h, lost }: { h: Host; lost: number }) {
     ...(health?.updates ? [t("ub20.updatesBadge", { n: health.updates })] : []),
     ...(health?.failedUnits?.length ? [t("ub20.failedBadge", { n: health.failedUnits.length })] : []),
   ];
-  const label = [h.kind === "local" ? t("host.local") : h.name, t("host.sessions", { n: open }), ...(snapshot?.state === "running" ? [t("host.running")] : []), sample || snapshot?.state === "stopped" ? usage : t("vm09.noData"), ...badges].join(" · ");
+  const label = [h.kind === "local" ? t("host.local") : h.name, ...(sessionsReady ? [t("host.sessions", { n: open })] : []), ...(snapshot?.state === "running" ? [t("host.running")] : []), sample || snapshot?.state === "stopped" ? usage : t("vm09.noData"), ...badges].join(" · ");
   const infoLabel = h.kind === "local" ? t("vm09.infoButtonLocal") : t("vm09.infoButton", { name: h.name });
   const rowClass = `nv nh${collapsed ? " btn btn-ghost btn-icon" : badges.length > 0 ? " host-has-badges" : ""}`;
   return <>
@@ -68,7 +79,7 @@ function HostRow({ h, lost }: { h: Host; lost: number }) {
         >
           <Icon name={h.kind === "local" ? "monitor" : "terminal"} size={16} />
           <span className="nl">
-            <span className="host-row-name"><span>{h.kind === "local" ? t("host.local") : h.name}</span><span className="hc">{open > 0 ? open : null}</span><span className={`sd${snapshot?.state === "running" ? " ok" : ""}`} aria-hidden="true" /></span>
+            <span className="host-row-name"><span>{h.kind === "local" ? t("host.local") : h.name}</span><span className="hc">{sessionsReady && open > 0 ? open : null}</span><span className={`sd${snapshot?.state === "running" ? " ok" : ""}`} aria-hidden="true" /></span>
             <span className="host-row-usage">{usage}</span>
             {badges.length > 0 && <span className="host-row-badges">{badges.map(badge => <span key={badge} className="badge badge-host">{badge}</span>)}</span>}
           </span>

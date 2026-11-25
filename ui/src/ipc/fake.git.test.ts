@@ -59,9 +59,9 @@ test("commit message suggestions use staged filenames and keep the worktree unto
   expect(api.calls.at(-1)).toEqual({ name: "commitMessageSuggest", args: [SEEDED] });
   expect(await api.gitStatus(SEEDED)).toEqual(before);
   api.seed.settings.source_control.recipes.commit_message.agent = "codex";
-  await expect(api.commitMessageSuggest(SEEDED)).rejects.toThrow(/not supported/);
+  await expect(api.commitMessageSuggest(SEEDED)).rejects.toThrow(/^\[codex_recipe_unsupported\].*not supported/);
   api.seed.settings.source_control.ai_enabled = false;
-  await expect(api.commitMessageSuggest(SEEDED)).rejects.toThrow(/disabled/);
+  await expect(api.commitMessageSuggest(SEEDED)).rejects.toThrow("[source_control_ai_disabled] Source control AI actions are disabled");
 });
 
 test("gitStatus of the seeded session has a staged, a modified and an untracked file", async () => {

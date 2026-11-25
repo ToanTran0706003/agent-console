@@ -268,7 +268,7 @@ test("a failed answer says why and leaves the card as it was", async () => {
   const { user } = await renderChat("s-perm", { api });
   api.failNext("sessionPermission", "This request was already answered");
   await user.click(screen.getByRole("button", { name: /cho phép/i }));
-  expect(useFlash.getState().text).toBe("This request was already answered");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "This request was already answered" });
   expect(screen.getByRole("button", { name: /cho phép/i })).toBeEnabled();
 });
 
@@ -339,7 +339,7 @@ test("the keys answer the latest request nobody has answered, and nothing once n
     at: "2026-11-16T10:00:00Z",
     event: { type: "permission_requested", request_id: id, tool: "Bash", input: { command: id }, reason: null, deadline: new Date(Date.now() + 600_000).toISOString() },
   });
-  const answered = (seq: number, id: string): TranscriptItem => ({ seq, at: "2026-11-16T10:01:00Z", event: { type: "permission_resolved", request_id: id, decision: { type: "allow" }, auto: false } });
+  const answered = (seq: number, id: string): TranscriptItem => ({ seq, at: "2026-11-16T10:01:00Z", event: { type: "permission_resolved", request_id: id, decision: { type: "allow" }, auto: false, app_closed: false } });
   api.seed.transcripts["s-perm"] = [ask(1, "old"), answered(2, "old"), ask(3, "first"), ask(4, "second")];
   const { user } = await renderChat("s-perm", { api });
   await user.keyboard("a");
@@ -390,34 +390,34 @@ function resolvedLine(request: AgentEvent, decision: AgentEvent) {
 const asked = (deadline: string): AgentEvent => ({ type: "permission_requested", request_id: "r", tool: "Bash", input: { command: "ls" }, reason: null, deadline });
 
 test("resolved variants", () => {
-  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "allow" }, auto: false });
+  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "allow" }, auto: false, app_closed: false });
   expect(screen.getByText("Bạn đã cho phép · Bash")).toBeInTheDocument();
 });
 
 test("resolved: a deny shows its reason, and so does any answer that carries one", () => {
-  const deny = resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: "chỉ đọc" }, auto: false });
+  const deny = resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: "chỉ đọc" }, auto: false, app_closed: false });
   expect(screen.getByText("Bạn đã từ chối · Bash · “chỉ đọc”")).toBeInTheDocument();
   deny.unmount();
   // the protocol has no reason for an allow, but a transcript written by another version might
-  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "allow", reason: "ok" } as never, auto: false });
+  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "allow", reason: "ok" } as never, auto: false, app_closed: false });
   expect(screen.getByText("Bạn đã cho phép · Bash · “ok”")).toBeInTheDocument();
 });
 
 test("resolved: no answer before the deadline is an auto-deny of that many minutes, and its own reason is not repeated", () => {
-  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: "auto-denied: no answer before deadline" }, auto: true });
+  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: "auto-denied: no answer before deadline" }, auto: true, app_closed: false });
   expect(screen.getByText("Tự từ chối sau 10 phút không trả lời · Bash")).toBeInTheDocument();
 });
 
 test("resolved: a request cancelled by Stop or Sleep says so, not that it timed out", () => {
-  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: "stopped" }, auto: true });
+  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: "stopped" }, auto: true, app_closed: false });
   expect(screen.getByText("Đã dừng trước khi trả lời · Bash")).toBeInTheDocument();
 });
 
 test("the resolved line has a look of its own for an allow and for a refusal", () => {
-  const allow = resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "allow" }, auto: false });
+  const allow = resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "allow" }, auto: false, app_closed: false });
   expect(screen.getByText("Bạn đã cho phép · Bash").closest(".tr-sys")).toHaveClass("ok");
   allow.unmount();
-  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: null }, auto: false });
+  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: null }, auto: false, app_closed: false });
   expect(screen.getByText("Bạn đã từ chối · Bash").closest(".tr-sys")).toHaveClass("no");
 });
 
@@ -547,4 +547,13 @@ test("a session opened with a request already waiting does not have its box's cu
   await user.click(messageBox());
   expect(messageBox()).toHaveFocus(); // the request has been there since before the box had the cursor
   expect(api.calls.some(c => c.name === "sessionPermission")).toBe(false);
+});
+
+// S-CH-14
+test("a request closed by a restart reads as neither granted nor refused", () => {
+  resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: null }, auto: true, app_closed: true });
+  const line = screen.getByText("Đã đóng vì app đã tắt · Bash").closest(".tr-sys");
+  expect(line).toHaveClass("closed");
+  expect(line).not.toHaveClass("ok");
+  expect(line).not.toHaveClass("no");
 });

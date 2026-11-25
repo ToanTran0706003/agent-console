@@ -25,7 +25,7 @@ async function setup(count = 1, view: "list" | "sidebar" | "palette" | "panel" =
   const sessions = Array.from({ length: count }, (_, i) => ({ ...base, id: `lost-${i}`, title: `Task ${i}`, host_id: "wsl:test", agent: "claude" as const, team: null }));
   const rows = sessions.map(s => entry(s.id));
   const list = vi.spyOn(api, "lostList").mockImplementation(async () => structuredClone(rows));
-  vi.spyOn(api, "lostDismiss").mockImplementation(async ids => { for (const id of ids) { const i = rows.findIndex(r => r.sessionId === id); if (i >= 0) rows.splice(i, 1); } });
+  vi.spyOn(api, "lostDismiss").mockImplementation(async ids => { for (const id of ids) { const i = rows.findIndex(r => r.sessionId === id); if (i >= 0) rows.splice(i, 1); } api.emit("lost-changed", null); });
   const restore = vi.spyOn(api, "lostRestore");
   const rendered = renderWithApi(view === "list" ? <LostSessions /> : view === "sidebar" ? <HostsSection /> : view === "panel" ? <HostPanel hostId="wsl:test" name="Ubuntu" onClose={() => {}} /> : <Palette />, api);
   await act(async () => {
@@ -36,6 +36,22 @@ async function setup(count = 1, view: "list" | "sidebar" | "palette" | "panel" =
   });
   return { list, restore, rows, ...rendered };
 }
+
+// S-GL-14
+test("refreshes_on_lost_changed_only", async () => {
+  const { api, list } = await setup();
+  const calls = list.mock.calls.length;
+  const team = await new FakeApi(teamSeed()).teamView("team-lead");
+  await act(async () => {
+    api.emit("session-changed", useSessions.getState().byId["lost-0"]!);
+    api.emit("session-removed", { id: "unrelated" });
+    api.emit("team-changed", team);
+  });
+  const unrelated = list.mock.calls.length - calls;
+  const beforeLost = list.mock.calls.length;
+  await act(async () => { api.emit("lost-changed", null); });
+  expect({ unrelated, lost: list.mock.calls.length - beforeLost }).toEqual({ unrelated: 0, lost: 1 });
+});
 
 // S-UB-2
 test("lost_list_groups_counts_pages_and_dismisses", async () => {
@@ -126,6 +142,21 @@ test("palette_has_one_lost_list_entry_and_opens_the_list", async () => {
   expect(useUi.getState().paletteOpen).toBe(false);
 });
 
+// S-UB-2
+test("palette_lost_sessions_has_one_title_and_a_close_button", async () => {
+  const { user } = await setup(1, "palette");
+  setLanguage("en");
+  act(() => useUi.getState().setPaletteOpen(true));
+  await user.click(await screen.findByRole("option", { name: /^Lost sessions ·/ }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Lost sessions" });
+  expect.soft(within(dialog).getAllByRole("heading", { name: "Lost sessions" })).toHaveLength(1);
+  const close = within(dialog).queryByRole("button", { name: "Close" });
+  expect(close).toBeVisible();
+  await user.click(close!);
+  expect(dialog).not.toBeInTheDocument();
+});
+
 // S-UB-5
 test("team_report_lists_all_members_counts_and_confirms_discard_twice", async () => {
   const api = new FakeApi(teamSeed());
@@ -201,7 +232,7 @@ test("groups_hosts_and_translates_reason_and_conversation_values", async () => {
   rows[1]!.hostId = "ssh:other";
   rows[1]!.reason = "wsl_restarted";
   rows[1]!.conversation = null;
-  await act(async () => { api.emit("session-changed", useSessions.getState().byId["lost-0"]!); });
+  await act(async () => { api.emit("lost-changed", null); });
   expect(screen.getByRole("region", { name: "Ubuntu · 2" })).toHaveTextContent("Máy đã khởi động lại");
   const other = screen.getByRole("region", { name: "ssh:other · 1" });
   expect(other).toHaveTextContent("WSL đã khởi động lại");
@@ -222,7 +253,7 @@ test("another_loss_of_the_same_session_does_not_keep_the_previous_result", async
   await act(async () => {});
   expect(screen.getByRole("status")).toHaveTextContent("Đã khôi phục");
   rows[0]!.foundAt = "2026-11-24T01:02:00Z";
-  await act(async () => { api.emit("session-changed", useSessions.getState().byId["lost-0"]!); });
+  await act(async () => { api.emit("lost-changed", null); });
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByRole("button", { name: "Khởi động WSL Test và khôi phục" })).toBeEnabled();
 });
@@ -234,7 +265,7 @@ test("dismiss_applies_to_one_loss_only", async () => {
   await act(async () => {});
   expect(screen.queryByRole("article")).toBeNull();
   rows.push({ ...entry("lost-0"), foundAt: "2026-11-24T01:02:00Z" });
-  await act(async () => { api.emit("session-changed", useSessions.getState().byId["lost-0"]!); });
+  await act(async () => { api.emit("lost-changed", null); });
   expect(screen.getByRole("article")).toHaveTextContent("Task 0");
 });
 
@@ -256,9 +287,24 @@ test("a_rejected_batch_reports_the_failure_for_every_session", async () => {
   restore.mockRejectedValueOnce(new Error("network unavailable"));
   fireEvent.click(await screen.findByRole("button", { name: "Khởi động WSL Test và khôi phục tất cả" }));
   await act(async () => {});
-  expect(screen.getAllByRole("status").map(row => row.textContent)).toEqual(["Không khôi phục: Không thể khôi phục phiên", "Không khôi phục: Không thể khôi phục phiên"]);
+  const statuses = screen.getAllByRole("status");
+  expect(statuses).toHaveLength(2);
+  for (const status of statuses) expect(within(status).getByText("Không khôi phục: Không thể khôi phục phiên")).toBeVisible();
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(screen.getByRole("button", { name: "Khởi động WSL Test và khôi phục tất cả" })).toBeEnabled();
+});
+
+// S-GL-13
+test("a coded restore failure keeps the safe recovery reason and the IPC code", async () => {
+  const { restore, user } = await setup();
+  restore.mockRejectedValueOnce(new Error("[host_busy] host_maintenance"));
+  fireEvent.click(await screen.findByRole("button", { name: "Khởi động WSL Test và khôi phục" }));
+  const status = within(await screen.findByRole("status"));
+  expect(status.getByText("Máy chủ đang bận")).toBeVisible();
+  await user.click(status.getByText("Chi tiết", { selector: "summary" }));
+  expect(status.getByText("host_maintenance")).toBeVisible();
+  await user.click(status.getByRole("button", { name: "Sao chép chi tiết" }));
+  expect(await navigator.clipboard.readText()).toContain("[host_busy] host_maintenance");
 });
 
 // S-UB-2
@@ -279,7 +325,7 @@ test("dismiss_failure_keeps_the_entry_and_shows_the_error", async () => {
 test.each(["vi", "en"] as const)("null_conversation_has_no_line_%s", async language => {
   const { api, rows } = await setup();
   rows[0]!.conversation = null;
-  await act(async () => { api.emit("session-changed", useSessions.getState().byId["lost-0"]!); });
+  await act(async () => { api.emit("lost-changed", null); });
   act(() => setLanguage(language));
   expect(screen.getByRole("article")).not.toHaveTextContent(/hội thoại|conversation/i);
 });
@@ -287,12 +333,14 @@ test.each(["vi", "en"] as const)("null_conversation_has_no_line_%s", async langu
 // S-UB-2
 test.each(["vi", "en"] as const)("list_load_failure_is_translated_%s", async language => {
   const api = new FakeApi();
-  vi.spyOn(api, "lostList").mockRejectedValue(new Error("ledger unavailable"));
+  vi.spyOn(api, "lostList").mockRejectedValue(new Error("[process] sk-test-SECRET-123"));
   setLanguage(language);
-  renderWithApi(<LostSessions />, api);
+  const { user } = renderWithApi(<LostSessions />, api);
   const alert = await screen.findByRole("alert");
+  expect(alert).not.toHaveTextContent("sk-test-SECRET-123");
   expect(alert).toHaveTextContent(language === "vi" ? "Không thể tải danh sách phiên đã mất" : "Could not load lost sessions");
-  expect(alert).not.toHaveTextContent("ledger unavailable");
+  await user.click(within(alert).getByRole("button", { name: language === "vi" ? "Sao chép chi tiết" : "Copy details" }));
+  expect(await navigator.clipboard.readText()).not.toContain("sk-test-SECRET-123");
 });
 
 // S-UB-5
@@ -301,7 +349,7 @@ test("discard_pending_changed_shows_message_and_rereads_count", async () => {
   vi.spyOn(api, "lostList").mockResolvedValue([{ ...entry("team-lead", "local"), teamLeadId: "team-lead" }]);
   vi.spyOn(api, "teamRestore").mockResolvedValue({ leadId: "team-lead", members: [], queueTotal: 1, queueRestored: 1, messagesTotal: 3, messagesDelivered: 1 });
   const count = vi.spyOn(api, "teamPendingCount").mockResolvedValueOnce({ tasks: 4, messages: 2 }).mockResolvedValue({ tasks: 1, messages: 0 });
-  const discard = vi.spyOn(api, "teamPendingDiscard").mockRejectedValueOnce(new Error("pending_changed")).mockResolvedValue();
+  const discard = vi.spyOn(api, "teamPendingDiscard").mockRejectedValueOnce(new Error("[invalid] pending_changed")).mockResolvedValue();
   renderWithApi(<LostSessions />, api);
   fireEvent.click(await screen.findByRole("button", { name: "Khôi phục nhóm" }));
   fireEvent.click(await screen.findByRole("button", { name: "Bỏ qua" }));
@@ -323,6 +371,8 @@ test("discard_pending_changed_shows_message_and_rereads_count", async () => {
 // S-UB-2
 test("session_card_menu_keeps_restore_for_dismissed_lost_session", async () => {
   const api = new FakeApi();
+  api.seed.lostEntries.push({ ...entry("s-exit", "wsl:Ubuntu"), conversation: null });
+  api.seed.monitorSnapshots.find(s => s.host_id === "wsl:Ubuntu")!.state = "stopped";
   const lost = (await api.lostList()).find(e => e.teamLeadId === null)!;
   await api.lostDismiss([lost.sessionId]);
   expect((await api.lostList()).some(e => e.sessionId === lost.sessionId)).toBe(false);
@@ -361,7 +411,7 @@ test.each(["stopped", "running"] as const)("restore_wording_uses_current_wsl_sta
   rows[0]!.reason = state === "stopped" ? "host_rebooted" : "wsl_stopped";
   await act(async () => {
     useMonitor.setState(s => ({ snapshots: { ...s.snapshots, "wsl:test": { ...s.snapshots["wsl:test"]!, state } } }));
-    api.emit("session-changed", useSessions.getState().byId["lost-0"]!);
+    api.emit("lost-changed", null);
   });
   expect(screen.getByRole("button", { name: state === "stopped" ? "Khởi động WSL Test và khôi phục" : "Khôi phục" })).toBeEnabled();
   expect(screen.getByRole("button", { name: state === "stopped" ? "Khởi động WSL Test và khôi phục tất cả" : "Khôi phục tất cả" })).toBeEnabled();

@@ -54,6 +54,30 @@ test("leaving cancels a refresh that was already waiting for its second", async 
 });
 
 // S-CG-4
+test("refreshes_one_second_after_turn_completed", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const stop = watchChanges(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  const turnCompleted = (session_id: string) => api.emit("transcript-appended", {
+    session_id,
+    item: { seq: 10, at: "", event: { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null } },
+  });
+  turnCompleted("other");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(calls(api, "gitStatus")).toHaveLength(1);
+
+  api.seed.gitStatusBySession[SID] = status(file("bash.txt", "?", "?"));
+  turnCompleted(SID);
+  await vi.advanceTimersByTimeAsync(999);
+  expect(calls(api, "gitStatus")).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(calls(api, "gitStatus")).toHaveLength(2);
+  expect(entry()?.status?.files).toEqual([file("bash.txt", "?", "?")]);
+  stop();
+});
+
+// S-CG-4
 test("another session's files and the agent's other events refresh nothing", async () => {
   vi.useFakeTimers();
   const api = new FakeApi();
@@ -72,7 +96,7 @@ test("each session has its own entry, and a failed status is that entry's messag
   await useChanges.getState().load(api, SID);
   await useChanges.getState().load(api, "s-exit");
   expect(useChanges.getState().bySession[SID]).toMatchObject({ error: null, loading: false, busy: false });
-  expect(useChanges.getState().bySession["s-exit"]).toMatchObject({ status: null, error: "This session has no worktree" });
+  expect(useChanges.getState().bySession["s-exit"]).toMatchObject({ status: null, error: { code: "session_worktree_missing", detail: "This session has no worktree" } });
 });
 
 test("an answer that was overtaken is dropped: a slow status does not undo a command that finished after it began", async () => {

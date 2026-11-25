@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import type { Api } from "../../ipc/api";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
 import { EMPTY_FILES, useFiles } from "../../state/files";
 import { useSessions } from "../../state/sessions";
@@ -21,7 +21,7 @@ import "./files.css";
 /** How long the filter box waits for the typing to pause before it asks the core (ms). */
 const FIND_AFTER_MS = 200;
 
-type Found = { query: string; paths: string[]; truncated: boolean; error: string | null };
+type Found = { query: string; paths: string[]; truncated: boolean; error: DescribedError | null };
 
 /** The files whose path holds `query`, asked for once the typing pauses; the last answer stays on screen until the next one comes. `null` without a query. */
 function useFound(api: Api, sessionId: string, query: string, attempt: number): Found | null {
@@ -33,7 +33,7 @@ function useFound(api: Api, sessionId: string, query: string, attempt: number): 
     const timer = setTimeout(() => {
       api.filesFind(sessionId, wanted).then(
         ({ paths, truncated }) => live && setFound({ query: wanted, paths, truncated, error: null }),
-        e => live && setFound({ query: wanted, paths: [], truncated: false, error: errorText(e) }),
+        e => live && setFound({ query: wanted, paths: [], truncated: false, error: describeError(e) }),
       );
     }, FIND_AFTER_MS);
     return () => {
@@ -89,7 +89,7 @@ export function FilesView(props: { sessionId: string }) {
     else if (!found) void useFiles.getState().toggle(api, sessionId, row.path);
   }
 
-  const fail = (e: unknown) => flash(errorText(e));
+  const fail = (e: unknown) => flash(describeError(e));
   const items = (row: EntryRow): MenuItem[] => {
     const full = absolutePath(session?.cwd ?? "", row.path);
     return [
@@ -138,14 +138,14 @@ export function FilesView(props: { sessionId: string }) {
         </Tooltip>
       </header>
       <div className="fl-body">
-        {error !== null ? <ErrorState title={t(failedDir ? "error.folderLoad" : "error.filesLoad")} detail={error}
+        {error !== null ? <ErrorState title={t(failedDir ? "error.folderLoad" : "error.filesLoad")} error={error}
           retrying={failedDir ? open.has(failedDir) : refreshing}
           onRetry={() => {
             const files = useFiles.getState();
             const current = files.bySession[sessionId];
             if (!failedDir) void files.refresh(api, sessionId);
             else if (!current?.open.has(failedDir)) void files.toggle(api, sessionId, failedDir);
-          }} /> : searchError !== null ? <ErrorState title={t("error.filesSearch")} detail={searchError}
+          }} /> : searchError !== null ? <ErrorState title={t("error.filesSearch")} error={searchError}
           onRetry={() => setAttempt(n => n + 1)} /> : null}
         <FileTree
           rows={rows}

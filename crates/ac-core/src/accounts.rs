@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::{
     collections::HashSet,
     path::Path,
@@ -88,7 +89,10 @@ impl AccountService {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(id.to_owned())
         {
-            return Err(CoreError::Conflict("This account is being removed.".into()));
+            return Err(CoreError::coded(
+                ErrorCode::AccountRemoving,
+                "This account is being removed.",
+            ));
         }
         Ok(AccountRemoval {
             service: self,
@@ -121,20 +125,25 @@ impl AccountService {
     ) -> Result<Account> {
         let label = label.trim();
         if label.is_empty() {
-            return Err(CoreError::Invalid("account label is empty".into()));
+            return Err(CoreError::coded(
+                ErrorCode::AccountLabelEmpty,
+                "account label is empty",
+            ));
         }
         if config_dir.is_some_and(|dir| {
             Path::new(dir)
                 .components()
                 .any(|part| part == std::path::Component::ParentDir)
         }) {
-            return Err(CoreError::Invalid(
-                "account config folder contains ..".into(),
+            return Err(CoreError::coded(
+                ErrorCode::AccountConfigParentTraversal,
+                "account config folder contains ..",
             ));
         }
         if config_dir.is_some_and(|dir| !Path::new(dir).is_dir()) {
-            return Err(CoreError::Invalid(
-                "account config folder does not exist".into(),
+            return Err(CoreError::coded(
+                ErrorCode::AccountConfigMissing,
+                "account config folder does not exist",
             ));
         }
         let conn = self.db.conn();
@@ -145,7 +154,10 @@ impl AccountService {
             |r| r.get(0),
         )?;
         if duplicate && provider == Provider::Claude {
-            return Err(CoreError::Conflict("account label already exists".into()));
+            return Err(CoreError::coded(
+                ErrorCode::AccountExists,
+                "account label already exists",
+            ));
         }
         let is_default = provider == Provider::Codex;
         let account = Account {
@@ -193,8 +205,9 @@ impl AccountService {
         if provider == Provider::Claude {
             let duplicate: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE provider = ?1 AND lower(label) = lower(?2) AND organization IS ?3)", params![provider_key, email, organization], |r| r.get(0))?;
             if duplicate {
-                return Err(CoreError::Conflict(
-                    "This Claude account is already added.".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::ClaudeAccountExists,
+                    "This Claude account is already added.",
                 ));
             }
         }
@@ -223,8 +236,9 @@ impl AccountService {
     pub fn select(&self, provider: Provider, id: Option<&str>) -> Result<Vec<Account>> {
         if let Some(id) = id {
             if self.get(id)?.provider != provider {
-                return Err(CoreError::Invalid(
-                    "the account belongs to another provider".into(),
+                return Err(CoreError::coded(
+                    ErrorCode::AccountProviderMismatch,
+                    "the account belongs to another provider",
                 ));
             }
             self.set_default(id)
@@ -320,7 +334,10 @@ impl AccountService {
                 .unwrap_or_else(PoisonError::into_inner)
                 .contains(&account.id)
         }) {
-            return Err(CoreError::Conflict("This account is being removed.".into()));
+            return Err(CoreError::coded(
+                ErrorCode::AccountRemoving,
+                "This account is being removed.",
+            ));
         }
         Ok(account)
     }

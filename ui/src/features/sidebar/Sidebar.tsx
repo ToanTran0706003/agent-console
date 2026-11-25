@@ -1,19 +1,21 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { onSessionListKeyDown } from "../../app/sessionKeys";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
 import type { WorkStatus } from "../../bindings/WorkStatus";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
-import { needsYouCount, useSessions, visibleSessions } from "../../state/sessions";
+import { needsYouCount, sessionsListReady, useSessions, visibleSessions } from "../../state/sessions";
 import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
 import { useTeam } from "../../state/team";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
+import { SidebarLoadError } from "../../ui/ErrorState";
 import { flash } from "../../ui/flash";
-import { composing } from "../../ui/hotkeys";
+import { composing, isLocalEscape } from "../../ui/hotkeys";
 import { Icon, type IconName } from "../../ui/Icon";
 import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
@@ -27,7 +29,7 @@ import { CAN_SLEEP, SessionMenu, runningWorkers } from "./SessionMenu";
 import { BUSY, SleepConfirm } from "./SleepConfirm";
 import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
-import { needsYou, teamCounts, workStatusKey } from "./status";
+import { needsYou, workStatusKey, type TeamCounts } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
 import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
 import "./cards.css";
@@ -40,13 +42,24 @@ const CREW_SHOWN = 3;
 
 type KeyboardDialog = { kind: "edit" | "delete"; session: Session } | { kind: "bulkDelete"; sessions: Session[] };
 
-function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; healthIssues?: number; onClick: () => void }) {
+export function countChildren(list: Session[]): Map<string, number> {
+  const childCounts = new Map<string, number>();
+  for (const { parent_id } of list) {
+    if (parent_id !== null) childCounts.set(parent_id, (childCounts.get(parent_id) ?? 0) + 1);
+  }
+  return childCounts;
+}
+
+const cardList = (list: Session[]) => ({ list, childCounts: countChildren(list) });
+
+function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; healthIssues?: number; onClick: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
   const t = useT();
   const badgeId = useId();
   const healthId = useId();
   const collapsed = useUi(sidebarIsCollapsed);
   const button = (
     <button
+      ref={props.buttonRef}
       type="button"
       className={`nv${props.active ? " on" : ""}${collapsed ? " btn btn-ghost btn-icon" : ""}`}
       aria-label={props.label}
@@ -85,11 +98,17 @@ export function Sidebar() {
   const openSettings = useUi(s => s.openSettings);
   const setCollapsed = useUi(s => s.setSidebarCollapsed);
   const projects = useProjects(s => s.projects);
+  const projectsError = useProjects(s => s.error);
+  const projectsLoading = useProjects(s => s.loading);
   const host = useHosts(s => s.hosts).find(h => h.id === hostFilter);
   const byId = useSessions(s => s.byId);
+  const sessionsError = useSessions(s => s.error);
+  const sessionsLoading = useSessions(s => s.loading);
+  const sessionsReady = useSessions(sessionsListReady);
   const requests = useTeam(s => s.pending);
   const selected = useUi(s => s.selectedSessions);
   const nav = useRef<HTMLElement>(null);
+  const sidebarToggle = useRef<HTMLButtonElement>(null);
   const rangeAnchor = useRef<HTMLButtonElement | null>(null);
   const filterInput = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState("");
@@ -113,25 +132,44 @@ export function Sidebar() {
   const repeatPinned = useSettings(s => s.settings?.appearance.show_pinned_in_groups ?? false);
   const hidden = projects.filter(p => p.hidden);
   const all = useMemo(() => Object.values(byId), [byId]);
+  const teams = useMemo(() => {
+    const counts = new Map<string, TeamCounts>();
+    const forLead = (id: string) => {
+      let team = counts.get(id);
+      if (!team) {
+        team = { n: 0, m: 0 };
+        counts.set(id, team);
+      }
+      return team;
+    };
+    for (const { lead_id } of requests) forLead(lead_id).m++;
+    for (const session of all) {
+      if (session.team?.role !== "worker" || session.state === "done") continue;
+      const team = forLead(session.team.lead_id);
+      team.n++;
+      if (needsYou(session)) team.m++;
+    }
+    return counts;
+  }, [all, requests]);
   // the session whose menu is open, and where
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const menuSession = menu ? byId[menu.id] : undefined;
   const [healthIssues, setHealthIssues] = useState(0);
+  const [claudePath, codexPath] = useSettings(useShallow(s => [
+    s.settings?.claude_path ?? null,
+    s.settings?.codex_path ?? null,
+  ]));
   useEffect(() => {
     let live = true;
-    const check = () => {
-      void api.healthCheck().then(h => {
-        if (live) setHealthIssues(Number(h.git === null) + Number(h.claude === null && h.codex === null));
-      }, () => { /* An unavailable report does not imply a missing tool. */ });
-    };
-    check();
-    const unlisten = api.on("settings-changed", check);
-    return () => { live = false; unlisten(); };
-  }, [api]);
+    void api.healthCheck().then(h => {
+      if (live) setHealthIssues(Number(h.git === null) + Number(h.claude === null && h.codex === null));
+    }, () => { /* An unavailable report does not imply a missing tool. */ });
+    return () => { live = false; };
+  }, [api, claudePath, codexPath]);
 
   useEffect(() => {
     const dismissSelection = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || composing(e) || anyOpen() || (e.target === filterInput.current && filterInput.current?.value) ||
+      if (e.key !== "Escape" || composing(e) || isLocalEscape(e) || anyOpen() || (e.target === filterInput.current && filterInput.current?.value) ||
           !useUi.getState().selectedSessions.size) return;
       if (e.target instanceof Element && e.target.closest(".term-host, .xterm")) return;
       e.preventDefault();
@@ -189,11 +227,15 @@ export function Sidebar() {
     setClosedFilterProjects(new Set());
   }
 
-  function matches(session: Session) {
-    return !query || [session.title, session.worktree?.branch, session.ticket].some(text => text && fold(text).includes(query));
-  }
-
-  function selectRange(id: string, target: HTMLButtonElement) {
+  const rememberSelectionAnchor = useCallback((card: HTMLButtonElement) => { rangeAnchor.current = card; }, []);
+  const toggleSelection = useCallback((id: string) => useUi.getState().toggleSelected(id), []);
+  const openSession = useCallback((id: string) => {
+    const ui = useUi.getState();
+    ui.clearSelection();
+    ui.openSession(id);
+  }, []);
+  const openMenu = useCallback((id: string, x: number, y: number) => setMenu({ id, x, y }), []);
+  const selectRange = useCallback((id: string, target: HTMLButtonElement) => {
     const ui = useUi.getState();
     const cards = [...(nav.current?.querySelectorAll<HTMLButtonElement>("button[data-session-id]") ?? [])];
     const ordered = cards.map(card => card.dataset.sessionId!);
@@ -203,7 +245,7 @@ export function Sidebar() {
     const from = occurrence >= 0 ? occurrence : ordered.findIndex(id => id === ui.selectionAnchor);
     ui.selectRange(id, ordered, { from, to: cards.indexOf(target) });
     if (from === -1) rangeAnchor.current = target;
-  }
+  }, []);
 
   function deselectSessions(ids: string[]) {
     useUi.setState(state => {
@@ -240,7 +282,10 @@ export function Sidebar() {
     try {
       const results = await Promise.allSettled(own.map(({ id }) => action === "sleep" ? sleepLead(api, id, stopFirst.has(id)) : api.sessionMarkRead(id)));
       const failures = results.filter(result => result.status === "rejected");
-      if (failures.length) flash(t("sidebar.selection.failed", { n: failures.length, error: errorText(failures[0]!.reason) }), { kind: "error" });
+      if (failures.length) {
+        const error = describeError(failures[0]!.reason);
+        flash({ ...error, title: t("sidebar.selection.failed", { n: failures.length, error: error.title }) }, { kind: "error" });
+      }
       else flash(t(action === "sleep" ? "sidebar.selection.slept" : "sidebar.selection.markedRead", { n: sessions.length }), { kind: "success" });
     } finally {
       setBulkBusy(false);
@@ -248,13 +293,45 @@ export function Sidebar() {
     }
   }
 
+  const { pinned, projectLists, flatSessions, flatCards, flatGroups } = useMemo(() => {
+    const matches = (session: Session) =>
+      !query || [session.title, session.worktree?.branch, session.ticket].some(text => text && fold(text).includes(query));
+    const shownProjects = projects.filter(p => !p.hidden);
+    const shownIds = new Set(shownProjects.map(p => p.id));
+    const shown = all.filter(s => shownIds.has(s.project_id) && matches(s));
+    const pinned = cardList(visibleSessions(
+      shown.filter(s => s.pinned && (s.state !== "done" || prefs.show_done || showDoneProjects.has(s.project_id))),
+      { ...prefs, show_done: true }, hostFilter,
+    ));
+    const projectLists = new Map<string, { projectSessions: Session[]; cards: ReturnType<typeof cardList> }>();
+    if (prefs.group_by === "project" && sessionsReady) {
+      for (const p of shownProjects) {
+        const projectSessions = visibleSessions(
+          shown.filter(s => s.project_id === p.id),
+          { ...prefs, show_done: prefs.show_done || showDoneProjects.has(p.id) },
+          hostFilter,
+        );
+        projectLists.set(p.id, { projectSessions, cards: cardList(projectSessions.filter(s => !s.pinned || repeatPinned)) });
+      }
+    }
+    const flatSessions = prefs.group_by === "project" ? [] : visibleSessions(
+      shown.filter(s => !s.pinned || repeatPinned), prefs, hostFilter,
+    );
+    const flatCards = prefs.group_by === "none" ? cardList(flatSessions) : null;
+    const flatGroups = prefs.group_by === "status" ? WORK_STATUSES.flatMap(status => {
+      const group = flatSessions.filter(s => s.work_status === status);
+      return group.length ? [{ status, cards: cardList(group) }] : [];
+    }) : [];
+    return { pinned, projectLists, flatSessions, flatCards, flatGroups };
+  }, [all, hostFilter, prefs, projects, query, repeatPinned, sessionsReady, showDoneProjects]);
+
   /**
    * The cards of a list: parents with their children, the second line showing the project when the list is not under one.
    * A lead's workers (S-TEAM-14) past the third fold behind one "+k worker" button, all of them while the project's list is
    * `crowded` (capped), and what hangs under a folded worker folds with it. A worker that needs you, or has a session under
    * it that does, is never folded, and a filter shows every match.
    */
-  function cards(list: Session[], showProject: boolean, rows = cardTree(list), crowded = false): ReactNode {
+  function cards({ list, childCounts }: ReturnType<typeof cardList>, showProject: boolean, rows = cardTree(list), crowded = false): ReactNode {
     const crews = new Map<string, CardRow[]>();
     for (const row of rows) if (row.worker) crews.set(row.lead!, [...(crews.get(row.lead!) ?? []), row]);
     // the worker each row of a team hangs under (a worker, under itself): its team's rows follow it
@@ -270,6 +347,7 @@ export function Sidebar() {
     rows.forEach((row, i) => { if (row.lead) ends.set(row.lead, i); });
     return rows.flatMap((row, i) => {
       const { session, child, depth, lead } = row;
+      const team = session.team?.role === "lead" ? teams.get(session.id) : undefined;
       const open = lead !== undefined && unfolded.has(lead);
       const worker = under[i];
       const out: ReactNode[] = !open && worker && foldable(worker) ? [] : [(
@@ -279,19 +357,16 @@ export function Sidebar() {
           child={child}
           depth={depth}
           showProject={showProject}
-          childCount={list.filter(s => s.parent_id === session.id).length}
-          team={session.team?.role === "lead" ? teamCounts(all, session.id, requests) : undefined}
+          childCount={childCounts.get(session.id) ?? 0}
+          teamWorkers={team?.n}
+          teamWaiting={team?.m}
           layout={prefs.layout}
           selected={selected.has(session.id)}
-          onSelectionAnchor={card => { rangeAnchor.current = card; }}
-          onToggleSelection={useUi.getState().toggleSelected}
+          onSelectionAnchor={rememberSelectionAnchor}
+          onToggleSelection={toggleSelection}
           onSelectRange={selectRange}
-          onOpen={id => {
-            const ui = useUi.getState();
-            ui.clearSelection();
-            ui.openSession(id);
-          }}
-          onContextMenu={(id, x, y) => setMenu({ id, x, y })}
+          onOpen={openSession}
+          onContextMenu={openMenu}
         />
       )];
       // the fold row closes the lead's team: after the last row of it (a worker's own sessions included), drawn or not
@@ -319,12 +394,9 @@ export function Sidebar() {
 
   /** What one project shows: its sessions, and its finished ones too when the project's menu says so. */
   function projectRow(p: Project) {
-    const projectSessions = visibleSessions(
-      all.filter(s => s.project_id === p.id && matches(s)),
-      { ...prefs, show_done: prefs.show_done || showDoneProjects.has(p.id) },
-      hostFilter,
-    );
-    const list = projectSessions.filter(s => !s.pinned || repeatPinned);
+    if (!sessionsReady) return <ProjectRow key={p.id} project={p} sessionsReady={false} />;
+    const { projectSessions, cards: projectCards } = projectLists.get(p.id)!;
+    const { list } = projectCards;
     if (query && !list.length) return null; // its only matches are already in Pinned
     const expanded = Boolean(query) || expandedSessionProjects.has(p.id);
     const expansion = query ? {
@@ -345,7 +417,7 @@ export function Sidebar() {
     return (
       <ProjectRow key={p.id} project={p} expansion={expansion} needsYou={needsYouCount(projectSessions)} sessionCount={projectSessions.length}>
         {list.length > 0 ? <>
-          {cards(list, false, expanded ? rows : capped, !expanded && hiddenCount > 0)}
+          {cards(projectCards, false, expanded ? rows : capped, !expanded && hiddenCount > 0)}
           {!query && hiddenCount > 0 && <button
             type="button"
             className="btn btn-ghost btn-xs sessions-toggle"
@@ -360,16 +432,14 @@ export function Sidebar() {
   }
 
   /** Group by Status and None list the sessions of the projects that are in the sidebar, in one go. */
-  function flat(list: Session[]) {
-    if (list.length === 0) return query ? null : <div className="nsempty">{t("sidebar.noSessions")}</div>;
-    if (prefs.group_by === "none") return <div className="nss flat">{cards(list, true)}</div>;
-    return WORK_STATUSES.map(status => {
-      const group = list.filter(s => s.work_status === status);
-      if (group.length === 0) return null;
+  function flat() {
+    if (flatSessions.length === 0) return query ? null : <div className="nsempty">{t("sidebar.noSessions")}</div>;
+    if (flatCards) return <div className="nss flat">{cards(flatCards, true)}</div>;
+    return flatGroups.map(({ status, cards: group }) => {
       return (
         <div key={status}>
           <div className="wgh">
-            {t(workStatusKey(status))} <b>{group.length}</b>
+            {t(workStatusKey(status))} <b>{group.list.length}</b>
           </div>
           <div className="nss flat">{cards(group, true)}</div>
         </div>
@@ -377,32 +447,25 @@ export function Sidebar() {
     });
   }
 
-  const shownProjects = new Set(projects.filter(p => !p.hidden).map(p => p.id));
-  const flatSessions = prefs.group_by === "project" ? [] : visibleSessions(
-    all.filter(s => shownProjects.has(s.project_id) && (!s.pinned || repeatPinned) && matches(s)), prefs, hostFilter,
-  );
-  const pinned = visibleSessions(
-    all.filter(s => s.pinned && shownProjects.has(s.project_id) && matches(s) && (s.state !== "done" || prefs.show_done || showDoneProjects.has(s.project_id))),
-    { ...prefs, show_done: true }, hostFilter,
-  );
-  const groups = prefs.group_by === "project" ? projects.filter(p => !p.hidden).map(projectRow) : flat(flatSessions);
-  const noMatches = query && !pinned.length && (Array.isArray(groups) ? groups.every(group => group === null) : groups === null);
+  const groups = prefs.group_by === "project" ? projects.filter(p => !p.hidden).map(projectRow) : flat();
+  const listsPending = projectsLoading || projectsError !== null || !sessionsReady;
+  const noMatches = query && !pinned.list.length && (Array.isArray(groups) ? groups.every(group => group === null) : groups === null);
   const sleepable = selectedSessions.filter(s => CAN_SLEEP.includes(s.state));
   const unread = selectedSessions.filter(s => s.unread);
 
   return (
-    <nav ref={nav} className="sidebar" aria-label={t("sidebar.label")}>
+    <nav ref={nav} className="sidebar" aria-label={t("sidebar.label")} tabIndex={-1}>
       <div className="side-scroll">
         <NavButton
           icon="grid"
           label={t("sidebar.splitView")}
           active={view === "grid"}
-          badge={needsYouCount(all)}
+          badge={sessionsReady ? needsYouCount(all) : undefined}
           badgeTestId="splitview-badge"
           onClick={() => setView("grid")}
         />
         <NavButton icon="database" label={t("db.title")} active={view === "db"} onClick={() => setView("db")} />
-        <HostsSection />
+        <HostsSection fallbackFocus={sidebarToggle} />
         <WorkspacesHeader hostName={host?.name} />
         {!collapsed && <div className="session-filter">
           <input ref={filterInput} className="input input-compact" type="search"
@@ -422,18 +485,24 @@ export function Sidebar() {
           </Tooltip>
         </div>}
         <div className="ngrp" onKeyDown={event => onSessionListKeyDown(event, openKeyboardDialog)}>
-          {pinned.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
+          {projectsError ? <SidebarLoadError title={t("sidebar.projectsLoadFailed")} error={describeError(projectsError.cause)}
+            collapsed={collapsed} fallbackFocus={sidebarToggle} retrying={projectsLoading} onRetry={() => void useProjects.getState().load(api).catch(() => undefined)} /> : null}
+          {sessionsError ? <SidebarLoadError title={t("sidebar.sessionsLoadFailed")} error={describeError(sessionsError.cause)}
+            collapsed={collapsed} fallbackFocus={sidebarToggle} retrying={sessionsLoading} onRetry={() => void useSessions.getState().load(api).catch(() => undefined)} /> : null}
+          {((projectsLoading && !projectsError) || (sessionsLoading && !sessionsError))
+            && <div className="sidebar-load-placeholder" role="status" aria-label={t("sidebar.workspacesLoading")} />}
+          {sessionsReady && pinned.list.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
             <div className="wgh pinned-heading">{t("settings.u.pinnedHeading")}</div>
             <div className="nss flat">{cards(pinned, true)}</div>
           </section>}
-          {groups}
-          {noMatches && <div className="nsempty" role="status">{t("sidebar.filter.noMatches")}</div>}
+          {(prefs.group_by === "project" || (sessionsReady && (!listsPending || flatSessions.length > 0))) && groups}
+          {!listsPending && noMatches && <div className="nsempty" role="status">{t("sidebar.filter.noMatches")}</div>}
           {!query && hidden.length > 0 ? (
             <button
               type="button"
               className="nhid btn btn-ghost btn-xs"
               onClick={() => {
-                for (const p of hidden) api.projectUpdate(p.id, { hidden: false }).catch(e => flash(errorText(e)));
+                for (const p of hidden) api.projectUpdate(p.id, { hidden: false }).catch(e => flash(describeError(e)));
               }}
             >
               {hidden.length === 1 ? t("sidebar.hiddenProject") : t("sidebar.hiddenProjects", { n: hidden.length })}
@@ -494,6 +563,7 @@ export function Sidebar() {
         <SetupGuideSidebarEntry />
         <NavButton icon="gear" label={t("sidebar.settings")} active={view === "settings"} healthIssues={healthIssues} onClick={() => openSettings()} />
         <NavButton
+          buttonRef={sidebarToggle}
           icon={collapsed ? "chevr" : "chevl"}
           label={collapsed ? t("sidebar.expand") : t("sidebar.collapse")}
           onClick={() => setCollapsed(!collapsed)}

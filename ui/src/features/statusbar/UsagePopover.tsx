@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Provider } from "../../bindings/Provider";
 import { useT, type Key } from "../../i18n";
-import { errorText } from "../../ipc/errorText";
+import { describeError, withErrorTitle, type DescribedError } from "../../ipc/errorText";
 import { accountDisplayLabel, statusKey, useAccounts } from "../../state/accounts";
 import { useUi } from "../../state/ui";
 import { useUsage } from "../../state/usage";
 import { useSettings } from "../../state/settings";
 import { Menu, type MenuItem } from "../../ui/Menu";
-import { ErrorState } from "../../ui/ErrorState";
+import { ErrorMessage, ErrorState } from "../../ui/ErrorState";
 import { Icon } from "../../ui/Icon";
 import { chipLevel, resetLine } from "./chips";
 
@@ -21,8 +21,8 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
   const accounts = useAccounts(s => s.list).filter(a => a.provider === provider);
   const statuses = useAccounts(s => s.status);
   const pending = useAccounts(s => s.pending[provider]);
-  const [error, setError] = useState("");
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [error, setError] = useState<string | DescribedError>("");
+  const [loadError, setLoadError] = useState<DescribedError | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const systemOption = useRef<HTMLButtonElement>(null);
@@ -32,7 +32,7 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
     setLoadError(null);
     void useAccounts.getState().load()
       .then(() => live ? useAccounts.getState().checkAccounts(provider) : undefined)
-      .catch(e => { if (live) setLoadError(errorText(e)); });
+      .catch(e => { if (live) setLoadError(describeError(e)); });
     return () => { live = false; };
   }, [provider, loadAttempt]);
   useLayoutEffect(() => {
@@ -58,7 +58,9 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
     if (busy || pending) return;
     setBusy(true); setError("");
     try { await action(); }
-    catch (e) { setError(`${t(`accounts.${provider}.failed`)} ${errorText(e)}`); }
+    catch (e) {
+      setError(withErrorTitle(describeError(e), t(`accounts.${provider}.failed`)));
+    }
     finally { setBusy(false); }
   };
   const select = (id: string | null) => void run(() => useAccounts.getState().select(provider, id));
@@ -97,9 +99,9 @@ export function UsagePopover({ provider, anchor, onClose }: { provider: Provider
       <button ref={systemOption} className="menu-item" type="button" role="menuitemradio" aria-checked={!active} aria-disabled={!active || busy || !!pending} onClick={() => { if (active) select(null); }}><span className="ck">{!active && <Icon name="check" size={15} strokeWidth={1.5} />}</span><span className="menu-label">{t("accounts.system")}</span></button>
       {accounts.filter(a => !signedOut(a)).map(a => <button className="menu-item" key={a.id} type="button" role="menuitemradio" aria-checked={a.is_default} aria-disabled={a.is_default || busy || !!pending} onClick={() => { if (!a.is_default) select(a.id); }}><span className="ck">{a.is_default && <Icon name="check" size={15} strokeWidth={1.5} />}</span><span className="menu-label">{accountDisplayLabel(a, accounts)}</span></button>)}
       {accounts.some(signedOut) && <><h4>{t("accounts.signedOut")}</h4>{accounts.filter(signedOut).map(a => <div key={a.id} className="signed-out-account"><span className="usage-account-name">{a.label}<small>{t("accounts.signInNeeded")}</small></span><button className="btn btn-ghost btn-xs" type="button" role="menuitem" disabled={busy || !!pending} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>{t("accounts.signIn")}</button></div>)}</>}
-      {pending && <button className="menu-item" type="button" role="menuitem" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(errorText(e)))}>{t("common.cancel")}</button>}
-      {loadError !== null && <ErrorState title={t("accounts.loadFailed")} detail={loadError} onRetry={retryLoad} retryRef={retryButton} />}
-      {error && <p role="alert" className="usage-error">{error}</p>}
+      {pending && <button className="menu-item" type="button" role="menuitem" onClick={() => void useAccounts.getState().cancel(provider).catch(e => setError(describeError(e)))}>{t("common.cancel")}</button>}
+      {loadError !== null && <ErrorState title={t("accounts.loadFailed")} error={loadError} onRetry={retryLoad} retryRef={retryButton} />}
+      {error && <div role="alert" className="usage-error"><ErrorMessage error={error} /></div>}
     </div> },
     { kind: "sep" },
     { kind: "item", icon: "users", label: t(accounts.length === 0 ? "accounts.addAnother" : "accounts.manage"), onSelect: manage },

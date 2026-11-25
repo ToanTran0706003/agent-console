@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "scripts": {
     "tauri": "tauri",
-    "check": "node scripts/check-version.mjs && node --test \"scripts/*.test.mjs\" && node scripts/traceability.mjs --check && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace --all-features && npm --prefix ui run typecheck && npm --prefix ui test"
+    "check": "node scripts/check-version.mjs && node --test \"scripts/*.test.mjs\" && node scripts/traceability.mjs --check && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && node scripts/cargo-test-tmp.mjs && npm --prefix ui run typecheck && npm --prefix ui test"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

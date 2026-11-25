@@ -51,11 +51,11 @@ test("counts arrivals in Vietnamese and uses English singular and plural", () =>
 });
 
 // S-CH-3
-test("counts a streamed draft once when it is stored", () => {
+test("counts a streamed draft once when it is stored", async () => {
   const { api, append } = showScrolledUp();
   act(() => api.emit("assistant-delta", { session_id: sessionId, id: "draft", delta: "First" }));
   act(() => api.emit("assistant-delta", { session_id: sessionId, id: "draft", delta: " words" }));
-  expect(screen.getByRole("button", { name: "Tới mới nhất" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Tới mới nhất" })).toBeInTheDocument();
   append({ type: "assistant_text", id: "draft", text: "First words" });
   expect(screen.getByRole("button", { name: "1 tin mới" })).toBeInTheDocument();
 });

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useUi, type Viewer } from "../../state/ui";
 import { ViewerBar } from "../../ui/ViewerBar";
 import { Tooltip } from "../../ui/Tooltip";
@@ -12,7 +12,7 @@ import { reconcile } from "./diff";
 import { useSessionChanges } from "./useSessionChanges";
 import "./changes.css";
 
-type Shown = { key: string; text: string } | { key: string; error: string };
+type Shown = { key: string; text: string } | { key: string; error: DescribedError };
 
 /**
  * One file's diff in the main area, in place of the chat or terminal (S-DT-3). It follows the file: staged from the Changes
@@ -42,7 +42,7 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
     let live = true;
     api.gitDiff(session.id, path, group === "staged").then(
       text => live && setShown({ key, text }),
-      e => live && setShown({ key, error: errorText(e) }),
+      e => live && setShown({ key, error: describeError(e) }),
     );
     return () => {
       live = false;

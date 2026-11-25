@@ -437,7 +437,7 @@ fn permissions_request_is_refused_with_notice() {
 #[cfg(windows)]
 #[test]
 fn cmd_shim_runs_app_server() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let shim = dir.path().join("codex shim.cmd");
     std::fs::write(
         &shim,

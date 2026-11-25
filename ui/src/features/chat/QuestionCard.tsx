@@ -3,7 +3,7 @@ import type { AskQuestion } from "../../bindings/AskQuestion";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -75,14 +75,14 @@ function Ask(props: { question: AskQuestion; draft: Draft; busy: boolean; onChan
 /** A question that was answered, in one line: what you did, and the answers (a secret shows as dots: the core never kept it). */
 function Answered(props: { resolved: Extract<TranscriptItem["event"], { type: "question_resolved" }> }) {
   const t = useT();
-  const { answers, auto } = props.resolved;
-  const label = answers ? t("ask.answered") : auto ? t("ask.autoDeclined") : t("ask.declined");
+  const { answers, auto, app_closed } = props.resolved;
+  const label = app_closed ? t("request.app_closed") : answers ? t("ask.answered") : auto ? t("ask.autoDeclined") : t("ask.declined");
   const shown = answers ? answers.map(a => a.join(", ")).join(" · ") : "";
-  const look = answers ? "ok" : "no";
+  const look = app_closed ? "closed" : answers ? "ok" : "no";
   return (
     <div className={`tr-sys ${look}`}>
       <span>
-        <Icon name={answers ? "check" : "x"} size={12} />
+        <Icon name={look === "closed" ? "stop" : look === "ok" ? "check" : "x"} size={12} />
         {shown ? `${label} · ${shown}` : label}
       </span>
     </div>
@@ -122,7 +122,7 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
     setBusy(true);
     api
       .sessionAnswerQuestion(sessionId, ask.request_id, given)
-      .catch(e => flash(errorText(e)))
+      .catch(e => flash(describeError(e)))
       .finally(() => setBusy(false));
   };
   const name = t("ask.needs", { agent: t(`agent.${agent ?? "claude"}`) });

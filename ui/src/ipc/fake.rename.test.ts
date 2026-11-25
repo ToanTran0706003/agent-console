@@ -34,7 +34,7 @@ test("the first message titles an auto-named session with its first four words a
   // no "Renamed branch" line in the transcript, and a second message names nothing again
   await api.sessionSend(s.id, "another message", [], false);
   expect(stored(api, s.id).title).toBe("Fix the total rounding");
-  const notices = (await api.sessionOpen(s.id)).filter(i => i.event.type === "notice");
+  const notices = (await api.sessionOpen(s.id)).items.filter(i => i.event.type === "notice");
   expect(notices.map(i => (i.event as { text: string }).text).filter(t => /Renamed branch/.test(t))).toEqual([]);
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { Tooltip } from "./Tooltip";
@@ -9,6 +9,11 @@ import "./modal.css";
 export const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
 
+function focusableIn(dialog: HTMLElement) {
+  return [...dialog.querySelectorAll<HTMLElement>(`${FOCUSABLE}, details > summary:first-of-type`)]
+    .filter(item => item.tabIndex >= 0 && !item.closest("[hidden], [inert], details:not([open]) > :not(summary)"));
+}
+
 /**
  * A modal dialog: backdrop (a press on it closes), focus goes in and stays in, Esc closes, and it
  * registers as an overlay so shortcuts stay silent behind it. Focus returns to where it was.
@@ -17,6 +22,8 @@ export const FOCUSABLE =
 export function Modal(props: {
   title: string;
   onClose: () => void;
+  /** Esc runs this instead of closing (an inline confirm cancels in place); the X and the backdrop still close. */
+  onDismiss?: () => void;
   width?: number;
   size?: "confirm" | "form" | "list";
   description?: string;
@@ -26,6 +33,8 @@ export function Modal(props: {
   headerStart?: ReactNode;
   closeLabel?: string;
   closeDisabled?: boolean;
+  /** Where to restore focus when the opener is removed with the dialog. */
+  fallbackFocus?: RefObject<HTMLElement | null>;
   /** Shells keep Esc/Tab while their input owns focus; every other modal keeps the default capture. */
   terminalKeys?: boolean;
   /** Palette keeps its specialized list geometry while sharing overlay and focus behavior. */
@@ -40,8 +49,12 @@ export function Modal(props: {
   const onClose = useRef(props.onClose);
   const opener = useRef(document.activeElement as HTMLElement | null);
   const exiting = useRef<Animation | null>(null);
-  function close() {
+  function close(escape = false) {
     if (props.closeDisabled || exiting.current) return;
+    if (escape && props.onDismiss) {
+      props.onDismiss();
+      return;
+    }
     const el = dialog.current;
     if (!el?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       onClose.current();
@@ -71,10 +84,11 @@ export function Modal(props: {
     const el = dialog.current!;
     const before = opener.current;
     // keep focus a child already took (autoFocus); otherwise the first focusable past the X (its tooltip would open), or the dialog itself
-    if (!el.contains(document.activeElement)) ([...el.querySelectorAll<HTMLElement>(FOCUSABLE)].find(e => !e.classList.contains("modal-x")) ?? el).focus();
+    if (!el.contains(document.activeElement)) (focusableIn(el).find(e => !e.classList.contains("modal-x")) ?? el).focus();
     return () => {
       exiting.current?.cancel();
       if (before?.isConnected) before.focus();
+      else if (document.activeElement === document.body || el.contains(document.activeElement)) props.fallbackFocus?.current?.focus();
     };
   }, []);
 
@@ -87,10 +101,10 @@ export function Modal(props: {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        requestClose.current();
+        requestClose.current(true);
       } else if (e.key === "Tab") {
         const el = dialog.current!;
-        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && !item.closest("[hidden], [inert]"));
+        const items = focusableIn(el);
         const first = items[0] ?? el;
         const last = items.at(-1) ?? el;
         const active = document.activeElement;

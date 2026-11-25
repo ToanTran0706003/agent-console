@@ -285,14 +285,14 @@ struct Env {
 }
 
 impl Env {
-    fn real(db: std::sync::Arc<crate::db::Db>) -> Self {
+    fn real(db: Arc<crate::db::Db>, sink: Arc<dyn crate::events::EventSink>) -> Self {
         Self {
             watchdog: Some(crate::hosts::watchdog::Sampler::new(db.clone())),
             health: Arc::new(move |host, watched| {
                 let health = crate::hosts::health::read_background(host, watched)
                     .ok()
                     .flatten()?;
-                crate::hosts::health::save_read(&db, host, &health).ok()?;
+                crate::hosts::health::save_read(&db, sink.clone(), host, &health).ok()?;
                 Some(health)
             }),
             running: Box::new(remote::read_wsl_running),
@@ -851,10 +851,11 @@ impl MonitorService {
     /// Neither may take a lock the caller holds while dropping the service: Drop joins that thread.
     pub fn start(
         db: Arc<crate::db::Db>,
+        sink: Arc<dyn crate::events::EventSink>,
         deps: impl Fn() -> (TeamSettings, Option<String>) + Send + 'static,
         hosts: impl Fn() -> Vec<HostRow> + Send + 'static,
     ) -> std::io::Result<Self> {
-        Self::start_with(deps, hosts, Env::real(db), TICK)
+        Self::start_with(deps, hosts, Env::real(db, sink), TICK)
     }
 
     fn start_with(
@@ -1414,6 +1415,7 @@ mod tests {
     fn service_starts_and_stops() {
         let service = MonitorService::start(
             Arc::new(crate::db::Db::open_in_memory().unwrap()),
+            Arc::new(crate::events::NullSink),
             || (team(), None),
             Vec::new,
         )

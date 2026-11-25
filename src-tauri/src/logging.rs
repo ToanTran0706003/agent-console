@@ -1,5 +1,8 @@
 use std::path::{Path, PathBuf};
 
+use ac_core::proc::PRIVATE_PROCESS_OUTPUT_TARGET;
+use tracing_subscriber::fmt::writer::MakeWriterExt;
+
 pub fn logs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
 }
@@ -30,10 +33,12 @@ pub fn init_logging(data_dir: &Path) -> Option<tracing_appender::non_blocking::W
         }
         Err(error) => {
             eprintln!("could not initialize log files; using stderr: {error}");
+            let writer = std::io::stderr
+                .with_filter(|metadata| metadata.target() != PRIVATE_PROCESS_OUTPUT_TARGET);
             let _ = tracing_subscriber::fmt()
                 .with_ansi(false)
                 .with_max_level(level)
-                .with_writer(std::io::stderr)
+                .with_writer(writer)
                 .try_init();
             None
         }
@@ -50,30 +55,30 @@ mod tests {
         if let Ok(data) = std::env::var("AC_LOGGING_FALLBACK_CHILD") {
             assert!(init_logging(Path::new(&data)).is_none());
             tracing::error!("stderr fallback marker");
+            tracing::warn!(target: PRIVATE_PROCESS_OUTPUT_TARGET, "private output marker");
             return;
         }
-        let data = std::env::temp_dir().join(format!(
-            "agent-console-logging-fallback-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(logs_dir(&data), "not a directory").unwrap();
+        let data = ac_core::testing::temp_dir();
+        std::fs::write(logs_dir(data.path()), "not a directory").unwrap();
         let out = ac_core::proc::cmd(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "logging::tests::logs_file_falls_back_to_stderr",
                 "--nocapture",
             ])
-            .env("AC_LOGGING_FALLBACK_CHILD", &data)
+            .env("AC_LOGGING_FALLBACK_CHILD", data.path())
             .output()
             .unwrap();
-        std::fs::remove_dir_all(&data).unwrap();
         assert!(
             out.status.success(),
             "startup panicked: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(String::from_utf8_lossy(&out.stderr).contains("stderr fallback marker"));
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("private output marker"),
+            "fallback stderr leaked private process output"
+        );
     }
 
     #[test]
@@ -91,18 +96,14 @@ mod tests {
             drop(init_logging(Path::new(&data)));
             return;
         }
-        let data = std::env::temp_dir().join(format!(
-            "agent-console-logging-first-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&data);
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
+        let data = ac_core::testing::temp_dir();
+        let out = ac_core::proc::cmd(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "logging::tests::the_first_start_prints_nothing_to_stderr",
                 "--nocapture",
             ])
-            .env("AC_LOGGING_CHILD", &data)
+            .env("AC_LOGGING_CHILD", data.path())
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -111,18 +112,17 @@ mod tests {
             !stderr.contains("Error reading the log directory"),
             "stderr: {stderr}"
         );
-        assert!(logs_dir(&data).is_dir());
-        std::fs::remove_dir_all(&data).unwrap();
+        assert!(logs_dir(data.path()).is_dir());
     }
 
     #[test]
     fn daily_logs_are_flushed_when_guard_drops() {
-        let data =
-            std::env::temp_dir().join(format!("agent-console-logging-{}", std::process::id()));
-        let guard = init_logging(&data);
+        let data = ac_core::testing::temp_dir();
+        let guard = init_logging(data.path());
         tracing::info!("logging regression marker");
+        tracing::warn!(target: PRIVATE_PROCESS_OUTPUT_TARGET, "private output marker");
         drop(guard);
-        let files: Vec<_> = std::fs::read_dir(logs_dir(&data))
+        let files: Vec<_> = std::fs::read_dir(logs_dir(data.path()))
             .unwrap()
             .map(|e| e.unwrap().path())
             .collect();
@@ -132,9 +132,8 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .starts_with("agent-console.log."));
-        assert!(std::fs::read_to_string(&files[0])
-            .unwrap()
-            .contains("logging regression marker"));
-        std::fs::remove_dir_all(&data).unwrap();
+        let text = std::fs::read_to_string(&files[0]).unwrap();
+        assert!(text.contains("logging regression marker"));
+        assert!(text.contains("private output marker"));
     }
 }

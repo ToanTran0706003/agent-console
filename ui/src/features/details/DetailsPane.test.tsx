@@ -222,7 +222,7 @@ test("a codex terminal session on another project", async () => {
 });
 
 // S-DT-1
-test("note_saves_on_blur_only_when_changed", async () => {
+test("note_saves_on_blur_when_changed", async () => {
   const { api, user } = await renderDetails(SID);
   const note = await screen.findByRole("textbox", { name: /note|ghi chú/i });
   await user.click(note);
@@ -246,13 +246,13 @@ test("the note shows what the session has, follows a change from elsewhere and s
   off();
 });
 
-test("a failed save of the note is flashed and the text stays", async () => {
+test("a failed save of the note is shown under the field and the text stays", async () => {
   const { api, user } = await renderDetails(SID);
   const note = await screen.findByRole("textbox", { name: "Ghi chú" });
   api.failNext("sessionUpdate", "database is locked");
   await user.type(note, "keep");
   await user.tab();
-  await waitFor(() => expect(useFlash.getState().text).toBe("database is locked"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
   expect(screen.getByRole("textbox", { name: "Ghi chú" })).toHaveValue("keep");
 });
 
@@ -265,12 +265,12 @@ test("open_buttons_call_api_and_flash_errors", async () => {
   await user.click(screen.getByRole("button", { name: "Mở thư mục" }));
   expect(api.calls.at(-1)).toEqual({ name: "openFolder", args: [path] });
   expect(useFlash.getState().text).toBeNull();
-  api.failNext("openInEditor", NOT_FOUND);
+  api.failNext("openInEditor", `[vs_code_cli_missing] ${NOT_FOUND}`);
   await user.click(screen.getByRole("button", { name: "Mở trong VS Code" }));
-  await waitFor(() => expect(useFlash.getState().text).toBe(NOT_FOUND));
-  api.failNext("openFolder", "Path does not exist");
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Không tìm thấy lệnh mở VS Code", detail: NOT_FOUND }));
+  api.failNext("openFolder", "[path_missing] Path does not exist");
   await user.click(screen.getByRole("button", { name: "Mở thư mục" }));
-  await waitFor(() => expect(useFlash.getState().text).toBe("Path does not exist"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Không tìm thấy đường dẫn", detail: "Path does not exist" }));
 });
 
 test("children_links_open_child", async () => {

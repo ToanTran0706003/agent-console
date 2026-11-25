@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::Stdio;
 
+use crate::error::ErrorCode;
 use crate::{proc, CoreError};
 
 /// Selects the execution machine; remote paths are POSIX strings, never local filesystem paths.
@@ -64,7 +65,7 @@ pub(crate) const WORKTREE_GUARD: &str = r#"
 "#;
 
 pub(crate) fn remote_refusal() -> GitError {
-    GitError::Invalid("Remote Git operation refused".into())
+    GitError::RemoteOperationRefused
 }
 
 pub(crate) fn posix_path(path: &str) -> Result<String, GitError> {
@@ -229,11 +230,45 @@ pub enum GitError {
     Failed { args: String, stderr: String },
     #[error("{0}")]
     Invalid(String),
+    #[error("Path must stay inside the worktree")]
+    PathOutsideWorktree,
+    #[error("Commit message is empty")]
+    CommitMessageEmpty,
+    #[error("Invalid base upstream: {0}")]
+    InvalidBaseUpstream(String),
+    #[error("Remote Git operation refused")]
+    RemoteOperationRefused,
+    #[error("Git refs must not start with '-'")]
+    RefStartsWithDash,
+    #[error("{detail}")]
+    BranchRefused {
+        code: crate::error::ErrorCode,
+        detail: String,
+    },
+}
+
+impl GitError {
+    pub(crate) fn code(&self) -> ErrorCode {
+        match self {
+            Self::Missing => ErrorCode::GitMissing,
+            Self::PathOutsideWorktree => ErrorCode::PathOutsideWorktree,
+            Self::CommitMessageEmpty => ErrorCode::CommitMessageEmpty,
+            Self::InvalidBaseUpstream(_) => ErrorCode::InvalidBaseUpstream,
+            Self::RemoteOperationRefused => ErrorCode::RemoteGitOperationRefused,
+            Self::RefStartsWithDash => ErrorCode::GitRefStartsWithDash,
+            Self::BranchRefused { code, .. } => *code,
+            Self::Failed { .. } | Self::Invalid(_) => ErrorCode::Git,
+        }
+    }
 }
 
 impl From<GitError> for CoreError {
     fn from(error: GitError) -> Self {
-        Self::Git(error.to_string())
+        let code = error.code();
+        if code == ErrorCode::Git {
+            return Self::Git(error.to_string());
+        }
+        Self::coded(code, format!("git: {error}"))
     }
 }
 
@@ -307,7 +342,7 @@ pub fn run_git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
 
 pub(crate) fn validate_ref_argument(reference: &str) -> Result<(), GitError> {
     if reference.starts_with('-') {
-        return Err(GitError::Invalid("Git refs must not start with '-'".into()));
+        return Err(GitError::RefStartsWithDash);
     }
     Ok(())
 }
@@ -387,6 +422,25 @@ pub fn user_name(repo: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-GL-13
+    #[test]
+    fn git_refusals_keep_specific_ipc_codes_and_details() {
+        use crate::error::ipc_error;
+
+        for (error, expected) in [
+            (
+                remote_refusal(),
+                "[remote_git_operation_refused] git: Remote Git operation refused",
+            ),
+            (
+                validate_ref_argument("-ref").unwrap_err(),
+                "[git_ref_starts_with_dash] git: Git refs must not start with '-'",
+            ),
+        ] {
+            assert_eq!(ipc_error(&CoreError::from(error)), expected);
+        }
+    }
 
     // S-VM-10. Green API: Runner::Local; run_git(&self, &Path, &[&str]) ->
     // Result<String, GitError>; run_git_stdin(&self, &Path, &[&str], &str) ->

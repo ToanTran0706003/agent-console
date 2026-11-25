@@ -1,4 +1,5 @@
-import { useEffect, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useEffect, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { useShallow } from "zustand/react/shallow";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useProjects } from "../../state/projects";
@@ -9,7 +10,7 @@ import { useSettings } from "../../state/settings";
 import { Icon } from "../../ui/Icon";
 import { composing } from "../../ui/hotkeys";
 import { Tooltip } from "../../ui/Tooltip";
-import { stateKey, statusVisual, teamLine, type TeamCounts } from "./status";
+import { stateKey, statusVisual, teamLine } from "./status";
 import "./cards.css";
 
 /** Mounted for one idle turn: editing metadata must not restart the cache lifetime. */
@@ -42,15 +43,16 @@ function CacheTimer({ session }: { session: Session }) {
  * The tooltip names the state, because the colour never stands alone (S-GL-7). Right click,
  * the Menu key and Shift+F10 ask for the context menu at a point (S-SB-7).
  */
-export function SessionCard(props: {
+function SessionCardImpl(props: {
   session: Session;
   child?: boolean;
   depth?: number;
   showProject?: boolean;
   /** How many sessions are nested under this one in the list it is drawn in. */
   childCount?: number;
-  /** A team lead's counts (`teamCounts`): its second line, its name and its tooltip say them. */
-  team?: TeamCounts;
+  /** A team lead's counts: its second line, its name and its tooltip say them. */
+  teamWorkers?: number;
+  teamWaiting?: number;
   layout: "detailed" | "compact";
   selected?: boolean;
   onSelectionAnchor?(card: HTMLButtonElement): void;
@@ -65,14 +67,14 @@ export function SessionCard(props: {
   const hosts = useHosts(x => x.hosts);
   const host = hosts.find(h => h.id === s.host_id);
   const hostLabel = s.host_id !== "local" ? host ? hosts.some(h => h.id !== host.id && h.name === host.name) ? `${host.name} · ${host.id}` : host.name : s.host_id : null;
-  const badge = useLedger(l => l.badges[s.id]);
+  const badge = useLedger(useShallow(l => l.badges[s.id]));
   const open = useUi(u => u.view === "chat" && u.currentSessionId === s.id);
   const project = useProjects(p => (showProject ? p.projects.find(x => x.id === s.project_id) : undefined));
   const branch = s.worktree?.branch ?? "";
   const slug = branch.split("/").at(-1) ?? "";
   const titleSlug = s.title.normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").slice(0, 40).replace(/-$/, "");
   const redundant = slug !== "" && slug === titleSlug;
-  const counts = props.team ? teamLine(t, props.team) : null;
+  const counts = teamLine(t, { n: props.teamWorkers ?? 0, m: props.teamWaiting ?? 0 });
   const otherMeta = Boolean(hostLabel || project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
   const hasMeta = layout === "detailed" && (otherMeta || (branch !== "" && !redundant));
   const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !otherMeta ? "branch-only" : "", s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
@@ -162,6 +164,8 @@ export function SessionCard(props: {
     </Tooltip>
   );
 }
+
+export const SessionCard = memo(SessionCardImpl);
 
 /**
  * A row of the sidebar's list. `lead` is the lead whose team (S-TEAM-14) the row is in: one of its workers (`worker`), or a

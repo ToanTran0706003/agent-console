@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ac_core::agents::event::{AgentEvent, PermissionDecision};
+use ac_core::error::ErrorCode;
 use ac_core::events::RecordingSink;
 use ac_core::model::{
     AddMode, AddProjectInput, AgentDefaults, AgentKind, CreateSessionInput, PermissionMode,
@@ -18,7 +19,7 @@ struct Harness {
     session: Session,
     log: PathBuf,
     args: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: TestRepo,
 }
 
@@ -33,7 +34,7 @@ fn recording(fixture: &str) -> String {
 
 /// `replay` is a recording (or lines of one); a row that waits for \`interrupt\` is added so the fake stays alive.
 fn setup(kind: AgentKind, replay: &str, defaults: PermissionMode) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let defaults = AgentDefaults {
         permission_mode: defaults,
@@ -116,10 +117,7 @@ fn mode(t: &Harness) -> PermissionMode {
 }
 
 fn transcript(t: &Harness) -> Vec<AgentEvent> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .map(|i| i.event)
         .collect()
@@ -419,7 +417,7 @@ async fn codex_cannot_be_put_in_plan_mode_and_nothing_changes() {
         .chat
         .set_permission_mode(&t.session.id, PermissionMode::Plan)
         .unwrap_err();
-    assert!(matches!(error, ac_core::CoreError::Invalid(_)), "{error}");
+    assert_eq!(error.code(), ErrorCode::SessionModeUnavailable, "{error}");
     assert_eq!(mode(&t), PermissionMode::Ask);
     assert!(notices(&t).is_empty());
 }

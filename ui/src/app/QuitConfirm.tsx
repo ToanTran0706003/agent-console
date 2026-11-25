@@ -1,0 +1,89 @@
+import { useEffect, useRef, useState } from "react";
+import type { RunningWork } from "../bindings/RunningWork";
+import { useT } from "../i18n";
+import type { Api } from "../ipc/api";
+import { useApi } from "../ipc/context";
+import { describeError, withErrorTitle, type DescribedError } from "../ipc/errorText";
+import { ErrorState } from "../ui/ErrorState";
+import { flash } from "../ui/flash";
+import { Icon } from "../ui/Icon";
+import { composing } from "../ui/hotkeys";
+import { Modal } from "../ui/Modal";
+
+function describeWork(t: ReturnType<typeof useT>, { sessions, terminals, uncounted }: RunningWork) {
+  if (uncounted || (!sessions && !terminals)) return t("quit.uncounted");
+  if (!terminals) return t("quit.sessionsOnly", { n: sessions });
+  if (!sessions) return t("quit.terminalsOnly", { n: terminals });
+  return t("quit.body", {
+    sessions: t("quit.sessions", { n: sessions }),
+    terminals: t("quit.terminals", { n: terminals }),
+  });
+}
+
+export function QuitConfirm() {
+  const api = useApi();
+  const t = useT();
+  const [work, setWork] = useState<RunningWork | null>(null);
+  // the request on screen, so an answer to an older one cannot touch a newer one
+  const shown = useRef<RunningWork | null>(null);
+  shown.current = work;
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ quit: boolean; error: DescribedError } | null>(null);
+  const stayButton = useRef<HTMLButtonElement>(null);
+  const inFlight = useRef(false);
+  const pending = useRef<{ api: Api; read: Promise<RunningWork | null> } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    let receivedEvent = false;
+    const off = api.on("app://quit-requested", value => {
+      receivedEvent = true;
+      setFailure(null);
+      setWork(value);
+    });
+    if (pending.current?.api !== api) pending.current = { api, read: api.appQuitPending() };
+    void pending.current.read.then(value => {
+      // An event supersedes the mount snapshot, even if the user has since dismissed it.
+      if (live && !receivedEvent) setWork(value);
+    }, error => {
+      if (live && !receivedEvent) flash(withErrorTitle(describeError(error), t("quit.pendingFailed")));
+    });
+    return () => { live = false; off(); };
+  }, [api, t]);
+
+  useEffect(() => {
+    if (failure && !busy) stayButton.current?.focus();
+  }, [busy, failure]);
+
+  async function answer(quit: boolean) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setFailure(null);
+    const answered = work;
+    try {
+      if (quit) await api.appQuit(true);
+      else await api.appQuitCancel();
+      setWork(current => current === answered ? null : current);
+    } catch (error) {
+      if (shown.current === answered) setFailure({ quit, error: describeError(error) });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (!work) return null;
+  return <Modal title={t("quit.title")} description={describeWork(t, work)} size="confirm"
+    closeLabel={t("common.close")} closeDisabled={busy} onClose={() => void answer(false)}
+    footer={<>
+      <button ref={stayButton} type="button" className="btn btn-outline" autoFocus disabled={busy} aria-busy={busy} onClick={() => void answer(false)}>{t("quit.stay")}</button>
+      <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy}
+        // Enter always means stay (S-SE-10); Space or a click on this button quits
+        onKeyDown={event => { if (event.key === "Enter" && !composing(event)) { event.preventDefault(); void answer(false); } }}
+        onClick={() => void answer(true)}><Icon name="stop" size={14} />{t("quit.quit")}</button>
+    </>}>
+    <p className="modal-description"><small>{t("quit.hint")}</small></p>
+    {failure && <ErrorState title={t(failure.quit ? "quit.failed" : "quit.cancelFailed")} error={failure.error} />}
+  </Modal>;
+}

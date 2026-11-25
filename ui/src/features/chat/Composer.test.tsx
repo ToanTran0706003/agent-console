@@ -6,6 +6,7 @@ import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
+import { useUnsent } from "../../state/unsent";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
@@ -113,7 +114,7 @@ test("a clipboard command rejection flashes its message and permits retry", asyn
   await act(async () => {
     fireEvent.paste(box(), { clipboardData: copiedFiles() });
   });
-  expect(useFlash.getState().text).toBe("the clipboard is busy");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "the clipboard is busy" });
 
   api.clipboardPaths = ["C:\\w\\retry.txt"];
   fireEvent.paste(box(), { clipboardData: copiedFiles() });
@@ -240,7 +241,73 @@ test("a send that fails keeps what was typed and says why", async () => {
   api.failNext("sessionSend", "agent exited");
   await user.type(box(), "keep me{Enter}");
   expect(box()).toHaveValue("keep me");
-  expect(useFlash.getState().text).toBe("agent exited");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "agent exited" });
+});
+
+// S-CH-16
+test("pending_send_survives_reload_until_acknowledged", async () => {
+  const { api } = await renderChat("s-wait");
+  let finish!: () => void;
+  const ack = new Promise<void>(resolve => { finish = resolve; });
+  vi.spyOn(api, "sessionSend").mockImplementationOnce(async () => {
+    await ack;
+    return { type: "sent" };
+  });
+  const reloadedText = async () => {
+    vi.resetModules();
+    const { useUnsent: restored } = await import("../../state/unsent");
+    return restored.getState().bySession["s-wait"]?.text;
+  };
+
+  fireEvent.change(box(), { target: { value: "sending" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(box()).toHaveValue("");
+  expect(await reloadedText()).toBe("sending");
+  fireEvent.change(box(), { target: { value: "sending again" } });
+  expect(await reloadedText()).toBe("sending\nsending again");
+  await act(async () => finish());
+  expect(await reloadedText()).toBe("sending again");
+  expect(box()).toHaveValue("sending again");
+});
+
+// S-CH-16
+test("typing_past_draft_cap_keeps_all_visible_text", async () => {
+  await renderChat("s-wait");
+  const text = "x".repeat(200_000) + "🐙tail";
+  fireEvent.change(box(), { target: { value: text } });
+  expect(box().value.length).toBe(text.length);
+  expect(box()).toHaveValue(text);
+  expect(useUnsent.getState().bySession["s-wait"]?.text).toBe(text);
+});
+
+// S-CH-16
+test("failed_send_restores_full_text_and_new_input_past_draft_cap", async () => {
+  const { api } = await renderChat("s-wait");
+  let fail!: (error: Error) => void;
+  vi.spyOn(api, "sessionSend").mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  const original = "x".repeat(200_000) + "🐙";
+  fireEvent.change(box(), { target: { value: original } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  fireEvent.change(box(), { target: { value: "new input" } });
+  await act(async () => fail(new Error("send failed")));
+  expect(box().value.length).toBe(original.length + 1 + "new input".length);
+  expect(box()).toHaveValue(original + "\nnew input");
+});
+
+// S-CH-16
+test("a send failure does not restore a removed session's draft", async () => {
+  const { api } = await renderChat("s-wait", { wired: true });
+  let fail!: (error: Error) => void;
+  const send = vi.spyOn(api, "sessionSend").mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  fireEvent.change(box(), { target: { value: "removed draft" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(send).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    api.emit("session-removed", { id: "s-wait" });
+    fail(new Error("session removed"));
+  });
+  expect(useUnsent.getState().bySession["s-wait"]).toBeUndefined();
 });
 
 // S-CH-5
@@ -262,6 +329,14 @@ test("Stop is also there while the agent waits for a permission, and not while i
   perm.unmount();
   await renderChat("s-wait");
   expect(screen.queryByRole("button", { name: "Dừng agent (Esc)" })).toBeNull();
+});
+
+// S-CH-5: a held Esc (key repeat) that began in another control, e.g. the team budget editor it just closed, is not a
+// request to stop the agent.
+test("held_escape_repeat_does_not_stop_the_agent", async () => {
+  const { api } = await renderChat("s-run");
+  fireEvent.keyDown(document.body, { key: "Escape", repeat: true });
+  expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
 });
 
 // S-CH-5
@@ -427,7 +502,7 @@ test("header shows sleep or wake by state", async () => {
   const sleep = await renderChat("s-sleep");
   expect(screen.queryByRole("button", { name: "Cho ngủ" })).toBeNull();
   await sleep.user.click(screen.getByRole("button", { name: "Đánh thức" }));
-  expect(sleep.api.calls.at(-1)).toEqual({ name: "sessionWake", args: ["s-sleep"] });
+  expect(sleep.api.calls.filter(call => call.name === "sessionWake")).toEqual([{ name: "sessionWake", args: ["s-sleep"] }]);
 });
 
 test("sleep while working or waiting; wake sleeping sessions, restart exited or failed sessions; neither in between", async () => {
@@ -453,7 +528,7 @@ test("a failed sleep says why and leaves the header as it was", async () => {
   api.failNext("sessionSleep", "session service is closed");
   await user.click(screen.getByRole("button", { name: "Cho ngủ" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dừng và cho ngủ" }));
-  expect(useFlash.getState().text).toBe("session service is closed");
+  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "session service is closed" });
   expect(screen.getByRole("button", { name: "Cho ngủ" })).toBeInTheDocument();
 });
 

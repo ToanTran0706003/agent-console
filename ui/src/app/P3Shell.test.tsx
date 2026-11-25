@@ -29,7 +29,9 @@ test("P3 titlebar removes language buttons and palette names the target language
 
 // S-SB-2, S-SB-3: this computer alone still has the Hosts section, with its usage line and info button; the Workspaces header holds no host chip.
 test("P3 a single host keeps the Hosts section; add host remains in the Workspaces options menu", async () => {
-  const { user } = renderWithApi(<App />);
+  const api = new FakeApi();
+  api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.enabled = false;
+  const { user } = renderWithApi(<App />, api);
   const local = await screen.findByRole("button", { name: /Máy này/ });
   expect(local.closest(".wsh")).toBeNull();
   expect(local.closest(".host-row")).not.toBeNull();

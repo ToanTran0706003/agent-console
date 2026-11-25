@@ -1,8 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { ErrorMessage } from "../../ui/ErrorState";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { shallow } from "zustand/shallow";
 import type { FileMatches } from "../../bindings/FileMatches";
+import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
@@ -14,11 +17,34 @@ import { useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
 import { useSessionSearchSource } from "../usage/useSessionSearchSource";
-import { buildResults, type Group, type PaletteItem } from "./search";
+import { buildResults, type Group, type PaletteItem, type PaletteSession } from "./search";
 import "./palette.css";
 import { LostSessions } from "../hosts/LostSessions";
 
 const FILE_LIMIT = 50;
+
+function usePaletteSessions() {
+  const snapshot = useRef<{ byId: Record<string, Session>; rows: PaletteSession[] }>(undefined);
+  return useSessions(({ byId }) => {
+    const previous = snapshot.current;
+    if (previous?.byId === byId) return previous.rows;
+    const rows = Object.values(byId).map((session): PaletteSession => ({
+      id: session.id,
+      title: session.title,
+      ticket: session.ticket,
+      branch: session.worktree?.branch,
+      project_id: session.project_id,
+      state: session.state,
+      visual: statusVisual(session),
+      updated_at: session.updated_at,
+      mode: session.mode,
+    }));
+    const stableRows = previous && previous.rows.length === rows.length &&
+      rows.every((row, index) => shallow(row, previous.rows[index])) ? previous.rows : rows;
+    snapshot.current = { byId, rows: stableRows };
+    return stableRows;
+  });
+}
 
 export function Palette() {
   const open = useUi(s => s.paletteOpen);
@@ -27,22 +53,22 @@ export function Palette() {
   useHotkey("mod+p", () => useUi.getState().setPaletteOpen(true, "files"), { allowInInput: true });
   return <>
     {open && <OpenPalette onLost={() => setLost(true)} />}
-    {lost && <Modal title={t("ub21.title")} onClose={() => setLost(false)} size="list"><LostSessions /></Modal>}
+    {lost && <Modal title={t("ub21.title")} closeLabel={t("common.close")} onClose={() => setLost(false)} size="list"><LostSessions hideHeading /></Modal>}
   </>;
 }
 
 function useFileSearch(sessionId: string | undefined, query: string) {
   const api = useApi();
-  const [result, setResult] = useState<{ sessionId: string; query: string; data: FileMatches | { error: string } }>();
+  const [result, setResult] = useState<{ sessionId: string; query: string; data: FileMatches | { error: DescribedError } }>();
   useEffect(() => {
     setResult(undefined);
     if (!sessionId || !query) return;
     let active = true;
     const timer = setTimeout(() => {
-      const finish = (data: FileMatches | { error: string }) => {
+      const finish = (data: FileMatches | { error: DescribedError }) => {
         if (active) setResult({ sessionId, query, data });
       };
-      void api.filesFind(sessionId, query).then(finish, e => finish({ error: errorText(e) }));
+      void api.filesFind(sessionId, query).then(finish, e => finish({ error: describeError(e) }));
     }, 100);
     return () => { active = false; clearTimeout(timer); };
   }, [api, sessionId, query]);
@@ -51,13 +77,14 @@ function useFileSearch(sessionId: string | undefined, query: string) {
 
 function OpenPalette({ onLost }: { onLost: () => void }) {
   const t = useT();
-  const byId = useSessions(s => s.byId);
+  const sessions = usePaletteSessions();
+  const byId = useMemo(() => new Map(sessions.map(session => [session.id, session])), [sessions]);
   const projects = useProjects(s => s.projects);
   const paletteMode = useUi(s => s.paletteMode);
   const filesMode = paletteMode === "files";
   const contentsMode = paletteMode === "contents";
   const currentSessionId = useUi(s => s.currentSessionId);
-  const session = filesMode && currentSessionId ? byId[currentSessionId] : undefined;
+  const session = filesMode && currentSessionId ? byId.get(currentSessionId) : undefined;
   const [query, setQuery] = useState("");
   const sessionSearchError = useSessionSearchSource(filesMode ? "" : query);
   const fileResult = useFileSearch(session?.id, query.trim());
@@ -105,7 +132,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
     action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
   ];
   const groups: Group[] = filesMode ? [] : buildResults(query, {
-    sessions: Object.values(byId), projects, actions,
+    sessions, projects, actions,
     onCreate: name => useUi.getState().openCreate({ name, projectId: currentProject() }),
   }, t).filter(group => !contentsMode || group.id === "session-contents");
   const paths = matches?.paths.slice(0, FILE_LIMIT) ?? [];
@@ -173,19 +200,19 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
             aria-controls={listId} aria-activedescendant={items[index] ? `${id}-option-${index}` : undefined}
             placeholder={filesMode || contentsMode ? title : t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
         </div>
-        {searchError && <p role="alert" className="settings-error">{searchError}</p>}
+        {searchError && <div role="alert" className="settings-error"><ErrorMessage error={searchError} /></div>}
         <div id={listId} role="listbox" aria-label={title} className="palette-list">
           {groups.map(group => (
             <div key={group.id} role="group" aria-label={group.label}>
               {!filesMode && <div className="palette-heading" aria-hidden="true">{group.label}</div>}
               {group.items.map(item => {
                 const i = next++;
-                const session = byId[item.id];
+                const session = byId.get(item.id);
                 return (
                   <div key={item.id} id={`${id}-option-${i}`} role="option" aria-selected={i === index} aria-label={[item.title, item.sub, item.badge].filter(Boolean).join(" · ")}
                     className="palette-row" ref={i === index ? row : undefined}
                     onMouseEnter={() => setSelected(i)} onMouseMove={() => setSelected(i)} onMouseDown={e => e.preventDefault()} onClick={() => run(item)}>
-                    {item.status ? <span aria-hidden="true" className={`palette-status ${session ? statusVisual(session) : "idle"}`} /> : <Icon name={item.icon ?? "search"} />}
+                    {item.status ? <span aria-hidden="true" className={`palette-status ${session?.visual ?? "idle"}`} /> : <Icon name={item.icon ?? "search"} />}
                     <span className="palette-text"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
                     {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "sessions" || group.id === "recent" || group.id === "session-contents" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : t("palette.action")}</span>}
                   </div>

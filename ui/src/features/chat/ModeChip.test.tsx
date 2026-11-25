@@ -116,10 +116,10 @@ test("going back from bypass is one press: nothing is risked by it", async () =>
 test("a refusal of the core is shown and the chip stays as it was", async () => {
   setLanguage("en");
   const { api, user } = await renderChat("s-wait");
-  api.failNext("sessionSetPermissionMode", "This session cannot be put in plan mode");
+  api.failNext("sessionSetPermissionMode", "[session_mode_unavailable] This session cannot be put in plan mode");
   await user.click(chip("Ask before changes"));
   await user.click(within(menu()).getByRole("menuitemradio", { name: "Plan first" }));
-  await waitFor(() => expect(useFlash.getState().text).toBe("This session cannot be put in plan mode"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "This session doesn't support changing modes", detail: "This session cannot be put in plan mode" }));
   expect(chip("Ask before changes")).toBeInTheDocument();
 });
 

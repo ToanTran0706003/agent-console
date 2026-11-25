@@ -36,6 +36,10 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   seed.accounts.push({ id: "linked-claude", provider: "claude", label: "lin@example.com", config_dir: "C:\\Users\\you\\.claude-work", is_default: false, source: "orca" });
   seed.auth["claude|C:\\Users\\you\\.claude-work"] = { state: "logged_in", method: "account", email: "lin@example.com", plan: "pro" };
 
+  if (scenario === "startup-sessions-error") fake.sessionsList = async () => { throw new Error("[io] Failed to read the saved sessions: access is denied (os error 5)"); };
+  if (scenario === "startup-hosts-error") fake.hostsList = async () => { throw new Error("[io] Failed to read the saved hosts: access is denied (os error 5)"); };
+  if (scenario === "startup-settings-error") fake.settingsGet = async () => { throw new Error("[io] Failed to open the application database: sharing violation (os error 32)"); };
+
   if (scenario === "empty") {
     seed.projects = []; seed.sessions = []; seed.dbConnections = [];
     seed.dbCatalog.clear();

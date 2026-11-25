@@ -3,7 +3,7 @@ import type { AgentModel } from "../../../../bindings/AgentModel";
 import type { BranchPrefix } from "../../../../bindings/BranchPrefix";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSessions } from "../../../../state/sessions";
 import { Icon } from "../../../../ui/Icon";
 import { Switch } from "../../../../ui/Switch";
@@ -24,7 +24,7 @@ function BranchRows({ settings, save: saveSettings, errors: settingsErrors }: Pr
   const prefix = settings.default_branch_prefix;
   const [mode, setMode] = useState(typeof prefix === "object" ? "custom" : prefix);
   const [draft, setDraft] = useState(typeof prefix === "object" ? prefix.custom : "");
-  const [issue, setIssue] = useState("");
+  const [issue, setIssue] = useState<string | DescribedError>("");
   const [preview, setPreview] = useState("");
   const prefixRevision = useRef(0);
   const prefixQueue = useRef(Promise.resolve());
@@ -32,20 +32,20 @@ function BranchRows({ settings, save: saveSettings, errors: settingsErrors }: Pr
   useEffect(() => {
     let live = true;
     if (mode !== "custom") { setIssue(""); return; }
-    api.branchPrefixCheck(draft).then(result => { if (live) setIssue(result ? t("settings.g2.prefixInvalid") : ""); }, error => { if (live) setIssue(errorText(error)); });
+    api.branchPrefixCheck(draft).then(result => { if (live) setIssue(result ? t("settings.g2.prefixInvalid") : ""); }, error => { if (live) setIssue(describeError(error)); });
     return () => { live = false; };
   }, [api, mode, draft, t]);
   useEffect(() => {
     let live = true;
     setPreview("");
-    api.branchNamePreview(null).then(text => { if (live) setPreview(text); }, error => { if (live) setIssue(errorText(error)); });
+    api.branchNamePreview(null).then(text => { if (live) setPreview(text); }, error => { if (live) setIssue(describeError(error)); });
     return () => { live = false; };
   }, [api, prefix]);
   const persist = async (next: BranchPrefix) => {
     const revision = prefixRevision.current;
     if (typeof next === "object") {
       try { if (await api.branchPrefixCheck(next.custom)) { if (revision === prefixRevision.current) setIssue(t("settings.g2.prefixInvalid")); return; } }
-      catch (error) { if (revision === prefixRevision.current) setIssue(errorText(error)); return; }
+      catch (error) { if (revision === prefixRevision.current) setIssue(describeError(error)); return; }
     }
     prefixQueue.current = prefixQueue.current.then(async () => {
       if (revision === prefixRevision.current) await saveSettings("worktree.prefix", { default_branch_prefix: next });
@@ -81,7 +81,7 @@ function ModelRows({ agent }: { agent: "claude" | "codex" }) {
   const t = useT(), api = useApi();
   const { value, save, errors } = useWorktreeEditor();
   const [models, setModels] = useState<AgentModel[]>([]);
-  const [catalogError, setCatalogError] = useState("");
+  const [catalogError, setCatalogError] = useState<string | DescribedError>("");
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const modelSelect = useRef<HTMLSelectElement>(null);
@@ -94,7 +94,7 @@ function ModelRows({ agent }: { agent: "claude" | "codex" }) {
       const current = ++request;
       void api.agentModels(agent).then(catalog => {
         if (live && current === request) { setModels(catalog); setCatalogError(""); }
-      }).catch(error => { if (live && current === request) setCatalogError(errorText(error)); })
+      }).catch(error => { if (live && current === request) setCatalogError(describeError(error)); })
         .finally(() => { if (live && current === request) setLoading(false); });
     };
     const off = api.on("models-changed", () => load());
@@ -133,8 +133,8 @@ function ModelRows({ agent }: { agent: "claude" | "codex" }) {
 function SessionRows() {
   const t = useT(), api = useApi();
   const { value, save, errors } = useWorktreeEditor();
-  const [custom, setCustom] = useState(false), [minutes, setMinutes] = useState(String(value.idle_sleep_minutes ?? 15)), [issue, setIssue] = useState("");
-  useEffect(() => { if (!useSessions.getState().loaded) void useSessions.getState().load(api).catch(error => setIssue(errorText(error))); }, [api]);
+  const [custom, setCustom] = useState(false), [minutes, setMinutes] = useState(String(value.idle_sleep_minutes ?? 15)), [issue, setIssue] = useState<string | DescribedError>("");
+  useEffect(() => { if (!useSessions.getState().loaded) void useSessions.getState().load(api).catch(error => setIssue(describeError(error))); }, [api]);
   useEffect(() => { if (value.idle_sleep_minutes !== null) setMinutes(String(value.idle_sleep_minutes)); }, [value.idle_sleep_minutes]);
   const timer = value.idle_sleep_minutes;
   const idle = custom || (timer !== null && ![15, 30, 60].includes(timer)) ? "custom" : String(timer ?? "off");

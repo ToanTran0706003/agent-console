@@ -4,9 +4,13 @@
 .team-stage > .chat { flex: 1; min-height: 0; }
 .team-stage-back { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--border); }
 .team-task { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
-.team-header { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.team-header { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.team-header-content { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .team-limit { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
-.team-paused { flex: 1 1 auto; min-width: 0; color: var(--destructive-text); font-size: 12.5px; line-height: 20px; }
+.team-budget-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.team-budget-manual { display: flex; flex: 1 1 14ch; flex-direction: column; gap: 2px; min-width: 0; }
+.team-budget-hint { color: var(--muted-foreground); font-size: 12px; }
+.team-paused { flex: none; max-width: 100%; overflow-wrap: anywhere; color: var(--destructive-text); font-size: 12.5px; line-height: 20px; }
 .team-stop { flex: none; margin-inline-start: auto; color: var(--destructive-text); border-color: var(--destructive-text); }
 .team-stop-label { display: grid; }
 .team-stop-label > span { grid-area: 1 / 1; white-space: nowrap; }

@@ -195,6 +195,10 @@
   align-self: center;
   margin: 16px 0 8px;
 }
+.tr-anchor {
+  display: flow-root;
+  flex: none;
+}
 .tr-new {
   display: flex;
   flex: none;
@@ -638,6 +642,19 @@
   max-width: 100%;
   font-size: 11px;
   text-align: center;
+}
+.tr-unknown-details {
+  color: var(--muted-foreground);
+}
+.tr-unknown-details > summary {
+  cursor: pointer;
+}
+.tr-unknown-details > pre {
+  margin: var(--space-1) 0;
+  font-family: var(--font-mono);
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 /* centred by auto margins, not translateX(-50%), which puts a button of odd width on half a pixel and blurs its label */
 .tr-jump {

@@ -16,7 +16,7 @@ struct Harness {
     core: Core,
     session: Session,
     log: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: TestRepo,
 }
 
@@ -34,7 +34,7 @@ fn setup(fixture: &str, timeout: u64) -> Harness {
 }
 
 fn setup_text(mut replay: String, codex: bool, timeout: u64) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     core.settings
         .set(SettingsPatch {
@@ -113,10 +113,7 @@ async fn wait_until(condition: impl Fn() -> bool) {
 }
 
 fn transcript(t: &Harness) -> Vec<AgentEvent> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .map(|i| i.event)
         .collect()
@@ -146,6 +143,7 @@ fn resolved(t: &Harness) -> Vec<Resolved> {
                 request_id,
                 answers,
                 auto,
+                ..
             } => Some((request_id, answers, auto)),
             _ => None,
         })
@@ -177,6 +175,45 @@ fn answers(of: &[&[&str]]) -> Option<Vec<Vec<String>>> {
     )
 }
 
+// S-CH-17
+#[tokio::test]
+async fn open_page_includes_older_pending_request_after_codex_error() {
+    let recording = recording("codex-question.jsonl");
+    let mut replay = String::new();
+    for line in recording.lines() {
+        replay.push_str(line);
+        replay.push('\n');
+        let entry: Value = serde_json::from_str(line).unwrap();
+        if entry["msg"]["method"] == "item/tool/requestUserInput" {
+            break;
+        }
+    }
+    replay.push_str(
+        &json!({
+            "_dir": "cli->host",
+            "msg": {"jsonrpc": "2.0", "id": 4, "error": {"code": -32600, "message": "replay error"}}
+        })
+        .to_string(),
+    );
+
+    let t = setup_text(replay, true, 600);
+    wait_until(|| state(&t) == SessionState::Error).await;
+    assert_eq!(asked(&t).len(), 1);
+    assert!(resolved(&t).is_empty());
+    let page = t.core.sessions.open(&t.session.id, 1).unwrap();
+    assert!(matches!(
+        page.items.last().map(|item| &item.event),
+        Some(AgentEvent::Error { message }) if message == "replay error"
+    ));
+    assert!(
+        matches!(
+            page.items.first().map(|item| &item.event),
+            Some(AgentEvent::QuestionAsked { request_id, .. }) if request_id == "0"
+        ),
+        "opening an Error session must include the older pending Codex question"
+    );
+}
+
 // S-CH-11
 #[tokio::test]
 async fn claude_question_is_asked_answered_and_the_turn_finishes() {
@@ -203,6 +240,42 @@ async fn claude_question_is_asked_answered_and_the_turn_finishes() {
     assert!(transcript(&t)
         .iter()
         .any(|e| matches!(e, AgentEvent::TurnCompleted { .. })));
+}
+
+// S-CH-17
+#[tokio::test]
+async fn opening_after_one_answer_includes_the_other_pending_question() {
+    let replay = recording("claude-question.jsonl");
+    let mut lines = replay.lines();
+    let mut prefix = Vec::new();
+    let (first_id, second) = loop {
+        let line = lines.next().unwrap();
+        prefix.push(line);
+        let mut entry: Value = serde_json::from_str(line).unwrap();
+        if entry["msg"]["request"]["tool_name"] == "AskUserQuestion" {
+            let first_id = entry["msg"]["request_id"].as_str().unwrap().to_owned();
+            entry["msg"]["request_id"] = json!("second-question");
+            break (first_id, entry);
+        }
+    };
+    let t = setup_text(format!("{}\n{second}", prefix.join("\n")), false, 600);
+    wait_until(|| asked(&t).len() == 2).await;
+    t.core
+        .chat
+        .answer_question(&t.session.id, &first_id, None)
+        .unwrap();
+    assert_eq!(state(&t), SessionState::NeedsPermission);
+
+    let page = t.core.sessions.open(&t.session.id, 1).unwrap();
+    assert!(matches!(
+        &page.items[0].event,
+        AgentEvent::QuestionAsked { request_id, .. } if request_id == "second-question"
+    ));
+    t.core
+        .chat
+        .answer_question(&t.session.id, "second-question", None)
+        .unwrap();
+    assert_eq!(state(&t), SessionState::Working);
 }
 
 // S-CH-11

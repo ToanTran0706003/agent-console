@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { ErrorState } from "../ui/ErrorState";
 
-export class ErrorBoundary extends Component<{ children: ReactNode; onError?: () => void }, { error: Error | null; componentStack: string }> {
+export class ErrorBoundary extends Component<{ children: ReactNode; onError?: () => void; showFallback?: boolean }, { error: Error | null; componentStack: string }> {
   state = { error: null as Error | null, componentStack: "" };
 
   static getDerivedStateFromError(error: unknown) {
@@ -15,9 +15,18 @@ export class ErrorBoundary extends Component<{ children: ReactNode; onError?: ()
     this.props.onError?.();
   }
 
+  componentDidUpdate(previous: Readonly<{ showFallback?: boolean }>) {
+    // Leaving Chat clears its error while keeping healthy children mounted across navigation.
+    if (this.state.error && previous.showFallback !== false && this.props.showFallback === false) {
+      this.setState({ error: null, componentStack: "" });
+    }
+  }
+
   render() {
     const { error, componentStack } = this.state;
-    return error ? <ErrorPanel error={error} componentStack={componentStack} /> : this.props.children;
+    if (!error) return this.props.children;
+    if (this.props.showFallback === false) return null;
+    return <ErrorPanel error={error} componentStack={componentStack} />;
   }
 }
 
@@ -25,9 +34,7 @@ function ErrorPanel({ error, componentStack }: { error: Error; componentStack: s
   const t = useT();
   return <ErrorState
     size="page"
-    title={t("error.title")}
-    detail={error.message}
-    copyDetail={`${error.stack ?? error.toString()}\n${componentStack}`}
+    error={{ code: null, title: t("error.title"), detail: `${error.stack ?? error.toString()}\n${componentStack}` }}
     onRetry={() => location.reload()}
     retryLabel={t("error.reload")}
   />;

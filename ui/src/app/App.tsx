@@ -1,8 +1,10 @@
+import { CopyErrorDetails, ErrorDetails } from "../ui/ErrorState";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { BackgroundLayer } from "../features/background/BackgroundLayer";
 import { ChatView } from "../features/chat/ChatView";
+import { TerminalStackScope } from "../features/terminal/TerminalStack";
 import { MeetingView } from "../features/team/MeetingView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { DbSkeleton } from "../features/db/DbSkeleton";
@@ -17,11 +19,11 @@ import { SidebarResizeHandle } from "../features/sidebar/SidebarResizeHandle";
 import { StatusBar } from "../features/statusbar/StatusBar";
 import { setLanguage, useT } from "../i18n";
 import { useApi } from "../ipc/context";
-import { errorText } from "../ipc/errorText";
+import { describeError } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
-import { useSessions } from "../state/sessions";
+import { sessionsListReady, useSessions } from "../state/sessions";
 import { UI_SCALES, useSettings } from "../state/settings";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
@@ -36,13 +38,14 @@ import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { SettingsEffects } from "../features/settings/SettingsEffects";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { QuitConfirm } from "./QuitConfirm";
 
 const DbView = lazy(() => import("../features/db/DbView"));
 
-type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; message: string };
+type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; error: unknown };
 
 export default function App() {
-  return <><ErrorBoundary><AppBody /></ErrorBoundary><Flash /></>;
+  return <><ErrorBoundary><AppBody /><QuitConfirm /></ErrorBoundary><Flash /></>;
 }
 
 function AppBody() {
@@ -74,7 +77,7 @@ function AppBody() {
   }, []);
 
   useEffect(() => {
-    if (scale !== undefined) void api.setZoom(scale / 100).catch(e => flash(errorText(e)));
+    if (scale !== undefined) void api.setZoom(scale / 100).catch(e => flash(describeError(e)));
   }, [api, scale]);
 
   const changeScale = (direction: -1 | 0 | 1) => {
@@ -85,7 +88,7 @@ function AppBody() {
       const index = UI_SCALES.indexOf(settings.ui_scale);
       const next = direction === 0 ? 100 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, index + direction))]!;
       if (next !== settings.ui_scale) useSettings.getState().set(await api.settingsSet({ ui_scale: next }));
-    }).catch(e => flash(errorText(e)));
+    }).catch(e => flash(describeError(e)));
   };
   useHotkey("mod+=", () => changeScale(1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+-", () => changeScale(-1), { enabled: phase.name === "ready", allowInInput: true });
@@ -137,21 +140,23 @@ function AppBody() {
 
   useEffect(() => {
     let live = true;
-    const fail = (e: unknown) => {
-      if (live) setPhase({ name: "failed", message: errorText(e) });
-    };
     api.settingsGet().then(s => {
       if (!live) return;
       useSettings.getState().set(s);
       setLanguage(s.language);
       useUi.setState({ theme: s.theme, sidebarCollapsed: s.sidebar.collapsed });
       setPhase({ name: "ready" });
-    }, fail);
+    }, error => {
+      if (!live) return;
+      setLanguage("system");
+      setPhase({ name: "failed", error });
+    });
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).
-    api.appInfo().then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, fail);
-    useProjects.getState().load(api).catch(fail);
-    useHosts.getState().load(api).catch(fail);
-    useSessions.getState().load(api).catch(fail);
+    void api.appInfo().then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, () => undefined);
+    // Each store keeps its own error for the section that can retry it.
+    void useProjects.getState().load(api).catch(() => undefined);
+    void useHosts.getState().load(api).catch(() => undefined);
+    void useSessions.getState().load(api).catch(() => undefined);
     return () => {
       live = false;
     };
@@ -170,7 +175,7 @@ function AppBody() {
     api.uiSetOpenSession(shown).catch(e => console.error("could not tell the core which chat is open", e));
   }, [api, phase.name, shown]);
 
-  if (phase.name === "failed") return <StartupFailure message={phase.message} />;
+  if (phase.name === "failed") return <StartupFailure error={phase.error} />;
   if (phase.name === "loading") return null;
 
   // the Details column only exists beside an open chat (S-SH-2); elsewhere there is nothing to describe
@@ -183,7 +188,11 @@ function AppBody() {
       {(view !== "settings" || settingsFailed) && <Sidebar />}
       {(view !== "settings" || settingsFailed) && !collapsed && <SidebarResizeHandle />}
       <main className={view === "settings" && !settingsFailed ? "settings-window" : "main"}>
-        {view === "chat" && <ErrorBoundary key="chat">{openSession ? teamLead ? <MeetingView key={teamLead.id} leadId={teamLead.id} /> : <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
+        <ErrorBoundary key="chat" showFallback={view === "chat"}>
+          <TerminalStackScope>
+            {view === "chat" && (openSession ? teamLead ? <MeetingView key={teamLead.id} leadId={teamLead.id} /> : <ChatView /> : <ShellEmpty />)}
+          </TerminalStackScope>
+        </ErrorBoundary>
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
         {view === "db" && <ErrorBoundary key="db"><Suspense fallback={<DbSkeleton />}><DbView /></Suspense></ErrorBoundary>}
         {view === "settings" && <ErrorBoundary key="settings" onError={() => setSettingsFailed(true)}><SettingsPage /></ErrorBoundary>}
@@ -217,30 +226,41 @@ function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
 }
 
 /** The core could not open (corrupt or locked database, unwritable data folder): say why, nothing else. */
-function StartupFailure({ message }: { message: string }) {
+function StartupFailure({ error: cause }: { error: unknown }) {
   const api = useApi();
   const t = useT();
+  const error = describeError(cause);
   return (
-    <div className="startup-failure" role="alert" data-tauri-drag-region>
-      <h1>{t("app.startupError")}</h1>
-      <p>{message}</p>
-      {/* the window has no frame: without this the only way out would be Alt+F4 */}
-      <button type="button" className="btn btn-default btn-sm" onClick={() => void api.windowClose()}>
-        {t("common.close")}
-      </button>
-    </div>
+    <section className="error-state error-state-page startup-failure" role="alert" data-tauri-drag-region>
+      <h1 className="error-state-title"><Icon name="alert" /><span>{t("app.startupError")}</span></h1>
+      <p className="startup-failure-description">{error.title}</p>
+      {error.explanation && <p className="startup-failure-description">{error.explanation}</p>}
+      <ErrorDetails detail={error.detail} />
+      <div className="error-state-actions">
+        <button type="button" className="btn btn-default btn-sm" onClick={() => void api.appRestart().catch(e => flash(describeError(e)))}>
+          {t("app.restart")}
+        </button>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => void api.windowClose()}>
+          {t("common.close")}
+        </button>
+        <CopyErrorDetails error={error} outlined />
+      </div>
+    </section>
   );
 }
 
 function ShellEmpty() {
   const t = useT();
-  const noProjects = useProjects(s => !s.projects.some(p => !p.hidden));
+  const projectsReady = useProjects(s => s.loaded && !s.loading && s.error === null);
+  const hasProjects = useProjects(s => s.projects.some(p => !p.hidden));
+  const noProjects = projectsReady && !hasProjects;
+  const sessionsReady = useSessions(sessionsListReady);
   const missingGit = useAccounts(s => s.appInfo?.git_version === null);
   const [checking, setChecking] = useState(false);
   const recheck = async () => {
     setChecking(true);
     try { await useAccounts.getState().refreshHealth(); }
-    catch (e) { flash(errorText(e)); }
+    catch (e) { flash(describeError(e)); }
     finally { setChecking(false); }
   };
   return <div className="main-empty" data-testid="shell-empty">
@@ -250,7 +270,7 @@ function ShellEmpty() {
     </div> : null}
     <Icon name={noProjects ? "folder" : "chat"} size={32} strokeWidth={1.5} />
     <h1>{t(noProjects ? "a2a.firstProject" : "shell.emptyTitle")}</h1>
-    <p>{t(noProjects ? "a2a.firstProjectDescription" : "main.empty")}</p>
+    <p>{t(noProjects ? "a2a.firstProjectDescription" : projectsReady && sessionsReady ? "main.empty" : "shell.createSessionHint")}</p>
     <button type="button" className="btn btn-default btn-sm" onClick={() => noProjects ? useUi.getState().openDialog({ kind: "addProject" }) : useUi.getState().openCreate()}>{t(noProjects ? "sidebar.addProject" : "shell.newSession")}</button>
     {noProjects ? null : <kbd className="kbd">Ctrl N</kbd>}
   </div>;

@@ -7,6 +7,8 @@ import type { Api } from "../ipc/api";
 import { resetters } from "./registry";
 
 type SessionsState = {
+  loading: boolean;
+  error: { cause: unknown } | null;
   byId: Record<string, Session>;
   loaded: boolean;
   load(api: Api): Promise<void>;
@@ -18,22 +20,72 @@ type SessionsState = {
   reset(): void;
 };
 
+// The most recent load alone can publish its snapshot. Replay changes received while it was pending.
+// Each change sees the snapshot as loaded (`base`) and the map being built from it.
+let pendingChanges: ((sessions: Map<string, Session>, base: ReadonlyMap<string, Session>) => void)[] | null = null;
+
+function isNewerTimestamp(a: string, b: string): boolean {
+  const aTime = Date.parse(a);
+  const bTime = Date.parse(b);
+  if (aTime !== bTime) return aTime > bTime;
+  // RFC 3339 timestamps from the core can include sub-millisecond precision.
+  return Number(a.match(/\.\d+/)?.[0] ?? 0) > Number(b.match(/\.\d+/)?.[0] ?? 0);
+}
+
+export const sessionsListReady = (s: SessionsState) => s.loaded && !s.loading && s.error === null;
+
 export const useSessions = create<SessionsState>()(set => ({
   byId: {},
   loaded: false,
+  loading: false,
+  error: null,
   load: async api => {
-    const list = await api.sessionsList();
-    set({ byId: Object.fromEntries(list.map(s => [s.id, s])), loaded: true });
+    const changes: NonNullable<typeof pendingChanges> = [];
+    pendingChanges = changes;
+    set({ loading: true });
+    try {
+      const list = await api.sessionsList();
+      if (pendingChanges !== changes) return;
+      const sessions = new Map(list.map(s => [s.id, s]));
+      const base = new Map(sessions);
+      for (const change of changes) change(sessions, base);
+      pendingChanges = null;
+      set({ byId: Object.fromEntries(sessions), loaded: true, error: null, loading: false });
+    } catch (error) {
+      if (pendingChanges === changes) {
+        pendingChanges = null;
+        set({ error: { cause: error }, loading: false });
+      }
+      throw error;
+    }
   },
-  upsert: s => set(state => ({ byId: { ...state.byId, [s.id]: s } })),
-  remove: id =>
+  upsert: s => {
+    pendingChanges?.push((sessions, base) => {
+      const saved = base.get(s.id);
+      // Compare with the snapshot's own record: on a tie it wins (it already holds this event). Events newer
+      // than it replay in arrival order, so the later of two same-second events wins. Removals always apply.
+      if (!saved || isNewerTimestamp(s.updated_at, saved.updated_at)) sessions.set(s.id, s);
+    });
+    set(state => ({ byId: { ...state.byId, [s.id]: s } }));
+  },
+  remove: id => {
+    pendingChanges?.push(sessions => sessions.delete(id));
     set(state => {
       const { [id]: _gone, ...rest } = state.byId;
       return { byId: rest };
-    }),
-  prune: projectIds =>
-    set(state => ({ byId: Object.fromEntries(Object.entries(state.byId).filter(([, s]) => projectIds.includes(s.project_id))) })),
-  reset: () => set({ byId: {}, loaded: false }),
+    });
+  },
+  prune: projectIds => {
+    const keep = (s: Session) => projectIds.includes(s.project_id);
+    pendingChanges?.push(sessions => {
+      for (const [id, session] of sessions) if (!keep(session)) sessions.delete(id);
+    });
+    set(state => ({ byId: Object.fromEntries(Object.entries(state.byId).filter(([, s]) => keep(s))) }));
+  },
+  reset: () => {
+    pendingChanges = null;
+    set({ byId: {}, loaded: false, loading: false, error: null });
+  },
 }));
 
 resetters.push(() => useSessions.getState().reset());

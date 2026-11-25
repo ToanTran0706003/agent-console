@@ -162,7 +162,7 @@ struct Harness {
     fixture: PathBuf,
     log: PathBuf,
     args: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
 }
 
 fn row(dir: &str, msg: Value) -> String {
@@ -192,7 +192,7 @@ fn claude_init() -> Vec<String> {
 // S-SE-5, S-MD-1: Settings can choose defaults before any agent has started.
 #[test]
 fn g2_agent_models_without_sessions_use_offline_fallbacks() {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let values = |agent| {
         core.chat
@@ -211,7 +211,7 @@ fn g2_agent_models_without_sessions_use_offline_fallbacks() {
 }
 
 fn setup(kind: AgentKind, rows: Vec<String>) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let root = data.path().join("project");
     std::fs::create_dir(&root).unwrap();
@@ -573,7 +573,7 @@ async fn a_refused_claude_model_change_leaves_the_saved_model_unchanged() {
         .chat
         .set_model_settings(&t.session.id, Some("sonnet".into()), None)
         .unwrap();
-    wait(|| t.core.sessions.open(&t.session.id).unwrap().iter().any(|i| matches!(&i.event, AgentEvent::Notice { text } if text == "notice.model_settings_refused"))).await;
+    wait(|| t.core.sessions.open(&t.session.id, 0).unwrap().items.iter().any(|i| matches!(&i.event, AgentEvent::Notice { text } if text == "notice.model_settings_refused"))).await;
     assert_eq!(current(&t).model, None);
     t.core.chat.sleep(&t.session.id).unwrap();
 }
@@ -595,7 +595,7 @@ async fn suggested_permissions_reach_the_card_and_unavailable_answers_do_not_con
     let id = &t.session.id;
     t.core.chat.send(id, "write", vec![], false).unwrap();
     wait(|| current(&t).state == SessionState::NeedsPermission).await;
-    let asked = t.core.sessions.open(id).unwrap();
+    let asked = t.core.sessions.open(id, 0).unwrap().items;
     assert!(asked.iter().any(|i| matches!(&i.event, AgentEvent::PermissionRequested { choices: Some(choices), .. } if choices == &[PermissionDecision::AllowAlways])));
     assert!(t
         .core

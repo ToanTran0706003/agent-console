@@ -276,7 +276,10 @@ test("shows query status and history text through shared tooltips", async () => 
   tooltip(within(entry).getByText(sql));
   const error = entry.querySelector<HTMLElement>(".db-query-warning")!;
   expect(error).toBeInTheDocument();
-  tooltip(error);
+  expect(error).toHaveTextContent("Đã xảy ra lỗi");
+  const detail = entry.parentElement!.querySelector("details")!;
+  expect(detail).not.toHaveAttribute("open");
+  expect(detail).toHaveTextContent("Chi tiết");
 });
 
 // S-DB-5, S-DB-6

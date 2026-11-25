@@ -198,6 +198,7 @@ pub struct LedgerDraft {
 pub enum DraftSource {
     Agent,
     Template,
+    Saved,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

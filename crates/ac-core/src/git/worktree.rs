@@ -192,9 +192,7 @@ fn refresh_local_base_with_timeout(
             .unwrap_or_else(|| format!("refs/heads/{local}"))
     };
     if !source.starts_with("refs/heads/") {
-        return Err(GitError::Invalid(format!(
-            "Invalid base upstream: {source}"
-        )));
+        return Err(GitError::InvalidBaseUpstream(source));
     }
     run_git(repo, &["check-ref-format", &source])?;
     // A local upstream already names a current local commit and needs no network fetch.
@@ -261,7 +259,35 @@ pub fn add_worktree(
     } else {
         vec!["worktree", "add", path, branch]
     };
-    run_git(repo, &args).map(|_| ())
+    run_git(repo, &args).map(|_| ()).map_err(|error| {
+        use crate::error::ErrorCode;
+
+        let GitError::Failed { stderr, .. } = &error else {
+            return error;
+        };
+        let last_line = stderr.lines().last();
+        let code = if new_branch
+            && last_line
+                == Some(format!("fatal: a branch named '{branch}' already exists").as_str())
+        {
+            ErrorCode::BranchExists
+        } else if !new_branch
+            && last_line.is_some_and(|line| {
+                line.starts_with(&format!("fatal: '{branch}' is already checked out at '"))
+                    || line.starts_with(&format!(
+                        "fatal: '{branch}' is already used by worktree at '"
+                    ))
+            })
+        {
+            ErrorCode::BranchCheckedOut
+        } else {
+            return error;
+        };
+        GitError::BranchRefused {
+            code,
+            detail: stderr.clone(),
+        }
+    })
 }
 
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
@@ -404,6 +430,41 @@ pub(crate) fn list_branches_with_runner(
 
 #[cfg(test)]
 mod tests {
+    // S-GL-13
+    #[test]
+    fn invalid_base_upstream_has_specific_ipc_code() {
+        let repo = crate::testing::TestRepo::new();
+        super::run_git(
+            &repo.path,
+            &["config", "branch.main.merge", "refs/tags/local"],
+        )
+        .unwrap();
+        let error = super::refreshed_base_commit(&repo.path, "main").unwrap_err();
+        assert_eq!(
+            crate::error::ipc_error(&crate::CoreError::from(error)),
+            "[invalid_base_upstream] git: Invalid base upstream: refs/tags/local"
+        );
+    }
+
+    // S-GL-13
+    #[test]
+    fn worktree_add_codes_branch_refusals() {
+        use crate::error::{CoreError, ErrorCode};
+
+        let repo = crate::testing::TestRepo::new();
+        let path = repo.dir.path().join("worktree");
+        for (new_branch, code) in [
+            (true, ErrorCode::BranchExists),
+            (false, ErrorCode::BranchCheckedOut),
+        ] {
+            let git_error =
+                super::add_worktree(&repo.path, &path, "main", "HEAD", new_branch).unwrap_err();
+            let previous_detail = format!("git: {git_error}");
+            let error = CoreError::from(git_error);
+            assert_eq!(error.code(), code, "{error}");
+            assert_eq!(error.to_string(), previous_detail);
+        }
+    }
     use crate::git::{GitError, Runner};
     use crate::hosts::exec::host_argv;
     use crate::model::{Host, HostKind};
@@ -413,7 +474,7 @@ mod tests {
     // S-VM-10: execute the production guard only against disposable synthetic Git repositories.
     #[test]
     fn remote_remove_preserves_ignored_files() {
-        let temp = tempfile::TempDir::new().unwrap();
+        let temp = crate::testing::temp_dir();
         let script = r#"
             set -eu
             case "$2" in /*) temp=$2 ;; *) temp=$(cygpath -u -- "$2") ;; esac

@@ -12,8 +12,8 @@ use ac_core::settings::SettingsService;
 use serde_json::json;
 
 /// A folder project (no git, no worktree) with one session on a service that runs nothing.
-fn session() -> (tempfile::TempDir, Arc<SessionService>, Session) {
-    let dir = tempfile::tempdir().unwrap();
+fn session() -> (ac_core::testing::TestDir, Arc<SessionService>, Session) {
+    let dir = ac_core::testing::temp_dir();
     let db = Arc::new(Db::open_in_memory().unwrap());
     let sink = RecordingSink::new();
     let projects = Arc::new(ProjectService::new(db.clone(), sink.clone()));
@@ -99,6 +99,7 @@ fn peek_reads_the_tail_and_leaves_the_read_marks_alone() {
                 request_id: "req-1".into(),
                 decision: PermissionDecision::Allow,
                 auto: false,
+                app_closed: false,
             },
         )
         .unwrap();

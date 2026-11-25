@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, Once, Weak};
 #[cfg(windows)]
 use std::time::{Duration, Instant};
 
-use tempfile::TempDir;
+use crate::testing::{temp_dir, TestDir};
 use tokio_postgres::{Client, Config, NoTls};
 
 use super::model::{DbConnectionInput, DbSslMode};
@@ -24,11 +24,11 @@ static MISSING_BINARIES: Once = Once::new();
 pub struct TestCluster {
     port: u16,
     pg_ctl: PathBuf,
-    directory: TempDir,
     #[cfg(windows)]
     child: Option<Child>,
     #[cfg(windows)]
     job: JobGuard,
+    directory: TestDir,
 }
 
 impl TestCluster {
@@ -178,7 +178,7 @@ fn start(bin: &Path) -> TestCluster {
     let mut cluster = TestCluster {
         port: 0,
         pg_ctl: bin.join(executable("pg_ctl")),
-        directory: tempfile::tempdir().expect("create PostgreSQL test directory"),
+        directory: temp_dir(),
         #[cfg(windows)]
         child: None,
         #[cfg(windows)]
@@ -359,7 +359,7 @@ mod tests {
         let mut cluster = TestCluster {
             port: 0,
             pg_ctl: PathBuf::new(),
-            directory: tempfile::tempdir().unwrap(),
+            directory: temp_dir(),
             child: None,
             job: JobGuard::default(),
         };

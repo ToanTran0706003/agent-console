@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use std::sync::Arc;
 
 use ac_core::db::Db;
@@ -52,7 +53,7 @@ fn services() -> (Arc<SessionService>, Arc<ProjectService>) {
 
 #[test]
 fn worktree_path_errors_without_worktree() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let (sessions, projects) = services();
     let project = projects
         .add(AddProjectInput {
@@ -70,7 +71,7 @@ fn worktree_path_errors_without_worktree() {
     assert!(session.worktree.is_none());
     let error = sessions.worktree_path(&session.id).unwrap_err();
     assert!(
-        matches!(error, CoreError::Invalid(ref message) if message == "This session has no worktree")
+        matches!(error, CoreError::Coded { code: ErrorCode::SessionWorktreeMissing, ref detail } if detail == "This session has no worktree")
     );
     assert!(error.to_string().contains("no worktree"));
     assert!(matches!(

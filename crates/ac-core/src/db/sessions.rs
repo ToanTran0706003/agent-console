@@ -1,6 +1,9 @@
+use std::collections::HashSet;
+
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
+use crate::agents::event::AgentEvent;
 use crate::model::{PermissionMode, Session, TeamRole, TranscriptItem, TranscriptPage, Worktree};
 use crate::{CoreError, Result};
 
@@ -104,6 +107,14 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
 pub(crate) fn list(conn: &Connection) -> Result<Vec<Session>> {
     let mut stmt = conn.prepare(&format!("{SELECT} ORDER BY s.created_at, s.rowid"))?;
     let rows = stmt.query_map([], session)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn team_workers(conn: &Connection, lead_id: &str) -> Result<Vec<Session>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT} WHERE s.team_lead_id = ?1 AND s.team_role = 'worker' ORDER BY s.created_at, s.rowid"
+    ))?;
+    let rows = stmt.query_map([lead_id], session)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -222,7 +233,20 @@ fn team_columns(team: &Option<TeamRole>) -> (Option<&str>, Option<&str>) {
 
 pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {
     let tx = conn.transaction()?;
+    if let Some(TeamRole::Worker { lead_id }) = get(&tx, &s.id)?.team {
+        let used = count_tokens(&tx, &s.id, TokenCount::default())?.tokens;
+        if used > 0 {
+            let spent = removed_worker_tokens(&tx, &lead_id)?.saturating_add(used);
+            tx.execute(
+                "INSERT OR REPLACE INTO settings(key,value_json) VALUES ('team.spent:' || ?1, ?2)",
+                params![lead_id, spent.to_string()],
+            )?;
+        }
+    }
     tx.execute("DELETE FROM sessions WHERE id = ?1", [&s.id])?;
+    if s.team == Some(TeamRole::Lead) {
+        forget_deleted_team_budgets(&tx)?;
+    }
     if let Some(w) = &s.worktree {
         tx.execute("DELETE FROM worktrees WHERE id = ?1", [&w.id])?;
     }
@@ -230,14 +254,84 @@ pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn forget_deleted_team_budgets(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE (key GLOB 'team.budget:*' OR key GLOB 'team.spent:*') AND NOT EXISTS (
+            SELECT 1 FROM sessions WHERE id=substr(settings.key,instr(settings.key,':')+1)
+        )",
+        [],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn removed_worker_tokens(conn: &Connection, lead_id: &str) -> Result<u64> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM settings WHERE key='team.spent:' || ?1",
+            [lead_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(raw
+        .map(|raw| serde_json::from_str(&raw).map_err(invalid))
+        .transpose()?
+        .unwrap_or_default())
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TokenCount {
+    pub(crate) seq: i64,
+    pub(crate) tokens: u64,
+}
+
+/// Adds the completed turns after the last counted transcript row.
+pub(crate) fn count_tokens(conn: &Connection, id: &str, seen: TokenCount) -> Result<TokenCount> {
+    let newest = transcript_page(conn, id, None, 1)?
+        .items
+        .last()
+        .map(|item| item.seq);
+    let Some(newest) = newest.filter(|seq| *seq > seen.seq) else {
+        return Ok(seen);
+    };
+    let limit = (newest - seen.seq).min(500) as u32;
+    let mut counted = seen;
+    let mut before = None;
+    loop {
+        let page = transcript_page(conn, id, before, limit)?;
+        let mut reached = !page.has_more;
+        for item in page.items.iter().rev() {
+            if item.seq <= seen.seq {
+                reached = true;
+                break;
+            }
+            counted.seq = counted.seq.max(item.seq);
+            if let AgentEvent::TurnCompleted {
+                input_tokens,
+                output_tokens,
+                ..
+            } = &item.event
+            {
+                counted.tokens = counted
+                    .tokens
+                    .saturating_add(input_tokens.unwrap_or(0))
+                    .saturating_add(output_tokens.unwrap_or(0));
+            }
+        }
+        match page.items.first() {
+            Some(oldest) if !reached => before = Some(oldest.seq),
+            _ => return Ok(counted),
+        }
+    }
+}
+
 pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptItem>> {
     let mut stmt = conn
-        .prepare("SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 ORDER BY seq")?;
+        .prepare("SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 ORDER BY seq")?;
     let rows = stmt.query_map([id], |r| {
         Ok((
             r.get::<_, i64>(0)?,
             r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
+            r.get::<_, Vec<u8>>(2)?,
         ))
     })?;
     let mut items = Vec::new();
@@ -246,10 +340,65 @@ pub(crate) fn transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptIt
         items.push(TranscriptItem {
             seq,
             at,
-            event: serde_json::from_str(&json).map_err(invalid)?,
+            event: AgentEvent::decode_stored(&json),
         });
     }
     Ok(items)
+}
+
+pub(crate) fn task_transcript(conn: &Connection, id: &str) -> Result<Vec<TranscriptItem>> {
+    // ponytail: one session-index scan to rank metadata, then read the payloads for 200 tasks
+    // with their start and finish rows (tool and lifecycle kind each) and the latest 20 step/progress rows, plus session markers.
+    let mut stmt = conn.prepare(
+        "WITH events AS (
+            SELECT seq,
+                   CASE WHEN json_valid(event_json) THEN event_json END AS body
+            FROM transcript WHERE session_id = ?1
+         ), classified AS (
+            SELECT seq, body ->> 'type' AS kind,
+                   CASE WHEN body ->> 'type' = 'task_step'
+                        THEN body ->> 'task_id' ELSE body ->> 'id' END AS task_id,
+                   CASE body ->> 'type'
+                     WHEN 'session_started' THEN 'marker' WHEN 'exited' THEN 'marker'
+                     WHEN 'task_started' THEN 'start' WHEN 'tool_started' THEN 'start'
+                     WHEN 'task_finished' THEN 'finish' WHEN 'tool_finished' THEN 'finish'
+                     ELSE 'detail'
+                   END AS role,
+                   body ->> 'type' IN ('task_started', 'task_progress', 'task_finished', 'task_step') OR
+                     (body ->> 'type' = 'tool_started' AND body ->> 'name' IN ('Agent', 'Task')) AS is_task
+            FROM events
+            WHERE body ->> 'type' IN ('task_started', 'task_progress', 'task_finished', 'task_step',
+                                      'tool_started', 'tool_finished', 'session_started', 'exited')
+         ), by_task AS (
+            SELECT *, MAX(is_task) OVER (PARTITION BY task_id) AS known_task,
+                      MAX(seq) OVER (PARTITION BY task_id) AS latest
+            FROM classified
+            WHERE task_id IS NOT NULL OR role = 'marker'
+         ), ranked AS (
+            SELECT seq, role,
+                   DENSE_RANK() OVER (PARTITION BY role = 'marker' ORDER BY latest DESC) AS task_rank,
+                   ROW_NUMBER() OVER (
+                     -- A tool row and a lifecycle row complete each other (description, agent type): one of each kind.
+                     PARTITION BY task_id, role, CASE WHEN role = 'detail' THEN '' ELSE kind END
+                     ORDER BY CASE WHEN role = 'start' THEN seq ELSE -seq END
+                   ) AS row_rank
+            FROM by_task
+            WHERE known_task OR role = 'marker'
+         )
+         SELECT t.seq, t.at, CAST(t.event_json AS BLOB)
+         FROM ranked AS r CROSS JOIN transcript AS t ON t.session_id = ?1 AND t.seq = r.seq
+         WHERE r.role = 'marker' OR (r.task_rank <= 200 AND r.row_rank <= CASE r.role WHEN 'detail' THEN 20 ELSE 1 END)
+         ORDER BY t.seq",
+    )?;
+    let rows = stmt.query_map([id], |row| {
+        let json: Vec<u8> = row.get(2)?;
+        Ok(TranscriptItem {
+            seq: row.get(0)?,
+            at: row.get(1)?,
+            event: AgentEvent::decode_stored(&json),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub(crate) fn transcript_page(
@@ -258,16 +407,147 @@ pub(crate) fn transcript_page(
     before_seq: Option<i64>,
     limit: u32,
 ) -> Result<TranscriptPage> {
-    let limit = if limit == 0 {
-        200
-    } else {
-        limit.clamp(1, 1000)
-    } as usize;
+    let limit = if limit == 0 { 200 } else { limit.min(1000) };
+    read_transcript_page(conn, id, before_seq, i64::from(limit))
+}
+
+pub(crate) fn transcript_end(conn: &Connection, id: &str) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MAX(seq) FROM transcript WHERE session_id = ?1",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Read a bounded chronological page through the sequence captured at the start of the scan.
+pub(crate) fn transcript_page_forward(
+    conn: &Connection,
+    id: &str,
+    after: Option<i64>,
+    through: i64,
+) -> Result<Vec<TranscriptItem>> {
+    let comparison = if after.is_some() { ">" } else { ">=" };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 AND seq <= ?3 ORDER BY seq LIMIT 1000"
+    ))?;
+    let rows = stmt.query_map(params![id, after.unwrap_or(i64::MIN), through], |row| {
+        let json: Vec<u8> = row.get(2)?;
+        Ok(TranscriptItem {
+            seq: row.get(0)?,
+            at: row.get(1)?,
+            event: AgentEvent::decode_stored(&json),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn open_transcript_page(
+    conn: &Connection,
+    id: &str,
+    limit: u32,
+    waiting_for_user: bool,
+) -> Result<TranscriptPage> {
+    let limit = i64::from(if limit == 0 { 200 } else { limit });
+    let page = read_transcript_page(conn, id, None, limit)?;
+    if !waiting_for_user || !page.has_more {
+        return Ok(page);
+    }
+    let first = page.items[0].seq;
+    let Some(oldest) = oldest_pending_before(conn, id, first)? else {
+        return Ok(page);
+    };
+    // Count rows rather than subtracting sequence numbers: there may be gaps.
+    let older_count = conn.query_row(
+        "SELECT COUNT(*) FROM transcript WHERE session_id = ?1 AND seq >= ?2 AND seq < ?3",
+        params![id, oldest, first],
+        |row| row.get(0),
+    )?;
+    let mut older = read_transcript_page(conn, id, Some(first), older_count)?;
+    older.items.extend(page.items);
+    Ok(older)
+}
+
+fn oldest_pending_before(conn: &Connection, id: &str, before_seq: i64) -> Result<Option<i64>> {
+    Ok(open_request(conn, id, Some(before_seq))?.map(|(seq, _)| seq))
+}
+
+pub(crate) struct OpenRequest {
+    pub request_id: String,
+    /// The tool from a permission request. A question has no tool.
+    pub tool: Option<String>,
+}
+
+pub(crate) fn latest_open_request(conn: &Connection, id: &str) -> Result<Option<OpenRequest>> {
+    Ok(open_request(conn, id, None)?.map(|(_, request)| request))
+}
+
+/// Without a cursor, return the newest open request. With a cursor, find the oldest before it.
+fn open_request(
+    conn: &Connection,
+    id: &str,
+    oldest_before: Option<i64>,
+) -> Result<Option<(i64, OpenRequest)>> {
+    // Keep the scan inside SQLite. Only candidate events cross into Rust, where
+    // the same decoder as the transcript decides whether they are readable.
+    let mut stmt = conn.prepare(
+        "SELECT seq, CAST(event_json AS BLOB) FROM transcript
+         WHERE session_id = ?1
+           AND CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.type') END
+               IN ('permission_requested', 'permission_resolved', 'question_asked', 'question_resolved')
+         ORDER BY seq DESC",
+    )?;
+    let mut rows = stmt.query([id])?;
+    let mut resolved_permissions = HashSet::new();
+    let mut resolved_questions = HashSet::new();
+    let mut oldest = None;
+    while let Some(row) = rows.next()? {
+        let seq: i64 = row.get(0)?;
+        let json: Vec<u8> = row.get(1)?;
+        let request = match AgentEvent::decode_stored(&json) {
+            AgentEvent::PermissionResolved { request_id, .. } => {
+                resolved_permissions.insert(request_id);
+                continue;
+            }
+            AgentEvent::QuestionResolved { request_id, .. } => {
+                resolved_questions.insert(request_id);
+                continue;
+            }
+            AgentEvent::PermissionRequested {
+                request_id, tool, ..
+            } if !resolved_permissions.contains(&request_id) => OpenRequest {
+                request_id,
+                tool: Some(tool),
+            },
+            AgentEvent::QuestionAsked { request_id, .. }
+                if !resolved_questions.contains(&request_id) =>
+            {
+                OpenRequest {
+                    request_id,
+                    tool: None,
+                }
+            }
+            _ => continue,
+        };
+        match oldest_before {
+            None => return Ok(Some((seq, request))),
+            Some(before) if seq < before => oldest = Some((seq, request)),
+            Some(_) => {}
+        }
+    }
+    Ok(oldest)
+}
+
+fn read_transcript_page(
+    conn: &Connection,
+    id: &str,
+    before_seq: Option<i64>,
+    limit: i64,
+) -> Result<TranscriptPage> {
     // Both bounds use the existing (session_id, seq) primary-key index. An
     // inclusive maximum includes every sequence when there is no cursor.
     let comparison = if before_seq.is_some() { "<" } else { "<=" };
     let mut stmt = conn.prepare(&format!(
-        "SELECT seq, at, event_json FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 ORDER BY seq DESC LIMIT ?3"
+        "SELECT seq, at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND seq {comparison} ?2 ORDER BY seq DESC LIMIT ?3"
     ))?;
     let rows = stmt.query_map(
         params![id, before_seq.unwrap_or(i64::MAX), limit + 1],
@@ -275,7 +555,7 @@ pub(crate) fn transcript_page(
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
+                r.get::<_, Vec<u8>>(2)?,
             ))
         },
     )?;
@@ -283,14 +563,14 @@ pub(crate) fn transcript_page(
     let mut has_more = false;
     for row in rows {
         let (seq, at, json) = row?;
-        if items.len() == limit {
+        if items.len() as i64 == limit {
             has_more = true;
             break;
         }
         items.push(TranscriptItem {
             seq,
             at,
-            event: serde_json::from_str(&json).map_err(invalid)?,
+            event: AgentEvent::decode_stored(&json),
         });
     }
     items.reverse();

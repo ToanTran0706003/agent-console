@@ -1,10 +1,11 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useId, useRef, useState } from "react";
 import { APP_NAME } from "../../../../app/constants";
 import type { GeneralSettings } from "../../../../bindings/GeneralSettings";
 import type { OpenIn } from "../../../../bindings/OpenIn";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
 import { useSettings } from "../../../../state/settings";
 import { Icon } from "../../../../ui/Icon";
@@ -90,7 +91,7 @@ function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: 
 export function GeneralSection({ settings: s, save, errors, visible }: PreferenceProps) {
   const t = useT();
   const [general, setGeneral] = useSettingsBlock("general");
-  const [blockError, setBlockError] = useState("");
+  const [blockError, setBlockError] = useState<string | DescribedError>("");
   const [drafts, setDrafts] = useState<OpenIn[]>([]);
   const nextCustomId = useRef(general.open_in.reduce((next, app) => {
     const match = /^custom-(\d+)$/.exec(app.id);
@@ -106,7 +107,7 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
       try {
         await setGeneral(update(useSettings.getState().settings?.general ?? SETTINGS_BLOCK_DEFAULTS.general));
         onSaved?.();
-      } catch (e) { setBlockError(errorText(e)); }
+      } catch (e) { setBlockError(describeError(e)); }
     });
   };
   const apps = [...general.open_in, ...drafts.filter(d => !general.open_in.some(a => a.id === d.id))];
@@ -175,7 +176,7 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
           })}
           <button type="button" className="btn btn-ghost btn-sm" disabled={full} onClick={() => setDrafts([...drafts, { id: customId(), label: "", program: "", args: ["{path}"] }])}><Icon name="plus" size={12} />{t("settings.e.addCustom")}</button>
         </div>
-        {blockError && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{blockError}</p>}
+        {blockError && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={blockError} /></div>}
       </div>
     </SettingsGroup>}
   </>;

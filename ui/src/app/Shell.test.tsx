@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "./App";
@@ -69,12 +69,16 @@ test("collapse persists sidebar.collapsed", async () => {
   expect((set!.args[0] as { sidebar: { collapsed: boolean } }).sidebar.collapsed).toBe(true);
 });
 
-test("app info failure shows the error panel", async () => {
-  const { FakeApi } = await import("../ipc/fake");
+// S-GL-12
+test("a late app info failure leaves the ready shell visible", async () => {
   const api = new FakeApi();
-  api.appInfo = () => Promise.reject("database is locked");
+  let rejectInfo!: (reason: string) => void;
+  api.appInfo = () => new Promise((_, reject) => { rejectInfo = reject; });
   renderWithApi(<App />, api);
-  expect(await screen.findByText(/database is locked/)).toBeInTheDocument();
+  const sidebar = await screen.findByRole("navigation");
+  await act(async () => { rejectInfo("[io] Version information is unavailable"); });
+  expect(sidebar).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 // Extras beyond the plan: the App's start-up and the shell's navigation.
@@ -115,10 +119,14 @@ test("search pill opens the palette; Split view and Settings switch the view", a
 });
 
 test("a failing settings_get shows the error panel, and its Close button closes the frameless window", async () => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue("vi-VN");
   const api = new FakeApi();
   api.settingsGet = () => Promise.reject("unable to open database file");
   const { user } = renderWithApi(<App />, api);
-  expect(await screen.findByText(/unable to open database file/)).toBeInTheDocument();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Đã xảy ra lỗi");
+  await user.click(within(alert).getByText("Chi tiết", { selector: "summary" }));
+  expect(within(alert).getByText("unable to open database file")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Đóng" }));
   expect(api.calls.map(c => c.name)).toContain("windowClose");
 });

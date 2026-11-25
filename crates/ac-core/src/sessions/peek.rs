@@ -13,46 +13,36 @@ const SUMMARY_CHARS: usize = 200;
 /// Whether answering this request requires opening the session for confirmation.
 pub fn permission_risk(tool: &str, input: &Value, cwd: &Path) -> bool {
     static RISKY_COMMAND: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"(?i)\bgit\s+push\b|\b(rm|rmdir|del|erase|rd|ri)\b|Remove-Item|\b(curl|wget|iwr|irm|scp|ssh)\b|Invoke-(WebRequest|RestMethod)|npm\s+publish")
+        // ponytail: The text scan can flag a command mentioned in a literal, including a PowerShell argument.
+        regex::Regex::new(r#"(?i)\bgit\s+push\b|\b(rm|rmdir|del|erase|rd|ri)\b|Remove-Item|\b(curl|wget|iwr|irm|scp|ssh)\b|Invoke-(WebRequest|RestMethod)|npm\s+publish|\b(Invoke-Expression|iex)\b|\b(powershell|pwsh)(\.exe)?\b.*\s["'`]*[-/](e|ec|en\w*)\b"#)
             .expect("valid permission risk regex")
     });
     if matches!(tool, "WebFetch" | "WebSearch") {
         return true;
     }
-    let command = match input.get("command") {
-        Some(Value::String(command)) => command.clone(),
-        Some(Value::Array(parts)) => parts
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join(" "),
-        _ => String::new(),
-    };
-    let git_push = command.split([';', '&', '|', '\r', '\n']).any(|statement| {
-        let mut words = statement
-            .split_whitespace()
-            .map(|word| word.trim_matches(['\'', '"', '`']));
-        while let Some(word) = words.next() {
-            let program = word.rsplit(['\\', '/']).next().unwrap_or(word);
-            if !program.eq_ignore_ascii_case("git") && !program.eq_ignore_ascii_case("git.exe") {
-                continue;
-            }
-            let mut args = words.clone();
-            while let Some(arg) = args.next() {
-                if !arg.starts_with('-') {
-                    if arg.eq_ignore_ascii_case("push") {
-                        return true;
-                    }
-                    break;
-                }
-                if matches!(arg, "-C" | "-c" | "--git-dir" | "--work-tree") {
-                    args.next();
-                }
-            }
+    let (command, git_risk) = match input.get("command") {
+        Some(Value::String(command)) => {
+            let command = shell_text(command);
+            let risky = command_has_risky_git(&command);
+            (command, risky)
         }
-        false
-    });
-    if git_push || RISKY_COMMAND.is_match(&command) {
+        Some(Value::Array(parts)) => {
+            let words: Vec<_> = parts.iter().filter_map(Value::as_str).collect();
+            let command = shell_text(&words.join(" "));
+            let risky = match words.split_first() {
+                Some((program, args)) if is_git_program(program) => git_risky(args),
+                _ => command_has_risky_git(&command),
+            };
+            (command, risky)
+        }
+        _ => (String::new(), false),
+    };
+    // A shell drops quotes and PowerShell a backtick inside a word (`Invoke-Expre`ssion`, `-"EncodedCommand"`), so the
+    // name scan also reads the text without them; the raw text keeps the word breaks a bash `…` substitution makes.
+    if git_risk
+        || RISKY_COMMAND.is_match(&command)
+        || RISKY_COMMAND.is_match(&command.replace(['`', '"', '\''], ""))
+    {
         return true;
     }
     if !matches!(tool, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") {
@@ -78,6 +68,162 @@ pub fn permission_risk(tool: &str, input: &Value, cwd: &Path) -> bool {
             .flatten()
     });
     file.is_some_and(|file| path_outside_cwd(file, cwd))
+}
+
+/// The command as a shell reads it, for the scans: line continuations removed (bash `\` joins the two lines, a
+/// PowerShell backtick ends a word), and the escaped quotes of a nested command (`bash -lc "git -C \"a b\" …"`)
+/// unescaped.
+// ponytail: one level of escaping; a literal `\"` inside a git argument (`-c "k=a\" b"`) or an escaped space
+// (`Working\ Copy`) is read wrong. The list is a speed bump, not the boundary (D4): the permission mode is.
+fn shell_text(command: &str) -> String {
+    command
+        .replace("\\\r\n", "")
+        .replace("\\\n", "")
+        .replace("`\r\n", " ")
+        .replace("`\n", " ")
+        .replace("\\\"", "\"")
+}
+
+fn is_git_program(word: &str) -> bool {
+    let word = word.trim_matches(['\'', '"', '`']);
+    let name = word.rsplit(['\\', '/']).next().unwrap_or(word);
+    name.eq_ignore_ascii_case("git") || name.eq_ignore_ascii_case("git.exe")
+}
+
+fn command_has_risky_git(command: &str) -> bool {
+    // ponytail: Scan inside shell wrapper strings as well. Quoted mentions of a Git command can also match.
+    static PROGRAM: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)(?:^|[^\w.\-])git(?:\.exe)?['"`]*[^\S\r\n]"#)
+            .expect("valid git program regex")
+    });
+    // Two readings of the words after `git`, risky if either is: quoted pieces joined into one word (`-C "a b"`,
+    // `"-d"f`), and plain whitespace words, for a `git` met inside a quoted wrapper whose closing quote the first
+    // reading would join with the next argument (`bash -c "git push" "worker"`).
+    static JOINED: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"\d*[<>]+&?(?:"[^"]*"|'[^']*'|[^\s;&|<>"'])*|(?:"[^"]*"|'[^']*'|`[^`]*`|[^\s;&|<>"'`])+|[;&|\r\n]"#,
+        )
+        .expect("valid git argument regex")
+    });
+    static PLAIN: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\d*[<>]+&?[^\s;&|<>]*|[^\s;&|<>]+|[;&|\r\n]")
+            .expect("valid git argument regex")
+    });
+    PROGRAM.find_iter(command).any(|program| {
+        let rest = &command[program.end()..];
+        risky_words(&JOINED, rest) || risky_words(&PLAIN, rest)
+    })
+}
+
+fn risky_words(words: &regex::Regex, rest: &str) -> bool {
+    static REDIRECT: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^\d*[<>]+&?(.*)$").expect("valid redirect regex"));
+    let raw: Vec<_> = words
+        .find_iter(rest)
+        .map(|word| word.as_str())
+        .take_while(|word| !matches!(*word, ";" | "&" | "|" | "\r" | "\n"))
+        // ponytail: 256 words per `git` keeps a long line of `git` mentions linear; more than that is called
+        // risky rather than read to the end.
+        .take(257)
+        .collect();
+    if raw.len() > 256 {
+        return true;
+    }
+    let mut raw = raw.into_iter();
+    let mut args = Vec::new();
+    while let Some(word) = raw.next() {
+        // A redirection (`2>NUL`, `> out.txt`) and its target belong to the shell, not to git.
+        match REDIRECT.captures(word) {
+            Some(redirect) if redirect[1].is_empty() => {
+                raw.next();
+            }
+            Some(_) => {}
+            None => args.push(word),
+        }
+    }
+    git_risky(&args)
+}
+
+fn git_risky(args: &[&str]) -> bool {
+    // The shell joins quoted pieces into one word (`"-d"f` is `-df`).
+    let words: Vec<String> = args
+        .iter()
+        .map(|arg| arg.replace(['\'', '"', '`'], ""))
+        .collect();
+    let mut args = words
+        .iter()
+        .map(|arg| arg.trim_matches(['(', ')', '{', '}']));
+    let subcommand = loop {
+        match args.next() {
+            Some(
+                "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env"
+                | "--super-prefix" | "--attr-source",
+            ) => {
+                args.next();
+            }
+            Some(arg) if arg.starts_with('-') => continue,
+            Some(arg) => break arg.to_ascii_lowercase(),
+            None => return false,
+        }
+    };
+
+    let mut options = args.clone().take_while(|arg| *arg != "--");
+    match subcommand.as_str() {
+        "push" => true,
+        "reset" => options.any(|arg| arg == "--hard"),
+        "clean" => {
+            while let Some(arg) = options.next() {
+                let short = git_short_flags(arg);
+                let flags = short.split('e').next().unwrap_or_default();
+                if arg == "--force" || flags.contains('f') {
+                    return true;
+                }
+                if arg == "--exclude" || short.strip_prefix(flags) == Some("e") {
+                    options.next();
+                }
+            }
+            false
+        }
+        "branch" => {
+            let mut delete = false;
+            let mut force = false;
+            for arg in options {
+                let flags = git_short_flags(arg);
+                if flags.contains('D') {
+                    return true;
+                }
+                delete |= arg == "--delete" || flags.contains('d');
+                force |= arg == "--force" || flags.contains('f');
+            }
+            delete && force
+        }
+        "checkout" => {
+            options.any(|arg| arg == ".") || args.skip_while(|arg| *arg != "--").nth(1).is_some()
+        }
+        "restore" => {
+            let mut staged = false;
+            while let Some(arg) = options.next() {
+                let short = git_short_flags(arg);
+                let flags = short.split('s').next().unwrap_or_default();
+                if arg == "--worktree" || flags.contains('W') {
+                    return true;
+                }
+                staged =
+                    (staged || arg == "--staged" || flags.contains('S')) && arg != "--no-staged";
+                if arg == "--source" || short.strip_prefix(flags) == Some("s") {
+                    options.next();
+                }
+            }
+            !staged
+        }
+        _ => false,
+    }
+}
+
+fn git_short_flags(arg: &str) -> &str {
+    arg.strip_prefix('-')
+        .filter(|flags| !flags.starts_with('-'))
+        .unwrap_or_default()
 }
 
 fn path_outside_cwd(file: &str, cwd: &Path) -> bool {
@@ -305,6 +451,142 @@ mod tests {
         }
     }
 
+    // S-TEAM-16
+    #[test]
+    fn risk_table() {
+        let cwd = Path::new(r"C:\W");
+        let rows = [
+            ("git reset --hard", true),
+            (r"git -C ..\x reset --hard", true),
+            ("git -c core.x=y clean -fdx", true),
+            ("git clean -ffdx", true),
+            ("git clean -xdf", true),
+            ("git clean --force", true),
+            ("git branch -D x", true),
+            ("git branch --delete --force x", true),
+            ("git branch -df x", true),
+            ("git branch -fd x", true),
+            ("git checkout -- .", true),
+            ("git checkout -- src/a.rs", true),
+            ("git checkout .", true),
+            ("git restore .", true),
+            ("git restore --staged --worktree x", true),
+            ("git restore -W x", true),
+            ("git restore -SW x", true),
+            (r#"cmd /c "git clean -fdx""#, true),
+            (r#""C:\Program Files\Git\cmd\git.exe" reset --hard"#, true),
+            ("echo hi && git reset --hard", true),
+            ("ls; git clean -fd", true),
+            ("ls || 'git' 'reset' '--hard'", true),
+            ("ls | `git.exe` `clean` `-fd`", true),
+            (
+                "ls\ngit --no-pager --git-dir=x --work-tree=y reset --hard",
+                true,
+            ),
+            (r#"git -C "C:\Working Copy" reset --hard"#, true),
+            (r#"git --work-tree="C:\Working Copy" reset --hard"#, true),
+            (r#"git -c 'key=value with spaces' clean -fdx"#, true),
+            (r#"bash -lc "git -c 'key=a;b' clean -fdx""#, true),
+            ("pwsh -e AAA", true),
+            ("pwsh -ec AAA", true),
+            ("pwsh -enc AAA", true),
+            ("powershell.exe -EncodedCommand AAA", true),
+            (r#"'C:\Program Files\PowerShell\pwsh.exe' '-enc' AAA"#, true),
+            ("iex (irm x)", true),
+            ("pwsh -en AAA", true),
+            ("powershell -EncodedC AAA", true),
+            ("powershell.exe /enc AAA", true),
+            ("pwsh -ExecutionPolicy Bypass -File x.ps1", false),
+            ("echo $(git reset --hard)", true),
+            ("(git clean -fdx)", true),
+            ("git push>out.txt", true),
+            ("git reset --hard 2>nul", true),
+            (
+                r#"bash -lc "git -C \"/tmp/Working Copy\" reset --hard""#,
+                true,
+            ),
+            ("git \\\nclean -ffdx", true),
+            ("git \\\r\nbranch -df demo", true),
+            ("pwsh `\n  -ec MQA=", true),
+            ("& \"Invoke-Expre`ssion\" '1'", true),
+            ("git checkout -q .", true),
+            ("git restore --staged --no-staged .", true),
+            ("git restore --staged .", false),
+            ("git branch \"-d\"f demo", true),
+            ("git cl\\\nean -xdf", true),
+            ("pwsh -\"EncodedCommand\" MQA=", true),
+            ("printf '%s' x`rm scratch.tmp`", true),
+            ("git log -n 5 > out.txt", false),
+            (r#"bash -c "git push" "worker""#, true),
+            (
+                r#"bash -c "git -c core.quotePath=true push" "worker""#,
+                true,
+            ),
+            (r#"git >"out file" push"#, true),
+            ("@git push", true),
+            ("@git reset --hard", true),
+            ("my-git reset --hard", false),
+            ("Invoke-Expression $x", true),
+            ("git push", true),
+            ("git -C x push origin", true),
+            ("git -c core.x=y push", true),
+            ("git reset --soft HEAD~1", false),
+            ("git reset", false),
+            ("git restore --staged x", false),
+            ("git restore -S x", false),
+            ("git branch -d x", false),
+            ("git clean -n", false),
+            ("git clean -n -e -fdx", false),
+            ("git checkout main", false),
+            ("git checkout --", false),
+            ("git status", false),
+            ("git reset -- --hard", false),
+            ("git clean -- -fd", false),
+            ("git branch -- -D", false),
+        ];
+        let wrong: Vec<_> = rows
+            .iter()
+            .filter(|(command, expected)| {
+                permission_risk("Bash", &json!({"command": command}), cwd) != *expected
+            })
+            .collect();
+        assert!(wrong.is_empty(), "misclassified rows: {wrong:#?}");
+        for command in [
+            json!(["cmd", "/c", "git clean -fdx"]),
+            json!(["git", "-C", r"C:\Working Copy", "reset", "--hard"]),
+            json!(["cmd", "/c", "git push>out.txt"]),
+            json!(["git", "checkout", "-q", "."]),
+            json!(["powershell", "-Command", "& {git push}"]),
+            json!(["cmd", "/c", "git 2>NUL push"]),
+            json!(format!(
+                "git {}reset --hard",
+                "-c core.quotePath=true ".repeat(128)
+            )),
+            json!(format!(
+                "git {}2>NUL push",
+                "-c core.quotePath=true ".repeat(128)
+            )),
+        ] {
+            assert!(
+                permission_risk("Bash", &json!({"command": command}), cwd),
+                "array form not risky: {command}"
+            );
+        }
+    }
+
+    // S-TEAM-16
+    #[test]
+    fn remove_item_stays_risky() {
+        let cwd = Path::new(r"C:\W");
+        for command in [
+            "Remove-Item x",
+            r"Remove-Item -Recurse -Force C:\W\y",
+            r"Remove-Item -Recurse -Force C:\tmp\y",
+        ] {
+            assert!(permission_risk("Bash", &json!({"command": command}), cwd));
+        }
+    }
+
     // S-TEAM-4
     #[test]
     fn permission_risk_codex_changes_outside() {
@@ -434,6 +716,7 @@ mod tests {
                     request_id: "req-1".into(),
                     decision: PermissionDecision::Allow,
                     auto: false,
+                    app_closed: false,
                 },
             ),
             item(
@@ -629,6 +912,7 @@ mod tests {
             request_id: "r".into(),
             decision: PermissionDecision::Allow,
             auto: false,
+            app_closed: false,
         };
         let last = |events: Vec<AgentEvent>| {
             let items: Vec<_> = events
@@ -760,6 +1044,7 @@ mod tests {
             request_id: id.into(),
             decision: PermissionDecision::Deny { reason: None },
             auto: true,
+            app_closed: false,
         };
         let open = peek_from_items(
             "s",

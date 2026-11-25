@@ -1,33 +1,43 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import type { SettingsPane } from "../../registry";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { useEffect, useState } from "react";
-import type { AppInfo } from "../../../../bindings/AppInfo";
 import type { HealthReport } from "../../../../bindings/HealthReport";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
+import { useAccounts } from "../../../../state/accounts";
 import { Field } from "../../Field";
 import type { SectionProps } from "../../controls";
 
 export function AboutSection({ visible }: SectionProps) {
   const api = useApi();
   const t = useT();
-  const [info, setInfo] = useState<AppInfo | null>(null);
-  const [error, setError] = useState("");
+  const info = useAccounts(s => s.appInfo);
+  const [error, setError] = useState<string | DescribedError>("");
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [logs, setLogs] = useState<string | null>(null);
   useEffect(() => {
+    if (info) return;
     let live = true;
-    api.appInfo().then(i => { if (live) setInfo(i); }, e => { if (live) setError(errorText(e)); });
-    api.healthCheck().then(h => { if (live) setHealth(h); }, e => { if (live) setError(errorText(e)); });
-    api.logsDir().then(path => { if (live) setLogs(path); }, e => { if (live) setError(errorText(e)); });
+    void api.appInfo().then(appInfo => {
+      if (live && !useAccounts.getState().appInfo) useAccounts.setState({ appInfo });
+    }, () => undefined);
+    return () => { live = false; };
+  }, [api, info]);
+  useEffect(() => {
+    let live = true;
+    api.healthCheck().then(h => { if (live) setHealth(h); }, e => { if (live) setError(describeError(e)); });
+    api.logsDir().then(path => { if (live) setLogs(path); }, e => { if (live) setError(describeError(e)); });
     return () => { live = false; };
   }, [api]);
-  const openFolder = (path: string) => { void api.openFolder(path).catch(e => setError(errorText(e))); };
+  const openFolder = (path: string) => { void api.openFolder(path).catch(e => setError(describeError(e))); };
   return <>
-    {error && <p role="alert">{error}</p>}
-    {visible("about.version") && <Field id="about.version" label={t("settings.about.version")} description={t("settings.about.versionDescription")}><output id="about.version">{t("app.name")} {info?.version}</output></Field>}
-    {visible("about.data") && <Field id="about.data" label={t("settings.about.data")} description={t("settings.about.dataDescription")}><input id="about.data" readOnly value={info?.data_dir ?? ""} /><button type="button" className="btn btn-outline btn-sm" aria-label={t("settings.about.openData")} disabled={!info} onClick={() => info && openFolder(info.data_dir)}>{t("settings.about.open")}</button></Field>}
+    {error && <div role="alert"><ErrorMessage error={error} /></div>}
+    {info?.version && visible("about.version") && <Field id="about.version" label={t("settings.about.version")} description={t("settings.about.versionDescription")}><output id="about.version">{t("app.name")} {info.version}</output></Field>}
+    {visible("about.data") && <Field id="about.data" label={t("settings.about.data")} description={t("settings.about.dataDescription")}><input id="about.data" readOnly value={info?.data_dir ?? ""} /><button type="button" className="btn btn-outline btn-sm" aria-label={t("settings.about.openData")} aria-describedby={info ? undefined : "about.dataUnavailable"} title={info ? undefined : t("settings.about.dataUnavailable")} disabled={!info} onClick={() => info && openFolder(info.data_dir)}>{t("settings.about.open")}</button>
+      {/* ponytail: the core returns data_dir only after its health check; a data_dir without health is a follow-up (plan NOTE under M16-T10). */}
+      {!info && <p id="about.dataUnavailable" className="settings-description">{t("settings.about.dataUnavailable")}</p>}</Field>}
     {(["git", "claude", "codex", "webview"] as const).map(tool => visible(`about.${tool}`) && <Field key={tool} id={`about.${tool}`} label={t(`settings.about.${tool}`)} description={t(tool === "claude" || tool === "codex" ? `settings.a.${tool}.installedDescription` : `settings.about.${tool}Description`)}>
       <output id={`about.${tool}`} className={health && !health[tool] ? "settings-error" : undefined}>{health ? health[tool] ?? t("settings.health.notFound") : ""}</output>
       {health && tool === "git" && !health.git && <p className="settings-error">{t("settings.health.gitMissing")}</p>}

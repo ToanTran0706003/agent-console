@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 pub mod b64;
 pub mod claude;
 pub mod codex;
@@ -57,7 +58,10 @@ pub trait AgentHandle: Send {
         _model: Option<String>,
         _effort: Option<String>,
     ) -> Result<ModeChange> {
-        Err(CoreError::Invalid("Model controls are unavailable".into()))
+        Err(CoreError::coded(
+            ErrorCode::ModelControlsUnavailable,
+            "Model controls are unavailable",
+        ))
     }
     fn restore_effort(&mut self, _effort: &str) -> Result<()> {
         Ok(())
@@ -68,7 +72,10 @@ pub trait AgentHandle: Send {
     }
     /// S-CX-2: compact using the agent's own protocol.
     fn compact(&mut self) -> Result<()> {
-        Err(CoreError::Invalid("Compaction is unavailable".into()))
+        Err(CoreError::coded(
+            ErrorCode::CompactionUnavailable,
+            "Compaction is unavailable",
+        ))
     }
     /// S-VM-4: what the agent's whole process tree uses now. `None` when the adapter has no process in a job.
     fn usage(&self) -> Option<crate::proc::JobUsage> {
@@ -107,7 +114,10 @@ pub fn spawn_agent(
     match kind {
         AgentKind::Claude => Ok(Box::new(claude::ClaudeHandle::spawn(opts, on_inbound)?)),
         AgentKind::Codex => Ok(Box::new(codex::CodexHandle::spawn(opts, on_inbound)?)),
-        AgentKind::Blank => Err(CoreError::Invalid("blank sessions have no agent".into())),
+        AgentKind::Blank => Err(CoreError::coded(
+            ErrorCode::BlankSessionHasNoAgent,
+            "blank sessions have no agent",
+        )),
     }
 }
 
@@ -150,17 +160,23 @@ impl Attachment {
     pub fn from_path(p: &str) -> Result<Attachment> {
         let path = PathBuf::from(p);
         if !path.is_file() {
-            return Err(CoreError::Invalid(format!("attachment is not a file: {p}")));
+            return Err(CoreError::coded(
+                ErrorCode::AttachmentNotFile,
+                format!("attachment is not a file: {p}"),
+            ));
         }
         let path = std::path::absolute(path)?;
         let Some(media_type) = Self::image_media_type(&path) else {
             return Ok(Attachment::File { path });
         };
         if path.metadata()?.len() > 5 * 1024 * 1024 {
-            return Err(CoreError::Invalid(format!(
-                "Image is larger than 5 MB: {}",
-                path.file_name().unwrap_or_default().to_string_lossy()
-            )));
+            return Err(CoreError::coded(
+                ErrorCode::ImageTooLarge,
+                format!(
+                    "Image is larger than 5 MB: {}",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                ),
+            ));
         }
         Ok(Attachment::Image { path, media_type })
     }

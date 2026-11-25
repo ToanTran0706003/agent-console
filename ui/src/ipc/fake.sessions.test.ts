@@ -52,7 +52,9 @@ test("seed sessions: the fixed ids, projects and states, and one session in ever
   );
   expect(sessions.filter(s => s.parent_id === "s-a1").map(s => s.id).sort()).toEqual(["s-a2", "s-a3"]);
   expect(sessions.filter(s => s.pinned)).toHaveLength(1);
-  expect(sessions.every(s => s.cwd !== "" && s.host_id === "local")).toBe(true);
+  expect(sessions.every(s => s.cwd !== "")).toBe(true);
+  expect(sessions.filter(s => s.host_id === "wsl:Ubuntu").map(s => [s.id, s.state])).toEqual([["s-wait", "waiting_input"], ["s-ticket", "done"]]);
+  expect(sessions.filter(s => !["s-wait", "s-ticket"].includes(s.id)).every(s => s.host_id === "local")).toBe(true);
 });
 
 test("seed paths: project roots, repo folders, and each worktree under <repo parent>\\.worktrees\\<repo name>\\<slug>", () => {
@@ -67,7 +69,7 @@ test("seed paths: project roots, repo folders, and each worktree under <repo par
 });
 
 test("s-perm's transcript ends with the pending permission req-1", async () => {
-  const items = await new FakeApi().sessionOpen("s-perm");
+  const { items } = await new FakeApi().sessionOpen("s-perm");
   expect(items.at(-1)?.event).toMatchObject({ type: "permission_requested", request_id: "req-1", tool: "Bash", input: { command: "git push" } });
 });
 

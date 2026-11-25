@@ -1,3 +1,4 @@
+use ac_core::error::ErrorCode;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use ac_core::{Core, CoreError, Result};
 // S-TEAM-10
 #[test]
 fn migration_0017_on_db_at_0015() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let path = dir.path().join("legacy.sqlite");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
     let migration_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/db/migrations");
@@ -131,7 +132,7 @@ fn blank_cannot_lead_team() {
     value["team"] = true.into();
     let before = sink.events().len();
     assert!(
-        matches!(svc.create(serde_json::from_value(value).unwrap()), Err(CoreError::Invalid(text)) if text == "a blank terminal cannot lead a team")
+        matches!(svc.create(serde_json::from_value(value).unwrap()), Err(CoreError::Coded { code: ErrorCode::BlankTerminalCannotLead, detail } ) if detail == "a blank terminal cannot lead a team")
     );
     assert!(svc.list().unwrap().is_empty());
     assert_eq!(sink.events().len(), before);
@@ -400,7 +401,7 @@ fn g2b_pending_fetch_does_not_block_other_creates() {
         })
         .unwrap()
         .remove(0);
-    let folder = tempfile::tempdir().unwrap();
+    let folder = ac_core::testing::temp_dir();
     let other = projects
         .add(AddProjectInput {
             path: folder.path().to_string_lossy().into(),
@@ -452,13 +453,13 @@ fn g2b_pending_fetch_does_not_block_other_creates() {
 fn folder_with(
     runtime: Arc<dyn SessionRuntime>,
 ) -> (
-    tempfile::TempDir,
+    ac_core::testing::TestDir,
     Arc<SessionService>,
     Arc<RecordingSink>,
     Project,
     Arc<Db>,
 ) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let (svc, sink, projects, db) = services(runtime);
     let p = projects
         .add(AddProjectInput {
@@ -519,9 +520,9 @@ fn transcript_page_newest_and_walk_to_start() {
     let end = svc.transcript_page(&s.id, Some(1), 2).unwrap();
     assert!(end.items.is_empty());
     assert!(!end.has_more);
-    // Paging is read-only; the existing open still returns the entire transcript and marks read.
+    // Paging is read-only; opening the five-row transcript marks it read.
     assert!(svc.get(&s.id).unwrap().unread);
-    assert_eq!(svc.open(&s.id).unwrap().len(), 5);
+    assert_eq!(svc.open(&s.id, 0).unwrap().items.len(), 5);
     assert!(!svc.get(&s.id).unwrap().unread);
     assert!(matches!(
         svc.transcript_page("missing", None, 2),
@@ -1080,7 +1081,7 @@ fn append_event_bumps_seq_state_and_unread() {
     let g = svc.get(&s.id).unwrap();
     assert_eq!(g.state, SessionState::WaitingInput);
     assert!(g.unread);
-    assert_eq!(svc.open(&s.id).unwrap().len(), 1);
+    assert_eq!(svc.open(&s.id, 0).unwrap().items.len(), 1);
     assert!(!svc.get(&s.id).unwrap().unread);
 }
 
@@ -1095,7 +1096,7 @@ fn focused_session_stays_read() {
             ..Default::default()
         })
         .unwrap();
-    svc.open(&s.id).unwrap();
+    svc.open(&s.id, 0).unwrap();
     svc.append_event(&s.id, AgentEvent::Notice { text: "x".into() })
         .unwrap();
     assert!(!svc.get(&s.id).unwrap().unread);
@@ -1134,7 +1135,7 @@ fn a_terminal_ring_is_told_to_the_sink_for_every_session_and_a_bell_alone_tells_
     assert!(rings().is_empty());
     // A ring is told with the session as stored, and for the open session too: only the notifier knows whether the
     // window has the focus, and an open session in a window that lost it must toast.
-    svc.open(&s.id).unwrap();
+    svc.open(&s.id, 0).unwrap();
     svc.ring(&s.id);
     let heard = rings();
     assert_eq!(heard.len(), 1);
@@ -1210,7 +1211,7 @@ fn rename_from_first_message_renames_the_title_and_branch_once() {
         .unwrap()
         .iter()
         .any(|b| b.contains("fix-the-total")));
-    assert!(svc.open(&s.id).unwrap().is_empty());
+    assert!(svc.open(&s.id, 0).unwrap().items.is_empty());
     // a second message names nothing again
     svc.rename_from_first_message(&s.id, "again").unwrap();
     assert_eq!(svc.get(&s.id).unwrap().title, "Fix the total rounding");
@@ -1341,7 +1342,7 @@ fn mark_unread_without_transcript_and_unchanged_state_events() {
     assert_eq!(sink.events().len(), count);
     svc.set_state_input(&s.id, StateInput::UserSent).unwrap();
     assert_eq!(sink.events().len(), count + 1);
-    assert!(svc.open("missing").is_err());
+    assert!(svc.open("missing", 0).is_err());
     assert!(svc.mark_read("missing").is_err());
     assert!(svc.mark_unread("missing").is_err());
     assert!(svc.update("missing", SessionPatch::default()).is_err());
@@ -1373,8 +1374,9 @@ fn concurrent_appends_have_contiguous_sequences() {
         }
     });
     assert_eq!(
-        svc.open(&s.id)
+        svc.open(&s.id, 0)
             .unwrap()
+            .items
             .iter()
             .map(|it| it.seq)
             .collect::<Vec<_>>(),
@@ -1420,7 +1422,7 @@ fn last_seen_seq_tracks_reads_and_focused_appends_not_mark_unread() {
         seen(svc.list().unwrap().remove(0)),
         Some(serde_json::json!(second.seq))
     );
-    svc.open(&s.id).unwrap();
+    svc.open(&s.id, 0).unwrap();
     assert_eq!(
         seen(svc.get(&s.id).unwrap()),
         Some(serde_json::json!(third.seq))
@@ -1468,7 +1470,7 @@ fn last_seen_seq_is_null_for_an_empty_transcript() {
 
 #[test]
 fn core_open_wires_noop_sessions() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ac_core::testing::temp_dir();
     let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
     assert!(core.sessions.list().unwrap().is_empty());
     assert!(!NoopRuntime.is_running("missing"));
@@ -1682,7 +1684,13 @@ fn g2_root_base_defaults_and_overrides() {
             ..Default::default()
         })
         .unwrap_err();
-    assert!(matches!(error, CoreError::Invalid(message) if message.contains("missing-g2")));
+    assert!(matches!(
+        error,
+        CoreError::Coded {
+            code: ErrorCode::BaseRefMissing,
+            detail,
+        } if detail.contains("missing-g2")
+    ));
 }
 
 // S-SE-5: relative project roots resolve from the repository, including its parent.
@@ -1858,6 +1866,56 @@ fn g2_model_and_effort_defaults_are_saved_per_agent() {
         assert_eq!(s.effort.as_deref(), effort);
         assert_eq!(core.sessions.get(&s.id).unwrap().model, s.model);
     }
+}
+
+// S-SE-5 / S-GL-13
+#[cfg(windows)]
+#[test]
+fn stderr_is_private_on_waited_setup_exit() {
+    let repo = TestRepo::new();
+    let (core, project) = g2_core(&repo);
+    g2_workflow(
+        &core,
+        &project,
+        serde_json::json!({
+            "setup_script": "[Console]::Error.WriteLine('sk-test-SECRET-123'); exit 1",
+            "wait_for_setup": true
+        }),
+    );
+    let error = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: project.id,
+            ..Default::default()
+        })
+        .unwrap_err();
+    let detail = error.to_string();
+    let ipc = ac_core::error::ipc_error(&error);
+    let session = core.sessions.list().unwrap().pop().unwrap();
+    let rows = core.sessions.transcript_tail(&session.id, 100).unwrap();
+    let message = rows
+        .iter()
+        .find_map(|row| match &row.event {
+            AgentEvent::Error { message } => Some(message),
+            _ => None,
+        })
+        .unwrap();
+    for (surface, value) in [("detail", &detail), ("IPC", &ipc), ("transcript", message)] {
+        assert!(
+            !value.contains("sk-test-SECRET-123"),
+            "setup {surface} leaked stderr"
+        );
+    }
+    assert_eq!(
+        error.code(),
+        ac_core::error::ErrorCode::WorktreeScriptFailed
+    );
+    assert_eq!(detail, "setup script failed (exit code 1).");
+    assert_eq!(
+        ipc,
+        "[worktree_script_failed] setup script failed (exit code 1)."
+    );
+    assert_eq!(message, &detail);
 }
 
 // S-SE-5

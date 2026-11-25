@@ -54,7 +54,7 @@ use serde_json::{json, Value};
 
 /// A lead's whole turn: the CLI starts (with all of the user's own MCP servers), creates a worker, waits for it.
 const LEAD_TURN: Duration = Duration::from_secs(300);
-/// The word the worker is asked for; the lead gets it back as `last_message`.
+/// The word the worker is asked for; the lead gets it back as `summary`.
 const WORD: &str = "done";
 /// The task of every worker.
 const TASK: &str = "Reply with the single word done and nothing else. Do not use any tool.";
@@ -591,13 +591,7 @@ impl Live {
     }
 
     fn transcript(&self, id: &str) -> Vec<AgentEvent> {
-        self.core
-            .sessions
-            .open(id)
-            .unwrap()
-            .into_iter()
-            .map(|item| item.event)
-            .collect()
+        rows(self, id).into_iter().map(|item| item.event).collect()
     }
 
     fn workers(&self) -> Vec<Session> {
@@ -799,7 +793,7 @@ fn lead_prompt(lead: AgentKind, worker: &str) -> String {
          first. Do exactly this and nothing else:\n\
          1. Call {create} with title \"Say done\", agent \"{worker}\", edit false and task \"{TASK}\"\n\
          2. Call {wait} with worker \"w1\" and timeout_s 50. If the state it returns is \"running\", call it again. Stop at any other state.\n\
-         3. Reply with exactly one line: RESULT state=<state> message=<last_message>\n\
+         3. Reply with exactly one line: RESULT state=<state> message=<summary>\n\
          Use no other tool. Do not read or edit files.",
         create = tool("team_create_worker"),
         wait = tool("team_wait"),
@@ -917,12 +911,12 @@ fn chain(lead_agent: AgentKind, worker_agent: AgentKind, codex: Option<&(PathBuf
     let told: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(told["state"], "done", "{text}");
     assert_eq!(told["worker"], "w1");
-    let last_message = told["last_message"].as_str().unwrap_or_default();
+    let summary = told["summary"].as_str().unwrap_or_default();
     assert!(
-        last_message.to_lowercase().contains(WORD),
-        "last_message: {last_message:?}"
+        summary.to_lowercase().contains(WORD),
+        "summary: {summary:?}"
     );
-    assert_eq!(told["error"], Value::Null);
+    assert_ne!(told["turn_ok"], false);
     if lead_agent == AgentKind::Claude {
         let waited: Vec<_> = calls
             .iter()
@@ -2233,7 +2227,7 @@ fn terminal_lead_prompt() -> String {
          first. Do exactly this and nothing else:\n\
          1. Call mcp__ac_team__team_create_worker with title \"Allow file\", agent \"claude\", edit true and task \"{task}\"\n\
          2. Call mcp__ac_team__team_wait with worker \"w1\" and timeout_s 50. If the state it returns is \"running\", call it again. Stop at any other state.\n\
-         3. Reply with exactly one line: RESULT state=<state> message=<last_message>\n\
+         3. Reply with exactly one line: RESULT state=<state> message=<summary>\n\
          Use no other tool. Do not read or edit files.",
         task = write_task(WRITE_ALLOWED)
     )
@@ -2457,7 +2451,7 @@ fn terminal_claude_lead_creates_claude_workers() {
 
 /// A copy of a session's transcript rows (with their times), for the order of things.
 fn rows(live: &Live, id: &str) -> Vec<ac_core::model::TranscriptItem> {
-    live.core.sessions.open(id).unwrap()
+    ac_core::testing::transcript_items(&live.core.sessions, id)
 }
 
 /// `http://127.0.0.1:<port>/notify/<sid>` as `/notify/<sid>`: the session id is not part of what a reader needs.
@@ -2973,7 +2967,7 @@ fn codex_worker(trust: bool, task: &str) {
         let word = format!(
             "{} ({})",
             v["state"].as_str().unwrap_or("?"),
-            if v["last_message"].is_null() {
+            if v["summary"].as_str().unwrap_or_default().is_empty() {
                 "no message"
             } else {
                 "with message"
@@ -2985,7 +2979,7 @@ fn codex_worker(trust: bool, task: &str) {
         let finished = match v["state"].as_str() {
             Some("running") | None => false,
             // a `done` without the last message: the message may still be on its way, give it a few seconds
-            Some("done") if v["last_message"].is_null() => {
+            Some("done") if v["summary"].as_str().unwrap_or_default().is_empty() => {
                 done_bare_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10)
             }
             Some(_) => true,
@@ -3140,7 +3134,7 @@ fn codex_worker(trust: bool, task: &str) {
                 return Err(format!("the task did not run after the user's answer: team_wait said {told}; states {}; screen {final_screen}", arrow(&states)));
             }
             let told: Value = serde_json::from_str(&told).map_err(|e| e.to_string())?;
-            if told["state"] != "done" || !told["last_message"].as_str().unwrap_or_default().to_lowercase().contains(WORD) {
+            if told["state"] != "done" || !told["summary"].as_str().unwrap_or_default().to_lowercase().contains(WORD) {
                 return Err(format!("team_wait did not return done + the message: {told}"));
             }
             let ran = pasted.map(|at| at - phase.answered);
@@ -3176,7 +3170,7 @@ fn codex_worker(trust: bool, task: &str) {
         }
         let told: Value = serde_json::from_str(&told).map_err(|e| e.to_string())?;
         let done_at = done_at.ok_or_else(|| format!("no OSC 7501 state=done on the PTY: {osc:?}"))?;
-        let message = told["last_message"].as_str().unwrap_or_default();
+        let message = told["summary"].as_str().unwrap_or_default();
         if told["state"] != "done" || !message.to_lowercase().contains(WORD) {
             return Err(format!("team_wait did not return done + the message: {told}"));
         }

@@ -8,8 +8,14 @@ export function AdvancedPane() {
   const t = useT();
   const { value, errors, save } = useBlockEditor("network");
   return <div className="terminal-network"><SettingsGroup title={t("settings.t.network")} description={t("settings.t.proxyHint")}>
-    {(["proxy_url", "proxy_bypass"] as const).map(key => <TextRow key={key} id={`network.${key}`} label={t(`settings.t.${key}`)} description={t(`settings.t.${key}Description`)} value={value[key] ?? ""} error={errors[`network.${key}`] === "network proxy values must be <= 4096 characters" ? t("settings.t.proxyTooLong") : key === "proxy_url" && errors[`network.${key}`]?.startsWith("network.proxy_url must use ") ? t("settings.t.proxyInvalid") : errors[`network.${key}`]} multiline={key === "proxy_bypass"}
-      onCommit={text => save(`network.${key}`, { [key]: text.trim() || null })} />)}
+    {(["proxy_url", "proxy_bypass"] as const).map(key => {
+      const error = errors[`network.${key}`];
+      const detail = typeof error === "string" ? error : error?.detail;
+      const title = detail === "network proxy values must be <= 4096 characters" ? t("settings.t.proxyTooLong")
+        : key === "proxy_url" && detail?.startsWith("network.proxy_url must use ") ? t("settings.t.proxyInvalid") : undefined;
+      return <TextRow key={key} id={`network.${key}`} label={t(`settings.t.${key}`)} description={t(`settings.t.${key}Description`)} value={value[key] ?? ""} error={title && typeof error === "object" ? { ...error, title } : title ?? error} multiline={key === "proxy_bypass"}
+      onCommit={text => save(`network.${key}`, { [key]: text.trim() || null })} />;
+    })}
   </SettingsGroup></div>;
 }
 

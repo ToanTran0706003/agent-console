@@ -26,7 +26,10 @@ it.each([
 
 // S-VM-8
 it("enables a detected WSL distro and saves its work folder", async () => {
-  const { api, user } = renderHosts();
+  const seed = defaultSeed();
+  seed.hosts.find(host => host.id === "wsl:Ubuntu")!.enabled = false;
+  seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root = null;
+  const { api, user } = renderHosts(new FakeApi(seed));
   const row = within(await screen.findByRole("group", { name: "Ubuntu" }));
   await user.click(row.getByRole("checkbox", { name: "Enabled" }));
   await waitFor(() => expect(api.calls).toContainEqual({ name: "hostUpdate", args: ["wsl:Ubuntu", { enabled: true }] }));
@@ -57,7 +60,9 @@ it("adds an SSH alias and offers only running Docker containers", async () => {
 
 // S-VM-9
 it("runs preflight on click and displays why a host is unready", async () => {
-  const { api, user } = renderHosts();
+  const fixtureApi = new FakeApi();
+  fixtureApi.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root = null;
+  const { api, user } = renderHosts(fixtureApi);
   const row = within(await screen.findByRole("group", { name: "Ubuntu" }));
   expect(api.calls.some(call => call.name === "hostPreflight")).toBe(false);
   await user.click(row.getByRole("button", { name: "Check host" }));

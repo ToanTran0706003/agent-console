@@ -4,7 +4,7 @@ use ac_core::git::{diff, status, GitError};
 use ac_core::model::GitStatus;
 use tauri::AppHandle;
 
-use super::blocking;
+use super::{blocking, ipc_error};
 use crate::state;
 
 /// `git status` of the session's worktree (branch, ahead/behind, changed files). It runs git, so it stays off the async
@@ -44,7 +44,7 @@ pub async fn commit_message_suggest(app: AppHandle, session_id: String) -> Resul
     state::core(&app)?
         .commit_message_suggest(&session_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|error| ipc_error(&error))
 }
 
 #[tauri::command]

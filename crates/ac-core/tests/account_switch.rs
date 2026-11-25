@@ -7,14 +7,14 @@ use ac_core::{
     events::{CoreEvent, RecordingSink},
     model::*,
     sessions::runtime::{NoopRuntime, SessionRuntime},
-    testing::{temp_dir, TestRepo},
+    testing::{temp_dir, TestDir, TestRepo},
     Core, CoreError,
 };
 
 struct Fixture {
-    _dir: tempfile::TempDir,
-    _repo: TestRepo,
     core: Core,
+    _dir: TestDir,
+    _repo: TestRepo,
     claude_a: Account,
     claude_b: Account,
     codex: Account,
@@ -50,9 +50,9 @@ fn fixture() -> Fixture {
         .set_agent_ref(&session.id, "conversation-1")
         .unwrap();
     Fixture {
+        core,
         _dir: dir,
         _repo: repo,
-        core,
         claude_a,
         claude_b,
         codex,
@@ -187,10 +187,10 @@ fn switching_a_system_launch_uses_its_bound_account_after_the_global_default_cha
 async fn a_running_session_ends_and_the_next_message_starts_on_the_new_account() {
     use ac_core::model::SessionState;
 
-    let data = tempfile::tempdir().unwrap();
+    let data = temp_dir();
+    let repo = TestRepo::new();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
-    let repo = TestRepo::new();
     let project = core
         .projects
         .add(AddProjectInput {
@@ -275,4 +275,5 @@ async fn a_running_session_ends_and_the_next_message_starts_on_the_new_account()
         matches!(event, CoreEvent::SessionChanged(s)
             if s.id == session.id && matches!(s.state, SessionState::Error | SessionState::Exited))
     }));
+    core.shutdown();
 }

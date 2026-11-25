@@ -63,17 +63,4 @@
   }
 }
 .i { flex: none; }
-.startup-failure {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  height: 100%;
-  padding: 24px;
-  background: var(--background);
-  color: var(--foreground);
-  text-align: center;
-}
-.startup-failure h1 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; }
-.startup-failure p { max-width: 640px; margin: 0; color: var(--destructive-text); font-family: var(--font-mono); font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.startup-failure-description { margin: 0; color: var(--muted-foreground); }

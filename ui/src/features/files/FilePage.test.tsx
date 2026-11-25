@@ -141,12 +141,13 @@ test("a file that cannot be read says why, in the viewer, and the next read work
   let denied = true;
   // (not failNext: a strict-mode render asks twice, and the first answer is dropped)
   api.filesRead = async (id, path) => {
-    if (denied && path === "README.md") throw new Error("Access is denied");
+    if (denied && path === "README.md") throw new Error("[io] Access is denied");
     return read(id, path);
   };
   const { user } = await renderFile("README.md", api);
   const alert = within(await screen.findByRole("alert"));
   expect(alert.getByRole("heading", { name: "Không đọc được tệp" })).toBeInTheDocument();
+  await user.click(alert.getByText("Chi tiết", { selector: "summary" }));
   expect(alert.getByText("Access is denied")).toHaveClass("raw-detail");
   denied = false;
   await user.click(alert.getByRole("button", { name: "Thử lại" }));

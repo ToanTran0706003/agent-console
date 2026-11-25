@@ -15,12 +15,12 @@ struct Harness {
     core: Core,
     session: Session,
     log: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: TestRepo,
 }
 
 fn setup(fixture: &str, auto: bool, crash: bool) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
     let repo = TestRepo::new();
@@ -118,10 +118,7 @@ async fn wait_until(condition: impl Fn() -> bool) {
 }
 
 fn messages(t: &Harness) -> Vec<(String, bool)> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .filter_map(|i| match i.event {
             AgentEvent::UserMessage { text, steered, .. } => Some((text, steered)),

@@ -3,7 +3,7 @@ import type { Project } from "../../../../bindings/Project";
 import type { ProjectWorkflow } from "../../../../bindings/ProjectWorkflow";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { Icon, type IconName } from "../../../../ui/Icon";
 import { Tooltip } from "../../../../ui/Tooltip";
@@ -20,7 +20,7 @@ function validSharedPath(path: string) {
     && !path.split(/[\\/]/).some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git" || /[ .]$/.test(part));
 }
 
-export function IconRow({ project, errors, save }: { project: Project; errors: Record<string, string>;
+export function IconRow({ project, errors, save }: { project: Project; errors: Record<string, string | DescribedError>;
   save(id: string, patch: Partial<ProjectWorkflow>): Promise<boolean>;
 }) {
   const t = useT();
@@ -35,18 +35,18 @@ export function IconRow({ project, errors, save }: { project: Project; errors: R
   </>;
 }
 
-export function WorkflowFields({ project, errors, save }: { project: Project; errors: Record<string, string>;
+export function WorkflowFields({ project, errors, save }: { project: Project; errors: Record<string, string | DescribedError>;
   save(id: string, patch: Partial<ProjectWorkflow> | ((current: ProjectWorkflow) => Partial<ProjectWorkflow>)): Promise<boolean>;
 }) {
   const t = useT(), api = useApi();
   const workflow = project.config.workflow;
   const globalRoot = useSettings(s => s.settings?.worktree_root);
-  const [branches, setBranches] = useState<string[]>([]), [branchError, setBranchError] = useState("");
+  const [branches, setBranches] = useState<string[]>([]), [branchError, setBranchError] = useState<string | DescribedError>("");
   const [path, setPath] = useState(""), [pathError, setPathError] = useState("");
   const repoIds = project.repos.map(r => r.id).join("\0");
   useEffect(() => {
     let live = true;
-    Promise.all(repoIds ? repoIds.split("\0").map(id => api.repoBranches(id)) : []).then(lists => { if (live) { setBranches([...new Set(lists.flat())]); setBranchError(""); } }, error => { if (live) setBranchError(errorText(error)); });
+    Promise.all(repoIds ? repoIds.split("\0").map(id => api.repoBranches(id)) : []).then(lists => { if (live) { setBranches([...new Set(lists.flat())]); setBranchError(""); } }, error => { if (live) setBranchError(describeError(error)); });
     return () => { live = false; };
   }, [api, repoIds]);
   const addPath = async () => {

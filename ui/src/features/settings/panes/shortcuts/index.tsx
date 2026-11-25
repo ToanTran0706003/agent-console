@@ -1,9 +1,10 @@
+import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { KeybindingsReload } from "../../../../bindings/KeybindingsReload";
 import { useApi } from "../../../../ipc/context";
 import type { ShortcutsSettings } from "../../../../bindings/ShortcutsSettings";
 import { useT } from "../../../../i18n";
-import { errorText } from "../../../../ipc/errorText";
+import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { Icon } from "../../../../ui/Icon";
 import { Tooltip } from "../../../../ui/Tooltip";
@@ -29,7 +30,7 @@ export function keybindingMessage(text: string, t: ReturnType<typeof useT>): str
     ["could not parse keybindings file: ", "parseError"],
   ] as const;
   for (const [prefix, key] of prefixes) {
-    if (text.startsWith(prefix)) return t(`settings.k.file.message.${key}`, { detail: text.slice(prefix.length) });
+    if (text.startsWith(prefix)) return t(`settings.k.file.message.${key}`);
   }
   const messages: Record<string, string> = {
     "bindings must be an array of shortcut strings": "bindingsArray",
@@ -54,7 +55,12 @@ export function ShortcutsSection({ visible }: SectionProps) {
   const api = useApi();
   const [filePath, setFilePath] = useState<string | null>(null);
   const [pathFailed, setPathFailed] = useState(false);
-  const [fileError, setFileError] = useState("");
+  const [fileError, setFileError] = useState<DescribedError | null>(null);
+  const showFileError = (e: unknown) => {
+    const error = describeError(e);
+    const title = keybindingMessage(error.detail, t);
+    setFileError(title === error.detail ? error : { ...error, title });
+  };
   const [reloadResult, setReloadResult] = useState<KeybindingsReload | null>(null);
   const [reloading, setReloading] = useState(false);
   const reloadButton = useRef<HTMLButtonElement>(null);
@@ -62,26 +68,26 @@ export function ShortcutsSection({ visible }: SectionProps) {
   useEffect(() => {
     let mounted = true;
     void api.keybindingsPath().then(path => { if (mounted) setFilePath(path); }, error => {
-      if (mounted) { setPathFailed(true); setFileError(errorText(error)); }
+      if (mounted) { setPathFailed(true); showFileError(error); }
     });
     return () => { mounted = false; };
   }, [api]);
 
   async function openFile(reveal: boolean) {
     if (!filePath) return;
-    setFileError("");
+    setFileError(null);
     try {
       if (reveal) await api.openFolder(parentFolder(filePath));
       else await api.openInEditor(filePath);
-    } catch (error) { setFileError(errorText(error)); }
+    } catch (error) { showFileError(error); }
   }
 
   async function reloadFile() {
     setReloadResult(null);
-    setFileError("");
+    setFileError(null);
     setReloading(true);
     try { setReloadResult(await api.keybindingsReload()); }
-    catch (error) { setFileError(errorText(error)); }
+    catch (error) { showFileError(error); }
     finally { setReloading(false); }
   }
 
@@ -97,7 +103,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [recording, setRecording] = useState<Recording | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
   const root = useRef<HTMLDivElement>(null);
@@ -113,7 +119,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
       setRecording(null);
       return true;
     } catch (error) {
-      setErrors(current => ({ ...current, [id]: errorText(error) }));
+      setErrors(current => ({ ...current, [id]: describeError(error) }));
       return false;
     } finally { saving.current = false; setPending(false); }
   }
@@ -203,7 +209,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
   function detail(action: ShortcutAction, conflicts: ShortcutAction[]) {
     const error = errors[action.id] || (conflicts.length ? t("settings.k.usedBy", { actions: conflicts.map(other => t(other.labelKey)).join(", ") }) : "");
     return <div id={`shortcut-detail-${action.id}`}>
-      {error && <p role="alert" className="settings-error shortcuts-error"><Icon name="alert" size={12} />{error}</p>}
+      {error && <div role="alert" className="settings-error shortcuts-error"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
       {recording?.id === action.id && <p className="settings-description" role="status">{t("settings.k.recordingHelp")}</p>}
     </div>;
   }
@@ -229,7 +235,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
       <div role="status" aria-live="polite" className="settings-description">
         {reloadResult && (reloadResult.invalid.length ? <><p>{t("settings.k.file.issues", { applied: reloadResult.applied, count: reloadResult.invalid.length })}</p><ul>{reloadResult.invalid.map((issue, index) => <li key={index}>{t("settings.k.file.issue", { action: issue.action ?? t("settings.k.file.file"), binding: issue.binding === null ? "" : t("settings.k.file.binding", { binding: issue.binding }), reason: keybindingMessage(issue.reason, t) })}</li>)}</ul></> : t("settings.k.file.success", { applied: reloadResult.applied }))}
       </div>
-      {fileError && <p role="alert" className="settings-error shortcuts-error"><Icon name="alert" size={12} />{keybindingMessage(fileError, t)}</p>}
+      {fileError && <div role="alert" className="settings-error shortcuts-error"><Icon name="alert" size={12} /><ErrorMessage error={fileError} /></div>}
     </div>
     <div className="shortcuts-filters">
       <label htmlFor="shortcut-filter-search" className="settings-description">{t("settings.k.find")}</label>

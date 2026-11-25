@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { FakeApi } from "../ipc/fake";
 import { mkSession } from "../test/factories";
 import { useProjects } from "./projects";
@@ -37,14 +37,111 @@ test("a project that disappears takes its sessions out of the store (the core dr
   off();
 });
 
-test("assistant-delta reaches the transcript store as a draft, until it is undone", () => {
+test("assistant-delta reaches the transcript store as a draft, until it is undone", async () => {
   const api = new FakeApi();
   useTranscript.getState().reset();
+  useTranscript.getState().load("s-run", []);
   const off = wireStores(api);
   api.emit("assistant-delta", { session_id: "s-run", id: "msg_1", delta: "Hel" });
   api.emit("assistant-delta", { session_id: "s-run", id: "msg_1", delta: "lo" });
-  expect(useTranscript.getState().drafts["s-run"]).toEqual({ id: "msg_1", text: "Hello" });
+  await vi.waitFor(() => expect(useTranscript.getState().drafts["s-run"]).toEqual({ id: "msg_1", text: "Hello" }));
   off();
   api.emit("assistant-delta", { session_id: "s-run", id: "msg_1", delta: "!" });
   expect(useTranscript.getState().drafts["s-run"]?.text).toBe("Hello");
+});
+
+test("a final transcript item only flushes its own session and clears the draft before the frame", async () => {
+  const api = new FakeApi();
+  const store = useTranscript.getState();
+  store.reset();
+  store.load("a", []);
+  store.load("b", []);
+  const off = wireStores(api);
+  try {
+    api.emit("assistant-delta", { session_id: "a", id: "msg", delta: "A" });
+    api.emit("assistant-delta", { session_id: "b", id: "msg", delta: "B" });
+    api.emit("transcript-appended", { session_id: "a", item: { seq: 1, at: "t", event: { type: "assistant_text", id: "msg", text: "All" } } });
+    expect(useTranscript.getState().drafts.a).toBeUndefined();
+    await vi.waitFor(() => expect(useTranscript.getState().drafts.b?.text).toBe("B"));
+    expect(useTranscript.getState().drafts.a).toBeUndefined();
+  } finally {
+    off();
+  }
+});
+
+// S-GL-14
+test("a_stalled_frame_uses_the_fallback_timer_once", () => {
+  vi.useFakeTimers();
+  const frame = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(9);
+  const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+  const api = new FakeApi();
+  const store = useTranscript.getState;
+  store().reset();
+  store().load("a", []);
+  const off = wireStores(api);
+  try {
+    api.emit("assistant-delta", { session_id: "a", id: "msg", delta: "saved" });
+    expect(store().drafts.a).toBeUndefined();
+    vi.advanceTimersByTime(50);
+    expect(store().drafts.a?.text, "timer publishes when rAF stalls").toBe("saved");
+    expect(cancel).toHaveBeenCalledWith(9);
+    frame.mock.calls[0]![0](60);
+    expect(store().drafts.a?.text).toBe("saved");
+  } finally {
+    off();
+    frame.mockRestore();
+    cancel.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+// S-CH-17
+test("a_draft_survives_eviction_and_listener_teardown", async () => {
+  const api = new FakeApi();
+  const store = useTranscript.getState;
+  store().reset();
+  const id = "s-run";
+  const off = wireStores(api);
+  await store().fetch(api, id);
+  api.emit("assistant-delta", { session_id: id, id: "msg", delta: "first " });
+  for (const { id: other } of api.seed.sessions.filter(s => s.id !== id).slice(0, 4)) await store().fetch(api, other);
+  expect(store().bySession[id]).toBeUndefined();
+  api.emit("assistant-delta", { session_id: id, id: "msg", delta: "second" });
+  off();
+  await store().fetch(api, id);
+  expect(store().drafts[id]?.text, "reopened draft includes all received chunks").toBe("first second");
+});
+
+// S-GL-14
+test("interleaved_events_publish_only_at_the_frame_and_keep_delta_order", () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const store = useTranscript.getState;
+  store().reset();
+  store().load("a", []);
+  store().delta("a", "A", "previous");
+  const off = wireStores(api);
+  const delta = (id: string, text: string) => api.emit("assistant-delta", { session_id: "a", id, delta: text });
+  const append = (seq: number, event: import("../bindings/AgentEvent").AgentEvent) =>
+    api.emit("transcript-appended", { session_id: "a", item: { seq, at: "t", event } });
+  try {
+    delta("A", "first");
+    api.emit("session-changed", mkSession({ id: "a", project_id: "a" }));
+    append(1, { type: "permission_requested", request_id: "p", tool: "Read", input: null, reason: null, deadline: "t" });
+    delta("B", "second");
+    append(2, { type: "question_asked", request_id: "q", questions: [], deadline: "t" });
+    delta("A", "third");
+    expect(store().drafts.a?.text, "interleaved events must not publish deltas").toBe("previous");
+    vi.advanceTimersToNextFrame();
+    expect(store().drafts.a?.text).toBe("third");
+    delta("A", "discard");
+    append(3, { type: "assistant_text", id: "A:0", text: "final" });
+    delta("B", "also discard");
+    append(4, { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null });
+    vi.advanceTimersToNextFrame();
+    expect(store().drafts.a).toBeUndefined();
+  } finally {
+    off();
+    vi.useRealTimers();
+  }
 });

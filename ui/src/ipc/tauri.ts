@@ -14,6 +14,7 @@ import type { AvailableShells } from "../bindings/AvailableShells";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -39,6 +40,7 @@ import type { SessionPatch } from "../bindings/SessionPatch";
 import type { SessionPeek } from "../bindings/SessionPeek";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
+import type { TranscriptPage } from "../bindings/TranscriptPage";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import type { UsageStats } from "../bindings/UsageStats";
@@ -92,6 +94,12 @@ export class TauriApi implements Api {
   wslClone(source: string, name: string): Promise<import("../bindings/OpJob").OpJob> { return invoke("wsl_clone", { source, name }); }
   wslStart(name: string): Promise<void> { return invoke("wsl_start", { name }); }
   wslStop(name: string, confirmedSessions: number, backupId: string | null): Promise<void> { return invoke("wsl_stop", { name, confirmedSessions, backupId }); }
+  provisionCheck(hostId: string): Promise<import("../bindings/ProvisionReport").ProvisionReport> { return invoke("provision_check", { hostId }); }
+  provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string> {
+    const channel = new Channel<PtyChunk>();
+    channel.onmessage = chunk => onData(chunk.data);
+    return invoke("provision_terminal", { hostId, items, cols, rows, onData: channel });
+  }
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> { return invoke("ops_jobs"); }
   opsJobCancel(id: string): Promise<void> { return invoke("ops_job_cancel", { id }); }
   backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> { return invoke("backup_need", { hostId, action }); }
@@ -119,6 +127,10 @@ export class TauriApi implements Api {
   }
   teamView(leadId: string): Promise<TeamView> {
     return invoke<TeamView>("team_view", { leadId });
+  }
+
+  teamBudgetSet(leadId: string, budget: number | null): Promise<TeamView> {
+    return invoke<TeamView>("team_budget_set", { leadId, budget });
   }
 
   teamRestore(leadId: string): Promise<import("../bindings/TeamRestoreReport").TeamRestoreReport> {
@@ -155,6 +167,22 @@ export class TauriApi implements Api {
 
   appInfo(): Promise<AppInfo> {
     return invoke<AppInfo>("app_info");
+  }
+
+  appRestart(): Promise<void> {
+    return invoke("app_restart");
+  }
+
+  appQuit(force: boolean): Promise<void> {
+    return invoke("app_quit", { force });
+  }
+
+  appQuitPending(): Promise<RunningWork | null> {
+    return invoke("app_quit_pending");
+  }
+
+  appQuitCancel(): Promise<void> {
+    return invoke("app_quit_cancel");
   }
 
   settingsGet(): Promise<Settings> {
@@ -361,8 +389,16 @@ export class TauriApi implements Api {
     return invoke<boolean>("session_delete", { id, deleteBranch });
   }
 
-  sessionOpen(id: string): Promise<TranscriptItem[]> {
-    return invoke<TranscriptItem[]>("session_open", { id });
+  sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {
+    return invoke<TranscriptPage>("session_open", { id, limit });
+  }
+
+  sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage> {
+    return invoke<TranscriptPage>("session_transcript_page", { id, beforeSeq, limit });
+  }
+
+  sessionTaskTranscript(id: string): Promise<TranscriptItem[]> {
+    return invoke<TranscriptItem[]>("session_task_transcript", { id });
   }
 
   sessionMarkRead(id: string): Promise<void> {
@@ -602,8 +638,8 @@ export class TauriApi implements Api {
     return invoke<void>("notify_test");
   }
 
-  ledgerDraft(sessionId: string): Promise<DraftResult> {
-    return invoke<DraftResult>("ledger_draft", { sessionId });
+  ledgerDraft(sessionId: string, fresh: boolean): Promise<DraftResult> {
+    return invoke<DraftResult>("ledger_draft", { sessionId, fresh });
   }
 
   ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null> {

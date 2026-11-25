@@ -4,7 +4,7 @@ import type { SessionState } from "../../bindings/SessionState";
 import type { WorkStatus } from "../../bindings/WorkStatus";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError } from "../../ipc/errorText";
 import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
 import { useSessions } from "../../state/sessions";
@@ -57,7 +57,7 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
     void api.lostList(true).then(rows => { if (live) setLost(rows.some(e => e.sessionId === session.id && !e.teamLeadId)); }, () => {});
     return () => { live = false; };
   }, [api, session.id]);
-  const fail = (e: unknown) => flash(errorText(e));
+  const fail = (e: unknown) => flash(describeError(e));
   const copy = (text: string) => {
     if (!navigator.clipboard) return flash(text);
     navigator.clipboard.writeText(text).then(

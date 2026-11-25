@@ -70,10 +70,6 @@ impl SettingsService {
         let defaults = to_map(&Settings::default())?;
         let mut map = defaults.clone();
         for (key, raw) in self.stored()? {
-            // Durable process markers are internal recovery data, not user settings.
-            if key.starts_with("team.") || key.starts_with("recovery.") {
-                continue;
-            }
             if !defaults.contains_key(&key) {
                 tracing::warn!("ignoring unknown setting {key:?}");
                 continue;
@@ -393,7 +389,10 @@ impl SettingsService {
 
     fn stored(&self) -> Result<Vec<(String, String)>> {
         let conn = self.db.conn();
-        let mut stmt = conn.prepare("SELECT key, value_json FROM settings")?;
+        // Internal rows have their own readers and must not affect user settings.
+        let mut stmt = conn.prepare(
+            "SELECT key, value_json FROM settings WHERE key NOT GLOB 'team.*' AND key NOT GLOB 'recovery.*'",
+        )?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }

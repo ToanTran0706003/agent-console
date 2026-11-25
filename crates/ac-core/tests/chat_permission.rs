@@ -17,12 +17,12 @@ struct Harness {
     core: Core,
     session: Session,
     log: PathBuf,
-    _data: tempfile::TempDir,
+    _data: ac_core::testing::TestDir,
     _repo: TestRepo,
 }
 
 fn setup(fixture: &str, timeout: u64) -> Harness {
-    let data = tempfile::tempdir().unwrap();
+    let data = ac_core::testing::temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     core.settings
         .set(SettingsPatch {
@@ -109,10 +109,7 @@ async fn wait_until(condition: impl Fn() -> bool) {
 }
 
 fn requested(t: &Harness) -> Vec<(String, Value, String)> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .filter_map(|i| match i.event {
             AgentEvent::PermissionRequested {
@@ -127,16 +124,14 @@ fn requested(t: &Harness) -> Vec<(String, Value, String)> {
 }
 
 fn resolved(t: &Harness) -> Vec<(String, PermissionDecision, bool)> {
-    t.core
-        .sessions
-        .open(&t.session.id)
-        .unwrap()
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
         .into_iter()
         .filter_map(|i| match i.event {
             AgentEvent::PermissionResolved {
                 request_id,
                 decision,
                 auto,
+                ..
             } => Some((request_id, decision, auto)),
             _ => None,
         })
@@ -180,8 +175,9 @@ async fn user_allow_resolves_and_turn_finishes() {
     assert!(t
         .core
         .sessions
-        .open(&t.session.id)
+        .open(&t.session.id, 0)
         .unwrap()
+        .items
         .iter()
         .any(|i| matches!(i.event, AgentEvent::TurnCompleted { .. })));
 }

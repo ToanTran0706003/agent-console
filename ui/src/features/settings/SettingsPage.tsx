@@ -1,9 +1,10 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ErrorMessage } from "../../ui/ErrorState";
+import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import { WindowControls } from "../../app/WindowControls";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { setLanguage, t as translate, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { errorText } from "../../ipc/errorText";
+import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useProjects } from "../../state/projects";
 import { useSettings } from "../../state/settings";
 import { useUi, type SettingsTarget } from "../../state/ui";
@@ -12,10 +13,11 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { composing, matchesHotkey, resolveCombo } from "../../ui/hotkeys";
 import "../../ui/primitives.css";
-import { buildSettingsIndex, capSettingsQuery, searchSettings } from "./filter";
-import { settingsRegistry, settingsPanes, type SettingsRegistry } from "./registry";
+import { capSettingsQuery, searchSettings, settingsIndexFor, settingsPanesFor } from "./filter";
+import { settingsRegistry, type SettingsRegistry } from "./registry";
 import { SettingsGroup } from "./primitives/SettingsGroup";
 import { SettingsNav } from "./SettingsNav";
+import { scrollWithin } from "./scrollWithin";
 import { displayCombo, shortcutActions } from "./panes/shortcuts/actions";
 import "./settings.css";
 
@@ -25,6 +27,7 @@ const searchCombo = searchAction.defaults[0]!;
 
 export function SettingsPage({ initialSection, registry = settingsRegistry }: { initialSection?: string; registry?: SettingsRegistry }) {
   const api = useApi(), t = useT();
+  const language = useUi(s => s.language);
   const selected = useUi(s => s.settingsSection);
   const target = useUi(s => s.settingsTarget);
   const settings = useSettings(s => s.settings);
@@ -34,15 +37,15 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   const [query, setQuery] = useState("");
   const [activeResult, setActiveResult] = useState(-1);
   const [jump, setJump] = useState<SettingsTarget | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [loadError, setLoadError] = useState("");
+  const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
+  const [loadError, setLoadError] = useState<string | DescribedError>("");
   const search = useRef<HTMLInputElement>(null), content = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const panes = useMemo(() => settingsPanes(registry, projects), [registry, projects]);
+  const panes = settingsPanesFor(language, projects, registry);
   const resolved = section === "projects" || (section.startsWith("repo-") && !panes.some(p => p.id === section)) ? panes.find(p => p.projectId)?.id ?? section : section;
   const pane = panes.find(p => p.id === resolved) ?? panes.find(p => p.id === "general") ?? panes[0];
   const deferredQuery = useDeferredValue(query);
-  const results = searchSettings(deferredQuery, buildSettingsIndex(panes, registry, t));
+  const results = searchSettings(deferredQuery, settingsIndexFor(language, panes, registry));
   const close = () => useUi.getState().closeSettings();
   // Closing brings the shell back without the control that opened Settings (it went with the shell): a focus left on the
   // page goes to the sidebar's Settings entry, not to the top of the page (UI_AUDIT_3 finding 5).
@@ -60,8 +63,8 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   }, [target]);
   useEffect(() => {
     let live = true;
-    if (!useSettings.getState().settings) api.settingsGet().then(s => { if (live) useSettings.getState().set(s); }, e => { if (live) setLoadError(errorText(e)); });
-    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setLoadError(errorText(e)); });
+    if (!useSettings.getState().settings) api.settingsGet().then(s => { if (live) useSettings.getState().set(s); }, e => { if (live) setLoadError(describeError(e)); });
+    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setLoadError(describeError(e)); });
     if (!initialSection && !useUi.getState().settingsTarget) search.current?.focus();
     return () => { live = false; };
   }, [api, initialSection]);
@@ -97,7 +100,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       el.dispatchEvent(new CustomEvent("settings-target-reveal", { bubbles: true, detail: jump }));
       highlighted = el;
       el.classList.add("settings-target-highlight");
-      const scroll = () => { el.scrollIntoView?.({ block: "center" }); };
+      const scroll = () => scrollWithin(root, el, "center");
       scroll();
       const control = [...el.querySelectorAll<HTMLElement>('select, input, textarea, button, [role="switch"], [tabindex]:not([tabindex="-1"])')]
         .find(node => node.tabIndex >= 0 && !node.matches(":disabled, [type=hidden]") && !node.closest("[hidden], [inert]"));
@@ -131,7 +134,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       if (patch.theme) useUi.setState({ theme: patch.theme });
       setErrors(e => ({ ...e, [id]: "" }));
       return true;
-    } catch (e) { setErrors(old => ({ ...old, [id]: errorText(e) })); return false; }
+    } catch (e) { setErrors(old => ({ ...old, [id]: describeError(e) })); return false; }
   };
   const Component = pane?.Component;
   const pref = settings ? { settings, errors, save, visible: () => true, projectId: pane?.projectId } : null;
@@ -170,7 +173,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       </header>
       <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content}>
         <div className={`settings-column${pane?.id === "setup-guide" ? " settings-column-setup-guide" : ""}`}>
-          {loadError && <p role="alert" className="settings-error">{loadError}</p>}
+          {loadError && <div role="alert" className="settings-error"><ErrorMessage error={loadError} /></div>}
           {!settings && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
             <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2><p className="settings-description">{t(pane.descKey)}</p></header>

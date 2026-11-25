@@ -1,3 +1,4 @@
+use crate::error::ErrorCode;
 use std::path::{Path, PathBuf};
 
 use std::time::Duration;
@@ -20,11 +21,18 @@ pub(crate) fn remote_context(
     if host.kind == crate::model::HostKind::Local {
         return Ok(None);
     }
-    let repo =
-        repo.ok_or_else(|| CoreError::Invalid("Remote sessions require a repository".into()))?;
-    let repo = hosts
-        .repo_path(&repo.id, host_id)?
-        .ok_or_else(|| CoreError::Invalid("Remote repository path is missing".into()))?;
+    let repo = repo.ok_or_else(|| {
+        CoreError::coded(
+            ErrorCode::RemoteRepositoryRequired,
+            "Remote sessions require a repository",
+        )
+    })?;
+    let repo = hosts.repo_path(&repo.id, host_id)?.ok_or_else(|| {
+        CoreError::coded(
+            ErrorCode::RemoteRepositoryPathMissing,
+            "Remote repository path is missing",
+        )
+    })?;
     let runner = crate::git::Runner::Host(host);
     runner.host_context(&repo)?;
     Ok(Some((runner, repo)))
@@ -51,8 +59,9 @@ pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> 
         root
     };
     if !root.is_absolute() {
-        return Err(CoreError::Invalid(
-            "Resolved worktree_root must be an absolute path".into(),
+        return Err(CoreError::coded(
+            ErrorCode::WorktreeRootNotAbsolute,
+            "Resolved worktree_root must be an absolute path",
         ));
     }
     Ok(root)
@@ -83,7 +92,12 @@ pub(crate) fn before_create(
             &format!("{base}^{{commit}}"),
         ],
     )
-    .map_err(|_| CoreError::Invalid(format!("Base ref does not exist: {base}")))?;
+    .map_err(|_| {
+        CoreError::coded(
+            ErrorCode::BaseRefMissing,
+            format!("Base ref does not exist: {base}"),
+        )
+    })?;
     Ok((commit.trim().to_owned(), warning))
 }
 
@@ -106,17 +120,21 @@ fn run_script(
     timeout: Duration,
     kind: &str,
 ) -> Result<()> {
-    let output = crate::proc::run_capture(script_command(script, repo, session), timeout)
-        .ok_or_else(|| {
-            CoreError::Process(format!(
-                "{kind} script could not start or exceeded its timeout"
-            ))
-        })?;
+    let (output, exit_code) =
+        crate::proc::run_capture_with_code(script_command(script, repo, session), timeout)
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::WorktreeScriptUnavailable,
+                    format!("{kind} script could not start or exceeded its timeout"),
+                )
+            })?;
     if !output.success {
-        return Err(CoreError::Process(format!(
-            "{kind} script failed: {}",
-            output.stderr.trim()
-        )));
+        return Err(crate::proc::process_exit_error(
+            ErrorCode::WorktreeScriptFailed,
+            &format!("{kind} script"),
+            exit_code,
+            &output.stderr,
+        ));
     }
     Ok(())
 }
@@ -130,17 +148,19 @@ fn link_paths(workflow: &ProjectWorkflow, repo: &Path, destination: &Path) -> Re
             let source = match repo.join(&path).canonicalize() {
                 Ok(path) if path.starts_with(&repo) => path,
                 Ok(_) => {
-                    return Err(CoreError::Invalid(format!(
-                        "Linked source escapes repo: {relative}"
-                    )))
+                    return Err(CoreError::coded(
+                        ErrorCode::LinkedSourceOutsideRepo,
+                        format!("Linked source escapes repo: {relative}"),
+                    ))
                 }
                 Err(error) => return Err(error.into()),
             };
             let target = destination.join(&path);
             if source.starts_with(&destination) || destination.starts_with(&source) {
-                return Err(CoreError::Invalid(format!(
-                    "Linked path would contain the worktree: {relative}"
-                )));
+                return Err(CoreError::coded(
+                    ErrorCode::LinkedPathContainsWorktree,
+                    format!("Linked path would contain the worktree: {relative}"),
+                ));
             }
             let parent = target
                 .parent()
@@ -152,9 +172,10 @@ fn link_paths(workflow: &ProjectWorkflow, repo: &Path, destination: &Path) -> Re
                     .ok_or_else(|| CoreError::Invalid(relative.clone()))?;
             }
             if !ancestor.canonicalize()?.starts_with(&destination) {
-                return Err(CoreError::Invalid(format!(
-                    "Linked destination escapes worktree: {relative}"
-                )));
+                return Err(CoreError::coded(
+                    ErrorCode::LinkedDestinationOutsideWorktree,
+                    format!("Linked destination escapes worktree: {relative}"),
+                ));
             }
             std::fs::create_dir_all(parent)?;
             if let Ok(existing) = target.symlink_metadata() {
@@ -163,9 +184,10 @@ fn link_paths(workflow: &ProjectWorkflow, repo: &Path, destination: &Path) -> Re
                     return Ok(());
                 }
                 if !resolved.starts_with(&destination) {
-                    return Err(CoreError::Invalid(format!(
-                        "Linked destination escapes worktree: {relative}"
-                    )));
+                    return Err(CoreError::coded(
+                        ErrorCode::LinkedDestinationOutsideWorktree,
+                        format!("Linked destination escapes worktree: {relative}"),
+                    ));
                 }
                 // Only pristine checkout copies under this newly created worktree are replaced.
                 if existing.is_dir() {
@@ -197,8 +219,12 @@ fn directory_junction(source: &Path, target: &Path) -> Result<()> {
         target.display(),
         source.display()
     ));
-    let output = crate::proc::run_capture(command, Duration::from_secs(30))
-        .ok_or_else(|| CoreError::Process("Cannot create directory junction".into()))?;
+    let output = crate::proc::run_capture(command, Duration::from_secs(30)).ok_or_else(|| {
+        CoreError::coded(
+            ErrorCode::DirectoryJunctionFailed,
+            "Cannot create directory junction",
+        )
+    })?;
     if !output.success {
         return Err(CoreError::Process(output.stderr));
     }
@@ -207,8 +233,9 @@ fn directory_junction(source: &Path, target: &Path) -> Result<()> {
 
 #[cfg(not(windows))]
 fn directory_junction(_: &Path, _: &Path) -> Result<()> {
-    Err(CoreError::Invalid(
-        "Directory junctions require Windows".into(),
+    Err(CoreError::coded(
+        ErrorCode::DirectoryJunctionRequiresWindows,
+        "Directory junctions require Windows",
     ))
 }
 
@@ -289,9 +316,10 @@ pub(crate) fn before_remove(project: &Project, repo: &Path, session: &Session) -
                 .canonicalize()?
                 .starts_with(&destination)
             {
-                return Err(CoreError::Invalid(format!(
-                    "Linked destination escapes worktree: {relative}"
-                )));
+                return Err(CoreError::coded(
+                    ErrorCode::LinkedDestinationOutsideWorktree,
+                    format!("Linked destination escapes worktree: {relative}"),
+                ));
             }
             // On Windows RemoveDirectory removes only the junction, even if its source is nonempty.
             #[cfg(windows)]
@@ -314,7 +342,7 @@ mod tests {
     fn r8_before_remove_unlinks_without_archive_or_recursion() {
         let repo = crate::testing::TestRepo::new();
         repo.commit_file(".gitignore", "node_modules/\n");
-        let data = tempfile::tempdir().unwrap();
+        let data = crate::testing::temp_dir();
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
         let mut project = core
             .projects
@@ -399,7 +427,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn g2_linked_directory_replaces_checkout_copy() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::testing::temp_dir();
         let repo = dir.path().join("repo");
         let destination = dir.path().join("worktree");
         for path in [&repo, &destination] {
