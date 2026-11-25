@@ -156,7 +156,7 @@ test("quotes identifiers, cycles sort, and applies or clears one WHERE condition
 });
 
 function connectionAction(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Thao tác với Kho bán hàng (production)" }));
   fireEvent.click(screen.getByRole("menuitem", { name }));
 }
 
@@ -356,8 +356,7 @@ test("shows relation structure, copies DDL and distinguishes the connection mode
   const ddl = await screen.findByText(/CREATE TABLE "?public"?\."?don_hang"?/);
   fireEvent.click(screen.getByRole("button", { name: "Sao chép" }));
   expect(copy).toHaveBeenCalledWith(ddl.textContent);
-  fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "Thử nghiệm cục bộ" }));
+  fireEvent.click(screen.getByRole("button", { name: "Thử nghiệm cục bộ" }));
   await openSchema();
   await expand(/Bảng.*4/);
   await expand(/^don_hang/);
@@ -430,7 +429,7 @@ test("retries an individual schema and collapses the tree on disconnect, then re
   await expand(/Bảng.*4/);
   await expand("don_hang");
   const tab = await screen.findByRole("tab", { name: /public.don_hang/ });
-  const picker = screen.getByRole("button", { name: "Kho bán hàng (production)" });
+  const picker = screen.getByRole("button", { name: "Thao tác với Kho bán hàng (production)" });
   fireEvent.click(picker);
   fireEvent.click(screen.getByRole("menuitem", { name: "Ngắt kết nối" }));
   await within(screen.getByRole("tabpanel", { name: "Dữ liệu" })).findByRole("button", { name: "Kết nối lại" });

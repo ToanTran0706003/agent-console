@@ -59,7 +59,7 @@ test("restores_tabs_and_sql_after_restart_without_rows", async () => {
   expect(screen.getByText(/Lần chạy trước:/)).toHaveTextContent("320 ms");
   expect(screen.queryByRole("gridcell")).toBeNull();
   expect(runs(api)).toHaveLength(0);
-  expect(document.querySelector(".db-query-status")).toHaveTextContent(/^Chỉ đọc$/);
+  expect(document.querySelector(".db-query-status")).toHaveTextContent(/^PRODChỉ đọc$/);
   expect(screen.getByText("Kết quả cũ không được lưu. Bấm Chạy lại để xem.")).toBeVisible();
 });
 
@@ -88,11 +88,12 @@ test("workspace_never_persists_rows_passwords_or_error_detail", async () => {
   fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
   await waitFor(() => expect(screen.getByRole("alert")).toBeVisible());
   expect(screen.queryByText(/Lần chạy trước/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Thao tác với Kho bán hàng (production)" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Sửa kết nối…" }));
   fireEvent.click(await screen.findByRole("button", { name: "Đổi" }));
   fireEvent.change(screen.getByLabelText("Mật khẩu"), { target: { value: "CONNECTION-PASSWORD-SECRET" } });
   fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Đóng" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sửa kết nối" })).toBeNull());
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 650)); });
   fireEvent(window, new Event("beforeunload"));
