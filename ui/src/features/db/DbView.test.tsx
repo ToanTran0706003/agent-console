@@ -63,7 +63,7 @@ test("opens data by default, keeps it on sub-tab changes, and closes its cursor"
   expect(await screen.findAllByRole("gridcell", { name: "don_hang-1" })).not.toHaveLength(0);
   const grid = screen.getByRole("grid");
   const id = 'data:["db-production","banhang","public","table","don_hang",null]';
-  expect(runs(api).map(call => call.args)).toEqual([[id, "db-production", "banhang", tableSql, null]]);
+  expect(runs(api).map(call => call.args)).toEqual([[id, "db-production", "banhang", tableSql, null, null]]);
   fireEvent.click(screen.getByRole("tab", { name: "Cấu trúc" }));
   expect(await screen.findByText("character varying(24)")).toBeVisible();
   fireEvent.click(screen.getByRole("tab", { name: "Dữ liệu" }));

@@ -351,7 +351,7 @@ Song song (∥) với milestone khác: T02, T07–T10 (chỉ file trong `ui/src/
 - [x] M17-T01 Màn DB luôn giữ (không huỷ khi đổi màn); lưu và khôi phục tab, SQL, thông tin lần chạy (không lưu dữ liệu dòng, mật khẩu) (mất dữ liệu)
 - [x] M17-T02 EXPLAIN đúng: BUFFERS khi ANALYZE, thời gian riêng × loops, ước tính/thực tế, điều kiện, nút tốn nhất theo thời gian riêng
 - [ ] M17-T03 Xuất CSV/JSON/Markdown từ kết quả, ghi rõ chạy lại chỉ đọc không giới hạn dòng, Huỷ xoá file dở + FakeApi
-- [ ] M17-T04 Migration môi trường; gõ tên CSDL khi ghi vào prod (kiểm ở core); kiểm tra quyền khi Lưu; nhân bản; trạng thái kết nối + FakeApi (review bảo mật)
+- [x] M17-T04 Migration môi trường; gõ tên CSDL khi ghi vào prod (kiểm ở core); kiểm tra quyền khi Lưu; nhân bản; trạng thái kết nối + FakeApi (review bảo mật)
 - [ ] M17-T05 UI danh sách kết nối có trạng thái, nhãn môi trường khắp nơi, hộp thoại ghi vào prod, nhân bản, công tắc agent "Sắp có"
 - [ ] M17-T06 Đọc cấu trúc một lần mỗi CSDL: `db_catalog` + FakeApi
 - [ ] M17-T07 Dùng cấu trúc cho gợi ý mọi tab, tìm trên cây cả schema chưa mở, tóm tắt schema cho agent

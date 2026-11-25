@@ -8,20 +8,21 @@ const input: DbConnectionInput = {
   id: null, name: "A test", host: "localhost", port: 5432, database: "db",
   username: "postgres", sslmode: "prefer", color: "#b45309",
   write_enabled: false, agent_access: false, password: "test-secret",
+  environment: "none",
 };
 
 // S-DB-1
 it("creates, sorts, updates and deletes connections without returning or logging passwords", async () => {
   const api = new FakeApi();
-  const saved = await api.dbConnectionSave(input);
+  const { connection: saved } = await api.dbConnectionSave(input);
   expect(saved.has_password).toBe(true);
   expect(saved).not.toHaveProperty("password");
   expect((await api.dbConnectionsList()).map(c => c.name)).toEqual([
     "A test", "Kho bán hàng (production)", "Thử nghiệm cục bộ",
   ]);
-  expect((await api.dbConnectionSave({ ...input, id: saved.id, password: null })).has_password).toBe(true);
-  expect((await api.dbConnectionSave({ ...input, id: saved.id, password: "" })).has_password).toBe(false);
-  expect((await api.dbConnectionSave({ ...input, id: saved.id, password: "replacement" })).has_password).toBe(true);
+  expect((await api.dbConnectionSave({ ...input, id: saved.id, password: null })).connection.has_password).toBe(true);
+  expect((await api.dbConnectionSave({ ...input, id: saved.id, password: "" })).connection.has_password).toBe(false);
+  expect((await api.dbConnectionSave({ ...input, id: saved.id, password: "replacement" })).connection.has_password).toBe(true);
   expect(JSON.stringify(api.calls)).not.toMatch(/test-secret|replacement/);
   await expect(api.dbConnectionDelete(saved.id)).resolves.toBeNull();
   expect(await api.dbConnectionsList()).toHaveLength(2);
@@ -42,7 +43,7 @@ it("rejects invalid connection fields with structured errors", async () => {
 // S-DB-1
 it("tests role privileges and resolves the saved password without changing saved details", async () => {
   const api = new FakeApi();
-  const saved = await api.dbConnectionSave({ ...input, password: "sai" });
+  const { connection: saved } = await api.dbConnectionSave({ ...input, password: "sai" });
   await expect(api.dbConnectionTest({ ...input, id: saved.id, password: null })).rejects.toMatchObject({ kind: "auth" });
   await expect(api.dbConnectionTest({ ...input, id: saved.id, password: "" })).resolves.toEqual({
     server_version: "18.4", user: "postgres", superuser: true, can_write: true,
@@ -147,8 +148,8 @@ it("previews empty, large and unavailable database states", async () => {
 it("editing a connection's database makes that database browsable", async () => {
   const api = new FakeApi();
   const [first] = await api.dbConnectionsList();
-  const { id, name, host, port, username, sslmode, color, write_enabled, agent_access } = first!;
-  await api.dbConnectionSave({ id, name, host, port, database: "kho_moi", username, sslmode, color, write_enabled, agent_access, password: null });
+  const { id, name, host, port, username, sslmode, color, write_enabled, agent_access, environment } = first!;
+  await api.dbConnectionSave({ id, name, host, port, database: "kho_moi", username, sslmode, color, write_enabled, agent_access, environment, password: null });
   expect(await api.dbDatabases(id)).toContain("kho_moi");
   expect((await api.dbSchemas(id, "kho_moi")).map(s => s.name)).toContain("public");
 });

@@ -65,6 +65,10 @@ import type { Cause } from "../bindings/Cause";
 import type { Reason } from "../bindings/Reason";
 import type { DbConnection } from "../bindings/DbConnection";
 import type { DbConnectionInput } from "../bindings/DbConnectionInput";
+import type { DbSaveOutcome } from "../bindings/DbSaveOutcome";
+import type { DbRoleCheck } from "../bindings/DbRoleCheck";
+import type { DbConnectionStatus } from "../bindings/DbConnectionStatus";
+import type { DbConnectionState } from "../bindings/DbConnectionState";
 import type { DbError } from "../bindings/DbError";
 import type { DbErrorKind } from "../bindings/DbErrorKind";
 import type { DbObject } from "../bindings/DbObject";
@@ -262,6 +266,7 @@ function validatedDbInput(input: DbConnectionInput): DbConnectionInput {
     throw dbError("invalid", "port must be between 1 and 65535");
   }
   if (!PROJECT_COLORS.some(color => color === clean.color)) throw dbError("invalid", "Unknown connection color");
+  if (!["none", "dev", "staging", "prod"].includes(clean.environment)) throw dbError("invalid", "Unknown connection environment");
   if (clean.password !== null && Array.from(clean.password).length > 1000) {
     throw dbError("invalid", "password must have at most 1000 characters");
   }
@@ -850,6 +855,7 @@ export class FakeApi implements Api {
   private dbHistoryEntries = new Map<string, DbHistoryEntry[]>();
   private nextDbHistoryId = 1;
   private dbPasswords = new Map<string, string>();
+  private dbStatuses = new Map<string, DbConnectionStatus>();
   private nextDbConnectionId = 1;
   private cleanupReview: { hash: string; ids: string[]; confirmed: boolean } | null = null;
   /** `<repo id>:<branch>` of the branches that outlived their session (deleted without the branch), as git keeps them. */
@@ -3258,9 +3264,24 @@ export class FakeApi implements Api {
     return structuredClone([...this.seed.dbConnections].sort((a, b) => byName(a.name, b.name)));
   }
 
-  async dbConnectionSave(input: DbConnectionInput): Promise<DbConnection> {
+  async dbConnectionSave(input: DbConnectionInput, acceptUnsafeRole = false): Promise<DbSaveOutcome> {
     const { password, id, ...fields } = input;
     await this.beforeDbCall("dbConnectionSave", { ...fields, id });
+    validatedDbInput(input);
+    if (id !== null) this.dbConnection(id);
+    const probe = this.dbProbe(input);
+    const role: DbRoleCheck = "kind" in probe ? { unchecked: { kind: probe.kind } }
+      : probe.superuser || probe.can_write ? { unsafe: { superuser: probe.superuser, can_write: probe.can_write } } : "safe";
+    if (input.agent_access && !acceptUnsafeRole && typeof role === "object" && "unsafe" in role) {
+      throw dbError("unsafe_role", "Agent access to an unsafe role needs explicit acceptance");
+    }
+    const connection = this.persistDbConnection(input);
+    if (typeof role === "object" && "unchecked" in role) this.dbStatuses.set(connection.id, { failed: { kind: role.unchecked.kind } });
+    return { connection, role };
+  }
+
+  private persistDbConnection(input: DbConnectionInput): DbConnection {
+    const { password, id, ...fields } = input;
     const { name, host } = validatedDbInput({ ...fields, id, password });
     const existing = id === null ? null : this.dbConnection(id);
     let savedId = existing?.id;
@@ -3281,7 +3302,23 @@ export class FakeApi implements Api {
     const catalog = this.seed.dbCatalog.get(savedId) ?? new Map();
     if (!catalog.has(connection.database)) catalog.set(connection.database, new Map([["public", []]]));
     this.seed.dbCatalog.set(savedId, catalog);
+    this.dbStatuses.delete(savedId);
     return structuredClone(connection);
+  }
+
+  async dbConnectionDuplicate(id: string): Promise<DbConnection> {
+    await this.beforeDbCall("dbConnectionDuplicate", id);
+    const original = this.dbConnection(id);
+    const copy = this.persistDbConnection({ ...original, id: null, name: `${original.name} (bản sao)`, write_enabled: false, agent_access: false, password: this.dbPasswords.get(id) ?? null });
+    const catalog = this.seed.dbCatalog.get(id);
+    if (catalog) this.seed.dbCatalog.set(copy.id, structuredClone(catalog));
+    return copy;
+  }
+
+  async dbConnectionStatus(): Promise<DbConnectionState[]> {
+    await this.beforeDbCall("dbConnectionStatus");
+    return [...this.seed.dbConnections].sort((a, b) => byName(a.name, b.name))
+      .map(({ id }) => ({ id, status: structuredClone(this.dbStatuses.get(id) ?? "idle") }));
   }
 
   async dbConnectionDelete(id: string): Promise<null> {
@@ -3289,6 +3326,7 @@ export class FakeApi implements Api {
     const connection = this.dbConnection(id);
     this.seed.dbConnections.splice(this.seed.dbConnections.indexOf(connection), 1);
     this.dbPasswords.delete(id);
+    this.dbStatuses.delete(id);
     this.seed.dbCatalog.delete(id);
     return null;
   }
@@ -3296,10 +3334,17 @@ export class FakeApi implements Api {
   async dbConnectionTest(input: DbConnectionInput): Promise<DbServerInfo> {
     const { password, ...fields } = input;
     await this.beforeDbCall("dbConnectionTest", fields);
-    const { id, username } = validatedDbInput({ ...fields, password });
+    const result = this.dbProbe(input);
+    if ("kind" in result) throw result;
+    return result;
+  }
+
+  private dbProbe(input: DbConnectionInput): DbServerInfo | DbError {
+    const { id, username, password, host } = validatedDbInput(input);
+    if (host === "offline.invalid") return dbError("connect", "connection refused");
     const secret = password ?? (id === null ? null : this.dbPasswords.get(id));
     if (secret === "sai") {
-      throw { ...dbError("auth", `password authentication failed for user "${username}"`), sqlstate: "28P01" };
+      return { ...dbError("auth", `password authentication failed for user "${username}"`), sqlstate: "28P01" };
     }
     const superuser = username === "postgres";
     return { server_version: "18.4", user: username, superuser, can_write: superuser };
@@ -3331,6 +3376,7 @@ export class FakeApi implements Api {
       return {
         id: null, name: `${database}@${host}`, host, port: url.port ? Number(url.port) : 5432,
         database, username, sslmode, color: PROJECT_COLORS[0], write_enabled: false, agent_access: false,
+        environment: "none",
         password: userInfo.includes(":") ? decodeURIComponent(url.password) : null,
       };
     } catch {
@@ -3340,12 +3386,13 @@ export class FakeApi implements Api {
 
   async dbDisconnect(id: string): Promise<null> {
     await this.beforeDbCall("dbDisconnect", id);
+    this.dbStatuses.delete(id);
     return null;
   }
 
   async dbDatabases(connectionId: string): Promise<string[]> {
     await this.beforeDbCall("dbDatabases", connectionId);
-    const connection = this.dbConnection(connectionId);
+    const connection = this.connectedDb(connectionId);
     connection.last_used_at = new Date().toISOString();
     return [...(this.seed.dbCatalog.get(connectionId)?.keys() ?? [])].sort(byName);
   }
@@ -3405,10 +3452,20 @@ export class FakeApi implements Api {
   }
 
   private dbDatabase(connectionId: string, database: string): Map<string, FakeDbObject[]> {
-    this.dbConnection(connectionId);
+    this.connectedDb(connectionId);
     const entry = this.seed.dbCatalog.get(connectionId)?.get(database);
     if (!entry) throw dbError("database", `database "${database}" does not exist`);
     return entry;
+  }
+
+  private connectedDb(id: string): DbConnection {
+    const connection = this.dbConnection(id);
+    if (connection.host === "offline.invalid") {
+      this.dbStatuses.set(id, { failed: { kind: "connect" } });
+      throw dbError("connect", "connection refused");
+    }
+    this.dbStatuses.set(id, "connected");
+    return connection;
   }
 
   private dbSchemaObjects(connectionId: string, database: string, schema: string): FakeDbObject[] {
@@ -3422,7 +3479,7 @@ export class FakeApi implements Api {
     return splitFakeSql(sql);
   }
 
-  async dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null): Promise<DbRun> {
+  async dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null, prodConfirm: string | null = null): Promise<DbRun> {
     const started = Date.now();
     const history: DbHistoryEntry = {
       id: "db-history-" + this.nextDbHistoryId++, sql, source: "user", session_id: null,
@@ -3433,7 +3490,7 @@ export class FakeApi implements Api {
     this.dbHistoryEntries.set(connectionId, entries);
 
     const run = new AbortController();
-    const before = this.beforeDbCall("dbRun", tabId, connectionId, database, sql, explain);
+    const before = this.beforeDbCall("dbRun", tabId, connectionId, database, sql, explain, prodConfirm);
     const busy = this.dbActiveRuns.has(tabId);
     if (!busy) {
       this.dbActiveRuns.set(tabId, run);
@@ -3444,10 +3501,13 @@ export class FakeApi implements Api {
       if (busy) throw dbError("invalid", "A query is already running in this tab");
       const cancelled = dbError("cancelled", "Query cancelled");
       if (run.signal.aborted) throw cancelled;
-      const catalog = this.dbDatabase(connectionId, database);
       const statements = splitFakeSql(sql);
       const connectionReadOnly = !this.dbConnection(connectionId).write_enabled;
       this.checkFakeDbStatements(sql, statements, connectionReadOnly);
+      if (this.dbConnection(connectionId).environment === "prod" && statements.some(stmt => stmt.kind !== "read") && prodConfirm !== database) {
+        throw dbError("prod_confirm", "Type the target database name before writing to prod");
+      }
+      const catalog = this.dbDatabase(connectionId, database);
       const readOnly = connectionReadOnly || statements.every(stmt => stmt.kind === "read");
       if (explain !== null && statements.length !== 1) throw dbError("invalid", "EXPLAIN requires one statement");
       if (/\bpg_sleep\b/i.test(sql)) {

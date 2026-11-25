@@ -126,6 +126,8 @@ fn main() {
             commands::cleanup::cleanup_confirm_rules,
             commands::db::db_connections_list,
             commands::db::db_connection_save,
+            commands::db::db_connection_duplicate,
+            commands::db::db_connection_status,
             commands::db::db_connection_delete,
             commands::db::db_connection_test,
             commands::db::db_parse_uri,

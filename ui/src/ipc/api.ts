@@ -54,6 +54,8 @@ import type { CleanupPreview } from "../bindings/CleanupPreview";
 import type { CleanupRun } from "../bindings/CleanupRun";
 import type { DbConnection } from "../bindings/DbConnection";
 import type { DbConnectionInput } from "../bindings/DbConnectionInput";
+import type { DbSaveOutcome } from "../bindings/DbSaveOutcome";
+import type { DbConnectionState } from "../bindings/DbConnectionState";
 import type { DbObject } from "../bindings/DbObject";
 import type { DbObjectKind } from "../bindings/DbObjectKind";
 import type { DbSchema } from "../bindings/DbSchema";
@@ -437,7 +439,11 @@ export interface Api {
   /** The saved PostgreSQL connections, sorted by name. Every `db*` command rejects with a `DbError` object (see `dbError.ts`), never a string. */
   dbConnectionsList(): Promise<DbConnection[]>;
   /** Creates (`input.id` null) or edits a connection. `input.password`: `null` keeps the saved one, `""` removes it, other text replaces it. Rejects `invalid` (empty name, host, database or user, port 0, a colour that is not one of the six) and `not_found` (an unknown id). */
-  dbConnectionSave(input: DbConnectionInput): Promise<DbConnection>;
+  dbConnectionSave(input: DbConnectionInput, acceptUnsafeRole?: boolean): Promise<DbSaveOutcome>;
+  /** Copies the connection and its secret inside the core, with writing and agent access off. */
+  dbConnectionDuplicate(id: string): Promise<DbConnection>;
+  /** Cached status of every saved connection; never connects to a server. */
+  dbConnectionStatus(): Promise<DbConnectionState[]>;
   /** Removes the connection and its saved password. Rejects `not_found` for an unknown id. */
   dbConnectionDelete(id: string): Promise<null>;
   /** "Kiểm tra kết nối": connects with `input` (the saved password when `input.password` is `null` and `input.id` is set) and says who the server sees. Saves nothing. */
@@ -460,7 +466,7 @@ export interface Api {
   /** Splits SQL into statements with UTF-16 ranges without contacting a database. */
   dbSplit(sql: string): Promise<DbStatement[]>;
   /** Runs a guarded script or returns an EXPLAIN JSON plan. One run may be active per tab. */
-  dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null): Promise<DbRun>;
+  dbRun(tabId: string, connectionId: string, database: string, sql: string, explain: DbExplain | null, prodConfirm?: string | null): Promise<DbRun>;
   /** Fetches up to 1,000 more rows from the last result. Rejects with expired after five idle minutes. */
   dbFetch(tabId: string): Promise<DbPage>;
   /** Cancels the active run, which rejects with cancelled. */

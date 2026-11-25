@@ -33,6 +33,7 @@ function initialDraft(connection: DbConnection | null): Draft {
     name: connection?.name ?? "", host: connection?.host ?? "", port: String(connection?.port ?? 5432),
     database: connection?.database ?? "", username: connection?.username ?? "",
     sslmode: connection?.sslmode ?? "prefer", color: connection?.color ?? PROJECT_COLORS[0],
+    environment: connection?.environment ?? "none",
     write_enabled: connection?.write_enabled ?? false, agent_access: connection?.agent_access ?? false,
     password: null,
   };
@@ -156,7 +157,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
       setResult(null);
       void run("test", () => api.dbConnectionTest(payload), info => setResult({ info }), error => setResult({ error }));
     } else {
-      void run("save", () => api.dbConnectionSave(payload), saved => {
+      void run("save", () => api.dbConnectionSave(payload), ({ connection: saved }) => {
         setDraft(current => ({ ...current, password: null }));
         setUri("");
         onSaved(saved);

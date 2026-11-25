@@ -9,6 +9,7 @@ const input: DbConnectionInput = {
   id: null, name: "Test", host: "localhost", port: 5432, database: "sales",
   username: "reader", sslmode: "prefer", color: "#b45309",
   write_enabled: false, agent_access: false, password: null,
+  environment: "none",
 };
 const connectionId = "conn-1";
 const database = "sales";
@@ -20,7 +21,10 @@ const api = new TauriApi();
 // S-DB-2
 it.each([
   ["db_connections_list", {}, () => api.dbConnectionsList()],
-  ["db_connection_save", { input }, () => api.dbConnectionSave(input)],
+  ["db_connection_save", { input, acceptUnsafeRole: false }, () => api.dbConnectionSave(input)],
+  ["db_connection_save", { input, acceptUnsafeRole: true }, () => api.dbConnectionSave(input, true)],
+  ["db_connection_duplicate", { id: connectionId }, () => api.dbConnectionDuplicate(connectionId)],
+  ["db_connection_status", {}, () => api.dbConnectionStatus()],
   ["db_connection_delete", { id: connectionId }, () => api.dbConnectionDelete(connectionId)],
   ["db_connection_test", { input }, () => api.dbConnectionTest(input)],
   ["db_parse_uri", { uri: "postgres://host/db" }, () => api.dbParseUri("postgres://host/db")],

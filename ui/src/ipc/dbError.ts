@@ -6,6 +6,7 @@ const kinds = {
   invalid: true, not_found: true, connect: true, timeout: true, tls: true, auth: true,
   database: true, server: true, closed: true, secret: true, internal: true,
   rejected: true, cancelled: true, expired: true,
+  prod_confirm: true, unsafe_role: true,
 } satisfies Record<DbErrorKind, true>;
 
 const reasons = {

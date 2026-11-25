@@ -434,7 +434,8 @@ db_run(tab_id, connection_id, database, sql, explain, prod_confirm: Option<Strin
 // new DbErrorKind: ProdConfirm (a write on prod without the database name typed), UnsafeRole (agent access on an unsafe role)
 ```
 - **Prod confirm:** for a `Prod` connection, a run whose statements are not all reads (the existing classifier) is
-  refused with `ProdConfirm` before any statement, unless `prod_confirm` equals the connection's database name. It is
+  refused with `ProdConfirm` before any statement, unless `prod_confirm` equals the run's actual target `database`
+  (CEO decision 25/11 14:06; the saved default must not confirm a different target). It is
   checked in addition to `write_enabled` and the existing write confirm.
 - **Role check on Save:** Save connects with the saved password (introspection pool, 5 s) and reads `server_info`.
   `Unsafe` is returned for information; when `agent_access` is on and the role is unsafe, Save is refused with
@@ -442,16 +443,16 @@ db_run(tab_id, connection_id, database, sql, explain, prod_confirm: Option<Strin
 - **Duplicate:** copies every field, sets `write_enabled = false` and `agent_access = false`, and copies the password
   inside the core (`SecretStore` read then write under the new id). The password never crosses IPC.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `db_m17.rs`: `migration_m17_keeps_connections`, `environment_checked`;
   - `pgclient_safety.rs` (`// S-DB-13`; the cluster and the in-memory store):
     `prod_write_without_typed_name_refused_before_any_statement` (re-reads the table: unchanged),
     `prod_write_with_wrong_name_refused`, `prod_write_with_typed_name_runs_after_write_confirm`, `prod_read_needs_no_name`,
     `save_with_agent_access_and_superuser_needs_accept`, `save_unreachable_server_saves_with_unchecked_role`,
     `duplicate_copies_password_inside_core_and_resets_write_and_agent`, `duplicate_never_returns_password`,
-    `status_lists_connected_without_network`;
+    `status_lists_connected_without_network`, `prod_confirm_matches_run_target_not_saved_default`;
   - `fake.db-safety.test.ts`: `fake_save_outcome_duplicate_status_and_prod_confirm`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test pgclient_safety --test db_m17`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test pgclient_safety --test db_m17`;
   `npm --prefix ui test -- src/ipc/fake.db-safety.test.ts`; `npm run check`.
 
 **Review:** security: the prod check sits on the core path every run takes; duplicate keeps the secret in the core; no

@@ -135,6 +135,7 @@ pub fn parse_uri(uri: &str) -> Result<DbConnectionInput, DbError> {
         username: username.into(),
         sslmode,
         color: PROJECT_COLORS[0].into(),
+        environment: Default::default(),
         write_enabled: false,
         agent_access: false,
         password,
