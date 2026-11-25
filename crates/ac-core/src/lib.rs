@@ -152,7 +152,8 @@ impl Core {
     }
     pub fn recovery(&self) -> &recovery::RecoveryService {
         self.recovery.get_or_init(|| {
-            recovery::RecoveryService::new(self.db.clone())
+            self.sessions
+                .recovery_service()
                 .with_terminal(self.sessions.clone(), self.terminal.clone())
                 .with_team(self.team.clone())
         })
@@ -166,6 +167,7 @@ impl Core {
                 let hosts = self.hosts.clone();
                 let service = monitor::service::MonitorService::start(
                     self.db.clone(),
+                    self.sessions.event_sink(),
                     move || match settings.get() {
                         Ok(settings) => {
                             let mount = settings.worktree_root.as_deref().and_then(worktree_drive);

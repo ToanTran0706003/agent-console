@@ -2836,6 +2836,10 @@ impl TerminalRuntime {
                 let health = io.health(&context.host, &still_wanted).ok().flatten();
                 r.record_retry_boot(&session.id, &context.host, health.as_ref())?;
             } else {
+                // ponytail: when the host's boot id changed, this read runs host detection, which emits its own
+                // LostChanged; a recovery restore around it then emits a second one. Payload is null and the UI only
+                // re-reads the list, so the duplicate costs one read. Upgrade path: detection returns `changed` to the
+                // restore instead of emitting.
                 record_remote_seen(r.as_ref(), session, &context.host, |host| {
                     io.health(host, &|| true)
                 })?;
@@ -3261,7 +3265,17 @@ impl TerminalRuntime {
     pub(crate) fn sleep_automatically(&self, session_id: &str) -> Result<()> {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-        self.sleep_inner(session_id, false)
+        self.sleep_inner(session_id, false, None)
+    }
+
+    pub(crate) fn sleep_for_team_stop(
+        &self,
+        session_id: &str,
+        lost_changed: &mut bool,
+    ) -> Result<()> {
+        let operation = self.operation(session_id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        self.sleep_inner(session_id, true, Some(lost_changed))
     }
 
     /// "Dừng" in Settings › Terminal: a PTY that runs a terminal session is put to sleep (a user stop, so no error
@@ -3354,10 +3368,15 @@ impl TerminalRuntime {
     }
 
     fn sleep_locked(&self, session_id: &str) -> Result<()> {
-        self.sleep_inner(session_id, true)
+        self.sleep_inner(session_id, true, None)
     }
 
-    fn sleep_inner(&self, session_id: &str, deliberate: bool) -> Result<()> {
+    fn sleep_inner(
+        &self,
+        session_id: &str,
+        deliberate: bool,
+        lost_changed: Option<&mut bool>,
+    ) -> Result<()> {
         if let Some(team) = self.team() {
             if deliberate
                 && !self
@@ -3372,7 +3391,12 @@ impl TerminalRuntime {
                     .flatten()
                     .is_some_and(|s| matches!(s.team, Some(TeamRole::Worker { .. })))
                 {
-                    team.stop_terminal_worker(session_id)?;
+                    let changed = team.stop_terminal_worker(session_id)?;
+                    if let Some(lost_changed) = lost_changed {
+                        *lost_changed |= changed;
+                    } else {
+                        team.emit_lost_changed(changed);
+                    }
                 }
             }
         }
@@ -3511,6 +3535,7 @@ impl TerminalRuntime {
         &self,
         session: &Session,
         _permits: &[crate::hosts::maintenance::OperationPermit],
+        lost_changed: Option<&mut bool>,
     ) -> Result<()> {
         if let Some(context) = self.remote_context(session)? {
             if session.state == SessionState::Disconnected {
@@ -3550,7 +3575,11 @@ impl TerminalRuntime {
         drop(trackers);
         let reporter = self.reporter();
         if let Some(r) = &reporter {
-            r.report(&session.id, StateInput::Spawned);
+            if let Some(lost_changed) = lost_changed {
+                *lost_changed |= r.report_restore_start(&session.id);
+            } else {
+                r.report(&session.id, StateInput::Spawned);
+            }
         }
         let result = (|| {
             let settings = self.settings.get()?;
@@ -3660,6 +3689,44 @@ impl TerminalRuntime {
     }
 }
 
+impl TerminalRuntime {
+    pub(crate) fn start_for_team_restore(
+        &self,
+        session: &Session,
+        lost_changed: &mut bool,
+    ) -> Result<()> {
+        let permits = self.maintenance_permits(session)?;
+        self.start_for_team_restore_if(session, &mut || Ok(true), &permits, lost_changed)
+            .map(|_| ())
+    }
+
+    pub(crate) fn start_for_team_restore_if(
+        &self,
+        session: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+        lost_changed: &mut bool,
+    ) -> Result<bool> {
+        self.start_with(session, allow, permits, Some(lost_changed))
+    }
+
+    fn start_with(
+        &self,
+        session: &Session,
+        allow: &mut dyn FnMut() -> Result<bool>,
+        permits: &[crate::hosts::maintenance::OperationPermit],
+        lost_changed: Option<&mut bool>,
+    ) -> Result<bool> {
+        let operation = self.operation(&session.id);
+        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if !allow()? {
+            return Ok(false);
+        }
+        self.start_locked(session, permits, lost_changed)
+            .map(|_| true)
+    }
+}
+
 impl SessionRuntime for TerminalRuntime {
     fn reconnect_plan(&self, id: &str) -> Option<crate::model::ReconnectPlan> {
         self.retries
@@ -3704,12 +3771,7 @@ impl SessionRuntime for TerminalRuntime {
         allow: &mut dyn FnMut() -> Result<bool>,
         permits: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<bool> {
-        let operation = self.operation(&session.id);
-        let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-        if !allow()? {
-            return Ok(false);
-        }
-        self.start_locked(session, permits).map(|_| true)
+        self.start_with(session, allow, permits, None)
     }
 
     fn stop(&self, session_id: &str) -> Result<()> {

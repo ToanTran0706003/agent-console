@@ -866,8 +866,7 @@ impl OpsService {
             }
             if let Some(id) = distro.host_id {
                 let row = crate::hosts::HostService::new(self.sessions.db.clone()).get(&id)?;
-                crate::recovery::RecoveryService::new(self.sessions.db.clone())
-                    .detect_stopped(&row)?;
+                self.sessions.recovery_service().detect_stopped(&row)?;
             }
             Ok(())
         })();

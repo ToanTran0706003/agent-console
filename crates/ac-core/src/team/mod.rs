@@ -777,6 +777,11 @@ impl TeamService {
     }
 
     pub(crate) fn stop_session(&self, lead_id: &str, id: &str) -> Result<()> {
+        self.emit_lost_changed(self.stop_session_rows(lead_id, id)?);
+        Ok(())
+    }
+
+    fn stop_session_rows(&self, lead_id: &str, id: &str) -> Result<bool> {
         if self.chat.clear_idle_sleep(id) {
             self.worker_changed.bump();
         }
@@ -792,7 +797,7 @@ impl TeamService {
             for queue_id in &ids {
                 tx.execute("DELETE FROM team_pending WHERE id=?1", [queue_id])?;
             }
-            tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [id])?;
+            let changed = clear_worker_lost(&tx, id)?;
             tx.execute("DELETE FROM settings WHERE key='team.cut:' || ?1", [id])?;
             mark_user_stopped(&tx, id)?;
             tx.commit()?;
@@ -801,29 +806,33 @@ impl TeamService {
             if state.queue.len() != before {
                 self.worker_changed.bump();
             }
-            Ok(())
+            Ok(changed)
         })
     }
 
     pub(crate) fn restore(&self, lead_id: &str) -> Result<crate::recovery::TeamRestoreReport> {
-        self.restore_with(
+        self.restore_with_lost(
             lead_id,
-            &|session| self.restore_start(session),
+            &|session, lost_changed| self.restore_start(session, lost_changed),
             &|worker, id| self.chat.restore_queue_send_now(worker, id).map(|_| ()),
         )
     }
 
-    fn restore_start(&self, session: &Session) -> Result<()> {
+    fn restore_start(&self, session: &Session, lost_changed: &mut bool) -> Result<()> {
         if session.host_id != "local" {
             return Err(CoreError::Invalid("remote_team_not_supported".into()));
         }
         match session.mode {
-            SessionMode::Chat => self.chat.wake_for_team(&session.id).map(|_| ()),
+            SessionMode::Chat => self
+                .chat
+                .wake_for_team(&session.id, lost_changed)
+                .map(|_| ()),
             SessionMode::Terminal => {
                 if is_user_stopped(&self.sessions.db.conn(), &session.id)? {
                     return Err(CoreError::Conflict(USER_STOPPED.into()));
                 }
-                self.terminal()?.start(session)
+                self.terminal()?
+                    .start_for_team_restore(session, lost_changed)
             }
         }
     }
@@ -849,7 +858,7 @@ impl TeamService {
         &self,
         session: &Session,
         lost: &Option<(String, Option<String>)>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         // Resolve the handle before taking SQLite: other team paths take State before the database.
         let news = match &session.team {
             Some(TeamRole::Worker { lead_id }) => Some((
@@ -861,13 +870,15 @@ impl TeamService {
         };
         let mut conn = self.sessions.db.conn();
         let tx = conn.transaction()?;
-        if let Some((reason, boot)) = lost {
+        let changed = if let Some((reason, boot)) = lost {
             // The launch hooks also clear Lost. Never clear a newer loss registered during launch.
             tx.execute(
                 "UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND lost_reason IS ?2 AND lost_boot_id IS ?3",
                 rusqlite::params![session.id,reason,boot],
-            )?;
-        }
+            )?
+        } else {
+            0
+        };
         use rusqlite::OptionalExtension;
         let cut: Option<String> = tx
             .query_row(
@@ -878,7 +889,7 @@ impl TeamService {
             .optional()?;
         let Some(cut) = cut else {
             tx.commit()?;
-            return Ok(());
+            return Ok(changed != 0);
         };
         let current = crate::db::sessions::get(&tx, &session.id)?;
         let last_seq: i64 = tx.query_row(
@@ -916,32 +927,61 @@ impl TeamService {
             session_id: session.id.clone(),
             item,
         });
-        Ok(())
+        Ok(changed != 0)
     }
 
     fn restore_member(
         &self,
         session: &Session,
-        run: &impl Fn(&Session) -> Result<()>,
+        run: &impl Fn(&Session, &mut bool) -> Result<()>,
+        lost_changed: &mut bool,
     ) -> std::result::Result<(), MemberFail> {
         let lost = self.lost_identity(&session.id).map_err(MemberFail::Start)?;
         if !self.restore_running(session) {
-            if let Err(error) = run(session) {
+            if let Err(error) = run(session, lost_changed) {
                 if let Some((reason, boot)) = lost {
-                    self.sessions.db.conn().execute("UPDATE sessions SET lost_reason=?2,lost_boot_id=?3 WHERE id=?1 AND lost_reason IS NULL", rusqlite::params![session.id,reason,boot]).map_err(CoreError::from).map_err(MemberFail::Start)?;
+                    let changed = self.sessions.db.conn().execute("UPDATE sessions SET lost_reason=?2,lost_boot_id=?3 WHERE id=?1 AND lost_reason IS NULL", rusqlite::params![session.id,reason,boot]).map_err(CoreError::from).map_err(MemberFail::Start)?;
+                    *lost_changed |= changed != 0;
                 }
                 return Err(MemberFail::Start(error));
             }
         }
-        self.restored_member(session, &lost)
-            .map_err(MemberFail::Notice)
+        *lost_changed |= self
+            .restored_member(session, &lost)
+            .map_err(MemberFail::Notice)?;
+        Ok(())
     }
 
+    #[cfg(test)]
     fn restore_with(
         &self,
         lead_id: &str,
         run: &impl Fn(&Session) -> Result<()>,
         send: &impl Fn(&str, &str) -> Result<()>,
+    ) -> Result<crate::recovery::TeamRestoreReport> {
+        self.restore_with_lost(lead_id, &|session, _| run(session), send)
+    }
+
+    fn restore_with_lost(
+        &self,
+        lead_id: &str,
+        run: &impl Fn(&Session, &mut bool) -> Result<()>,
+        send: &impl Fn(&str, &str) -> Result<()>,
+    ) -> Result<crate::recovery::TeamRestoreReport> {
+        let mut lost_changed = false;
+        // A panic in an event callback after the SQLite write skips this emit; that is a bug in the callback, not a
+        // case to design around (CEO ruling 25/11, plan NOTE).
+        let result = self.restore_rows(lead_id, run, send, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
+        result
+    }
+
+    fn restore_rows(
+        &self,
+        lead_id: &str,
+        run: &impl Fn(&Session, &mut bool) -> Result<()>,
+        send: &impl Fn(&str, &str) -> Result<()>,
+        lost_changed: &mut bool,
     ) -> Result<crate::recovery::TeamRestoreReport> {
         use crate::recovery::{MemberOutcome, TeamRestoreReport};
         let _restore = self
@@ -989,7 +1029,12 @@ impl TeamService {
             ));
             false
         } else if self.restore_running(&lead) {
-            let done = self.restored_member(&lead, &lost).is_ok();
+            let done = self
+                .restored_member(&lead, &lost)
+                .map(|changed| {
+                    *lost_changed |= changed;
+                })
+                .is_ok();
             report.members.push((
                 lead_id.into(),
                 if done {
@@ -1005,7 +1050,7 @@ impl TeamService {
             // Remove obsolete credentials before the normal launch issues a new token. No durable work is discarded.
             self.tokens.revoke(lead_id);
             self.lock().live.remove(lead_id);
-            match self.restore_member(&lead, run) {
+            match self.restore_member(&lead, run, lost_changed) {
                 Ok(()) => {
                     report
                         .members
@@ -1171,7 +1216,10 @@ impl TeamService {
                 MemberOutcome::Queued
             } else if self.restore_running(worker) {
                 match self.restored_member(worker, &self.lost_identity(&worker.id)?) {
-                    Ok(()) => MemberOutcome::Restored,
+                    Ok(changed) => {
+                        *lost_changed |= changed;
+                        MemberOutcome::Restored
+                    }
                     Err(_) => MemberOutcome::NotRestored {
                         reason: "worker_restore_failed".into(),
                     },
@@ -1184,14 +1232,14 @@ impl TeamService {
             {
                 MemberOutcome::LeftStopped
             } else {
-                self.restore_worker(&lead, worker, run)
+                self.restore_worker(&lead, worker, run, lost_changed)
                     .unwrap_or(MemberOutcome::NotRestored {
                         reason: "worker_restore_failed".into(),
                     })
             };
             report.members.push((worker.id.clone(), outcome));
         }
-        let drained = self.drain_for(Some(lead_id))?;
+        let drained = self.drain_rows(Some(lead_id), lost_changed)?;
         for (id, kind, worker_id, _, _) in &mut rows {
             if kind == "worker" && drained.get(id) == Some(&false) {
                 use rusqlite::OptionalExtension;
@@ -1349,11 +1397,12 @@ impl TeamService {
         &self,
         lead: &Session,
         worker: &Session,
-        run: &impl Fn(&Session) -> Result<()>,
+        run: &impl Fn(&Session, &mut bool) -> Result<()>,
+        lost_changed: &mut bool,
     ) -> Result<crate::recovery::MemberOutcome> {
         use crate::recovery::MemberOutcome;
         if self.restore_running(worker) {
-            self.restored_member(worker, &self.lost_identity(&worker.id)?)?;
+            *lost_changed |= self.restored_member(worker, &self.lost_identity(&worker.id)?)?;
             return Ok(MemberOutcome::Restored);
         }
         self.check_not_paused(&lead.id)?;
@@ -1424,7 +1473,7 @@ impl TeamService {
                 }
             }
         };
-        self.restore_member(worker, run)?;
+        self.restore_member(worker, run, lost_changed)?;
         drop(reservation);
         Ok(MemberOutcome::Restored)
     }
@@ -2224,7 +2273,9 @@ impl TeamService {
         // What the app put to sleep for lack of work is stopped now too: a message does not start it again. This comes
         // first: putting the running workers to sleep takes seconds, and a message in that time must not start one.
         self.forget_idle_sleeps(lead_id);
-        let stopped = self.sleep_workers(lead_id, true);
+        let mut lost_changed = false;
+        let stopped = self.sleep_workers(lead_id, true, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
         self.emit_changed(lead_id);
         stopped
     }
@@ -2371,7 +2422,12 @@ impl TeamService {
     /// `on_purpose` (the user stops the team) each worker is looked at and put to sleep under its own lock, and one the
     /// app had put to sleep for lack of work is stopped too: a message does not start it. The pause of the budget leaves
     /// those alone, so that they start again when the budget is raised.
-    fn sleep_workers(&self, lead_id: &str, on_purpose: bool) -> Result<u32> {
+    fn sleep_workers(
+        &self,
+        lead_id: &str,
+        on_purpose: bool,
+        lost_changed: &mut bool,
+    ) -> Result<u32> {
         let mut slept = 0;
         let mut failure = None;
         for worker in self.workers_of(lead_id)? {
@@ -2380,7 +2436,9 @@ impl TeamService {
                 let running = terminal.is_running(&worker.id);
                 if running || on_purpose {
                     if on_purpose {
-                        terminal.sleep(&worker.id).map(|_| running)
+                        terminal
+                            .sleep_for_team_stop(&worker.id, lost_changed)
+                            .map(|_| running)
                     } else {
                         terminal.sleep_automatically(&worker.id).map(|_| running)
                     }
@@ -2389,7 +2447,10 @@ impl TeamService {
                 }
             } else if on_purpose {
                 let running = self.chat.is_running(&worker.id);
-                self.stop_session(lead_id, &worker.id).map(|_| running)
+                self.stop_session_rows(lead_id, &worker.id).map(|changed| {
+                    *lost_changed |= changed;
+                    running
+                })
             } else if self.sessions.is_running(&worker.id) {
                 self.chat.sleep(&worker.id).map(|_| true)
             } else {
@@ -2398,19 +2459,6 @@ impl TeamService {
             match was_running {
                 Ok(running) => {
                     slept += u32::from(running);
-                    if on_purpose && worker.mode == SessionMode::Terminal {
-                        let result = (|| -> Result<()> {
-                            let mut conn = self.sessions.db.conn();
-                            let tx = conn.transaction()?;
-                            tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [&worker.id])?;
-                            mark_user_stopped(&tx, &worker.id)?;
-                            tx.commit()?;
-                            Ok(())
-                        })();
-                        if let Err(error) = result {
-                            failure = failure.or(Some(error));
-                        }
-                    }
                 }
                 Err(error) => failure = failure.or(Some(error)),
             }
@@ -2488,7 +2536,7 @@ impl TeamService {
         }
         // The step to the whole budget is only said, and remembered, once every worker sleeps: a failure is tried again.
         let slept = match rising {
-            Some(2) => self.sleep_workers(lead_id, false),
+            Some(2) => self.sleep_workers(lead_id, false, &mut false),
             _ => Ok(0),
         };
         let told = rising.filter(|_| slept.is_ok());
@@ -2623,11 +2671,22 @@ impl TeamService {
     }
 
     fn drain_for(&self, lead_id: Option<&str>) -> Result<HashMap<String, bool>> {
+        let mut lost_changed = false;
+        let result = self.drain_rows(lead_id, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
+        result
+    }
+
+    fn drain_rows(
+        &self,
+        lead_id: Option<&str>,
+        lost_changed: &mut bool,
+    ) -> Result<HashMap<String, bool>> {
         let mut results = HashMap::new();
         while let Some((job, reservation, claim, permits)) = self.pick_for(lead_id)? {
             self.point("picked", &job.queue_id);
             let lead_id = job.lead_id.clone();
-            let result = self.start_job(&job, reservation, &claim, &permits);
+            let result = self.start_job_rows(&job, reservation, &claim, &permits, lost_changed);
             // S-UB-8: a hold that began after the pick keeps the job, in its place, for the release.
             let held =
                 matches!(&result, Err(CoreError::Conflict(key)) if key == "host_maintenance");
@@ -2781,16 +2840,13 @@ impl TeamService {
         Ok(())
     }
 
-    pub(crate) fn stop_terminal_worker(&self, id: &str) -> Result<()> {
+    pub(crate) fn stop_terminal_worker(&self, id: &str) -> Result<bool> {
         let mut state = self.lock();
         let mut conn = self.sessions.db.conn();
         let tx = conn.transaction()?;
         mark_user_stopped(&tx, id)?;
         tx.execute("DELETE FROM team_pending WHERE kind='worker' AND (worker_id=?1 OR json_extract(payload,'$.restore_session')=?1)", [id])?;
-        tx.execute(
-            "UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1",
-            [id],
-        )?;
+        let changed = clear_worker_lost(&tx, id)?;
         tx.commit()?;
         let before = state.queue.len();
         state
@@ -2799,7 +2855,7 @@ impl TeamService {
         if state.queue.len() != before {
             self.worker_changed.bump();
         }
-        Ok(())
+        Ok(changed)
     }
 
     fn discard_worker_rows(&self, lead_id: &str) -> Result<()> {
@@ -2860,6 +2916,12 @@ impl TeamService {
         match self.view(lead_id) {
             Ok(view) => self.sink.emit(CoreEvent::TeamChanged(view)),
             Err(error) => tracing::debug!(%error, "no team view to report"),
+        }
+    }
+
+    pub(crate) fn emit_lost_changed(&self, changed: bool) {
+        if changed {
+            self.sink.emit(CoreEvent::LostChanged);
         }
     }
 
@@ -3638,6 +3700,20 @@ impl TeamService {
         claim: &Claim<'_>,
         inherited: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<bool> {
+        let mut lost_changed = false;
+        let result = self.start_job_rows(job, reservation, claim, inherited, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
+        result
+    }
+
+    fn start_job_rows(
+        &self,
+        job: &Queued,
+        reservation: Held<'_>,
+        claim: &Claim<'_>,
+        inherited: &[crate::hosts::maintenance::OperationPermit],
+        lost_changed: &mut bool,
+    ) -> Result<bool> {
         if self.is_stopped() {
             return Err(CoreError::Invalid("the app is closing".into()));
         }
@@ -3702,33 +3778,12 @@ impl TeamService {
                     return Err(CoreError::Conflict(RUNTIME_GONE.into()));
                 }
                 self.tokens.revoke(id);
-                self.restore_member(&worker, &|session| {
-                    if session.mode == SessionMode::Chat {
-                        self.chat
-                            .wake_for_team_if(&session.id, &mut || {
-                                start_budget.replace(Some(self.lock_start_budget(&job.lead_id)?));
-                                let state = self.lock();
-                                if state.generation(&job.lead_id) != job.generation || !claim.owns()
-                                {
-                                    return Err(CoreError::Conflict(STOPPED.into()));
-                                }
-                                // ponytail: a sleeping worker deleted between the lookup above and this wake fails the start
-                                // like any start error: the job leaves the in-memory queue but its row stays and recovery
-                                // re-admits it; retry admission here if that race is ever seen.
-                                self.sessions.set_state_input(&session.id, StateInput::Woke)
-                            })
-                            .map(|_| ())
-                    } else {
-                        let _state = self.lock();
-                        if !claim.owns() {
-                            return Err(CoreError::Conflict(STOPPED.into()));
-                        }
-                        drop(_state);
-                        self.point("terminal_start", &session.id);
-                        self.terminal()?
-                            .start_if(
-                                session,
-                                &mut || {
+                self.restore_member(
+                    &worker,
+                    &|session, lost_changed| {
+                        if session.mode == SessionMode::Chat {
+                            self.chat
+                                .wake_for_team_if(&session.id, lost_changed, || {
                                     start_budget
                                         .replace(Some(self.lock_start_budget(&job.lead_id)?));
                                     let state = self.lock();
@@ -3737,19 +3792,48 @@ impl TeamService {
                                     {
                                         return Err(CoreError::Conflict(STOPPED.into()));
                                     }
-                                    if is_user_stopped(&self.sessions.db.conn(), &session.id)? {
-                                        return Err(CoreError::Conflict(USER_STOPPED.into()));
-                                    }
-                                    Ok(true)
-                                },
-                                &permits,
-                            )
-                            .map(|_| ())
-                    }
-                })?;
+                                    // ponytail: a sleeping worker deleted between the lookup above and this wake fails the start
+                                    // like any start error: the job leaves the in-memory queue but its row stays and recovery
+                                    // re-admits it; retry admission here if that race is ever seen.
+                                    self.sessions
+                                        .set_restore_state(&session.id, StateInput::Woke)
+                                })
+                                .map(|_| ())
+                        } else {
+                            let _state = self.lock();
+                            if !claim.owns() {
+                                return Err(CoreError::Conflict(STOPPED.into()));
+                            }
+                            drop(_state);
+                            self.point("terminal_start", &session.id);
+                            self.terminal()?
+                                .start_for_team_restore_if(
+                                    session,
+                                    &mut || {
+                                        start_budget
+                                            .replace(Some(self.lock_start_budget(&job.lead_id)?));
+                                        let state = self.lock();
+                                        if state.generation(&job.lead_id) != job.generation
+                                            || !claim.owns()
+                                        {
+                                            return Err(CoreError::Conflict(STOPPED.into()));
+                                        }
+                                        if is_user_stopped(&self.sessions.db.conn(), &session.id)? {
+                                            return Err(CoreError::Conflict(USER_STOPPED.into()));
+                                        }
+                                        Ok(true)
+                                    },
+                                    &permits,
+                                    lost_changed,
+                                )
+                                .map(|_| ())
+                        }
+                    },
+                    lost_changed,
+                )?;
             } else {
                 start_budget.replace(Some(self.lock_start_budget(&job.lead_id)?));
-                self.restored_member(&worker, &lost)?;
+                *lost_changed |= self.restored_member(&worker, &lost)?;
             }
             drop(reservation);
             if !job.resume_only {
@@ -4393,26 +4477,43 @@ impl TeamOps for TeamService {
 
     /// Stops one worker of this lead: a queued one is dropped, a running one is put to sleep (its history stays).
     fn stop(&self, lead_id: &str, worker: &str) -> Result<Value> {
+        let mut lost_changed = false;
+        let result = self.stop_worker_rows(lead_id, worker, &mut lost_changed);
+        self.emit_lost_changed(lost_changed);
+        result?;
+        self.emit_changed(lead_id);
+        Ok(json!({"worker": worker, "status": "stopped"}))
+    }
+}
+
+impl TeamService {
+    fn stop_worker_rows(&self, lead_id: &str, worker: &str, lost_changed: &mut bool) -> Result<()> {
         self.live_lead(lead_id)?;
         let (dropped, linked) = {
             let mut state = self.lock();
             let before = state.queue.len();
             let mut linked = Vec::new();
+            let mut conn = self.sessions.db.conn();
+            let tx = conn.transaction()?;
+            let mut changed = 0;
             for job in state
                 .queue
                 .iter()
                 .filter(|q| q.lead_id == lead_id && q.handle() == worker)
             {
                 if let Some(id) = &job.restore_session {
-                    self.sessions.db.conn().execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND team_lead_id=?2", rusqlite::params![id,lead_id])?;
-                    mark_user_stopped(&self.sessions.db.conn(), id)?;
+                    changed += tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND team_lead_id=?2 AND lost_reason IS NOT NULL", rusqlite::params![id,lead_id])?;
+                    mark_user_stopped(&tx, id)?;
                     linked.push(id.clone());
                 }
-                self.sessions.db.conn().execute(
+                tx.execute(
                     "DELETE FROM team_pending WHERE kind='worker' AND id=?1",
                     [&job.queue_id],
                 )?;
             }
+            tx.commit()?;
+            drop(conn);
+            *lost_changed |= changed != 0;
             state
                 .queue
                 .retain(|q| !(q.lead_id == lead_id && q.handle() == worker));
@@ -4426,9 +4527,9 @@ impl TeamOps for TeamService {
         for id in linked {
             let session = self.sessions.get(&id)?;
             if session.mode == SessionMode::Chat {
-                self.stop_session(lead_id, &id)?;
+                *lost_changed |= self.stop_session_rows(lead_id, &id)?;
             } else {
-                self.terminal()?.sleep(&id)?;
+                self.terminal()?.sleep_for_team_stop(&id, lost_changed)?;
             }
         }
         if !dropped {
@@ -4436,22 +4537,22 @@ impl TeamOps for TeamService {
             // Running, or put to sleep for lack of work, it is stopped on purpose now: a message does not start it. The
             // look and the stop are one step under the worker's lock: a message that is starting it just now ends first.
             if session.mode == SessionMode::Terminal {
-                self.terminal()?.sleep(&session.id)?;
-                // A terminal stop and its durable mark are separate operations.
-                let mut conn = self.sessions.db.conn();
-                let tx = conn.transaction()?;
-                tx.execute("DELETE FROM team_pending WHERE lead_id=?1 AND kind='worker' AND (worker_id=?2 OR json_extract(payload,'$.restore_session')=?2)", rusqlite::params![lead_id, session.id])?;
-                tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1", [&session.id])?;
-                mark_user_stopped(&tx, &session.id)?;
-                tx.commit()?;
+                self.terminal()?
+                    .sleep_for_team_stop(&session.id, lost_changed)?;
             } else {
-                self.stop_session(lead_id, &session.id)?;
+                *lost_changed |= self.stop_session_rows(lead_id, &session.id)?;
             }
             self.lock().forget_attempts(lead_id, worker);
         }
-        self.emit_changed(lead_id);
-        Ok(json!({"worker": worker, "status": "stopped"}))
+        Ok(())
     }
+}
+
+fn clear_worker_lost(conn: &rusqlite::Connection, id: &str) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND lost_reason IS NOT NULL",
+        [id],
+    )? != 0)
 }
 
 /// Keep the stricter of the worker's stored mode and its lead's current cap.
@@ -5455,6 +5556,176 @@ enabled = false
                 &|_, _| Ok(()),
             )
             .unwrap()
+    }
+
+    fn lost_event_count(sink: &RecordingSink) -> usize {
+        sink.events()
+            .iter()
+            .filter(|event| matches!(event, CoreEvent::LostChanged))
+            .count()
+    }
+
+    // S-UB-2
+    #[test]
+    fn team_restore_emits_for_running_lost_lead() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        r.core.chat.test_successful_handle(&r.lead.id);
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET lost_reason='app_stopped' WHERE id=?1",
+                [&r.lead.id],
+            )
+            .unwrap();
+        let report = r.core.team.restore(&r.lead.id).unwrap();
+        assert!(matches!(
+            report.members[0].1,
+            crate::recovery::MemberOutcome::Restored
+        ));
+        assert!(r.core.team.lost_identity(&r.lead.id).unwrap().is_none());
+        assert_eq!(
+            lost_event_count(&sink),
+            1,
+            "clearing Lost on a running lead emits once"
+        );
+    }
+
+    // S-UB-2
+    #[test]
+    fn team_restore_batches_chat_wakes() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        let workers = [message_worker_n(&r, 1), message_worker_n(&r, 2)];
+        r.core.chat.test_successful_handle(&r.lead.id);
+        let mut settings = r.core.settings.get().unwrap().team;
+        settings.min_free_ram_mb = 0;
+        settings.min_free_disk_gb = 0;
+        settings.max_workers_per_session = 2;
+        settings.max_workers_global = 2;
+        r.core
+            .settings
+            .set(crate::model::SettingsPatch {
+                team: Some(settings),
+                ..Default::default()
+            })
+            .unwrap();
+        for worker in &workers {
+            r.core
+                .db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET state='sleeping',lost_reason='app_stopped' WHERE id=?1",
+                    [&worker.id],
+                )
+                .unwrap();
+        }
+        let report = r
+            .core
+            .team
+            .restore_with_lost(
+                &r.lead.id,
+                &|session, lost_changed| {
+                    let (_, changed) = r
+                        .core
+                        .sessions
+                        .set_restore_state(&session.id, StateInput::Woke)?;
+                    *lost_changed |= changed;
+                    r.core.chat.test_successful_handle(&session.id);
+                    Ok(())
+                },
+                &|_, _| Ok(()),
+            )
+            .unwrap();
+        assert!(
+            report
+                .members
+                .iter()
+                .all(|(_, outcome)| matches!(outcome, crate::recovery::MemberOutcome::Restored)),
+            "{report:?}"
+        );
+        assert_eq!(
+            lost_event_count(&sink),
+            1,
+            "two chat wakes emit one LostChanged"
+        );
+    }
+
+    // S-UB-2
+    #[test]
+    fn team_restore_emits_after_failed_start_restores_lost_row() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        r.core.db.conn().execute("UPDATE sessions SET state='sleeping',lost_reason='app_stopped',lost_boot_id='boot' WHERE id=?1", [&r.lead.id]).unwrap();
+        let report = r
+            .core
+            .team
+            .restore_with_lost(
+                &r.lead.id,
+                &|session, lost_changed| {
+                    let (_, changed) = r
+                        .core
+                        .sessions
+                        .set_restore_state(&session.id, StateInput::Woke)?;
+                    *lost_changed |= changed;
+                    assert_eq!(
+                        lost_event_count(&sink),
+                        0,
+                        "a failed launch must not emit before Lost is written back"
+                    );
+                    Err(CoreError::Process("fixture launch failure".into()))
+                },
+                &|_, _| Ok(()),
+            )
+            .unwrap();
+        assert!(matches!(
+            report.members[0].1,
+            crate::recovery::MemberOutcome::NotRestored { .. }
+        ));
+        assert_eq!(
+            r.core.team.lost_identity(&r.lead.id).unwrap(),
+            Some(("app_stopped".into(), Some("boot".into())))
+        );
+        assert_eq!(
+            lost_event_count(&sink),
+            1,
+            "a failed start that re-marks Lost emits once"
+        );
+    }
+
+    // S-UB-2
+    #[test]
+    fn unrelated_session_changed_during_restore_is_delivered() {
+        let sink = RecordingSink::new();
+        let r = rig_with_sink(false, sink.clone());
+        r.core.db.conn().execute(
+            "INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at,team_role,lost_reason)
+             VALUES ('unrelated',?1,'local','Other lead','otter','claude','chat','sleeping','now','now','lead','app_stopped')",
+            [&r.lead.project_id],
+        ).unwrap();
+        r.core
+            .team
+            .restore_with(
+                &r.lead.id,
+                &|_| {
+                    r.core
+                        .sessions
+                        .set_state_input("unrelated", StateInput::Woke)?;
+                    assert!(sink.events().iter().any(|event| matches!(event,
+                        CoreEvent::SessionChanged(session) if session.id == "unrelated"
+                    )));
+                    assert_eq!(
+                        lost_event_count(&sink),
+                        1,
+                        "the unrelated wake emits before the restore returns"
+                    );
+                    Ok(())
+                },
+                &|_, _| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(lost_event_count(&sink), 1);
     }
 
     // S-UB-5
@@ -8785,7 +9056,12 @@ enabled = false
                                 crate::pty::PtyHooks::none(),
                             )
                             .unwrap();
-                        assert_eq!(core.team.sleep_workers(&lead.id, false).unwrap(), 1);
+                        assert_eq!(
+                            core.team
+                                .sleep_workers(&lead.id, false, &mut false)
+                                .unwrap(),
+                            1
+                        );
                     } else {
                         // A ready tracker whose actual PTY writer has disappeared.
                         core.terminal
