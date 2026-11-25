@@ -11,6 +11,8 @@ pub struct Load {
     pub terminals_open: u32,
     pub free_ram_mb: Option<u64>,
     pub free_disk_gb: Option<u64>,
+    /// The lead's computer has been CPU-bound for a minute (the S-VM-6 alert); unknown never blocks (S-OPS-10).
+    pub high_cpu: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -22,6 +24,7 @@ pub enum QueueReason {
     TerminalLimit,
     LowMemory,
     LowDisk,
+    HighCpu,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -30,7 +33,7 @@ pub enum Admission {
     Queue(QueueReason),
 }
 
-/// Checks session, global, terminal, memory, then disk limits, in that order.
+/// Checks session, global, terminal, memory, disk, then CPU limits, in that order.
 /// Unknown probes never block; zero resource thresholds disable their checks.
 pub fn admit(load: &Load, s: &TeamSettings, max_terminals: u16, terminal: bool) -> Admission {
     let reason = if load.running_for_lead >= u32::from(s.max_workers_per_session) {
@@ -51,6 +54,8 @@ pub fn admit(load: &Load, s: &TeamSettings, max_terminals: u16, terminal: bool) 
             .is_some_and(|free| free < u64::from(s.min_free_disk_gb))
     {
         QueueReason::LowDisk
+    } else if load.high_cpu == Some(true) {
+        QueueReason::HighCpu
     } else {
         return Admission::Start;
     };
@@ -143,7 +148,40 @@ mod tests {
             terminals_open: 0,
             free_ram_mb: Some(4096),
             free_disk_gb: Some(20),
+            high_cpu: Some(false),
         }
+    }
+
+    // S-OPS-10
+    #[test]
+    fn high_cpu_queues_worker() {
+        let settings = TeamSettings::default();
+        let mut load = idle();
+        load.high_cpu = Some(true);
+        assert_eq!(
+            admit(&load, &settings, 256, false),
+            Admission::Queue(QueueReason::HighCpu)
+        );
+        load.high_cpu = Some(false);
+        assert_eq!(admit(&load, &settings, 256, false), Admission::Start);
+        // Checked after the disk.
+        load.high_cpu = Some(true);
+        load.free_disk_gb = Some(0);
+        assert_eq!(
+            admit(&load, &settings, 256, false),
+            Admission::Queue(QueueReason::LowDisk)
+        );
+    }
+
+    // S-OPS-10
+    #[test]
+    fn unknown_cpu_never_queues() {
+        let mut load = idle();
+        load.high_cpu = None;
+        assert_eq!(
+            admit(&load, &TeamSettings::default(), 256, false),
+            Admission::Start
+        );
     }
 
     // S-TEAM-8
@@ -302,6 +340,7 @@ mod tests {
             terminals_open: 2,
             free_ram_mb: Some(0),
             free_disk_gb: Some(0),
+            high_cpu: Some(true),
         };
         assert_eq!(
             admit(&load, &settings, 2, true),
@@ -327,6 +366,11 @@ mod tests {
             admit(&load, &settings, 2, true),
             Admission::Queue(QueueReason::LowDisk)
         );
+        load.free_disk_gb = None;
+        assert_eq!(
+            admit(&load, &settings, 2, true),
+            Admission::Queue(QueueReason::HighCpu)
+        );
     }
 
     #[test]
@@ -337,6 +381,7 @@ mod tests {
             (QueueReason::TerminalLimit, "terminal_limit"),
             (QueueReason::LowMemory, "low_memory"),
             (QueueReason::LowDisk, "low_disk"),
+            (QueueReason::HighCpu, "high_cpu"),
         ] {
             let json = format!("\"{name}\"");
             assert_eq!(serde_json::to_string(&reason).unwrap(), json);

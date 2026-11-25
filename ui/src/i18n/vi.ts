@@ -994,6 +994,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "team.queue.terminal_limit": "Đã đủ số terminal tối đa",
   "team.queue.low_memory": "Máy còn ít RAM trống",
   "team.queue.low_disk": "Ổ đĩa còn ít dung lượng trống",
+  "team.queue.high_cpu": "CPU đã bận hết công suất suốt một phút",
   "team.retry": "Chạy lại",
   "team.switchTo": "Đổi sang {agent}",
   "team.skip": "Bỏ qua",

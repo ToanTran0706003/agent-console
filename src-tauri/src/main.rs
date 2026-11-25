@@ -180,6 +180,7 @@ fn main() {
             commands::ops::wsl_start,
             commands::ops::wsl_stop,
             commands::ops::ops_job_cancel,
+            commands::ops::placement_suggest,
             commands::ops::backup_need,
             commands::ops::backup_create,
             commands::ops::backup_list,
