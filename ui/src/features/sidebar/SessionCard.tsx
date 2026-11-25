@@ -11,6 +11,7 @@ import { Icon } from "../../ui/Icon";
 import { composing } from "../../ui/hotkeys";
 import { Tooltip } from "../../ui/Tooltip";
 import { stateKey, statusVisual, teamLine } from "./status";
+import { useLimitChips } from "../hosts/Watchdog";
 import "./cards.css";
 
 /** Mounted for one idle turn: editing metadata must not restart the cache lifetime. */
@@ -67,6 +68,7 @@ function SessionCardImpl(props: {
   const hosts = useHosts(x => x.hosts);
   const host = hosts.find(h => h.id === s.host_id);
   const hostLabel = s.host_id !== "local" ? host ? hosts.some(h => h.id !== host.id && h.name === host.name) ? `${host.name} · ${host.id}` : host.name : s.host_id : null;
+  const limits = useLimitChips(s);
   const badge = useLedger(useShallow(l => l.badges[s.id]));
   const open = useUi(u => u.view === "chat" && u.currentSessionId === s.id);
   const project = useProjects(p => (showProject ? p.projects.find(x => x.id === s.project_id) : undefined));
@@ -78,7 +80,7 @@ function SessionCardImpl(props: {
   const otherMeta = Boolean(hostLabel || project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
   const hasMeta = layout === "detailed" && (otherMeta || (branch !== "" && !redundant));
   const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !otherMeta ? "branch-only" : "", s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
-  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${counts ? ` · ${counts}` : ""}${hostLabel ? ` · ${hostLabel}` : ""}`;
+  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${counts ? ` · ${counts}` : ""}${hostLabel ? ` · ${hostLabel}` : ""}${s.watchdog_frozen ? ` · ${t("ub23.frozen")}` : ""}${limits.map(k => ` · ${t(`ub23.over.${k}`)}`).join("")}`;
 
   function menuFromKeyboard(e: KeyboardEvent<HTMLButtonElement>) {
     if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
@@ -135,6 +137,8 @@ function SessionCardImpl(props: {
           {s.permission_mode === "bypass" ? (
             <Tooltip content={t("mode.bypass.badgeTitle")}><span className="wbp" aria-label={t("mode.bypass.badgeTitle")}><Icon name="alert" size={12} />{t("mode.bypass.badge")}</span></Tooltip>
           ) : null}
+          {s.watchdog_frozen ? <span className="wfrozen">{t("ub23.frozen")}</span> : null}
+          {limits.map(k => <span key={k} className="wlimit">{t(`ub23.over.${k}`)}</span>)}
         </span>
         {layout === "detailed" ? (
           <span className="w2">

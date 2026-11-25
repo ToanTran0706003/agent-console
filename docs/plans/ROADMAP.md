@@ -255,7 +255,7 @@ Song song với M12 (∥M12, không chung file và không chờ task M12 nào đ
 - [x] M13-T20 UI bảng máy chủ: sức khoẻ, huy hiệu, thẻ không có dữ liệu
 - [x] M13-T21 UI phiên đã mất, khôi phục, báo cáo khôi phục nhóm
 - [x] M13-T22 UI hộp thoại khởi động lại, băng chờ, theo dõi
-- [ ] M13-T23 UI watchdog, xác nhận hai lần, luật, giới hạn trong Chi tiết và ô phiên chính
+- [x] M13-T23 UI watchdog, xác nhận hai lần, luật, giới hạn trong Chi tiết và ô phiên chính
 - [ ] M13-T24 UI terminal: lọc báo cáo chuột, cuộn tmux, xoá lịch sử cuộn, thẻ tự nối lại
 - [ ] M13-T25 UI Cài đặt › Máy chủ › Khoá SSH
 - [ ] M13-T26 Test chạy thật (AC_LIVE) trên máy dùng một lần; khởi động lại cần opt-in riêng

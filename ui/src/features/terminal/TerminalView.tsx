@@ -555,6 +555,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
         </div>
       )}
       <RebootBanner hostId={session.host_id} />
+      {session.watchdog_frozen ? <div className="term-exit" role="status">{t("ub23.frozenBanner")}</div> : null}
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
           <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(exit.code) })}</span>
