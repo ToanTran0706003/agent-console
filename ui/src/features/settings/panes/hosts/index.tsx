@@ -14,6 +14,7 @@ import type { SettingsPane } from "../../registry";
 import { WslDistros } from "./WslDistros";
 import { Backups } from "./Backups";
 import { WatchdogRules } from "../../../hosts/Watchdog";
+import { SshKeys } from "./SshKeys";
 
 type AddKind = "ssh" | "docker";
 type Run = (action: () => Promise<void>) => void;
@@ -28,7 +29,7 @@ const failureKeys = {
   no_tmux: "vm21.failure.noTmux",
 } as const;
 
-function HostCheck({ result }: { result: Preflight }) {
+export function HostCheck({ result }: { result: Preflight }) {
   const t = useT();
   const reason = result.reason;
   const failure = reason && Object.hasOwn(failureKeys, reason)
@@ -153,13 +154,14 @@ export function HostsSection({ visible }: SectionProps) {
       </form>}
     </div>}
     {error && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
-  </SettingsGroup>{visible("hosts.wsl") && <WslDistros />}{visible("hosts.backups") && <Backups />}{visible("hosts.watchdog") && <WatchdogRules />}</>;
+  </SettingsGroup>{visible("hosts.ssh-keys") && <SshKeys />}{visible("hosts.wsl") && <WslDistros />}{visible("hosts.backups") && <Backups />}{visible("hosts.watchdog") && <WatchdogRules />}</>;
 }
 
 export const pane = {
   id: "hosts", group: "advanced", icon: "server", order: 0,
   titleKey: "settings.section.hosts", descKey: "settings.pane.hosts.description",
   entries: [
+    { id: "hosts.ssh-keys", titleKey: "ub25.title", descKey: "ub25.description", keywords: ["SSH", "key", "khoá", "ed25519", "authorized_keys", "ssh-keygen"] },
     { id: "hosts.watchdog", titleKey: "ub23.title", descKey: "ub23.rulesDescription", keywords: ["watchdog", "RAM", "CPU", "giám sát", "tiến trình", "process"] },
     { id: "hosts.backups", titleKey: "op16.title", descKey: "op16.description", keywords: ["backup", "restore", "sao lưu", "khôi phục"] },
     { id: "hosts.wsl", titleKey: "op15.title", descKey: "op15.description", keywords: ["WSL", "distro", "Ubuntu", "export", "import", "clone", "xuất", "nhập", "dừng", "nhân bản"] },
