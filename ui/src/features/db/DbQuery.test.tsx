@@ -416,3 +416,15 @@ test("shows the highest-own-cost plan node and restores history into the editor"
   expect(api.dbRun).toHaveBeenCalledTimes(1);
   expect(api.dbRun).toHaveBeenCalledWith(expect.any(String), "db-production", "banhang", "select 123", { analyze: false });
 });
+
+// S-DB-11
+test.each([false, true])("explain_menu_selects_only_the_plan_tab (analyze=%s)", async analyze => {
+  const { api, editor } = await openQuery();
+  enterSql(editor, "select 123");
+  fireEvent.click(screen.getByRole("button", { name: "EXPLAIN" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: analyze ? /EXPLAIN ANALYZE/ : "EXPLAIN" }));
+  await screen.findByRole("tree", { name: "Kế hoạch truy vấn" });
+  expect(screen.getByRole("tab", { name: "EXPLAIN" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: /Kết quả/ })).toHaveAttribute("aria-selected", "false");
+  expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(1);
+});

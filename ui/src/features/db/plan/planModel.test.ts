@@ -76,3 +76,42 @@ test("share_sums_to_one", () => {
   expect(flatten(buildPlan(plan(fixture())).roots).reduce((sum, item) => sum + item.share, 0)).toBeCloseTo(1);
   expect(flatten(buildPlan(plan(fixture(), 125)).roots).reduce((sum, item) => sum + item.share, 0)).toBeCloseTo(.8);
 });
+
+// S-DB-11
+test("never_executed_node_has_no_misestimate", () => {
+  const root = buildPlan(plan({ ...node("Seq Scan", 0, 0), "Plan Rows": 1000, "Actual Rows": 0 })).roots[0]!;
+  expect(root.estimate).toBeUndefined();
+});
+// S-DB-11
+test("gather_does_not_use_or_divide_initplan_and_subplan_loops", () => {
+  const root = buildPlan(plan(node("Gather", 100, 1, [
+    { ...node("Result", 20), "Parent Relationship": "InitPlan" },
+    { ...node("Parallel Seq Scan", 60, 3), "Parent Relationship": "Outer" },
+    { ...node("Result", 10), "Parent Relationship": "SubPlan" },
+  ]))).roots[0]!;
+  expect(root.children.map(child => child.totalMs)).toEqual([20, 60, 10]);
+  expect(root.ownMs).toBe(10);
+  for (const child of flatten([root])) expect(child.share).toBeLessThanOrEqual(1);
+});
+// S-DB-11
+test("cte_initplan_time_is_not_subtracted_twice_from_parent", () => {
+  for (const rootTime of [100, 200]) {
+    const result = buildPlan(plan(node("Result", rootTime, 1, [
+      { ...node("Seq Scan", 80), "Parent Relationship": "InitPlan", "Subplan Name": "CTE orders" },
+      node("CTE Scan", 90),
+    ]), rootTime));
+    const root = result.roots[0]!;
+    expect(root.ownMs).toBe(rootTime - 90);
+    expect(result.hottest).toBe(rootTime === 100 ? root.children[1]!.id : root.id);
+  }
+});
+// S-DB-11
+test("zero_maximum_has_no_hottest_node", () => {
+  expect(buildPlan(plan(node("Seq Scan", 0))).hottest).toBeUndefined();
+  expect(buildPlan(JSON.stringify([{ Plan: { "Node Type": "Seq Scan", "Total Cost": 0 } }])).hottest).toBeUndefined();
+});
+// S-DB-11
+test("reads_local_buffer_counters", () => {
+  expect(buildPlan(plan({ ...node("Seq Scan", 1), "Local Hit Blocks": 7, "Local Read Blocks": 3 })).roots[0]!.buffers)
+    .toMatchObject({ localHit: 7, localRead: 3 });
+});

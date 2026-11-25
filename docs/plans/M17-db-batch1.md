@@ -322,6 +322,8 @@ restore tabs; we also restore the last run's metadata and never the rows, and ne
 
 > CEO DECISION 25/11 12:07: PostgreSQL 18 includes buffers by default with ANALYZE; its cluster assertion may be baseline-green. Add a RED unit test of the actual EXPLAIN options sent by the core, then explicit BUFFERS for PostgreSQL <=17. Model/UI remain RED first.
 
+> CEO REVIEW R1 25/11: Gather excludes InitPlan/SubPlan from participant scaling; CTE InitPlan setup stays in the first CTE Scan instead of being subtracted again. Never-executed nodes have no estimate warning, zero maxima have no hottest node, and buffers include local hit/read counters.
+
 **Files:** `crates/ac-core/src/pgclient/run.rs` (`EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS)` when `analyze`),
 `crates/ac-core/tests/pgclient_run.rs`; `ui/src/features/db/plan/planModel.ts` (new),
 `ui/src/features/db/plan/planModel.test.ts` (new), `ui/src/features/db/DbPlan.tsx` (rewrite),
@@ -339,14 +341,15 @@ export interface PlanNode {
   share: number;                                                        // ownMs ÷ execution time, else ownCost ÷ root cost
   estimate?: { factor: number; direction: "over" | "under" };           // max(a,e) ÷ max(1,min(a,e)); flagged ≥ 10
   conditions: { label: "filter" | "index_cond" | "recheck" | "hash_cond" | "merge_cond" | "join_filter"; text: string }[];
-  removedByFilter?: number; buffers?: { sharedHit: number; sharedRead: number; tempRead: number; tempWritten: number };
+  removedByFilter?: number; buffers?: { sharedHit: number; sharedRead: number; localHit: number; localRead: number; tempRead: number; tempWritten: number };
 }
 export function buildPlan(json: string): { roots: PlanNode[]; executionMs?: number; planningMs?: number; hottest?: number };
 ```
 - The view is a tree (`role=tree`) whose rows show: node type and relation, own time (or own cost), a share-of-total
-  bar, rows "ước tính 10 · thực tế 12.400 (×1.240 thiếu)" with the factor flagged from 10×, loops, buffers, and the
+  bar, rows "ước tính 10 · thực tế 12.400 · Ước tính thấp hơn ×1.240" with the factor flagged from 10×, loops, buffers, and the
   conditions in monospace. The hottest node is marked "Tốn nhất (thời gian riêng)" and scrolled into view; a toggle
   shows the raw JSON. Without ANALYZE the row says that times need **EXPLAIN ANALYZE** (the existing toggle).
+  Actual/filtered rows say "per loop" when loops > 1; loops 0 says "Không chạy". Only non-zero buffer counters are shown; percentages always have one decimal.
 
 - [x] **Failing tests** (`// S-DB-11`):
   - Rust: `explain_analyze_includes_buffers` (the cluster; the plan JSON has `Shared Hit Blocks`);

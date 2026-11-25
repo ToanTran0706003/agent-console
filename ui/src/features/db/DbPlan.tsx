@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { useT } from "../../i18n";
+import { locales, useT } from "../../i18n";
+import { useUi } from "../../state/ui";
 import { composing } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { buildPlan, type PlanNode } from "./plan/planModel";
@@ -15,7 +16,9 @@ function PlanTree({ plan, parsed }: { plan: string; parsed: ReturnType<typeof bu
   const t = useT();
   const [raw, setRaw] = useState(false);
   const [closed, setClosed] = useState(new Set<number>());
-  const [active, setActive] = useState(parsed.hottest);
+  const [active, setActive] = useState(parsed.hottest ?? parsed.roots[0]?.id);
+  const language = useUi(state => state.language);
+  const percentFormat = useMemo(() => new Intl.NumberFormat(locales[language], { minimumFractionDigits: 1, maximumFractionDigits: 1 }), [language]);
   const elements = useRef(new Map<number, HTMLDivElement>());
   const toggleButton = useRef<HTMLButtonElement>(null);
   const rows: { node: PlanNode; depth: number; parent?: number; position: number; siblings: number }[] = [];
@@ -27,7 +30,8 @@ function PlanTree({ plan, parsed }: { plan: string; parsed: ReturnType<typeof bu
   }
   visit(parsed.roots, 1);
   const timed = parsed.roots.some(node => node.totalMs !== undefined);
-  const parallel = rows.some(({ node }) => node.type === "Gather" || node.type === "Gather Merge");
+  const hasParallel = (nodes: PlanNode[]): boolean => nodes.some(node => node.type === "Gather" || node.type === "Gather Merge" || hasParallel(node.children));
+  const parallel = hasParallel(parsed.roots);
   useEffect(() => {
     if (raw) { toggleButton.current?.focus(); return; }
     const row = elements.current.get(active ?? parsed.hottest ?? -1);
@@ -69,11 +73,12 @@ function PlanTree({ plan, parsed }: { plan: string; parsed: ReturnType<typeof bu
         {rows.map(({ node, depth, position, siblings }, index) => {
           const hottest = node.id === parsed.hottest;
           const expanded = node.children.length ? !closed.has(node.id) : undefined;
+          const buffers = Object.entries(node.buffers ?? {}).filter(([, count]) => count > 0).map(([key, count]) => t(`db.plan.buffer.${key}`, { count })).join(" · ");
           return <div key={node.id} role="treeitem" aria-level={depth} aria-posinset={position} aria-setsize={siblings} aria-expanded={expanded}
             tabIndex={node.id === active ? 0 : -1} ref={element => { if (element) elements.current.set(node.id, element); else elements.current.delete(node.id); }}
             className={`db-plan-node${hottest ? " db-plan-hottest" : ""}`} style={{ marginInlineStart: (depth - 1) * 16 }}
             onFocus={() => setActive(node.id)} onKeyDown={event => keyDown(event, index)}
-            onClick={event => { event.currentTarget.focus(); if (node.children.length) toggle(node.id); }}>
+            onClick={event => { const selecting = !!window.getSelection()?.toString(); event.currentTarget.focus(); if (node.children.length && !selecting) toggle(node.id); }}>
             <div className="db-plan-heading">
               {expanded === undefined ? <span className="db-plan-gap" /> : <Icon name={expanded ? "chevd" : "chevr"} size={12} />}
               <strong>{node.type}</strong>{node.relation && <code>{node.relation}</code>}{node.index && <code>{node.index}</code>}
@@ -82,14 +87,14 @@ function PlanTree({ plan, parsed }: { plan: string; parsed: ReturnType<typeof bu
             <div className="db-plan-metrics">
               <span>{t(node.ownMs === undefined ? "db.plan.ownCost" : "db.plan.ownTime", { cost: rounded(node.ownCost), ms: rounded(node.ownMs ?? 0) })}</span>
               <span className="db-plan-share" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, node.share * 100))}%` }} /></span>
-              <span>{t("db.plan.share", { percent: Number((node.share * 100).toFixed(1)) })}</span>
+              <span>{t("db.plan.share", { percent: percentFormat.format(node.share * 100) })}</span>
               <span>{t("db.plan.rows", { rows: node.planRows })}</span>
-              {node.actualRows !== undefined && <span>{t("db.plan.actualRows", { rows: node.actualRows })}</span>}
+              {node.actualRows !== undefined && <span>{t(node.loops > 1 ? "db.plan.actualRowsPerLoop" : "db.plan.actualRows", { rows: node.actualRows })}</span>}
               {node.estimate && <span className="db-query-warning">{t(`db.plan.${node.estimate.direction}`, { factor: rounded(node.estimate.factor) })}</span>}
-              <span>{t("db.plan.loops", { count: node.loops })}</span>
-              {node.removedByFilter !== undefined && <span>{t("db.plan.removed", { rows: node.removedByFilter })}</span>}
+              <span>{t(node.loops === 0 ? "db.plan.neverExecuted" : "db.plan.loops", { count: node.loops })}</span>
+              {node.removedByFilter !== undefined && <span>{t(node.loops > 1 ? "db.plan.removedPerLoop" : "db.plan.removed", { rows: node.removedByFilter })}</span>}
             </div>
-            {node.buffers && <div className="db-plan-detail db-muted">{t("db.plan.buffers", node.buffers)}</div>}
+            {buffers && <div className="db-plan-detail db-muted">{t("db.plan.buffers", { parts: buffers })}</div>}
             {node.conditions.map(condition => <div className="db-plan-detail" key={condition.label}><span className="db-muted">{t(`db.plan.condition.${condition.label}`)}: </span><code>{condition.text}</code></div>)}
           </div>;
         })}
