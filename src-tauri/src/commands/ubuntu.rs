@@ -36,6 +36,17 @@ pub async fn watchdog_report(
 }
 
 #[tauri::command]
+pub async fn watchdog_act(
+    app: AppHandle,
+    host_id: String,
+    target: ac_core::hosts::watchdog::WatchTarget,
+    action: ac_core::hosts::watchdog::WatchAction,
+) -> Result<ac_core::hosts::watchdog::ActReport, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.watchdog_act(host_id, target, action)).await
+}
+
+#[tauri::command]
 pub async fn reboot_start(
     app: AppHandle,
     host_id: String,

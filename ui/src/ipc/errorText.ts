@@ -146,6 +146,8 @@ const TITLES: Record<ErrorCode, Key> = {
   worktree_script_unavailable: "error.code.worktree_script_unavailable",
   wsl_changes_host_not_running: "error.code.wsl_changes_host_not_running",
   wsl_files_host_not_running: "error.code.wsl_files_host_not_running",
+  watchdog_local_unsupported: "error.code.watchdog_local_unsupported",
+  watchdog_processes_changed: "error.code.watchdog_processes_changed",
 };
 
 function message(e: unknown): string {

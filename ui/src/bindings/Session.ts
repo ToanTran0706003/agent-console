@@ -14,4 +14,4 @@ export type Session = { limits?: SessionLimits, team_limits?: SessionLimits, rec
 /**
  * How freely the agent may act without asking (S-PM-1); `Ask` for a terminal or blank session, which has no such control.
  */
-permission_mode: PermissionMode, model: string | null, effort: string | null, context_usage: ContextUsage | null, cost_usd: number | null, team?: TeamRole | null, };
+permission_mode: PermissionMode, model: string | null, effort: string | null, context_usage: ContextUsage | null, cost_usd: number | null, team?: TeamRole | null, watchdog_frozen?: boolean, };

@@ -146,4 +146,6 @@ export default {
   "error.code.worktree_script_unavailable": "The worktree setup script couldn't be found",
   "error.code.wsl_changes_host_not_running": "Start WSL to view changes",
   "error.code.wsl_files_host_not_running": "Start WSL to view files",
+  "error.code.watchdog_local_unsupported": "This action isn't supported on this computer",
+  "error.code.watchdog_processes_changed": "The processes changed. Review them and try again.",
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

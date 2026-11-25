@@ -615,6 +615,91 @@ export class FakeApi implements Api {
     return structuredClone({ ...this.seed.watchdogReport, hostId });
   }
 
+  private readonly watchdogStopped = new Map<string, {
+    at: number;
+    survivors: import("../bindings/ProcIdentity").ProcIdentity[];
+  }>();
+  private readonly watchdogFrozen = new Map<string, Set<number>>();
+
+  async watchdogAct(hostId: string, target: import("../bindings/WatchTarget").WatchTarget, action: import("../bindings/WatchAction").WatchAction): Promise<import("../bindings/ActReport").ActReport> {
+    this.log("watchdogAct", hostId, target, action);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(hostId)}`);
+    const report: import("../bindings/ActReport").ActReport = { signalled: [], skipped_changed: [], refused: [], still_alive_after_stop: null };
+    if (host.kind === "local") {
+      if (action !== "stop" || target.kind !== "session") throw new Error("[watchdog_local_unsupported] không hỗ trợ trên máy này");
+      if (this.sessionById(target.session_id).host_id !== hostId) throw new Error("[invalid] watchdog session belongs to another host");
+      await this.sessionSleep(target.session_id);
+      report.still_alive_after_stop = false;
+      return report;
+    }
+    if (host.kind !== "ssh" && host.kind !== "wsl") throw new Error("[invalid] watchdog action requires an Ubuntu host");
+
+    const configuredScan = this.seed.watchdogReport;
+    const scan = configuredScan.ok && host.enabled && !this.seed.settings.hosts_ops.watchdog.off_hosts.includes(hostId) ? configuredScan : null;
+    const owners = new Map(scan?.owner);
+    const procs = new Map(scan?.procs.map(p => [p.pid, p]));
+    const current = target.kind === "process" ? [target.pid] :
+      (scan?.owner ?? []).filter(([, owner]) => owner === target.session_id).map(([pid]) => pid);
+    const seen = target.kind === "process" ? [target] : [...target.procs].sort((a, b) => a.pid - b.pid);
+    const key = JSON.stringify([hostId, target.kind, target.kind === "session" ? target.session_id : null,
+      seen.map(p => [p.pid, p.start_ticks, p.fingerprint])]);
+    const stopped = this.watchdogStopped.get(key);
+    const matches = (seen: import("../bindings/ProcIdentity").ProcIdentity) => {
+      const proc = procs.get(seen.pid);
+      return proc?.startTicks === seen.start_ticks && proc.fingerprint === seen.fingerprint;
+    };
+    if (action === "force_stop" && stopped) {
+      if (Date.now() - stopped.at < 10_000) {
+        report.refused = seen.map(p => p.pid);
+        return report;
+      }
+      for (const p of stopped.survivors) {
+        (matches(p) ? report.signalled : report.skipped_changed).push(p.pid);
+      }
+      stopped.survivors = stopped.survivors.filter(p => !report.signalled.includes(p.pid));
+      if (!stopped.survivors.length) this.watchdogStopped.delete(key);
+    } else {
+      const currentPids = new Set(current);
+      if (!seen.length || seen.length !== currentPids.size || new Set(seen.map(p => p.pid)).size !== seen.length ||
+          seen.some(p => p.pid <= 1 || !currentPids.has(p.pid) || !owners.has(p.pid) || !matches(p))) {
+        throw new Error("[watchdog_processes_changed] The processes changed. Review them and try again.");
+      }
+      if (action === "force_stop") report.refused = current;
+      else report.signalled = current;
+    }
+
+    const survivors = new Set<number>();
+    if (action === "stop" && report.signalled.length) {
+      for (const pid of report.signalled) {
+        if (this.seed.watchdogStopSurvivors?.includes(pid)) survivors.add(pid);
+      }
+      if (survivors.size) {
+        this.watchdogStopped.set(key, { at: Date.now(), survivors: seen.filter(p => survivors.has(p.pid))
+          .map(({ pid, start_ticks, fingerprint }) => ({ pid, start_ticks, fingerprint })) });
+      }
+      report.still_alive_after_stop = survivors.size > 0;
+    }
+    const affected = new Set<string>();
+    for (const pid of report.signalled) {
+      if (survivors.has(pid)) continue;
+      const owner = target.kind === "session" ? target.session_id : owners.get(pid);
+      if (owner === undefined) continue;
+      const frozen = this.watchdogFrozen.get(owner) ?? new Set<number>();
+      if (action === "freeze") frozen.add(pid);
+      else frozen.delete(pid);
+      if (frozen.size) this.watchdogFrozen.set(owner, frozen);
+      else this.watchdogFrozen.delete(owner);
+      affected.add(owner);
+    }
+    for (const session of this.sessions.filter(s => s.host_id === hostId && affected.has(s.id))) {
+      if (this.watchdogFrozen.has(session.id)) session.watchdog_frozen = true;
+      else delete session.watchdog_frozen;
+      this.emit("session-changed", structuredClone(session));
+    }
+    return report;
+  }
+
   async lostDismiss(sessionIds: string[]): Promise<void> {
     this.log("lostDismiss", sessionIds);
     const before = this.dismissedLost.size;
