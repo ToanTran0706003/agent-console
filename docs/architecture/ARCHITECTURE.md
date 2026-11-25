@@ -1255,3 +1255,31 @@ Each has a FakeApi implementation in the task that adds or changes it.
 - **Drafts:** zustand `persist` (bundled in `zustand`), key `ac.unsent.v1`, text only (D7).
 - **Tests:** `testing::TestDir` panics on a folder it cannot remove; `scripts/cargo-test-tmp.mjs` runs the Rust tests
   with `TMP`/`TEMP` in `target/test-tmp/<run>` and fails on leftovers (D9: nothing outside that root is deleted).
+
+## 21. Desktop hardening and images in chat (S-HD-*, S-IMG-*, decided 2026-11-25)
+
+Plan: `docs/plans/M19-desktop-hardening.md`. No new dependency, feature, plugin or capability.
+
+- **Backup before migrating (S-HD-1).** `db::migrate` reads `user_version`; for a file database with 0 < version <
+  latest it calls `db/backup.rs::backup_before_migration`, which runs `VACUUM INTO ?1` (the target path bound as a
+  parameter) into `<data dir>\db-backups\agent-console-v<from>-<yyyymmdd-HHMMss>.db`. A failed copy returns an error
+  and `to_latest` is not called. After a successful migration `prune_backups` keeps the three newest. `Db::init` gets the
+  file path (`None` in memory).
+- **Source guards (S-HD-2, S-HD-3).** `crates/ac-core/tests/source_guards.rs` reads `crates/ac-core/src` and
+  `src-tauri/src` as text, ignores test code (`tests/`, and each file after its first `#[cfg(test)]`), and checks:
+  network APIs only at allow-listed `(file, pattern)` pairs with reasons; `Command::new(` only in `proc.rs`,
+  `CommandBuilder::new(` only in `pty.rs`; `proc::cmd` sets `CREATE_NO_WINDOW`; no symbolic-link creation (junctions
+  allowed). `ui/src/noNetwork.test.ts` does the same for `fetch`/`XMLHttpRequest`/`WebSocket`/`EventSource`/`sendBeacon`.
+- **Stored caps (S-HD-4).** `agents::cap_json` caps each JSON string of `ToolStarted.input` at 64 KiB and
+  `agents::cap_text` caps `FileChanged.diff` at 512 KiB, before the event is stored or emitted. Marker `… [+N]`.
+- **Storage (S-HD-5).** `storage.rs`: `info()` sums the db file and its `-wal`, the `db-backups` folder, and reads the
+  free space of the data drive with the existing disk reader. `compact()` refuses with `storage_space` when free <
+  db size, else runs `PRAGMA wal_checkpoint(TRUNCATE); VACUUM;` holding the one connection lock (other services wait).
+- **Chat images (S-IMG-3).** `chat_image.rs::read(core, session_id, path)`: canonical path; regular file (the
+  `background::open_regular` checks); ≤ 20 MB; `files::image_mime` ∈ {png, jpeg, gif, webp}; and the path is under the
+  session worktree, under `<data dir>\pasted`, or named by that session's transcript (a `UserMessage.attachments` entry or
+  a `Read` tool's `input.file_path`). Returns base64; the UI makes a `blob:` URL (no new scheme, no asset protocol).
+  `reveal_file` / `open_file` apply the same allow-list, then `explorer.exe /select,<path>` / `explorer.exe <path>`
+  through `proc::cmd`; `open_file` refuses folders and program files.
+- **UI.** `features/chat/images/useChatImage.ts`: LRU of blob URLs, ≤ 64 entries or 96 MB, on-screen entries pinned,
+  `revokeObjectURL` on eviction. One shared `IntersectionObserver`. The viewer wraps `features/files/ImageView.tsx`.

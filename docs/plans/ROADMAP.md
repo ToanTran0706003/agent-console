@@ -50,7 +50,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M15 | Chuyển agent trong phiên: một phiên Chat đổi Claude ↔ Codex (hoặc đổi tài khoản khi hết hạn mức) mà vẫn là cùng phiên, phiếu bàn giao do app lập (không tốn token, sửa được trước khi gửi, gửi tối đa một lần), map chế độ quyền, nhận biết hết hạn mức và gợi ý theo thứ tự (tài khoản khác → model khác → agent khác → chờ), cảnh báo 90 %, chờ rồi gửi tiếp lúc có lại hạn mức, đề nghị chuyển về | M4, M5, M7 (đã xong); song song M13/M14 ở các task ∥M13/M14 | H | [M15-agent-switch.md](M15-agent-switch.md) |
 | M16 | Ổn định & hiệu năng: hỏi trước khi thoát lúc agent đang chạy, sửa file của Claude hiện ở Thay đổi/sổ ticket, báo lượt bị ngắt sau khi app tắt, dòng transcript lạ không chặn mở phiên, giữ bản nháp, đếm token Claude đủ phần cache + ngân sách theo nhóm, bổ sung lệnh nguy hiểm, mã lỗi dịch được, test không rò thư mục tạm, lỗi khởi động không sập cả app; transcript theo trang, thanh bên/Ctrl K/terminal nhẹ hơn, sổ ticket rẻ hơn, trưởng nhóm chờ theo sự kiện | M4–M10 (đã xong); song song M13/M14 ở các task ∥M13/M14 | J | [M16-stability-performance.md](M16-stability-performance.md) |
 | M17 | Cơ sở dữ liệu đợt 1: giữ tab/SQL/kết quả khi đổi màn và khi mở lại (không lưu dữ liệu dòng hay mật khẩu), EXPLAIN đúng (thời gian riêng, ước tính/thực tế, buffers), Xuất CSV/JSON/Markdown, nhãn môi trường prod/staging/dev + gõ tên CSDL trước khi ghi vào prod (kiểm ở core), kiểm tra quyền khi Lưu, danh sách kết nối có trạng thái, nhân bản, đọc cấu trúc 1 lần cho gợi ý + tìm cây, cây ảo hoá + tab xem trước/ghim + menu chuột phải, sao chép vùng chọn 5 dạng + tìm trong kết quả + lọc nhanh theo cột, nhờ agent giải thích/sửa/viết SQL (không tự gửi, không tự chạy) | §17 (DB-R1, R2, U1, U2 đã xong) | I | [M17-db-batch1.md](M17-db-batch1.md) |
-| M19 | Desktop vững & ảnh trong chat (học từ t3code và Orca, duyệt 25/11/2026): sao lưu file DB trước migration, cam kết không telemetry có test chặn mạng, mọi tiến trình con ẩn cửa sổ (kể cả đường kill) + cấm symlink/junction, dung lượng DB + nút dọn trong Cài đặt; ảnh thu nhỏ trong ô soạn tin và trong chat, ảnh agent đọc hiện dưới dòng công cụ, trình xem ảnh (phóng to, ←/→, sao chép, mở bằng app, hiện trong Explorer), chỉ ảnh trên máy, không tải ảnh từ mạng | M13 | K | M19-desktop-hardening.md (lập khi bắt đầu) |
+| M19 | Desktop vững & ảnh trong chat (học từ t3code và Orca, duyệt 25/11/2026): sao lưu file DB trước migration, cam kết không telemetry có test chặn mạng, mọi tiến trình con ẩn cửa sổ (kể cả đường kill) + cấm symlink/junction, dung lượng DB + nút dọn trong Cài đặt; ảnh thu nhỏ trong ô soạn tin và trong chat, ảnh agent đọc hiện dưới dòng công cụ, trình xem ảnh (phóng to, ←/→, sao chép, mở bằng app, hiện trong Explorer), chỉ ảnh trên máy, không tải ảnh từ mạng | M13 | K | [M19-desktop-hardening.md](M19-desktop-hardening.md) |
 | M18 | Trải nghiệm làm việc: tin nhắn đầu tiên khi tạo phiên (gửi tối đa một lần), các bước khi tạo, clone có tiến độ + Huỷ, ↑ lịch sử tin, lệnh / của app cho Codex, ngăn terminal trong phiên chat, thông báo Windows gọn (mỗi phiên 1 toast, nháy taskbar, âm thanh, giờ yên lặng), Ctrl K tìm mờ + lệnh cho phiên đang mở, gợi ý phím theo phím đang gán, thanh trạng thái bấm được + chi phí hôm nay, trưởng nhóm thấy nhánh/commit + `team_diff` + nút gộp, gửi cho worker Terminal, Bảng nhóm, Xem tất cả thay đổi + nhận xét dòng + stage từng đoạn, Ctrl F trong transcript, cài đặt có dấu đã đổi + tìm song ngữ, thẻ phiên có hoạt động cuối | M10, M7, M6 (đã xong); M16 ở các file chung | I | [M18-work-ux.md](M18-work-ux.md) |
 
 ## TODO theo task
@@ -400,15 +400,18 @@ Task xếp theo giá trị ÷ công sức. Song song (∥) với milestone khác
 - [ ] M18 (đề xuất 25/11) Lần mở đầu: nhập dự án/hội thoại Claude/Codex có sẵn (chỉ đọc trên máy, người dùng tích chọn, không gửi đi)
 
 ### M19 — Desktop vững & ảnh trong chat
-Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (bảng ưu tiên mục 1–3, 10) và `Desktop/agent-console-research/research_notes/Orca chat images/orca_chat_images.md`. Plan chi tiết (SPEC `S-…`, Interfaces, test) lập khi bắt đầu.
-- [ ] M19-T01 Sao lưu file DB (main, WAL, SHM) trước khi chạy migration lúc khởi động (migration, mất dữ liệu)
-- [ ] M19-T02 Cam kết "không telemetry": test chặn mọi kết nối mạng ngoài loopback, git, CLI agent và host người dùng thêm; dòng công khai trong Giới thiệu (review bảo mật)
-- [ ] M19-T03 Test khoá: mọi tiến trình con (kể cả `taskkill`, `cmd /D /C`) chạy `CREATE_NO_WINDOW`; luật cấm symlink/junction; bước cài thử trên Windows sạch trong RELEASE
-- [ ] M19-T04 Dung lượng DB trong Cài đặt + nút dọn (VACUUM) + chặn trên phần output công cụ/diff được lưu (DB)
-- [ ] M19-T05 Ảnh trong ô soạn tin: ảnh thu nhỏ khi dán/kéo thả/đính kèm, nút ×, chỉ png/jpg/gif/webp là ảnh
-- [ ] M19-T06 Ảnh trong chat: ảnh của tin nhắn, ảnh agent đọc dưới dòng công cụ, ảnh markdown chỉ từ file trên máy (http(s) vẫn chặn); đọc file có kiểm tra là ảnh thật (review bảo mật)
-- [ ] M19-T07 Trình xem ảnh: phóng to/thu nhỏ, vừa khung ↔ cỡ thật, ←/→ giữa các ảnh, Esc, Sao chép ảnh, Mở bằng app mặc định, Hiện trong Explorer
-- [ ] M19-T08 Đóng milestone
+Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (bảng ưu tiên mục 1–3, 10) và `Desktop/agent-console-research/research_notes/Orca chat images/orca_chat_images.md`. Đặc tả SPEC §25 (S-HD-1..5, S-IMG-1..4), kiến trúc ARCHITECTURE §21.
+- [x] M19-T00 Đặc tả, kiến trúc, truy vết
+- [ ] M19-T01 Sao lưu file DB trước khi nâng cấp schema (migration, mất dữ liệu)
+- [ ] M19-T02 Cam kết không telemetry: test chặn API mạng ở Rust và UI + dòng Quyền riêng tư trong Giới thiệu
+- [ ] M19-T03 Mọi tiến trình con ẩn cửa sổ, không symlink (test quét mã) + bước cài trên tài khoản Windows sạch
+- [ ] M19-T04 Giới hạn dung lượng lưu của input công cụ (64 KiB/giá trị) và diff (512 KiB)
+- [ ] M19-T05 Dữ liệu ứng dụng trong Cài đặt › Nâng cao: dung lượng + Thu gọn + Mở thư mục (DB)
+- [ ] M19-T06 Đọc ảnh chat an toàn (danh sách cho phép, kiểm nội dung) + phân loại đính kèm theo nội dung (review bảo mật)
+- [ ] M19-T07 Ảnh thu nhỏ trong ô soạn tin
+- [ ] M19-T08 Ảnh trong transcript: ảnh đính kèm, ảnh agent đọc, ảnh markdown trên máy
+- [ ] M19-T09 Trình xem ảnh: phóng to, ←/→, Sao chép ảnh, Mở bằng app mặc định, Hiện trong thư mục
+- [ ] M19-T10 Đóng milestone
 ## Sau v1 (chưa lập plan)
 
 - Chạy phiên Chat trên WSL / máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn); phiên Terminal trên WSL / SSH / Docker nằm trong M11.

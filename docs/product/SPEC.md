@@ -509,3 +509,65 @@ Approved by the user on 23/11/2026; plan `docs/plans/M18-work-ux.md`. Each item 
 - **S-UX-14** Session card (amends S-SB-6). The Detailed card shows the time of the last activity at the end of line 1 ("3 phút", "hôm qua") and, as a third line, the last whole message (plain text, one line), on by default with an option in the sidebar menu. Both change on whole messages, never per streamed word.
 
 Out of scope for §24: rewinding a conversation; attachments in the first message; a first message for Terminal sessions; toast click activation without an approved dependency; automatic merges or any push; syntax colours in transcript code (a dependency).
+
+## 25. Desktop hardening and images in chat (M19, approved 25/11/2026)
+
+Sources: the t3code study (`Desktop/agent-console-research/reports/Học hỏi từ t3code.md`, items 1–3 and 10) and the
+Orca source read (`Desktop/agent-console-research/research_notes/Orca chat images/orca_chat_images.md`). Each item turns
+a reason users left a competitor into a tested promise, or brings chat images to the level users expect.
+
+- **S-HD-1** Backup before a schema change. When the app starts on an existing database whose schema is older than the
+  app's, it first writes a complete copy with SQLite `VACUUM INTO` to `<app data>\db-backups\agent-console-v<old
+  version>-<yyyymmdd-HHMMss>.db`, then migrates. A new database (version 0) is not copied. The three newest copies are
+  kept; older ones are deleted after a successful migration. If the copy cannot be written (for example the disk is
+  full), nothing is migrated and the startup error says so, with the folder. If a migration fails, the startup error
+  names the copy, which holds the data as it was before the update.
+- **S-HD-2** No telemetry. The app sends nothing about the user, the machine or its use to anyone. The only network
+  traffic it makes itself is: loopback (the agent tool server and SSH port forwards), the hosts and databases the user
+  added, and git remotes of the user's repositories; Claude and Codex talk to their own services as the CLIs do. A test
+  lists every network API in the Rust code and fails on one that is not on its allow-list with a reason, and a UI test
+  fails on `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` or `sendBeacon` to anything but the app's own schemes.
+  Settings › About says, in both languages: "Agent Console không gửi dữ liệu sử dụng hay thông tin máy đi đâu." /
+  "Agent Console sends no usage data or machine information anywhere."
+- **S-HD-3** Hidden processes. Every child process the app starts runs without a console window (`CREATE_NO_WINDOW`
+  through the one process helper); terminals run inside the app's pseudoconsole. A test fails on any process start
+  outside the helper and the terminal module, in non-test code. The app creates no symbolic link (they need Developer
+  Mode or administrator rights); the folder links of S-WT linked paths are junctions, which need neither. The release
+  checklist installs the app on a clean Windows user account without Developer Mode or administrator rights and starts a
+  Chat and a Terminal session.
+- **S-HD-4** Stored size. What the app keeps of one agent event is bounded: a tool's input keeps at most 64 KiB per text
+  value and a file change's diff at most 512 KiB, each cut at a character boundary and ended with "… [+N]", N being the
+  number of characters left out. The Changes view reads git, so it always shows the whole diff.
+- **S-HD-5** Data size. Settings › Advanced has a group "Dữ liệu ứng dụng" / "App data" showing the size of the database
+  (with its write-ahead log), the size of the backups of S-HD-1 and the free space of that drive. **Thu gọn** / **Compact**
+  writes the log into the database and runs `VACUUM`; while it runs the row says "Đang thu gọn…" and other database work
+  waits; after it the row says how much space was freed ("Đã giải phóng 120 MB" / "Freed 120 MB", or "Không có gì để thu
+  gọn"). Compact is refused while the free space is smaller than the database, saying how much is needed. **Mở thư mục**
+  opens the data folder. Nothing is deleted.
+
+- **S-IMG-1** Images in the message box (amends S-CH-4). An attachment that is a PNG, JPEG, GIF or WebP by its content
+  (not its name) shows as a 56 px square thumbnail with × to remove and the file name in its tooltip; a click opens the
+  viewer (S-IMG-4). Other files keep the file chip. The 5 MB image limit of S-CH-4 is unchanged, and a file named like an
+  image that is not one is sent as a file reference, not as an image.
+- **S-IMG-2** Images in the transcript (amends S-CH-2). A sent message shows its image attachments as 80 px tiles above
+  the text, all of them, in a wrapping row; an image that is gone (a pasted copy older than 7 days, a deleted file) shows
+  the file chip with "Ảnh không còn" / "Image no longer available". When an agent reads an image file with its read tool
+  (Claude `Read` on a path whose content is an image), the finished tool row shows that image as an 80 px tile under it,
+  without expanding the group. A Markdown image whose address is a local path (absolute, or relative to the session
+  folder) is shown at most 384 px high; an `http`, `https`, `data` or other address still shows only its description,
+  because the app loads nothing from the network (S-HD-2). Tiles keep their size while loading, so the transcript does
+  not jump.
+- **S-IMG-3** Which images the transcript may read. A chat image is read through the core only when the file is a regular
+  file (no link or reparse point), at most 20 MB, a PNG, JPEG, GIF or WebP by content (never SVG), and its path is inside
+  the session's folder, inside the app's pasted-images folder, or a path that the session's own transcript names as an
+  attachment or as a read tool's file. Anything else is refused and drawn as the file chip. The picture is drawn from a
+  `blob:` address; the UI keeps at most 64 pictures or 96 MB and lets go of the oldest that are not on screen.
+- **S-IMG-4** Image viewer. A click on a thumbnail or tile opens the image in a dialog: it fits the window, **Ctrl** with
+  the wheel or **Ctrl +**, **Ctrl −** zoom (5 %–1600 %, as the file viewer of S-DT-9), **Ctrl 0** fits again, ← and →
+  move through the images of the same session in transcript order with "3 / 7", **Esc** closes. Actions: **Sao chép ảnh**
+  / **Copy image** (the picture as PNG on the clipboard), **Mở bằng ứng dụng mặc định** / **Open with default app**, **Hiện
+  trong thư mục** / **Show in folder** (Explorer with the file selected). The viewer reads the image only under S-IMG-3.
+
+Out of scope for §25: a content security policy (it needs a check in the installed app first); screenshots from the app;
+images sent by tools other than a file read (Codex image items, generated images); images in AI meeting messages;
+uploading images anywhere; Linux and macOS process flags.
