@@ -387,15 +387,20 @@ db_export(tab_id: String, connection_id: String, database: String, sql: String,
   Windows save dialog (`pickSavePath`, the OS asks before replacing a file). While it runs: "Đang xuất… 00:12" with
   **Huỷ**; done: "Đã xuất 1.204.311 dòng (84,2 MB)" with **Mở thư mục** (`openFolder`).
 - A write, a script of several statements, or a tab without a statement: **Xuất…** is disabled with the reason.
+- CEO 25/11 16:16: export the shown result statement from immutable executed SQL and its statement index, including one SELECT from Run All. Editing the buffer afterwards never changes the export target.
+> NOTE (CEO 25/11 16:24): export_runs_read_only and export_refuses_write_or_script retain all existing assertions and are baseline-green regression guards. New Markdown and cancellation assertions supply RED evidence.
+> NOTE (M17 implementation/review, 25/11): reuse the existing streaming exporter, one read-only statement from the shown executed result or applied Data filter/sort; no editor-draft substitution or automatic SQL. Markdown escapes markup/newlines/NULL. Tab admission/cancel/close preserve the grid cursor; cancellation removes this export's unique partial, and an OS cleanup failure is reported explicitly. DataGrip offers CSV/JSON/Markdown extractors; DBeaver also offers fetched-row export; this narrower flow explicitly warns that it reruns every row read-only.
+> R1: test `exports_selected_result_from_executed_sql_after_buffer_edit` gained a section-row assertion, observed RED then GREEN. Export shares the results-tab row. Full gate `t03-r1-full-check.log` after main bd48eb83: Rust 74 summaries/2373 pass/0 fail/30 ignored, UI 255 files/3194 pass, scripts18/fmt/clippy/typecheck/trace278/temp cleanup GREEN. R1's 28 screenshots and four keyboard checks passed.
+> R2: CEO 21:21 APPROVED with the one Data-filter flex fix and no further review round. Browser assertion first failed `filterY=176, exportY=212` (`t03-r2-layout-red.log`); after the CSS fix, same-row assertions pass at 1440 and 960 (`t03-r2-layout-green.log`), DB UI9 files/137 tests pass (`t03-r2-ui-db.log`). Five R2 screenshots individually reviewed. Self-review: only layout changes, no new dependency/SQL/secret flow; native Windows Save dialog remains untested. Full merge gate still required.
 
-- [ ] **Failing tests** (`// S-DB-12`):
+- [x] **Failing tests** (`// S-DB-12`):
   - Rust: `export_markdown_escapes_pipes_and_newlines`, `export_cancel_deletes_part_file`, `export_runs_read_only`,
     `export_refuses_write_or_script`;
   - `fake.db-export.test.ts`: `fake_export_accepts_markdown_and_cancel`;
   - `ExportDialog.test.tsx`: `export_note_says_rerun_read_only_without_limit`, `cancelled_picker_changes_nothing`,
     `export_sends_tab_sql_and_format`, `cancel_calls_db_cancel`, `write_statement_export_disabled_with_reason`,
     `export_error_shows_translated_title_and_detail`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test pgclient_export`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test pgclient_export`;
   `npm --prefix ui test -- src/ipc/fake.db-export.test.ts src/features/db/ExportDialog.test.tsx`; `npm run check`.
 
 **Review:** the partial file never survives; the note is honest; Vietnamese wording. **Benchmark:** DataGrip and DBeaver

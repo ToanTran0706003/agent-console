@@ -56,6 +56,26 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+// S-DB-12: an edited buffer must never replace the SQL that produced the shown result.
+test("exports_selected_result_from_executed_sql_after_buffer_edit", async () => {
+  const { api, editor } = await openQuery();
+  enterSql(editor, "select 1; select 42");
+  shortcut(editor, "Enter", true);
+  const picker = await screen.findByRole("combobox", { name: "Chọn kết quả theo câu lệnh" });
+  fireEvent.change(picker, { target: { value: "0" } });
+  enterSql(editor, "; select 99");
+  const button = await screen.findByRole("button", { name: "Xuất…" });
+  await waitFor(() => expect(button).toBeEnabled());
+  // S-DB-12: result actions share the section row instead of taking height from the grid.
+  expect(screen.getByRole("tab", { name: /^Kết quả/ }).parentElement!.parentElement).toContainElement(button);
+  fireEvent.click(button);
+  api.nextPickedSavePath = "C:\\rows.csv";
+  fireEvent.click(screen.getByRole("button", { name: "Chọn nơi lưu và xuất" }));
+  await waitFor(() => expect(api.calls.find(call => call.name === "dbExport")?.args.slice(1)).toEqual([
+    "db-production", "banhang", "select 1", "csv", "C:\\rows.csv",
+  ]));
+});
+
 // S-DB-5, S-DB-6
 test("runs the statement at the cursor, runs all, and closes the renamed tab", async () => {
   const { api, editor } = await openQuery();
@@ -383,7 +403,7 @@ test("runs an explicit selection and offers cached PostgreSQL identifiers", asyn
   }
   shortcut(editor, "Enter");
   expect(await screen.findByRole("gridcell", { name: "42" })).toBeInTheDocument();
-  expect(api.calls.filter(call => call.name === "dbSplit").map(call => call.args)).toEqual([["select 42"]]);
+  expect(api.calls.filter(call => call.name === "dbSplit").map(call => call.args)).toEqual([["select 42"], ["select 42"]]);
 
   fireEvent.click(await screen.findByRole("treeitem", { name: "banhang" }));
   fireEvent.click(await screen.findByRole("treeitem", { name: "public" }));

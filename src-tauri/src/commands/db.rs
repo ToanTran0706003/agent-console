@@ -203,6 +203,7 @@ pub async fn db_history(
 #[tauri::command]
 pub async fn db_export(
     app: AppHandle,
+    tab_id: String,
     connection_id: String,
     database: String,
     sql: String,
@@ -210,6 +211,6 @@ pub async fn db_export(
     path: std::path::PathBuf,
 ) -> Result<ac_core::pgclient::export::DbExportDone, DbError> {
     pg(&app)?
-        .export(&connection_id, &database, &sql, format, &path)
+        .export(&tab_id, &connection_id, &database, &sql, format, &path)
         .await
 }

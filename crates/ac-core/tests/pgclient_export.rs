@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ac_core::db::Db;
-use ac_core::pgclient::export::DbExportFormat::{Csv, Json};
+use ac_core::pgclient::export::DbExportFormat::{Csv, Json, Markdown};
 use ac_core::pgclient::model::DbErrorKind;
 use ac_core::pgclient::secrets::MemoryStore;
 use ac_core::pgclient::test_cluster::cluster;
@@ -104,7 +104,7 @@ fn export_csv_and_json_match_2500_rows_of_server_text() {
             let path = dir.path().join(name);
             fs::write(&path, "old contents").unwrap();
             let done = pg
-                .export(&saved.id, "postgres", sql, format, &path)
+                .export("export-test", &saved.id, "postgres", sql, format, &path)
                 .await
                 .unwrap();
             let text = fs::read_to_string(path).unwrap();
@@ -147,6 +147,7 @@ fn export_empty_results_and_duplicate_json_columns() {
         for (format, expected) in [(Csv, "\u{feff}id,message\r\n"), (Json, "[]")] {
             let done = pg
                 .export(
+                    "export-test",
                     &saved.id,
                     "postgres",
                     "SELECT 1 AS id, '' AS message WHERE false",
@@ -159,6 +160,7 @@ fn export_empty_results_and_duplicate_json_columns() {
             assert_eq!(fs::read_to_string(&path).unwrap(), expected);
         }
         pg.export(
+            "export-test",
             &saved.id,
             "postgres",
             "/* comment 😀 */ SELECT 'á' AS x, 'b' AS x, 'c' AS x; -- end",
@@ -174,9 +176,9 @@ fn export_empty_results_and_duplicate_json_columns() {
     });
 }
 
-// S-DB-3
+// S-DB-3 S-DB-12
 #[test]
-fn export_rejections_and_server_errors_clean_up_and_record_history() {
+fn export_refuses_write_or_script() {
     let Some(cluster) = cluster() else { return };
     let (rt, db, pg) = service();
     rt.block_on(async {
@@ -185,30 +187,30 @@ fn export_rejections_and_server_errors_clean_up_and_record_history() {
         let path = dir.path().join("result");
         let rejected = ["DELETE FROM t", "COMMIT; SELECT 1", "SELECT 1; SELECT 2"];
         for sql in rejected {
-            let error = pg.export(&saved.id, "postgres", sql, Csv, &path).await.unwrap_err();
+            let error = pg.export("export-test", &saved.id, "postgres", sql, Csv, &path).await.unwrap_err();
             assert_eq!(error.kind, DbErrorKind::Invalid);
             assert_eq!(error.message, "export needs one SELECT, VALUES, TABLE or WITH … SELECT");
             assert!(!path.exists() && no_part(dir.path()));
         }
-        let error = pg.export(&saved.id, "postgres", "SELECT set_config('application_name', 'changed', false)", Csv, &path).await.unwrap_err();
+        let error = pg.export("export-test", &saved.id, "postgres", "SELECT set_config('application_name', 'changed', false)", Csv, &path).await.unwrap_err();
         assert_eq!(error.kind, DbErrorKind::Invalid);
         assert!(!path.exists() && no_part(dir.path()));
         let missing = dir.path().join("missing").join("result");
-        assert_eq!(pg.export(&saved.id, "postgres", "SELECT 1", Csv, &missing).await.unwrap_err().kind, DbErrorKind::Invalid);
+        assert_eq!(pg.export("export-test", &saved.id, "postgres", "SELECT 1", Csv, &missing).await.unwrap_err().kind, DbErrorKind::Invalid);
         let failed = "SELECT 1/0";
-        let error = pg.export(&saved.id, "postgres", failed, Json, &path).await.unwrap_err();
+        let error = pg.export("export-test", &saved.id, "postgres", failed, Json, &path).await.unwrap_err();
         assert_eq!(error.sqlstate.as_deref(), Some("22012"));
         assert!(!path.exists() && no_part(dir.path()));
 
         let late_failure = "SELECT 1 / (1001 - n) FROM generate_series(1, 1001) n";
         fs::write(&path, "keep this file").unwrap();
-        let error = pg.export(&saved.id, "postgres", late_failure, Csv, &path).await.unwrap_err();
+        let error = pg.export("export-test", &saved.id, "postgres", late_failure, Csv, &path).await.unwrap_err();
         assert_eq!(error.sqlstate.as_deref(), Some("22012"));
         assert!(no_part(dir.path()));
         assert_eq!(fs::read_to_string(&path).unwrap(), "keep this file");
 
         let success = "SELECT 1";
-        pg.export(&saved.id, "postgres", success, Csv, &path).await.unwrap();
+        pg.export("export-test", &saved.id, "postgres", success, Csv, &path).await.unwrap();
         let connection = db.conn();
         let mut query = connection.prepare(
             "SELECT sql, source, started_at, duration_ms, rows, error FROM db_query_history
@@ -230,9 +232,9 @@ fn export_rejections_and_server_errors_clean_up_and_record_history() {
     });
 }
 
-// S-DB-3
+// S-DB-3 S-DB-12
 #[test]
-fn export_on_write_enabled_connection_is_read_only_and_closes_its_session() {
+fn export_runs_read_only() {
     let Some(cluster) = cluster() else { return };
     let (rt, _, pg) = service();
     rt.block_on(async {
@@ -246,12 +248,12 @@ fn export_on_write_enabled_connection_is_read_only_and_closes_its_session() {
         let saved = pg.save(input, false).await.unwrap().connection;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("modes.json");
-        pg.export(&saved.id, database,
+        pg.export("export-test", &saved.id, database,
             "SELECT current_setting('default_transaction_read_only') AS default_mode, current_setting('transaction_read_only') AS tx_mode",
             Json, &path).await.unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"[{"default_mode":"on","tx_mode":"on"}]"#);
 
-        let error = pg.export(&saved.id, database, "SELECT nextval('export_seq')", Json, &path).await.unwrap_err();
+        let error = pg.export("export-test", &saved.id, database, "SELECT nextval('export_seq')", Json, &path).await.unwrap_err();
         assert_eq!(error.sqlstate.as_deref(), Some("25006"));
         assert!(!server.query_one("SELECT is_called FROM export_seq", &[]).await.unwrap().get::<_, bool>(0));
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -266,6 +268,179 @@ fn export_on_write_enabled_connection_is_read_only_and_closes_its_session() {
             assert!(Instant::now() < deadline, "{count} export sessions remain");
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
+    });
+}
+
+// S-DB-12
+#[test]
+fn export_markdown_escapes_pipes_and_newlines() {
+    let cluster = cluster().expect("AC_PG_BIN must point to the temporary PostgreSQL binaries");
+    let (rt, _, pg) = service();
+    rt.block_on(async {
+        let saved = pg.save(cluster.input("postgres"), false).await.unwrap().connection;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rows.md");
+        let sql = r#"SELECT E'a|b\r\nc\rd\ne' AS "head|line", NULL::text AS absent,
+            E'\\|<script>&*x*' AS markup, 'Tiếng Việt 😀' AS unicode"#;
+        let done = pg.export("markdown", &saved.id, "postgres", sql, Markdown, &path).await.unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text, "| head\\|line | absent | markup | unicode |\n| --- | --- | --- | --- |\n| a\\|b<br>c<br>d<br>e |  | \\\\\\|&lt;script&gt;&amp;\\*x\\* | Tiếng Việt 😀 |\n");
+        assert_eq!((done.rows, done.bytes), (1, text.len() as u64));
+        assert!(no_part(dir.path()));
+        let done = pg.export("markdown", &saved.id, "postgres", "SELECT 1 AS id WHERE false", Markdown, &path).await.unwrap();
+        assert_eq!(done.rows, 0);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "| id |\n| --- |\n");
+    });
+}
+
+// S-DB-12
+#[test]
+fn export_cancel_deletes_part_file() {
+    let cluster = cluster().expect("AC_PG_BIN must point to the temporary PostgreSQL binaries");
+    let (rt, _, pg) = service();
+    rt.block_on(async {
+        let server = cluster.client("postgres").await;
+        server.batch_execute("CREATE DATABASE export_cancel").await.unwrap();
+        let saved = pg.save(cluster.input("export_cancel"), false).await.unwrap().connection;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keep.csv");
+        fs::write(&path, "previous export").unwrap();
+        let other = dir.path().join("other.id.part");
+        fs::write(&other, "other export").unwrap();
+        let export = pg.export("cancel-export", &saved.id, "export_cancel",
+            "SELECT n, pg_sleep(0.01) FROM generate_series(1, 1000) n /* m17_cancel_export */", Csv, &path);
+        let job = tokio::spawn(export);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let pid: i32 = loop {
+            let active = server.query_opt("SELECT pid FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = 'export_cancel' AND state = 'active' AND query LIKE 'FETCH %'", &[]).await.unwrap();
+            if let Some(active) = active { break active.get(0); }
+            if job.is_finished() { panic!("export ended before its slow FETCH: {:?}", job.await); }
+            assert!(Instant::now() < deadline, "export never reached PostgreSQL");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        let start = Instant::now();
+        pg.cancel("cancel-export").await.unwrap();
+        let result = tokio::time::timeout(Duration::from_millis(950), job).await;
+        assert!(result.is_ok(), "cancel did not stop export within one second");
+        assert_eq!(result.unwrap().unwrap().unwrap_err().kind, DbErrorKind::Cancelled);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        while server.query_one("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)", &[&pid]).await.unwrap().get::<_, bool>(0) {
+            assert!(start.elapsed() < Duration::from_secs(1), "cancelled export backend still exists");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "previous export");
+        assert_eq!(fs::read_to_string(&other).unwrap(), "other export");
+        fs::remove_file(other).unwrap();
+        assert!(no_part(dir.path()));
+        pg.export("cancel-export", &saved.id, "export_cancel", "SELECT 1", Csv, &path).await.unwrap();
+        assert!(no_part(dir.path()));
+    });
+}
+
+// S-DB-12
+#[test]
+fn export_admission_preserves_cursor_and_observes_pre_poll_cancel_and_close() {
+    let cluster = cluster().expect("AC_PG_BIN must point to the temporary PostgreSQL binaries");
+    let (rt, _, pg) = service();
+    rt.block_on(async {
+        let saved = pg
+            .save(cluster.input("postgres"), false)
+            .await
+            .unwrap()
+            .connection;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rows.csv");
+        pg.run(
+            "shared",
+            &saved.id,
+            "postgres",
+            "SELECT generate_series(1, 2500)",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let pending = pg.export("shared", &saved.id, "postgres", "SELECT 42", Csv, &path);
+        assert_eq!(
+            pg.fetch("shared").await.unwrap_err().kind,
+            DbErrorKind::Invalid
+        );
+        assert_eq!(
+            pg.export("shared", &saved.id, "postgres", "SELECT 1", Csv, &path)
+                .await
+                .unwrap_err()
+                .kind,
+            DbErrorKind::Invalid
+        );
+        pg.cancel("shared").await.unwrap();
+        assert_eq!(pending.await.unwrap_err().kind, DbErrorKind::Cancelled);
+        assert!(!path.exists() && no_part(dir.path()));
+        let page = pg.fetch("shared").await.unwrap();
+        assert_eq!(page.rows.len(), 1000);
+        assert_eq!(page.rows[0][0].as_deref(), Some("1001"));
+        pg.export("shared", &saved.id, "postgres", "SELECT 42", Csv, &path)
+            .await
+            .unwrap();
+        assert_eq!(pg.fetch("shared").await.unwrap().rows.len(), 500);
+        pg.close_tab("shared").await.unwrap();
+        for close in [false, true] {
+            let pending = pg.export("closing", &saved.id, "postgres", "SELECT 42", Csv, &path);
+            if close {
+                pg.close_tab("closing").await.unwrap();
+            } else {
+                pg.disconnect(&saved.id);
+            }
+            assert_eq!(pending.await.unwrap_err().kind, DbErrorKind::Cancelled);
+            assert!(no_part(dir.path()));
+        }
+    });
+}
+
+// S-DB-12: A locked partial file must not be reported as deleted.
+#[cfg(windows)]
+#[test]
+fn export_reports_partial_cleanup_failure_instead_of_claiming_cancelled() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let cluster = cluster().expect("temporary PostgreSQL binaries are required");
+    let (rt, _, pg) = service();
+    rt.block_on(async {
+        let saved = pg
+            .save(cluster.input("postgres"), false)
+            .await
+            .unwrap()
+            .connection;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rows.csv");
+        let job = tokio::spawn(pg.export(
+            "locked-part",
+            &saved.id,
+            "postgres",
+            "SELECT pg_sleep(20)",
+            Csv,
+            &path,
+        ));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let part = loop {
+            if let Some(entry) = fs::read_dir(dir.path()).unwrap().next() {
+                break entry.unwrap().path();
+            }
+            assert!(Instant::now() < deadline, "no export partial file");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        // Allow the export's read/write handle, but deny delete while our test owns this handle.
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(&part)
+            .unwrap();
+        pg.cancel("locked-part").await.unwrap();
+        let error = job.await.unwrap().unwrap_err();
+        // Release and remove our own fixture before asserting, including on the RED path.
+        drop(lock);
+        fs::remove_file(&part).unwrap();
+        assert_eq!(error.kind, DbErrorKind::Internal);
+        assert!(error.message.contains("partial export"));
+        assert!(!path.exists() && no_part(dir.path()));
     });
 }
 

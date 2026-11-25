@@ -78,6 +78,7 @@ struct Tabs {
 struct PendingRun {
     ticket: RunTicket,
     connection_id: Option<String>,
+    export_cancel: Option<watch::Sender<bool>>,
 }
 
 struct RunTicket {
@@ -86,7 +87,7 @@ struct RunTicket {
     closed: bool,
 }
 
-struct Reservation {
+pub(super) struct Reservation {
     store: Arc<TabStore>,
     tab_id: String,
     sequence: u64,
@@ -142,6 +143,7 @@ impl TabStore {
         self: &Arc<Self>,
         tab_id: &str,
         connection_id: Option<&str>,
+        export_cancel: Option<watch::Sender<bool>>,
     ) -> Result<Reservation, DbError> {
         let mut tabs = lock(&self.state);
         if tabs.pending.contains_key(tab_id) {
@@ -172,6 +174,7 @@ impl TabStore {
                     closed: false,
                 },
                 connection_id: connection_id.map(str::to_owned),
+                export_cancel,
             },
         );
         Ok(Reservation {
@@ -179,6 +182,17 @@ impl TabStore {
             tab_id: tab_id.to_owned(),
             sequence,
         })
+    }
+
+    pub(super) fn reserve_export(
+        self: &Arc<Self>,
+        tab_id: &str,
+        connection_id: &str,
+    ) -> Result<(Reservation, watch::Receiver<bool>), DbError> {
+        let (send, receive) = watch::channel(false);
+        // Register the signal with admission so a concurrent cancel cannot target the old grid cursor.
+        let reservation = self.reserve(tab_id, Some(connection_id), Some(send))?;
+        Ok((reservation, receive))
     }
 
     fn timeouts(&self, _tab_id: &str) -> TabTimeouts {
@@ -195,12 +209,18 @@ impl TabStore {
         for run in pending.values_mut() {
             if id.is_none_or(|id| run.connection_id.as_deref() == Some(id)) {
                 run.ticket.closed = true;
+                if let Some(signal) = &run.export_cancel {
+                    signal.send_replace(true);
+                }
             }
         }
         for (tab_id, entry) in open {
             if id.is_none_or(|id| entry.uses_connection(id)) {
                 if let Some(run) = pending.get_mut(tab_id) {
                     run.ticket.closed = true;
+                    if let Some(signal) = &run.export_cancel {
+                        signal.send_replace(true);
+                    }
                 }
                 if entry.tab.begin_close() {
                     self.spawn_close(runtime, tab_id, &entry.tab);
@@ -676,7 +696,7 @@ impl PgClient {
         explain: Option<DbExplain>,
         prod_confirm: Option<&str>,
     ) -> impl Future<Output = Result<DbRun, DbError>> + Send + 'static {
-        let reservation = self.tabs.reserve(tab_id, Some(connection_id));
+        let reservation = self.tabs.reserve(tab_id, Some(connection_id), None);
         let (connection_id, database, sql) = (
             connection_id.to_owned(),
             database.to_owned(),
@@ -738,7 +758,7 @@ impl PgClient {
         self: &Arc<Self>,
         tab_id: &str,
     ) -> impl Future<Output = Result<DbPage, DbError>> + Send + 'static {
-        let reservation = self.tabs.reserve(tab_id, None);
+        let reservation = self.tabs.reserve(tab_id, None, None);
         let pg = self.clone();
         async move {
             let reservation = reservation?;
@@ -808,12 +828,25 @@ impl PgClient {
         // Record the request at invocation, even if the run has no server token yet.
         let target = {
             let mut tabs = lock(&self.tabs.state);
-            if let Some(run) = tabs.pending.get_mut(tab_id) {
+            let exporting = if let Some(run) = tabs.pending.get_mut(tab_id) {
                 run.ticket.cancelled = true;
+                if let Some(signal) = &run.export_cancel {
+                    signal.send_replace(true);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            // An export owns a separate connection; do not cancel the grid's retained cursor.
+            if exporting {
+                None
+            } else {
+                tabs.open
+                    .get(tab_id)
+                    .and_then(|entry| entry.tab.request_cancel())
             }
-            tabs.open
-                .get(tab_id)
-                .and_then(|entry| entry.tab.request_cancel())
         };
         let send = target.map(|target| self.rt.spawn(target.send()));
         async move {
@@ -834,6 +867,9 @@ impl PgClient {
             let mut tabs = lock(&self.tabs.state);
             if let Some(run) = tabs.pending.get_mut(tab_id) {
                 run.ticket.closed = true;
+                if let Some(signal) = &run.export_cancel {
+                    signal.send_replace(true);
+                }
             }
             tabs.open
                 .get(tab_id)

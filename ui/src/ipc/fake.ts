@@ -3586,16 +3586,29 @@ export class FakeApi implements Api {
     return structuredClone(entries.slice(index + 1, index + 1 + Math.min(500, Math.max(1, Math.trunc(limit)))));
   }
 
-  async dbExport(connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone> {
-    await this.beforeDbCall("dbExport", connectionId, database, sql, format, path);
-    const catalog = this.dbDatabase(connectionId, database);
-    const [stmt, ...more] = splitFakeSql(sql);
-    if (!stmt || more.length || stmt.kind !== "read" || !/^(?:SELECT|WITH|VALUES|TABLE)$/.test(stmt.keyword) || !path.trim()) {
-      throw dbError("invalid", "Export requires one read query and a path");
+  async dbExport(tabId: string, connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone> {
+    const active = new AbortController();
+    const busy = this.dbActiveRuns.has(tabId);
+    if (!busy) this.dbActiveRuns.set(tabId, active);
+    try {
+      await this.beforeDbCall("dbExport", tabId, connectionId, database, sql, format, path);
+      if (busy) throw dbError("invalid", "A query is already running in this tab");
+      const cancelled = dbError("cancelled", "Export cancelled");
+      if (active.signal.aborted) throw cancelled;
+      const catalog = this.dbDatabase(connectionId, database);
+      const [stmt, ...more] = splitFakeSql(sql);
+      if (!stmt || more.length || stmt.kind !== "read" || !/^(?:SELECT|WITH|VALUES|TABLE)$/.test(stmt.keyword) || !path.trim()) {
+        throw dbError("invalid", "Export requires one read query and a path");
+      }
+      const source = this.fakeDbSource(sql.slice(stmt.from, stmt.to), catalog);
+      if (/\bpg_sleep\b/i.test(sql)) {
+        await new Promise<never>((_, reject) => active.signal.addEventListener("abort", () => reject(cancelled), { once: true }));
+      }
+      // Preview only. Report a size estimate without writing a file or generating the whole result.
+      return { rows: source.count, bytes: source.count * source.columns.length * (format === "csv" ? 12 : 24) };
+    } finally {
+      if (!busy) this.dbActiveRuns.delete(tabId);
     }
-    const source = this.fakeDbSource(sql.slice(stmt.from, stmt.to), catalog);
-    // Preview only. Report a size estimate without writing a file or generating the whole result.
-    return { rows: source.count, bytes: source.count * source.columns.length * (format === "csv" ? 12 : 24) };
   }
 
   private checkFakeDbStatements(sql: string, statements: DbStatement[], readOnly: boolean): void {

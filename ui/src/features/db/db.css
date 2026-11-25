@@ -52,7 +52,7 @@
 .db-tab-panel:has(.db-table-data) > .db-subtabs,
 .db-table-data > :not(.db-table-grid) { flex-shrink: 0; }
 .db-table-grid > .db-query-content { overflow: hidden; }
-.db-data-filter { max-width: 100%; width: 100%; }
+.db-data-filter { flex: 1 1 auto; min-width: 0; width: auto; max-width: 100%; }
 .db-subtabs { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .db-table-meta, .db-comment, .db-hint { color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .db-table-meta { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 12px; font-variant-numeric: tabular-nums; }
@@ -93,7 +93,8 @@
 .db-query-toolbar select { max-width: 100%; }
 .db-query-target { font-size: 12px; }
 .db-query-editor { flex: 0 0 auto; min-height: 0; overflow: hidden; }
-.db-query-subtabs { flex: none; overflow-x: auto; }
+.db-query-subtabs { display: flex; align-items: center; gap: 8px; flex: none; overflow-x: auto; padding-inline-end: 8px; }
+.db-query-subtabs > .tooltip-trigger { margin-inline-start: auto; }
 .db-query-subtabs [role="tab"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .db-query-count { display: inline-block; min-inline-size: 4ch; text-align: start; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
 .db-query-divider { flex: 0 0 8px; cursor: row-resize; touch-action: none; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }

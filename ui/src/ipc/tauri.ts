@@ -837,7 +837,7 @@ export class TauriApi implements Api {
     return invoke("db_history", { connectionId, limit, before });
   }
 
-  dbExport(connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone> {
-    return invoke("db_export", { connectionId, database, sql, format, path });
+  dbExport(tabId: string, connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone> {
+    return invoke("db_export", { tabId, connectionId, database, sql, format, path });
   }
 }

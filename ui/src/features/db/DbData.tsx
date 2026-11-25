@@ -7,6 +7,7 @@ import { composing } from "../../ui/hotkeys";
 import type { ObjectLocation } from "./catalog";
 import { ResultsGrid, type GridSort } from "./grid/ResultsGrid";
 import { DbFailure, DbLoading } from "./requests";
+import { ExportDialog } from "./ExportDialog";
 import { appendDbPage, DbPageFailure, useDbPaging } from "./resultPaging";
 
 type Request = { filter: string; sort?: GridSort };
@@ -146,6 +147,7 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
           if (event.key === "Escape") setDraft("");
           void run({ ...request, filter });
         }} />
+      <ExportDialog tabId={tabId} connectionId={connectionId} database={database} sql={outcome?.sql ?? ""} disabled={disabled} />
     </div>
     {invalid && <p id={filterErrorId} className="db-query-message db-query-warning" role="alert">{t("db.data.invalidFilter")}</p>}
     {!blocked && busy && !outcome && <DbLoading region="tab" />}
