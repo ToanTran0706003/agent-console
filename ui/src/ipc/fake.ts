@@ -77,6 +77,8 @@ import type { DbErrorKind } from "../bindings/DbErrorKind";
 import type { DbObject } from "../bindings/DbObject";
 import type { DbObjectKind } from "../bindings/DbObjectKind";
 import type { DbSchema } from "../bindings/DbSchema";
+import type { DbCatalog } from "../bindings/DbCatalog";
+import type { DbCatalogRelation } from "../bindings/DbCatalogRelation";
 import type { DbServerInfo } from "../bindings/DbServerInfo";
 import type { DbSslMode } from "../bindings/DbSslMode";
 import type { DbTableInfo } from "../bindings/DbTableInfo";
@@ -3438,6 +3440,45 @@ export class FakeApi implements Api {
     return [...this.dbDatabase(connectionId, database).keys()].map(name => ({
       name, system: name.startsWith("pg_") || name === "information_schema",
     })).sort((a, b) => Number(a.system) - Number(b.system));
+  }
+
+  async dbCatalog(connectionId: string, database: string): Promise<DbCatalog> {
+    await this.beforeDbCall("dbCatalog", connectionId, database);
+    const source = this.dbDatabase(connectionId, database);
+    const result: DbCatalog = { schemas: [], truncated: false, read_at: new Date().toISOString() };
+    const encoder = new TextEncoder();
+    const size = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
+    let bytes = size(result); let relations = 0; let columns = 0;
+    const accept = (extra: number) => {
+      if (bytes + extra > 8 * 1024 * 1024) { result.truncated = true; return false; }
+      bytes += extra; return true;
+    };
+    const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+    for (const [name, objects] of [...source].sort(([a], [b]) => order(a, b))) {
+      if (name === "pg_catalog" || name === "information_schema" || name.startsWith("pg_toast") || name.startsWith("pg_temp_")) continue;
+      const schema: DbCatalog["schemas"][number] = { name, relations: [], functions: [] };
+      if (!accept(size(schema) + Number(result.schemas.length > 0))) return result;
+      result.schemas.push(schema);
+      for (const object of [...objects].filter(object => ["table", "partitioned_table", "view", "materialized_view", "foreign_table"].includes(object.kind)).sort((a, b) => order(a.name, b.name))) {
+        if (relations === 20_000) { result.truncated = true; return result; }
+        const available = 100_000 - columns;
+        const fields = object.info?.columns ?? [];
+        const relation: DbCatalogRelation = {
+          name: object.name, kind: object.kind,
+          columns: fields.slice(0, available).map(column => ({ name: column.name, type_name: column.data_type, nullable: column.nullable, primary_key: object.primaryKeys?.includes(column.name) ?? false })),
+          foreign_keys: structuredClone(object.foreignKeys ?? []), comment: object.info?.comment ?? null,
+        };
+        if (!accept(size(relation) + Number(schema.relations.length > 0))) return result;
+        schema.relations.push(relation); relations++; columns += relation.columns.length;
+        if (fields.length > available) { result.truncated = true; return result; }
+      }
+      const functions = [...new Set(objects.filter(object => object.kind === "function" || object.kind === "aggregate").map(object => object.name))].sort(order);
+      for (const name of functions) {
+        if (!accept(size(name) + Number(schema.functions.length > 0))) return result;
+        schema.functions.push(name);
+      }
+    }
+    return result;
   }
 
   async dbObjects(connectionId: string, database: string, schema: string): Promise<DbObject[]> {

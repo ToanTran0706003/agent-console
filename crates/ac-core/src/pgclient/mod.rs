@@ -3,6 +3,7 @@
 //! a socket or spawns a task (§1b).
 #![allow(clippy::result_large_err)] // The IPC contract carries the optional structured rejection inline.
 
+pub mod catalog;
 mod connect;
 pub mod export;
 mod history;
@@ -354,6 +355,19 @@ impl PgClient {
         self.on_runtime(move |pg| async move {
             let client = pg.cached_client(&id, Some(&database)).await?;
             schema::schemas(&client).await
+        })
+        .await
+    }
+
+    pub async fn catalog(
+        self: &Arc<Self>,
+        id: &str,
+        database: &str,
+    ) -> Result<model::DbCatalog, DbError> {
+        let (id, database) = (id.to_owned(), database.to_owned());
+        self.on_runtime(move |pg| async move {
+            let client = pg.cached_client(&id, Some(&database)).await?;
+            catalog::read(&client).await
         })
         .await
     }

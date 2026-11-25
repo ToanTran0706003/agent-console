@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ac_core::pgclient::model::DbCatalog;
 use ac_core::pgclient::model::{
     DbConnection, DbConnectionInput, DbError, DbExplain, DbHistoryEntry, DbObject, DbObjectKind,
     DbPage, DbRun, DbSchema, DbServerInfo, DbTableInfo,
@@ -100,6 +101,15 @@ pub async fn db_schemas(
     database: String,
 ) -> Result<Vec<DbSchema>, DbError> {
     pg(&app)?.schemas(&connection_id, &database).await
+}
+
+#[tauri::command]
+pub async fn db_catalog(
+    app: AppHandle,
+    connection_id: String,
+    database: String,
+) -> Result<DbCatalog, DbError> {
+    pg(&app)?.catalog(&connection_id, &database).await
 }
 
 #[tauri::command]
