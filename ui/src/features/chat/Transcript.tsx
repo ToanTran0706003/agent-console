@@ -76,10 +76,10 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
   switch (block.kind) {
     case "user":
       return block.item.event.type === "user_message" ? (
-        <MessageBubble side="mine" text={block.item.event.text} attachments={block.item.event.attachments} first={first} last={last} />
+        <MessageBubble side="mine" text={block.item.event.text} attachments={block.item.event.attachments} first={first} last={last} sessionId={sessionId} />
       ) : null;
     case "assistant":
-      return block.item.event.type === "assistant_text" ? <MessageBubble side="other" text={block.item.event.text} first={first} last={last} /> : null;
+      return block.item.event.type === "assistant_text" ? <MessageBubble side="other" text={block.item.event.text} first={first} last={last} sessionId={sessionId} /> : null;
     case "thinking":
       return block.item.event.type === "thinking" ? <Thinking summary={block.item.event.summary} /> : null;
     case "notice": {
@@ -95,7 +95,7 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
     case "unknown":
       return block.item.event.type === "unknown" ? <UnknownRow raw={block.item.event.raw} /> : null;
     case "tools":
-      return <ToolRunGroup block={block} expandRef={trackToolButton} />;
+      return <ToolRunGroup block={block} expandRef={trackToolButton} sessionId={sessionId} />;
     case "task":
       return <TaskCard block={block} />;
     case "turn-diff":

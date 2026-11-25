@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { useMemo, type ReactNode } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { t, useT } from "../../i18n";
 import { Icon } from "../../ui/Icon";
 import { copy } from "../../ui/copy";
 import { Tooltip } from "../../ui/Tooltip";
+import { MarkdownPicture, SentAttachment } from "./images/ChatPictures";
 
 /** The last folder or file name of a path, whichever slash it uses. */
 export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
@@ -48,12 +49,21 @@ export const components: Components = {
   img: ({ alt }) => <span className="md-img">{alt}</span>,
 };
 
+/** A link keeps the safe default; an image keeps its address as written, since only the core reads it (S-IMG-2). */
+const keepImageSource: UrlTransform = (url, key) => key === "src" ? url : defaultUrlTransform(url);
+
+/** The transcript's components: a Markdown image with a local path is drawn through the core (S-IMG-2, S-IMG-3). */
+function sessionComponents(sessionId: string): Components {
+  return { ...components, img: ({ src, alt }) => <MarkdownPicture sessionId={sessionId} src={typeof src === "string" ? src : ""} alt={alt ?? ""} /> };
+}
+
 /**
  * One message. `mine` is the user's right-aligned neutral bubble with attachments; `other` is unboxed markdown.
  * `first` and `last` preserve run grouping; every user bubble has the same corners. `busy` is the streaming draft.
  */
-export function MessageBubble(props: { side: "mine" | "other"; text: string; attachments?: string[]; first: boolean; last: boolean; busy?: boolean }) {
-  const { side, text, attachments = [], first, last, busy } = props;
+export function MessageBubble(props: { side: "mine" | "other"; text: string; attachments?: string[]; first: boolean; last: boolean; busy?: boolean; sessionId?: string }) {
+  const { side, text, attachments = [], first, last, busy, sessionId } = props;
+  const shown = useMemo(() => sessionId ? sessionComponents(sessionId) : components, [sessionId]);
   return (
     <div className={`tr-row ${side}${first ? " first" : ""}`}>
       <div className="stack">
@@ -63,7 +73,7 @@ export function MessageBubble(props: { side: "mine" | "other"; text: string; att
               text
             ) : (
               <div className="md">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={shown} urlTransform={keepImageSource}>
                   {text}
                 </ReactMarkdown>
               </div>
@@ -72,7 +82,7 @@ export function MessageBubble(props: { side: "mine" | "other"; text: string; att
         ) : null}
         {attachments.length > 0 ? (
           <div className="tr-atts">
-            {attachments.map(path => (
+            {attachments.map(path => sessionId ? <SentAttachment key={path} sessionId={sessionId} path={path} /> : (
               <Tooltip key={path} content={path}><span className="fchip" aria-label={path}>
                 <Icon name="file" size={14} />
                 {baseName(path)}

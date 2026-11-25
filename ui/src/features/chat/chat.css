@@ -258,6 +258,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: center;
   gap: 6px;
   max-width: 100%;
 }
@@ -779,4 +780,55 @@
   .img-tile-remove {
     opacity: 1;
   }
+}
+/* S-IMG-2: a picture still loading holds its box; a Markdown picture is at most 384 px high. */
+.img-wait {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+.img-probe {
+  display: inline-block;
+  width: 1px;
+  height: 1px;
+}
+.fchip-note {
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.tg-pics {
+  justify-content: flex-start;
+  padding: 4px 0 0;
+}
+.md-pic {
+  display: block;
+  margin: 8px 0;
+}
+.md-pic-open {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+  cursor: zoom-in;
+}
+.md-pic-open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.md-pic-open img {
+  display: block;
+  max-width: 100%;
+  max-height: 384px;
+  object-fit: contain;
+}
+.md-pic-wait {
+  display: block;
+  width: 240px;
+  height: 160px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
 }

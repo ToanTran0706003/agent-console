@@ -92,6 +92,20 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     fake.chatImages.set(`${folder}loi-don-hang.png`, picture("#2563eb", "#9333ea"));
     fake.chatImages.set(`${folder}bang-gia.png`, picture("#059669", "#f59e0b"));
     fake.nextPickedFiles = [`${folder}loi-don-hang.png`, `${folder}bang-gia.png`, "C:\\code\\demo\\notes.md"];
+    // M19-T08: the same pictures sent, one gone, one read by the agent and one in its Markdown answer.
+    const wait = seed.sessions.find(x => x.title === "Sửa lỗi đơn hàng");
+    if (wait) {
+      const shot = `${wait.cwd}\\docs\\man-hinh-loi.png`;
+      fake.chatImages.set(shot, picture("#dc2626", "#f97316"));
+      const at = "2026-11-25T09:00:00Z";
+      fake.chatImagesGone.add(`${folder}cu.png`);
+      seed.transcripts[wait.id] = [
+        { seq: 1, at, event: { type: "user_message", text: "Đơn hàng bị tạo hai lần, ảnh chụp đây.", attachments: [`${folder}loi-don-hang.png`, `${folder}bang-gia.png`, `${folder}cu.png`], steered: false } },
+        { seq: 2, at, event: { type: "tool_started", id: "read-1", name: "Read", input: { file_path: shot } } },
+        { seq: 3, at, event: { type: "tool_finished", id: "read-1", ok: true, output_preview: "" } },
+        { seq: 4, at, event: { type: "assistant_text", id: "a-1", text: "Mình thấy nút Lưu vẫn bấm được khi đang gửi:\n\n![Màn hình lỗi](docs/man-hinh-loi.png)\n\nẢnh trên mạng thì chỉ hiện mô tả: ![logo](https://example.com/logo.png)" } },
+      ];
+    }
   }
   // M13-T22: an SSH host for the reboot dialog and the terminal banner
   if (scenario === "watchdog") {
