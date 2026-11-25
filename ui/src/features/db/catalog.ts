@@ -11,6 +11,7 @@ import type { Load } from "./requests";
 
 export type ObjectLocation = { database: string; schema: string; object: DbObject };
 export type QueryCatalog = {
+  defaultSchema?: string;
   schemas: string[];
   tables: { schema: string; name: string; columns?: (string | Pick<DbCatalogColumn, "name" | "type_name">)[] }[];
   functions?: { schema: string; name: string }[];

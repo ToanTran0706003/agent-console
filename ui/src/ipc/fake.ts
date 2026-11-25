@@ -3750,7 +3750,8 @@ export class FakeApi implements Api {
       });
       return {
         columns,
-        count: info.row_estimate ?? 3,
+        // The tree's SELECT 100 fixture uses a trailing integer LIMIT.
+        count: Math.min(info.row_estimate ?? 3, Number(/\blimit\s+(\d+)\s*;?\s*$/i.exec(text)?.[1] ?? Infinity)),
         row: i => columns.map(({ type_name }, col) => {
           if (info.columns[col]!.nullable && i % 7 === 6) return null;
           if (type_name === "numeric") return ((i + 1) * 100).toFixed(2);

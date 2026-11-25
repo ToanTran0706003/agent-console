@@ -28,7 +28,16 @@
 .db-environment-staging { color: var(--status-warning-text); background: color-mix(in srgb, var(--status-warning) 10%, transparent); }
 .db-environment-dev { color: var(--status-success); background: var(--status-success-bg); }
 .db-ellipsis { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
-.db-tree-scroll { min-height: 0; flex: 1; overflow: auto; padding: 4px 8px 12px; }
+.db-tree-scroll { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 4px 8px 12px; }
+.db-tree-header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; color: var(--muted-foreground); font-size: 12px; }
+.db-tree-viewport { min-height: 80px; flex: 1; overflow: auto; }
+.db-virtual-tree { position: relative; }
+.db-virtual-tree .fl-row { height: 28px; box-sizing: border-box; }
+.db-virtual-tree .db-system-start { margin: 0; padding: 0; }
+.db-recent { flex-shrink: 0; padding-block: 4px 6px; border-bottom: 1px solid var(--border); }
+.db-recent-list { max-height: 112px; overflow: auto; }
+.db-recent-item { width: 100%; justify-content: flex-start; height: 28px; }
+.db-preview > .db-ellipsis { font-style: italic; }
 .db-tree-scroll .tooltip-trigger { display: flex; min-width: 0; }
 .db-system-start { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
 .db-row-estimate { flex: none; min-width: 5ch; text-align: end; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
