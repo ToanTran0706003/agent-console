@@ -350,5 +350,8 @@ network images off.
 
 ### Task M19-T10: Close the milestone
 
-- [ ] Every S-HD/S-IMG gap line removed; `node scripts/traceability.mjs --check` green.
-- [ ] ARCHITECTURE §21 matches what was built; ROADMAP ticked; CEO re-runs `npm run check`.
+- [x] Every S-HD/S-IMG gap line removed; `node scripts/traceability.mjs --check` green.
+- [x] ARCHITECTURE §21 matches what was built; ROADMAP ticked; CEO re-runs `npm run check`.
+> NOTE (26/11, CEO): no S-HD/S-IMG gap line is left; ARCHITECTURE §21 now names what was built (cap in
+> `append_event_after_commit`, `Core::storage_*`, `chat_image::read(path, roots, named)`, open/reveal wrappers, the UI
+> files). `npm run check` re-run by the CEO on this branch.

@@ -411,7 +411,7 @@ Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (b�
 - [x] M19-T07 Ảnh thu nhỏ trong ô soạn tin
 - [x] M19-T08 Ảnh trong transcript: ảnh đính kèm, ảnh agent đọc, ảnh markdown trên máy
 - [x] M19-T09 Trình xem ảnh: phóng to, ←/→, Sao chép ảnh, Mở bằng app mặc định, Hiện trong thư mục
-- [ ] M19-T10 Đóng milestone
+- [x] M19-T10 Đóng milestone
 ## Sau v1 (chưa lập plan)
 
 - Chạy phiên Chat trên WSL / máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn); phiên Terminal trên WSL / SSH / Docker nằm trong M11.
