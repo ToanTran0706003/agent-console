@@ -387,15 +387,17 @@ db_export(tab_id: String, connection_id: String, database: String, sql: String,
   Windows save dialog (`pickSavePath`, the OS asks before replacing a file). While it runs: "Đang xuất… 00:12" with
   **Huỷ**; done: "Đã xuất 1.204.311 dòng (84,2 MB)" with **Mở thư mục** (`openFolder`).
 - A write, a script of several statements, or a tab without a statement: **Xuất…** is disabled with the reason.
+- CEO 25/11 16:16: export the shown result statement from immutable executed SQL and its statement index, including one SELECT from Run All. Editing the buffer afterwards never changes the export target.
+> NOTE (CEO 25/11 16:24): export_runs_read_only and export_refuses_write_or_script retain all existing assertions and are baseline-green regression guards. New Markdown and cancellation assertions supply RED evidence.
 
-- [ ] **Failing tests** (`// S-DB-12`):
+- [x] **Failing tests** (`// S-DB-12`):
   - Rust: `export_markdown_escapes_pipes_and_newlines`, `export_cancel_deletes_part_file`, `export_runs_read_only`,
     `export_refuses_write_or_script`;
   - `fake.db-export.test.ts`: `fake_export_accepts_markdown_and_cancel`;
   - `ExportDialog.test.tsx`: `export_note_says_rerun_read_only_without_limit`, `cancelled_picker_changes_nothing`,
     `export_sends_tab_sql_and_format`, `cancel_calls_db_cancel`, `write_statement_export_disabled_with_reason`,
     `export_error_shows_translated_title_and_detail`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test pgclient_export`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test pgclient_export`;
   `npm --prefix ui test -- src/ipc/fake.db-export.test.ts src/features/db/ExportDialog.test.tsx`; `npm run check`.
 
 **Review:** the partial file never survives; the note is honest; Vietnamese wording. **Benchmark:** DataGrip and DBeaver

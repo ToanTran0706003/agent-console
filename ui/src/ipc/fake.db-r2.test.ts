@@ -196,15 +196,15 @@ it("simulates export and lets tests supply the next save path", async () => {
   api.nextPickedSavePath = "C:\\Exports\\rows.json";
   expect(await api.pickSavePath("rows.json", [])).toBe("C:\\Exports\\rows.json");
   expect(await api.pickSavePath("rows.json", [])).toBeNull();
-  await expect(api.dbExport(connection, database, "select * from generate_series(1, 1200)", "json", "rows.json"))
+  await expect(api.dbExport("export-tab", connection, database, "select * from generate_series(1, 1200)", "json", "rows.json"))
     .resolves.toEqual({ rows: 1200, bytes: expect.any(Number) });
-  await expect(api.dbExport("db-local", database, "delete from don_hang", "json", "rows.json"))
+  await expect(api.dbExport("export-tab", "db-local", database, "delete from don_hang", "json", "rows.json"))
     .rejects.toMatchObject({ kind: "invalid" });
 });
 
 // S-DB-6
 it("refuses to export a write inside a WITH statement", async () => {
   const sql = "WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x";
-  await expect(new FakeApi().dbExport(connection, database, sql, "json", "rows.json"))
+  await expect(new FakeApi().dbExport("export-tab", connection, database, sql, "json", "rows.json"))
     .rejects.toMatchObject({ kind: "invalid" });
 });

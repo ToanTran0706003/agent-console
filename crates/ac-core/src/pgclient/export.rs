@@ -3,19 +3,21 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rusqlite::params;
 use serde::ser::{SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
 use tokio::fs::{self, File};
 use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio::sync::watch;
 use tokio_postgres::{Client, SimpleQueryMessage};
 use ts_rs::TS;
 
-use super::model::DbError;
+use super::connect::connect_raw;
+use super::model::{DbError, DbErrorKind};
 use super::script::{self, DbGuard};
-use super::{connect, get_connection, Endpoint, PgClient};
+use super::{get_connection, Endpoint, PgClient};
 use crate::ids::{new_id, now_rfc3339};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -24,6 +26,7 @@ use crate::ids::{new_id, now_rfc3339};
 pub enum DbExportFormat {
     Csv,
     Json,
+    Markdown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -36,46 +39,52 @@ pub struct DbExportDone {
 }
 
 impl PgClient {
-    pub async fn export(
+    pub fn export(
         self: &Arc<Self>,
+        tab_id: &str,
         connection_id: &str,
         database: &str,
         sql: &str,
         format: DbExportFormat,
         path: &Path,
-    ) -> Result<DbExportDone, DbError> {
+    ) -> impl std::future::Future<Output = Result<DbExportDone, DbError>> + Send + 'static {
+        let pg = self.clone();
+        let reservation = self.tabs.reserve_export(tab_id, connection_id);
         let (connection_id, database, sql, path) = (
             connection_id.to_owned(),
             database.to_owned(),
             sql.to_owned(),
             path.to_owned(),
         );
-        self.on_runtime(move |pg| async move {
-            let started_at = now_rfc3339();
-            let start = Instant::now();
-            let result = pg
-                .export_file(&connection_id, &database, &sql, format, &path)
-                .await;
-            // ponytail: share history::record once the run engine lands.
-            if let Err(error) = pg.db.conn().execute(
-                "INSERT INTO db_query_history (id, connection_id, sql, source, started_at, duration_ms, rows, error)
-                 SELECT ?1, ?2, ?3, 'user', ?4, ?5, ?6, ?7
-                 WHERE EXISTS (SELECT 1 FROM db_connections WHERE id = ?2)",
-                params![
-                    new_id(),
-                    connection_id,
-                    sql,
-                    started_at,
-                    start.elapsed().as_millis() as u64,
-                    result.as_ref().ok().map(|done| done.rows),
-                    result.as_ref().err().map(|error| &error.message),
-                ],
-            ) {
-                tracing::warn!(%error, "Could not record PostgreSQL export in query history");
-            }
-            result
-        })
-        .await
+        async move {
+            pg.on_runtime(move |pg| async move {
+                let (_reservation, mut cancel) = reservation?;
+                let started_at = now_rfc3339();
+                let start = Instant::now();
+                let result = pg
+                    .export_file(&connection_id, &database, &sql, format, &path, &mut cancel)
+                    .await;
+                // ponytail: share history::record once the run engine lands.
+                if let Err(error) = pg.db.conn().execute(
+                    "INSERT INTO db_query_history (id, connection_id, sql, source, started_at, duration_ms, rows, error)
+                     SELECT ?1, ?2, ?3, 'user', ?4, ?5, ?6, ?7
+                     WHERE EXISTS (SELECT 1 FROM db_connections WHERE id = ?2)",
+                    params![
+                        new_id(),
+                        connection_id,
+                        sql,
+                        started_at,
+                        start.elapsed().as_millis() as u64,
+                        result.as_ref().ok().map(|done| done.rows),
+                        result.as_ref().err().map(|error| &error.message),
+                    ],
+                ) {
+                    tracing::warn!(%error, "Could not record PostgreSQL export in query history");
+                }
+                result
+            })
+            .await
+        }
     }
 
     async fn export_file(
@@ -85,7 +94,9 @@ impl PgClient {
         sql: &str,
         format: DbExportFormat,
         path: &Path,
+        cancel: &mut watch::Receiver<bool>,
     ) -> Result<DbExportDone, DbError> {
+        check_cancel(cancel)?;
         let statement = export_statement(sql)?;
         let part = part_path(path).await?;
         let connection = get_connection(&self.db.conn(), connection_id)?;
@@ -93,7 +104,7 @@ impl PgClient {
         // A concurrent export must not truncate or remove another export's file.
         let file = File::create_new(&part).await.map_err(file_error)?;
         let result = async {
-            let client = connect(
+            let connecting = connect_raw(
                 Endpoint {
                     host: &connection.host,
                     port: connection.port,
@@ -102,27 +113,69 @@ impl PgClient {
                     password: password.as_deref(),
                 },
                 database,
-            )
-            .await?;
+            );
+            let (client, driver, tls) = tokio::select! {
+                biased;
+                _ = cancel.changed() => return Err(export_cancelled()),
+                result = connecting => result?,
+            };
             let mut output = BufWriter::new(file);
-            let stream = export_cursor(&client, &statement, format, &mut output).await;
-            let rollback = client.batch_execute("ROLLBACK").await;
-            drop(client);
-            let flush = output.flush().await;
-            drop(output);
-            let done = stream?;
-            rollback?;
-            flush.map_err(file_error)?;
-            fs::rename(&part, path).await.map_err(file_error)?;
-            Ok(done)
+            let work = async {
+                check_cancel(cancel)?;
+                let stream = tokio::select! {
+                    biased;
+                    _ = cancel.changed() => {
+                        let _ = tokio::time::timeout(Duration::from_millis(400), client.cancel_token().cancel_query(tls)).await;
+                        Err(export_cancelled())
+                    },
+                    result = export_cursor(&client, &statement, format, &mut output) => result,
+                };
+                let rollback_timeout = if stream.as_ref().is_err_and(|error| error.kind == DbErrorKind::Cancelled) {
+                    Duration::from_millis(400)
+                } else { Duration::from_secs(5) };
+                let rollback = tokio::time::timeout(rollback_timeout, client.batch_execute("ROLLBACK")).await;
+                drop(client);
+                let flush = output.flush().await;
+                drop(output);
+                let done = stream?;
+                rollback.map_err(|_| DbError::new(DbErrorKind::Timeout, "Export rollback timed out"))??;
+                flush.map_err(file_error)?;
+                // Final rename is the commit point; cancellation before it preserves the old destination.
+                check_cancel(cancel)?;
+                fs::rename(&part, path).await.map_err(file_error)?;
+                Ok(done)
+            };
+            tokio::pin!(work);
+            // Scope the driver to this export, including cancellation/rollback; no detached query survives it.
+            tokio::select! {
+                result = &mut work => result,
+                _ = driver => work.await,
+            }
         }
         .await;
         if result.is_err() {
             if let Err(error) = fs::remove_file(&part).await {
-                tracing::warn!(%error, "Could not remove partial PostgreSQL export");
+                if error.kind() != io::ErrorKind::NotFound {
+                    return Err(DbError::internal(format!(
+                        "Could not remove partial export {}: {error}",
+                        part.display()
+                    )));
+                }
             }
         }
         result
+    }
+}
+
+fn export_cancelled() -> DbError {
+    DbError::new(DbErrorKind::Cancelled, "Export cancelled")
+}
+
+fn check_cancel(cancel: &watch::Receiver<bool>) -> Result<(), DbError> {
+    if *cancel.borrow() {
+        Err(export_cancelled())
+    } else {
+        Ok(())
     }
 }
 
@@ -226,6 +279,12 @@ async fn export_cursor(
             make_json_columns_unique(&mut columns);
             buffer.push(b'[');
         }
+        DbExportFormat::Markdown => {
+            write_markdown_row(&mut buffer, columns.iter().map(|name| Some(name.as_str())))
+                .map_err(file_error)?;
+            write_markdown_row(&mut buffer, columns.iter().map(|_| Some("---")))
+                .map_err(file_error)?;
+        }
     }
     output.write_all(&buffer).await.map_err(file_error)?;
     let mut bytes = buffer.len() as u64;
@@ -243,6 +302,9 @@ async fn export_cursor(
                 .into_iter();
             match format {
                 DbExportFormat::Csv => write_csv_row(&mut buffer, values).map_err(file_error)?,
+                DbExportFormat::Markdown => {
+                    write_markdown_row(&mut buffer, values).map_err(file_error)?
+                }
                 DbExportFormat::Json => {
                     if rows > 0 {
                         buffer.push(b',');
@@ -266,6 +328,33 @@ async fn export_cursor(
         bytes += 1;
     }
     Ok(DbExportDone { rows, bytes })
+}
+
+fn write_markdown_row<'a>(
+    writer: &mut impl Write,
+    fields: impl Iterator<Item = Option<&'a str>>,
+) -> io::Result<()> {
+    for field in fields {
+        writer.write_all(b"| ")?;
+        let mut chars = field.unwrap_or_default().chars().peekable();
+        while let Some(ch) = chars.next() {
+            match ch {
+                '\r' | '\n' => {
+                    if ch == '\r' && chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    writer.write_all(b"<br>")?;
+                }
+                '&' => writer.write_all(b"&amp;")?,
+                '<' => writer.write_all(b"&lt;")?,
+                '>' => writer.write_all(b"&gt;")?,
+                '\\' | '|' | '*' | '_' | '`' | '[' | ']' => write!(writer, "\\{ch}")?,
+                _ => write!(writer, "{ch}")?,
+            }
+        }
+        writer.write_all(b" ")?;
+    }
+    writer.write_all(b"|\n")
 }
 
 fn make_json_columns_unique(columns: &mut [String]) {

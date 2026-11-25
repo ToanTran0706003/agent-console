@@ -21,7 +21,7 @@ it("invokes each DB-R2 command with its Rust name and camelCase arguments", asyn
   await api.dbCancel(tabId);
   await api.dbCloseTab(tabId);
   await api.dbHistory(connectionId, 50, null);
-  await api.dbExport(connectionId, database, sql, "csv", path);
+  await api.dbExport(tabId, connectionId, database, sql, "csv", path);
 
   expect(invoke.mock.calls).toEqual([
     ["db_split", { sql }, undefined],
@@ -30,7 +30,7 @@ it("invokes each DB-R2 command with its Rust name and camelCase arguments", asyn
     ["db_cancel", { tabId }, undefined],
     ["db_close_tab", { tabId }, undefined],
     ["db_history", { connectionId, limit: 50, before: null }, undefined],
-    ["db_export", { connectionId, database, sql, format: "csv", path }, undefined],
+    ["db_export", { tabId, connectionId, database, sql, format: "csv", path }, undefined],
   ]);
 });
 

@@ -475,6 +475,6 @@ export interface Api {
   dbCloseTab(tabId: string): Promise<null>;
   /** Returns up to 500 history entries, newest first, optionally older than the given entry ID. */
   dbHistory(connectionId: string, limit: number, before: string | null): Promise<DbHistoryEntry[]>;
-  /** Exports a query in CSV or JSON to the path chosen in the save dialog. */
-  dbExport(connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone>;
+  /** Reruns one read query as CSV, JSON or Markdown; dbCancel(tabId) stops the export. */
+  dbExport(tabId: string, connectionId: string, database: string, sql: string, format: DbExportFormat, path: string): Promise<DbExportDone>;
 }

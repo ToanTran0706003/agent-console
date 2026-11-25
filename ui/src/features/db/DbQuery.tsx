@@ -18,6 +18,7 @@ import { SqlEditor } from "./editor/SqlEditor";
 import { ResultsGrid } from "./grid/ResultsGrid";
 import { DbHistory } from "./DbHistory";
 import { DbPlan } from "./DbPlan";
+import { ExportDialog } from "./ExportDialog";
 import { DbFailure } from "./requests";
 import { appendDbPage, DbPageFailure, useDbPaging } from "./resultPaging";
 
@@ -334,6 +335,11 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
         ]} />
       </div>
       <div id={id} role="tabpanel" aria-label={t("db.query.section", { name: label })} className="db-query-content">
+        {section === "results" && <div className="db-query-toolbar">
+          <ExportDialog tabId={tabId} connectionId={connection.id} database={database}
+            sql={result && resultStatement ? outcome!.execution.sql.slice(resultStatement.from, resultStatement.to) : ""}
+            disabled={Boolean(phase || confirm || blocked || fetching)} />
+        </div>}
         {section === "results" && (!result || !outcome
           ? <p className="db-query-message db-muted">{t(restored ? "db.workspace.resultsNotKept" : outcome || phase ? "db.empty" : "db.query.emptyResults")}</p>
           : <>
