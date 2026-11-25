@@ -1,3 +1,5 @@
+import type { StorageInfo } from "../bindings/StorageInfo";
+import type { CompactResult } from "../bindings/CompactResult";
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
@@ -670,6 +672,14 @@ export class TauriApi implements Api {
 
   logsDir(): Promise<string> {
     return invoke<string>("logs_dir");
+  }
+
+  storageInfo(): Promise<StorageInfo> {
+    return invoke<StorageInfo>("storage_info");
+  }
+
+  storageCompact(): Promise<CompactResult> {
+    return invoke<CompactResult>("storage_compact");
   }
 
   openFolder(path: string): Promise<void> {

@@ -152,6 +152,7 @@ const codes = {
   wsl_files_host_not_running: true,
   watchdog_local_unsupported: true,
   watchdog_processes_changed: true,
+  storage_space: true,
 } satisfies Record<ErrorCode, true>;
 
 // S-DB-1

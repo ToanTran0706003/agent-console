@@ -100,7 +100,7 @@ export default {
   "settings.t.attention_highlight": "Highlight until focused",
   "settings.t.bellTitle": "Terminal bell",
   "settings.t.advanced": "Advanced",
-  "settings.t.advancedDescription": "Network settings for new terminal processes.",
+  "settings.t.advancedDescription": "App data on this computer, and network settings for new terminal processes.",
   "settings.t.network": "Network",
   "settings.t.proxy_url": "Proxy URL",
   "settings.t.proxy_bypass": "Proxy bypass rules",

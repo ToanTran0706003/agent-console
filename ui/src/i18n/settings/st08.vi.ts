@@ -148,4 +148,5 @@ export default {
   "error.code.wsl_files_host_not_running": "Hãy khởi động WSL để xem tệp",
   "error.code.watchdog_local_unsupported": "Máy này không hỗ trợ thao tác này",
   "error.code.watchdog_processes_changed": "Tiến trình đã thay đổi. Hãy xem lại rồi thử lại.",
+  "error.code.storage_space": "Ổ đĩa không đủ chỗ trống để thu gọn. Cần trống ít nhất bằng dung lượng cơ sở dữ liệu.",
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

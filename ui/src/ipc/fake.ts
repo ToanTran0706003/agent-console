@@ -1,3 +1,5 @@
+import type { StorageInfo } from "../bindings/StorageInfo";
+import type { CompactResult } from "../bindings/CompactResult";
 import type { Account } from "../bindings/Account";
 import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
@@ -2578,6 +2580,26 @@ export class FakeApi implements Api {
   async logsDir(): Promise<string> {
     this.log("logsDir");
     return this.logsPath;
+  }
+
+  storage: StorageInfo = { db_bytes: 184_000_000, backups_bytes: 96_000_000, free_bytes: 41_000_000_000, folder: "C:\Users\demo\AppData\Roaming\com.agentconsole.app" };
+  /** What the next compact leaves; the fake keeps the same size when nothing is free. */
+  compactedBytes = 64_000_000;
+
+  async storageInfo(): Promise<StorageInfo> {
+    this.log("storageInfo");
+    return structuredClone(this.storage);
+  }
+
+  async storageCompact(): Promise<CompactResult> {
+    this.log("storageCompact");
+    const before = this.storage.db_bytes;
+    if (this.storage.free_bytes !== null && this.storage.free_bytes < before) {
+      throw new Error(`[storage_space] compacting needs ${before} bytes free`);
+    }
+    const after = Math.min(before, this.compactedBytes);
+    this.storage = { ...this.storage, db_bytes: after };
+    return { before, after };
   }
 
   // ---- M6 / M7 (changes, status bar, notifications, details) ----

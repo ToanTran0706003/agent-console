@@ -148,6 +148,7 @@ const TITLES: Record<ErrorCode, Key> = {
   wsl_files_host_not_running: "error.code.wsl_files_host_not_running",
   watchdog_local_unsupported: "error.code.watchdog_local_unsupported",
   watchdog_processes_changed: "error.code.watchdog_processes_changed",
+  storage_space: "error.code.storage_space",
 };
 
 function message(e: unknown): string {

@@ -195,13 +195,20 @@ storage_compact() -> CompactResult;     // refuses with code storage_space when 
   or "Không có gì để thu gọn"), **Mở thư mục** (existing `openFolder`). Error `storage_space` translated with the needed
   size.
 
-- [ ] **Failing tests** (`// S-HD-5`): core `compact_keeps_every_row`, `compact_shrinks_after_delete`,
+- [x] **Failing tests** (`// S-HD-5`): core `compact_keeps_every_row`, `compact_shrinks_after_delete`,
   `compact_refused_without_space` (injected free-space reader), `info_counts_wal_and_backups`; UI `app_data_shows_sizes`,
   `compact_shows_freed`, `compact_nothing_to_do`, `compact_space_error_translated`; Fake parity test.
-- [ ] **Verify:** `cargo test -p ac-core --all-features storage`; `npm --prefix ui test -- src/features/settings/panes/advanced`;
+- [x] **Verify:** `cargo test -p ac-core --all-features storage`; `npm --prefix ui test -- src/features/settings/panes/advanced`;
   `npm run check`.
 
 **Benchmark:** t3code's database reached 33 GB in 7 weeks and its fix was a CLI `t3 doctor`; ours is one button.
+> NOTE (25/11, CEO): commands `storage_info` / `storage_compact` live in `src-tauri/src/commands/app.rs` next to
+> `logs_dir` (they need the core), not system.rs. Free space comes from `admit::free_disk_bytes` (the existing
+> GetDiskFreeSpaceExW reader now returns bytes; `free_disk_gb` divides it). Compact runs
+> `wal_checkpoint(TRUNCATE); VACUUM; wal_checkpoint(TRUNCATE)` so the log is empty after it. The i18n file is
+> `hd05.{vi,en}.ts`; the error text `error.code.storage_space` sits in `st08` with every other code (the typed record
+> requires it) and `errorText.test.ts` lists the new code. The Advanced pane description now names app data. Red: core
+> 4/4 with stubs; UI 6/6 with the group unmounted. Screenshots: Desktop/agent-console-files/screenshots/25-11/M19/T05.
 
 ---
 

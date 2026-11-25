@@ -279,7 +279,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-HD-2 | ui/src/features/settings/AboutSection.test.tsx::states that no usage data leaves the computer, in both languages<br>ui/src/noNetwork.test.ts::the interface uses no network API outside its allow-list<br>ui/src/noNetwork.test.ts::the allowed fetch only reads the acbg scheme<br>crates/ac-core/tests/source_guards.rs::network_apis_are_allow_listed<br>crates/ac-core/tests/source_guards.rs::test_items_are_left_out |
 | S-HD-3 | crates/ac-core/tests/source_guards.rs::process_starts_use_the_helper<br>crates/ac-core/tests/source_guards.rs::helper_sets_create_no_window<br>crates/ac-core/tests/source_guards.rs::no_symbolic_links |
 | S-HD-4 | crates/ac-core/src/agents/cap.rs::small_values_unchanged<br>crates/ac-core/src/agents/cap.rs::cap_text_keeps_char_boundary<br>crates/ac-core/src/agents/cap.rs::cap_json_keeps_structure<br>crates/ac-core/src/agents/cap.rs::tool_input_and_diff_are_capped<br>crates/ac-core/src/team/mod.rs::chat_stores_a_capped_tool_input |
-| S-HD-5 | **ACCEPTED GAP**: Accepted gap: planned in M19-T05 |
+| S-HD-5 | ui/src/features/settings/panes/advanced/AppData.test.tsx::app_data_shows_sizes<br>ui/src/features/settings/panes/advanced/AppData.test.tsx::compact_shows_freed<br>ui/src/features/settings/panes/advanced/AppData.test.tsx::compact_nothing_to_do<br>ui/src/features/settings/panes/advanced/AppData.test.tsx::compact_space_error_translated<br>ui/src/features/settings/panes/advanced/AppData.test.tsx::open_folder_uses_the_data_folder<br>ui/src/features/settings/panes/advanced/AppData.test.tsx::shows the Vietnamese labels<br>crates/ac-core/src/storage.rs::info_counts_wal_and_backups<br>crates/ac-core/src/storage.rs::compact_keeps_every_row<br>crates/ac-core/src/storage.rs::compact_shrinks_after_delete<br>crates/ac-core/src/storage.rs::compact_refused_without_space |
 | S-IMG-1 | **ACCEPTED GAP**: Accepted gap: planned in M19-T07 |
 | S-IMG-2 | **ACCEPTED GAP**: Accepted gap: planned in M19-T08 |
 | S-IMG-3 | **ACCEPTED GAP**: Accepted gap: planned in M19-T06 |
@@ -363,7 +363,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UX-13: Accepted gap: planned in M18-T14
 - S-UX-14: Accepted gap: planned in M18-T11
 
-- S-HD-5: Accepted gap: planned in M19-T05
 - S-IMG-1: Accepted gap: planned in M19-T07
 - S-IMG-2: Accepted gap: planned in M19-T08
 - S-IMG-3: Accepted gap: planned in M19-T06

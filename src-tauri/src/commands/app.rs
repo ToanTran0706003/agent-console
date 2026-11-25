@@ -90,6 +90,20 @@ pub async fn health_check(app: AppHandle) -> Result<ac_core::health::HealthRepor
     .await
 }
 
+/// S-HD-5: sizes of the database, its backups and the free space of its drive.
+#[tauri::command]
+pub async fn storage_info(app: AppHandle) -> Result<ac_core::storage::StorageInfo, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || Ok(core.storage_info())).await
+}
+
+/// S-HD-5: checkpoint + VACUUM; other database work waits until it ends.
+#[tauri::command]
+pub async fn storage_compact(app: AppHandle) -> Result<ac_core::storage::CompactResult, String> {
+    let core = state::core(&app)?;
+    super::blocking(move || core.storage_compact()).await
+}
+
 #[tauri::command]
 pub async fn logs_dir(app: AppHandle) -> Result<String, String> {
     let core = state::core(&app)?;
