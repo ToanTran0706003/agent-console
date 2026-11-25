@@ -265,9 +265,17 @@ export function ImageTile(props: { sessionId: string; path: string; size: 56 | 8
 ```
 - A chip becomes a tile only when `chat_image` answers `ready`; otherwise the existing file chip.
 
-- [ ] **Failing tests** (`// S-IMG-1`): `pasted_image_shows_thumbnail`, `non_image_keeps_chip`, `refused_keeps_chip`,
+- [x] **Failing tests** (`// S-IMG-1`): `pasted_image_shows_thumbnail`, `non_image_keeps_chip`, `refused_keeps_chip`,
   `remove_from_thumbnail`, `click_opens_viewer`, `cache_evicts_oldest_offscreen` (unit).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`. Screenshots.
+- [x] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`. Screenshots.
+> NOTE (25/11, CEO): the cache is `ImageCache` in useChatImage.ts (insertion order = recency); a URL is revoked when its
+> entry is evicted, not when a tile unmounts, so scrolling back does not ask the core again (the plan's "and unmount"
+> read as "the entry becomes evictable"). The click stores the picture in `images/viewer.ts` (`useImageViewer`), which
+> T09's dialog reads; until T09 the click opens nothing visible. Outside the listed files: composer.css (`.catts`
+> centres a chip beside a 56 px tile), Composer.test.tsx (the queue test ignores the tile's `chatImage` reads),
+> ipc/preview.ts (`?scenario=images` for screenshots), fake.chatimage.test.ts (its Windows paths now hold real
+> backslashes), img.{vi,en}.ts (new, `img.open`). The remove button uses `--popover` so it is not a new S-BG-4 surface.
+> Red: 3/6 with the old Composer (the chip-only tests pass by design). Screenshots: agent-console-files/screenshots/25-11/M19/T07.
 
 ---
 

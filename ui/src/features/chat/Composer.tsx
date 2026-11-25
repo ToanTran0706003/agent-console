@@ -19,6 +19,9 @@ import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { HintLine } from "./HintLine";
 import { baseName } from "./MessageBubble";
+import { ImageTile } from "./images/ImageTile";
+import { useChatImage } from "./images/useChatImage";
+import { useImageViewer } from "./images/viewer";
 import { QueueCards } from "./QueueCards";
 import { filterCommands, isExact, slashQuery } from "./slash";
 import { commandRow, ComposerMenu, fileRow } from "./SlashMenu";
@@ -236,17 +239,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
       {attachments.length > 0 ? (
         <div className="catts">
           {attachments.map(path => (
-            <span key={path} className="fchip">
-              <Tooltip content={path}><span className="fchip-name">
-              <Icon name="file" size={14} />
-              {baseName(path)}
-              </span></Tooltip>
-              <Tooltip content={t("composer.remove_attachment", { name: baseName(path) })}>
-              <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("composer.remove_attachment", { name: baseName(path) })} onClick={() => change({ attachments: attachments.filter(p => p !== path) })}>
-                <Icon name="x" size={14} />
-              </button>
-              </Tooltip>
-            </span>
+            <AttachmentChip key={path} sessionId={id} path={path} onRemove={() => change({ attachments: attachments.filter(p => p !== path) })} />
           ))}
         </div>
       ) : null}
@@ -310,5 +303,25 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
       </div>
       <HintLine sessionId={id} />
     </div>
+  );
+}
+
+/** S-IMG-1: an attachment the core shows as a picture is a 56 px tile; anything else (or while unknown) is the file chip. */
+function AttachmentChip({ sessionId, path, onRemove }: { sessionId: string; path: string; onRemove(): void }) {
+  const t = useT();
+  const { state } = useChatImage(sessionId, path, true);
+  if (state === "ready") return <ImageTile sessionId={sessionId} path={path} size={56} onOpen={() => useImageViewer.getState().show(sessionId, path)} onRemove={onRemove} />;
+  return (
+    <span className="fchip">
+      <Tooltip content={path}><span className="fchip-name">
+      <Icon name="file" size={14} />
+      {baseName(path)}
+      </span></Tooltip>
+      <Tooltip content={t("composer.remove_attachment", { name: baseName(path) })}>
+      <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("composer.remove_attachment", { name: baseName(path) })} onClick={onRemove}>
+        <Icon name="x" size={14} />
+      </button>
+      </Tooltip>
+    </span>
   );
 }

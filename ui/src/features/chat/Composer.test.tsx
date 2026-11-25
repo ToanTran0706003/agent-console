@@ -31,6 +31,9 @@ async function renderChat(sessionId: string, { api = new FakeApi(), wired = fals
   return view;
 }
 
+/** The newest command, leaving out the picture reads an attachment's tile makes (S-IMG-1). */
+const lastCall = (api: FakeApi) => api.calls.filter(c => c.name !== "chatImage").at(-1);
+
 const box = () => screen.getByRole("textbox", { name: /message|nhắn/i }) as HTMLTextAreaElement;
 
 const copiedFiles = () => ({
@@ -419,21 +422,21 @@ test("queue card steer now, edit, delete, clear all", async () => {
   const card = (text: string) => screen.getByText(text, { selector: ".qt" }).closest(".qc") as HTMLElement;
 
   await user.click(within(card("one")).getByRole("button", { name: "Chen ngay" }));
-  expect(api.calls.at(-1)).toEqual({ name: "sessionQueueSendNow", args: ["s-run", one] });
+  expect(lastCall(api)).toEqual({ name: "sessionQueueSendNow", args: ["s-run", one] });
   expect(cards()).toEqual(["two", "three", "four"]); // the message itself is in the transcript now
 
   await user.click(within(card("two")).getByRole("button", { name: "Sửa" }));
-  expect(api.calls.at(-1)).toEqual({ name: "sessionQueueRemove", args: ["s-run", two] });
+  expect(lastCall(api)).toEqual({ name: "sessionQueueRemove", args: ["s-run", two] });
   expect(box()).toHaveValue("two");
   expect(screen.getByText("q.md")).toBeInTheDocument(); // what was attached comes back with the text
   expect(cards()).toEqual(["three", "four"]);
 
   await user.click(within(card("three")).getByRole("button", { name: "Xoá" }));
-  expect(api.calls.at(-1)).toEqual({ name: "sessionQueueRemove", args: ["s-run", three] });
+  expect(lastCall(api)).toEqual({ name: "sessionQueueRemove", args: ["s-run", three] });
   expect(cards()).toEqual(["four"]);
 
   await user.click(screen.getByRole("button", { name: "Xoá hết" }));
-  expect(api.calls.at(-1)).toEqual({ name: "sessionQueueClear", args: ["s-run"] });
+  expect(lastCall(api)).toEqual({ name: "sessionQueueClear", args: ["s-run"] });
   expect(cards()).toEqual([]);
   expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();
 });
