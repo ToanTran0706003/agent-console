@@ -176,7 +176,7 @@ function SessionFacts({ entry }: { entry: LostEntry }) {
   </div>;
 }
 
-export function LostSessions({ hostId }: { hostId?: string }) {
+export function LostSessions({ hostId, hideHeading = false }: { hostId?: string; hideHeading?: boolean }) {
   const api = useApi();
   const t = useT();
   const { entries, error } = useLostEntries();
@@ -220,7 +220,7 @@ export function LostSessions({ hostId }: { hostId?: string }) {
     finally { pending.current.delete(entry.sessionId); setBusy([...pending.current]); }
   }
   return <section className="host-panel" aria-label={t("ub21.title")}>
-    <h3>{t("ub21.title")}</h3>
+    {!hideHeading && <h3>{t("ub21.title")}</h3>}
     {error && <div role="alert"><ErrorMessage error={recoveryError(error, t)} title={t("ub21.loadFailed")} /></div>}
     {rows.length === 0 && !error && <p>{t("ub21.empty")}</p>}
     {groups.map(id => {

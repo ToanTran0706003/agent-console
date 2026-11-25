@@ -341,7 +341,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [x] M16-T16a Gom output PTY (~16 ms, gửi ngay chữ đầu sau lúc yên)
 - [x] M16-T16b UI giữ 3 terminal gần nhất khi chuyển phiên
 - [x] M16-T17 Sự kiện `lost-changed`; danh sách phiên mất chỉ nghe sự kiện này
-- [ ] M16-T18 Đóng milestone
+- [x] M16-T18 Đóng milestone
 
 ### M17 — Cơ sở dữ liệu đợt 1
 

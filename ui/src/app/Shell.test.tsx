@@ -119,6 +119,7 @@ test("search pill opens the palette; Split view and Settings switch the view", a
 });
 
 test("a failing settings_get shows the error panel, and its Close button closes the frameless window", async () => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue("vi-VN");
   const api = new FakeApi();
   api.settingsGet = () => Promise.reject("unable to open database file");
   const { user } = renderWithApi(<App />, api);

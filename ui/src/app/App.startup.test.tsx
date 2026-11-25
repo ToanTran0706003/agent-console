@@ -1,7 +1,9 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import App from "./App";
+import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
+import { previewFake } from "../ipc/preview";
 import type { Session } from "../bindings/Session";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
@@ -86,6 +88,8 @@ test("app_info_success_shows_the_about_version_line", async () => {
 
 // S-GL-12
 test("settings_failure_offers_restart_and_copy", async () => {
+  const browserLanguage = vi.spyOn(navigator, "language", "get").mockReturnValue("vi-VN");
+  onTestFinished(() => { browserLanguage.mockRestore(); });
   const api = new FakeApi();
   api.failNext("settingsGet", "[io] Database file is locked");
   const { user } = renderWithApi(<App />, api);
@@ -109,6 +113,19 @@ test("settings_failure_offers_restart_and_copy", async () => {
   await user.click(restart!);
   await user.click(actions.getByRole("button", { name: "Đóng" }));
   expect(api.calls.map(call => call.name)).toEqual(expect.arrayContaining(["appRestart", "windowClose"]));
+});
+
+// S-GL-12
+// S-GL-13
+test("settings_failure_uses_system_language_and_retranslates", async () => {
+  const browserLanguage = vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+  onTestFinished(() => { browserLanguage.mockRestore(); });
+  renderWithApi(<App />, previewFake("startup-settings-error"));
+
+  const failure = await screen.findByRole("alert");
+  expect.soft(failure, "startup error follows the browser language").toHaveTextContent("Couldn't read or write a file");
+  act(() => setLanguage("vi"));
+  expect(failure).toHaveTextContent("Không đọc hoặc ghi được tệp");
 });
 
 // S-GL-12
