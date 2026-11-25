@@ -275,6 +275,15 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-UX-12 | **ACCEPTED GAP**: Accepted gap: planned in M18-T15 |
 | S-UX-13 | **ACCEPTED GAP**: Accepted gap: planned in M18-T14 |
 | S-UX-14 | **ACCEPTED GAP**: Accepted gap: planned in M18-T11 |
+| S-HD-1 | **ACCEPTED GAP**: Accepted gap: planned in M19-T01 |
+| S-HD-2 | **ACCEPTED GAP**: Accepted gap: planned in M19-T02 |
+| S-HD-3 | **ACCEPTED GAP**: Accepted gap: planned in M19-T03 |
+| S-HD-4 | **ACCEPTED GAP**: Accepted gap: planned in M19-T04 |
+| S-HD-5 | **ACCEPTED GAP**: Accepted gap: planned in M19-T05 |
+| S-IMG-1 | **ACCEPTED GAP**: Accepted gap: planned in M19-T07 |
+| S-IMG-2 | **ACCEPTED GAP**: Accepted gap: planned in M19-T08 |
+| S-IMG-3 | **ACCEPTED GAP**: Accepted gap: planned in M19-T06 |
+| S-IMG-4 | **ACCEPTED GAP**: Accepted gap: planned in M19-T09 |
 
 ## Accepted gaps
 
@@ -354,6 +363,16 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UX-12: Accepted gap: planned in M18-T15
 - S-UX-13: Accepted gap: planned in M18-T14
 - S-UX-14: Accepted gap: planned in M18-T11
+
+- S-HD-1: Accepted gap: planned in M19-T01
+- S-HD-2: Accepted gap: planned in M19-T02
+- S-HD-3: Accepted gap: planned in M19-T03
+- S-HD-4: Accepted gap: planned in M19-T04
+- S-HD-5: Accepted gap: planned in M19-T05
+- S-IMG-1: Accepted gap: planned in M19-T07
+- S-IMG-2: Accepted gap: planned in M19-T08
+- S-IMG-3: Accepted gap: planned in M19-T06
+- S-IMG-4: Accepted gap: planned in M19-T09
 
 ## Checked by hand
 

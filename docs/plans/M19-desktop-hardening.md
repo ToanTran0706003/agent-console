@@ -1,0 +1,290 @@
+# M19 — Desktop vững & ảnh trong chat (Desktop hardening and images in chat) Implementation Plan
+
+Five promises that answer why users left a competitor (data lost by an update, silent telemetry, flashing console
+windows, a database that grows without end) and the chat images users expect: thumbnails in the message box and in the
+transcript, the images an agent reads, and a viewer.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development or superpowers:executing-plans.
+> Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:** S-HD-1..5 and S-IMG-1..4 (SPEC §25). Approved by the user 25/11/2026 ("oke duyệt"); runs right after M13,
+before M14 (ROADMAP letter K). Tasks are ordered by value ÷ effort.
+
+**Done criteria:**
+- No test touches the user's real data folder, real database or network: every test uses a `TempDir` and the existing
+  fakes; the guard tests of T02/T03 read source files only.
+- No data loss: a failed backup migrates nothing (`backup_failure_blocks_migration`, T01); compaction deletes no row
+  (`compact_keeps_every_row`, T05).
+- No new crate, npm package, Windows feature, Tauri plugin or capability. ARCHITECTURE §1 is unchanged.
+- `npm run check` is green and `node scripts/traceability.mjs --check` passes with S-HD-1..5 and S-IMG-1..4 covered.
+- UI tasks get screenshots light/dark × vi/en.
+
+**Architecture:** ARCHITECTURE §21 (added by T00).
+- **Core:** `db/backup.rs` (new, T01), `storage.rs` (new, T05), `chat_image.rs` (new, T06); caps in
+  `agents/claude.rs` and `agents/codex.rs` (T04); `open.rs` gains `reveal_file` and `open_file` (T09).
+- **Guards:** `crates/ac-core/tests/source_guards.rs` (new, T02 + T03) scans `crates/ac-core/src` and `src-tauri/src`.
+- **IPC:** new `storage_info`, `storage_compact`, `chat_image`, `reveal_file`, `open_file`. No new event.
+- **UI:** `ui/src/features/chat/images/` (new): `useChatImage.ts` (cache), `ImageTile.tsx`, `ImageViewerDialog.tsx`.
+
+**Tech stack:** Rust (rusqlite `VACUUM INTO`, existing `proc::cmd`, `files::image_mime`), Tauri 2 commands, React 19 +
+TS, Vitest. The viewer reuses `ui/src/features/files/ImageView.tsx`.
+
+**Spec:** SPEC §25 (added by T00); amended: S-CH-2, S-CH-4. Reused: S-DT-9 (viewer zoom), S-BG-2 (no path built from a
+request without an allow-list), S-SE-2 (settings rows).
+
+---
+
+### Task M19-T00 (D): Spec, architecture, traceability
+
+**Files:** `docs/product/SPEC.md` (§25), `docs/architecture/ARCHITECTURE.md` (§21), `docs/product/TRACEABILITY.md`
+(accepted gaps "planned in M19-Tnn" for S-HD-1..5, S-IMG-1..4), `docs/plans/ROADMAP.md`.
+
+- [ ] SPEC §25 and ARCHITECTURE §21 as in this plan; `node scripts/traceability.mjs --check` green.
+
+---
+
+### Task M19-T01 (R): Back up the database before a schema change
+
+**Files:** `crates/ac-core/src/db/backup.rs` (new), `crates/ac-core/src/db/mod.rs` (`migrate` calls it),
+`src-tauri/src/state.rs` (startup error text names the backup or the folder), `ui/src/i18n/{vi,en}.ts` only if the
+startup error screen needs new keys.
+
+**Depends:** T00. **Flags:** migration, data loss → CEO security/data review.
+
+**Interfaces:**
+```rust
+/// Called by `migrate` before `to_latest`, only for a file database whose user_version is > 0 and < latest.
+pub(crate) fn backup_before_migration(conn: &Connection, db_path: &Path, from: usize) -> Result<Option<PathBuf>>;
+// writes <db_dir>/db-backups/agent-console-v<from>-<yyyymmdd-HHMMss>.db with `VACUUM INTO ?1` (path bound, never
+// formatted into SQL); creates the folder; refuses to overwrite (adds -2, -3 … on a clash).
+pub(crate) fn prune_backups(dir: &Path, keep: usize) -> Result<()>;   // keep = 3, newest by file name; after success only
+```
+- `Db::open(path)` passes the path down (`Db::init` gains `Option<&Path>`; in-memory passes `None`).
+- Migration failure: `CoreError::Invalid("database migration failed: … The data as it was is in <backup path>")`.
+- Backup failure: `CoreError::Invalid("could not back up the database before updating it: <io error>. Free some
+  space in <folder> and start again.")`, and `to_latest` is not called.
+
+- [ ] **Failing tests** (`// S-HD-1`, in `db/backup.rs`, all in a `TempDir`): `old_schema_is_copied_before_migrating`
+  (open_at_version(N-1), add a row, Db::open → backup exists, opens at version N-1 with the row), `new_database_is_not_copied`,
+  `current_schema_is_not_copied`, `backup_failure_blocks_migration` (db-backups is a file, so the folder cannot be
+  made → error, user_version unchanged), `only_three_backups_are_kept`, `backup_path_is_bound_not_formatted` (a folder
+  name with `'` works).
+- [ ] **Verify:** `cargo test -p ac-core --all-features db::backup`; `npm run check`.
+
+**Review:** the copy is complete with WAL content (VACUUM INTO reads through the connection); nothing runs between
+backup and migration that could write. **Benchmark:** t3code copies main/WAL/SHM before a trial migration; ours is one
+consistent file.
+
+---
+
+### Task M19-T02 (R+U): No telemetry, enforced
+
+**Files:** `crates/ac-core/tests/source_guards.rs` (new), `ui/src/spec.test.tsx` (or a new
+`ui/src/noNetwork.test.ts`), `ui/src/features/settings/panes/about/index.tsx`, `ui/src/i18n/settings/hd02.{vi,en}.ts`
+(new).
+
+**Depends:** T00.
+
+**Interfaces:**
+- `source_guards.rs::network_apis_are_allow_listed`: walks `crates/ac-core/src` and `src-tauri/src` (skipping
+  `#[cfg(test)]` modules: the file part after the first `#[cfg(test)]` line, and `tests/`), finds
+  `TcpStream::connect`, `TcpListener::bind`, `UdpSocket::bind`, `UdpSocket::connect`, `tokio::net::`, `.connect(tls)`,
+  `reqwest`, `ureq`, `hyper`, and compares `(file, pattern)` with an allow-list in the test, each entry with its reason:
+  `team/http.rs` loopback tool server; `hosts/ports.rs` loopback port pick; `monitor/info.rs` UDP connect that sends no
+  packet (route lookup only); `pgclient/connect.rs` the user's database.
+- `noNetwork.test.ts`: scans `ui/src/**/*.{ts,tsx}` outside tests for `fetch(`, `XMLHttpRequest`, `WebSocket`,
+  `EventSource`, `sendBeacon`; allow-list: `features/background/firstFrame.ts` (`acbg` scheme only).
+- About: one row "Quyền riêng tư" / "Privacy" with the S-HD-2 sentence.
+
+- [ ] **Failing tests** (`// S-HD-2`): the two guards (each first proven red by adding a temporary `fetch("https://x")`
+  / `TcpStream::connect` line, recorded in the red log), `about_states_no_telemetry` (vi + en).
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test source_guards`; `npm --prefix ui test -- src/noNetwork.test.ts
+  src/features/settings/panes/about`; `npm run check`.
+
+**Benchmark:** t3code shipped telemetry on by default and removed its "no telemetry" line (#4123); ours is a test.
+
+---
+
+### Task M19-T03 (R): Every process hidden, no symbolic links
+
+**Files:** `crates/ac-core/tests/source_guards.rs`, `docs/RELEASE.md` (clean-account install step).
+
+**Depends:** T02 (same file).
+
+**Interfaces:**
+- `process_starts_use_the_helper`: in non-test code of `crates/ac-core/src` and `src-tauri/src`, `Command::new(` may
+  appear only in `proc.rs` (the helper) and `CommandBuilder::new(` only in `pty.rs`; `std::process::Command` /
+  `tokio::process::Command` imports elsewhere must come with `proc::cmd`. Fails with the file and line.
+- `helper_sets_create_no_window`: `proc::cmd` source contains `creation_flags(CREATE_NO_WINDOW)` and
+  `CREATE_NO_WINDOW = 0x0800_0000`.
+- `no_symbolic_links`: no `symlink_file`, `symlink_dir`, `std::os::windows::fs::symlink`, `mklink /D`, `mklink` without
+  `/J`, in non-test code. Junctions (`mklink /J`, S-WT linked paths) stay allowed.
+- RELEASE.md: "Install on a clean Windows user account (no Developer Mode, not an administrator); start one Chat and one
+  Terminal session; no console window flashes."
+
+- [ ] **Failing tests** (`// S-HD-3`): the three guards, each proven red with a temporary offending line.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test source_guards`; `npm run check`.
+
+**Benchmark:** t3code flashed 43 `cmd.exe` windows every 5 minutes (#2537) and broke without Developer Mode (#14325).
+
+---
+
+### Task M19-T04 (R): Bounded stored events
+
+**Files:** `crates/ac-core/src/agents/mod.rs` (`cap_text`, `cap_json`), `agents/claude.rs` (ToolStarted input,
+FileChanged diff), `agents/codex.rs` (FileChanged diff, command input).
+
+**Depends:** T00.
+
+**Interfaces:**
+```rust
+pub const MAX_STORED_VALUE: usize = 64 * 1024;   // bytes, per JSON string value of a tool input
+pub const MAX_STORED_DIFF: usize = 512 * 1024;
+pub fn cap_text(s: &str, max: usize) -> String;  // cut at a char boundary, then the marker "… [+N]"
+pub fn cap_json(v: &Value, max: usize) -> Value; // every string value capped, structure kept
+```
+- The marker is language-free (`… [+N]`, N = characters left out) because the core has no i18n; the UI shows it as is.
+
+- [ ] **Failing tests** (`// S-HD-4`): `cap_text_keeps_char_boundary` (Vietnamese and emoji at the cut),
+  `cap_json_keeps_structure`, `claude_write_input_is_capped` (replay a fixture line with a 200 KiB Write content),
+  `codex_diff_is_capped`, `small_values_unchanged`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features agents::`; `npm run check`.
+
+**Review:** no consumer needs the whole input (ledger draft already cuts at 1 700 chars; handoff never reads it).
+
+---
+
+### Task M19-T05 (R+U): App data size and Compact
+
+**Files:** `crates/ac-core/src/storage.rs` (new), `crates/ac-core/src/lib.rs`, `src-tauri/src/commands/system.rs`,
+`src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/features/settings/panes/advanced/index.tsx`,
+`ui/src/features/settings/panes/advanced/AppData.tsx` (new) + test, `ui/src/i18n/settings/hd05.{vi,en}.ts` (new).
+
+**Depends:** T01 (backups folder).
+
+**Interfaces:**
+```rust
+#[derive(TS)] pub struct StorageInfo { pub db_bytes: u64 /* db + -wal */, pub backups_bytes: u64, pub free_bytes: u64, pub folder: String }
+#[derive(TS)] pub struct CompactResult { pub before: u64, pub after: u64 }
+storage_info() -> StorageInfo;          // file sizes + GetDiskFreeSpaceExW via the existing monitor disk code
+storage_compact() -> CompactResult;     // refuses with code storage_space when free_bytes < db_bytes;
+                                        // `PRAGMA wal_checkpoint(TRUNCATE); VACUUM;` under the one connection lock
+```
+- UI: group "Dữ liệu ứng dụng" with three numbers, **Thu gọn** (busy text "Đang thu gọn…", result "Đã giải phóng {size}"
+  or "Không có gì để thu gọn"), **Mở thư mục** (existing `openFolder`). Error `storage_space` translated with the needed
+  size.
+
+- [ ] **Failing tests** (`// S-HD-5`): core `compact_keeps_every_row`, `compact_shrinks_after_delete`,
+  `compact_refused_without_space` (injected free-space reader), `info_counts_wal_and_backups`; UI `app_data_shows_sizes`,
+  `compact_shows_freed`, `compact_nothing_to_do`, `compact_space_error_translated`; Fake parity test.
+- [ ] **Verify:** `cargo test -p ac-core --all-features storage`; `npm --prefix ui test -- src/features/settings/panes/advanced`;
+  `npm run check`.
+
+**Benchmark:** t3code's database reached 33 GB in 7 weeks and its fix was a CLI `t3 doctor`; ours is one button.
+
+---
+
+### Task M19-T06 (R): Reading chat images safely
+
+**Files:** `crates/ac-core/src/chat_image.rs` (new), `crates/ac-core/src/files.rs` (`image_mime` becomes `pub(crate)`),
+`crates/ac-core/src/agents/mod.rs` (`Attachment::from_path` classifies by content), `crates/ac-core/src/lib.rs`,
+`src-tauri/src/commands/sessions.rs`, `src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/ipc/errorText.ts`,
+`ui/src/i18n/settings/img.{vi,en}.ts` (new).
+
+**Depends:** T00. **Flags:** security (reads files) → CEO security review.
+
+**Interfaces:**
+```rust
+#[derive(TS)] pub struct ChatImage { pub mime: String, pub data: String /* base64 */, #[ts(type="number")] pub size: u64 }
+chat_image(session_id: String, path: String) -> ChatImage;   // error code image_refused, image_missing
+```
+- Allowed when all hold: absolute path after `dunce`-free canonicalisation (`std::fs::canonicalize`, then strip `\\?\`);
+  regular file (no symlink, no reparse point: reuse `background::open_regular` logic); ≤ 20 MB; `image_mime` is png,
+  jpeg, gif or webp; and the canonical path is under the session's worktree, under `<app data>\pasted`, or equal to a path
+  the session's transcript names in a `UserMessage.attachments` entry or a `ToolStarted` input `file_path` of a tool
+  named `Read`.
+- `Attachment::from_path`: image when `image_mime` says so (the extension no longer decides).
+
+- [ ] **Failing tests** (`// S-IMG-3`): `worktree_image_allowed`, `pasted_image_allowed`, `transcript_attachment_allowed`,
+  `read_tool_path_allowed`, `other_path_refused`, `svg_refused`, `renamed_text_refused` (a `.png` that is text),
+  `symlink_refused`, `too_large_refused`, `other_sessions_attachment_refused`; `attachment_classified_by_content`
+  (`// S-IMG-1`); Fake parity.
+- [ ] **Verify:** `cargo test -p ac-core --all-features chat_image`; `npm --prefix ui test -- src/ipc`; `npm run check`.
+
+---
+
+### Task M19-T07 (U): Thumbnails in the message box
+
+**Files:** `ui/src/features/chat/images/useChatImage.ts` (new, cache), `ui/src/features/chat/images/ImageTile.tsx` (new),
+`ui/src/features/chat/Composer.tsx`, `ui/src/features/chat/chat.css`, tests.
+
+**Depends:** T06.
+
+**Interfaces:**
+```ts
+export function useChatImage(sessionId: string, path: string, visible: boolean): { url?: string; state: "loading" | "ready" | "missing" | "refused" };
+// LRU: ≤ 64 entries or 96 MB of decoded base64; entries on screen are pinned; URL.revokeObjectURL on eviction and unmount.
+export function ImageTile(props: { sessionId: string; path: string; size: 56 | 80; onOpen(): void; onRemove?(): void }): JSX.Element;
+```
+- A chip becomes a tile only when `chat_image` answers `ready`; otherwise the existing file chip.
+
+- [ ] **Failing tests** (`// S-IMG-1`): `pasted_image_shows_thumbnail`, `non_image_keeps_chip`, `refused_keeps_chip`,
+  `remove_from_thumbnail`, `click_opens_viewer`, `cache_evicts_oldest_offscreen` (unit).
+- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`. Screenshots.
+
+---
+
+### Task M19-T08 (U): Images in the transcript
+
+**Files:** `ui/src/features/chat/MessageBubble.tsx`, `ui/src/features/chat/ToolRunGroup.tsx`,
+`ui/src/features/chat/Transcript.tsx` (session id down), `ui/src/features/chat/chat.css`, tests.
+
+**Depends:** T07.
+
+**Interfaces:**
+- `MessageBubble` attachments: 80 px tiles; gone → chip + "Ảnh không còn".
+- `ToolRunGroup`: a finished, ok `Read` row whose `file_path` is an image (by `chat_image`) shows one tile under the row.
+- Markdown `img`: `src` that is an absolute Windows path or a relative path (no scheme) → tile up to 384 px via
+  `chat_image(session, resolved)`; any `scheme:` (http, https, data, file, blob) → the description only, as today.
+- Lazy: one shared `IntersectionObserver` (128 px margin); placeholder keeps the box size.
+
+- [ ] **Failing tests** (`// S-IMG-2`): `sent_images_show_tiles`, `missing_image_shows_chip_note`,
+  `read_tool_shows_image`, `failed_read_shows_nothing`, `local_markdown_image_shown`, `remote_markdown_image_stays_text`
+  (http, https, data), `tiles_keep_size_while_loading`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`. Screenshots.
+
+---
+
+### Task M19-T09 (U+R): Image viewer
+
+**Files:** `ui/src/features/chat/images/ImageViewerDialog.tsx` (new) + test, `ui/src/features/files/ImageView.tsx`
+(accepts an existing blob URL), `crates/ac-core/src/open.rs` (`reveal_file`, `open_file`), `src-tauri/src/commands/system.rs`,
+`src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/i18n/settings/img.{vi,en}.ts`.
+
+**Depends:** T08.
+
+**Interfaces:**
+```rust
+pub fn reveal_file(path: &Path) -> Result<()>;  // explorer.exe /select,<path> through proc::cmd; path must exist
+pub fn open_file(path: &Path) -> Result<()>;    // explorer.exe <path> (default app); refuses a folder or an .exe/.bat/.cmd/.ps1/.lnk
+```
+- Commands `reveal_file(session_id, path)` and `open_file(session_id, path)` apply the S-IMG-3 allow-list first.
+- Dialog: `Modal` with a wide width; ← → over the session's images in transcript order ("3 / 7"); Esc; Ctrl wheel,
+  Ctrl + − 0 from `ImageView`; actions Sao chép ảnh (canvas → `ClipboardItem` image/png), Mở bằng ứng dụng mặc định,
+  Hiện trong thư mục.
+
+- [ ] **Failing tests** (`// S-IMG-4`): `arrows_step_through_session_images`, `escape_closes`, `copy_writes_png`,
+  `open_and_reveal_call_core`, `counter_reads_position`; core `reveal_argv_selects_file`, `open_file_refuses_programs`,
+  `open_file_refuses_outside_allow_list`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features open::`; `npm --prefix ui test -- src/features/chat/images`;
+  `npm run check`. Screenshots.
+
+**Benchmark:** Orca's pan/zoom dialog (fit ↔ actual, ← →, Copy as PNG, open/reveal); ours adds the allow-list and keeps
+network images off.
+
+---
+
+### Task M19-T10: Close the milestone
+
+- [ ] Every S-HD/S-IMG gap line removed; `node scripts/traceability.mjs --check` green.
+- [ ] ARCHITECTURE §21 matches what was built; ROADMAP ticked; CEO re-runs `npm run check`.
