@@ -233,11 +233,20 @@ chat_image(session_id: String, path: String) -> ChatImage;   // error code image
   named `Read`.
 - `Attachment::from_path`: image when `image_mime` says so (the extension no longer decides).
 
-- [ ] **Failing tests** (`// S-IMG-3`): `worktree_image_allowed`, `pasted_image_allowed`, `transcript_attachment_allowed`,
+- [x] **Failing tests** (`// S-IMG-3`): `worktree_image_allowed`, `pasted_image_allowed`, `transcript_attachment_allowed`,
   `read_tool_path_allowed`, `other_path_refused`, `svg_refused`, `renamed_text_refused` (a `.png` that is text),
   `symlink_refused`, `too_large_refused`, `other_sessions_attachment_refused`; `attachment_classified_by_content`
   (`// S-IMG-1`); Fake parity.
-- [ ] **Verify:** `cargo test -p ac-core --all-features chat_image`; `npm --prefix ui test -- src/ipc`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features chat_image`; `npm --prefix ui test -- src/ipc`; `npm run check`.
+> NOTE (25/11, CEO): roots are the session's `cwd`, its worktree path and `<data>\pasted` (`chat_image::PASTED_DIR`);
+> all are compared after `fs::canonicalize` (the `\?\` form on both sides, so nothing is stripped). A `..` or relative
+> path is refused before the disk is touched; a transcript name counts only when absolute. A missing file answers
+> `image_missing` only when the session could show that path, else `image_refused` (no probing of other folders).
+> `symlink_refused` uses a junction (a file symlink needs rights a standard account lacks). Error codes `ImageRefused`,
+> `ImageMissing` added to error.rs; their texts sit in `st08` with every other code, so `img.{vi,en}.ts` is not created
+> yet (T07 adds it with its first own string). Two tests changed because content now decides: claude.rs
+> `encode_user_keeps_unicode_and_attachments` and chat_send.rs `oversized_image…` now write a real PNG header.
+> Red: 8/13 failed with stubs (the refuse-only tests pass on a refuse-all stub by design). Security review: CEO.
 
 ---
 

@@ -38,6 +38,17 @@ pub async fn session_compact(app: AppHandle, id: String) -> Result<(), String> {
     blocking(move || core.chat.compact(&id)).await
 }
 
+/// S-IMG-3: a picture the session may show, read through the core's checks.
+#[tauri::command]
+pub async fn chat_image(
+    app: AppHandle,
+    session_id: String,
+    path: String,
+) -> Result<ac_core::chat_image::ChatImage, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat_image(&session_id, &path)).await
+}
+
 #[tauri::command]
 pub async fn sessions_list(app: AppHandle) -> Result<Vec<Session>, String> {
     let core = state::core(&app)?;

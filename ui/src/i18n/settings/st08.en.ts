@@ -149,4 +149,6 @@ export default {
   "error.code.watchdog_local_unsupported": "This action isn't supported on this computer",
   "error.code.watchdog_processes_changed": "The processes changed. Review them and try again.",
   "error.code.storage_space": "Not enough free disk space to compact. At least the database's size must be free.",
+  "error.code.image_refused": "This image cannot be shown.",
+  "error.code.image_missing": "Image no longer available.",
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

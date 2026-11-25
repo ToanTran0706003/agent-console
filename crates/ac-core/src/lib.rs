@@ -3,6 +3,7 @@ pub mod admit;
 pub mod agents;
 pub mod auth;
 pub mod background;
+pub mod chat_image;
 pub mod cleanup;
 pub mod commit_message;
 pub mod db;

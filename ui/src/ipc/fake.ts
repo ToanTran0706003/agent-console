@@ -1,3 +1,4 @@
+import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
 import type { Account } from "../bindings/Account";
@@ -3084,6 +3085,16 @@ export class FakeApi implements Api {
     const path = this.nextPickedSavePath;
     this.nextPickedSavePath = null;
     return path;
+  }
+
+  /** Pictures the fake shows, by path; any other path is refused as the core would refuse it. */
+  chatImages = new Map<string, ChatImage>();
+
+  async chatImage(sessionId: string, path: string): Promise<ChatImage> {
+    this.log("chatImage", sessionId, path);
+    const image = this.chatImages.get(path);
+    if (!image) throw new Error(`[image_refused] the picture cannot be shown: ${path}`);
+    return structuredClone(image);
   }
 
   async attachmentsFromClipboard(): Promise<string[]> {

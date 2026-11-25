@@ -146,7 +146,7 @@ pub fn list_dir(root: &Path, dir: &str) -> Result<Vec<FileEntry>> {
 /// What picture `head` (the start of a file) is, by its first bytes and never by the name: png, jpeg, gif and webp have a
 /// signature; for the two-letter bmp and for the ico the next field has to make sense as well. An svg is text, so it has to
 /// be named `*.svg` too, or a `.html` or `.md` file with an `<svg>` in it would stop being shown as the text it is.
-fn image_mime(head: &[u8], path: &str) -> Option<&'static str> {
+pub(crate) fn image_mime(head: &[u8], path: &str) -> Option<&'static str> {
     let le32 = |at: usize| {
         head.get(at..at + 4)
             .and_then(|b| b.try_into().ok())
