@@ -1012,7 +1012,7 @@ watchdog_act(host_id: String, target: WatchTarget, action: WatchAction) -> ActRe
 - This computer: `Stop` on a session only (the existing session stop). The other actions are refused with "không hỗ trợ
   trên máy này".
 
-- [ ] **Failing tests** (`// S-UB-10`):
+- [x] **Failing tests** (`// S-UB-10`):
   - `signal_script_constant`;
   - `mismatch_skips_pid` (a changed start time, a changed command line);
   - `pid1_and_other_users_refused`;
@@ -1023,11 +1023,22 @@ watchdog_act(host_id: String, target: WatchTarget, action: WatchAction) -> ActRe
   - `local_session_stop_only`;
   - `action_logged_without_cmdline`;
   - `fake_watchdog_act`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- hosts::watchdog`; `npm --prefix ui test -- src/ipc/fake.watchdog.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- hosts::watchdog`; `npm --prefix ui test -- src/ipc/fake.watchdog.test.ts`;
   `npm run check`.
 
 **Review:** security (no `sudo`, the user's own processes only, a match before every signal); data loss (stop and force stop
 only on a click, with the count shown).
+
+> NOTE (25/11, CEO rulings on review 1): the targets carry the identity the user saw —
+> `WatchTarget::Process { pid, start_ticks, fingerprint }`, `WatchTarget::Session { session_id, procs: Vec<ProcIdentity> }`,
+> `ProcIdentity { pid, start_ticks, fingerprint }`, and `ProcInfo.fingerprint: Option<String>` (sha256 of the command line,
+> never the line itself). The core still checks them against its last scan and refuses the whole action when any differs
+> (`watchdog_processes_changed`). The final start-time re-read and `kill` run on one line of one remote script; a
+> microsecond window remains (no pidfd from a shell over ssh) — accepted. ForceStop re-checks the identities stored by the
+> earlier Stop, so a child reparented out of the tmux tree is still reached. Pids without a scan fingerprint are refused.
+> Accepted limits: the frozen flag lives in the core's memory only (lost on app restart; the plan does not require
+> persistence). For T23: the local Stop is `sleep_session`; for a team lead or worker it also clears that member's queued
+> team work, so the T23 confirm must say so.
 
 ### Task M13-T19 (R): SSH key helper
 

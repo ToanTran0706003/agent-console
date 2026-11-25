@@ -125,6 +125,7 @@ export type Seed = {
   scans: Record<string, ScanResult>;
   hosts: Host[];
   watchdogReport: Omit<import("../bindings/WatchdogReport").WatchdogReport, "hostId">;
+  watchdogStopSurvivors?: number[];
   rebootCheck: Pick<import("../bindings/RebootCheck").RebootCheck,
     "permission" | "sudoersHint" | "liveTmux" | "dirty" | "rebootRequired" | "updates" | "securityUpdates">;
   rebootPhases?: import("../bindings/Phase").Phase[];

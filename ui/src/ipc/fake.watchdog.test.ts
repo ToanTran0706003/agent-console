@@ -1,5 +1,8 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import type { WatchTarget } from "../bindings/WatchTarget";
 import { FakeApi } from "./fake";
+
+afterEach(() => vi.useRealTimers());
 
 // S-UB-11
 it("fake_set_limits", async () => {
@@ -35,4 +38,56 @@ it("fake_watchdog_report", async () => {
   expect((await api.watchdogReport("ssh:demo")).owner).toEqual([]);
   expect((await api.watchdogReport("local")).ok).toBe(false);
   await expect(api.watchdogReport("ssh:missing")).rejects.toThrow(/not found/);
+});
+
+// S-UB-10
+it("fake_watchdog_act", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  const identity = { pid: 42, start_ticks: 123, fingerprint: "a".repeat(64) };
+  const process = { kind: "process", ...identity } as const;
+  await expect(api.watchdogAct("ssh:demo", process, "freeze")).rejects.toThrow(/watchdog_processes_changed/);
+  await expect(api.watchdogAct("local", process, "stop"))
+    .rejects.toThrow(/watchdog_local_unsupported/);
+  const session = (await api.sessionsList()).find(s => s.host_id === "local")!;
+  await api.watchdogAct("local", { kind: "session", session_id: session.id, procs: [] }, "stop");
+  expect((await api.sessionsList()).find(s => s.id === session.id)?.state).toBe("sleeping");
+
+  api.seed.sessions.find(s => s.id === session.id)!.host_id = "ssh:demo";
+  api.seed.watchdogReport.procs = [
+    { pid: 42, ppid: 2, uid: 1000, startTicks: 123, rssMb: 1, cpuPct: 0, elapsedS: 5, comm: "demo", args: "", fingerprint: identity.fingerprint },
+  ];
+  api.seed.watchdogReport.owner = [[42, session.id]];
+  const target = { kind: "session", session_id: session.id, procs: [identity] } satisfies WatchTarget;
+  expect((await api.watchdogAct("ssh:demo", target, "force_stop")).refused).toEqual([42]);
+  expect((await api.watchdogAct("ssh:demo", target, "freeze")).signalled).toEqual([42]);
+  expect((await api.sessionsList()).find(s => s.id === session.id)?.watchdog_frozen).toBe(true);
+  api.seed.watchdogStopSurvivors = [42];
+  expect((await api.watchdogAct("ssh:demo", target, "stop")).still_alive_after_stop).toBe(true);
+  vi.advanceTimersByTime(9_999);
+  expect((await api.watchdogAct("ssh:demo", target, "force_stop")).refused).toEqual([42]);
+  vi.advanceTimersByTime(1);
+  expect((await api.watchdogAct("ssh:demo", target, "force_stop")).signalled).toEqual([42]);
+  expect((await api.sessionsList()).find(s => s.id === session.id)?.watchdog_frozen).toBeUndefined();
+});
+
+// S-UB-10
+it("fake_force_stop_refuses_changed_identity", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  await api.hostsAddSsh("demo");
+  const session = (await api.sessionsList()).find(s => s.host_id === "local")!;
+  const proc = { pid: 42, ppid: 2, uid: 1000, startTicks: 123, rssMb: 1, cpuPct: 0, elapsedS: 5, comm: "demo", args: "", fingerprint: "a".repeat(64) };
+  api.seed.watchdogReport.procs = [proc];
+  api.seed.watchdogReport.owner = [[42, session.id]];
+  api.seed.watchdogStopSurvivors = [42];
+  const target = { kind: "process", pid: 42, start_ticks: 123, fingerprint: proc.fingerprint } as const;
+  expect((await api.watchdogAct("ssh:demo", target, "stop")).still_alive_after_stop).toBe(true);
+  vi.advanceTimersByTime(10_000);
+  proc.fingerprint = "b".repeat(64);
+  expect(await api.watchdogAct("ssh:demo", target, "force_stop")).toMatchObject({
+    signalled: [],
+    skipped_changed: [42],
+  });
 });

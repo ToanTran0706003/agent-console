@@ -51,6 +51,8 @@ struct SessionEvents {
     inner: Arc<dyn EventSink>,
     activity: Mutex<ActivityEmissions>,
     team_signal: OnceLock<Arc<crate::team::wait::TeamSignal>>,
+    // ponytail: the frozen flag is kept in memory and resets when the app restarts.
+    watchdog_frozen: Mutex<HashMap<String, (String, HashSet<u32>)>>,
 }
 
 impl SessionEvents {
@@ -63,7 +65,7 @@ impl SessionEvents {
     /// `force`: announce even when only `updated_at` moved within the 30 s window. An append is compared with the
     /// card last ANNOUNCED (not the row before it), so an activity skipped by the window surfaces with the first
     /// append after it, and a stale snapshot announced out of order is corrected by the next append.
-    fn emit_session_changed(&self, session: Session, force: bool) {
+    fn emit_session_changed(&self, mut session: Session, force: bool) {
         let (clock, slot) = {
             let mut activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
             let slot = activity.last.entry(session.id.clone()).or_default().clone();
@@ -73,6 +75,7 @@ impl SessionEvents {
         // UI got last (two appends racing cannot record one order and announce the other). Other sessions never wait.
         // ponytail: an entry re-created by an announcement racing a delete stays; prune by age if that ever matters.
         let mut last = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        self.set_watchdog_flag(&mut session);
         let now = clock();
         let quiet = last.as_ref().is_some_and(|(at, card)| {
             now.duration_since(*at) < ACTIVITY_EMIT_EVERY
@@ -94,6 +97,15 @@ impl SessionEvents {
             .unwrap_or_else(PoisonError::into_inner)
             .last
             .remove(id);
+        self.watchdog_frozen.lock().unwrap().remove(id);
+    }
+
+    fn set_watchdog_flag(&self, session: &mut Session) {
+        let mut frozen = self.watchdog_frozen.lock().unwrap();
+        if matches!(session.state, SessionState::Sleeping | SessionState::Exited) {
+            frozen.remove(&session.id);
+        }
+        session.watchdog_frozen = frozen.contains_key(&session.id).then_some(true);
     }
 }
 
@@ -338,6 +350,7 @@ impl SessionService {
             sink: SessionEvents {
                 inner: sink,
                 team_signal: OnceLock::new(),
+                watchdog_frozen: Mutex::default(),
                 activity: Mutex::new(ActivityEmissions {
                     clock: Arc::new(Instant::now),
                     last: HashMap::new(),
@@ -353,6 +366,12 @@ impl SessionService {
             weak_self: weak.clone(),
             lifecycle_stopped: AtomicBool::new(false),
         });
+        service
+            .db
+            .2
+            .lock()
+            .unwrap()
+            .track_frozen_sessions(Arc::downgrade(&service));
         hooks::lifecycle::start(&service);
         service
     }
@@ -706,6 +725,7 @@ impl SessionService {
             limits: Some(Default::default()),
             team_limits: Some(Default::default()),
             reconnect: None,
+            watchdog_frozen: None,
             team,
             id: new_id(),
             project_id: project.id.clone(),
@@ -887,6 +907,7 @@ impl SessionService {
         let mut sessions = queries::list(&self.db.conn())?;
         for session in &mut sessions {
             session.reconnect = self.runtime.reconnect_plan(&session.id);
+            self.sink.set_watchdog_flag(session);
         }
         Ok(sessions)
     }
@@ -959,7 +980,61 @@ impl SessionService {
     pub fn get(&self, id: &str) -> Result<Session> {
         let mut session = queries::get(&self.db.conn(), id)?;
         session.reconnect = self.runtime.reconnect_plan(id);
+        self.sink.set_watchdog_flag(&mut session);
         Ok(session)
+    }
+
+    pub(crate) fn watchdog_frozen_changed(&self, host: &str, id: &str, pids: &[u32], frozen: bool) {
+        let changed = {
+            let mut sessions = self.sink.watchdog_frozen.lock().unwrap();
+            let was_frozen = sessions.contains_key(id);
+            if frozen {
+                sessions
+                    .entry(id.into())
+                    .or_insert_with(|| (host.into(), HashSet::new()))
+                    .1
+                    .extend(pids);
+            } else if let Some((_, current)) = sessions.get_mut(id) {
+                current.retain(|pid| !pids.contains(pid));
+                if current.is_empty() {
+                    sessions.remove(id);
+                }
+            }
+            was_frozen != sessions.contains_key(id)
+        };
+        if !changed {
+            return;
+        }
+        if let Ok(session) = self.get(id) {
+            self.sink.emit(CoreEvent::SessionChanged(session));
+        }
+    }
+
+    pub(crate) fn watchdog_prune_frozen(&self, host: &str) {
+        let cleared = {
+            let reports = self.db.2.lock().unwrap();
+            let Some((_, report)) = reports.get(host).filter(|(_, report)| report.ok) else {
+                return;
+            };
+            let mut frozen = self.sink.watchdog_frozen.lock().unwrap();
+            let mut cleared = Vec::new();
+            frozen.retain(|id, (session_host, pids)| {
+                if session_host != host {
+                    return true;
+                }
+                pids.retain(|pid| report.procs.iter().any(|proc| proc.pid == *pid));
+                if pids.is_empty() {
+                    cleared.push(id.clone());
+                }
+                !pids.is_empty()
+            });
+            cleared
+        };
+        for id in cleared {
+            if let Ok(session) = self.get(&id) {
+                self.sink.emit(CoreEvent::SessionChanged(session));
+            }
+        }
     }
 
     /// Whether the transcript holds the notice `text` already: for a notice that is raised once per session.

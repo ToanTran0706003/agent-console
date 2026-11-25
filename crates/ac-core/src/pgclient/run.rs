@@ -1111,11 +1111,7 @@ async fn execute(
             session.parser_settings(tab, transaction).await?;
             let started = Instant::now();
             if let Some(explain) = explain {
-                let prefix = if explain.analyze {
-                    "EXPLAIN (FORMAT JSON, ANALYZE) "
-                } else {
-                    "EXPLAIN (FORMAT JSON) "
-                };
+                let prefix = explain_prefix(explain.analyze);
                 let query = format!("{prefix}{text}");
                 let raw = tab
                     .command(read_text(&session.client, &query, 1))
@@ -1318,6 +1314,14 @@ fn cancelled() -> DbError {
     )
 }
 
+fn explain_prefix(analyze: bool) -> &'static str {
+    if analyze {
+        "EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS) "
+    } else {
+        "EXPLAIN (FORMAT JSON) "
+    }
+}
+
 fn elapsed_ms(start: Instant) -> u64 {
     start.elapsed().as_millis().try_into().unwrap_or(u64::MAX)
 }
@@ -1329,6 +1333,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // S-DB-11
+    #[test]
+    fn explain_statement_requests_buffers_only_with_analyze() {
+        assert_eq!(explain_prefix(false), "EXPLAIN (FORMAT JSON) ");
+        assert_eq!(
+            explain_prefix(true),
+            "EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS) "
+        );
+    }
 
     // S-DB-3
     #[tokio::test]

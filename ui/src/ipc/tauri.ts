@@ -88,6 +88,10 @@ export class TauriApi implements Api {
   watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport> {
     return invoke("watchdog_report", { hostId });
   }
+
+  watchdogAct(hostId: string, target: import("../bindings/WatchTarget").WatchTarget, action: import("../bindings/WatchAction").WatchAction): Promise<import("../bindings/ActReport").ActReport> {
+    return invoke("watchdog_act", { hostId, target, action });
+  }
   wslDistros(): Promise<import("../bindings/Distro").Distro[]> { return invoke("wsl_distros"); }
   wslExport(name: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob> { return invoke("wsl_export", { name, folder }); }
   wslImport(name: string, tarPath: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob> { return invoke("wsl_import", { name, tarPath, folder }); }

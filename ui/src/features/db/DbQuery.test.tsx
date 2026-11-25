@@ -394,7 +394,7 @@ test("runs an explicit selection and offers cached PostgreSQL identifiers", asyn
 });
 
 // S-DB-6
-test("shows the highest-cost plan node and restores history into the editor", async () => {
+test("shows the highest-own-cost plan node and restores history into the editor", async () => {
   const api = new FakeApi();
   const run = api.dbRun.bind(api);
   vi.spyOn(api, "dbRun").mockImplementation(async (...args) => ({
@@ -404,8 +404,8 @@ test("shows the highest-cost plan node and restores history into the editor", as
   const { editor } = await openQuery(api);
   enterSql(editor, "select 123");
   shortcut(editor, "E", true);
-  expect(await screen.findByText("Chi phí cao nhất")).toBeInTheDocument();
-  expect(screen.getByText("Chi phí cao nhất").closest("summary")).toHaveTextContent("Seq Scan");
+  expect(await screen.findByText("Tốn nhất (chi phí riêng)")).toBeInTheDocument();
+  expect(screen.getByText("Tốn nhất (chi phí riêng)").closest('[role="treeitem"]')).toHaveTextContent("Seq Scan");
   fireEvent.click(screen.getByRole("tab", { name: "Lịch sử" }));
   const entry = await screen.findByRole("button", { name: /select 123/ });
   fireEvent.keyDown(editor, { key: "a", ctrlKey: true });
@@ -415,4 +415,16 @@ test("shows the highest-cost plan node and restores history into the editor", as
   expect(api.calls).toContainEqual({ name: "dbHistory", args: ["db-production", 100, null] });
   expect(api.dbRun).toHaveBeenCalledTimes(1);
   expect(api.dbRun).toHaveBeenCalledWith(expect.any(String), "db-production", "banhang", "select 123", { analyze: false });
+});
+
+// S-DB-11
+test.each([false, true])("explain_menu_selects_only_the_plan_tab (analyze=%s)", async analyze => {
+  const { api, editor } = await openQuery();
+  enterSql(editor, "select 123");
+  fireEvent.click(screen.getByRole("button", { name: "EXPLAIN" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: analyze ? /EXPLAIN ANALYZE/ : "EXPLAIN" }));
+  await screen.findByRole("tree", { name: "Kế hoạch truy vấn" });
+  expect(screen.getByRole("tab", { name: "EXPLAIN" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: /Kết quả/ })).toHaveAttribute("aria-selected", "false");
+  expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(1);
 });

@@ -150,6 +150,8 @@ const codes = {
   worktree_script_unavailable: true,
   wsl_changes_host_not_running: true,
   wsl_files_host_not_running: true,
+  watchdog_local_unsupported: true,
+  watchdog_processes_changed: true,
 } satisfies Record<ErrorCode, true>;
 
 // S-DB-1

@@ -7409,6 +7409,7 @@ echo "$T_ALT $T_MODE"
             limits: Default::default(),
             team_limits: Default::default(),
             reconnect: None,
+            watchdog_frozen: None,
             id: id.into(),
             project_id: "p".into(),
             worktree: None,

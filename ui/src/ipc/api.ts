@@ -103,6 +103,7 @@ export interface Api {
   sessionSetLimits(id: string, limits: import("../bindings/SessionLimits").SessionLimits): Promise<Session>;
   teamSetLimits(leadId: string, limits: import("../bindings/SessionLimits").SessionLimits): Promise<Session>;
   watchdogReport(hostId: string): Promise<import("../bindings/WatchdogReport").WatchdogReport>;
+  watchdogAct(hostId: string, target: import("../bindings/WatchTarget").WatchTarget, action: import("../bindings/WatchAction").WatchAction): Promise<import("../bindings/ActReport").ActReport>;
   wslDistros(): Promise<import("../bindings/Distro").Distro[]>;
   wslExport(name: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob>;
   wslImport(name: string, tarPath: string, folder: string | null): Promise<import("../bindings/OpJob").OpJob>;
