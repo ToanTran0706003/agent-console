@@ -32,7 +32,8 @@ export function BackupStep({ hostId, distro, action, ref, onSkip, onPlan }: {
   const cancelTrigger = useRef<HTMLElement | null>(null);
   const [readKey, setReadKey] = useState(0);
   useEffect(() => {
-    onPlan?.(need !== undefined && need !== "none" && (work || (!!distro && exportDistro)));
+    // Only once the need is known: a caller may wait for this before enabling its action (execute refuses until then).
+    if (need !== undefined) onPlan?.(need !== "none" && (work || (!!distro && exportDistro)));
   }, [need, work, exportDistro, distro, onPlan]);
   useEffect(() => {
     live.current = true;

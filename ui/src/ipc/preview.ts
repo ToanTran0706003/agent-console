@@ -23,6 +23,7 @@ function slowPreview(fake: FakeApi): FakeApi {
 /**
  * The plain-browser preview: the fake plus one account found already signed in elsewhere, so the linked state shows.
  * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3); accents (UI_AUDIT_4); db-huge; db-error.
+ * `?scenario=ssh-host` adds an SSH host (build-box) for the reboot dialog (M13-T22).
  * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
@@ -70,6 +71,8 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     };
   }
   if (scenario === "onboarding") seed.settings.onboarding_done = false;
+  // M13-T22: an SSH host for the reboot dialog and the terminal banner
+  if (scenario === "ssh-host") seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
   if (scenario === "fresh") {
     seed.projects = []; seed.sessions = []; seed.accounts = []; seed.auth = {};
     fake.orcaImport = { detected: false, claude: 0, codex: 0 };
