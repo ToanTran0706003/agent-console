@@ -160,7 +160,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-DB-7 | **ACCEPTED GAP**: settings pane is package DB-U3, after DB-R3. |
 | S-DB-8 | **ACCEPTED GAP**: project binding is package DB-U3, after DB-R3. |
 | S-DB-9 | **ACCEPTED GAP**: agent activity list and tool card are package DB-U3, after DB-R3. |
-| S-DB-10 | **ACCEPTED GAP**: Accepted gap: planned in M17-T01 |
+| S-DB-10 | ui/src/features/db/DbView.workspace.test.tsx::keeps_tabs_sql_and_results_across_view_switch<br>ui/src/features/db/DbView.workspace.test.tsx::restores_tabs_and_sql_after_restart_without_rows<br>ui/src/features/db/DbView.workspace.test.tsx::restored_tab_never_runs_by_itself<br>ui/src/features/db/DbView.workspace.test.tsx::workspace_never_persists_rows_passwords_or_error_detail<br>ui/src/features/db/DbView.workspace.test.tsx::deleted_connection_tabs_are_dropped_with_notice<br>ui/src/features/db/DbView.workspace.test.tsx::hidden_db_view_owns_no_shortcuts<br>ui/src/features/db/DbView.workspace.test.tsx::deleted_database_tabs_are_dropped_without_running_sql<br>ui/src/features/db/DbView.workspace.test.tsx::flushes_latest_sql_beforeunload_and_restores_after_actual_remount<br>ui/src/state/dbWorkspace.test.ts::persistable_drops_rows_and_error_detail<br>ui/src/state/dbWorkspace.test.ts::persistable_caps_tabs_and_sql<br>ui/src/state/dbWorkspace.test.ts::restore_drops_unknown_connections<br>ui/src/state/dbWorkspace.test.ts::corrupt_saved_workspace_starts_empty<br>ui/src/state/dbWorkspace.test.ts::newer_version_starts_empty<br>ui/src/state/dbWorkspace.test.ts::panel_width_migrated_once |
 | S-DB-11 | **ACCEPTED GAP**: Accepted gap: planned in M17-T02 |
 | S-DB-12 | **ACCEPTED GAP**: Accepted gap: planned in M17-T03 |
 | S-DB-13 | **ACCEPTED GAP**: Accepted gap: planned in M17-T05 |
@@ -336,7 +336,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SW-14: Accepted gap: planned in M15-T09
 - S-SW-15: Accepted gap: planned in M15-T10
 - S-SW-16: Accepted gap: planned in M15-T17
-- S-DB-10: Accepted gap: planned in M17-T01
 - S-DB-11: Accepted gap: planned in M17-T02
 - S-DB-12: Accepted gap: planned in M17-T03
 - S-DB-13: Accepted gap: planned in M17-T05

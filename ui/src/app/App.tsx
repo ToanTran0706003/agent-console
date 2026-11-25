@@ -55,6 +55,8 @@ function AppBody() {
   const collapsed = useUi(sidebarIsCollapsed);
   const detailsOpen = useUi(s => s.detailsOpen);
   const view = useUi(s => s.view);
+  const [dbOpened, setDbOpened] = useState(view === "db");
+  if (view === "db" && !dbOpened) setDbOpened(true);
   const dialog = useUi(s => s.dialog);
   const currentSessionId = useUi(s => s.currentSessionId);
   const openSession = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
@@ -192,7 +194,9 @@ function AppBody() {
           </TerminalStackScope>
         </ErrorBoundary>
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
-        {view === "db" && <ErrorBoundary key="db"><Suspense fallback={<DbSkeleton />}><DbView /></Suspense></ErrorBoundary>}
+        {dbOpened && <div hidden={view !== "db"} inert={view !== "db"} style={view === "db" ? { display: "contents" } : undefined}>
+          <ErrorBoundary key="db" showFallback={view === "db"}><Suspense fallback={<DbSkeleton />}><DbView visible={view === "db"} /></Suspense></ErrorBoundary>
+        </div>}
         {view === "settings" && <ErrorBoundary key="settings" onError={() => setSettingsFailed(true)}><SettingsPage /></ErrorBoundary>}
       </main>
       {showDetails && <DetailsPane sessionId={openSession.id} />}

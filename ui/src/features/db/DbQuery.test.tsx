@@ -16,6 +16,7 @@ import "./DbView";
 configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
+  localStorage.removeItem("ac.db.workspace"); localStorage.removeItem("ac.db.workspace.trimmed");
   // jsdom has no Range layout. CodeMirror measures its rendered text on the next frame.
   Object.defineProperties(Range.prototype, {
     getClientRects: { configurable: true, value: () => [] },
@@ -408,4 +409,3 @@ test("shows the highest-cost plan node and restores history into the editor", as
   expect(api.dbRun).toHaveBeenCalledTimes(1);
   expect(api.dbRun).toHaveBeenCalledWith(expect.any(String), "db-production", "banhang", "select 123", { analyze: false });
 });
-
