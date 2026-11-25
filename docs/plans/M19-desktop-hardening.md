@@ -293,10 +293,19 @@ export function ImageTile(props: { sessionId: string; path: string; size: 56 | 8
   `chat_image(session, resolved)`; any `scheme:` (http, https, data, file, blob) → the description only, as today.
 - Lazy: one shared `IntersectionObserver` (128 px margin); placeholder keeps the box size.
 
-- [ ] **Failing tests** (`// S-IMG-2`): `sent_images_show_tiles`, `missing_image_shows_chip_note`,
+- [x] **Failing tests** (`// S-IMG-2`): `sent_images_show_tiles`, `missing_image_shows_chip_note`,
   `read_tool_shows_image`, `failed_read_shows_nothing`, `local_markdown_image_shown`, `remote_markdown_image_stays_text`
   (http, https, data), `tiles_keep_size_while_loading`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`. Screenshots.
+- [x] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`. Screenshots.
+> NOTE (25/11, CEO): the pictures live in `images/ChatPictures.tsx` (`SentAttachment`, `ReadPicture`, `MarkdownPicture`,
+> `localSource`) and the shared observer in `images/useVisible.ts`; MessageBubble, ToolRunGroup and Transcript only pass
+> the session id down. ImageTile now pins its entry only while on screen. A name that looks like a picture holds an
+> 80 px box while the core answers; any other name stays the chip, so a text file never jumps. react-markdown gets a
+> `urlTransform` that keeps an image's address as written (links keep the default), and `localSource` decodes the
+> percent-encoding mdast adds (`%5C`). Read tiles show under the group header without opening it. Outside the listed
+> files: Transcript.test.tsx (a picture-like name now waits for the core before it is a chip), fake.ts
+> (`chatImagesGone`), ipc/preview.ts (`?scenario=images` transcript), img.{vi,en}.ts (`img.gone`). Red: 5/7 with the old
+> components (the two "nothing shown" tests pass by design). Screenshots: agent-console-files/screenshots/25-11/M19/T08.
 
 ---
 

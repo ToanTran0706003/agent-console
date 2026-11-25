@@ -92,12 +92,13 @@ test("a_mounted_live_region_announces_a_draft_until_it_ends", async () => {
 });
 
 // S-CH-2
-test("user bubbles sit right, agent bubbles left, with the attachments of the message", () => {
+test("user bubbles sit right, agent bubbles left, with the attachments of the message", async () => {
   show([userItem("Fix the total", ["C:\\work\\notes\\plan.md", "/home/me/shot.png"]), textItem("m:0", "On it.")]);
   const mine = screen.getByText("Fix the total").closest(".tr-row");
   expect(mine).toHaveClass("mine");
   expect(within(mine as HTMLElement).getByText("plan.md")).toBeInTheDocument();
-  expect(within(mine as HTMLElement).getByText("shot.png")).toBeInTheDocument();
+  // S-IMG-2: a name like a picture holds a tile box until the core answers; a refused one becomes the chip.
+  expect(await within(mine as HTMLElement).findByText("shot.png")).toBeInTheDocument();
   expect(screen.getByText("On it.").closest(".tr-row")).toHaveClass("other");
 });
 

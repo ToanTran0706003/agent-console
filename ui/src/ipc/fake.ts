@@ -3089,9 +3089,12 @@ export class FakeApi implements Api {
 
   /** Pictures the fake shows, by path; any other path is refused as the core would refuse it. */
   chatImages = new Map<string, ChatImage>();
+  /** Paths the core would answer as gone (a deleted file, an old pasted copy). */
+  chatImagesGone = new Set<string>();
 
   async chatImage(sessionId: string, path: string): Promise<ChatImage> {
     this.log("chatImage", sessionId, path);
+    if (this.chatImagesGone.has(path)) throw new Error(`[image_missing] the picture is gone: ${path}`);
     const image = this.chatImages.get(path);
     if (!image) throw new Error(`[image_refused] the picture cannot be shown: ${path}`);
     return structuredClone(image);

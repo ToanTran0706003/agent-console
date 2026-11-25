@@ -409,7 +409,7 @@ Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (b�
 - [x] M19-T05 Dữ liệu ứng dụng trong Cài đặt › Nâng cao: dung lượng + Thu gọn + Mở thư mục (DB)
 - [x] M19-T06 Đọc ảnh chat an toàn (danh sách cho phép, kiểm nội dung) + phân loại đính kèm theo nội dung (review bảo mật)
 - [x] M19-T07 Ảnh thu nhỏ trong ô soạn tin
-- [ ] M19-T08 Ảnh trong transcript: ảnh đính kèm, ảnh agent đọc, ảnh markdown trên máy
+- [x] M19-T08 Ảnh trong transcript: ảnh đính kèm, ảnh agent đọc, ảnh markdown trên máy
 - [ ] M19-T09 Trình xem ảnh: phóng to, ←/→, Sao chép ảnh, Mở bằng app mặc định, Hiện trong thư mục
 - [ ] M19-T10 Đóng milestone
 ## Sau v1 (chưa lập plan)
