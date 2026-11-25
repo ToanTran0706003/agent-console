@@ -1624,6 +1624,8 @@ impl SessionService {
                 "unknown transcript events are read-only",
             ));
         }
+        // S-HD-4: the one place a transcript row is written, so every source (chat, team hooks, ledger) is capped once.
+        let ev = crate::agents::cap::cap_event(ev);
         let ticket_pattern = if matches!(ev, AgentEvent::UserMessage { .. }) {
             let session = self.get(id)?;
             self.projects

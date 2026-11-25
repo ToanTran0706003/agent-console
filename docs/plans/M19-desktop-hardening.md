@@ -160,12 +160,18 @@ pub fn cap_json(v: &Value, max: usize) -> Value; // every string value capped, s
 ```
 - The marker is language-free (`… [+N]`, N = characters left out) because the core has no i18n; the UI shows it as is.
 
-- [ ] **Failing tests** (`// S-HD-4`): `cap_text_keeps_char_boundary` (Vietnamese and emoji at the cut),
+- [x] **Failing tests** (`// S-HD-4`): `cap_text_keeps_char_boundary` (Vietnamese and emoji at the cut),
   `cap_json_keeps_structure`, `claude_write_input_is_capped` (replay a fixture line with a 200 KiB Write content),
   `codex_diff_is_capped`, `small_values_unchanged`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features agents::`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features agents::`; `npm run check`.
 
 **Review:** no consumer needs the whole input (ledger draft already cuts at 1 700 chars; handoff never reads it).
+> NOTE (25/11, CEO): the caps live in `agents/cap.rs` (`cap_text`, `cap_json`, `cap_event`) and run once in
+> `SessionService::append_event_after_commit`, the one place a transcript row is written, instead of in claude.rs and
+> codex.rs: that also covers team hook events and every other source, and the emitted item is the stored one. The cap is
+> not idempotent (a capped value is longer than `max`), so it must stay in that one place. Tests: four units in
+> `agents/cap.rs` and `team::tests::chat_stores_a_capped_tool_input` (stored and emitted). Red: 4 of 5 failed with the
+> stub (nothing capped, "stored whole").
 
 ---
 
