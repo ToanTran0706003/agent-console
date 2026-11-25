@@ -603,7 +603,7 @@ dev_servers(host_id: String) -> Vec<DevServer>;   // "local" or a WSL/SSH host; 
   -p TCP`), remote through `HostGate` as `Background` with a 20 s period. Remote owners stay `None` until T11.
 - Mở reuses `port_forward` (SSH) or the direct URL (local, WSL); nothing is forwarded by the read.
 
-- [ ] **Failing tests** (`// S-OPS-11`):
+- [x] **Failing tests** (`// S-OPS-11`):
   - `parse_netstat_ano_fixture` (IPv4, IPv6, non-LISTENING rows dropped);
   - `parse_ss_ltnp_users_field`;
   - `foreign_socket_has_no_owner`;
@@ -611,8 +611,18 @@ dev_servers(host_id: String) -> Vec<DevServer>;   // "local" or a WSL/SSH host; 
   - `read_only_while_watched_or_running`;
   - `read_never_forwards`;
   - `fake_dev_servers` (`ui/src/ipc/fake.devservers.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::devservers`; `npm --prefix ui test -- src/ipc/fake.devservers.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::devservers`; `npm --prefix ui test -- src/ipc/fake.devservers.test.ts`;
   `npm run check`.
+> NOTE (26/11, CEO): read when asked, not by a timer: `Core::dev_servers` returns the last listing while it is younger
+> than 20 s, else reads again only while the host is watched or runs a session of the app, else returns nothing and
+> reads nothing (`DevServerCache`); the UI asks every 20 s while it shows dev servers. A background reader can come if
+> something must react to a port with nothing on screen. This computer runs `netstat.exe -ano` (no `-p TCP`: that one
+> hides IPv6) through `OpsRunner::local`; a listener is a TCP row whose foreign port is 0, so a translated state word does
+> not matter. Owners come from the pids of each session's job: `JobUsage` gained `pids` (no longer `Copy`), filled by the
+> query that already listed them. WSL/SSH hosts read the existing `ss -ltnH` through `ports::host_ports` (owners `None`
+> until T11, which switches to `ss -ltnHp` with `parse_ss_ltnp`). `read_never_forwards` checks that the reading code names
+> no forward and that a watched local read starts nothing else. Outside the listed files: `proc.rs` (`JobUsage.pids`),
+> `watchdog.rs` and `monitor/mod.rs` (test literals), `fixtures/protocol/ops/README.md`. Red: Rust 6/6, UI 1/1.
 
 ### Task M14-T11 (R): Dev server owner on a remote host
 
