@@ -933,6 +933,12 @@ impl MonitorService {
         })
     }
 
+    /// Reads this computer's latest snapshot, for the team's CPU check (S-OPS-10).
+    pub(crate) fn local_reader(&self) -> crate::team::LocalSnapshot {
+        let state = self.state.clone();
+        Arc::new(move || lock(&state).latest.clone())
+    }
+
     /// This computer, then every remote host that has numbers to show or is known to be stopped.
     pub fn snapshot(&self) -> Vec<HostSnapshot> {
         let state = lock(&self.state);

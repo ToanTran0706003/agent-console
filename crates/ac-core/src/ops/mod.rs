@@ -1,5 +1,6 @@
 //! Explicit host operations, with injected process execution.
 pub mod backup;
+pub mod placement;
 pub mod provision;
 pub mod wsl;
 use crate::{

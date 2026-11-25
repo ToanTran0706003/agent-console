@@ -206,6 +206,7 @@ impl Core {
                     }),
                     Arc::new(move |f| sessions.notify_limit(f)),
                 );
+                self.team.set_local_snapshot(service.local_reader());
                 Ok(service)
             })
             .as_ref()

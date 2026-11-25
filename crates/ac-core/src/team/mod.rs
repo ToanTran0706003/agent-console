@@ -670,6 +670,8 @@ pub struct TeamService {
     // Orders budget writes with runtime starts. Budget edits release this before sleeping workers.
     budget_start_gate: Mutex<()>,
     terminal: OnceLock<Weak<crate::sessions::terminal::TerminalRuntime>>,
+    /// The latest reading of this computer, set when the monitor starts (S-OPS-10).
+    local_snapshot: OnceLock<LocalSnapshot>,
     terminal_sessions: Mutex<HashSet<String>>,
     data_dir: PathBuf,
     sessions: Arc<SessionService>,
@@ -1542,6 +1544,20 @@ impl TeamService {
         let _ = self.terminal.set(terminal);
     }
 
+    pub(crate) fn set_local_snapshot(&self, read: LocalSnapshot) {
+        let _ = self.local_snapshot.set(read);
+    }
+
+    /// S-OPS-10 (Q7): the lead's computer has been CPU-bound for a minute (the S-VM-6 alert). Only this computer here; a
+    /// lead on another host, or no reading yet, is unknown and never holds a worker.
+    fn high_cpu_of(&self, lead: &Session) -> Option<bool> {
+        if lead.host_id != "local" {
+            return None;
+        }
+        let snapshot = (self.local_snapshot.get()?)()?;
+        Some(snapshot.alerts.contains(&crate::monitor::Alert::HighCpu))
+    }
+
     fn terminal(&self) -> Result<Arc<crate::sessions::terminal::TerminalRuntime>> {
         self.terminal
             .get()
@@ -1694,6 +1710,7 @@ impl TeamService {
             budget_gate: Mutex::new(()),
             budget_start_gate: Mutex::new(()),
             terminal: OnceLock::new(),
+            local_snapshot: OnceLock::new(),
             terminal_sessions: Mutex::new(HashSet::new()),
             data_dir,
             sessions,
@@ -3463,6 +3480,11 @@ impl TeamService {
     /// a worker that starts in between is counted twice, never not at all.
     fn load(&self, lead_id: &str, probe: &Path) -> Result<Load> {
         let (free_ram_mb, free_disk_gb) = (admit::free_ram_mb(), admit::free_disk_gb(probe));
+        let high_cpu = self
+            .sessions
+            .get(lead_id)
+            .ok()
+            .and_then(|lead| self.high_cpu_of(&lead));
         let reserved = self.lock().starting.clone();
         let running = self.running_workers()?;
         Ok(Load {
@@ -3472,6 +3494,7 @@ impl TeamService {
             terminals_open: 0,
             free_ram_mb,
             free_disk_gb,
+            high_cpu,
         })
     }
 
@@ -3614,6 +3637,11 @@ impl TeamService {
                     free_disk_gb: *disks
                         .entry(candidate.lead_id.clone())
                         .or_insert_with(|| self.free_disk_of(&candidate.lead_id, &settings)),
+                    high_cpu: self
+                        .sessions
+                        .get(&candidate.lead_id)
+                        .ok()
+                        .and_then(|lead| self.high_cpu_of(&lead)),
                 };
                 admit::admit(
                     &load,
@@ -4625,8 +4653,12 @@ fn limit_text(reason: QueueReason) -> &'static str {
         QueueReason::TerminalLimit => "the app already has as many terminals as it may",
         QueueReason::LowMemory => "the computer is short of free memory",
         QueueReason::LowDisk => "the disk is short of free space",
+        QueueReason::HighCpu => "the computer's processor has been fully busy for a minute",
     }
 }
+
+/// Reads the latest snapshot of this computer, when the monitor has one.
+pub(crate) type LocalSnapshot = Arc<dyn Fn() -> Option<crate::monitor::HostSnapshot> + Send + Sync>;
 
 fn repo_of<'a>(project: &'a Project, lead: &Session) -> Option<&'a Repo> {
     let id = &lead.worktree.as_ref()?.repo_id;
@@ -4875,6 +4907,68 @@ mod tests {
     use crate::testing::TestRepo;
     use crate::Core;
     use rusqlite::OptionalExtension;
+
+    // S-OPS-10
+    #[test]
+    fn local_lead_gets_high_cpu_from_snapshot() {
+        use crate::monitor::{Alert, HostSnapshot, HostState};
+        let data = crate::testing::temp_dir();
+        let core =
+            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let lead = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id.clone(),
+                team: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(lead.host_id, "local");
+        // No monitor reading yet: unknown.
+        assert_eq!(core.team.high_cpu_of(&lead), None);
+        let alerts: Arc<Mutex<Option<Vec<Alert>>>> =
+            Arc::new(Mutex::new(Some(vec![Alert::HighCpu])));
+        let shown = alerts.clone();
+        core.team.set_local_snapshot(Arc::new(move || {
+            shown.lock().unwrap().clone().map(|alerts| HostSnapshot {
+                health: None,
+                host_id: "local".into(),
+                state: HostState::Running,
+                sample: None,
+                per_core: vec![],
+                disks: vec![],
+                net_rx_bps: None,
+                net_tx_bps: None,
+                uptime_s: None,
+                alerts,
+            })
+        }));
+        assert_eq!(core.team.high_cpu_of(&lead), Some(true));
+        assert_eq!(
+            core.team.load(&lead.id, data.path()).unwrap().high_cpu,
+            Some(true)
+        );
+        *alerts.lock().unwrap() = Some(vec![Alert::LowRam]);
+        assert_eq!(core.team.high_cpu_of(&lead), Some(false));
+        *alerts.lock().unwrap() = None;
+        assert_eq!(core.team.high_cpu_of(&lead), None);
+        // A lead on another host is not read from this computer (M14-T09).
+        *alerts.lock().unwrap() = Some(vec![Alert::HighCpu]);
+        let remote = Session {
+            host_id: "ssh:box".into(),
+            ..lead
+        };
+        assert_eq!(core.team.high_cpu_of(&remote), None);
+    }
 
     #[test]
     fn worker_numbers_come_from_this_leads_branches_and_names_only() {
