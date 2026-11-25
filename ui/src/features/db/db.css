@@ -7,6 +7,26 @@
 .db-picker .db-ellipsis { flex: 1; text-align: start; }
 .db-picker .i { flex: none; }
 .db-connection-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--db-connection-color); }
+.db-connection-list { display: grid; gap: 4px; min-width: 0; max-height: 40vh; overflow: auto; }
+.db-connection-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted-foreground); font-size: 12px; }
+.db-connection-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.db-connection-row > .tooltip-trigger { flex: 1; min-width: 0; display: flex; }
+.db-connection-row .db-connection-select { justify-content: start; height: auto; padding: 8px; gap: 8px; min-width: 0; width: 100%; text-align: start; }
+.db-connection-select[aria-pressed="true"] { background: var(--accent); }
+.db-connection-label { flex: 1; display: grid; min-width: 0; gap: 4px; }
+.db-connection-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.db-connection-name > .db-ellipsis { flex: 1; }
+.db-connection-status { display: flex; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: 11px; line-height: 16px; }
+.db-connection-status > span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.db-connection-status-connected { color: var(--status-success); }
+.db-connection-status-failed { color: var(--destructive-text); }
+.db-connection-empty, .db-prod-confirm { display: grid; gap: 8px; min-width: 0; }
+.db-prod-confirm p { margin: 0; overflow-wrap: anywhere; }
+.db-environment { flex: none; white-space: nowrap; }
+.db-environment-prod { color: var(--destructive-text); background: var(--diff-del-bg); }
+.db-environment-prod > .i { color: var(--destructive); }
+.db-environment-staging { color: var(--status-warning-text); background: color-mix(in srgb, var(--status-warning) 10%, transparent); }
+.db-environment-dev { color: var(--status-success); background: var(--status-success-bg); }
 .db-ellipsis { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .db-tree-scroll { min-height: 0; flex: 1; overflow: auto; padding: 4px 8px 12px; }
 .db-tree-scroll .tooltip-trigger { display: flex; min-width: 0; }

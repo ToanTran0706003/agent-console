@@ -19,6 +19,8 @@ import { ResultsGrid } from "./grid/ResultsGrid";
 import { DbHistory } from "./DbHistory";
 import { DbPlan } from "./DbPlan";
 import { ExportDialog } from "./ExportDialog";
+import { EnvironmentTag } from "./ConnectionList";
+import { ProdWriteDialog } from "./ProdWriteDialog";
 import { DbFailure } from "./requests";
 import { appendDbPage, DbPageFailure, useDbPaging } from "./resultPaging";
 
@@ -75,6 +77,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const [phase, setPhase] = useState<"split" | "run" | "cancel">();
   const [hasRun, setHasRun] = useState(false);
   const [confirm, setConfirm] = useState<{ execution: Execution; step: 1 | 2 }>();
+  const [prod, setProd] = useState<Execution>();
   const [outcome, setOutcome] = useDbMemory<Outcome>(tabId);
   const [section, setSection] = useState<Section>("results");
   const [resultIndex, setResultIndex] = useState(0);
@@ -130,7 +133,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     setPhase(undefined);
   }
 
-  async function execute(execution: Execution) {
+  async function execute(execution: Execution, prodConfirm?: string) {
     if (!live.current || (operation.current !== "split" && operation.current !== "confirm")) return;
     if (unavailable.current) {
       dismissConfirmation();
@@ -139,25 +142,31 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     operation.current = "run";
     setPhase("run");
     setConfirm(undefined);
+    setProd(undefined);
     setOutcome(undefined);
     paging.reset();
     setSection("results");
     const number = ++runNumber.current;
     const startedAt = performance.now();
     try {
-      const run = await api.dbRun(tabId, connection.id, database, execution.sql, execution.explain);
+      const run = await api.dbRun(tabId, connection.id, database, execution.sql, execution.explain, prodConfirm ?? null);
       if (!live.current) return;
       setOutcome({ run, execution, id: number });
       patch(tabId, { lastRun: { keyword: run.results.at(-1)?.keyword ?? "EXPLAIN", rows: run.results.some(item => item.has_more || item.truncated) ? null : run.results.reduce((n, item) => n + (item.rows_affected ?? item.rows.length), 0), durationMs: run.duration_ms, finishedAt: new Date().toISOString(), failed: false } });
       setResultIndex(Math.max(0, run.results.length - 1));
       if (run.plan !== null) setSection("plan");
     } catch (problem) {
-      if (live.current) showError(problem, execution.request.text, execution.offset,
-        execution.explain ? "EXPLAIN" : execution.statements.at(-1)?.keyword ?? "", Math.round(performance.now() - startedAt));
+      if (live.current) {
+        if (isDbError(problem) && problem.kind === "prod_confirm") {
+          operation.current = "confirm";
+          setProd(execution);
+        } else showError(problem, execution.request.text, execution.offset,
+          execution.explain ? "EXPLAIN" : execution.statements.at(-1)?.keyword ?? "", Math.round(performance.now() - startedAt));
+      }
     } finally {
       // Finish the cancel IPC before another run can reuse this tab's client.
       await cancelRequest.current?.catch(() => {});
-      operation.current = null;
+      if (operation.current !== "confirm") operation.current = null;
       if (live.current) {
         finishPhase();
         setCancelError(null);
@@ -246,6 +255,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   function dismissConfirmation() {
     operation.current = null;
     setConfirm(undefined);
+    setProd(undefined);
   }
 
   const run = outcome?.run;
@@ -260,7 +270,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const durationLabel = t("db.query.duration", { ms: run?.duration_ms ?? 0 });
   const writable = run ? !run.read_only : connection.write_enabled;
   const target = `${connection.name} · ${database}`;
-  const disabled = Boolean(phase || confirm || blocked || fetching || !sql.trim());
+  const disabled = Boolean(phase || confirm || prod || blocked || fetching || !sql.trim());
   const summary = (item: DbRun["results"][number]) => t("db.query.resultOption", {
     index: item.statement + 1, keyword: item.keyword, rows: item.rows_affected ?? item.rows.length,
   });
@@ -298,6 +308,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
         </button>
       </div>
       <Tooltip content={target}><span className="db-query-target db-muted db-ellipsis">{target}</span></Tooltip>
+      <EnvironmentTag environment={connection.environment} />
     </div>
     <div className="db-query-split" ref={workspace}>
       <div className="db-query-editor" style={{ flexBasis: `${editorSize}%` }}>
@@ -371,6 +382,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
       </div>
     </div>
     <div className="db-query-status">
+      <EnvironmentTag environment={connection.environment} />
       {run && <><Tooltip content={rowLabel}><span className="db-ellipsis">{rowLabel}</span></Tooltip><span>·</span>
       <Tooltip content={durationLabel}><span className="db-ellipsis">{durationLabel}</span></Tooltip><span>·</span></>}
       <span className={writable ? "db-mode-write" : undefined}>{writable && <Icon name="alert" size={12} />}
@@ -383,14 +395,17 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
         <button className="btn btn-outline" type="button" onClick={dismissConfirmation}>{t("db.query.cancel")}</button>
         <button className="btn btn-destructive" type="button" onClick={() => {
           if (confirm.step === 1) setConfirm({ ...confirm, step: 2 });
+          else if (connection.environment === "prod") { setProd(confirm.execution); setConfirm(undefined); }
           else void execute(confirm.execution);
         }}>{t(confirm.step === 1 ? "db.query.continue" : "db.query.confirm")}</button>
       </>}>
       <p className="db-query-warning"><Icon name="alert" size={16} />
         {affectedKinds(confirm.execution.statements).map(([keyword, count]) => t("db.query.kindCount", { keyword, count })).join(", ")}
       </p>
-      <p className="db-query-message">{connection.name} · {database}</p>
+      <p className="db-query-message"><EnvironmentTag environment={connection.environment} /> {connection.name} · {database}</p>
     </Modal>}
+    {active && prod && <ProdWriteDialog key={prod.sql} connection={connection} database={database} kinds={affectedKinds(prod.statements)}
+      onClose={dismissConfirmation} onConfirm={name => void execute(prod, name)} />}
   </div>;
 }
 

@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
 import type { DbConnectionInput } from "../../bindings/DbConnectionInput";
+import type { DbEnvironment } from "../../bindings/DbEnvironment";
+import type { DbRoleCheck } from "../../bindings/DbRoleCheck";
 import type { DbServerInfo } from "../../bindings/DbServerInfo";
 import type { DbSslMode } from "../../bindings/DbSslMode";
 import { useT } from "../../i18n";
@@ -15,6 +17,7 @@ import { Modal } from "../../ui/Modal";
 import { Switch } from "../../ui/Switch";
 import { Tooltip } from "../../ui/Tooltip";
 import { PROJECT_COLORS } from "../sidebar/colors";
+import { EnvironmentTag } from "./ConnectionList";
 import "./connection-dialog.css";
 
 const fields = ["name", "host", "port", "database", "username"] as const;
@@ -51,7 +54,7 @@ export function ConnectionDialog(props: { connection: DbConnection | null; start
   return <ConnectionForm key={props.connection?.id ?? "new"} {...props} />;
 }
 
-function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted }: Parameters<typeof ConnectionDialog>[0]) {
+function ConnectionForm({ connection: original, startWithUri, onClose, onSaved, onDeleted }: Parameters<typeof ConnectionDialog>[0]) {
   const t = useT();
   const api = useApi();
   const id = useId();
@@ -59,6 +62,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
   const testFeedback = useRef<HTMLDivElement>(null);
   const mounted = useRef(false);
   const inFlight = useRef<Operation | null>(null);
+  const [connection, setConnection] = useState(original);
   const [draft, setDraft] = useState(() => initialDraft(connection));
   const [uri, setUri] = useState("");
   const [showPassword, setShowPassword] = useState(!connection?.has_password);
@@ -69,6 +73,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
   const [errors, setErrors] = useState<FieldErrors>({});
   const [focusTarget, setFocusTarget] = useState<Field | "uri" | "form-error" | null>(null);
   const [result, setResult] = useState<TestResult | null>(null);
+  const [savedRole, setSavedRole] = useState<DbRoleCheck | null>(null);
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -83,11 +88,12 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
   }, [focusTarget, id, pending]);
 
   useLayoutEffect(() => {
-    if (result) testFeedback.current?.scrollIntoView?.({ block: "nearest" });
-  }, [result]);
+    if (result || savedRole) testFeedback.current?.scrollIntoView?.({ block: "nearest" });
+  }, [result, savedRole]);
 
   function change<K extends keyof Draft>(field: K, value: Draft[K]) {
     setDraft(current => ({ ...current, [field]: value }));
+    setSavedRole(null);
     if (field !== "agent_access" && field !== "write_enabled" && field !== "color") setResult(null);
     if (field !== "agent_access" && field !== "write_enabled") {
       setFormError(null);
@@ -125,6 +131,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
       setFormError(null);
       setConfirm(null);
       setResult(null);
+      setSavedRole(null);
       setFocusTarget("name");
     }, error => {
       setUriError(error);
@@ -155,13 +162,17 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
     if (!payload) return;
     if (operation === "test") {
       setResult(null);
+      setSavedRole(null);
       void run("test", () => api.dbConnectionTest(payload), info => setResult({ info }), error => setResult({ error }));
     } else {
-      void run("save", () => api.dbConnectionSave(payload), ({ connection: saved }) => {
+      void run("save", () => api.dbConnectionSave(payload), ({ connection: saved, role }) => {
+        setConnection(saved);
+        setSavedRole(role);
+        setResult(null);
         setDraft(current => ({ ...current, password: null }));
         setUri("");
         onSaved(saved);
-        onClose();
+        if (role === "safe") onClose();
       }, error => {
         setFormError(error);
         const field = invalidField(error);
@@ -204,6 +215,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
     if (inFlight.current !== "save" && inFlight.current !== "delete") onClose();
   };
   const info = result && "info" in result ? result.info : null;
+  const unsafe = typeof savedRole === "object" && savedRole !== null && "unsafe" in savedRole ? savedRole.unsafe : info;
   const ariaError = (field: Field) => ({
     "aria-invalid": errors[field] ? true : undefined,
     "aria-describedby": errors[field] ? `${id}-${field}-error` : undefined,
@@ -222,7 +234,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
       </button>}
     </div>
     <div className="db-conn-actions">
-      <button type="button" className="btn btn-outline" disabled={mutationPending} onClick={close}>{t("common.cancel")}</button>
+      <button type="button" className="btn btn-outline" disabled={mutationPending} onClick={close}>{t(savedRole ? "db.connection.savedClose" : "common.cancel")}</button>
       <button type="submit" form={id} className="btn" disabled={busy || confirm !== null} aria-busy={pending === "save"}>
         <Icon name="check" />{t("common.save")}
       </button>
@@ -291,6 +303,13 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
         </div>
 
         <div className="db-conn-field">
+          <label htmlFor={`${id}-environment`}>{t("db.connection.environment")}</label>
+          <span className="select-wrap"><select id={`${id}-environment`} className="select" value={draft.environment}
+            onChange={event => change("environment", event.target.value as DbEnvironment)}>
+            {(["none", "dev", "staging", "prod"] as const).map(environment => <option key={environment} value={environment}>{t(`db.connection.environment.${environment}`)}</option>)}
+          </select></span>
+        </div>
+        <div className="db-conn-field">
           <span id={`${id}-color-label`}>{t("db.conn.color")}</span>
           <div id={`${id}-color`} className="db-conn-actions" role="group" aria-labelledby={`${id}-color-label`} {...ariaError("color")}>
             {PROJECT_COLORS.map((color, i) => <Tooltip key={color} content={t("project.color", { n: i + 1 })}>
@@ -320,20 +339,21 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
 
         <div className="db-conn-field">
           <div className="db-conn-switch-row">
-            <label htmlFor={`${id}-agent`}>{t("db.conn.agentAccess")}</label>
-            <Switch id={`${id}-agent`} checked={draft.agent_access} aria-describedby={`${id}-agent-help`} onCheckedChange={checked => change("agent_access", checked)} />
+            <div className="db-conn-actions"><label htmlFor={`${id}-agent`}>{t("db.conn.agentAccess")}</label><span className="badge badge-secondary">{t("db.connection.comingSoon")}</span></div>
+            <Switch id={`${id}-agent`} checked={draft.agent_access} disabled={!draft.agent_access} aria-describedby={`${id}-agent-help`} onCheckedChange={() => change("agent_access", false)} />
           </div>
-          <p className="db-conn-help" id={`${id}-agent-help`}>{t("db.conn.agentHelp")}</p>
+          <p className="db-conn-help" id={`${id}-agent-help`}>{t("db.connection.agentSoon")}</p>
         </div>
       </fieldset>
 
-      {result && <div className="db-conn-feedback" ref={testFeedback}>
-        {"error" in result && <ErrorState error={result.error} />}
+      {(result || savedRole) && <div className="db-conn-feedback" ref={testFeedback}>
+        {result && "error" in result && <ErrorState error={result.error} />}
+        {typeof savedRole === "object" && savedRole !== null && "unchecked" in savedRole && <p className="db-conn-notice" role="status"><Icon name="alert" />{t("db.connection.roleUnchecked")}</p>}
         {info && <p className="db-conn-notice db-conn-success" role="status">
           <Icon name="check" />{t("db.conn.connected", { version: info.server_version, user: info.user })}
         </p>}
-        {info && (info.superuser || info.can_write) && <div className={`db-conn-danger${draft.agent_access ? "" : " db-conn-quiet"}`} role={draft.agent_access ? "alert" : undefined}>
-          <p className="db-conn-notice"><Icon name="alert" />{t(info.superuser ? "db.conn.superuserWarning" : "db.conn.roleWarning")}</p>
+        {unsafe && (unsafe.superuser || unsafe.can_write) && <div className={`db-conn-danger${draft.agent_access ? "" : " db-conn-quiet"}`} role={draft.agent_access ? "alert" : undefined}>
+          <p className="db-conn-notice"><Icon name="alert" />{t(unsafe.superuser ? "db.conn.superuserWarning" : "db.conn.roleWarning")}</p>
           <div className="db-conn-role">
             <code className="raw-detail" translate="no">{roleSql}</code>
             <Tooltip content={t("db.conn.copySql")}>
@@ -343,7 +363,7 @@ function ConnectionForm({ connection, startWithUri, onClose, onSaved, onDeleted 
         </div>}
       </div>}
       {confirm === "delete" && connection && <div className="db-conn-danger" role="alert">
-        <p className="db-conn-notice"><Icon name="alert" />{t("db.conn.deleteConfirm", { name: connection.name })}</p>
+        <p className="db-conn-notice"><EnvironmentTag environment={connection.environment} /><Icon name="alert" />{t("db.conn.deleteConfirm", { name: connection.name })}</p>
         <div className="db-conn-actions">
           <button type="button" className="btn btn-destructive btn-sm" disabled={busy} aria-busy={pending === "delete"} onClick={remove}><Icon name="trash" />{t("db.conn.remove")}</button>
           <button type="button" className="btn btn-ghost btn-sm" autoFocus disabled={busy} onClick={dismissConfirm}>{t("common.cancel")}</button>

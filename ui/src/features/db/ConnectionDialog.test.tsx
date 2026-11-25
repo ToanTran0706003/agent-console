@@ -28,6 +28,48 @@ function fill() {
   change("Người dùng", "reader");
 }
 
+// S-DB-13
+it("saves the selected environment and a safe role closes without a warning", async () => {
+  const { api, onClose } = open(); fill();
+  const save = vi.spyOn(api, "dbConnectionSave");
+  change("Môi trường", "prod"); click("Lưu");
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ environment: "prod" }));
+  expect(screen.queryByText(/CREATE ROLE/)).toBeNull();
+});
+
+// S-DB-13
+it.each(["unsafe", "unchecked"] as const)("keeps the %s role result after Save and reuses the saved id", async kind => {
+  const { api, onSaved, onClose } = open(); fill();
+  if (kind === "unsafe") change("Người dùng", "postgres");
+  else change("Máy chủ", "offline.invalid");
+  click("Lưu");
+  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+  if (kind === "unsafe") expect(screen.getByText(/CREATE ROLE agent_ro/)).toBeVisible();
+  else expect(screen.getByText("Chưa kiểm tra được quyền của vai trò (không kết nối được). Kết nối vẫn được lưu.")).toBeVisible();
+  expect(onClose).not.toHaveBeenCalled();
+  const saved = onSaved.mock.calls[0]![0] as DbConnection;
+  const save = vi.spyOn(api, "dbConnectionSave"); click("Lưu");
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: saved.id, password: null })));
+  expect(api.seed.dbConnections.filter(c => c.name === "Báo cáo")).toHaveLength(1);
+});
+
+// S-DB-13
+it("disables enabling agent access with the coming-soon badge and description", () => {
+  open(); expect(agentSwitch()).toBeDisabled();
+  expect(screen.getByText("Sắp có")).toBeVisible();
+  expect(agentSwitch()).toHaveAccessibleDescription("Agent chưa dùng được kết nối này; tính năng sẽ có trong bản sau.");
+  fireEvent.click(agentSwitch()); expect(agentSwitch()).not.toBeChecked();
+});
+
+// S-DB-13
+it("allows an existing on agent switch to turn off once", async () => {
+  const api = new FakeApi(); const connection = { ...(await api.dbConnectionsList())[0]!, agent_access: true };
+  open(api, connection); expect(agentSwitch()).toBeChecked(); expect(agentSwitch()).toBeEnabled();
+  fireEvent.click(agentSwitch()); expect(agentSwitch()).not.toBeChecked(); expect(agentSwitch()).toBeDisabled();
+  fireEvent.click(agentSwitch()); expect(agentSwitch()).not.toBeChecked();
+});
+
 // S-DB-1
 it("creates a connection with the typed password and closes after reporting the save", async () => {
   const { api, onSaved, onClose } = open();
@@ -158,13 +200,13 @@ it("highlights the role warning with agent access and copies the read-only role 
   userEvent.setup(); // Provide a clipboard in jsdom, as in the other UI clipboard tests.
   const writeText = vi.spyOn(navigator.clipboard, "writeText");
   try {
-    open();
+    const api = new FakeApi();
+    const connection = { ...(await api.dbConnectionsList())[0]!, username: "postgres", agent_access: true };
+    open(api, connection);
     fill();
     change("Người dùng", "postgres");
     click("Kiểm tra kết nối");
     expect(await screen.findByText(/Vai trò này có quyền ghi \(superuser\)/)).toBeVisible();
-    expect(screen.queryByRole("alert")).toBeNull();
-    fireEvent.click(agentSwitch());
     const warning = screen.getByRole("alert");
     expect(warning).toHaveTextContent("an toàn nhất là dùng một vai trò chỉ đọc");
     expect(within(warning).getByText(/CREATE ROLE agent_ro/)).toBeVisible();
@@ -202,7 +244,7 @@ it("shows a rejected save at the top and focuses the invalid field", async () =>
   expect(onSaved).not.toHaveBeenCalled();
 });
 
-// S-DB-1
+// S-DB-1, S-DB-13
 it("confirms deletion inside the dialog before reporting the deleted id", async () => {
   const api = new FakeApi();
   const [connection] = await api.dbConnectionsList();
@@ -210,6 +252,7 @@ it("confirms deletion inside the dialog before reporting the deleted id", async 
   const remove = vi.spyOn(api, "dbConnectionDelete");
   click("Xoá kết nối");
   const confirm = screen.getByRole("alert");
+  expect(confirm.querySelector(".db-environment-prod")).toHaveTextContent("PROD");
   expect(confirm).toHaveTextContent(`Xoá kết nối «${connection!.name}»? Mật khẩu đã lưu và lịch sử truy vấn của nó cũng bị xoá.`);
   expect(remove).not.toHaveBeenCalled();
   fireEvent.click(within(confirm).getByRole("button", { name: "Xoá" }));

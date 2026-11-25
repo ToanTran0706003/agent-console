@@ -466,6 +466,8 @@ password in logs (grep the diff). Migration on a database with rows.
 
 ### Task M17-T05 (U): Connection list, environment tag, prod confirm, duplicate
 
+> NOTE (M17 lead, 25/11): short spec — replace the picker with keyboard-accessible connection rows, cached status while visible, localized duplicate and two-press delete; retain Save role feedback and the saved id; disable enabling agent access; show environment on rows/tabs/status/write confirms and require the actual target database name for prod writes. Verify stale/core `ProdConfirm`, exact case/whitespace, hidden polling, failed actions, duplicate/delete focus, and repeated Save. Reuse Menu/Modal/Switch/ErrorState; no new dependency or automatic SQL. TablePlus supplies colour tags/safe mode, DataGrip supplies data-source colour/read-only controls; this task adds the existing core-enforced typed-name gate and Save role feedback. Risks: delete removes saved secret/history (explicit second press), stale UI must still obey the core, no credential/row persistence. Extra test callers DbQuery.test.tsx (required below), DbView.test.tsx and DbView.workspace.test.tsx must follow the picker replacement; traceability/roadmap updates are required bookkeeping. RED/GREEN, self-review and final evidence appended here before commit.
+
 **Files:** `ui/src/features/db/ConnectionList.tsx` (new), `ui/src/features/db/ConnectionList.test.tsx` (new),
 `ui/src/features/db/ConnectionDialog.tsx`, `ui/src/features/db/ConnectionDialog.test.tsx`,
 `ui/src/features/db/ProdWriteDialog.tsx` (new), `ui/src/features/db/DbView.tsx` (tab strip, status line),
@@ -491,16 +493,18 @@ password in logs (grep the diff). Migration on a database with rows.
   <tên kết nối>", the statement kinds and counts, a field "Gõ tên cơ sở dữ liệu để xác nhận: <database>", and **Ghi vào
   prod** enabled only on an exact match. `ProdConfirm` from the core reopens it.
 
-- [ ] **Failing tests** (`// S-DB-13`): `ConnectionList.test.tsx`: status from `dbConnectionStatus`, row menu actions,
+- [x] **Failing tests** (`// S-DB-13`): `ConnectionList.test.tsx`: status from `dbConnectionStatus`, row menu actions,
   duplicate selects the copy, delete two presses, empty state; `ConnectionDialog.test.tsx`: environment saved, role
   results (three kinds), agent switch disabled with "Sắp có" and its description, an existing on-switch can be turned
   off; `DbQuery.test.tsx`: prod write needs the typed name and sends it as `prod_confirm`, a read on prod needs nothing,
   `ProdConfirm` reopens the dialog.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/db`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/db`; `npm run check`.
 
 **Review:** UX (list states, focus after duplicate and delete), colour plus text for the tag (S-GL-7, C8), Vietnamese
 wording. **Benchmark:** TablePlus colour tags and "safe mode"; DataGrip's read-only data source; DBeaver's connection
 types. Ours combines tag + core-checked typed name + role check on Save.
+
+> NOTE (M17 lead, 25/11, T05 verification/self-review): initial RED `work/m17/t05-red-ui.log` had 13 assertion failures (43 baseline passes); subsequent assertion REDs cover retrying the failed action, focus after last delete, blocking target changes during a mutation, stopping stale loading on status failure, showing a non-current row's disconnect error, and the delete-confirm environment tag. Final targeted `t05-ui-review-green.log`: 10 files / 156 tests passed. Final `t05-full-check-reviewed.log` (check.sh through rust_slot, target cur, jobs=4, PG18 temporary clusters, exit 0): Rust 74 result summaries / 2379 passed / 0 failed / 30 configured ignored; UI 257 files / 3219 tests passed (159.37 s), fmt/clippy/typecheck/traceability/version/temp checks green. Initial gate found two invalid test-only ByRole options; fixed before this final gate. Screenshots: 52 individually inspected PNGs under `agent-console-screenshots-25-11/M17/T05` (11 important states x light/dark x vi/en at 1440x900, plus list/prod modal at 960x600); browser assertions check Escape/focus restoration, exact prod name and Enter dispatch once, disabled agent switch, no horizontal overflow, zero page errors. Own Vite/browser closed. Self-review: cached status has stale-response and hidden-document guards; mutations prevent duplicate submissions and preserve retry targets; duplicate/delete restore focus; saved ids are reused after unsafe/unchecked Save; core ProdConfirm reopens the dialog with captured SQL and the actual tab database, never auto-retries SQL. No core/IPC/credential storage changes, automatic SQL, new dependencies or unrelated refactors. Product text uses both locale dictionaries, environment uses text plus colour/icon. Benchmarks consulted: DataGrip data-sources-and-drivers dialog/FAQ and TablePlus manage-connections/toolbar documentation. Limits: screenshots exercise FakeApi in Edge; native Tauri interaction and real user databases were not exercised. Pending CEO approval and merge gate; these checkboxes record implementation verification only.
 
 ---
 

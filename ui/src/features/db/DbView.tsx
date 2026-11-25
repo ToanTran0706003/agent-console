@@ -5,10 +5,10 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { composing } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
-import { Menu } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
 import { PROJECT_COLORS } from "../sidebar/colors";
 import { ConnectionDialog } from "./ConnectionDialog";
+import { ConnectionList, EnvironmentTag } from "./ConnectionList";
 import { DbQuery } from "./DbQuery";
 import { DbTable } from "./DbTable";
 import { DbTree } from "./DbTree";
@@ -53,8 +53,6 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
   const setRequestedId = (id?: string) => update(w => ({ ...w, currentConnectionId: id ?? null }));
   const [disconnectedIds, setDisconnectedIds] = useState(new Set<string>());
   const [disconnect, setDisconnect] = useState<{ id: string; pending: true } | { id: string; pending: false; error: unknown }>();
-  const [menu, setMenu] = useState(false);
-  const picker = useRef<HTMLButtonElement>(null);
   const filterInput = useRef<HTMLInputElement>(null);
   const tree = useRef<HTMLDivElement>(null);
   const [dialog, setDialog] = useState<DialogTarget>();
@@ -168,7 +166,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
     setDisconnect(undefined);
   }
 
-  async function disconnectCurrent(id: string) {
+  async function disconnectCurrent(id: string, propagateError = false) {
     if (disconnect?.pending) return;
     setDisconnect({ id, pending: true });
     try {
@@ -177,6 +175,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
       setFilter("");
       setDisconnect(undefined);
     } catch (error) {
+      if (propagateError) { setDisconnect(undefined); throw error; }
       setDisconnect({ id, pending: false, error });
     }
   }
@@ -230,6 +229,40 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
       .filter(([key]) => (JSON.parse(key) as string[])[0] !== connectionId)));
   }
 
+  function saved(connection: DbConnection) {
+    const base = latestList.current;
+    setSavedConnections(previous => {
+      const data = previous?.base === base ? previous.data : base;
+      return { base, data: data.some(item => item.id === connection.id)
+        ? data.map(item => item.id === connection.id ? connection : item) : [...data, connection] };
+    });
+    const previous = dialog?.connection;
+    if (previous && (previous.host !== connection.host || previous.port !== connection.port ||
+      previous.database !== connection.database || previous.username !== connection.username)) {
+      closeConnectionTabs(connection.id);
+      update(w => ({ ...w, selectedDatabase: Object.fromEntries(Object.entries(w.selectedDatabase).filter(([id]) => id !== connection.id)) }));
+      setFilter("");
+    }
+    setRequestedId(connection.id); setDisconnect(undefined);
+    if (connection.id !== current?.id) setFilter("");
+    list.retry({ keepReady: true });
+  }
+
+  function deleted(id: string) {
+    setDialog(undefined);
+    const data = connections.filter(connection => connection.id !== id);
+    setSavedConnections({ base: latestList.current, data });
+    if (id === current?.id) { setRequestedId(data[0]?.id); setDisconnect(undefined); setFilter(""); }
+    reconnect(id);
+    update(w => ({ ...w, selectedDatabase: Object.fromEntries(Object.entries(w.selectedDatabase).filter(([key]) => key !== id)) }));
+    closeConnectionTabs(id);
+    list.retry({ keepReady: true });
+  }
+
+  const connectionList = <ConnectionList connections={connections} currentId={current?.id} visible={visible} disconnectedIds={disconnectedIds}
+    onSelect={select} onAdd={startWithUri => setDialog({ connection: null, startWithUri })} onEdit={connection => setDialog({ connection })}
+    onDuplicate={saved} onDeleted={deleted} onDisconnect={id => disconnectCurrent(id, true)} onConnect={async id => { await api.dbDatabases(id); select(id); }} />;
+
   return <>
     {dropped > 0 && <p className="db-query-message" role="status">{t("db.workspace.dropped", { count: dropped })}
       <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.workspace.dismiss")} onClick={() => useDbWorkspace.setState({ dropped: 0 })}><Icon name="x" size={12} /></button></p>}
@@ -239,24 +272,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
       <section className="db-view" aria-label={t("db.title")}>
         <aside className="db-panel" style={{ width }}>
           <div className="db-controls">
-            <Tooltip content={current.name}>
-              <button ref={picker} className="btn btn-ghost btn-xs db-picker" type="button" aria-label={current.name}
-                aria-haspopup="menu" aria-expanded={menu} disabled={disconnect?.pending} onClick={() => setMenu(value => !value)}>
-                <span className="db-connection-dot" style={connectionColor(current)} aria-hidden="true" />
-                <span className="db-ellipsis">{current.name}</span><Icon name="chevd" size={12} />
-              </button>
-            </Tooltip>
-            {visible && menu && <Menu label={t("db.connections")} anchor={picker.current ?? undefined} onClose={() => setMenu(false)}
-              items={[
-                ...connections.map(connection => ({
-                  kind: "item" as const, label: connection.name, checked: connection.id === current.id, onSelect: () => select(connection.id),
-                })),
-                { kind: "sep" },
-                { kind: "item", icon: "plus", label: t("db.add"), onSelect: () => setDialog({ connection: null }) },
-                { kind: "item", icon: "sliders", label: t("db.edit"), onSelect: () => setDialog({ connection: current }) },
-                { kind: "item", icon: "stop", label: t("db.disconnect"), disabled: disconnected,
-                  onSelect: () => void disconnectCurrent(current.id) },
-              ]} />}
+            {connectionList}
             <input ref={filterInput} className="input input-compact" type="search" aria-label={t("db.filter")} placeholder={t("db.filter")}
               value={filter} readOnly={disconnected || disconnect?.pending} onChange={event => setFilter(event.target.value)} />
           </div>
@@ -290,50 +306,12 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
         <Icon name="database" size={32} strokeWidth={1.5} />
         <h1>{t("db.emptyTitle")}</h1>
         <p>{t("db.emptyHelp")}</p>
-        <div className="db-empty-actions">
-          <button className="btn btn-default btn-sm" type="button"
-            onClick={() => setDialog({ connection: null, startWithUri: false })}>{t("db.emptyAdd")}</button>
-          <button className="btn btn-outline btn-sm" type="button"
-            onClick={() => setDialog({ connection: null, startWithUri: true })}>{t("db.pasteUri")}</button>
-        </div>
+        {connectionList}
       </section>
     )}
     {visible && dialog && <ConnectionDialog connection={dialog.connection} startWithUri={dialog.startWithUri}
       onClose={() => setDialog(undefined)}
-      onSaved={connection => {
-        const base = latestList.current;
-        setSavedConnections(saved => {
-          const data = saved?.base === base ? saved.data : base;
-          return { base, data: data.some(item => item.id === connection.id)
-            ? data.map(item => item.id === connection.id ? connection : item)
-            : [...data, connection] };
-        });
-        const previous = dialog.connection;
-        if (previous && (previous.host !== connection.host || previous.port !== connection.port ||
-          previous.database !== connection.database || previous.username !== connection.username)) {
-          // Close tabs from the old target. Their object names may not exist on the new target.
-          closeConnectionTabs(connection.id);
-          update(w => ({ ...w, selectedDatabase: Object.fromEntries(Object.entries(w.selectedDatabase).filter(([id]) => id !== connection.id)) }));
-          setFilter("");
-        }
-        setDialog(undefined);
-        setRequestedId(connection.id);
-        setDisconnect(undefined);
-        if (connection.id !== current?.id) setFilter("");
-        list.retry({ keepReady: true });
-      }}
-      onDeleted={id => {
-        setDialog(undefined);
-        if (id === current?.id) {
-          setRequestedId(undefined);
-          setDisconnect(undefined);
-          setFilter("");
-        }
-        reconnect(id);
-        update(w => ({ ...w, selectedDatabase: Object.fromEntries(Object.entries(w.selectedDatabase).filter(([key]) => key !== id)) }));
-        closeConnectionTabs(id);
-        list.retry();
-      }} />}
+      onSaved={saved} onDeleted={deleted} />}
   </>;
 }
 
@@ -439,6 +417,7 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
                   } else move(event, index);
                 }}>
                 <span className="db-ellipsis">{label}</span>
+                <EnvironmentTag environment={connection.environment} />
                 <span className={`badge badge-secondary db-mode${connection.write_enabled ? " db-mode-write" : ""}`}>
                   <Icon name={connection.write_enabled ? "alert" : "eye"} size={12} />{t(connection.write_enabled ? "db.write" : "db.readonly")}
                 </span>

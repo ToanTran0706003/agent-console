@@ -33,8 +33,7 @@ async function openQuery(api = new FakeApi(), writable = false) {
   renderWithApi(<App />, api);
   fireEvent.click(await screen.findByRole("button", { name: "Cơ sở dữ liệu" }));
   if (writable) {
-    fireEvent.click(await screen.findByRole("button", { name: "Kho bán hàng (production)" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Thử nghiệm cục bộ" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Thử nghiệm cục bộ" }));
   }
   fireEvent.click(await screen.findByRole("button", { name: "Truy vấn mới" }));
   return { api, editor: await screen.findByRole("textbox", { name: "Trình soạn SQL" }) };
@@ -55,6 +54,54 @@ function deferred<T>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
+
+async function confirmWrite() {
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Xem lại truy vấn ghi" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Tiếp tục" }));
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận chạy" }));
+}
+
+// S-DB-13
+test("prod write needs the exact typed target database and sends prod_confirm", async () => {
+  const api = new FakeApi(); api.seed.dbConnections[0]!.write_enabled = true;
+  const { editor } = await openQuery(api);
+  enterSql(editor, "UPDATE don_hang SET x = 1"); shortcut(editor, "Enter");
+  await confirmWrite();
+  const typed = await screen.findByLabelText("Gõ tên cơ sở dữ liệu để xác nhận: banhang");
+  const write = screen.getByRole("button", { name: "Ghi vào prod" });
+  expect(write).toBeDisabled();
+  expect(api.calls.some(c => c.name === "dbRun")).toBe(false);
+  for (const value of ["BANHANG", "banhang "]) {
+    fireEvent.change(typed, { target: { value } }); expect(write).toBeDisabled();
+  }
+  fireEvent.change(typed, { target: { value: "banhang" } }); fireEvent.click(write);
+  await screen.findByText("UPDATE: 1 dòng");
+  expect(api.calls.find(c => c.name === "dbRun")?.args.slice(1)).toEqual(["db-production", "banhang", "UPDATE don_hang SET x = 1", null, "banhang"]);
+});
+
+// S-DB-13
+test("a prod read needs no typed name and keeps the environment in its status", async () => {
+  const { api, editor } = await openQuery(); enterSql(editor, "select 42"); shortcut(editor, "Enter");
+  await screen.findByRole("gridcell", { name: "42" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(api.calls.find(c => c.name === "dbRun")?.args.at(-1)).toBeNull();
+  expect(document.querySelector(".db-query-status .db-environment-prod")).toHaveTextContent("PROD");
+});
+
+// S-DB-13
+test("ProdConfirm from the core reopens the typed-name dialog for the captured execution", async () => {
+  const api = new FakeApi(); api.seed.dbConnections[0]!.write_enabled = true;
+  api.seed.dbConnections[0]!.environment = "dev";
+  vi.spyOn(api, "dbRun").mockRejectedValueOnce({ kind: "prod_confirm", message: "type target", sqlstate: null, detail: null, hint: null, position: null, rejection: null });
+  const { editor } = await openQuery(api);
+  enterSql(editor, "UPDATE don_hang SET x = 1"); shortcut(editor, "Enter"); await confirmWrite();
+  const typed = await screen.findByLabelText("Gõ tên cơ sở dữ liệu để xác nhận: banhang");
+  enterSql(editor, "; DELETE FROM don_hang");
+  fireEvent.change(typed, { target: { value: "banhang" } });
+  fireEvent.click(screen.getByRole("button", { name: "Ghi vào prod" }));
+  await screen.findByText("UPDATE: 1 dòng");
+  expect(api.dbRun).toHaveBeenLastCalledWith(expect.any(String), "db-production", "banhang", "UPDATE don_hang SET x = 1", null, "banhang");
+});
 
 // S-DB-12: an edited buffer must never replace the SQL that produced the shown result.
 test("exports_selected_result_from_executed_sql_after_buffer_edit", async () => {
@@ -106,13 +153,14 @@ test("requires both write confirmations as soon as the connection is saved", asy
   api.seed.dbConnections[0]!.environment = "dev";
   const { editor } = await openQuery(api);
   const reload = vi.spyOn(api, "dbConnectionsList").mockReturnValueOnce(new Promise(() => {}));
-  fireEvent.click(screen.getByRole("button", { name: "Kho bán hàng (production)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Thao tác với Kho bán hàng (production)" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Sửa kết nối…" }));
   const connection = within(screen.getByRole("dialog", { name: "Sửa kết nối" }));
   fireEvent.click(connection.getByRole("switch", { name: "Cho phép ghi" }));
   fireEvent.click(connection.getByRole("button", { name: "Bật ghi" }));
   fireEvent.click(connection.getByRole("button", { name: "Lưu" }));
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Đóng" }));
   enterSql(editor, "UPDATE don_hang SET x = 1");
   shortcut(editor, "Enter");
   const confirm = within(await screen.findByRole("alertdialog", { name: "Xem lại truy vấn ghi" }));
@@ -288,7 +336,7 @@ test("shows query status and history text through shared tooltips", async () => 
     fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
   }
   tooltip(screen.getByText("Kho bán hàng (production) · banhang"));
-  expect(document.querySelector(".db-query-status")).toHaveTextContent(/^Chỉ đọc$/);
+  expect(document.querySelector(".db-query-status")).toHaveTextContent(/^PRODChỉ đọc$/);
   enterSql(editor, "select 42");
   shortcut(editor, "Enter");
   await screen.findByRole("gridcell", { name: "42" });
@@ -436,7 +484,7 @@ test("shows the highest-own-cost plan node and restores history into the editor"
   expect(editor).toHaveTextContent("select 123");
   expect(api.calls).toContainEqual({ name: "dbHistory", args: ["db-production", 100, null] });
   expect(api.dbRun).toHaveBeenCalledTimes(1);
-  expect(api.dbRun).toHaveBeenCalledWith(expect.any(String), "db-production", "banhang", "select 123", { analyze: false });
+  expect(api.dbRun).toHaveBeenCalledWith(expect.any(String), "db-production", "banhang", "select 123", { analyze: false }, null);
 });
 
 // S-DB-11
