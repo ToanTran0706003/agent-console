@@ -2765,6 +2765,17 @@ export class FakeApi implements Api {
   }
 
   /** Opens nothing; a test makes it fail with `failNext("openFolder", …)`. */
+  /** Opens nothing; refuses what `chatImage` would refuse, as the core does. */
+  async openFile(sessionId: string, path: string): Promise<void> {
+    this.log("openFile", sessionId, path);
+    if (!this.chatImages.has(path)) throw new Error(`[image_refused] the picture cannot be shown: ${path}`);
+  }
+
+  async revealFile(sessionId: string, path: string): Promise<void> {
+    this.log("revealFile", sessionId, path);
+    if (!this.chatImages.has(path)) throw new Error(`[image_refused] the picture cannot be shown: ${path}`);
+  }
+
   async openFolder(path: string): Promise<void> {
     this.log("openFolder", path);
   }

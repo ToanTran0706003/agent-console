@@ -41,6 +41,28 @@ pub async fn open_in_editor(path: String) -> Result<(), String> {
     blocking(move || ac_core::open::open_in_editor(&PathBuf::from(path))).await
 }
 
+/// S-IMG-4: opens a chat picture in its default app after the S-IMG-3 checks.
+#[tauri::command]
+pub async fn open_file(
+    app: tauri::AppHandle,
+    session_id: String,
+    path: String,
+) -> Result<(), String> {
+    let core = crate::state::core(&app)?;
+    blocking(move || core.chat_image_open(&session_id, &path)).await
+}
+
+/// S-IMG-4: shows a chat picture selected in its folder after the S-IMG-3 checks.
+#[tauri::command]
+pub async fn reveal_file(
+    app: tauri::AppHandle,
+    session_id: String,
+    path: String,
+) -> Result<(), String> {
+    let core = crate::state::core(&app)?;
+    blocking(move || core.chat_image_reveal(&session_id, &path)).await
+}
+
 /// Opens a folder in Explorer. Rejects with "Path does not exist" for a folder that is gone; Explorer's exit code is ignored.
 #[tauri::command]
 pub async fn open_folder(path: String) -> Result<(), String> {

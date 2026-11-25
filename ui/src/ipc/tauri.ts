@@ -684,6 +684,14 @@ export class TauriApi implements Api {
     return invoke<CompactResult>("storage_compact");
   }
 
+  openFile(sessionId: string, path: string): Promise<void> {
+    return invoke<void>("open_file", { sessionId, path });
+  }
+
+  revealFile(sessionId: string, path: string): Promise<void> {
+    return invoke<void>("reveal_file", { sessionId, path });
+  }
+
   openFolder(path: string): Promise<void> {
     return invoke<void>("open_folder", { path });
   }

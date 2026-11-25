@@ -169,6 +169,18 @@ impl crate::Core {
         };
         read(path, &roots, &named)
     }
+
+    /// S-IMG-4: opens the picture in its default app, only when the session may show it (S-IMG-3).
+    pub fn chat_image_open(&self, session_id: &str, path: &str) -> Result<()> {
+        self.chat_image(session_id, path)?;
+        crate::open::open_file(Path::new(path))
+    }
+
+    /// S-IMG-4: shows the picture selected in its folder, only when the session may show it (S-IMG-3).
+    pub fn chat_image_reveal(&self, session_id: &str, path: &str) -> Result<()> {
+        self.chat_image(session_id, path)?;
+        crate::open::reveal_file(Path::new(path))
+    }
 }
 
 #[cfg(test)]
@@ -375,6 +387,31 @@ mod tests {
         crate::testing::extend_sparse(&handle, MAX_CHAT_IMAGE + 1).unwrap();
         drop(handle);
         assert_eq!(code(shown(&r, &file).unwrap_err()), ErrorCode::ImageRefused);
+    }
+
+    // S-IMG-4: open and reveal pass the same allow-list before anything is started.
+    #[test]
+    fn open_file_refuses_outside_allow_list() {
+        let r = rig();
+        let file = write(&r.outside.join("elsewhere.png"), PNG);
+        let path = file.to_string_lossy();
+        assert_eq!(
+            code(r.core.chat_image_open(&r.session.id, &path).unwrap_err()),
+            ErrorCode::ImageRefused
+        );
+        assert_eq!(
+            code(r.core.chat_image_reveal(&r.session.id, &path).unwrap_err()),
+            ErrorCode::ImageRefused
+        );
+        let text = write(&Path::new(&r.session.cwd).join("notes.png"), b"text");
+        assert_eq!(
+            code(
+                r.core
+                    .chat_image_open(&r.session.id, &text.to_string_lossy())
+                    .unwrap_err()
+            ),
+            ErrorCode::ImageRefused
+        );
     }
 
     // S-IMG-3

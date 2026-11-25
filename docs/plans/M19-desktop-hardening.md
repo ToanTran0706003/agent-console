@@ -327,14 +327,24 @@ pub fn open_file(path: &Path) -> Result<()>;    // explorer.exe <path> (default 
   Ctrl + − 0 from `ImageView`; actions Sao chép ảnh (canvas → `ClipboardItem` image/png), Mở bằng ứng dụng mặc định,
   Hiện trong thư mục.
 
-- [ ] **Failing tests** (`// S-IMG-4`): `arrows_step_through_session_images`, `escape_closes`, `copy_writes_png`,
+- [x] **Failing tests** (`// S-IMG-4`): `arrows_step_through_session_images`, `escape_closes`, `copy_writes_png`,
   `open_and_reveal_call_core`, `counter_reads_position`; core `reveal_argv_selects_file`, `open_file_refuses_programs`,
   `open_file_refuses_outside_allow_list`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features open::`; `npm --prefix ui test -- src/features/chat/images`;
+- [x] **Verify:** `cargo test -p ac-core --all-features open::`; `npm --prefix ui test -- src/features/chat/images`;
   `npm run check`. Screenshots.
 
 **Benchmark:** Orca's pan/zoom dialog (fit ↔ actual, ← →, Copy as PNG, open/reveal); ours adds the allow-list and keeps
 network images off.
+> NOTE (25/11, CEO): `open_file` accepts only picture names (png, jpg, jpeg, gif, webp) instead of refusing a list of
+> program extensions: picture bytes renamed `.exe` would otherwise run. Both commands call `Core::chat_image_open` /
+> `chat_image_reveal`, which run the full S-IMG-3 read first, then `open::open_file` / `reveal_file` (Explorer with
+> `raw_arg('/select,"<path>"')`). ← → step through the session's pictures that the transcript has already shown
+> (cache state ready), so the viewer never lands on a file chip; arrows are a keydown on the dialog body, and
+> ImageView's Ctrl + − 0 get `allowWithOverlay` through its new `inDialog` prop. ImageView also takes an existing
+> `url` (not revoked by it). The dialog mounts in ChatView for its own session. Outside the listed files: chat_image.rs
+> (the two wrappers and `open_file_refuses_outside_allow_list`), useChatImage.ts (`keyOf` exported, `size` returned),
+> ChatView.tsx (mount), chat.css. Red: core 2/3 (the allow-list test passes on a refusing read by design), UI 5/6.
+> Screenshots: agent-console-files/screenshots/25-11/M19/T09.
 
 ---
 

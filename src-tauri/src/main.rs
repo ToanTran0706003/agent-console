@@ -260,6 +260,8 @@ fn main() {
             commands::notify::ui_set_open_session,
             commands::notify::notify_test,
             commands::system::open_folder,
+            commands::system::open_file,
+            commands::system::reveal_file,
             commands::system::open_url,
             commands::system::attachments_from_clipboard,
             commands::ledger::ledger_draft,
