@@ -267,6 +267,8 @@ fn main() {
             commands::ledger::ledger_badges,
             commands::app::health_check,
             commands::app::logs_dir,
+            commands::app::storage_info,
+            commands::app::storage_compact,
             commands::app::export_diagnostics,
             commands::sessions::session_commands,
             commands::sessions::session_answer_question,

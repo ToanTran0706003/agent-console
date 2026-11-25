@@ -1,0 +1,18 @@
+export default {
+  "hd05.title": "Dữ liệu ứng dụng",
+  "hd05.description": "Dung lượng ứng dụng đang dùng trên máy này.",
+  "hd05.db": "Cơ sở dữ liệu",
+  "hd05.dbDescription": "Phiên, lịch sử trò chuyện và cài đặt.",
+  "hd05.openFolder": "Mở thư mục",
+  "hd05.backups": "Bản sao lưu",
+  "hd05.backupsDescription": "Tự tạo trước mỗi lần cập nhật cấu trúc dữ liệu. Giữ 3 bản mới nhất.",
+  "hd05.free": "Dung lượng trống",
+  "hd05.freeDescription": "Trên ổ đĩa chứa thư mục dữ liệu.",
+  "hd05.unknown": "Không rõ",
+  "hd05.compact": "Thu gọn cơ sở dữ liệu",
+  "hd05.compactDescription": "Trả lại chỗ trống mà dữ liệu đã xoá để lại. Không xoá dữ liệu nào. Trong lúc thu gọn, các thao tác khác của ứng dụng chờ một lát.",
+  "hd05.compactButton": "Thu gọn",
+  "hd05.compacting": "Đang thu gọn…",
+  "hd05.freed": "Đã giải phóng {size}",
+  "hd05.nothing": "Không có gì để thu gọn",
+};

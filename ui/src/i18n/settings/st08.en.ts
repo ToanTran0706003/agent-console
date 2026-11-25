@@ -148,4 +148,5 @@ export default {
   "error.code.wsl_files_host_not_running": "Start WSL to view files",
   "error.code.watchdog_local_unsupported": "This action isn't supported on this computer",
   "error.code.watchdog_processes_changed": "The processes changed. Review them and try again.",
+  "error.code.storage_space": "Not enough free disk space to compact. At least the database's size must be free.",
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

@@ -97,7 +97,7 @@ export default {
   "settings.t.attention_highlight": "Đánh dấu cho đến khi được chọn",
   "settings.t.bellTitle": "Chuông terminal",
   "settings.t.advanced": "Nâng cao",
-  "settings.t.advancedDescription": "Cấu hình mạng cho tiến trình terminal mới.",
+  "settings.t.advancedDescription": "Dữ liệu ứng dụng trên máy này và cấu hình mạng cho tiến trình terminal mới.",
   "settings.t.network": "Mạng",
   "settings.t.proxy_url": "Địa chỉ proxy",
   "settings.t.proxy_bypass": "Danh sách bỏ qua proxy",

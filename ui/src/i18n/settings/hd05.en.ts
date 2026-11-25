@@ -1,0 +1,18 @@
+export default {
+  "hd05.title": "App data",
+  "hd05.description": "How much space the app uses on this computer.",
+  "hd05.db": "Database",
+  "hd05.dbDescription": "Sessions, chat history and settings.",
+  "hd05.openFolder": "Open folder",
+  "hd05.backups": "Backups",
+  "hd05.backupsDescription": "Made before each update of the data structure. The 3 newest are kept.",
+  "hd05.free": "Free space",
+  "hd05.freeDescription": "On the drive that holds the data folder.",
+  "hd05.unknown": "Unknown",
+  "hd05.compact": "Compact database",
+  "hd05.compactDescription": "Gives back the space deleted data left behind. Deletes nothing. While it runs, other app work waits briefly.",
+  "hd05.compactButton": "Compact",
+  "hd05.compacting": "Compacting…",
+  "hd05.freed": "Freed {size}",
+  "hd05.nothing": "Nothing to compact",
+};

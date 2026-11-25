@@ -149,6 +149,7 @@ pub enum ErrorCode {
     WslFilesHostNotRunning,
     WatchdogLocalUnsupported,
     WatchdogProcessesChanged,
+    StorageSpace,
 }
 
 /// Every failure `ac-core` can report. Display preserves the original detail.

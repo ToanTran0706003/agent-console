@@ -93,8 +93,13 @@ pub fn free_ram_mb() -> Option<u64> {
 }
 
 /// Available disk space to the caller in GiB; unknown off Windows or on failure.
-#[cfg(windows)]
 pub fn free_disk_gb(path: &Path) -> Option<u64> {
+    free_disk_bytes(path).map(|bytes| bytes / (1024 * 1024 * 1024))
+}
+
+/// Available disk space to the caller in bytes; unknown off Windows or on failure.
+#[cfg(windows)]
+pub fn free_disk_bytes(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 
@@ -114,7 +119,7 @@ pub fn free_disk_gb(path: &Path) -> Option<u64> {
             std::ptr::null_mut(),
         )
     };
-    (success != 0).then_some(available / (1024 * 1024 * 1024))
+    (success != 0).then_some(available)
 }
 
 #[cfg(not(windows))]
@@ -123,7 +128,7 @@ pub fn free_ram_mb() -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-pub fn free_disk_gb(_path: &Path) -> Option<u64> {
+pub fn free_disk_bytes(_path: &Path) -> Option<u64> {
     None
 }
 

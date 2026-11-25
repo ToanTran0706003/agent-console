@@ -1,3 +1,5 @@
+import type { StorageInfo } from "../bindings/StorageInfo";
+import type { CompactResult } from "../bindings/CompactResult";
 import type { Account } from "../bindings/Account";
 import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
@@ -367,6 +369,9 @@ export interface Api {
   ledgerBadges(): Promise<LedgerBadge[]>;
   healthCheck(): Promise<HealthReport>;
   logsDir(): Promise<string>;
+  /** S-HD-5 */
+  storageInfo(): Promise<StorageInfo>;
+  storageCompact(): Promise<CompactResult>;
 
   // ---- M4 chat: send, queue, stop, permission ----
   /**
