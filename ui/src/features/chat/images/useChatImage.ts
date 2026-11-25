@@ -64,14 +64,14 @@ export class ImageCache {
 
 export const imageCache = new ImageCache();
 
-const keyOf = (sessionId: string, path: string) => `${sessionId}\n${path}`;
+export const keyOf = (sessionId: string, path: string) => `${sessionId}\n${path}`;
 
 function entryFor(api: Api, sessionId: string, path: string): Entry {
   return imageCache.use(keyOf(sessionId, path), () => api.chatImage(sessionId, path));
 }
 
 /** A chat picture through the core's checks (S-IMG-3); `visible` pins it so the cache keeps it while it is on screen. */
-export function useChatImage(sessionId: string, path: string, visible: boolean): { url?: string; state: ChatImageState } {
+export function useChatImage(sessionId: string, path: string, visible: boolean): { url?: string; state: ChatImageState; size?: number } {
   const api = useApi();
   const [, render] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -87,5 +87,5 @@ export function useChatImage(sessionId: string, path: string, visible: boolean):
     };
   }, [api, sessionId, path, visible]);
   const entry = imageCache.get(keyOf(sessionId, path));
-  return entry ? { url: entry.url, state: entry.state } : { state: "loading" };
+  return entry ? { url: entry.url, state: entry.state, size: entry.bytes } : { state: "loading" };
 }

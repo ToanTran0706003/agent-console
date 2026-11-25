@@ -363,6 +363,9 @@ export interface Api {
   notifyTest(): Promise<void>;
   /** Opens a folder in Explorer. Rejects with "Path does not exist" for a folder that is gone. */
   openFolder(path: string): Promise<void>;
+  /** S-IMG-4: a chat picture in its default app / selected in its folder, after the S-IMG-3 checks. */
+  openFile(sessionId: string, path: string): Promise<void>;
+  revealFile(sessionId: string, path: string): Promise<void>;
   ledgerDraft(sessionId: string, fresh: boolean): Promise<DraftResult>;
   ledgerPriorForText(projectId: string, text: string): Promise<PriorAttempts | null>;
   ledgerWrite(draftId: string, body: string): Promise<LedgerDraft>;

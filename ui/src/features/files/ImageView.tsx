@@ -18,9 +18,10 @@ const clamp = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
  * is only ever drawn by an `<img>`, which runs no script and loads nothing from the network, whatever the file holds.
  * `null` until the address exists; `failed` when the bytes are not a base64 text at all.
  */
-function usePictureUrl(mime: string, data: string): { url: string | null; failed: boolean } {
-  const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: null, failed: false });
+function usePictureUrl(mime: string, data: string, given?: string): { url: string | null; failed: boolean } {
+  const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: given ?? null, failed: false });
   useEffect(() => {
+    if (given) return setState({ url: given, failed: false });
     let url: string;
     try {
       const binary = atob(data);
@@ -33,7 +34,7 @@ function usePictureUrl(mime: string, data: string): { url: string | null; failed
     }
     setState({ url, failed: false });
     return () => URL.revokeObjectURL(url);
-  }, [mime, data]);
+  }, [mime, data, given]);
   return state;
 }
 
@@ -43,10 +44,10 @@ function usePictureUrl(mime: string, data: string): { url: string | null; failed
  * picture's then, not the interface scale's) zoom it; 100% and the fit are one toggle. The size in pixels is what the
  * browser decoded, so it is also right for an svg. When the picture cannot be decoded, `failed` is shown instead.
  */
-export function ImageView(props: { name: string; label: string; mime: string; data: string; size: number; language: UiLanguage; failed: ReactNode }) {
+export function ImageView(props: { name: string; label: string; mime: string; data: string; size: number; language: UiLanguage; failed: ReactNode; /** An address made elsewhere (the chat's cache, S-IMG-4); it is not revoked here. */ url?: string; /** Inside a dialog: Ctrl + - 0 still work over it. */ inDialog?: boolean }) {
   const { name, label, mime, data, size, language } = props;
   const t = useT();
-  const { url, failed: unreadable } = usePictureUrl(mime, data);
+  const { url, failed: unreadable } = usePictureUrl(mime, data, props.url);
   const [broken, setBroken] = useState(false);
   const [natural, setNatural] = useState<{ w: number; h: number; known: boolean } | null>(null);
   /** `null` is the fit; otherwise the zoom, 1 being the picture's own size. */
@@ -89,7 +90,7 @@ export function ImageView(props: { name: string; label: string; mime: string; da
     return () => el.removeEventListener("wheel", onWheel);
   }, [zoomBy, failed]);
   // priority: before the interface scale's Ctrl + - 0 (App); allowInInput: those work in the filter box too
-  const keys = { priority: true, allowInInput: true, enabled: !failed };
+  const keys = { priority: true, allowInInput: true, enabled: !failed, allowWithOverlay: props.inDialog };
   useHotkey("mod+=", () => zoomBy(STEP, 1), keys);
   useHotkey("mod+-", () => zoomBy(STEP, -1), keys);
   useHotkey("mod+0", () => setZoom(null), keys);

@@ -14,6 +14,7 @@ import { Composer } from "./Composer";
 import { pendingRequestId } from "./group";
 import { ChatEmptyState, Transcript } from "./Transcript";
 import "./chat.css";
+import { ImageViewerDialog } from "./images/ImageViewerDialog";
 
 /** After the card takes the cursor, how long an A or D is still taken for a letter of the message the user was about to type (ms). */
 const GRACE_MS = 600;
@@ -90,6 +91,7 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
           </div>
         ) : null}
       </div>
+      <ImageViewerDialog sessionId={session.id} />
     </section>
   );
 }

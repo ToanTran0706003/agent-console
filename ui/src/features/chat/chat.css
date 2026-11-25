@@ -832,3 +832,30 @@
   border-radius: 8px;
   background: var(--muted);
 }
+/* S-IMG-4: the image viewer dialog. */
+.img-viewer {
+  display: flex;
+  flex-direction: column;
+  height: min(70vh, 760px);
+  min-height: 240px;
+}
+.img-viewer-note {
+  margin: auto;
+  color: var(--muted-foreground);
+}
+.img-viewer-foot {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+}
+.img-viewer-count {
+  min-width: 56px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.img-viewer-gap {
+  flex: 1;
+}
+

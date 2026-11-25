@@ -361,6 +361,68 @@ pub fn open_folder(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// S-IMG-4: the one argument that makes Explorer open the folder of `path` with the file selected. Explorer reads it
+/// raw, so the path is quoted here and passed through `raw_arg` (a Windows path cannot contain `"`).
+pub fn reveal_arg(path: &Path) -> OsString {
+    let mut arg = OsString::from("/select,\"");
+    arg.push(path.as_os_str());
+    arg.push("\"");
+    arg
+}
+
+/// S-IMG-4: shows `path` selected in its folder. The path must exist.
+pub fn reveal_file(path: &Path) -> Result<()> {
+    ensure_exists(path)?;
+    let mut command = cmd("explorer.exe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.raw_arg(reveal_arg(path));
+    }
+    #[cfg(not(windows))]
+    command.arg(path.parent().unwrap_or(path));
+    spawn_explorer(command)
+}
+
+/// Picture names `open_file` hands to the default app. Anything else is refused, so a program, a script or a shortcut
+/// that happens to hold picture bytes is never run.
+const OPENABLE: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+
+/// S-IMG-4: opens `path` in its default app. Refuses a folder and any name that is not a picture's.
+pub fn open_file(path: &Path) -> Result<()> {
+    let picture = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| OPENABLE.contains(&e.to_ascii_lowercase().as_str()));
+    if path.is_dir() || !picture {
+        return Err(CoreError::coded(
+            ErrorCode::ImageRefused,
+            format!("only a picture file can be opened: {}", path.display()),
+        ));
+    }
+    ensure_exists(path)?;
+    let mut command = cmd("explorer.exe");
+    command.arg(path);
+    spawn_explorer(command)
+}
+
+fn spawn_explorer(mut command: std::process::Command) -> Result<()> {
+    let mut child = command.spawn().map_err(|e| {
+        CoreError::coded(
+            ErrorCode::OpenFolderFailed,
+            format!("could not start Explorer: {e}"),
+        )
+    })?;
+    std::thread::spawn(move || {
+        if let Ok(status) = child.wait() {
+            if explorer_should_report(status.code()) {
+                tracing::warn!(%status, "Explorer ended with an unexpected exit code");
+            }
+        }
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
@@ -371,6 +433,53 @@ mod tests {
     use crate::model::HostKind;
 
     const NOT_FOUND: &str = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
+
+    // S-IMG-4
+    #[test]
+    fn reveal_argv_selects_file() {
+        assert_eq!(
+            reveal_arg(Path::new(r"C:\Users\demo\a b\shot.png")),
+            OsString::from(r#"/select,"C:\Users\demo\a b\shot.png""#)
+        );
+    }
+
+    // S-IMG-4: refused before anything is started.
+    #[test]
+    fn open_file_refuses_programs() {
+        let dir = crate::testing::temp_dir();
+        for name in [
+            "x.exe",
+            "x.bat",
+            "x.cmd",
+            "x.ps1",
+            "x.lnk",
+            "x.png.exe",
+            "noext",
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+            let error = open_file(&path).unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    CoreError::Coded {
+                        code: ErrorCode::ImageRefused,
+                        ..
+                    }
+                ),
+                "{name}: {error:?}"
+            );
+        }
+        let folder = dir.path().join("pictures.png");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(matches!(
+            open_file(&folder).unwrap_err(),
+            CoreError::Coded {
+                code: ErrorCode::ImageRefused,
+                ..
+            }
+        ));
+    }
 
     // S-VM-13: only Windows batch launchers have this limit; percent escaping counts.
     #[cfg(windows)]
