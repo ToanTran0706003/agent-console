@@ -52,7 +52,7 @@
 .db-tab-panel:has(.db-table-data) > .db-subtabs,
 .db-table-data > :not(.db-table-grid) { flex-shrink: 0; }
 .db-table-grid > .db-query-content { overflow: hidden; }
-.db-data-filter { max-width: 100%; width: 100%; }
+.db-data-filter { flex: 1 1 auto; min-width: 0; width: auto; max-width: 100%; }
 .db-subtabs { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .db-table-meta, .db-comment, .db-hint { color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .db-table-meta { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 12px; font-variant-numeric: tabular-nums; }
