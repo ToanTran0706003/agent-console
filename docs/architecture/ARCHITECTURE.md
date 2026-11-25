@@ -1266,20 +1266,34 @@ Plan: `docs/plans/M19-desktop-hardening.md`. No new dependency, feature, plugin 
   and `to_latest` is not called. After a successful migration `prune_backups` keeps the three newest. `Db::init` gets the
   file path (`None` in memory).
 - **Source guards (S-HD-2, S-HD-3).** `crates/ac-core/tests/source_guards.rs` reads `crates/ac-core/src` and
-  `src-tauri/src` as text, ignores test code (`tests/`, and each file after its first `#[cfg(test)]`), and checks:
+  `src-tauri/src` as text, ignores test code (`tests/`, test-only files, and every `#[cfg(test)]` item, found by
+  counting braces), and checks:
   network APIs only at allow-listed `(file, pattern)` pairs with reasons; `Command::new(` only in `proc.rs`,
   `CommandBuilder::new(` only in `pty.rs`; `proc::cmd` sets `CREATE_NO_WINDOW`; no symbolic-link creation (junctions
   allowed). `ui/src/noNetwork.test.ts` does the same for `fetch`/`XMLHttpRequest`/`WebSocket`/`EventSource`/`sendBeacon`.
-- **Stored caps (S-HD-4).** `agents::cap_json` caps each JSON string of `ToolStarted.input` at 64 KiB and
-  `agents::cap_text` caps `FileChanged.diff` at 512 KiB, before the event is stored or emitted. Marker `… [+N]`.
-- **Storage (S-HD-5).** `storage.rs`: `info()` sums the db file and its `-wal`, the `db-backups` folder, and reads the
-  free space of the data drive with the existing disk reader. `compact()` refuses with `storage_space` when free <
-  db size, else runs `PRAGMA wal_checkpoint(TRUNCATE); VACUUM;` holding the one connection lock (other services wait).
-- **Chat images (S-IMG-3).** `chat_image.rs::read(core, session_id, path)`: canonical path; regular file (the
-  `background::open_regular` checks); ≤ 20 MB; `files::image_mime` ∈ {png, jpeg, gif, webp}; and the path is under the
-  session worktree, under `<data dir>\pasted`, or named by that session's transcript (a `UserMessage.attachments` entry or
-  a `Read` tool's `input.file_path`). Returns base64; the UI makes a `blob:` URL (no new scheme, no asset protocol).
-  `reveal_file` / `open_file` apply the same allow-list, then `explorer.exe /select,<path>` / `explorer.exe <path>`
-  through `proc::cmd`; `open_file` refuses folders and program files.
-- **UI.** `features/chat/images/useChatImage.ts`: LRU of blob URLs, ≤ 64 entries or 96 MB, on-screen entries pinned,
-  `revokeObjectURL` on eviction. One shared `IntersectionObserver`. The viewer wraps `features/files/ImageView.tsx`.
+- **Stored caps (S-HD-4).** `agents::cap::cap_event` caps each JSON string of `ToolStarted.input` at 64 KiB
+  (`cap_json`) and `FileChanged.diff` at 512 KiB (`cap_text`), marker `… [+N]`. It runs once, in
+  `SessionService::append_event_after_commit`, the one place a transcript row is written, so every source is capped
+  before the row is stored or emitted (it is not idempotent, so nowhere else).
+- **Storage (S-HD-5).** `storage.rs`: `Core::storage_info()` sums the db file and its `-wal`, the `db-backups` folder,
+  and reads the data drive's free space with `admit::free_disk_bytes`. `Core::storage_compact()` refuses with
+  `storage_space` when free < db size, else runs `PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA
+  wal_checkpoint(TRUNCATE);` holding the one connection lock (other services wait). Commands `storage_info` and
+  `storage_compact` sit in `commands/app.rs`; the UI is Settings › Advanced › App data.
+- **Chat images (S-IMG-3).** `Core::chat_image(session_id, path)` → `chat_image::read(path, roots, named)`: a plain
+  absolute path (no `..`); a regular file, not a link or reparse point (checked before and, with
+  `FILE_FLAG_OPEN_REPARSE_POINT`, after opening); ≤ 20 MB; `chat_mime` (`files::image_mime` ∩ {png, jpeg, gif, webp},
+  by content); and, after `fs::canonicalize` on both sides, under a root (the session's `cwd`, its worktree, `<data
+  dir>\pasted`) or equal to an absolute path the session's own transcript names (a `UserMessage.attachments` entry or a
+  `Read` tool's `input.file_path`). A missing file is `image_missing` only when the session could show that path, else
+  `image_refused`. Returns base64; the UI makes a `blob:` URL (no new scheme, no asset protocol).
+  `Attachment::from_path` classifies by the same `chat_mime`.
+- **Open and reveal (S-IMG-4).** Commands `open_file` / `reveal_file(session_id, path)` call `Core::chat_image_open` /
+  `chat_image_reveal`, which run the full S-IMG-3 read first, then `open::open_file` (Explorer with the path; only
+  picture names png/jpg/jpeg/gif/webp, never a folder) / `open::reveal_file` (Explorer with
+  `raw_arg('/select,"<path>"')`), both through `proc::cmd`.
+- **UI.** `features/chat/images/useChatImage.ts`: `ImageCache` of blob URLs, ≤ 64 entries or 96 MB, on-screen entries
+  pinned, `revokeObjectURL` on eviction. `useVisible.ts`: one shared `IntersectionObserver` (128 px margin).
+  `ChatPictures.tsx`: sent attachments, Read pictures and local Markdown images; `ImageTile.tsx` (56 / 80 px);
+  `viewer.ts` (`useImageViewer`) and `ImageViewerDialog.tsx`, which wraps `features/files/ImageView.tsx` (given `url`,
+  `inDialog`).
