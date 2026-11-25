@@ -66,6 +66,8 @@ test("exports_selected_result_from_executed_sql_after_buffer_edit", async () => 
   enterSql(editor, "; select 99");
   const button = await screen.findByRole("button", { name: "Xuất…" });
   await waitFor(() => expect(button).toBeEnabled());
+  // S-DB-12: result actions share the section row instead of taking height from the grid.
+  expect(screen.getByRole("tab", { name: /^Kết quả/ }).parentElement!.parentElement).toContainElement(button);
   fireEvent.click(button);
   api.nextPickedSavePath = "C:\\rows.csv";
   fireEvent.click(screen.getByRole("button", { name: "Chọn nơi lưu và xuất" }));

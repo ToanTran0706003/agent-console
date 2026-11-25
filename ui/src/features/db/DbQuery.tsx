@@ -333,13 +333,11 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
           { value: "plan", label: t("db.query.explain") },
           { value: "history", label: t("db.query.history") },
         ]} />
+        {section === "results" && <ExportDialog tabId={tabId} connectionId={connection.id} database={database}
+          sql={result && resultStatement ? outcome!.execution.sql.slice(resultStatement.from, resultStatement.to) : ""}
+          disabled={Boolean(phase || confirm || blocked || fetching)} />}
       </div>
       <div id={id} role="tabpanel" aria-label={t("db.query.section", { name: label })} className="db-query-content">
-        {section === "results" && <div className="db-query-toolbar">
-          <ExportDialog tabId={tabId} connectionId={connection.id} database={database}
-            sql={result && resultStatement ? outcome!.execution.sql.slice(resultStatement.from, resultStatement.to) : ""}
-            disabled={Boolean(phase || confirm || blocked || fetching)} />
-        </div>}
         {section === "results" && (!result || !outcome
           ? <p className="db-query-message db-muted">{t(restored ? "db.workspace.resultsNotKept" : outcome || phase ? "db.empty" : "db.query.emptyResults")}</p>
           : <>
