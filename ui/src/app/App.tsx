@@ -4,6 +4,7 @@ import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { BackgroundLayer } from "../features/background/BackgroundLayer";
 import { ChatView } from "../features/chat/ChatView";
+import { TerminalStackScope } from "../features/terminal/TerminalStack";
 import { MeetingView } from "../features/team/MeetingView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { DbSkeleton } from "../features/db/DbSkeleton";
@@ -185,7 +186,11 @@ function AppBody() {
       {(view !== "settings" || settingsFailed) && <Sidebar />}
       {(view !== "settings" || settingsFailed) && !collapsed && <SidebarResizeHandle />}
       <main className={view === "settings" && !settingsFailed ? "settings-window" : "main"}>
-        {view === "chat" && <ErrorBoundary key="chat">{openSession ? teamLead ? <MeetingView key={teamLead.id} leadId={teamLead.id} /> : <ChatView /> : <ShellEmpty />}</ErrorBoundary>}
+        <ErrorBoundary key="chat" showFallback={view === "chat"}>
+          <TerminalStackScope>
+            {view === "chat" && (openSession ? teamLead ? <MeetingView key={teamLead.id} leadId={teamLead.id} /> : <ChatView /> : <ShellEmpty />)}
+          </TerminalStackScope>
+        </ErrorBoundary>
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
         {view === "db" && <ErrorBoundary key="db"><Suspense fallback={<DbSkeleton />}><DbView /></Suspense></ErrorBoundary>}
         {view === "settings" && <ErrorBoundary key="settings" onError={() => setSettingsFailed(true)}><SettingsPage /></ErrorBoundary>}

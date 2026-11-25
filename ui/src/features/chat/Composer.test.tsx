@@ -502,7 +502,7 @@ test("header shows sleep or wake by state", async () => {
   const sleep = await renderChat("s-sleep");
   expect(screen.queryByRole("button", { name: "Cho ngủ" })).toBeNull();
   await sleep.user.click(screen.getByRole("button", { name: "Đánh thức" }));
-  expect(sleep.api.calls.at(-1)).toEqual({ name: "sessionWake", args: ["s-sleep"] });
+  expect(sleep.api.calls.filter(call => call.name === "sessionWake")).toEqual([{ name: "sessionWake", args: ["s-sleep"] }]);
 });
 
 test("sleep while working or waiting; wake sleeping sessions, restart exited or failed sessions; neither in between", async () => {
