@@ -276,7 +276,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-UX-13 | **ACCEPTED GAP**: Accepted gap: planned in M18-T14 |
 | S-UX-14 | **ACCEPTED GAP**: Accepted gap: planned in M18-T11 |
 | S-HD-1 | crates/ac-core/src/db/backup.rs::old_schema_is_copied_before_migrating<br>crates/ac-core/src/db/backup.rs::new_database_is_not_copied<br>crates/ac-core/src/db/backup.rs::current_schema_is_not_copied<br>crates/ac-core/src/db/backup.rs::backup_failure_blocks_migration<br>crates/ac-core/src/db/backup.rs::only_three_backups_are_kept<br>crates/ac-core/src/db/backup.rs::migration_prunes_to_three<br>crates/ac-core/src/db/backup.rs::backup_path_is_bound_not_formatted |
-| S-HD-2 | **ACCEPTED GAP**: Accepted gap: planned in M19-T02 |
+| S-HD-2 | ui/src/features/settings/AboutSection.test.tsx::states that no usage data leaves the computer, in both languages<br>ui/src/noNetwork.test.ts::the interface uses no network API outside its allow-list<br>ui/src/noNetwork.test.ts::the allowed fetch only reads the acbg scheme<br>crates/ac-core/tests/source_guards.rs::network_apis_are_allow_listed<br>crates/ac-core/tests/source_guards.rs::test_items_are_left_out |
 | S-HD-3 | **ACCEPTED GAP**: Accepted gap: planned in M19-T03 |
 | S-HD-4 | **ACCEPTED GAP**: Accepted gap: planned in M19-T04 |
 | S-HD-5 | **ACCEPTED GAP**: Accepted gap: planned in M19-T05 |
@@ -364,7 +364,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UX-13: Accepted gap: planned in M18-T14
 - S-UX-14: Accepted gap: planned in M18-T11
 
-- S-HD-2: Accepted gap: planned in M19-T02
 - S-HD-3: Accepted gap: planned in M19-T03
 - S-HD-4: Accepted gap: planned in M19-T04
 - S-HD-5: Accepted gap: planned in M19-T05
