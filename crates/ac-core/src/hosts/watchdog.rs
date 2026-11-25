@@ -1,4 +1,4 @@
-//! Read-only process watchdog. Reports and command fingerprints stay in memory.
+//! Process watchdog. Scans are read-only, and command fingerprints stay in memory.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -213,6 +213,7 @@ pub struct ProcInfo {
     pub elapsed_s: u64,
     pub comm: String,
     pub args: String,
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -249,6 +250,278 @@ pub struct WatchdogReport {
     pub findings: Vec<Finding>,
     /// Records dropped from this scan: a PID that changed or ended mid-scan, an unreadable line.
     pub skipped: u32,
+}
+
+pub const SIGNAL_SCRIPT: &str = r#"export LC_ALL=C
+set -f
+proc_root=/proc
+sig=$1
+shift
+case "$sig" in STOP|CONT|TERM|KILL|CHECK) ;; *) exit 1 ;; esac
+[ "$(($# % 3))" -eq 0 ] || exit 1
+own_uid=$(id -u) || exit 1
+case "$own_uid" in ''|*[!0-9]*) exit 1 ;; esac
+
+same_start() {
+  stat=$(cat stat) || return 1
+  tail=${stat##*) }
+  [ "$tail" != "$stat" ] || return 1
+  set -- $tail
+  [ "$#" -ge 20 ] || return 1
+  case "$1" in Z|X|x) return 1 ;; esac
+  shift 19
+  [ "$1" = "$start" ]
+}
+
+own_process() {
+  while read -r field real effective saved fs rest; do
+    [ "$field" = Uid: ] || continue
+    [ "$real" = "$own_uid" ] && [ "$effective" = "$own_uid" ] &&
+      [ "$saved" = "$own_uid" ] && [ "$fs" = "$own_uid" ]
+    return
+  done < status
+  return 1
+}
+
+act_pid() (
+  pid=$1 start=$2 expected=$3
+  case "$pid" in ''|0*|1|*[!0-9]*) echo "refused $pid"; return ;; esac
+  cd "$proc_root/$pid" || { echo "changed $pid"; return; }
+  own_process || { echo "refused $pid"; return; }
+  same_start || { echo "changed $pid"; return; }
+  hash=$(sha256sum < cmdline) || { echo "changed $pid"; return; }
+  [ "${hash%% *}" = "$expected" ] || { echo "changed $pid"; return; }
+  own_process || { echo "refused $pid"; return; }
+  # ponytail: a microsecond window remains; pidfd is unavailable from a shell over ssh.
+  if [ "$sig" = CHECK ]; then
+    same_start && echo "alive $pid" || echo "changed $pid"
+  elif same_start && kill -"$sig" "$pid"; then
+    echo "signalled $pid"
+  elif same_start; then
+    echo "refused $pid"
+  else
+    echo "changed $pid"
+  fi
+) 2>/dev/null
+
+while [ "$#" -ne 0 ]; do
+  act_pid "$1" "$2" "$3"
+  shift 3
+done"#;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum WatchTarget {
+    Process {
+        pid: u32,
+        #[ts(type = "number")]
+        start_ticks: u64,
+        fingerprint: String,
+    },
+    Session {
+        session_id: String,
+        procs: Vec<ProcIdentity>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProcIdentity {
+    pub pid: u32,
+    #[ts(type = "number")]
+    pub start_ticks: u64,
+    pub fingerprint: String,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WatchAction {
+    Freeze,
+    Continue,
+    Stop,
+    ForceStop,
+}
+
+#[derive(Default, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ActReport {
+    pub signalled: Vec<u32>,
+    pub skipped_changed: Vec<u32>,
+    pub refused: Vec<u32>,
+    pub still_alive_after_stop: Option<bool>,
+}
+
+#[derive(Clone)]
+struct StopReceipt {
+    at: Instant,
+    signalled: Vec<ProcIdentity>,
+}
+
+const STOP_GRACE: Duration = Duration::from_secs(10);
+
+fn signal_args(signal: &str, pids: &[ProcIdentity]) -> Vec<String> {
+    let mut args = vec![
+        "-c".into(),
+        SIGNAL_SCRIPT.into(),
+        "sh".into(),
+        signal.into(),
+    ];
+    for p in pids {
+        args.extend([
+            p.pid.to_string(),
+            p.start_ticks.to_string(),
+            p.fingerprint.clone(),
+        ]);
+    }
+    args
+}
+
+fn select_targets(
+    scan: Option<&(History, WatchdogReport)>,
+    target: &WatchTarget,
+    action: WatchAction,
+) -> (Vec<ProcIdentity>, ActReport) {
+    let mut act = ActReport::default();
+    let scan = scan.filter(|(_, r)| r.ok);
+    let owners = scan.map(|(_, r)| r.owner.as_slice()).unwrap_or_default();
+    let candidates = match target {
+        WatchTarget::Process { pid, .. } => vec![*pid],
+        WatchTarget::Session { session_id, .. } => owners
+            .iter()
+            .filter_map(|(pid, id)| (id == session_id).then_some(*pid))
+            .collect(),
+    };
+    let procs: BTreeMap<_, _> = scan
+        .into_iter()
+        .flat_map(|(_, r)| r.procs.iter().map(|p| (p.pid, p)))
+        .collect();
+    let owned: BTreeSet<_> = owners.iter().map(|(pid, _)| *pid).collect();
+    let mut selected = Vec::new();
+    for pid in candidates {
+        let identity = scan.and_then(|(h, _)| {
+            if pid <= 1 || !owned.contains(&pid) {
+                return None;
+            }
+            Some(ProcIdentity {
+                pid,
+                start_ticks: procs.get(&pid)?.start_ticks,
+                fingerprint: h.hashes.get(&pid)?.clone(),
+            })
+        });
+        if let Some(identity) = identity {
+            selected.push(identity);
+        } else {
+            act.refused.push(pid);
+        }
+    }
+    if matches!(target, WatchTarget::Session { .. })
+        && matches!(action, WatchAction::Freeze | WatchAction::Continue)
+    {
+        selected.sort_by_key(|p| {
+            let mut depth = 0;
+            let mut pid = p.pid;
+            while let Some(proc) = procs.get(&pid).filter(|_| owned.contains(&pid)) {
+                depth += 1;
+                pid = proc.ppid;
+            }
+            let order = if action == WatchAction::Freeze {
+                depth
+            } else {
+                -depth
+            };
+            (order, p.pid)
+        });
+    }
+    (selected, act)
+}
+
+fn force_candidates(receipt: &StopReceipt, now: Instant) -> &[ProcIdentity] {
+    if now.saturating_duration_since(receipt.at) < STOP_GRACE {
+        return &[];
+    }
+    &receipt.signalled
+}
+
+fn validate_confirmation(
+    scan: Option<&(History, WatchdogReport)>,
+    target: &WatchTarget,
+    action: WatchAction,
+) -> crate::Result<Vec<ProcIdentity>> {
+    let (selected, report) = select_targets(scan, target, action);
+    let matches = match target {
+        WatchTarget::Process {
+            pid,
+            start_ticks,
+            fingerprint,
+        } => selected.first().is_some_and(|p| {
+            p.pid == *pid && p.start_ticks == *start_ticks && p.fingerprint == *fingerprint
+        }),
+        WatchTarget::Session { procs, .. } => {
+            selected.len() == procs.len()
+                && selected.iter().collect::<BTreeSet<_>>() == procs.iter().collect()
+        }
+    };
+    if selected.is_empty() || !report.refused.is_empty() || !matches {
+        return Err(confirmation_changed());
+    }
+    Ok(selected)
+}
+
+fn confirmation_changed() -> crate::CoreError {
+    crate::CoreError::coded(
+        crate::error::ErrorCode::WatchdogProcessesChanged,
+        "The processes changed. Review them and try again.",
+    )
+}
+
+fn local_action(
+    target: &WatchTarget,
+    action: WatchAction,
+    stop_session: impl FnOnce(&str) -> crate::Result<()>,
+) -> crate::Result<ActReport> {
+    match (target, action) {
+        (WatchTarget::Session { session_id, .. }, WatchAction::Stop) => {
+            stop_session(session_id)?;
+            Ok(ActReport {
+                still_alive_after_stop: Some(false),
+                ..ActReport::default()
+            })
+        }
+        _ => Err(crate::CoreError::coded(
+            crate::error::ErrorCode::WatchdogLocalUnsupported,
+            "không hỗ trợ trên máy này",
+        )),
+    }
+}
+
+fn audit_action(
+    host_id: &str,
+    session_id: Option<&str>,
+    action: WatchAction,
+    act: impl FnOnce() -> crate::Result<ActReport>,
+) -> crate::Result<ActReport> {
+    let result = act();
+    let action = match action {
+        WatchAction::Freeze => "watchdog_freeze",
+        WatchAction::Continue => "watchdog_continue",
+        WatchAction::Stop => "watchdog_stop",
+        WatchAction::ForceStop => "watchdog_force_stop",
+    };
+    let outcome = match &result {
+        Err(_) => "failed",
+        Ok(r)
+            if r.refused.is_empty()
+                && r.skipped_changed.is_empty()
+                && (!r.signalled.is_empty() || r.still_alive_after_stop == Some(false)) =>
+        {
+            "ok"
+        }
+        Ok(r) if !r.signalled.is_empty() => "partial",
+        Ok(_) => "refused",
+    };
+    super::gate::ops_log(host_id, session_id, action, outcome);
+    result
 }
 
 pub fn owner_of(procs: &[ProcInfo], tmux_servers: &[(u32, String)]) -> Vec<(u32, String)> {
@@ -386,6 +659,7 @@ fn parse_scan(text: &str) -> Option<Scan> {
                     elapsed_s,
                     comm: comm.into(),
                     args: args.chars().take(200).collect(),
+                    fingerprint: hashes.get(&pid).cloned(),
                 },
                 ticks,
             ))
@@ -508,6 +782,9 @@ impl History {
         self.last_ms = Some(now);
         self.last_rules = rules.to_vec();
         self.hashes = scan.hashes;
+        for p in &mut scan.procs {
+            p.fingerprint = self.hashes.get(&p.pid).cloned();
+        }
         let owner = owner_of(&scan.procs, &scan.servers);
         let mut findings = Vec::new();
         let mut above = BTreeSet::new();
@@ -863,8 +1140,32 @@ pub(crate) struct Reports {
     limits: LimitHistory,
     local: Vec<LocalSample>,
     notify: Option<WeakNotifier>,
+    stopped: BTreeMap<(String, WatchTarget), StopReceipt>,
+    frozen_sessions: Option<std::sync::Weak<crate::sessions::SessionService>>,
 }
 impl Reports {
+    fn force_receipt(&self, key: &(String, WatchTarget)) -> Option<&StopReceipt> {
+        self.stopped.get(key)
+    }
+
+    fn confirm_kills(&mut self, key: &(String, WatchTarget), killed: &[u32]) {
+        if let Some(receipt) = self.stopped.get_mut(key).filter(|_| !killed.is_empty()) {
+            receipt.signalled.retain(|p| !killed.contains(&p.pid));
+            if receipt.signalled.is_empty() {
+                self.stopped.remove(key);
+            }
+            self.revision += 1;
+        }
+    }
+
+    pub(crate) fn track_frozen_sessions(
+        &mut self,
+        sessions: std::sync::Weak<crate::sessions::SessionService>,
+    ) {
+        self.frozen_sessions = Some(sessions);
+        self.revision += 1;
+    }
+
     fn generation(&self, host: &str) -> u64 {
         self.generations.get(host).copied().unwrap_or_default()
     }
@@ -872,6 +1173,7 @@ impl Reports {
         self.revision += 1;
         self.entries.remove(host);
         *self.generations.entry(host.into()).or_default() += 1;
+        self.stopped.retain(|(id, _), _| id != host);
     }
 }
 impl std::ops::Deref for Reports {
@@ -979,6 +1281,319 @@ impl crate::Core {
         self.hosts.get(&host_id)?;
         Ok(self.monitor()?.watchdog_report(&host_id))
     }
+
+    pub fn watchdog_act(
+        &self,
+        host_id: String,
+        mut target: WatchTarget,
+        action: WatchAction,
+    ) -> crate::Result<ActReport> {
+        use crate::model::HostKind;
+
+        let host = match self.hosts.get(&host_id) {
+            Ok(host) => host,
+            Err(error) => return audit_action("unknown", None, action, || Err(error)),
+        };
+        if let WatchTarget::Session { procs, .. } = &mut target {
+            procs.sort_unstable();
+        }
+        let session_id = match &target {
+            WatchTarget::Session { session_id, .. } => Some(session_id.clone()),
+            WatchTarget::Process { pid, .. } => self
+                .db
+                .2
+                .lock()
+                .unwrap()
+                .get(&host_id)
+                .and_then(|(_, report)| report.owner.iter().find(|(id, _)| id == pid))
+                .map(|(_, owner)| owner.clone()),
+        };
+        audit_action(
+            &host.id,
+            session_id
+                .as_deref()
+                .filter(|id| super::conversation::valid_conversation_id(id)),
+            action,
+            || match host.kind {
+                HostKind::Local => local_action(&target, action, |id| {
+                    if self.sessions.get(id)?.host_id != host.id {
+                        return Err(crate::CoreError::Invalid(
+                            "watchdog session belongs to another host".into(),
+                        ));
+                    }
+                    self.sleep_session(id).map(|_| ())
+                }),
+                HostKind::Ssh | HostKind::Wsl => {
+                    let lock = self.db.host_operation(&format!("watchdog:{}", host.id));
+                    let _action = lock.lock().unwrap();
+                    let _permit = super::maintenance::permit(&host.id)?;
+                    let generation = self.db.2.lock().unwrap().generation(&host.id);
+                    ActionDispatch {
+                        core: self,
+                        host: &host,
+                        target: &target,
+                        action,
+                        generation,
+                    }
+                    .run()
+                }
+                HostKind::Docker => Err(crate::CoreError::Invalid(
+                    "watchdog action requires an Ubuntu host".into(),
+                )),
+            },
+        )
+    }
+}
+
+struct ActionDispatch<'a> {
+    core: &'a crate::Core,
+    host: &'a crate::model::Host,
+    target: &'a WatchTarget,
+    action: WatchAction,
+    generation: u64,
+}
+
+impl ActionDispatch<'_> {
+    fn run(&self) -> crate::Result<ActReport> {
+        let key = (self.host.id.clone(), self.target.clone());
+        let force = self.action == WatchAction::ForceStop;
+        let (mut pids, mut owners) = {
+            let reports = self.core.db.2.lock().unwrap();
+            let scan = reports.get(&self.host.id);
+            let receipt = reports.force_receipt(&key).filter(|_| force);
+            let pids = if let Some(receipt) = receipt {
+                let ready = force_candidates(receipt, Instant::now());
+                if ready.is_empty() {
+                    return Ok(ActReport {
+                        refused: receipt.signalled.iter().map(|p| p.pid).collect(),
+                        ..ActReport::default()
+                    });
+                }
+                ready.to_vec()
+            } else {
+                let pids = validate_confirmation(scan, self.target, self.action)?;
+                if force {
+                    return Ok(ActReport {
+                        refused: pids.iter().map(|p| p.pid).collect(),
+                        ..ActReport::default()
+                    });
+                }
+                pids
+            };
+            let owners: BTreeMap<_, _> = scan
+                .into_iter()
+                .flat_map(|(_, r)| r.owner.iter().cloned())
+                .collect();
+            (pids, owners)
+        };
+        if let (true, WatchTarget::Session { session_id, .. }) = (force, self.target) {
+            owners.extend(pids.iter().map(|p| (p.pid, session_id.clone())));
+        }
+        let mut report = ActReport::default();
+        let signal = match self.action {
+            WatchAction::Freeze => "STOP",
+            WatchAction::Continue => "CONT",
+            WatchAction::Stop => "TERM",
+            WatchAction::ForceStop => "KILL",
+        };
+        // Keep both the Windows command line and the capture comfortably below their limits.
+        const BATCH_SIZE: usize = 64;
+        for (index, batch) in pids.chunks(BATCH_SIZE).enumerate() {
+            let result = if force {
+                check_then_kill(batch, |signal, pids| self.dispatch(signal, pids))
+            } else {
+                self.dispatch(signal, batch)
+            };
+            let result = match result {
+                Ok(Some(result)) => result,
+                Err(error) if report.signalled.is_empty() => return Err(error),
+                Ok(None) | Err(_) => {
+                    report
+                        .refused
+                        .extend(pids[index * BATCH_SIZE..].iter().map(|p| p.pid));
+                    break;
+                }
+            };
+            if force {
+                let mut reports = self.core.db.2.lock().unwrap();
+                if reports.generation(&self.host.id) == self.generation {
+                    reports.confirm_kills(&key, &result.signalled);
+                }
+            }
+            if self.action != WatchAction::Stop {
+                self.update_frozen(&owners, &result.skipped_changed, false);
+                self.update_frozen(
+                    &owners,
+                    &result.signalled,
+                    self.action == WatchAction::Freeze,
+                );
+            }
+            report.signalled.extend(result.signalled);
+            report.skipped_changed.extend(result.skipped_changed);
+            report.refused.extend(result.refused);
+        }
+        if self.action == WatchAction::Stop && !report.signalled.is_empty() {
+            let at = Instant::now();
+            let sent: BTreeSet<_> = report.signalled.iter().copied().collect();
+            pids.retain(|p| sent.contains(&p.pid));
+            std::thread::sleep(STOP_GRACE);
+            let mut alive = false;
+            let mut complete = true;
+            for batch in pids.chunks(BATCH_SIZE) {
+                match self.dispatch("CHECK", batch) {
+                    Ok(Some(result)) => {
+                        complete &= result.refused.is_empty();
+                        alive |= !result.signalled.is_empty();
+                        self.update_frozen(&owners, &result.skipped_changed, false);
+                    }
+                    _ => complete = false,
+                }
+            }
+            let mut reports = self.core.db.2.lock().unwrap();
+            if reports.generation(&self.host.id) == self.generation {
+                report.still_alive_after_stop = (alive || complete).then_some(alive);
+                if let Some(previous) = reports.stopped.remove(&key) {
+                    pids.extend(
+                        previous
+                            .signalled
+                            .into_iter()
+                            .filter(|p| !sent.contains(&p.pid)),
+                    );
+                }
+                reports.stopped.insert(
+                    key,
+                    StopReceipt {
+                        at,
+                        signalled: pids,
+                    },
+                );
+                reports.revision += 1;
+            }
+        }
+        if self.action == WatchAction::Freeze {
+            self.core.sessions.watchdog_prune_frozen(&self.host.id);
+        }
+        Ok(report)
+    }
+
+    fn update_frozen(&self, owners: &BTreeMap<u32, String>, pids: &[u32], frozen: bool) {
+        let mut by_session = BTreeMap::<_, Vec<_>>::new();
+        for pid in pids {
+            if let Some(owner) = owners.get(pid) {
+                by_session.entry(owner).or_default().push(*pid);
+            }
+        }
+        for (session, pids) in by_session {
+            self.core
+                .sessions
+                .watchdog_frozen_changed(&self.host.id, session, &pids, frozen);
+        }
+    }
+
+    fn dispatch(&self, signal: &str, pids: &[ProcIdentity]) -> crate::Result<Option<ActReport>> {
+        let args = signal_args(signal, pids);
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        let (program, args) = super::exec::host_argv(self.host, None, "sh", &args)?;
+        let mut command = crate::proc::cmd(program);
+        command.args(args);
+        let changed = std::cell::Cell::new(false);
+        let result = super::gate::HostGate::global().run_if_guarded_with_code(
+            &self.host.id,
+            || {},
+            || {
+                if !crate::recovery::wsl_ready(self.host, crate::monitor::remote::read_wsl_running)
+                {
+                    return None;
+                }
+                let reports = self.core.db.2.lock().unwrap();
+                if reports.generation(&self.host.id) != self.generation
+                    || !self.host.enabled
+                    || !self
+                        .core
+                        .hosts
+                        .get(&self.host.id)
+                        .is_ok_and(|host| host == *self.host)
+                    || settings(&self.core.db).off_hosts.contains(&self.host.id)
+                {
+                    return None;
+                }
+                if signal != "CHECK"
+                    && self.action != WatchAction::ForceStop
+                    && validate_confirmation(reports.get(&self.host.id), self.target, self.action)
+                        .is_err()
+                {
+                    changed.set(true);
+                    return None;
+                }
+                Some(reports)
+            },
+            |_| {},
+            command,
+            SCAN_TIMEOUT,
+            |mut command| command.spawn(),
+        )?;
+        if changed.get() {
+            return Err(confirmation_changed());
+        }
+        result
+            .map(|(result, _)| {
+                let invalid = || {
+                    crate::CoreError::Process(
+                        "watchdog command did not return a valid result".into(),
+                    )
+                };
+                if !result.success {
+                    return Err(invalid());
+                }
+                let mut report = ActReport::default();
+                let mut lines = result.stdout.lines();
+                for p in pids {
+                    let (status, pid) = lines
+                        .next()
+                        .and_then(|line| line.split_once(' '))
+                        .ok_or_else(invalid)?;
+                    if pid.parse::<u32>().ok() != Some(p.pid) {
+                        return Err(invalid());
+                    }
+                    match status {
+                        "alive" if signal == "CHECK" => report.signalled.push(p.pid),
+                        "signalled" if signal != "CHECK" => report.signalled.push(p.pid),
+                        "changed" => report.skipped_changed.push(p.pid),
+                        "refused" => report.refused.push(p.pid),
+                        _ => return Err(invalid()),
+                    }
+                }
+                if lines.next().is_some() {
+                    return Err(invalid());
+                }
+                Ok(report)
+            })
+            .transpose()
+    }
+}
+
+fn check_then_kill(
+    batch: &[ProcIdentity],
+    mut dispatch: impl FnMut(&str, &[ProcIdentity]) -> crate::Result<Option<ActReport>>,
+) -> crate::Result<Option<ActReport>> {
+    let Some(mut checked) = dispatch("CHECK", batch)? else {
+        return Ok(None);
+    };
+    let survivors: Vec<_> = batch
+        .iter()
+        .filter(|p| checked.signalled.contains(&p.pid))
+        .cloned()
+        .collect();
+    checked.signalled.clear();
+    if !survivors.is_empty() {
+        let Some(killed) = dispatch("KILL", &survivors)? else {
+            return Ok(None);
+        };
+        checked.signalled = killed.signalled;
+        checked.skipped_changed.extend(killed.skipped_changed);
+        checked.refused.extend(killed.refused);
+    }
+    Ok(Some(checked))
 }
 
 /// Warn-only evaluator. It has no runtime/process handle and receives a monotonic clock.
@@ -1106,6 +1721,13 @@ fn update_limits_in(
         }
         let notices = compute_limits(db, &mut snapshot, now)?;
         let notify = snapshot.notify.as_ref().and_then(std::sync::Weak::upgrade);
+        let frozen_sessions = candidate.as_ref().and_then(|(_, _, report)| {
+            snapshot
+                .frozen_sessions
+                .as_ref()?
+                .upgrade()
+                .map(|service| (service, &report.host_id))
+        });
         let mut cache = reports.lock().unwrap();
         if cache.revision != revision {
             continue;
@@ -1113,6 +1735,9 @@ fn update_limits_in(
         snapshot.revision += 1;
         *cache = snapshot;
         drop(cache);
+        if let Some((sessions, host)) = frozen_sessions {
+            sessions.watchdog_prune_frozen(host);
+        }
         if let Some(notify) = notify {
             for finding in &notices {
                 notify(finding);
@@ -1291,6 +1916,390 @@ fn compute_limits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ACTION_HASH: &str = "efd47ec660dab039c947a4729f2b14af63852aff5a11617150a5ec93984cf2a3";
+
+    fn signal_pid(pid: u32) -> ProcIdentity {
+        ProcIdentity {
+            pid,
+            start_ticks: 42,
+            fingerprint: ACTION_HASH.into(),
+        }
+    }
+
+    fn action_scan() -> (History, WatchdogReport) {
+        let mut scan = scan(vec![proc(11, 12), proc(10, 1), proc(12, 10), proc(13, 1)]);
+        scan.hashes
+            .extend([11, 12].map(|pid| (pid, ACTION_HASH.into())));
+        let mut history = History::default();
+        let report = history.report("ssh:demo", Some(scan), &[], 0);
+        (history, report)
+    }
+
+    fn session_target() -> WatchTarget {
+        WatchTarget::Session {
+            session_id: SESSION.into(),
+            procs: [11, 12].map(signal_pid).into(),
+        }
+    }
+
+    fn process_target(pid: u32) -> WatchTarget {
+        WatchTarget::Process {
+            pid,
+            start_ticks: 42,
+            fingerprint: ACTION_HASH.into(),
+        }
+    }
+
+    // S-UB-10
+    #[test]
+    fn confirm_refused_when_pid_identity_changed() {
+        let (mut history, mut report) = action_scan();
+        for (start, hash) in [(43, ACTION_HASH), (42, "changed")] {
+            report
+                .procs
+                .iter_mut()
+                .find(|p| p.pid == 11)
+                .unwrap()
+                .start_ticks = start;
+            history.hashes.insert(11, hash.into());
+            let scan = (history.clone(), report.clone());
+            let error = validate_confirmation(Some(&scan), &process_target(11), WatchAction::Stop)
+                .expect_err("a changed start time or fingerprint must invalidate confirmation");
+            assert_eq!(
+                error.code(),
+                crate::error::ErrorCode::WatchdogProcessesChanged
+            );
+        }
+    }
+
+    // S-UB-10
+    #[test]
+    fn session_confirm_refused_when_tree_changed() {
+        let (history, mut report) = action_scan();
+        report.owner.retain(|(pid, _)| *pid != 11);
+        assert!(
+            validate_confirmation(
+                Some(&(history, report)),
+                &session_target(),
+                WatchAction::Stop
+            )
+            .is_err(),
+            "a removed child must invalidate the whole confirmation"
+        );
+    }
+
+    // S-UB-10
+    #[test]
+    fn force_stop_reaches_reparented_survivor() {
+        let at = Instant::now();
+        let (history, mut report) = action_scan();
+        report.owner.clear();
+        assert!(validate_confirmation(
+            Some(&(history, report)),
+            &session_target(),
+            WatchAction::Stop
+        )
+        .is_err());
+        let receipt = StopReceipt {
+            at,
+            signalled: vec![signal_pid(11), signal_pid(12)],
+        };
+        let candidates = force_candidates(&receipt, at + STOP_GRACE);
+        let mut signals = Vec::new();
+        let result = check_then_kill(candidates, |signal, pids| {
+            signals.push(signal.to_owned());
+            match signal {
+                "CHECK" => {
+                    assert_eq!(pids, [signal_pid(11), signal_pid(12)]);
+                    Ok(Some(ActReport {
+                        signalled: vec![11],
+                        skipped_changed: vec![12],
+                        ..ActReport::default()
+                    }))
+                }
+                "KILL" => {
+                    assert_eq!(pids, [signal_pid(11)]);
+                    Ok(Some(ActReport {
+                        signalled: vec![11],
+                        ..ActReport::default()
+                    }))
+                }
+                _ => panic!("unexpected signal"),
+            }
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            result.signalled,
+            [11],
+            "the receipt must reach a survivor even when the current tree is empty"
+        );
+        assert_eq!(result.skipped_changed, [12]);
+        assert_eq!(signals, ["CHECK", "KILL"]);
+    }
+
+    // S-UB-10
+    #[test]
+    fn failed_force_stop_keeps_receipt() {
+        let mut reports = Reports::default();
+        let key = ("ssh:demo".into(), session_target());
+        reports.stopped.insert(
+            key.clone(),
+            StopReceipt {
+                at: Instant::now() - STOP_GRACE,
+                signalled: vec![signal_pid(11), signal_pid(12)],
+            },
+        );
+        let receipt = reports.force_receipt(&key).unwrap();
+        let candidates = force_candidates(receipt, Instant::now());
+        let fail = check_then_kill(candidates, |signal, _| match signal {
+            "CHECK" => Ok(Some(ActReport {
+                signalled: vec![11, 12],
+                ..ActReport::default()
+            })),
+            "KILL" => Err(crate::CoreError::Process("test transport error".into())),
+            _ => panic!("unexpected signal"),
+        });
+        assert!(fail.is_err());
+        assert_eq!(
+            reports.force_receipt(&key).unwrap().signalled,
+            [signal_pid(11), signal_pid(12)],
+            "an attempt without a confirmed KILL must leave the receipt available for retry"
+        );
+        reports.confirm_kills(&key, &[11]);
+        assert_eq!(
+            reports.force_receipt(&key).unwrap().signalled,
+            [signal_pid(12)]
+        );
+        reports.confirm_kills(&key, &[12]);
+        assert!(reports.force_receipt(&key).is_none());
+    }
+
+    // S-UB-10
+    #[test]
+    fn signal_script_constant() {
+        let first = signal_args("STOP", &[signal_pid(11)]);
+        let second = signal_args("CONT", &[signal_pid(12)]);
+        assert_eq!(&first[..3], &second[..3]);
+        assert_eq!(first[1], SIGNAL_SCRIPT);
+        assert!(
+            first[3..] == ["STOP", "11", "42", ACTION_HASH],
+            "signal and fingerprint must be positional arguments"
+        );
+        assert!(!SIGNAL_SCRIPT.contains("sudo"));
+        assert!(
+            SIGNAL_SCRIPT.contains("same_start && kill -\"$sig\" \"$pid\""),
+            "the final start-time check and kill must share the same shell line"
+        );
+        let args: Vec<_> = first.iter().map(String::as_str).collect();
+        let (sampler, _) = sampler();
+        let ssh = super::super::HostService::new(sampler.db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        assert!(super::super::exec::host_argv(&ssh, None, "sh", &args).is_ok());
+    }
+
+    fn signal_on_fake_proc(
+        signal: &str,
+        rows: &[(u32, u64, u32, &[u8])],
+        pids: &[ProcIdentity],
+    ) -> String {
+        let dir = crate::testing::temp_dir();
+        let root = dir.path().join("proc");
+        for &(pid, start, uid, cmdline) in rows {
+            let path = fake_proc(
+                &root,
+                &pid.to_string(),
+                &format!("{pid} (odd ) name\n) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 {start} 0\n"),
+                cmdline,
+            );
+            std::fs::write(
+                path.join("status"),
+                format!("Name: demo\nUid: {uid} {uid} {uid} {uid}\n"),
+            )
+            .unwrap();
+        }
+        let bin = fake_bins(dir.path(), [("id", "echo 1000")]);
+        let triples = pids
+            .iter()
+            .map(|p| format!("{} {} {}", p.pid, p.start_ticks, p.fingerprint))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let script = SIGNAL_SCRIPT.replace("proc_root=/proc", "proc_root=$PROC_ROOT");
+        let out = super::super::conversation::tests::run_sh(
+            dir.path(),
+            r#"
+if command -v cygpath >/dev/null 2>&1; then FAKE_BIN=$(cygpath -u "$FAKE_BIN"); PROC_ROOT=$(cygpath -u "$PROC_ROOT"); fi
+PATH="$FAKE_BIN:$PATH"; export PATH PROC_ROOT
+prefix='kill() { echo "mock $1 $2"; }'
+sh -c "$prefix
+$SIGNAL" sh "$ACTION" $TRIPLES
+"#,
+            &[
+                ("FAKE_BIN", bin.to_str().unwrap()),
+                ("PROC_ROOT", root.to_str().unwrap()),
+                ("SIGNAL", &script),
+                ("ACTION", signal),
+                ("TRIPLES", &triples),
+            ],
+        );
+        assert!(
+            out.status.success(),
+            "fake proc shell failed: {}",
+            out.status
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    // S-UB-10
+    #[test]
+    fn mismatch_skips_pid() {
+        let out = signal_on_fake_proc(
+            "TERM",
+            &[
+                (11, 43, 1000, b"demo\0"),
+                (12, 42, 1000, b"changed\0"),
+                (13, 42, 1000, b"demo\0"),
+            ],
+            &[signal_pid(11), signal_pid(12), signal_pid(13)],
+        );
+        assert_eq!(
+            out.lines().collect::<Vec<_>>(),
+            ["changed 11", "changed 12", "mock -TERM 13", "signalled 13"]
+        );
+        let check = signal_on_fake_proc(
+            "CHECK",
+            &[(13, 42, 1000, b"demo\0")],
+            &[signal_pid(13), signal_pid(99)],
+        );
+        assert_eq!(
+            check.lines().collect::<Vec<_>>(),
+            ["alive 13", "changed 99"]
+        );
+        let kill = signal_on_fake_proc(
+            "KILL",
+            &[(13, 42, 1000, b"demo\0"), (99, 43, 1000, b"demo\0")],
+            &[signal_pid(13), signal_pid(99)],
+        );
+        assert_eq!(
+            kill.lines().collect::<Vec<_>>(),
+            ["mock -KILL 13", "signalled 13", "changed 99"]
+        );
+    }
+
+    // S-UB-10
+    #[test]
+    fn pid1_and_other_users_refused() {
+        let out = signal_on_fake_proc(
+            "TERM",
+            &[(1, 42, 1000, b"demo\0"), (12, 42, 1001, b"demo\0")],
+            &[signal_pid(1), signal_pid(12)],
+        );
+        assert_eq!(out.lines().collect::<Vec<_>>(), ["refused 1", "refused 12"]);
+    }
+
+    // S-UB-10
+    #[test]
+    fn target_not_in_last_scan_refused() {
+        let scan = action_scan();
+        for pid in [13, 99] {
+            assert_eq!(
+                validate_confirmation(Some(&scan), &process_target(pid), WatchAction::Stop)
+                    .unwrap_err()
+                    .code(),
+                crate::error::ErrorCode::WatchdogProcessesChanged,
+                "missing scan fingerprint must refuse pid {pid}"
+            );
+        }
+    }
+
+    // S-UB-10
+    #[test]
+    fn session_tree_excludes_tmux_server() {
+        let pids =
+            validate_confirmation(Some(&action_scan()), &session_target(), WatchAction::Freeze)
+                .unwrap();
+        assert_eq!(
+            pids.iter().map(|p| p.pid).collect::<BTreeSet<_>>(),
+            BTreeSet::from([11, 12])
+        );
+    }
+
+    // S-UB-10
+    #[test]
+    fn freeze_order_top_down_continue_bottom_up() {
+        let scan = action_scan();
+        for (action, expected) in [
+            (WatchAction::Freeze, [12, 11]),
+            (WatchAction::Continue, [11, 12]),
+        ] {
+            let pids = validate_confirmation(Some(&scan), &session_target(), action).unwrap();
+            assert_eq!(pids.iter().map(|p| p.pid).collect::<Vec<_>>(), expected);
+        }
+    }
+
+    // S-UB-10
+    #[test]
+    fn force_stop_only_after_stop_and_10s() {
+        let at = Instant::now();
+        let stopped = StopReceipt {
+            at,
+            signalled: vec![signal_pid(11)],
+        };
+        assert!(force_candidates(&stopped, at + Duration::from_secs(9)).is_empty());
+        assert_eq!(
+            force_candidates(&stopped, at + STOP_GRACE),
+            [signal_pid(11)]
+        );
+    }
+
+    // S-UB-10
+    #[test]
+    fn local_session_stop_only() {
+        for action in [
+            WatchAction::Freeze,
+            WatchAction::Continue,
+            WatchAction::ForceStop,
+        ] {
+            assert!(
+                local_action(&session_target(), action, |_| panic!("unexpected stop")).is_err(),
+                "local action must be refused"
+            );
+        }
+        assert!(
+            local_action(&process_target(11), WatchAction::Stop, |_| panic!(
+                "unexpected stop"
+            ))
+            .is_err()
+        );
+        let mut stopped = false;
+        local_action(&session_target(), WatchAction::Stop, |id| {
+            stopped = id == SESSION;
+            Ok(())
+        })
+        .unwrap();
+        assert!(stopped);
+    }
+
+    // S-UB-10
+    #[test]
+    fn action_logged_without_cmdline() {
+        let logs = super::super::gate::log_capture::capture(|| {
+            audit_action("ssh:demo", Some(SESSION), WatchAction::Freeze, || {
+                Err(crate::CoreError::Process("private-test-marker".into()))
+            })
+            .unwrap_err();
+        });
+        assert_eq!(logs.len(), 1, "each attempted action produces one event");
+        assert_eq!(logs[0].target, "ac::ops");
+        assert_eq!(logs[0].fields["session"], SESSION);
+        assert_eq!(logs[0].fields["action"], "watchdog_freeze");
+        assert!(!logs[0]
+            .fields
+            .values()
+            .any(|value| value.contains("private-test-marker")));
+    }
 
     fn limit_db() -> Arc<crate::db::Db> {
         let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
@@ -1474,9 +2483,12 @@ mod tests {
             "limits cannot change state or persisted session data"
         );
         let source = include_str!("watchdog.rs")
-            .split("#[cfg(test)]\nmod tests")
-            .next()
-            .unwrap();
+            .split_once("fn update_limits(")
+            .unwrap()
+            .1
+            .split_once("#[cfg(test)]\nmod tests")
+            .unwrap()
+            .0;
         let tokens = super::super::gate::tests::rust_tokens(source);
         for banned in [
             "kill",
@@ -1485,6 +2497,8 @@ mod tests {
             "freeze",
             "sleep",
             "watchdog_act",
+            "ActionDispatch",
+            "SIGNAL_SCRIPT",
             "run_capture",
         ] {
             assert!(!tokens.contains(&banned));
@@ -1728,6 +2742,26 @@ mod tests {
             Some(s)
         });
         collect(db, &host, &read, &db.2, &|_| true, || ms);
+    }
+
+    // S-UB-10
+    #[test]
+    fn vanished_frozen_pid_clears_flag() {
+        let db = remote_limit_db();
+        let service = limit_service(db.clone(), crate::events::RecordingSink::new());
+        remote_scan(&db, 0, 1, 0);
+        service.watchdog_frozen_changed("ssh:demo", SESSION, &[11], true);
+        assert_eq!(service.get(SESSION).unwrap().watchdog_frozen, Some(true));
+        let host = super::super::HostService::new(db.clone())
+            .get("ssh:demo")
+            .unwrap();
+        let read: ReadScan = Arc::new(|_, _| Some(scan(vec![proc(10, 1)])));
+        collect(&db, &host, &read, &db.2, &|_| true, || 1_000);
+        assert_eq!(
+            service.get(SESSION).unwrap().watchdog_frozen,
+            None,
+            "the latest scan must drop the vanished frozen PID"
+        );
     }
     // S-UB-11
     #[test]
@@ -2604,25 +3638,15 @@ exec /bin/sh -c "$prefix$2" "$3" "$4""#,
         let dir = crate::testing::temp_dir();
         let root = dir.path().join("proc tree");
         for (pid, stat) in procs {
-            std::fs::create_dir_all(root.join(pid)).unwrap();
-            std::fs::write(root.join(pid).join("stat"), stat).unwrap();
-            std::fs::write(root.join(pid).join("cmdline"), b"demo\0").unwrap();
+            fake_proc(&root, pid, stat, b"demo\0");
         }
         std::fs::write(root.join("uptime"), "204.20 0\n").unwrap();
-        let bin = dir.path().join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        for (name, body) in [("id", "echo 1000"), ("getconf", "echo 100")]
-            .iter()
-            .chain(bins)
-        {
-            std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755))
-                    .unwrap();
-            }
-        }
+        let bin = fake_bins(
+            dir.path(),
+            [("id", "echo 1000"), ("getconf", "echo 100")]
+                .into_iter()
+                .chain(bins.iter().copied()),
+        );
         let socket_root = dir.path().join(socket_dir.unwrap_or(""));
         let tmux = socket_root.join("tmux-1000");
         std::fs::create_dir_all(&tmux).unwrap();
@@ -2669,6 +3693,37 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
             dir,
         )
     }
+
+    fn fake_proc(
+        root: &std::path::Path,
+        pid: &str,
+        stat: &str,
+        cmdline: &[u8],
+    ) -> std::path::PathBuf {
+        let path = root.join(pid);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("stat"), stat).unwrap();
+        std::fs::write(path.join("cmdline"), cmdline).unwrap();
+        path
+    }
+
+    fn fake_bins<'a>(
+        root: &std::path::Path,
+        commands: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> std::path::PathBuf {
+        let bin = root.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        for (name, body) in commands {
+            let path = bin.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        bin
+    }
     fn proc(pid: u32, ppid: u32) -> ProcInfo {
         ProcInfo {
             pid,
@@ -2680,6 +3735,7 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
             elapsed_s: 200,
             comm: "demo".into(),
             args: String::new(),
+            fingerprint: None,
         }
     }
     fn scan(procs: Vec<ProcInfo>) -> Scan {
@@ -2934,23 +3990,38 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
         ] {
             assert!(!scan_commands_allowed(&format!("{SCAN_SCRIPT}\n{command}")));
         }
-        let source = include_str!("watchdog.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        let tokens = super::super::gate::tests::rust_tokens(source);
-        for banned in [
-            "kill",
-            "signal",
-            "stop",
-            "watchdog_act",
-            "run_capture",
-            "run_capture_with_code",
-            "run_capture_guarded",
-        ] {
-            assert!(!tokens.contains(&banned));
+        let source = include_str!("watchdog.rs");
+        let scan = source
+            .split_once("fn read_scan(")
+            .unwrap()
+            .1
+            .split_once("fn settings(")
+            .unwrap()
+            .0;
+        let sampler = source
+            .split_once("impl Sampler {")
+            .unwrap()
+            .1
+            .split_once("impl crate::Core {")
+            .unwrap()
+            .0;
+        for path in [scan, sampler] {
+            let tokens = super::super::gate::tests::rust_tokens(path);
+            for banned in [
+                "kill",
+                "signal",
+                "stop",
+                "watchdog_act",
+                "ActionDispatch",
+                "SIGNAL_SCRIPT",
+                "run_capture",
+                "run_capture_with_code",
+                "run_capture_guarded",
+            ] {
+                assert!(!tokens.contains(&banned));
+            }
         }
-        let compact: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+        let compact: String = scan.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(compact.contains("HostGate::global().run_if"));
     }
     // Deliberately exact command forms: shell arguments and substitutions are

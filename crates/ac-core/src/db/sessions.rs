@@ -60,6 +60,7 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
             .normalized(),
         ),
         reconnect: None,
+        watchdog_frozen: None,
         team: match (
             row.get::<_, Option<String>>(30)?.as_deref(),
             row.get::<_, Option<String>>(31)?,

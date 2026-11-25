@@ -513,6 +513,9 @@ pub struct Session {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub team: Option<TeamRole>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub watchdog_frozen: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

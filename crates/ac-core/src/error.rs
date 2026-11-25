@@ -147,6 +147,8 @@ pub enum ErrorCode {
     WorktreeScriptUnavailable,
     WslChangesHostNotRunning,
     WslFilesHostNotRunning,
+    WatchdogLocalUnsupported,
+    WatchdogProcessesChanged,
 }
 
 /// Every failure `ac-core` can report. Display preserves the original detail.
