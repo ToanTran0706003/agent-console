@@ -14,7 +14,7 @@ import { useMonitor } from "../../state/monitor";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 
-// Local invalidation after actions; no additional core event or snapshot polling.
+// Local invalidation for recovery actions that also update shared view state.
 const changes = new EventTarget();
 export const invalidate = () => changes.dispatchEvent(new Event("change"));
 const lossKey = (entry: LostEntry) => JSON.stringify([entry.sessionId, entry.hostId, entry.foundAt, entry.reason]);
@@ -76,9 +76,9 @@ export function useLostEntries() {
       });
     };
     refresh();
-    const offs = [api.on("session-changed", refresh), api.on("session-removed", refresh), api.on("team-changed", refresh)];
+    const off = api.on("lost-changed", refresh);
     changes.addEventListener("change", refresh);
-    return () => { active = false; offs.forEach(off => off()); changes.removeEventListener("change", refresh); };
+    return () => { active = false; off(); changes.removeEventListener("change", refresh); };
   }, [api, hosts, states]);
   return { entries, error };
 }
@@ -206,7 +206,6 @@ export function LostSessions({ hostId }: { hostId?: string }) {
     try {
       const restored = await api.lostRestore(ids, fresh);
       setResults(old => ({ ...old, ...Object.fromEntries(restored.map(r => [r.sessionId, r.outcome])) }));
-      invalidate();
     } catch (e) {
       const failure: RestoreResult = { kind: "IpcFailure", error: describeError(e) };
       setResults(old => ({ ...old, ...Object.fromEntries(ids.map(id => [id, failure])) }));
@@ -216,7 +215,7 @@ export function LostSessions({ hostId }: { hostId?: string }) {
     if (pending.current.has(entry.sessionId)) return;
     pending.current.add(entry.sessionId); setBusy([...pending.current]);
     setActionErrors(old => ({ ...old, [lossKey(entry)]: "" }));
-    try { await api.lostDismiss([entry.sessionId]); setDismissed(old => [...old, lossKey(entry)]); invalidate(); }
+    try { await api.lostDismiss([entry.sessionId]); setDismissed(old => [...old, lossKey(entry)]); }
     catch (e) { setActionErrors(old => ({ ...old, [lossKey(entry)]: describeError(e) })); }
     finally { pending.current.delete(entry.sessionId); setBusy([...pending.current]); }
   }

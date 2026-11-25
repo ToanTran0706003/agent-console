@@ -165,7 +165,12 @@ pub fn read_now(host: &Host) -> Result<Option<HostHealth>> {
     read(host, Priority::User, None)
 }
 
-pub(crate) fn save_read(db: &crate::db::Db, host: &Host, health: &HostHealth) -> Result<()> {
+pub(crate) fn save_read(
+    db: &std::sync::Arc<crate::db::Db>,
+    sink: std::sync::Arc<dyn crate::events::EventSink>,
+    host: &Host,
+    health: &HostHealth,
+) -> Result<()> {
     use rusqlite::OptionalExtension;
     let previous: Option<String> = db
         .conn()
@@ -178,7 +183,8 @@ pub(crate) fn save_read(db: &crate::db::Db, host: &Host, health: &HostHealth) ->
     let now = super::boot::BootId::from_health(host.kind, Some(health));
     super::boot::save_host_read(db, host, health)?;
     if previous.as_deref() != Some(now.to_string().as_str()) {
-        crate::recovery::RecoveryService::new(std::sync::Arc::new(db.clone()))
+        crate::recovery::RecoveryService::new(db.clone())
+            .with_sink(sink)
             .detect_host(host, &now)?;
     }
     Ok(())
@@ -245,9 +251,9 @@ mod tests {
     // S-UB-1
     #[test]
     fn host_boot_saved_on_read() {
-        let db = crate::db::Db::open_in_memory().unwrap();
+        let db = std::sync::Arc::new(crate::db::Db::open_in_memory().unwrap());
         db.conn().execute_batch("INSERT INTO hosts(id, kind, name, target, enabled) VALUES ('ssh:demo', 'ssh', 'Demo', 'demo', 1)").unwrap();
-        let host = crate::hosts::HostService::new(std::sync::Arc::new(db.clone()))
+        let host = crate::hosts::HostService::new(db.clone())
             .get("ssh:demo")
             .unwrap();
         let mut health = parse_health(include_str!(
@@ -261,7 +267,13 @@ mod tests {
         ] {
             health.boot_id = linux.map(str::to_owned);
             health.read_at_ms = read_at;
-            save_read(&db, &host, &health).unwrap();
+            save_read(
+                &db,
+                std::sync::Arc::new(crate::events::NullSink),
+                &host,
+                &health,
+            )
+            .unwrap();
             let saved: (String, String) = db
                 .conn()
                 .query_row(

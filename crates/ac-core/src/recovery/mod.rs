@@ -1,5 +1,6 @@
 use crate::{
     db::Db,
+    events::{CoreEvent, EventSink, NullSink},
     hosts::boot::{verdict, BootId, BootVerdict},
     model::{Host, HostKind},
     Result,
@@ -113,6 +114,7 @@ pub fn is_lost(
 
 pub struct RecoveryService {
     db: Arc<Db>,
+    sink: Arc<dyn EventSink>,
     team: Option<Arc<crate::team::TeamService>>,
     terminal: Option<(
         Arc<crate::sessions::SessionService>,
@@ -126,6 +128,7 @@ impl RecoveryService {
     pub fn new(db: Arc<Db>) -> Self {
         Self {
             db,
+            sink: Arc::new(NullSink),
             team: None,
             terminal: None,
             restores: Mutex::default(),
@@ -139,6 +142,11 @@ impl RecoveryService {
                 ))
             },
         }
+    }
+
+    pub(crate) fn with_sink(mut self, sink: Arc<dyn EventSink>) -> Self {
+        self.sink = sink;
+        self
     }
 
     #[cfg(test)]
@@ -201,8 +209,8 @@ impl RecoveryService {
         })
     }
 
-    #[cfg(test)]
-    fn restore_with(
+    #[cfg(any(test, feature = "testing"))]
+    pub fn restore_with(
         &self,
         ids: &[String],
         fresh: bool,
@@ -217,7 +225,8 @@ impl RecoveryService {
         fresh: bool,
         run: &impl Fn(&str, bool, &[crate::hosts::maintenance::OperationPermit]) -> RestoreOutcome,
     ) -> Vec<RestoreResult> {
-        ids.iter().map(|id| {
+        let mut lost_changed = false;
+        let results = ids.iter().map(|id| {
             let mut host = String::new();
             let outcome = (|| -> Result<RestoreOutcome> {
                 let mut state = self.restores.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -250,15 +259,18 @@ impl RecoveryService {
                 // Keep admission until the result is durable: another item must not race the ledger write.
                 let mut outcome = run(id, fresh, &_permits);
                 if matches!(outcome, RestoreOutcome::Restored | RestoreOutcome::AlreadyRunning) {
-                    let save = (|| -> Result<()> {
+                    let save = (|| -> Result<bool> {
                         let mut conn = self.db.conn();
                         let tx = conn.transaction()?;
                         tx.execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'recovery.restored:' || id,json_quote(COALESCE(lost_boot_id,(SELECT boot_id FROM host_boots WHERE host_id=sessions.host_id),'unknown')) FROM sessions WHERE id=?1 AND lost_boot_id IS ?2 AND lost_reason IS ?3", rusqlite::params![id,lost_boot,lost])?;
-                        tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND lost_boot_id IS ?2 AND lost_reason IS ?3", rusqlite::params![id,lost_boot,lost])?;
+                        let changed = tx.execute("UPDATE sessions SET lost_reason=NULL,lost_boot_id=NULL,lost_dismissed=0 WHERE id=?1 AND lost_boot_id IS ?2 AND lost_reason IS ?3", rusqlite::params![id,lost_boot,lost])?;
                         tx.commit()?;
-                        Ok(())
+                        Ok(changed != 0)
                     })();
-                    if save.is_err() { outcome = RestoreOutcome::Failed { reason: "ledger_write_failed".into() }; }
+                    match save {
+                        Ok(changed) => lost_changed |= changed,
+                        Err(_) => outcome = RestoreOutcome::Failed { reason: "ledger_write_failed".into() },
+                    }
                 }
                 let mut state = self.restores.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 state.active.remove(id);
@@ -274,7 +286,11 @@ impl RecoveryService {
             let log_id = uuid::Uuid::parse_str(id).ok().filter(|uuid| uuid.hyphenated().to_string() == *id).map(|_| id.as_str());
             crate::hosts::gate::ops_log(&host, log_id, "restore", key);
             RestoreResult { session_id: id.clone(), outcome }
-        }).collect()
+        }).collect();
+        if lost_changed {
+            self.sink.emit(CoreEvent::LostChanged);
+        }
+        results
     }
 
     pub fn lost_list(&self) -> Result<Vec<LostEntry>> {
@@ -311,15 +327,22 @@ impl RecoveryService {
     }
 
     pub fn lost_dismiss(&self, session_ids: &[String]) -> Result<()> {
-        let mut conn = self.db.conn();
-        let tx = conn.transaction()?;
-        for id in session_ids {
-            tx.execute(
-                "UPDATE sessions SET lost_dismissed=1 WHERE id=?1 AND lost_reason IS NOT NULL",
-                [id],
-            )?;
+        let changed = {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let mut changed = false;
+            for id in session_ids {
+                changed |= tx.execute(
+                    "UPDATE sessions SET lost_dismissed=1 WHERE id=?1 AND lost_reason IS NOT NULL AND lost_dismissed=0",
+                    [id],
+                )? != 0;
+            }
+            tx.commit()?;
+            changed
+        };
+        if changed {
+            self.sink.emit(CoreEvent::LostChanged);
         }
-        tx.commit()?;
         Ok(())
     }
 
@@ -329,6 +352,22 @@ impl RecoveryService {
         now: &BootId,
         running: Option<bool>,
         has: &mut dyn FnMut(&Host, &str) -> Option<bool>,
+    ) -> Result<()> {
+        let mut changed = false;
+        let result = self.detect_host_rows(host, now, running, has, &mut changed);
+        if changed {
+            self.sink.emit(CoreEvent::LostChanged);
+        }
+        result
+    }
+
+    fn detect_host_rows(
+        &self,
+        host: &Host,
+        now: &BootId,
+        running: Option<bool>,
+        has: &mut dyn FnMut(&Host, &str) -> Option<bool>,
+        changed: &mut bool,
     ) -> Result<()> {
         if host.kind == HostKind::Local || running.is_none() {
             return Ok(());
@@ -368,8 +407,11 @@ impl RecoveryService {
             if !stopped && host.kind == HostKind::Wsl && recorded.windows == now.windows {
                 reason = LostReason::WslRestarted;
             }
-            if self.record(&id, &now.to_string(), reason)? && reason != LostReason::WslStopped {
-                fresh.push(id);
+            if self.record(&id, &now.to_string(), reason)? {
+                *changed = true;
+                if reason != LostReason::WslStopped {
+                    fresh.push(id);
+                }
             }
         }
         for id in fresh {
@@ -474,8 +516,11 @@ impl RecoveryService {
             if !stopped && host.kind == HostKind::Wsl && recorded.windows == now.windows {
                 reason = LostReason::WslRestarted;
             }
-            if self.record(id, &now.to_string(), reason)? && reason != LostReason::WslStopped {
-                self.note_conversation(host, id, &now.to_string());
+            if self.record(id, &now.to_string(), reason)? {
+                if reason != LostReason::WslStopped {
+                    self.note_conversation(host, id, &now.to_string());
+                }
+                self.sink.emit(CoreEvent::LostChanged);
             }
         }
         Ok(())
@@ -515,7 +560,7 @@ impl RecoveryService {
         }
     }
 
-    pub(crate) fn startup(&self) -> Result<()> {
+    pub(crate) fn startup(&self) -> (Result<()>, bool) {
         self.startup_with(
             &mut running,
             &mut |host, ready| self.read_boot(host, ready, false),
@@ -528,21 +573,38 @@ impl RecoveryService {
         running: &mut dyn FnMut(&Host) -> Option<bool>,
         read_boot: &mut dyn FnMut(&Host, Option<bool>) -> Result<BootId>,
         has: &mut dyn FnMut(&Host, &str) -> Option<bool>,
-    ) -> Result<()> {
-        for host in crate::hosts::HostService::new(self.db.clone()).list()? {
-            let owned: bool = self.db.conn().query_row("SELECT EXISTS(SELECT 1 FROM sessions s JOIN worktrees w ON w.id=s.worktree_id WHERE s.host_id=?1 AND s.mode='terminal' AND w.remote_repo_path IS NOT NULL AND s.state NOT IN ('exited','error'))", [&host.id], |r| r.get(0))?;
-            if host.kind == HostKind::Local || !owned {
-                continue;
+    ) -> (Result<()>, bool) {
+        let mut changed = false;
+        let result = (|| {
+            for host in crate::hosts::HostService::new(self.db.clone()).list()? {
+                let owned: bool = self.db.conn().query_row("SELECT EXISTS(SELECT 1 FROM sessions s JOIN worktrees w ON w.id=s.worktree_id WHERE s.host_id=?1 AND s.mode='terminal' AND w.remote_repo_path IS NOT NULL AND s.state NOT IN ('exited','error'))", [&host.id], |r| r.get(0))?;
+                if host.kind == HostKind::Local || !owned {
+                    continue;
+                }
+                let running = running(&host);
+                let now = read_boot(&host, running)?;
+                self.detect_host_rows(&host, &now, running, has, &mut changed)?;
             }
-            let running = running(&host);
-            let now = read_boot(&host, running)?;
-            self.detect_host_with(&host, &now, running, has)?;
-        }
-        Ok(())
+            Ok(())
+        })();
+        (result, changed)
     }
     pub(crate) fn detect_stopped(&self, host: &Host) -> Result<()> {
         let now = self.read_boot(host, Some(false), false)?;
         self.detect_host_with(host, &now, Some(false), &mut |_, _| None)
+    }
+
+    #[cfg(feature = "testing")]
+    pub fn startup_stopped_for_test(&self) -> Result<()> {
+        let (result, changed) = self.startup_with(
+            &mut |_| Some(false),
+            &mut |_, _| Ok(BootId::default()),
+            &mut |_, _| panic!("detection must not probe a stopped host"),
+        );
+        if changed {
+            self.sink.emit(CoreEvent::LostChanged);
+        }
+        result
     }
 }
 
@@ -1155,21 +1217,21 @@ mod tests {
             INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,boot_id)
             SELECT 'local',project_id,worktree_id,'local',title,creature,agent,mode,state,created_at,updated_at,boot_id FROM sessions LIMIT 1;").unwrap();
         let mut calls = Vec::new();
-        service
-            .startup_with(
-                &mut |host| match host.id.as_str() {
-                    "ssh:demo" => Some(true),
-                    "wsl:demo" => Some(false),
-                    "wsl:unknown" => None,
-                    _ => panic!("local must be skipped"),
-                },
-                &mut |_, _| Ok(boot("new")),
-                &mut |host, id| {
-                    calls.push((host.id.clone(), id.to_owned()));
-                    Some(true)
-                },
-            )
-            .unwrap();
+        let (result, changed) = service.startup_with(
+            &mut |host| match host.id.as_str() {
+                "ssh:demo" => Some(true),
+                "wsl:demo" => Some(false),
+                "wsl:unknown" => None,
+                _ => panic!("local must be skipped"),
+            },
+            &mut |_, _| Ok(boot("new")),
+            &mut |host, id| {
+                calls.push((host.id.clone(), id.to_owned()));
+                Some(true)
+            },
+        );
+        result.unwrap();
+        assert!(changed);
         assert_eq!(
             calls,
             [(

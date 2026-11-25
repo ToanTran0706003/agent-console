@@ -1,6 +1,75 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { FakeApi } from "./fake";
 import { previewFake } from "./preview";
+import { teamSeed } from "./seed";
+
+test("fake_emits_lost_changed_on_dismiss", async () => {
+  const api = new FakeApi();
+  const { sessionId } = (await api.lostList())[0]!;
+  const listener = vi.fn();
+  api.on("lost-changed", listener);
+  await api.lostDismiss(["missing", sessionId, sessionId]);
+  await api.lostDismiss([sessionId]);
+  expect(listener).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+function lostTeamApi() {
+  const seed = teamSeed();
+  seed.lostEntries = ["team-lead", "team-w1", "team-w4"].map(sessionId => ({
+    sessionId, hostId: "local", teamLeadId: "team-lead", reason: "app_stopped",
+    foundAt: "2026-11-25T00:00:00Z", conversation: null,
+  }));
+  seed.settings.team.max_workers_per_session = 5;
+  seed.settings.team.max_workers_global = 10;
+  return new FakeApi(seed);
+}
+
+// S-UB-2
+test.each(["teamStopAll", "teamRestore"] as const)("fake_%s_emits_lost_changed_with_throwing_team_listener", async operation => {
+  const api = lostTeamApi();
+  const listener = vi.fn();
+  api.on("lost-changed", listener);
+  api.on("team-changed", () => { throw new Error("team listener failed"); });
+  await expect(api[operation]("team-lead")).rejects.toThrow("team listener failed");
+  expect(listener).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+// S-UB-2
+test("fake_team_restore_emits_lost_changed_once_at_batch_end", async () => {
+  const api = lostTeamApi();
+  const listener = vi.fn(() => api.lostList());
+  api.on("lost-changed", listener);
+  await api.teamRestore("team-lead");
+  expect(listener).toHaveBeenCalledExactlyOnceWith(null);
+  expect(await listener.mock.results[0]!.value).toEqual([]);
+  await api.teamRestore("team-lead");
+  expect(listener).toHaveBeenCalledTimes(1);
+});
+
+// S-UB-2
+test("fake_team_stop_emits_lost_changed_once_for_lost_workers", async () => {
+  const api = lostTeamApi();
+  const snapshots: ReturnType<FakeApi["lostList"]>[] = [];
+  const listener = vi.fn(() => { snapshots.push(api.lostList()); });
+  api.on("lost-changed", listener);
+  await api.teamStopAll("team-lead");
+  expect(listener).toHaveBeenCalledExactlyOnceWith(null);
+  expect((await snapshots[0]!).map(entry => entry.sessionId)).toEqual(["team-lead"]);
+  await api.teamStopAll("team-lead");
+  expect(listener).toHaveBeenCalledTimes(1);
+});
+
+// S-UB-2
+test("fake_session_sleep_emits_lost_changed_only_for_stopped_team_worker", async () => {
+  const api = lostTeamApi();
+  const listener = vi.fn();
+  api.on("lost-changed", listener);
+  await api.sessionSleep("team-w4");
+  expect(listener).toHaveBeenCalledExactlyOnceWith(null);
+  expect((await api.lostList()).map(entry => entry.sessionId)).toEqual(["team-lead", "team-w1"]);
+  await api.sessionSleep("team-w4");
+  expect(listener).toHaveBeenCalledTimes(1);
+});
 
 // S-LG-3
 test("fake_ledger_draft_reuses_pending", async () => {

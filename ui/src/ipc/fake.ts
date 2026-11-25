@@ -368,10 +368,13 @@ export class FakeApi implements Api {
       if (!backup?.complete || backup.hostId !== (distro.hostId ?? `wsl:${distro.name}`) || !(age >= 0 && age <= 600_000)) throw new Error("[conflict] backup_not_usable");
     }
     distro.state = "stopped";
-    for (const session of this.sessions.filter(s => s.host_id === distro.hostId && s.mode === "terminal" && !["exited", "error"].includes(s.state))) {
+    const affected = this.sessions.filter(s => s.host_id === distro.hostId && s.mode === "terminal" && !["exited", "error"].includes(s.state));
+    for (const session of affected) {
       this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== session.id);
       this.seed.lostEntries.push({ sessionId: session.id, hostId: session.host_id, teamLeadId: session.team?.role === "worker" ? session.team.lead_id : null, reason: "wsl_stopped", foundAt: new Date().toISOString(), conversation: null });
+      this.dismissedLost.delete(session.id);
     }
+    if (affected.length) this.emit("lost-changed", null);
   }
   async backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> {
     this.log("backupNeed", hostId, action);
@@ -441,9 +444,18 @@ export class FakeApi implements Api {
   private restored = new Set<string>();
   private dismissedLost = new Set<string>();
 
+  private clearLostEntries(ids: string[]): boolean {
+    const count = this.seed.lostEntries.length;
+    const targets = new Set(ids);
+    this.seed.lostEntries = this.seed.lostEntries.filter(entry => !targets.has(entry.sessionId));
+    for (const id of targets) this.dismissedLost.delete(id);
+    return this.seed.lostEntries.length !== count;
+  }
+
   async lostRestore(sessionIds: string[], freshAgent: boolean): Promise<import("../bindings/RestoreResult").RestoreResult[]> {
     this.log("lostRestore", sessionIds, freshAgent);
-    return sessionIds.map(sessionId => {
+    const before = this.seed.lostEntries.length;
+    const results = sessionIds.map(sessionId => {
       const entry = this.seed.lostEntries.find(e => e.sessionId === sessionId);
       let outcome: import("../bindings/RestoreOutcome").RestoreOutcome;
       // Same order as Rust (recovery/mod.rs restore_with): the session row first, then the ledger, then the lost mark.
@@ -455,9 +467,12 @@ export class FakeApi implements Api {
       if (outcome.kind === "Restored" || outcome.kind === "AlreadyRunning") {
         this.restored.add(sessionId);
         this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== sessionId);
+        this.dismissedLost.delete(sessionId);
       }
       return structuredClone({ sessionId, outcome });
     });
+    if (this.seed.lostEntries.length !== before) this.emit("lost-changed", null);
+    return results;
   }
   private tmuxSession(id: string): Session {
     const session = this.sessionById(id);
@@ -602,9 +617,11 @@ export class FakeApi implements Api {
 
   async lostDismiss(sessionIds: string[]): Promise<void> {
     this.log("lostDismiss", sessionIds);
+    const before = this.dismissedLost.size;
     for (const id of sessionIds) {
-      if (this.seed.lostEntries.some(e => e.sessionId === id)) this.dismissedLost.add(id);
+      if (this.seed.lostEntries.some(e => e.sessionId === id) && this.sessions.some(s => s.id === id)) this.dismissedLost.add(id);
     }
+    if (this.dismissedLost.size !== before) this.emit("lost-changed", null);
   }
   readonly monitorLeases = new Map<string, number>();
 
@@ -1308,14 +1325,18 @@ export class FakeApi implements Api {
       for (const repo of project.repos) mappings.delete(repo.id);
     }
     this.seed.projects.splice(this.seed.projects.indexOf(project), 1);
+    const lostCount = this.seed.lostEntries.length;
     for (const session of this.seed.sessions) {
       if (session.project_id === id) {
         this.teamBudgets.delete(session.id);
         this.removedWorkerTokens.delete(session.id);
+        this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== session.id);
+        this.dismissedLost.delete(session.id);
       }
     }
     this.seed.sessions.splice(0, this.seed.sessions.length, ...this.seed.sessions.filter(s => s.project_id !== id));
     this.emit("projects-changed", structuredClone(this.seed.projects));
+    if (this.seed.lostEntries.length !== lostCount) this.emit("lost-changed", null);
   }
 
   async sessionsList(): Promise<Session[]> {
@@ -1433,6 +1454,10 @@ export class FakeApi implements Api {
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
     if (session.worktree && !deleteBranch) this.kept.add(`${session.worktree.repo_id}:${session.worktree.branch}`);
     this.emit("session-removed", { id });
+    const lostCount = this.seed.lostEntries.length;
+    this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== id);
+    this.dismissedLost.delete(id);
+    if (this.seed.lostEntries.length !== lostCount) this.emit("lost-changed", null);
     return deleteBranch && session.worktree !== null;
   }
 
@@ -1548,7 +1573,11 @@ export class FakeApi implements Api {
   async sessionSleep(id: string): Promise<Session> {
     this.log("sessionSleep", id);
     if (this.demoTasks.has(id)) this.cancelTurn(id);
-    return this.moveTo(id, "sleeping");
+    const session = this.moveTo(id, "sleeping");
+    if (session.team?.role === "worker" && this.clearLostEntries([id])) {
+      this.emit("lost-changed", null);
+    }
+    return session;
   }
 
   /** Same running set as cleanup's protection of live sessions. */
@@ -1625,56 +1654,61 @@ export class FakeApi implements Api {
       for (const w of workers) report.members.push([w.id, lost(w.id) ? { kind: "NotRestored", reason: refusal === "team_paused" ? refusal : "lead_not_restored" } : { kind: "LeftStopped" }]);
       return report;
     }
+    let lostChanged = false;
     const restore = (session: Session) => {
       if (lost(session.id)) this.appendItem(session.id, { type: "notice", text: "notice.team_restored_cut" });
-      this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== session.id);
+      lostChanged = this.clearLostEntries([session.id]) || lostChanged;
       this.restored.add(session.id);
       this.moveTo(session.id, "waiting_input");
     };
-    restore(lead);
-    report.members.push([leadId, { kind: "Restored" }]);
-    for (const w of workers) {
-      if (!lost(w.id)) { report.members.push([w.id, this.teamRunning(w) ? { kind: "Restored" } : { kind: "LeftStopped" }]); continue; }
-      const failure = this.seed.teamRestoreFailures?.[w.id];
-      if (failure) { report.members.push([w.id, { kind: "NotRestored", reason: failure }]); continue; }
-      const running = workers.filter(s => s.id !== w.id && this.teamRunning(s)).length;
-      const global = this.sessions.filter(s => s.team?.role === "worker" && s.id !== w.id && this.teamRunning(s)).length;
-      if (running >= this.seed.settings.team.max_workers_per_session || global >= this.seed.settings.team.max_workers_global) {
-        const queued = this.seed.teamQueued ??= [];
-        if (!Object.values(this.seed.teamRestoreQueued ?? {}).includes(w.id)) {
-          const queueId = `restore-${w.id}`;
-          queued.push({ queue_id: queueId, lead_id: leadId, handle: `w${workers.indexOf(w) + 1}`, title: w.title, agent: w.agent, edit: false, position: queued.length + 1, reason: running >= this.seed.settings.team.max_workers_per_session ? "session_limit" : "global_limit" });
-          (this.seed.teamRestoreQueued ??= {})[queueId] = w.id;
+    try {
+      restore(lead);
+      report.members.push([leadId, { kind: "Restored" }]);
+      for (const w of workers) {
+        if (!lost(w.id)) { report.members.push([w.id, this.teamRunning(w) ? { kind: "Restored" } : { kind: "LeftStopped" }]); continue; }
+        const failure = this.seed.teamRestoreFailures?.[w.id];
+        if (failure) { report.members.push([w.id, { kind: "NotRestored", reason: failure }]); continue; }
+        const running = workers.filter(s => s.id !== w.id && this.teamRunning(s)).length;
+        const global = this.sessions.filter(s => s.team?.role === "worker" && s.id !== w.id && this.teamRunning(s)).length;
+        if (running >= this.seed.settings.team.max_workers_per_session || global >= this.seed.settings.team.max_workers_global) {
+          const queued = this.seed.teamQueued ??= [];
+          if (!Object.values(this.seed.teamRestoreQueued ?? {}).includes(w.id)) {
+            const queueId = `restore-${w.id}`;
+            queued.push({ queue_id: queueId, lead_id: leadId, handle: `w${workers.indexOf(w) + 1}`, title: w.title, agent: w.agent, edit: false, position: queued.length + 1, reason: running >= this.seed.settings.team.max_workers_per_session ? "session_limit" : "global_limit" });
+            (this.seed.teamRestoreQueued ??= {})[queueId] = w.id;
+          }
+          report.members.push([w.id, { kind: "Queued" }]);
+          continue;
         }
-        report.members.push([w.id, { kind: "Queued" }]);
-        continue;
+        restore(w);
+        report.members.push([w.id, { kind: "Restored" }]);
       }
-      restore(w);
-      report.members.push([w.id, { kind: "Restored" }]);
-    }
-    for (const q of saved) {
-      const targetId = this.seed.teamRestoreQueued?.[q.queue_id];
-      const running = this.sessions.filter(s => s.id !== targetId && s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s)).length;
-      const global = this.sessions.filter(s => s.id !== targetId && s.team?.role === "worker" && this.teamRunning(s)).length;
-      if (running >= this.seed.settings.team.max_workers_per_session || global >= this.seed.settings.team.max_workers_global) { report.queueRestored++; continue; }
-      if (targetId) {
-        restore(this.sessionById(targetId));
-        const member = report.members.find(([id]) => id === targetId);
-        if (member) member[1] = { kind: "Restored" };
-        delete this.seed.teamRestoreQueued![q.queue_id];
-      } else {
-        const worker = this.createTeamWorker({ request_id: q.queue_id, lead_id: leadId, title: q.title, agent: q.agent, edit: q.edit, task: this.seed.teamPendingTasks?.[q.queue_id] ?? q.title });
-        report.members.push([worker.id, { kind: "Restored" }]);
+      for (const q of saved) {
+        const targetId = this.seed.teamRestoreQueued?.[q.queue_id];
+        const running = this.sessions.filter(s => s.id !== targetId && s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s)).length;
+        const global = this.sessions.filter(s => s.id !== targetId && s.team?.role === "worker" && this.teamRunning(s)).length;
+        if (running >= this.seed.settings.team.max_workers_per_session || global >= this.seed.settings.team.max_workers_global) { report.queueRestored++; continue; }
+        if (targetId) {
+          restore(this.sessionById(targetId));
+          const member = report.members.find(([id]) => id === targetId);
+          if (member) member[1] = { kind: "Restored" };
+          delete this.seed.teamRestoreQueued![q.queue_id];
+        } else {
+          const worker = this.createTeamWorker({ request_id: q.queue_id, lead_id: leadId, title: q.title, agent: q.agent, edit: q.edit, task: this.seed.teamPendingTasks?.[q.queue_id] ?? q.title });
+          report.members.push([worker.id, { kind: "Restored" }]);
+        }
+        this.seed.teamQueued = (this.seed.teamQueued ?? []).filter(row => row.queue_id !== q.queue_id);
+        report.queueRestored++;
       }
-      this.seed.teamQueued = (this.seed.teamQueued ?? []).filter(row => row.queue_id !== q.queue_id);
-      report.queueRestored++;
-    }
-    for (const w of workers) {
-      if (!report.members.some(([id, o]) => id === w.id && o.kind === "Restored")) continue;
-      for (const m of [...(this.queues.get(w.id) ?? [])]) {
-        await this.sessionQueueSendNow(w.id, m.id);
-        report.messagesDelivered++;
+      for (const w of workers) {
+        if (!report.members.some(([id, o]) => id === w.id && o.kind === "Restored")) continue;
+        for (const m of [...(this.queues.get(w.id) ?? [])]) {
+          await this.sessionQueueSendNow(w.id, m.id);
+          report.messagesDelivered++;
+        }
       }
+    } finally {
+      if (lostChanged) this.emit("lost-changed", null);
     }
     this.announceTeam(leadId);
     return structuredClone(report);
@@ -1747,6 +1781,9 @@ export class FakeApi implements Api {
     this.seed.teamQueued = (this.seed.teamQueued ?? []).filter(q => q.lead_id !== leadId);
     this.seed.teamRequests = (this.seed.teamRequests ?? []).filter(r => r.lead_id !== leadId);
     const slept = this.sleepTeamWorkers(leadId);
+    const workers = this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId);
+    const lostChanged = this.clearLostEntries(workers.map(worker => worker.id));
+    if (lostChanged) this.emit("lost-changed", null);
     this.announceTeam(leadId);
     return slept;
   }

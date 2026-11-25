@@ -296,14 +296,24 @@ impl ProjectService {
     /// Removes the project from the app: the row goes and the foreign keys take its repos, worktrees,
     /// sessions, transcripts and queues with it. Nothing on disk is touched.
     pub fn remove(&self, id: &str) -> Result<()> {
-        {
+        let lost_changed: bool = {
             let mut conn = self.db.conn();
             let tx = conn.transaction()?;
+            let lost_changed = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE lost_reason IS NOT NULL
+                   AND (project_id=?1 OR team_lead_id IN (SELECT id FROM sessions WHERE project_id=?1)))",
+                [id],
+                |row| row.get(0),
+            )?;
             if tx.execute("DELETE FROM projects WHERE id = ?1", [id])? == 0 {
                 return Err(CoreError::NotFound(format!("project {id}")));
             }
             crate::db::sessions::forget_deleted_team_budgets(&tx)?;
             tx.commit()?;
+            lost_changed
+        };
+        if lost_changed {
+            self.sink.emit(CoreEvent::LostChanged);
         }
         self.announce()?;
         Ok(())

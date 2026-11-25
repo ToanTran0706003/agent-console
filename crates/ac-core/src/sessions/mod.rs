@@ -153,7 +153,7 @@ impl RuntimeReporter for SessionService {
         health: Option<&crate::hosts::health::HostHealth>,
     ) -> Result<()> {
         if let Some(health) = health {
-            crate::hosts::health::save_read(&self.db, host, health)?;
+            crate::hosts::health::save_read(&self.db, self.event_sink(), host, health)?;
         }
         self.record_retry_boot(id, host, health)
     }
@@ -175,7 +175,7 @@ impl RuntimeReporter for SessionService {
         queries::set_boot_id(&self.db.conn(), id, &boot)
     }
     fn detect_remote_loss(&self, host: &crate::model::Host) -> Result<()> {
-        crate::recovery::RecoveryService::new(self.db.clone()).reconnect(host)
+        self.recovery_service().reconnect(host)
     }
     fn remote_missing(
         &self,
@@ -184,7 +184,7 @@ impl RuntimeReporter for SessionService {
         boot: &crate::hosts::boot::BootId,
         stopped: bool,
     ) -> Result<()> {
-        crate::recovery::RecoveryService::new(self.db.clone())
+        self.recovery_service()
             .record_missing(id, host, boot, stopped)?;
         if !self.remote_is_lost(id)? {
             self.remote_ended(id, SessionState::Exited);
@@ -250,6 +250,16 @@ impl RuntimeReporter for SessionService {
     fn report(&self, session_id: &str, input: StateInput<'_>) {
         if let Err(error) = self.set_state_input(session_id, input) {
             tracing::warn!(%session_id, %error, "cannot report runtime state");
+        }
+    }
+
+    fn report_restore_start(&self, session_id: &str) -> bool {
+        match self.set_restore_state(session_id, StateInput::Spawned) {
+            Ok((_, lost_changed)) => lost_changed,
+            Err(error) => {
+                tracing::warn!(%session_id, %error, "cannot report runtime state");
+                false
+            }
         }
     }
 
@@ -795,7 +805,11 @@ impl SessionService {
                 if !may_start(&session) {
                     return Ok(false);
                 }
-                hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
+                let lost_changed =
+                    hooks::lifecycle::record_team_boot(&self.db.conn(), &session.id)?;
+                if lost_changed {
+                    self.sink.emit(CoreEvent::LostChanged);
+                }
                 Ok(true)
             },
             &permits,
@@ -878,10 +892,12 @@ impl SessionService {
     }
 
     pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
-        if self.runtime.supports_remote_terminal() {
-            hooks::lifecycle::detect_remote_startup(&self.db)?;
-        }
-        let (mut changed, resume) = hooks::lifecycle::recover_after_restart(&self.db, &self.sink)?;
+        let remote = self
+            .runtime
+            .supports_remote_terminal()
+            .then(|| self.recovery_service());
+        let (mut changed, resume) =
+            hooks::lifecycle::recover_after_restart(&self.db, &self.sink, remote.as_ref())?;
         if self.settings.get()?.worktree.auto_resume_on_restart {
             for id in resume {
                 let session = self.set_state_input(&id, StateInput::Woke)?;
@@ -1345,6 +1361,7 @@ impl SessionService {
         }
         let mut branch_deleted = false;
         let mut orphaned_workers = Vec::new();
+        let mut lost_changed = false;
         self.runtime.stop_then(id, &mut || {
             let fresh = self.get(id)?;
             if check.is_some() && fresh != session {
@@ -1401,6 +1418,11 @@ impl SessionService {
                     .prepare("SELECT id FROM sessions WHERE team_lead_id = ?1")?
                     .query_map([id], |r| r.get::<_, String>(0))?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
+                lost_changed = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sessions WHERE lost_reason IS NOT NULL AND (id=?1 OR team_lead_id=?1))",
+                    [id],
+                    |row| row.get(0),
+                )?;
                 queries::delete(&mut conn, &session)?;
                 for worker_id in worker_ids {
                     orphaned_workers.push(queries::get(&conn, &worker_id)?);
@@ -1414,6 +1436,9 @@ impl SessionService {
         drop(reservation);
         for worker in orphaned_workers {
             self.sink.emit(CoreEvent::SessionChanged(worker));
+        }
+        if lost_changed {
+            self.sink.emit(CoreEvent::LostChanged);
         }
         self.forget_removed(&session)?;
         Ok(branch_deleted)
@@ -1628,12 +1653,32 @@ impl SessionService {
     }
 
     pub fn set_state_input(&self, id: &str, input: StateInput<'_>) -> Result<Session> {
-        let (session, changed) = {
+        self.apply_state_input(id, input, |changed| {
+            if changed {
+                self.sink.emit(CoreEvent::LostChanged);
+            }
+        })
+    }
+
+    pub(crate) fn set_restore_state(
+        &self,
+        id: &str,
+        input: StateInput<'_>,
+    ) -> Result<(Session, bool)> {
+        let mut lost_changed = false;
+        let session = self.apply_state_input(id, input, |changed| lost_changed = changed)?;
+        Ok((session, lost_changed))
+    }
+
+    fn apply_state_input(
+        &self,
+        id: &str,
+        input: StateInput<'_>,
+        lost_written: impl FnOnce(bool),
+    ) -> Result<Session> {
+        let (session, changed, lost_changed) = {
             let conn = self.db.conn();
             let mut session = queries::get(&conn, id)?;
-            if matches!(input, StateInput::Woke | StateInput::Spawned) {
-                hooks::lifecycle::record_team_boot(&conn, id)?;
-            }
             if matches!(
                 input,
                 StateInput::Slept
@@ -1649,8 +1694,11 @@ impl SessionService {
                 session.updated_at = now_rfc3339();
                 queries::save(&conn, &session)?;
             }
-            (session, changed)
+            let lost_changed = matches!(input, StateInput::Woke | StateInput::Spawned)
+                && hooks::lifecycle::record_team_boot(&conn, id)?;
+            (session, changed, lost_changed)
         };
+        lost_written(lost_changed);
         if changed {
             if matches!(session.team, Some(TeamRole::Worker { .. })) {
                 self.sink.bump_team_signal();
@@ -1661,11 +1709,26 @@ impl SessionService {
     }
 
     pub(crate) fn record_team_stop(&self, id: &str) -> Result<()> {
-        hooks::lifecycle::record_team_stop(
-            &self.db.conn(),
-            id,
-            hooks::lifecycle::windows_boot_marker,
-        )
+        let changed = {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction()?;
+            let changed =
+                hooks::lifecycle::record_team_stop(&tx, id, hooks::lifecycle::windows_boot_marker)?;
+            tx.commit()?;
+            changed
+        };
+        if changed {
+            self.sink.emit(CoreEvent::LostChanged);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn event_sink(&self) -> Arc<dyn EventSink> {
+        self.sink.inner.clone()
+    }
+
+    pub(crate) fn recovery_service(&self) -> crate::recovery::RecoveryService {
+        crate::recovery::RecoveryService::new(self.db.clone()).with_sink(self.event_sink())
     }
 
     /// First-prompt naming (S-CW-9, S-SE-12): independent title/branch switches;

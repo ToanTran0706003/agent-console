@@ -73,6 +73,7 @@ export type SavePathFilter = { name: string; extensions: string[] };
 export type EventPayload = {
   "app://quit-requested": RunningWork;
   "team-changed": TeamView;
+  "lost-changed": null;
   /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
   "window-visible": boolean;
   "settings-changed": Settings;

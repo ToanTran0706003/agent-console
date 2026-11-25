@@ -475,7 +475,6 @@ fn run_reboot_inner(job: &RunJob, io: &mut impl RebootIo) -> crate::Result<()> {
 struct CoreRebootIo {
     host: Host,
     sessions: Arc<crate::sessions::SessionService>,
-    db: Arc<crate::db::Db>,
     job: Option<std::sync::Weak<RunJob>>,
     tmux: fn(&Host, &str) -> Option<bool>,
 }
@@ -596,7 +595,7 @@ impl RebootIo for CoreRebootIo {
         )
     }
     fn back(&mut self, linux: &str) -> crate::Result<()> {
-        crate::recovery::RecoveryService::new(self.db.clone()).detect_rebooted_host(
+        self.sessions.recovery_service().detect_rebooted_host(
             &self.host,
             &super::boot::BootId {
                 windows: None,
@@ -1067,7 +1066,6 @@ impl crate::Core {
         let mut io = CoreRebootIo {
             host,
             sessions: self.sessions.clone(),
-            db: self.db.clone(),
             job: None,
             tmux: crate::recovery::has_session,
         };
@@ -1385,7 +1383,6 @@ mod tests {
                 .get("ssh:demo")
                 .unwrap(),
             sessions,
-            db,
             job: None,
             tmux: |_, _| Some(false),
         }
@@ -1395,7 +1392,8 @@ mod tests {
     #[test]
     fn permission_blocked_team_turn_counts_as_working() {
         let mut io = core_io_fixture();
-        io.db
+        io.sessions
+            .db
             .conn()
             .execute_batch("UPDATE sessions SET team_role='lead';")
             .unwrap();
@@ -1659,10 +1657,12 @@ mod tests {
         assert_eq!(io.read_starts.len(), 37);
         assert_eq!(io.lost, 1);
         assert_eq!(
-            crate::recovery::RecoveryService::new(io.core_back.as_ref().unwrap().db.clone())
-                .lost_list()
-                .unwrap()
-                .len(),
+            crate::recovery::RecoveryService::new(
+                io.core_back.as_ref().unwrap().sessions.db.clone()
+            )
+            .lost_list()
+            .unwrap()
+            .len(),
             1
         );
     }
@@ -1850,7 +1850,7 @@ mod tests {
         let mut io = FakeRun::new(&[Some("old"), Some("new")], 5);
         io.back_error = true;
         let core = core_io_fixture();
-        core.db.conn().execute_batch("CREATE TRIGGER fail_lost BEFORE UPDATE OF lost_reason ON sessions BEGIN SELECT RAISE(ABORT,'fake-secret-output'); END;").unwrap();
+        core.sessions.db.conn().execute_batch("CREATE TRIGGER fail_lost BEFORE UPDATE OF lost_reason ON sessions BEGIN SELECT RAISE(ABORT,'fake-secret-output'); END;").unwrap();
         io.core_back = Some(core);
         let job = run_fake(&mut io);
         assert_eq!(job.status().phase, Phase::Failed);
@@ -1962,7 +1962,7 @@ mod tests {
     fn back_marks_lost_and_offers_restore() {
         let mut io = FakeRun::new(&[Some("old"), Some("new")], 5);
         let core = core_io_fixture();
-        let recovery = crate::recovery::RecoveryService::new(core.db.clone());
+        let recovery = core.sessions.recovery_service();
         assert!(recovery.lost_list().unwrap().is_empty());
         io.core_back = Some(core);
         assert_eq!(run_fake(&mut io).status().phase, Phase::Back);

@@ -1236,6 +1236,16 @@ impl ChatRuntime {
     }
 
     fn start_locked(&self, session: &Session) -> Result<()> {
+        self.start_locked_with(session, |sessions| {
+            sessions.set_state_input(&session.id, StateInput::Spawned)
+        })
+    }
+
+    fn start_locked_with(
+        &self,
+        session: &Session,
+        spawned: impl FnOnce(&SessionService) -> Result<Session>,
+    ) -> Result<()> {
         let _launch = self.accounts.launch_guard();
         if session.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("blank sessions have no agent".into()));
@@ -1255,7 +1265,7 @@ impl ChatRuntime {
             state.generation = generation.clone();
             state.active = true;
             state.idle_slept = false;
-            sessions.set_state_input(&session.id, StateInput::Spawned)?;
+            spawned(&sessions)?;
         }
         let result = (|| {
             let settings = self.settings.get()?;
@@ -1381,6 +1391,9 @@ impl ChatRuntime {
             let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             let sessions = self.sessions()?;
             if state.active && self.shutting_down.load(Ordering::Acquire) {
+                // ponytail: a team stop racing the app's shutdown marks the row here (one LostChanged) and the stop's
+                // callback clears it again (a second one from stop_all). A duplicate null event costs one list read.
+                // Upgrade path: return the change to the team stop instead of emitting here.
                 sessions.record_team_stop(id)?;
             } else {
                 super::hooks::lifecycle::clear_team_live(&sessions.db.conn(), id)?;
@@ -1513,16 +1526,17 @@ impl ChatRuntime {
         sessions.get(id)
     }
 
-    pub(crate) fn wake_for_team(&self, id: &str) -> Result<Session> {
-        self.wake_for_team_if(id, &mut || {
-            self.sessions()?.set_state_input(id, StateInput::Woke)
+    pub(crate) fn wake_for_team(&self, id: &str, lost_changed: &mut bool) -> Result<Session> {
+        self.wake_for_team_if(id, lost_changed, || {
+            self.sessions()?.set_restore_state(id, StateInput::Woke)
         })
     }
 
     pub(crate) fn wake_for_team_if(
         &self,
         id: &str,
-        wake: &mut dyn FnMut() -> Result<Session>,
+        lost_changed: &mut bool,
+        wake: impl FnOnce() -> Result<(Session, bool)>,
     ) -> Result<Session> {
         let agent = self.agent(id);
         let _operation = agent
@@ -1533,8 +1547,13 @@ impl ChatRuntime {
         if super::hooks::lifecycle::is_user_stopped(&sessions.db.conn(), id)? {
             return Err(CoreError::Conflict(crate::team::USER_STOPPED.into()));
         }
-        let session = wake()?;
-        self.start_locked(&session)?;
+        let (session, changed) = wake()?;
+        *lost_changed |= changed;
+        self.start_locked_with(&session, |sessions| {
+            let (session, changed) = sessions.set_restore_state(id, StateInput::Spawned)?;
+            *lost_changed |= changed;
+            Ok(session)
+        })?;
         sessions.get(id)
     }
 

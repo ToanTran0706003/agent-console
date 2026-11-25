@@ -16,18 +16,19 @@ pub(crate) fn record_team_stop(
     conn: &rusqlite::Connection,
     id: &str,
     boot_marker: fn() -> Option<String>,
-) -> Result<()> {
+) -> Result<bool> {
     // Capture the turn before stop/restart changes the state. Preserve the recovery id on retries.
     conn.execute("INSERT OR IGNORE INTO settings(key,value_json) SELECT 'team.cut:' || id,json_quote(?2) FROM sessions WHERE id=?1 AND team_role IS NOT NULL AND state IN ('working','needs_permission')", rusqlite::params![id, crate::ids::new_id()])?;
-    conn.execute(
-        "UPDATE sessions SET lost_reason=CASE
-             WHEN boot_id IS NOT NULL AND ?2 IS NOT NULL AND boot_id<>?2 THEN 'host_rebooted'
-             ELSE 'app_stopped' END, lost_dismissed=0
-         WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'",
+    let changed = conn.execute(
+        "UPDATE sessions SET lost_reason=stop.reason, lost_dismissed=0
+         FROM (SELECT CASE WHEN boot_id IS NOT NULL AND ?2 IS NOT NULL AND boot_id<>?2
+                 THEN 'host_rebooted' ELSE 'app_stopped' END AS reason FROM sessions WHERE id=?1) AS stop
+         WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'
+           AND (lost_reason IS NOT stop.reason OR lost_dismissed<>0)",
         rusqlite::params![id, boot_marker()],
     )?;
     clear_team_live(conn, id)?;
-    Ok(())
+    Ok(changed != 0)
 }
 
 pub(crate) fn clear_team_live(conn: &rusqlite::Connection, id: &str) -> Result<()> {
@@ -56,27 +57,36 @@ pub(crate) fn is_user_stopped(conn: &rusqlite::Connection, id: &str) -> Result<b
     )?)
 }
 
-pub(crate) fn record_team_boot(conn: &rusqlite::Connection, id: &str) -> Result<()> {
+pub(crate) fn record_team_boot(conn: &rusqlite::Connection, id: &str) -> Result<bool> {
     // Internal durable launch marker: WaitingInput does not tell us whether a
     // chat process was still live when the app died. Explicit ends remove it.
     conn.execute("INSERT OR REPLACE INTO settings(key,value_json) SELECT 'team.live:' || id,'true' FROM sessions WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'", [id])?;
+    let lost = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND team_role IS NOT NULL
+                       AND host_id='local' AND lost_reason IS NOT NULL)",
+        [id],
+        |row| row.get(0),
+    )?;
     conn.execute(
         "UPDATE sessions SET boot_id=?2, lost_reason=NULL, lost_boot_id=NULL, lost_dismissed=0
          WHERE id=?1 AND team_role IS NOT NULL AND host_id='local'",
         rusqlite::params![id, windows_boot_marker()],
     )?;
-    Ok(())
+    Ok(lost)
 }
 
 pub(crate) fn recover_after_restart(
     db: &Db,
     sink: &dyn EventSink,
+    remote: Option<&crate::recovery::RecoveryService>,
 ) -> Result<(Vec<Session>, Vec<String>)> {
-    recover_after_restart_with_boot_marker(db, sink, windows_boot_marker)
-}
-
-pub(crate) fn detect_remote_startup(db: &Db) -> Result<()> {
-    crate::recovery::RecoveryService::new(std::sync::Arc::new(db.clone())).startup()
+    let (detected, remote_changed) = remote.map_or((Ok(()), false), |remote| remote.startup());
+    let result = detected
+        .and_then(|()| recover_after_restart_with_boot_marker(db, sink, windows_boot_marker));
+    if remote_changed || result.as_ref().is_ok_and(|(_, _, changed)| *changed) {
+        sink.emit(CoreEvent::LostChanged);
+    }
+    result.map(|(changed, resume, _)| (changed, resume))
 }
 
 /// Injectable boot reader: no global test state, and no T05 module dependency.
@@ -84,13 +94,14 @@ fn recover_after_restart_with_boot_marker(
     db: &Db,
     sink: &dyn EventSink,
     boot_marker: fn() -> Option<String>,
-) -> Result<(Vec<Session>, Vec<String>)> {
-    let (changed, resume, appended) = {
+) -> Result<(Vec<Session>, Vec<String>, bool)> {
+    let (changed, resume, appended, lost_changed) = {
         let mut conn = db.conn();
         let mut tx = conn.transaction()?;
         let mut changed = Vec::new();
         let mut resume = Vec::new();
         let mut appended = Vec::new();
+        let mut lost_changed = false;
         for mut session in queries::list(&tx)? {
             let worker = matches!(session.team, Some(TeamRole::Worker { .. }));
             if !worker
@@ -119,7 +130,7 @@ fn recover_after_restart_with_boot_marker(
                         )?
                         .unwrap_or(false))
             {
-                record_team_stop(&tx, &session.id, boot_marker)?;
+                lost_changed |= record_team_stop(&tx, &session.id, boot_marker)?;
             }
             let state = match (&session.mode, &session.state) {
                 (
@@ -225,7 +236,7 @@ fn recover_after_restart_with_boot_marker(
             changed.push(session);
         }
         tx.commit()?;
-        (changed, resume, appended)
+        (changed, resume, appended, lost_changed)
     };
     for (session_id, item) in appended {
         sink.emit(CoreEvent::TranscriptAppended { session_id, item });
@@ -233,7 +244,7 @@ fn recover_after_restart_with_boot_marker(
     for session in &changed {
         sink.emit(CoreEvent::SessionChanged(session.clone()));
     }
-    Ok((changed, resume))
+    Ok((changed, resume, lost_changed))
 }
 
 fn open_requests(
@@ -427,7 +438,7 @@ mod tests {
         ] {
             for role in ["lead", "worker"] {
                 db.conn().execute("UPDATE sessions SET state='working', team_role=?1, team_lead_id=CASE WHEN ?1='worker' THEN 'lead' ELSE NULL END, boot_id='boot-a', lost_reason=NULL WHERE id='lead'", [role]).unwrap();
-                let (_, resume) = super::recover_after_restart_with_boot_marker(
+                let (_, resume, _) = super::recover_after_restart_with_boot_marker(
                     &db,
                     RecordingSink::new().as_ref(),
                     marker,

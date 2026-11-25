@@ -1082,11 +1082,22 @@ rows change: start-up detection, dismiss, restore, the lifecycle stop record), `
 **Interfaces:** event `lost-changed` (payload `null`), emitted once per change of the lost rows (a restore of n sessions:
 one event at the end).
 
-- [ ] **Failing tests** (`// S-UB-2`; `// S-GL-14`): `lost_changed_on_detect_dismiss_restore`,
+- [x] **Failing tests** (`// S-UB-2`; `// S-GL-14`): `lost_changed_on_detect_dismiss_restore`,
   `no_lost_changed_on_plain_session_change`; `LostSessions.test.tsx`: `refreshes_on_lost_changed_only`;
   `fake.test.ts`: `fake_emits_lost_changed_on_dismiss`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test lost_changed`; `npm --prefix ui test --
+- [x] **Verify:** `cargo test -p ac-core --all-features --test lost_changed`; `npm --prefix ui test --
   src/features/hosts`; `npm run check`.
+
+> NOTE (done 25/11, CEO rulings): helpers that change lost rows return whether they did and the outer operation
+> (startup detection, dismiss, recovery restore, team stop, team/member restore, lifecycle stop record) emits
+> `LostChanged` once after its write. Accepted known limits (ponytail comments at the sites): a restore whose terminal
+> read sees a new host boot id may emit twice (detection emits on its own, sessions/terminal.rs); a team stop racing
+> the app's shutdown may emit twice (runtime_chat stop_locked). The payload is null and the UI only re-reads the list,
+> so a duplicate costs one read; upgrade path: return the change to the outer operation. A panic in an event callback
+> after the SQLite write can skip the emit; that is a bug in the callback, not designed around. Lost-row writers outside
+> the listed files, with reason: hosts/health.rs, hosts/reboot.rs, monitor/service.rs, ops/wsl.rs, projects.rs,
+> sessions/terminal.rs, sessions/runtime*.rs, team/mod.rs (each changes lost rows). SessionMenu reads the list when its
+> menu opens, unchanged.
 
 **Review:** code; the sidebar badge and palette entry that read the lost list still update (they listen to the same
 event).
