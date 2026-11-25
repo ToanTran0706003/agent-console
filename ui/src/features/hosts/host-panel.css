@@ -44,3 +44,28 @@
 .reboot-mode .reboot-wait input { width: 96px; }
 .reboot-name { display: grid; gap: 6px; }
 .reboot-hint { display: block; padding: 8px; margin: 8px 0; border-radius: 6px; background: var(--hover-fill); overflow-wrap: anywhere; }
+
+/* M13-T23 watchdog */
+.wd { display: grid; gap: 8px; }
+.wd-note, .limits-note { color: var(--muted-foreground); font-size: 12px; }
+.wd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wd-finding { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; }
+.wd-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.wd-head > span { color: var(--muted-foreground); font-size: 12px; }
+.wd-proc { display: grid; gap: 4px; }
+.wd-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.wd-args { font-size: 11px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.wd-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wd-confirm { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: grid; gap: 8px; }
+.wd-rules { display: grid; gap: 8px; justify-items: start; }
+.wd-rules fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.wd-field { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+.wd-field input { width: 7em; }
+.wd-field input:not([inputmode]) { width: 15em; max-width: 100%; }
+.wd-hosts { display: grid; gap: 4px; }
+.limits { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.limits-label { font-weight: 500; }
+.limits-form { flex-basis: 100%; display: grid; grid-template-columns: auto 8em; gap: 6px 10px; align-items: center; justify-content: start; }
+.limits-form label { display: contents; font-size: 12px; }
+.limits-form label > span { font-size: 12px; }
+.limits-buttons { grid-column: 1 / -1; display: flex; gap: 6px; }

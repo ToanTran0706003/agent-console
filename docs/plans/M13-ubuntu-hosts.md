@@ -1180,8 +1180,15 @@ limits), `ui/src/features/team/` (team limits on the lead tile: the file that re
   - this computer: Dừng only.
 - S-UB-11: the limit inputs and the amber chip.
 
-- [ ] **Failing tests:** `Watchdog.test.tsx` (new; `// S-UB-9`, `// S-UB-10`), `DetailsPane.limits.test.tsx` (new; `// S-UB-11`).
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/details src/features/sidebar`; `npm run check`.
+- [x] **Failing tests:** `Watchdog.test.tsx` (new; `// S-UB-9`, `// S-UB-10`), `DetailsPane.limits.test.tsx` (new; `// S-UB-11`).
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts src/features/details src/features/sidebar`; `npm run check`.
+
+> NOTE (25/11, CEO): the host panel has no tabs, so Watchdog is a section of it (Ubuntu hosts and this computer).
+> The amber chip reads the host's last watchdog report (limit findings by session id); a card polls only when its session
+> or team has a limit, one shared 20 s timer per host. Team limits sit in the lead's TeamHeader next to the budget. The
+> frozen notice is also shown in the terminal (S-UB-10; TerminalView.tsx). FakeApi now returns the core's ok report for
+> this computer (limit findings only, watchdog.rs compute_limits). Preview: `?scenario=watchdog`.
+> Shots: Desktop/agent-console-screenshots-25-11/M13/T23.
 
 ### Task M13-T24 (U): Terminal: mouse filter, wheel to tmux, clear history, auto-reconnect card
 

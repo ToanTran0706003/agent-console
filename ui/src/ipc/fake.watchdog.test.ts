@@ -36,7 +36,8 @@ it("fake_watchdog_report", async () => {
   expect(r).toMatchObject({ hostId: "ssh:demo", ok: true, procs: [], owner: [], findings: [] });
   r.owner.push([42, "demo-session"]);
   expect((await api.watchdogReport("ssh:demo")).owner).toEqual([]);
-  expect((await api.watchdogReport("local")).ok).toBe(false);
+  // the core keeps an ok report for this computer: limit findings only, no process scan (watchdog.rs compute_limits)
+  expect(await api.watchdogReport("local")).toMatchObject({ hostId: "local", ok: true, procs: [], owner: [] });
   await expect(api.watchdogReport("ssh:missing")).rejects.toThrow(/not found/);
 });
 

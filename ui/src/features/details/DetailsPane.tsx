@@ -19,6 +19,7 @@ import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
 import { ChangesView } from "../changes/ChangesView";
 import { FilesView } from "../files/FilesView";
+import { LimitsEditor } from "../hosts/Watchdog";
 import "./details.css";
 
 // Keep in sync with the Details overlay breakpoint in app/layout.css.
@@ -337,6 +338,8 @@ export function DetailsPane(props: { sessionId: string }) {
         </dl>
 
         <SessionNote key={session.id} sessionId={session.id} note={session.note} />
+        <LimitsEditor key={`limits-${session.id}`} label={t("ub23.limits.session")} limits={session.limits} note
+          onSave={l => api.sessionSetLimits(session.id, l).then(s => useSessions.getState().upsert(s))} />
 
         {parent ? (
           <div className="dt-links" role="group" aria-label={t("details.parent")}>

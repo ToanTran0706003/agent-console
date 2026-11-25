@@ -24,6 +24,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * The plain-browser preview: the fake plus one account found already signed in elsewhere, so the linked state shows.
  * `?scenario=` seeds the states a design audit needs (UI_AUDIT_2): empty, long, many, error, onboarding; huge (UI_AUDIT_3); accents (UI_AUDIT_4); db-huge; db-error.
  * `?scenario=ssh-host` adds an SSH host (build-box) for the reboot dialog (M13-T22).
+ * `?scenario=watchdog` adds build-box with watchdog findings, a session over its CPU limit and a frozen session (M13-T23).
  * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
@@ -72,6 +73,26 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   }
   if (scenario === "onboarding") seed.settings.onboarding_done = false;
   // M13-T22: an SSH host for the reboot dialog and the terminal banner
+  if (scenario === "watchdog") {
+    seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
+    const run = seed.sessions.find(x => x.id === "s-run");
+    if (run) { run.host_id = "ssh:build-box"; run.limits = { ram_mb: 8192, cpu_pct: 200 }; }
+    const frozen = seed.sessions.find(x => x.id === "s-a1");
+    if (frozen) frozen.watchdog_frozen = true;
+    const proc = (pid: number, comm: string, rssMb: number, cpuPct: number, elapsedS: number, args: string) =>
+      ({ pid, ppid: 900, uid: 1000, startTicks: 5000 + pid, rssMb, cpuPct, elapsedS, comm, args, fingerprint: `fp${pid}` });
+    seed.watchdogReport = {
+      ok: true, skipped: 0,
+      procs: [proc(4211, "rustc", 7340, 96, 412, "rustc --crate-name ac_core --edition=2021 crates/ac-core/src/lib.rs -C opt-level=3"),
+        proc(4212, "cc1plus", 410, 380, 185, "cc1plus -quiet -O2 src/engine.cpp"), proc(3120, "java", 6650, 12, 7410, "java -Xmx8g -jar gradle-daemon.jar")],
+      owner: [[4211, "s-run"], [4212, "s-run"]],
+      findings: [
+        { rule: { RamMb: 6144 }, pids: [4211], sessionId: "s-run", firstSeenMs: 0 },
+        { rule: "SessionCpu", pids: [4211, 4212], sessionId: "s-run", firstSeenMs: 0 },
+        { rule: { RamMb: 6144 }, pids: [3120], sessionId: null, firstSeenMs: 0 },
+      ],
+    };
+  }
   if (scenario === "ssh-host") seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
   if (scenario === "fresh") {
     seed.projects = []; seed.sessions = []; seed.accounts = []; seed.auth = {};

@@ -13,6 +13,7 @@ import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsPane } from "../../registry";
 import { WslDistros } from "./WslDistros";
 import { Backups } from "./Backups";
+import { WatchdogRules } from "../../../hosts/Watchdog";
 
 type AddKind = "ssh" | "docker";
 type Run = (action: () => Promise<void>) => void;
@@ -152,13 +153,14 @@ export function HostsSection({ visible }: SectionProps) {
       </form>}
     </div>}
     {error && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
-  </SettingsGroup>{visible("hosts.wsl") && <WslDistros />}{visible("hosts.backups") && <Backups />}</>;
+  </SettingsGroup>{visible("hosts.wsl") && <WslDistros />}{visible("hosts.backups") && <Backups />}{visible("hosts.watchdog") && <WatchdogRules />}</>;
 }
 
 export const pane = {
   id: "hosts", group: "advanced", icon: "server", order: 0,
   titleKey: "settings.section.hosts", descKey: "settings.pane.hosts.description",
   entries: [
+    { id: "hosts.watchdog", titleKey: "ub23.title", descKey: "ub23.rulesDescription", keywords: ["watchdog", "RAM", "CPU", "giám sát", "tiến trình", "process"] },
     { id: "hosts.backups", titleKey: "op16.title", descKey: "op16.description", keywords: ["backup", "restore", "sao lưu", "khôi phục"] },
     { id: "hosts.wsl", titleKey: "op15.title", descKey: "op15.description", keywords: ["WSL", "distro", "Ubuntu", "export", "import", "clone", "xuất", "nhập", "dừng", "nhân bản"] },
     { id: "hosts.list", titleKey: "settings.hosts.list", descKey: "vm21.workFolderDescription", keywords: ["WSL", "local", "SSH", "Docker"] },

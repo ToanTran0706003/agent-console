@@ -4,7 +4,9 @@ import type { TeamView } from "../../bindings/TeamView";
 import { locales, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError, type DescribedError } from "../../ipc/errorText";
+import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { LimitsEditor } from "../hosts/Watchdog";
 import { useTeam } from "../../state/team";
 import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
@@ -25,6 +27,7 @@ export function TeamHeader({ view }: { view: TeamView }) {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const calling = useRef(false);
+  const lead = useSessions(s => s.byId[view.lead_id]);
   const idle = view.running === 0 && view.queued.length === 0 && view.spawn_requests.length === 0;
   const label = armed ? t("team.stopArm") : t("team.stopAll");
 
@@ -60,6 +63,8 @@ export function TeamHeader({ view }: { view: TeamView }) {
       <span className={`team-paused${view.paused ? "" : " sr-only"}`} role="status">{view.paused && <>
         <span>{t("notice.team_budget_paused")}</span>{" · "}<span>{t("team.budgetResume")}</span>
       </>}</span>
+      <LimitsEditor key={`limits-${view.lead_id}`} label={t("ub23.limits.team")} limits={lead?.team_limits}
+        onSave={l => api.teamSetLimits(view.lead_id, l).then(s => useSessions.getState().upsert(s))} />
     </div>
     <button type="button" className={`btn btn-outline btn-sm team-stop${armed ? " team-stop-armed" : ""}`}
       aria-disabled={idle || busy || undefined} onClick={press} onBlur={() => setArmed(false)}

@@ -611,6 +611,11 @@ export class FakeApi implements Api {
     const host = this.seed.hosts.find(h => h.id === hostId);
     if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(hostId)}`);
     const unknown = { hostId, ok: false, procs: [], owner: [], findings: [], skipped: 0 };
+    // The core keeps a report for this computer too: only the limit findings of its sessions (no process scan).
+    if (host.kind === "local") return this.seed.settings.hosts_ops.watchdog.off_hosts.includes(hostId) ? unknown : structuredClone({
+      hostId, ok: true, procs: [], owner: [], skipped: 0,
+      findings: this.seed.watchdogReport.findings.filter(f => f.sessionId && this.sessions.find(s => s.id === f.sessionId)?.host_id === "local"),
+    });
     if (!["ssh", "wsl"].includes(host.kind) || !host.enabled || this.seed.settings.hosts_ops.watchdog.off_hosts.includes(hostId)) return unknown;
     return structuredClone({ ...this.seed.watchdogReport, hostId });
   }

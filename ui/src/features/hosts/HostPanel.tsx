@@ -19,6 +19,7 @@ import { LostSessions } from "./LostSessions";
 import { HostTerminal as QuickTerminal } from "./HostTerminal";
 import { PrepareHost } from "./PrepareHost";
 import { RebootDialog } from "./RebootDialog";
+import { WatchdogSection } from "./Watchdog";
 import "./host-panel.css";
 import "@xterm/xterm/css/xterm.css";
 
@@ -159,6 +160,7 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
       {reopenError && <div className="modal-error" role="alert"><ErrorMessage error={reopenError} title={t("ub20.reopenFailed")} /></div>}
     </section> : snapshot.state !== "running" ? <p>{t(snapshot.state === "stopped" ? "vm09.stoppedDescription" : "vm09.unavailable")}</p> : <div className="host-panel">
       {ubuntu && <HostHealth health={snapshot.health} disks={snapshot.disks} />}
+      {host && (ubuntu || host.kind === "local") && <WatchdogSection host={host} />}
       {hostId.startsWith("wsl:") && <p>{t("vm09.sharedWsl")}</p>}
       <section><h3>{t("vm09.cpu")}</h3><div className="host-core-grid">
         {snapshot.per_core.map((value, index) => <div key={index}>
