@@ -1232,9 +1232,14 @@ card that shows "Mất kết nối" today (the dev finds it from M11-T22), `ui/s
 - The check ("Kiểm tra") runs `hostPreflight` of the alias.
 - Deleting takes two presses and names `used_by`.
 
-- [ ] **Failing tests:** `SshKeys.test.tsx` (new; `// S-UB-14`): an invalid name is an inline error; Copy; the install terminal
+- [x] **Failing tests:** `SshKeys.test.tsx` (new; `// S-UB-14`): an invalid name is an inline error; Copy; the install terminal
   opens; no password field exists anywhere in the pane.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/settings/panes/hosts`; `npm run check`.
+> NOTE (25/11, CEO): the install terminal is `features/hosts/HostTerminal.tsx` (the app's ephemeral-PTY terminal with an
+> `open` callback, as Chuẩn bị máy chủ uses), not the session TerminalView, which needs a session. Kiểm tra is offered per
+> alias in `used_by` whose SSH host is in the host list; otherwise the row says to add that host first (hostPreflight
+> takes a host id). `HostCheck` in `panes/hosts/index.tsx` is exported for reuse. Shots:
+> Desktop/agent-console-screenshots-25-11/M13/T25.
 
 ---
 
