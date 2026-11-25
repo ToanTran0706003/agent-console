@@ -1062,9 +1062,9 @@ switching disposes xterm (`TerminalView.tsx:401`) and coming back replays only t
 **Interfaces:** `KEEP_TERMINALS = 3`; `TerminalStack` renders the open session's view plus up to two hidden ones
 (`hidden`, `inert`, `aria-hidden`), least recently used disposed first; a deleted session's view is disposed at once.
 
-- [ ] **Failing tests** (`// S-TM-5`): `switching_back_keeps_scrollback` (no second `pty_open` backlog replay),
+- [x] **Failing tests** (`// S-TM-5`): `switching_back_keeps_scrollback` (no second `pty_open` backlog replay),
   `fourth_terminal_disposes_least_recent`, `hidden_terminal_takes_no_focus_or_keys`, `deleted_session_disposes_view`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/terminal src/features/chat/ChatView`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/terminal src/features/chat/ChatView`; `npm run check`.
 
 **Review:** code; UX (focus goes to the shown terminal; Ctrl+Tab escape still works, S-GL-6; find bar state per view).
 

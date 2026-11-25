@@ -133,7 +133,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   const [restartedOver, setRestartedOver] = useState<number | null>(null);
   const exit = lastExit(useTranscript(s => s.bySession[id]));
   const previousState = useRef(session.state);
-  const attachAttempt = useRef<{ state: Session["state"] } | null>(null);
+  const attachGeneration = useRef(0);
+  const openToken = useRef(0);
 
   useLayoutEffect(() => {
     isHidden.current = hidden;
@@ -196,30 +197,59 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     };
     let live = true;
     let resizeTimer: number | undefined;
+    let lastOpen: { generation: number; result: Promise<void> } | undefined;
+    // The core keeps one data subscriber per PTY and sets it when an open ends, so opens of this view run one after another:
+    // a slower older open ending last would leave the old callback, whose data the token check drops.
+    // ponytail: an open the core never answers would hold back later opens of this view; add a timeout if that is ever seen.
+    let openChain: Promise<unknown> = Promise.resolve();
+    let firstSuccessfulOpen = Infinity;
     // A write or resize to a PTY that has exited rejects: the banner already says so.
     const write = (data: string) => void api.ptyWrite(id, data).catch(() => {});
     const open = (restart = false) => {
-      const { cols, rows } = term;
-      const attempt = { state: previousState.current };
-      attachAttempt.current = attempt;
-      return api
-        .ptyOpen(id, cols, rows, data => {
-          if (live) term.write(data);
-        }, restart)
+      const generation = attachGeneration.current;
+      // Share an in-flight or successful open for this generation. A failed open can be retried.
+      if (!restart && lastOpen?.generation === generation) return lastOpen.result;
+      const token = ++openToken.current;
+      let firstChunk = true;
+      let cols = term.cols;
+      let rows = term.rows;
+      const result = openChain
+        .then(() => {
+          if (!live) return;
+          ({ cols, rows } = term);
+          return api.ptyOpen(id, cols, rows, data => {
+            if (!live || token !== openToken.current) return;
+            if (firstChunk) {
+              firstChunk = false;
+              if (firstSuccessfulOpen < token) {
+                // ponytail: Rebuild from the 256 KB backlog, dropping older scrollback as on every switch before T16b.
+                // Upgrade path: core reports whether attach spawned. Queue the reset after any pending xterm writes.
+                term.write("", () => { if (live) term.reset(); });
+              }
+              // Backlog can arrive before the open reply.
+              firstSuccessfulOpen = Math.min(firstSuccessfulOpen, token);
+            }
+            term.write(data);
+          }, restart);
+        })
         .then(
           () => {
+            firstSuccessfulOpen = Math.min(firstSuccessfulOpen, token);
             // The core gives the pty the size it was opened with when the open ends, and a resize sent before then finds no pty:
             // a fit that changed the grid meanwhile (a renderer swap, a resized window) is told again now, once.
             if (live && (term.cols !== cols || term.rows !== rows)) void api.ptyResize(id, term.cols, term.rows).catch(() => {});
           },
           e => {
-            if (attachAttempt.current === attempt) attachAttempt.current = null;
+            if (lastOpen?.result === result) lastOpen = undefined;
             // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
             const error = describeError(e);
             const limit = /^Too many terminals open \(limit (\d+)\)/.exec(error.detail)?.[1];
             flash(limit ? { ...error, title: translate.current("terminal.tooMany", { n: limit }) } : error);
           },
         );
+      lastOpen = { generation, result };
+      openChain = result.catch(() => {});
+      return result;
     };
     const refit = () => {
       if (isHidden.current) return;
@@ -405,7 +435,6 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     return () => {
       // ponytail: The PTY channel cannot be detached here. Follow-up: cancellable attach per view.
       live = false;
-      attachAttempt.current = null;
       attached.current = null;
       window.clearTimeout(resizeTimer);
       observer.disconnect();
@@ -436,17 +465,15 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     const before = previousState.current;
     if (before === session.state) return;
     previousState.current = session.state;
-    const attachedFrom = attachAttempt.current?.state;
-    attachAttempt.current = null;
-    const remote = session.host_id !== "local" && /^\/(?!\/)/.test(session.worktree?.path ?? "");
     const starting = session.state === "starting" || session.state === "waiting_input";
     const running = starting || session.state === "working" || session.state === "needs_permission";
-    const replaced = before === "sleeping" || before === "exited" || (before === "error" && starting);
-    // Wake and reconnect can replace the PTY while the view remains mounted. A local open can itself start the PTY.
-    if (running && (before === "disconnected" || (replaced && (remote || attachedFrom !== before)))) {
+    const replaced = before === "sleeping" || before === "exited" || before === "disconnected" || (before === "error" && starting);
+    if (running && replaced) {
+      // Sleep can be reported while the old PTY still accepts attaches. Wake needs a fresh subscription.
+      attachGeneration.current++;
       void attached.current?.open();
     }
-  }, [session.state, session.host_id, session.worktree?.path]);
+  }, [session.state]);
 
   useEffect(() => {
     const instance = attached.current;

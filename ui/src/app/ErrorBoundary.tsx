@@ -15,6 +15,13 @@ export class ErrorBoundary extends Component<{ children: ReactNode; onError?: ()
     this.props.onError?.();
   }
 
+  componentDidUpdate(previous: Readonly<{ showFallback?: boolean }>) {
+    // Leaving Chat clears its error while keeping healthy children mounted across navigation.
+    if (this.state.error && previous.showFallback !== false && this.props.showFallback === false) {
+      this.setState({ error: null, componentStack: "" });
+    }
+  }
+
   render() {
     const { error, componentStack } = this.state;
     if (!error) return this.props.children;

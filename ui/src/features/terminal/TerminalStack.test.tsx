@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
+import type { SessionState } from "../../bindings/SessionState";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
 import { mkSession } from "../../test/factories";
@@ -10,9 +11,11 @@ import { renderWithApi } from "../../test/render";
 
 const ids = ["term-a", "term-b", "term-c", "term-d"];
 
-async function renderTerminals() {
+async function renderTerminals(firstState: SessionState = "waiting_input") {
   const api = new FakeApi();
-  api.seed.sessions.push(...ids.map(id => mkSession({ id, mode: "terminal", title: id })));
+  api.seed.sessions.push(...ids.map((id, index) => mkSession({
+    id, mode: "terminal", title: id, state: index === 0 ? firstState : "waiting_input",
+  })));
   api.seed.sessions.push(mkSession({ id: "team-terminal", title: "team-terminal", mode: "terminal", team: { role: "lead" } }));
   api.seed.filesBySession[ids[0]!] = { "a.txt": "hello" };
   api.seed.gitStatusBySession[ids[0]!] = {
@@ -49,6 +52,10 @@ test("switching_back_keeps_scrollback", async () => {
   const { api, show, open } = await renderTerminals();
   await show(ids[0]!);
   const host = open.mock.calls[0]![0]!;
+  await act(async () => useUi.getState().setView("settings"));
+  expect(host.closest("[hidden][inert]")).toBeInTheDocument();
+  await show(ids[0]!);
+  expect(screen.getByTestId("terminal-slot")).toContainElement(host);
   for (const viewer of [
     { kind: "diff", group: "changes", path: "a.txt", sessionId: ids[0]! },
     { kind: "file", path: "a.txt", sessionId: ids[0]! },
@@ -66,6 +73,98 @@ test("switching_back_keeps_scrollback", async () => {
   await show(ids[0]!);
   expect(api.calls.filter(c => c.name === "ptyOpen" && c.args[0] === ids[0])).toHaveLength(1);
   expect(screen.getByTestId("terminal-slot")).toContainElement(host);
+});
+
+// S-TM-5
+test.each(["before", "after"] as const)("local_terminal_spawn_replays_backlog_once (%s first reply)", async timing => {
+  const { api, show, open } = await renderTerminals("exited");
+  const id = ids[0]!;
+  const session = api.seed.sessions.find(session => session.id === id)!;
+
+  let content = "";
+  const pendingWrites: Array<() => void> = [];
+  const flushWrites = () => {
+    while (pendingWrites.length) pendingWrites.shift()!();
+  };
+  vi.spyOn(Terminal.prototype, "write").mockImplementation((data, callback) => {
+    pendingWrites.push(() => {
+      content += data;
+      callback?.();
+    });
+  });
+  const reset = vi.spyOn(Terminal.prototype, "reset").mockImplementation(() => { content = ""; });
+  const subscribers: Array<(data: string) => void> = [];
+  const spawned = () => {
+    session.state = "starting";
+    api.emit("session-changed", { ...session });
+  };
+  let finishFirstOpen!: () => void;
+  const firstReply = new Promise<void>(resolve => { finishFirstOpen = resolve; });
+  vi.spyOn(api, "ptyOpen").mockImplementation(async (_, _cols, _rows, onData) => {
+    subscribers.push(onData);
+    if (subscribers.length === 1) {
+      if (timing === "before") spawned();
+      onData("AB");
+      if (timing === "before") await firstReply;
+    } else {
+      onData("AB");
+    }
+  });
+
+  await show(id);
+  if (timing === "after") {
+    flushWrites();
+    expect(content).toBe("AB");
+    expect(reset).not.toHaveBeenCalled();
+    await act(async () => spawned());
+  }
+  // opens of one view run one after another: the second starts once the first has ended
+  await act(async () => finishFirstOpen());
+  await waitFor(() => expect(subscribers).toHaveLength(2));
+  flushWrites();
+  expect(content).toBe("AB");
+
+  act(() => {
+    subscribers[0]!("late");
+    subscribers[1]!("C");
+  });
+  flushWrites();
+  expect(content).toBe("ABC");
+  expect(reset.mock.contexts).toEqual([open.mock.instances[0]]);
+});
+
+// S-TM-5: the core keeps one subscriber per PTY and sets it when an open ends (pty.rs watch), so an older, slower open
+// must not end after a newer one.
+test("overlapping_opens_leave_the_newest_subscriber_live", async () => {
+  const { api, show } = await renderTerminals("exited");
+  const id = ids[0]!;
+  const session = api.seed.sessions.find(session => session.id === id)!;
+  let content = "";
+  vi.spyOn(Terminal.prototype, "write").mockImplementation((data, callback) => {
+    content += data;
+    callback?.();
+  });
+  vi.spyOn(Terminal.prototype, "reset").mockImplementation(() => { content = ""; });
+  let subscriber: ((data: string) => void) | null = null;
+  let finishFirst!: () => void;
+  const first = new Promise<void>(resolve => { finishFirst = resolve; });
+  let calls = 0;
+  vi.spyOn(api, "ptyOpen").mockImplementation(async (_id, _cols, _rows, onData) => {
+    calls += 1;
+    if (calls === 1) {
+      // the spawn is reported while this open is still running
+      session.state = "starting";
+      api.emit("session-changed", { ...session });
+      await first;
+    }
+    subscriber = onData;
+  });
+
+  await show(id);
+  await act(async () => { finishFirst(); });
+  await waitFor(() => expect(calls).toBe(2));
+  act(() => subscriber!("LIVE"));
+  expect(content).toContain("LIVE");
 });
 
 // S-TM-5
@@ -93,6 +192,35 @@ test("sleeping_local_terminal_reattaches_while_hidden", async () => {
   expect(write.mock.calls).toEqual([["output from the new PTY"]]);
   expect(write.mock.contexts).toEqual([first]);
   expect(opens()).toHaveLength(2);
+});
+
+// S-TM-5
+test("terminal_opened_during_sleep_reattaches_on_wake_while_hidden", async () => {
+  const { api, show, open } = await renderTerminals();
+  const id = ids[0]!;
+  await api.ptyOpen(id, 80, 24, () => {});
+  await act(async () => { await api.sessionSleep(id); });
+
+  const opens = () => api.calls.filter(call => call.name === "ptyOpen" && call.args[0] === id);
+  const write = vi.spyOn(Terminal.prototype, "write");
+  await show(id);
+  const terminal = open.mock.instances[0];
+  expect(opens()).toHaveLength(2);
+  expect(write.mock.contexts).toContain(terminal);
+
+  // Stop the old PTY while leaving the session sleeping, as the local core does.
+  await act(async () => { await api.ptyKillAll(); });
+  await show(ids[1]!);
+  expect(open.mock.calls[0]![0]!.closest("[hidden][inert]")).toBeInTheDocument();
+  await act(async () => { await api.sessionWake(id); });
+  expect(opens()).toHaveLength(3);
+
+  write.mockClear();
+  await act(async () => { await api.ptyWrite(id, "output after Wake"); });
+  expect(write.mock.calls).toEqual([["output after Wake"]]);
+  expect(write.mock.contexts).toEqual([terminal]);
+  await show(id);
+  expect(opens()).toHaveLength(3);
 });
 
 // S-TM-5

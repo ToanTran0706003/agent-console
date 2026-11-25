@@ -7,11 +7,16 @@ import { renderWithApi } from "../test/render";
 import App from "./App";
 import { ErrorBoundary } from "./ErrorBoundary";
 
-vi.mock("../features/chat/ChatView", () => ({ ChatView: () => { throw new Error("Chat render failed"); } }));
+let chatFails: boolean;
+vi.mock("../features/chat/ChatView", () => ({ ChatView: () => {
+  if (chatFails) throw new Error("Chat render failed");
+  return <div>Chat recovered</div>;
+} }));
 vi.mock("../features/grid/SplitView", () => ({ SplitView: () => { throw new Error("Split render failed"); } }));
 vi.mock("../features/settings/SettingsPage", () => ({ SettingsPage: () => { throw new Error("Settings render failed"); } }));
 
 beforeEach(() => {
+  chatFails = true;
   setLanguage("en");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -57,4 +62,22 @@ it("view crashes leave the sidebar usable across Chat, Settings and Split view",
   expect(await screen.findByText(/Split render failed/)).toBeInTheDocument();
   expect(screen.queryByText(/Chat render failed/)).not.toBeInTheDocument();
   expect(screen.getByRole("navigation", { name: "Sidebar" })).toBeInTheDocument();
+});
+
+// S-GL-12
+it("retries_chat_render_after_returning_from_settings", async () => {
+  const api = new FakeApi();
+  api.seed.settings.language = "en";
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("navigation", { name: "Sidebar" });
+  act(() => useUi.getState().openSession("s-run"));
+  expect(await screen.findByText(/Chat render failed/)).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.queryByText(/Chat render failed/)).not.toBeInTheDocument();
+  chatFails = false;
+  act(() => useUi.getState().closeSettings());
+
+  expect(screen.queryByText("Chat recovered")).toBeInTheDocument();
+  expect(screen.queryByText(/Chat render failed/)).not.toBeInTheDocument();
 });
