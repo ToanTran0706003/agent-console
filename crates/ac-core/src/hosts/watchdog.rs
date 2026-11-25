@@ -19,32 +19,16 @@ const TMUX_SOCKET_PREFIX: &str = "ac-";
 pub const SCAN_SCRIPT: &str = r#"export LC_ALL=C
 proc_root="${1:-/proc}"
 clock_ticks=$(getconf CLK_TCK) || clock_ticks=
-case "$clock_ticks" in ''|*[!0-9]*) clock_ticks= ;; esac
-rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1
-uid=$(id -u) || exit 1
-servers=
-server_pids=' '
-for socket in "${TMUX_TMPDIR:-/tmp}/tmux-$uid"/ac-*; do
-  [ -S "$socket" ] || continue
-  server=$(tmux -S "$socket" display-message -p '#{pid} #{socket_path}') || continue
-  server_pid=${server%% *}
-  case "$server_pid" in ''|0|*[!0-9]*) continue ;; esac
-  servers="$servers
-$server"
-  server_pids="$server_pids$server_pid "
-done
-owned=$server_pids
-changed=1
-while [ "$changed" = 1 ]; do
-  changed=0
-  while read -r pid ppid rest; do
-    case "$pid:$ppid" in *[!0-9:]*|:*|*:) continue ;; esac
-    case "$owned" in *" $pid "*) continue ;; esac
-    case "$owned" in *" $ppid "*) owned="$owned$pid "; changed=1 ;; esac
-  done <<AC_WATCHDOG_TREE
-$rows
-AC_WATCHDOG_TREE
-done
+read_uptime() {
+  read -r uptime rest < "$proc_root/uptime" || return 1
+  seconds=${uptime%%.*}
+  fraction=${uptime#*.}
+  case "$seconds" in ''|*[!0-9]*) return 1 ;; esac
+  case "$fraction" in [0-9][0-9]) ;; *) return 1 ;; esac
+  uptime=$((seconds * 100 + 1$fraction - 100))
+}
+newline='
+'
 read_stat() {
   stat=
   separator=
@@ -55,8 +39,84 @@ read_stat() {
   done < "$1"
   [ -n "$stat" ]
 }
-newline='
-'
+# Snapshot field 22 with shell builtins before ps can observe a reused PID.
+start_snapshot=' '
+for stat_path in "$proc_root"/[0-9]*/stat; do
+  [ -r "$stat_path" ] && read_stat "$stat_path" 2>/dev/null || continue
+  pid_path=${stat_path%/stat}
+  pid=${pid_path##*/}
+  fields=${stat##*) }
+  [ "$fields" != "$stat" ] || continue
+  set -- $fields
+  [ "$#" -ge 20 ] || continue
+  shift 19
+  case "$pid:$1" in *[!0-9:]*|*:) continue ;; esac
+  start_snapshot="$start_snapshot$pid:$1 "
+done
+rows=$({ ps -eo pid=,ppid=,uid=,rss=,etimes=,args= || { echo; echo @@ps_failed; }; } | cut -c1-1024) || exit 1
+case "$newline$rows" in *"$newline@@ps_failed") exit 1 ;; esac
+uid=$(id -u) || exit 1
+timeout_bin=$(command -v timeout) || timeout_bin=
+probe_start=
+hex='[0-9a-fA-F]'
+hex4=$hex$hex$hex$hex
+servers=
+server_pids=' '
+candidates=
+set --
+for socket in "${TMUX_TMPDIR:-/tmp}/tmux-$uid"/ac-*; do
+  [ -S "$socket" ] || continue
+  [ -L "$socket" ] && continue
+  name=${socket##*/}
+  case "$name" in ac-$hex4$hex4-$hex4-$hex4-$hex4-$hex4$hex4$hex4) ;; *) continue ;; esac
+  read_uptime || break
+  probe_start=${probe_start:-$uptime}
+  [ "$((uptime - probe_start))" -lt 400 ] || break
+  if [ -n "$timeout_bin" ]; then
+    out=$("$timeout_bin" 1 tmux -S "$socket" display-message -p '#{pid} #{socket_path}' && printf .) || continue
+  else
+    out=$(tmux -S "$socket" display-message -p '#{pid} #{socket_path}' && printf .) || continue
+  fi
+  out=${out%"$newline".}
+  server_pid=${out%% *}
+  reported_socket=${out#* }
+  case "$server_pid" in ''|0|*[!0-9]*) continue ;; esac
+  [ "$reported_socket" != "$out" ] && [ -S "$reported_socket" ] || continue
+  set -- "$@" "$socket" "$reported_socket"
+  candidates="$candidates
+$server_pid $name"
+done
+# A failed batch may omit rows, so discard the mappings rather than misalign the pairs.
+if [ "$#" -gt 0 ] && socket_ids=$(stat -c %d:%i -- "$@" 2>/dev/null); then
+  set -- $socket_ids
+  while read -r server_pid name; do
+    [ -n "$server_pid" ] || continue
+    [ "$#" -ge 2 ] || break
+    if [ "$1" = "$2" ]; then
+      servers="$servers
+$server_pid $name"
+      server_pids="$server_pids$server_pid "
+    fi
+    shift 2
+  done <<AC_WATCHDOG_CANDIDATES
+$candidates
+AC_WATCHDOG_CANDIDATES
+fi
+owned=$server_pids
+changed=1
+passes=0
+# ponytail: cap reversed trees at 64 passes; deeper descendants may lack fingerprints.
+while [ "$changed" = 1 ] && [ "$passes" -lt 64 ]; do
+  passes=$((passes + 1))
+  changed=0
+  while read -r pid ppid rest; do
+    case "$pid:$ppid" in *[!0-9:]*|:*|*:) continue ;; esac
+    case "$owned" in *" $pid "*) continue ;; esac
+    case "$owned" in *" $ppid "*) owned="$owned$pid "; changed=1 ;; esac
+  done <<AC_WATCHDOG_TREE
+$rows
+AC_WATCHDOG_TREE
+done
 tab='	'
 records=$(printf '%s
 ' "$rows" | while read -r pid ppid uid rss elapsed args; do
@@ -90,6 +150,8 @@ records=$(printf '%s
   start=$1
   [ "$stat_ppid" = "$ppid" ] || continue
   case "$stat_ppid:$start:$utime:$stime" in *[!0-9:]*) continue ;; esac
+  case "$elapsed" in ''|*[!0-9]*) continue ;; esac
+  case "$start_snapshot" in *" $pid:$start "*) ;; *) continue ;; esac
   fingerprint=
   case "$server_pids" in *" $pid "*) ;; *)
     case "$owned" in *" $pid "*)
@@ -131,6 +193,7 @@ S ${server%% *} "*) printf '%s
 done <<AC_WATCHDOG_SERVERS
 $servers
 AC_WATCHDOG_SERVERS
+[ -n "$timeout_bin" ] || echo '@@warn no_timeout'
 echo @@end
 "#;
 
@@ -246,7 +309,11 @@ fn parse_scan(text: &str) -> Option<Scan> {
     let ps = section(&mut lines, "@@stat")?;
     let stat = section(&mut lines, "@@cmdline")?;
     let cmdline = section(&mut lines, "@@servers")?;
-    let server_lines = section(&mut lines, "@@end")?;
+    let mut server_lines = section(&mut lines, "@@end")?;
+    let missing_timeout = server_lines.last() == Some(&"@@warn no_timeout");
+    if missing_timeout {
+        server_lines.pop();
+    }
     if lines.any(|l| !l.trim().is_empty()) {
         return None;
     }
@@ -358,6 +425,7 @@ fn parse_scan(text: &str) -> Option<Scan> {
         - servers.len()) as u32;
     Some(Scan {
         clock_ticks,
+        missing_timeout,
         procs,
         servers,
         hashes,
@@ -367,6 +435,7 @@ fn parse_scan(text: &str) -> Option<Scan> {
 }
 struct Scan {
     clock_ticks: Option<u64>,
+    missing_timeout: bool,
     procs: Vec<ProcInfo>,
     servers: Vec<(u32, String)>,
     hashes: BTreeMap<u32, String>,
@@ -789,6 +858,7 @@ impl Sampler {
 pub(crate) struct Reports {
     entries: BTreeMap<String, (History, WatchdogReport)>,
     generations: BTreeMap<String, u64>,
+    warned_no_timeout: BTreeSet<String>,
     revision: u64,
     limits: LimitHistory,
     local: Vec<LocalSample>,
@@ -866,12 +936,25 @@ fn collect_at(
     if !allowed() {
         return;
     }
-    let mut history = reports
-        .lock()
-        .unwrap()
-        .get(&host.id)
-        .map(|(h, _)| h.clone())
-        .unwrap_or_default();
+    let (mut history, warn_no_timeout) = {
+        let mut reports = reports.lock().unwrap();
+        if reports.generation(&host.id) != generation {
+            return;
+        }
+        let warn_no_timeout = scan.as_ref().is_some_and(|scan| scan.missing_timeout)
+            && reports.warned_no_timeout.insert(host.id.clone());
+        if warn_no_timeout {
+            reports.revision += 1;
+        }
+        let history = reports
+            .get(&host.id)
+            .map(|(h, _)| h.clone())
+            .unwrap_or_default();
+        (history, warn_no_timeout)
+    };
+    if warn_no_timeout {
+        tracing::warn!(host_id = %host.id, "watchdog tmux probes have no timeout utility");
+    }
     let now = clock();
     let report = history.report(&host.id, scan, &settings(db).rules, now);
     let _ = update_limits_in(db, reports, None, Some((generation, history, report)), now);
@@ -2101,6 +2184,143 @@ mod tests {
     const TEST_STAT: &str = "11 (demo) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 420 0\n";
     // S-UB-9
     #[test]
+    fn pid_replaced_during_ps_is_dropped() {
+        let parsed = fake_scan(
+            &[("11", TEST_STAT), ("12", TEST_STAT)],
+            &[(
+                "ps",
+                r#"printf '11 1 1000 1024 200 old\n12 1 1000 1024 200 demo\n'
+printf '11 (replacement) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 421 0\n' > 'proc tree/11/stat'"#,
+            )],
+            &[],
+        )
+        .expect("the stable PID must keep the scan valid");
+        assert_eq!(
+            parsed.procs.iter().map(|p| p.pid).collect::<Vec<_>>(),
+            [12],
+            "discard the ps record when the same PID and PPID have a different start tick"
+        );
+    }
+    // S-UB-9
+    #[test]
+    fn socket_alias_is_not_mapped() {
+        let parsed = fake_scan(
+            &[("11", TEST_STAT), ("12", TEST_STAT)],
+            &[
+                (
+                    "ps",
+                    "printf '11 1 1000 1024 200 demo\n12 1 1000 1024 200 demo\n'",
+                ),
+                (
+                    "tmux",
+                    r#"case "$2" in
+  *ac-000*) pid=11; reported=${2%/*}/ac-00000000-0000-4000-8000-000000000001;;
+  *) pid=12; reported=$2;;
+esac
+case "$5" in '#{pid}') echo "$pid";; *) printf '%s %s\n' "$pid" "$reported";; esac"#,
+                ),
+            ],
+            &[
+                "ac-00000000-0000-4000-8000-000000000000",
+                "ac-00000000-0000-4000-8000-000000000001",
+                &format!("ac-{SESSION}"),
+            ],
+        )
+        .expect("socket alias must not fail the scan");
+        assert_eq!(
+            parsed.servers,
+            [
+                (11, "00000000-0000-4000-8000-000000000001".into()),
+                (12, SESSION.into()),
+            ],
+            "a server must only map to the probed socket when the identities match"
+        );
+    }
+    // S-UB-9
+    #[test]
+    fn hung_tmux_socket_does_not_fail_the_scan() {
+        let second_session = "22222222-2222-4222-8222-222222222222";
+        let over_budget = "ac-33333333-3333-4333-8333-333333333333";
+        let (output, elapsed, _) = fake_scan_timed(
+            &[("11", TEST_STAT), ("12", TEST_STAT)],
+            &[
+                (
+                    "ps",
+                    "printf '11 1 1000 1024 200 demo\n12 1 1000 1024 200 demo\n'",
+                ),
+                (
+                    "tmux",
+                    r#"case "$2" in
+  *ac-000*) exec sleep 30;;
+  *ac-111*) echo '208.19 0' > 'proc tree/uptime'; exit 1;;
+  *ac-222*) echo '208.20 0' > 'proc tree/uptime'; pid=11;;
+  *ac-333*) pid=12;;
+esac
+case "$5" in '#{pid}') echo "$pid";; *) printf '%s %s\n' "$pid" "$2";; esac"#,
+                ),
+            ],
+            &[
+                "ac-00000000-0000-4000-8000-000000000000",
+                &format!("ac-{SESSION}"),
+                &format!("ac-{second_session}"),
+                over_budget,
+            ],
+            None,
+        );
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "the hung socket exhausted the probe budget: {elapsed:?}"
+        );
+        let parsed = parse_scan(&output).expect("a hung socket must leave a valid scan");
+        assert_eq!(parsed.servers, [(11, second_session.into())]);
+    }
+    // S-UB-9
+    #[cfg(unix)]
+    #[test]
+    fn socket_dir_with_newline_keeps_session_mapping() {
+        let (output, _, _) = fake_scan_timed(
+            &[("11", TEST_STAT)],
+            &[
+                ("ps", "echo '11 1 1000 1024 200 demo'"),
+                (
+                    "tmux",
+                    r#"case "$5" in '#{pid}') echo 11;; *) printf '11 %s\n' "$2";; esac"#,
+                ),
+            ],
+            &[&format!("ac-{SESSION}")],
+            Some("tmux dir\nwith newline"),
+        );
+        let parsed = parse_scan(&output).expect("a newline must leave a valid scan");
+        assert_eq!(
+            parsed.servers,
+            [(11, SESSION.into())],
+            "a newline in the socket directory must preserve the session mapping"
+        );
+    }
+    // S-UB-9
+    #[test]
+    fn huge_args_do_not_overflow_scan_output() {
+        let (output, _, _) = fake_scan_timed(
+            &[("11", TEST_STAT)],
+            &[(
+                "ps",
+                r#"args=x
+while [ "${#args}" -lt 16384 ]; do args=$args$args; done
+echo "11 1 1000 1024 200 $args""#,
+            )],
+            &[],
+            None,
+        );
+        assert!(
+            output.len() < 2048,
+            "a single long args field produced {} bytes of stdout",
+            output.len()
+        );
+        let parsed = parse_scan(&output).expect("bounded output must still parse");
+        assert_eq!(parsed.procs[0].args.len(), 200);
+    }
+    // S-UB-9
+    #[test]
     fn stale_tmux_socket_is_skipped() {
         let parsed = fake_scan(
             &[("11", TEST_STAT)],
@@ -2108,7 +2328,7 @@ mod tests {
                 ("ps", "echo '11 1 1000 1024 200 demo'"),
                 (
                     "tmux",
-                    "case \"$2\" in *ac-000*) exit 1;; *) echo \"11 $2\";; esac",
+                    "case \"$2\" in *ac-000*) exit 1;; *) printf '11 %s\\n' \"$2\";; esac",
                 ),
             ],
             &[
@@ -2148,19 +2368,85 @@ mod tests {
             "echo x >> hash-calls; printf '%s  %s\n' '{}' \"$1\"",
             "ab".repeat(32)
         );
-        let (parsed, elapsed) = fake_scan_timed(
+        let (output, elapsed, dir) = fake_scan_timed(
             &refs,
-            &[("ps", ps), ("tmux", "echo \"10 $2\""), ("sha256sum", &hash)],
+            &[
+                ("ps", ps),
+                ("tmux", "printf '10 %s\\n' \"$2\""),
+                ("sha256sum", &hash),
+            ],
             &[&format!("ac-{SESSION}")],
+            None,
         );
-        let parsed = parsed.unwrap();
-        eprintln!("1000 PID scan: {elapsed:?}; budget: 5s");
+        let parsed = parse_scan(&output).unwrap();
+        let calls = |name| {
+            std::fs::read_to_string(dir.path().join(name))
+                .unwrap()
+                .lines()
+                .count()
+        };
+        assert_eq!(calls("ps-calls"), 1, "one ps snapshot per scan");
+        assert_eq!(calls("hash-calls"), 2, "hash both owned non-server PIDs");
         assert!(
             elapsed < Duration::from_secs(5),
             "1000 PID scan exceeded 5s: {elapsed:?}"
         );
         assert_eq!(parsed.procs.len(), 1000);
         assert_eq!(parsed.hashes.keys().copied().collect::<Vec<_>>(), [11, 12]);
+    }
+    // S-UB-9
+    #[test]
+    fn deep_reversed_tree_is_found_in_bounded_passes() {
+        let scan = scan_reversed_tree(50);
+        assert_eq!(
+            scan.hashes.keys().copied().collect::<Vec<_>>(),
+            (11..=60).collect::<Vec<_>>()
+        );
+    }
+    // S-UB-9
+    #[test]
+    fn deep_tree_stops_at_pass_ceiling() {
+        let scan = scan_reversed_tree(65);
+        assert_eq!(
+            scan.procs.len(),
+            66,
+            "retain process samples beyond the ceiling"
+        );
+        assert_eq!(
+            scan.hashes.len(),
+            64,
+            "stop expanding the reversed tree after 64 passes"
+        );
+    }
+    fn scan_reversed_tree(depth: u32) -> Scan {
+        use std::fmt::Write;
+
+        let mut ps = String::new();
+        let mut procs = Vec::new();
+        for pid in (10..=10 + depth).rev() {
+            let ppid = if pid == 10 { 1 } else { pid - 1 };
+            writeln!(ps, "echo '{pid} {ppid} 1000 1024 200 demo'").unwrap();
+            procs.push((
+                pid.to_string(),
+                TEST_STAT
+                    .replace("11 (", &format!("{pid} ("))
+                    .replace("S 1 ", &format!("S {ppid} ")),
+            ));
+        }
+        let refs: Vec<_> = procs
+            .iter()
+            .map(|(pid, stat)| (pid.as_str(), stat.as_str()))
+            .collect();
+        fake_scan(
+            &refs,
+            &[
+                ("ps", &ps),
+                ("tmux", "printf '10 %s\\n' \"$2\""),
+                ("sha256sum", &format!("echo '{}  file'", "ab".repeat(32))),
+            ],
+            &[&format!("ac-{SESSION}")],
+        )
+        .expect("the reversed tree must produce a valid scan")
     }
     // S-UB-9
     #[test]
@@ -2172,7 +2458,7 @@ mod tests {
                 &[("11", &stat)],
                 &[
                     ("ps", "echo '11 1 1000 1024 200 demo'"),
-                    ("getconf", "echo 250"),
+                    ("getconf", "echo '201.68 0' > 'proc tree/uptime'; echo 250"),
                 ],
                 &[],
             );
@@ -2213,17 +2499,19 @@ mod tests {
                     "ps",
                     "case \"$2\" in 11) echo '11 1 1000 1024 200 demo';; 12) echo '12 1 1000 1024 200 tmux';; *) printf '11 1 1000 1024 200 demo\n12 1 1000 1024 200 tmux\n';; esac",
                 ),
-                // Intercept the builtin read now that stat no longer forks cat.
-                // The second read of the tmux server belongs to a reused PID.
+                // Replace the PID after the post-ps stat read so the final read must reject it.
                 (
                     "sh",
                     r#"prefix='read() {
   command read "$@"
   result=$?
   case "${line-}" in "12 (tmux)"*)
-    if [ "$result" = 0 ] && [ ! -f seen-12 ]; then
-      : > seen-12
-      printf "%s\n" "12 (tmux) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 501 0" > "proc tree/12/stat"
+    if [ "$result" = 0 ]; then
+      if [ -f seen-12 ]; then
+        printf "%s\n" "12 (tmux) S 1 0 0 0 0 0 0 0 0 0 12 3 0 0 0 0 0 0 501 0" > "proc tree/12/stat"
+      else
+        : > seen-12
+      fi
     fi
   ;; esac
   return "$result"
@@ -2231,7 +2519,7 @@ mod tests {
 '
 exec /bin/sh -c "$prefix$2" "$3" "$4""#,
                 ),
-                ("tmux", "echo \"12 $2\""),
+                ("tmux", "printf '12 %s\\n' \"$2\""),
             ],
             &[&format!("ac-{SESSION}")],
         )
@@ -2303,13 +2591,14 @@ exec /bin/sh -c "$prefix$2" "$3" "$4""#,
     /// Runs the real `SCAN_SCRIPT` on a fake proc tree: `procs` are (pid, stat), `bins` are fake
     /// commands first on PATH (`id` prints 1000), `sockets` are tmux socket names in tmux-1000.
     fn fake_scan(procs: &[(&str, &str)], bins: &[(&str, &str)], sockets: &[&str]) -> Option<Scan> {
-        fake_scan_timed(procs, bins, sockets).0
+        parse_scan(&fake_scan_timed(procs, bins, sockets, None).0)
     }
     fn fake_scan_timed(
         procs: &[(&str, &str)],
         bins: &[(&str, &str)],
         sockets: &[&str],
-    ) -> (Option<Scan>, Duration) {
+        socket_dir: Option<&str>,
+    ) -> (String, Duration, crate::testing::TestDir) {
         let dir = crate::testing::temp_dir();
         let root = dir.path().join("proc tree");
         for (pid, stat) in procs {
@@ -2332,8 +2621,9 @@ exec /bin/sh -c "$prefix$2" "$3" "$4""#,
                     .unwrap();
             }
         }
-        let tmux = dir.path().join("tmux-1000");
-        std::fs::create_dir(&tmux).unwrap();
+        let socket_root = dir.path().join(socket_dir.unwrap_or(""));
+        let tmux = socket_root.join("tmux-1000");
+        std::fs::create_dir_all(&tmux).unwrap();
         for name in sockets {
             let path = tmux.join(name);
             // msys reports a system-attribute file with this header as a socket.
@@ -2362,32 +2652,19 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
                 ("FAKE_BIN", bin.to_str().unwrap()),
                 ("PROC_ROOT", root.to_str().unwrap()),
                 ("SCAN", SCAN_SCRIPT),
-                ("TMUX_TMPDIR", dir.path().to_str().unwrap()),
+                ("TMUX_TMPDIR", socket_root.to_str().unwrap()),
             ],
         );
         let elapsed = started.elapsed();
         assert!(
             output.status.success(),
             "local script failed: {}",
-            String::from_utf8_lossy(&output.stderr)
+            output.status
         );
-        if let Ok(calls) = std::fs::read_to_string(dir.path().join("hash-calls")) {
-            eprintln!(
-                "1000 PID script: {elapsed:?}; sha256sum calls: {}",
-                calls.lines().count()
-            );
-            assert_eq!(
-                calls.lines().count(),
-                2,
-                "hash only the two app-owned descendants"
-            );
-        }
-        if let Ok(calls) = std::fs::read_to_string(dir.path().join("ps-calls")) {
-            assert_eq!(calls.lines().count(), 1, "one ps snapshot per scan");
-        }
         (
-            parse_scan(&String::from_utf8(output.stdout).unwrap()),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
             elapsed,
+            dir,
         )
     }
     fn proc(pid: u32, ppid: u32) -> ProcInfo {
@@ -2406,6 +2683,7 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
     fn scan(procs: Vec<ProcInfo>) -> Scan {
         Scan {
             clock_ticks: Some(100),
+            missing_timeout: false,
             cpu_ticks: procs
                 .iter()
                 .map(|p| ((p.pid, p.start_ticks), p.cpu_pct as u64))
@@ -2508,8 +2786,10 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
         assert!(SCAN_SCRIPT.contains("ps -eo pid=,ppid=,uid=,rss=,etimes=,args="));
         assert!(SCAN_SCRIPT.contains("${1:-/proc}") && SCAN_SCRIPT.contains("@@end"));
         assert!(SCAN_SCRIPT.contains("##*) }") && SCAN_SCRIPT.contains("exit"));
+        // Races with disappearing proc entries or sockets can discard stderr.
+        let script = SCAN_SCRIPT.replace(" 2>/dev/null", "");
         for token in ["\\", "sudo", "kill ", "pkill", "rm ", "tee ", "eval", ">"] {
-            assert!(!SCAN_SCRIPT.contains(token), "unsafe scan token");
+            assert!(!script.contains(token), "unsafe scan token");
         }
     }
     // S-UB-9
@@ -2678,23 +2958,73 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
             "export LC_ALL=C",
             "proc_root=\"${1:-/proc}\"",
             "clock_ticks=$(getconf CLK_TCK) || clock_ticks=",
-            "case \"$clock_ticks\" in ''|*[!0-9]*) clock_ticks= ;; esac",
-            "rows=$(ps -eo pid=,ppid=,uid=,rss=,etimes=,args=) || exit 1",
+            "read_uptime() {",
+            "read -r uptime rest < \"$proc_root/uptime\" || return 1",
+            "seconds=${uptime%%.*}",
+            "fraction=${uptime#*.}",
+            "case \"$seconds\" in ''|*[!0-9]*) return 1 ;; esac",
+            "case \"$fraction\" in [0-9][0-9]) ;; *) return 1 ;; esac",
+            "uptime=$((seconds * 100 + 1$fraction - 100))",
+            "newline='",
+            "# Snapshot field 22 with shell builtins before ps can observe a reused PID.",
+            "start_snapshot=' '",
+            "for stat_path in \"$proc_root\"/[0-9]*/stat; do",
+            "[ -r \"$stat_path\" ] && read_stat \"$stat_path\" 2>/dev/null || continue",
+            "pid_path=${stat_path%/stat}",
+            "pid=${pid_path##*/}",
+            "case \"$pid:$1\" in *[!0-9:]*|*:) continue ;; esac",
+            "start_snapshot=\"$start_snapshot$pid:$1 \"",
+            "rows=$({ ps -eo pid=,ppid=,uid=,rss=,etimes=,args= || { echo; echo @@ps_failed; }; } | cut -c1-1024) || exit 1",
+            "case \"$newline$rows\" in *\"$newline@@ps_failed\") exit 1 ;; esac",
             "uid=$(id -u) || exit 1",
+            "timeout_bin=$(command -v timeout) || timeout_bin=",
+            "probe_start=",
+            "hex='[0-9a-fA-F]'",
+            "hex4=$hex$hex$hex$hex",
             "servers=",
             "server_pids=' '",
+            "candidates=",
+            "set --",
             "for socket in \"${TMUX_TMPDIR:-/tmp}/tmux-$uid\"/ac-*; do",
             "[ -S \"$socket\" ] || continue",
-            "server=$(tmux -S \"$socket\" display-message -p '#{pid} #{socket_path}') || continue",
-            "server_pid=${server%% *}",
+            "[ -L \"$socket\" ] && continue",
+            "name=${socket##*/}",
+            "case \"$name\" in ac-$hex4$hex4-$hex4-$hex4-$hex4-$hex4$hex4$hex4) ;; *) continue ;; esac",
+            "read_uptime || break",
+            "probe_start=${probe_start:-$uptime}",
+            "[ \"$((uptime - probe_start))\" -lt 400 ] || break",
+            "if [ -n \"$timeout_bin\" ]; then",
+            "out=$(\"$timeout_bin\" 1 tmux -S \"$socket\" display-message -p '#{pid} #{socket_path}' && printf .) || continue",
+            "else",
+            "out=$(tmux -S \"$socket\" display-message -p '#{pid} #{socket_path}' && printf .) || continue",
+            "out=${out%\"$newline\".}",
+            "server_pid=${out%% *}",
+            "reported_socket=${out#* }",
             "case \"$server_pid\" in ''|0|*[!0-9]*) continue ;; esac",
+            "[ \"$reported_socket\" != \"$out\" ] && [ -S \"$reported_socket\" ] || continue",
+            "set -- \"$@\" \"$socket\" \"$reported_socket\"",
+            "candidates=\"$candidates",
+            "# A failed batch may omit rows, so discard the mappings rather than misalign the pairs.",
+            "if [ \"$#\" -gt 0 ] && socket_ids=$(stat -c %d:%i -- \"$@\" 2>/dev/null); then",
+            "set -- $socket_ids",
+            "while read -r server_pid name; do",
+            "[ -n \"$server_pid\" ] || continue",
+            "[ \"$#\" -ge 2 ] || break",
+            "if [ \"$1\" = \"$2\" ]; then",
             "servers=\"$servers",
-            "$server\"",
+            "$server_pid $name\"",
             "server_pids=\"$server_pids$server_pid \"",
+            "shift 2",
+            "done <<AC_WATCHDOG_CANDIDATES",
+            "$candidates",
+            "AC_WATCHDOG_CANDIDATES",
             "done",
             "owned=$server_pids",
             "changed=1",
-            "while [ \"$changed\" = 1 ]; do",
+            "passes=0",
+            "# ponytail: cap reversed trees at 64 passes; deeper descendants may lack fingerprints.",
+            "while [ \"$changed\" = 1 ] && [ \"$passes\" -lt 64 ]; do",
+            "passes=$((passes + 1))",
             "changed=0",
             "while read -r pid ppid rest; do",
             "case \"$pid:$ppid\" in *[!0-9:]*|:*|*:) continue ;; esac",
@@ -2713,7 +3043,6 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
             "done < \"$1\"",
             "[ -n \"$stat\" ]",
             "}",
-            "newline='",
             "tab='\t'",
             "records=$(printf '%s",
             "' \"$rows\" | while read -r pid ppid uid rss elapsed args; do",
@@ -2747,6 +3076,8 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
             "start=$1",
             "[ \"$stat_ppid\" = \"$ppid\" ] || continue",
             "case \"$stat_ppid:$start:$utime:$stime\" in *[!0-9:]*) continue ;; esac",
+            "case \"$elapsed\" in ''|*[!0-9]*) continue ;; esac",
+            "case \"$start_snapshot\" in *\" $pid:$start \"*) ;; *) continue ;; esac",
             "fingerprint=",
             "case \"$server_pids\" in *\" $pid \"*) ;; *)",
             "case \"$owned\" in *\" $pid \"*)",
@@ -2782,9 +3113,42 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
             "done <<AC_WATCHDOG_SERVERS",
             "$servers",
             "AC_WATCHDOG_SERVERS",
+            "[ -n \"$timeout_bin\" ] || echo '@@warn no_timeout'",
             "echo @@end",
         ];
         script.lines().all(|line| allowed.contains(&line.trim()))
+    }
+    // S-UB-9
+    #[test]
+    fn missing_timeout_bin_warns_once() {
+        let (sampler, _) = sampler();
+        let hosts = super::super::HostService::new(sampler.db.clone());
+        let first = hosts.get("ssh:demo").unwrap();
+        hosts.add_ssh("other").unwrap();
+        let second = hosts.get("ssh:other").unwrap();
+        let stdout = FIXTURE.replace("@@end", "@@warn no_timeout\n@@end");
+        let read: ReadScan = Arc::new(move |_, _| parse_scan(&stdout));
+        let logs = super::super::gate::log_capture::capture(|| {
+            for (now, host) in [(0, &first), (1, &first), (2, &second), (3, &first)] {
+                sampler.reports.lock().unwrap().invalidate(&host.id);
+                collect(
+                    &sampler.db,
+                    host,
+                    &read,
+                    &sampler.reports,
+                    &|_| true,
+                    || now,
+                );
+                let report = sampler.report(&host.id);
+                assert!(report.ok);
+                assert_eq!(report.skipped, 0, "the warning is not a skipped server");
+            }
+        });
+        let warned_hosts: Vec<_> = logs
+            .iter()
+            .map(|log| log.fields["host_id"].as_str())
+            .collect();
+        assert_eq!(warned_hosts, ["ssh:demo", "ssh:other"]);
     }
     // S-UB-9
     #[test]
