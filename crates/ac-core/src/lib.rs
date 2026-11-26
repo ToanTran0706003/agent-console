@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod admit;
+pub mod agent_switch;
 pub mod agents;
 pub mod auth;
 pub mod background;
@@ -102,6 +103,8 @@ pub struct Core {
     pub ledger: Arc<LedgerService>,
     pub login: Arc<LoginService>,
     pub pg: Arc<pgclient::PgClient>,
+    /// S-SW-*: made here, not lazily, so persisted scheduled sends and offers fire after a restart (ARCHITECTURE §17.1).
+    pub switch: Arc<agent_switch::service::SwitchService>,
     pub power: Arc<Mutex<KeepAwakeGuard>>,
     pub rt: Option<Arc<tokio::runtime::Runtime>>,
     pub data_dir: PathBuf,
@@ -472,6 +475,7 @@ impl Core {
             ledger,
             login,
             pg,
+            switch: Arc::default(),
             power,
             rt: Some(rt),
             data_dir: data_dir.to_path_buf(),

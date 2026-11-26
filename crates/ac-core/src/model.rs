@@ -516,6 +516,10 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub watchdog_frozen: Option<bool>,
+    /// S-SW-*: the session's switch, limit and scheduled send (ARCHITECTURE §17.3); empty for a session that never
+    /// switched.
+    #[serde(default)]
+    pub switch: crate::agent_switch::model::SwitchState,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -726,6 +726,7 @@ impl SessionService {
             team_limits: Some(Default::default()),
             reconnect: None,
             watchdog_frozen: None,
+            switch: Default::default(),
             team,
             id: new_id(),
             project_id: project.id.clone(),

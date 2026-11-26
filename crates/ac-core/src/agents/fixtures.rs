@@ -61,6 +61,8 @@ pub fn kind_name(inbound: &super::Inbound) -> &'static str {
             AgentEvent::TurnCompleted { .. } => "turn_completed",
             AgentEvent::ContextUsage { .. } => "context_usage",
             AgentEvent::RateLimit { .. } => "rate_limit",
+            AgentEvent::LimitReached { .. } => "limit_reached",
+            AgentEvent::AgentSwitched { .. } => "agent_switched",
             AgentEvent::Notice { .. } => "notice",
             AgentEvent::Error { .. } => "error",
             AgentEvent::Exited { .. } => "exited",

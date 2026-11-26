@@ -269,15 +269,28 @@ No model call and no spending: read the types the installed CLIs ship, offline:
 **Interfaces:** the SQL of ARCHITECTURE §17.2 and the types of §17.3, exactly. `agent_switch/mod.rs` declares every file of
 §17.1 so no later task edits it.
 
-- [ ] **Failing tests** (`crates/ac-core/tests/db_m15.rs`, `// S-SW-1`):
+- [x] **Failing tests** (`crates/ac-core/tests/db_m15.rs`, `// S-SW-1`):
   - `migration_m15_keeps_rows` (a database with sessions, transcript and queued messages migrates unchanged);
   - `conversation_row_per_agent_and_account` (primary key; a second row for the same triple is refused);
   - `scheduled_send_one_pending_per_session` (the partial unique index);
   - `handoff_and_scheduled_state_checked`;
   - `session_switch_state_defaults` (`Session.switch` is empty for an old session);
   - `agent_switched_and_limit_reached_roundtrip` (serde, `agents/event.rs`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test db_m15`; `cargo test -p ac-core --all-features export_bindings`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test db_m15`; `cargo test -p ac-core --all-features export_bindings`;
   `npm run check`.
+> NOTE (26/11, CEO): the next free number was 0026 (M17 took 0025 for `0025_db_environment.sql`); the file is the SQL
+> of ARCHITECTURE §17.2 as written. Red run 1, before the migration: the four SQL tests and the read test failed on "no
+> such table/column"; `session_switch_state_defaults` and the event round trip passed by design (`#[serde(default)]`,
+> serde derive). Red run 2, with the migration: only the read test failed, on `assert!(switch.switched)`. Added
+> `session_switch_state_read_from_rows`: `switched` from a parked conversation, `limit_json`, `switch_back`, the
+> pending send (not the cancelled one) with a 200-character preview, and `list()` equal to `get()`. `Session.switch` is
+> read with the session row: `db/agent_switch.rs` has the columns, the join and the decoder, and `db/sessions.rs` puts
+> them into its `SELECT` (now a `LazyLock<String>`). The partial unique index keeps the join to one row per session.
+> `sessions/mod.rs` only gives a new session the empty `switch`. Outside the list, for the new field and variants only:
+> `db/sessions.rs`, `sessions/terminal.rs` and `src-tauri/src/notify.rs` (test sessions), `agents/fixtures.rs`
+> (variant names), `tests/core_open.rs` (schema version 24), `ui/src/ipc/fake.ts` and `ui/src/test/factories.ts`
+> (`noSwitch()` from `seed.ts`). Results: `db_m15` 7 passed; `export_bindings` ok; clippy and fmt clean; typecheck;
+> traceability 278 covered or accepted; UI 274 files, 3349 tests. The full Rust suite runs in the merge gate.
 
 **Review:** migration on a database with rows; the number is free on `main` at merge time; no IPC yet.
 

@@ -6,6 +6,7 @@ import type { ReconnectPlan } from "./ReconnectPlan";
 import type { SessionLimits } from "./SessionLimits";
 import type { SessionMode } from "./SessionMode";
 import type { SessionState } from "./SessionState";
+import type { SwitchState } from "./SwitchState";
 import type { TeamRole } from "./TeamRole";
 import type { WorkStatus } from "./WorkStatus";
 import type { Worktree } from "./Worktree";
@@ -14,4 +15,9 @@ export type Session = { limits?: SessionLimits, team_limits?: SessionLimits, rec
 /**
  * How freely the agent may act without asking (S-PM-1); `Ask` for a terminal or blank session, which has no such control.
  */
-permission_mode: PermissionMode, model: string | null, effort: string | null, context_usage: ContextUsage | null, cost_usd: number | null, team?: TeamRole | null, watchdog_frozen?: boolean, };
+permission_mode: PermissionMode, model: string | null, effort: string | null, context_usage: ContextUsage | null, cost_usd: number | null, team?: TeamRole | null, watchdog_frozen?: boolean, 
+/**
+ * S-SW-*: the session's switch, limit and scheduled send (ARCHITECTURE §17.3); empty for a session that never
+ * switched.
+ */
+switch: SwitchState, };

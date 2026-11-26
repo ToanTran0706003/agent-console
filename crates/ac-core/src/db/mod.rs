@@ -1,3 +1,4 @@
+pub(crate) mod agent_switch;
 pub(crate) mod backup;
 pub mod meeting;
 pub(crate) mod sessions;
@@ -152,6 +153,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0023_team_pending_worker_link.sql")),
         M::up(include_str!("migrations/0024_host_ops.sql")),
         M::up(include_str!("migrations/0025_db_environment.sql")),
+        M::up(include_str!("migrations/0026_agent_switch.sql")),
     ])
 }
 

@@ -3,6 +3,7 @@ import type { TeamView } from "../bindings/TeamView";
 import type { QueuedWorker } from "../bindings/QueuedWorker";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { Worktree } from "../bindings/Worktree";
+import { noSwitch } from "../ipc/seed";
 
 /** A worktree with sane defaults; a test names only the fields it cares about. */
 export function mkWorktree(partial: Partial<Worktree> = {}): Worktree {
@@ -38,6 +39,7 @@ export function mkSession(partial: Partial<Session> = {}): Session {
     effort: null,
     context_usage: null,
     cost_usd: null,
+    switch: noSwitch(),
     ...partial,
   };
 }

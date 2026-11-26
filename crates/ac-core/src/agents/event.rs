@@ -174,6 +174,22 @@ pub enum AgentEvent {
         used_percent: f64,
         resets_at: Option<String>,
     },
+    /// S-SW-11: a usage limit stopped the turn, from the CLI's structured fields only (PROTOCOLS "Usage limits"); the
+    /// `TurnCompleted` after it ends the turn, so it is never an `Error`.
+    LimitReached {
+        window: Option<String>,
+        /// Only when the CLI names a model.
+        model: Option<String>,
+        resets_at: Option<String>,
+    },
+    /// S-SW-5: the session went on with another agent or account (the divider row).
+    AgentSwitched {
+        from: crate::model::AgentKind,
+        to: crate::model::AgentKind,
+        account_changed: bool,
+        handoff_id: Option<String>,
+        est_tokens: Option<u32>,
+    },
     Notice {
         text: String,
     },
