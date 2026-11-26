@@ -187,6 +187,10 @@ S-RS id, regenerated), `docs/ideas/IDEAS.md` (ruling 10).
 
 ### Task M21-T10a (U): Freeze soak harness and baseline on `main`
 
+> CEO ruling 26/11 22:36: short trusted-input CDP windows only; never enable Network, Runtime or Log, and disconnect between windows. All clocks and load loops run in-page. Event Timing uses a 16 ms threshold and 8 ms granularity: report typed keys, entries and the fraction of keys at threshold; below 5% write p95 as `< 16 ms (censored, k of n keys >= 16 ms)`, never invent zeros. Composer passes when this fraction is below 5% and no greater than the worst baseline run. Use the identical method for all three baseline runs and T10b.
+
+> CEO rulings 27/11 00:45/00:49: preserve the three original raw captures byte-identically, record hashes, and recompute with exact typed-key start correlation (exclude unrelated palette keydowns). No recapture required. For `MINUTES<10`, probe windows start at0/1⁄4/1⁄2 of the run; fewer composer keys are allowed while every metric retains at least30 samples. Windows must never overlap and the last must end by95% of the run (171s for3min). Ten-minute sampling stays unchanged.
+
 **Files:**
 - `tools/e2e-soak.mjs` (`MODE=freeze`, `CHECK=1`, `BASELINE=<json>`).
 - `crates/ac-core/src/bin/fake_agent.rs` (`AC_FAKE_STAMP=1`: each text delta carries the wall-clock ms).
@@ -219,7 +223,7 @@ Each number: at least 30 samples, with median, p95 and max.
 **Pass rule:** `CHECK=1` exits 1 when a number is over its budget or above the worst of the three baseline runs in
 `BASELINE`.
 
-- [ ] **Verify:** three baseline runs on `main` (`MINUTES=10`), pasted into PERF.md before any other M21 task merges;
+- [x] **Verify:** three baseline runs on `main` (`MINUTES=10`), pasted into PERF.md before any other M21 task merges;
   `npm run check`.
 
 ### Task M21-T01a (R): Every window event paced; heads over IPC; recover from a failed emit
@@ -779,7 +783,7 @@ session_send(id, text, attachments, steer, client_id: Option<String>) -> SendOut
 
 **Latency:** a normal send is unchanged (the id check is one short lock); Stop answers in ≤ 1 s.
 
-- [ ] **Failing tests** (`// S-RS-6`; fake agent only, no real CLI):
+- [x] **Failing tests** (`// S-RS-6`; fake agent only, no real CLI):
   - `stop_answers_while_a_send_waits_for_the_codex_thread`: `chat.interrupt` returns in ≤ 1.5 s; the session is Sleeping with one notice and its process is gone. Red: waits for the lock (about 30 s).
   - `stop_escalates_when_the_turn_does_not_end` (`STOP_GRACE` seam 300 ms). Red: WaitingInput with the process still alive.
   - `forced_stop_leaves_no_error_from_the_cut_send`. Red.
@@ -790,7 +794,40 @@ session_send(id, text, attachments, steer, client_id: Option<String>) -> SendOut
     id; the fake agent's input log has the message once and both calls return `Sent`. Red: the stub ignores the id.
   - (`// S-RS-13`) `an_unsent_error_lets_the_same_id_send_again`: a guard (the stub passes it too).
   - (`// S-RS-13`) `fake.resilience.test.ts`: `fake_session_send_with_a_repeated_client_id_sends_once`. Red.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features -- agents::process`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features -- agents::process`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`.
+
+> NOTE (26/11, CEO): red run with the interfaces as stubs (`send_with_id` ignoring the id, `restart` answering the
+> session as it is, `set_stop_grace` and `wait_bounded` doing nothing, `ProcessKiller::kill_tree` empty): the six
+> `chat_stall` tests failed on their assertions ("Stop took 30.0s"; WaitingInput after the grace; an `Error` "Codex did
+> not start a thread" after the cut send; `(Sent, Queued)` for one client id; the same error again for the retried id),
+> `wait_bounded_*` on theirs, and the two FakeApi tests on theirs (`working` for `starting`, `queued` for `sent`). The
+> guard `an_unsent_error_lets_the_same_id_send_again` was red as well, not green as planned: an unsent error needs an
+> agent that ends while the send waits, which is Stop's forced end. `restart_ends_the_agent_and_resumes_the_conversation`
+> is an extra core test (the plan has only the FakeApi one), written after the code and seen red against the stub.
+> Choices: (1) Stop arms the grace only for a turn (Working or NeedsPermission): an idle agent is never ended by a
+> Stop. (2) The forced end runs `kill_tree` off the caller's thread, so Stop answers in about `STOP_LOCK_WAIT`.
+> (3) A wait that the agent's exit ends returns an unsent error (`agent input is closed: Codex exited before it
+> started a thread`): nothing went out, so the same client id may send again. (4) A Stop that cuts a start ends the
+> new process when the start hands it over (`ended_while_starting`); a CLI that crashes while starting is unchanged.
+> (5) Restart writes no notice of its own: the transcript shows the exit and the new start. (6) A replayed error keeps
+> the first call's code and text (`CoreError::Coded`), so the window reads the same `[code] text`. (7) Stop puts the
+> session in WaitingInput at once, so a second Stop on the stuck agent keeps the first one's grace instead of taking
+> it back (found in review; `a_second_stop_keeps_the_grace_of_the_first`, seen red first). The grace is armed before
+> the interrupt is written, so a write that blocks on an agent that reads nothing ends with the agent.
+> Ruling 12, what the code does: a forced stop keeps the queue as it is. The next message the user sends goes out
+> first and wakes the agent; the queue drains, head first, when that turn ends (`drain` at TurnCompleted), as after any
+> sleep. A restart drains nothing by itself.
+> Freeze soak (27/11, CEO; 3 min, `CHECK=1` against T10a's baseline, release E2E build of this branch merged with
+> `main` 2f4e7b99, quiet machine). Ruling (BOARD 27/11 01:10): a valid, complete run with failed emits 0 and no probe
+> errors, no budgeted number more than 10% above the worst baseline run. Run 1 (01:31:54) missed on one number,
+> `agent.p95` 696 ms against a limit of 685.3 (623 x 1.1); its agent median, 94 ms, was the lowest of all runs, and
+> nothing here touches the agent text path. Ruled before the rerun (BOARD 01:36): one rerun, both runs recorded, a pass
+> only if run 2 passes. Run 2 (01:36): complete, failed emits 0, no probe errors; `settings_get.p95` 2178 ms (limit
+> 2889), `terminal.p95` 59.9 (60.2), `send.max` 47.1 (103.4), `agent.p95` 576 (685.3), `frames.median` 102.6 (117.5),
+> `switch.max` 186.4 (219.9), composer fraction 1 (1). Budgets `main` already misses, not claimed here: IPC answers over
+> 2 s (31 and 50 in 3 min; `main`'s 3-minute check had 46), `settings_get`/`sessions_list` p95 above 100 ms, `agent.p95`
+> above 50 ms, `frames.median` above 17 ms, every typed key at or above 16 ms. The same build moved `agent.p95` from 696
+> to 576 and `terminal.p95` from 49.7 to 59.9 between the two runs.
 
 **Review:** only the session's own tree is killed; a forced stop never leaves Error; the handle is released by the lock
 holder; a client id is checked and recorded under the operation lock, so nothing is delivered twice.

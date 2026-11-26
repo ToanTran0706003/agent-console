@@ -650,6 +650,8 @@ pub struct ClaudeHandle {
     next_request: u64,
     changes: std::sync::Arc<std::sync::Mutex<HashMap<String, Inbound>>>,
     initialized: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    /// Set by the exit callback: a wait for `initialize` ends then (S-RS-6).
+    exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
     initial_effort: Option<String>,
 }
 
@@ -689,6 +691,9 @@ impl ClaudeHandle {
         let reader_changes = changes.clone();
         let initialized = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
         let reader_initialized = initialized.clone();
+        let exited = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let exit_flag = exited.clone();
+        let exit_initialized = initialized.clone();
         let mut state = ClaudeParseState::default();
         let reader_inbound = on_inbound.clone();
         let mut args = spawn_args(&opts, team_worker);
@@ -755,6 +760,10 @@ impl ClaudeHandle {
                 }
             }),
             Box::new(move |code| {
+                exit_flag.store(true, std::sync::atomic::Ordering::Release);
+                // under the lock, so a wait that checks the flag cannot miss this
+                drop(exit_initialized.0.lock().unwrap());
+                exit_initialized.1.notify_all();
                 on_inbound(Inbound::Event(AgentEvent::Exited { code, run_id: None }))
             }),
         )?;
@@ -766,6 +775,7 @@ impl ClaudeHandle {
             next_request: 0,
             changes,
             initialized,
+            exited,
             initial_effort: opts.effort,
         })
     }
@@ -835,6 +845,10 @@ impl super::AgentHandle for ClaudeHandle {
         self.process.usage()
     }
 
+    fn killer(&self) -> Option<super::process::ProcessKiller> {
+        Some(self.process.killer())
+    }
+
     fn set_model_settings(
         &mut self,
         model: Option<String>,
@@ -857,18 +871,24 @@ impl super::AgentHandle for ClaudeHandle {
         if self.initial_effort.is_none() {
             return Ok(());
         }
+        let exited = &self.exited;
         let (ready, _) = self
             .initialized
             .1
             .wait_timeout_while(
                 self.initialized.0.lock().unwrap(),
                 std::time::Duration::from_secs(30),
-                |ready| !*ready,
+                |ready| !*ready && !exited.load(std::sync::atomic::Ordering::Acquire),
             )
             .unwrap();
         if !*ready {
             return Err(crate::CoreError::Process(
-                "Claude did not initialize".into(),
+                if exited.load(std::sync::atomic::Ordering::Acquire) {
+                    "Claude exited before it initialized"
+                } else {
+                    "Claude did not initialize"
+                }
+                .into(),
             ));
         }
         drop(ready);
