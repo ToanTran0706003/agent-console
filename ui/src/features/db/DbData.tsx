@@ -10,12 +10,14 @@ import { DbFailure, DbLoading } from "./requests";
 import { ExportDialog } from "./ExportDialog";
 import { appendDbPage, DbPageFailure, useDbPaging } from "./resultPaging";
 
-type Request = { filter: string; sort?: GridSort };
+type Request = { filter: string; sort?: GridSort; quick?: Record<string, string> };
 type Outcome = { run: DbRun; sql: string; request: Request; id: number };
 
 function quoteIdentifier(name: string) {
   return '"' + name.replaceAll('"', '""') + '"';
 }
+
+function quoteLiteral(value: string) { return "'" + value.replaceAll("'", "''") + "'"; }
 
 export function DbData({ tabId, connectionId, location, label, active, blocked, closing }: {
   tabId: string; connectionId: string; location: ObjectLocation; label: string; active: boolean; blocked?: ReactNode;
@@ -31,6 +33,7 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
   const initialRequest = useRef<Request>({ filter: saved?.kind === "object" ? saved.dataFilter ?? "" : "", sort: saved?.kind === "object" && saved.dataSort ? { column: saved.dataSort.column, direction: saved.dataSort.desc ? "DESC" : "ASC" } : undefined });
   const [draft, setDraft] = useState(initialRequest.current.filter);
   const [outcome, setOutcome] = useDbMemory<Outcome>(tabId);
+  const [quickDraft, setQuickDraft] = useState<Record<string, string>>(() => outcome?.request.quick ?? {});
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [failure, setFailure] = useState<{ problem: unknown; request: Request }>();
@@ -41,6 +44,7 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
   const runNumber = useRef(0);
   const region = useRef<HTMLDivElement>(null);
   const restoreSort = useRef<string>(undefined);
+  const restoreQuick = useRef<string>(undefined);
   const { database, schema, object: { name } } = location;
   const resetPaging = paging.reset;
   const pendingPage = paging.pending;
@@ -52,9 +56,12 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
   useLayoutEffect(() => { unavailable.current = blocked; }, [blocked]);
   useLayoutEffect(() => {
     const column = restoreSort.current;
+    const quick = restoreQuick.current;
     restoreSort.current = undefined;
-    if (!active || column === undefined || document.activeElement !== document.body) return;
+    restoreQuick.current = undefined;
+    if (!active || column === undefined && quick === undefined || document.activeElement !== document.body) return;
     const headers = region.current?.querySelectorAll<HTMLButtonElement>("[data-sort-column]");
+    if (quick !== undefined) return; // The new grid reveals and focuses its virtualized filter input.
     // ponytail: a sorted column scrolled out of the new grid's window is not rendered; focus the grid instead of the page.
     const target = Array.from(headers ?? []).find(button => button.dataset.sortColumn === column)
       ?? region.current?.querySelector<HTMLElement>('[role="grid"]');
@@ -72,7 +79,12 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
     const { filter, sort } = request;
     patch(objectId, { dataFilter: filter, dataSort: sort ? { column: sort.column, desc: sort.direction === "DESC" } : undefined });
     let sql = `SELECT * FROM ${quoteIdentifier(schema)}.${quoteIdentifier(name)}`;
-    if (filter) sql += ` WHERE ${filter}`;
+    const quick = Object.entries(request.quick ?? {}).filter(([, value]) => value !== "").map(([column, value]) => {
+      const escaped = value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+      return `${quoteIdentifier(column)}::text ILIKE ${quoteLiteral(`%${escaped}%`)} ESCAPE '\\'`;
+    });
+    if (quick.length) sql += ` WHERE ${filter ? `(${filter}\n) AND ` : ""}${quick.join(" AND ")}`;
+    else if (filter) sql += ` WHERE ${filter}`;
     // On its own line: a line comment ending the filter must not swallow the ORDER BY.
     if (sort) sql += `\nORDER BY ${quoteIdentifier(sort.column)} ${sort.direction}`;
     try {
@@ -93,7 +105,10 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
       resetPaging();
       const result = await api.dbRun(tabId, connectionId, database, sql, null);
       if (!live.current) return;
-      if (sortButton && document.activeElement === sortButton) restoreSort.current = sortButton.dataset.sortColumn;
+      if (sortButton && document.activeElement === sortButton) {
+        restoreSort.current = sortButton.dataset.sortColumn;
+        restoreQuick.current = sortButton.dataset.quickColumn;
+      }
       setOutcome({ run: result, sql, request, id: ++runNumber.current });
     } catch (problem) {
       if (live.current) {
@@ -130,6 +145,13 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
     void run({ ...request, sort }, focused instanceof HTMLElement && focused.dataset.sortColumn === column ? focused : undefined);
   }
 
+  function quickFilter(column: string, clear: boolean, input: HTMLInputElement) {
+    const quick = { ...quickDraft };
+    if (clear) delete quick[column];
+    setQuickDraft(quick);
+    void run({ ...request, filter: draft.trim(), quick }, input);
+  }
+
   return <div className="db-query-content" ref={region} aria-busy={busy}>
     {active && blocked}
     <div className="db-query-toolbar">
@@ -157,6 +179,9 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
         retry={loadMore} rerun={() => void run(outcome.request)} />}
       <ResultsGrid key={outcome.id} columns={result.columns} rows={result.rows}
         table={`${quoteIdentifier(location.schema)}.${quoteIdentifier(location.object.name)}`}
+        quickFilters={quickDraft} onQuickFilterChange={(column, value) => setQuickDraft(current => ({ ...current, [column]: value }))}
+        initialQuickFocus={restoreQuick.current}
+        onQuickFilterApply={quickFilter}
         hasMore={result.has_more && !paging.expired} loadingMore={paging.fetching}
         onLoadMore={active && !disabled && paging.error === null ? loadMore : undefined}
         sort={outcome.request.sort} onSort={sortColumn} sortDisabled={disabled} sql={outcome.sql} label={label} />

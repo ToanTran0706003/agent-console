@@ -313,7 +313,9 @@ describe("results grid", () => {
     render(<ResultsGrid {...gridProps()} />);
     const cell = screen.getByRole("gridcell", { name: rows[1]![1]! });
     fireEvent.doubleClick(cell);
-    expect(screen.getByRole("region", { name: "Giá trị ô" }).querySelector("pre")?.textContent).toBe('{\n  "items": [\n    1,\n    2\n  ]\n}');
+    expect(screen.getByRole("tree", { name: "Cây JSON" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Văn bản gốc" }));
+    expect(screen.getByRole("region", { name: "Giá trị ô" }).querySelector("pre")?.textContent).toBe(rows[1]![1]);
     fireEvent.keyDown(screen.getByRole("button", { name: "Đóng" }), { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Giá trị ô" })).not.toBeInTheDocument();
     expect(cell).toHaveFocus();
@@ -321,13 +323,12 @@ describe("results grid", () => {
     expect(screen.getByRole("region", { name: "Giá trị ô" })).toBeInTheDocument();
   });
 
-  test("formats JSON without changing large numbers, duplicate keys or string escapes", () => {
+  test("shows raw JSON without changing large numbers, duplicate keys or string escapes", () => {
     const raw = '{"n":9007199254740993,"n":1e10000,"s":"\\u0061"}';
     render(<ResultsGrid {...gridProps()} rows={[["1", raw]]} />);
     fireEvent.doubleClick(screen.getByRole("gridcell", { name: raw }));
-    expect(screen.getByRole("region", { name: "Giá trị ô" }).querySelector("pre")?.textContent).toBe(
-      '{\n  "n": 9007199254740993,\n  "n": 1e10000,\n  "s": "\\u0061"\n}',
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Văn bản gốc" }));
+    expect(screen.getByRole("region", { name: "Giá trị ô" }).querySelector("pre")?.textContent).toBe(raw);
   });
 
   test("copies a range as TSV with empty NULLs, and a row number selects the full row", () => {
