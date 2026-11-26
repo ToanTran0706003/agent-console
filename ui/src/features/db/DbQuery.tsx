@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
+import type { DbCatalog } from "../../bindings/DbCatalog";
 import type { DbExplain } from "../../bindings/DbExplain";
 import type { DbRejection } from "../../bindings/DbRejection";
 import type { DbUiRun as DbRun } from "./resultPaging";
@@ -23,6 +24,9 @@ import { EnvironmentTag } from "./ConnectionList";
 import { ProdWriteDialog } from "./ProdWriteDialog";
 import { DbFailure } from "./requests";
 import { appendDbPage, DbPageFailure, useDbPaging } from "./resultPaging";
+import { AskAgentMenu } from "./ask/AskAgentMenu";
+import { buildPlan, type PlanNode } from "./plan/planModel";
+import type { Load } from "./requests";
 
 type Mode = "statement" | "all" | "explain" | "analyze";
 type Section = "results" | "notices" | "plan" | "history";
@@ -56,9 +60,10 @@ function affectedKinds(statements: DbStatement[]) {
   return [...counts];
 }
 
-export function DbQuery({ tabId, connection, database, label, active, blocked, completions, onCatalogRefresh, takeRunRequest }: {
+export function DbQuery({ tabId, connection, database, label, active, blocked, completions, catalog, onCatalogRefresh, takeRunRequest }: {
   tabId: string; connection: DbConnection; database: string; label: string; active: boolean; blocked?: ReactNode;
   completions?: ComponentProps<typeof SqlEditor>["completions"];
+  catalog?: Load<DbCatalog>;
   onCatalogRefresh?(): void;
   takeRunRequest?(id: string): boolean;
 }) {
@@ -74,6 +79,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
   const selection = useRef<Selection | null>(null);
   const [errorRange, setErrorRange] = useState<{ from: number; to: number } | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [failed, setFailed] = useState<{ sql: string; plan?: PlanNode[] }>();
   const [cancelError, setCancelError] = useState<unknown>(null);
   const paging = useDbPaging(tabId);
   const [phase, setPhase] = useState<"split" | "run" | "cancel">();
@@ -120,8 +126,9 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
     setErrorRange(null);
   }
 
-  function showError(problem: unknown, requestText: string, offset: number, keyword = "", durationMs = 0) {
+  function showError(problem: unknown, requestText: string, offset: number, keyword = "", durationMs = 0, failedSql = requestText) {
     setError(problem);
+    setFailed({ sql: failedSql, plan: outcome?.execution.sql === failedSql && outcome.run.plan ? buildPlan(outcome.run.plan).roots : undefined });
     patch(tabId, { lastRun: { keyword, rows: null, durationMs, finishedAt: new Date().toISOString(), failed: true,
       sqlstate: isDbError(problem) ? problem.sqlstate ?? undefined : undefined } });
     if (!isDbError(problem) || text.current !== requestText) return;
@@ -168,7 +175,7 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
           operation.current = "confirm";
           setProd(execution);
         } else showError(problem, execution.request.text, execution.offset,
-          execution.explain ? "EXPLAIN" : execution.statements.at(-1)?.keyword ?? "", Math.round(performance.now() - startedAt));
+          execution.explain ? "EXPLAIN" : execution.statements.at(-1)?.keyword ?? "", Math.round(performance.now() - startedAt), execution.sql);
       }
     } finally {
       // Finish the cancel IPC before another run can reuse this tab's client.
@@ -214,7 +221,8 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
         await execute(execution);
       }
     } catch (problem) {
-      if (live.current && !splitCancelled.current) showError(problem, request.text, selected ? request.selection.from : 0);
+      if (live.current && !splitCancelled.current) showError(problem, request.text, selected ? request.selection.from : 0, "", 0,
+        selected ? request.text.slice(request.selection.from, request.selection.to) : request.text);
     } finally {
       if (operation.current === "split") operation.current = null;
       if (splitCancelled.current && live.current) setError(CANCELLED_BEFORE_RUN);
@@ -307,6 +315,10 @@ export function DbQuery({ tabId, connection, database, label, active, blocked, c
         { kind: "item", label: t("db.query.explain"), onSelect: () => void start(currentRequest("explain")) },
         { kind: "item", label: t("db.query.analyze"), onSelect: () => void start(currentRequest("analyze")) },
       ]} />}
+      {active && <AskAgentMenu connection={connection} database={database} sql={sql} errorSql={failed?.sql} plan={failed?.plan}
+        catalog={catalog} onCatalogRefresh={onCatalogRefresh} disabled={Boolean(phase || confirm || blocked)}
+        error={isDbError(error) && error.kind !== "cancelled" ? { message: error.message, sqlstate: error.sqlstate ?? undefined,
+          position: error.position ?? undefined, hint: error.hint ?? undefined } : undefined} />}
       <div className="db-query-activity" inert={!phase} aria-hidden={!phase}>
         <span role="status" className="db-query-running"><span className="db-query-spinner" aria-hidden="true" />{t("db.query.running")}</span>
         <button ref={cancelButton} type="button" className="btn btn-outline btn-sm" aria-disabled={phase === "cancel"}

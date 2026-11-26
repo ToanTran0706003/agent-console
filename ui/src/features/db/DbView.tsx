@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
+import type { DbCatalog } from "../../bindings/DbCatalog";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { composing } from "../../ui/hotkeys";
@@ -12,7 +13,7 @@ import { DbQuery } from "./DbQuery";
 import { DbTable } from "./DbTable";
 import { DbTree } from "./DbTree";
 import { dataTabId, hasStructure, objectKey, objectLabel, useDbCatalog, type ObjectLocation, type QueryCatalog } from "./catalog";
-import { DbFailure, DbLoading, DbReconnect, useDbRequest } from "./requests";
+import { DbFailure, DbLoading, DbReconnect, useDbRequest, type Load } from "./requests";
 import "./db.css";
 import { flushDbWorkspace, useDbWorkspace, type DbTabState } from "../../state/dbWorkspace";
 
@@ -286,7 +287,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
           </div>
         </aside>
         <PanelSeparator width={width} onChange={setWidth} />
-        <DbTabs visible={visible} state={tabs} connections={connections} reconnectNotice={reconnectNotice} catalog={catalog}
+        <DbTabs visible={visible} state={tabs} connections={connections} reconnectNotice={reconnectNotice} catalog={catalog} catalogs={catalogs}
           takeRunRequest={takeRunRequest}
           onPin={id => useDbWorkspace.getState().patchTab(id, { preview: false })}
           closingCursors={closingCursors.current}
@@ -341,13 +342,13 @@ function PanelSeparator({ width, onChange }: { width: number; onChange: (width: 
 }
 
 function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose, onNew, newDisabled,
-  onRename, catalog, onCatalogRefresh, closeFailure, closingCursors, visible, onPin, takeRunRequest }: {
+  onRename, catalog, catalogs, onCatalogRefresh, closeFailure, closingCursors, visible, onPin, takeRunRequest }: {
   onPin(id: string): void; takeRunRequest(id: string): boolean;
   visible: boolean;
   state: TabsState; connections: DbConnection[]; reconnectNotice(id: string): JSX.Element | undefined;
   onFocusTree(): void; onSelect(id: string): void; onClose(tab: Tab, state: TabsState): void;
   onNew(): void; newDisabled: boolean; onRename(id: string, name: string): void;
-  catalog: Record<string, QueryCatalog>; onCatalogRefresh(connectionId: string, database: string): void;
+  catalog: Record<string, QueryCatalog>; catalogs: Record<string, Load<DbCatalog>>; onCatalogRefresh(connectionId: string, database: string): void;
   closeFailure?: JSX.Element;
   closingCursors: ReadonlyMap<string, Promise<void>>;
 }) {
@@ -456,6 +457,7 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
                 connectionId={tab.connectionId} location={tab.location} label={labelFor(tab)}
                 blocked={reconnectNotice(tab.connectionId)} />
             : <DbQuery tabId={tab.id} connection={tab.connection} database={tab.database} label={labelFor(tab)} active={visible && state.active === tab.id}
+                catalog={catalogs[JSON.stringify([tab.connectionId, tab.database])]}
                 takeRunRequest={takeRunRequest}
                 onCatalogRefresh={() => onCatalogRefresh(tab.connectionId, tab.database)}
                 blocked={reconnectNotice(tab.connectionId)} completions={catalog[JSON.stringify([tab.connectionId, tab.database])] && {

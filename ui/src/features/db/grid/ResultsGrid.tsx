@@ -1,20 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from "react";
 import type { DbColumnMeta } from "../../../bindings/DbColumnMeta";
 import { useT } from "../../../i18n";
-import { useSessions } from "../../../state/sessions";
 import { useUnsent } from "../../../state/unsent";
 import { copy } from "../../../ui/copy";
 import { flash } from "../../../ui/flash";
 import { composing } from "../../../ui/hotkeys";
 import { Icon } from "../../../ui/Icon";
 import { Menu, type MenuItem } from "../../../ui/Menu";
-import { Modal } from "../../../ui/Modal";
 import { Tooltip } from "../../../ui/Tooltip";
 import { formatResult, sqlBlock } from "./resultFormats";
 import { RowStore } from "../resultPaging";
 import { copySelection, copySelectionParts, type CopyFormat } from "./copyFormats";
 import { GridFind, useGridFind } from "./GridFind";
 import { ValuePanel } from "./ValuePanel";
+import { SessionPicker } from "../ask/SessionPicker";
 import "./results-grid.css";
 
 // Mount ResultsGrid with a key per run to reset paging for each new result.
@@ -568,22 +567,7 @@ function Grid({ columns, rows: source, table, quickFilters, initialQuickFocus, o
         setMenu(undefined);
         if ("point" in menu && document.activeElement?.closest('[role="menu"]')) focusCell(tabCell);
       }} />}
-      {picking && <SessionPicker onClose={() => setPicking(false)} onPick={send} />}
+      {picking && <SessionPicker title={t("db.grid.pickSession")} onClose={() => setPicking(false)} onPick={send} />}
     </div>
   );
-}
-
-function SessionPicker({ onClose, onPick }: { onClose(): void; onPick(id: string, name: string): void }) {
-  const t = useT();
-  const sessions = Object.values(useSessions(s => s.byId));
-  return <Modal title={t("db.grid.pickSession")} size="list" closeLabel={t("common.close")} onClose={onClose}>
-    {sessions.length === 0 ? <p>{t("db.grid.noSessions")}</p> : sessions.map(session =>
-      <div key={session.id} className="db-grid-session">
-        <Tooltip content={session.title} dismissOnEscape={false}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onPick(session.id, session.title)}>
-            <span className="db-grid-clip">{session.title}</span>
-          </button>
-        </Tooltip>
-      </div>)}
-  </Modal>;
 }

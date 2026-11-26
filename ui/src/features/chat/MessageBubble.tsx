@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { t, useT } from "../../i18n";
@@ -6,6 +6,9 @@ import { Icon } from "../../ui/Icon";
 import { copy } from "../../ui/copy";
 import { Tooltip } from "../../ui/Tooltip";
 import { MarkdownPicture, SentAttachment } from "./images/ChatPictures";
+import { useApi } from "../../ipc/context";
+import { describeError } from "../../ipc/errorText";
+import { flash } from "../../ui/flash";
 
 /** The last folder or file name of a path, whichever slash it uses. */
 export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
@@ -14,11 +17,23 @@ type HastNode = { value?: string; children?: HastNode[] };
 const textOf = (node: HastNode | undefined): string => (node ? (node.value ?? "") + (node.children ?? []).map(textOf).join("") : "");
 
 /** A fenced code block with its Copy button. The text copied is the code as written, without the line end markdown adds. */
-function CodeBlock(props: { code: string; language: string; children: ReactNode }) {
+function CodeBlock(props: { code: string; language: string; children: ReactNode; sessionId?: string }) {
   const t = useT();
+  const api = useApi(); const [opening, setOpening] = useState(false);
+  async function openSql() {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const { openSqlFromReply } = await import("../db/ask/AskAgentMenu");
+      await openSqlFromReply(api, props.sessionId, props.code);
+    } catch (error) { flash(describeError(error)); }
+    finally { setOpening(false); }
+  }
   return (
     <div className="code">
       <div className="code-head"><span>{props.language || t("p4.code")}</span>
+      {props.language.toLowerCase() === "sql" && <button type="button" className="btn btn-ghost btn-xs" style={{ marginLeft: "auto" }} disabled={opening} aria-busy={opening}
+        onClick={() => void openSql()}>{t("db.ask.openSql")}</button>}
       <button type="button" className="btn btn-ghost btn-xs code-copy" onClick={() => copy(props.code, t("chat.copied"))}>
         {t("chat.copy")}
       </button>
@@ -28,13 +43,17 @@ function CodeBlock(props: { code: string; language: string; children: ReactNode 
   );
 }
 
+const codeBlock = (node: HastNode | undefined, children: ReactNode, sessionId?: string) => <CodeBlock sessionId={sessionId}
+  language={String((node?.children?.[0] as { properties?: { className?: string[] } })?.properties?.className?.find(c => c.startsWith("language-"))?.slice(9) ?? "")}
+  code={textOf(node).replace(/\n$/, "")}>{children}</CodeBlock>;
+
 /**
  * What the agent writes is markdown, shown without any raw HTML. Two things in it must not reach the webview: a link
  * would navigate the whole app window away (there is no opener plugin to hand it to the browser), so a click copies the
  * address instead; an image would load from the network, so only its description is shown.
  */
 export const components: Components = {
-  pre: ({ node, children }) => <CodeBlock language={String((node?.children[0] as { properties?: { className?: string[] } })?.properties?.className?.find(c => c.startsWith("language-"))?.slice(9) ?? "")} code={textOf(node as HastNode).replace(/\n$/, "")}>{children}</CodeBlock>,
+  pre: ({ node, children }) => codeBlock(node as HastNode, children),
   a: ({ href, children }) => (
     <Tooltip content={href ?? ""}><a
       href={href}
@@ -54,7 +73,8 @@ const keepImageSource: UrlTransform = (url, key) => key === "src" ? url : defaul
 
 /** The transcript's components: a Markdown image with a local path is drawn through the core (S-IMG-2, S-IMG-3). */
 function sessionComponents(sessionId: string): Components {
-  return { ...components, img: ({ src, alt }) => <MarkdownPicture sessionId={sessionId} src={typeof src === "string" ? src : ""} alt={alt ?? ""} /> };
+  return { ...components, pre: ({ node, children }) => codeBlock(node as HastNode, children, sessionId),
+    img: ({ src, alt }) => <MarkdownPicture sessionId={sessionId} src={typeof src === "string" ? src : ""} alt={alt ?? ""} /> };
 }
 
 /**
