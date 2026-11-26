@@ -1056,7 +1056,8 @@ ALTER TABLE sessions ADD COLUMN switch_back TEXT CHECK (switch_back IN ('claude'
 ts-rs, in `agent_switch/model.rs` (snake_case; times are RFC 3339 strings; a `u32`/`u64` is `#[ts(type = "number")]`). Planner-level: a task may refine fields in its Interfaces block before its red tests.
 ```rust
 pub struct SwitchTarget { pub agent: AgentKind /* claude | codex */, pub account_id: Option<String> /* None: the stored one, else the provider's selected */ }
-pub struct HandoffLabels { pub original_request: String, pub done_by: String /* "Đã làm ({agent})" */, pub changes: String, pub next_step: String, pub since_other: String /* "Trong lúc đó {agent} đã làm" */, pub ran: String /* "Đã chạy {n} lệnh, sửa {m} file" */ }
+pub struct HandoffLabels { pub original_request: String, pub done_by: String /* "Đã làm ({agent})" */, pub changes: String, pub next_step: String, pub since_other: String /* "Trong lúc đó {agent} đã làm" */, pub ran: String /* "Đã chạy {n} lệnh, sửa {m} file" */,
+  pub uncommitted: String /* "Chưa commit: {staged} đã stage, {changed} đã sửa, {untracked} chưa theo dõi" (M15-T04) */ }
 pub enum SwitchBlock { Working, AskOpen, Starting, TerminalSession, TeamMember, SameConversation, NotInstalled, NotSignedIn }
 pub struct HandoffPreview { pub target: SwitchTarget, pub account_label: Option<String>, pub resume: bool, pub brief: String, pub est_tokens: u32, pub truncated: bool,
   pub mode_from: PermissionMode, pub mode_to: PermissionMode, pub mode_changed: bool, pub blocked: Option<SwitchBlock>, pub old_agent_limited: bool }

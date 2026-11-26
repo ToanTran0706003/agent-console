@@ -250,11 +250,11 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-SW-3 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
 | S-SW-4 | **ACCEPTED GAP**: Accepted gap: planned in M15-T12 |
 | S-SW-5 | **ACCEPTED GAP**: Accepted gap: planned in M15-T13 |
-| S-SW-6 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
-| S-SW-7 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
+| S-SW-6 | crates/ac-core/src/agent_switch/brief.rs::brief_table<br>crates/ac-core/src/agent_switch/brief.rs::brief_is_deterministic<br>crates/ac-core/src/agent_switch/brief.rs::brief_cap_8000_chars_never_splits_char<br>crates/ac-core/src/agent_switch/brief.rs::brief_original_request_is_first_user_message<br>crates/ac-core/src/agent_switch/brief.rs::brief_unanswered_last_message_is_next_step<br>crates/ac-core/src/agent_switch/brief.rs::brief_never_includes_tool_output_or_thinking |
+| S-SW-7 | crates/ac-core/src/agent_switch/brief.rs::brief_table<br>crates/ac-core/src/agent_switch/brief.rs::brief_since_section_counts_files_commands_last_message |
 | S-SW-8 | **ACCEPTED GAP**: Accepted gap: planned in M15-T07 |
 | S-SW-9 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
-| S-SW-10 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
+| S-SW-10 | crates/ac-core/src/agent_switch/mode.rs::mode_map_table |
 | S-SW-11 | crates/ac-core/src/agents/claude.rs::claude_limit_rejected_maps_to_limit_reached<br>crates/ac-core/src/agents/claude.rs::claude_limit_model_specific<br>crates/ac-core/src/agents/claude.rs::claude_allowed_warning_is_not_a_limit<br>crates/ac-core/src/agents/claude.rs::limit_turn_is_not_error<br>crates/ac-core/src/agents/claude.rs::unknown_error_stays_error<br>crates/ac-core/src/agents/codex.rs::codex_limit_reached_maps_to_limit_reached<br>crates/ac-core/src/agents/codex.rs::codex_limit_model_specific |
 | S-SW-12 | **ACCEPTED GAP**: Accepted gap: planned in M15-T08 |
 | S-SW-13 | **ACCEPTED GAP**: Accepted gap: planned in M15-T08 |
@@ -329,11 +329,11 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SW-3: Accepted gap: planned in M15-T06
 - S-SW-4: Accepted gap: planned in M15-T12
 - S-SW-5: Accepted gap: planned in M15-T13
-- S-SW-6: Accepted gap: planned in M15-T04
-- S-SW-7: Accepted gap: planned in M15-T04
+- S-SW-6: one part is still open, the rest is covered. The brief builder (sections, shares, cuts, privacy, the same bytes for the same input) has tests from M15-T04; reading git when the dialog opens is planned in M15-T05 and the editable brief in the switch dialog in M15-T12.
+- S-SW-7: one part is still open, the rest is covered. The shorter brief of a switch back (what the other agent did since, the next step, empty when nothing happened) has tests from M15-T04; choosing it for a resumed conversation is planned in M15-T05 and sending nothing for an empty brief in M15-T06.
 - S-SW-8: Accepted gap: planned in M15-T07
 - S-SW-9: Accepted gap: planned in M15-T06
-- S-SW-10: Accepted gap: planned in M15-T04
+- S-SW-10: one part is still open, the rest is covered. The mode map has tests from M15-T04; the Notice of a mode change is planned in M15-T06 and the confirm's mode line in M15-T12.
 - S-SW-11: one part is still open, the rest is covered. The adapters end a turn that the CLI marks as stopped by a usage limit with `LimitReached` and not an Error, and the session ends WaitingInput (M15-T03); the limit kept with the session is planned in M15-T08, the card's "hạn mức" badge in M15-T11 and the limit notice in M15-T14.
 - S-SW-12: Accepted gap: planned in M15-T08
 - S-SW-13: Accepted gap: planned in M15-T08

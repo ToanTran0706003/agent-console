@@ -334,8 +334,9 @@ AgentEvent::LimitReached { window: Option<String>, model: Option<String> /* only
 > kept limit (or one without fields), then `TurnCompleted`, and no Error; its `error` notification gives nothing (X3).
 > The per-model choice PROTOCOLS left to T03 is written there: `RateLimit` only from a `codex` or null bucket, so a
 > per-model bucket never reaches the status bar or S-SW-13 (outside the list: `docs/architecture/PROTOCOLS.md`, one
-> sentence, and one more for the clearing rule). Results: `agents::` 108 passed; ac-core lib 1664 passed, 2 ignored; clippy (`-p ac-core --all-targets`) and fmt clean;
-> traceability 278 covered or accepted.
+> sentence, and one more for the clearing rule). Results: `agents::` 108 passed; ac-core lib 1664 passed, 2 ignored;
+> clippy (`-p ac-core --all-targets`) and fmt clean; traceability 278 covered or accepted. Gate: Rust 76 binaries
+> ok, UI 276 files and 3370 tests.
 
 **Review:** structured fields only; no text matching.
 
@@ -361,8 +362,15 @@ pub fn map_mode(mode: PermissionMode, to: AgentKind, last_on_target: Option<Perm
   paths, then "+n".
 - `map_mode`: Ask→Ask, AcceptEdits→AcceptEdits, Plan→Ask on Codex, Bypass→Ask (Q1); back to Claude uses
   `last_on_target` unless it was Bypass.
+- Refined in T04 before its red tests: `HandoffLabels` gains `uncommitted: String` (`{staged}`, `{changed}`,
+  `{untracked}`), since the "Thay đổi" counts had no label. Format: sections `## <label>`, a blank line between them; a
+  user's text is quoted (`> ` per line). A turn shows the user's text (left out when the original request or the next
+  step already shows it), the agent's last message of that turn, and the `ran` line when it ran or changed anything.
+  The last turns are those of the current agent's run (after the last switch from the other agent; an account switch
+  keeps the run). With no room the oldest turns go first, then the last one is cut. Files are sorted; commands are the
+  `Bash` and `PowerShell` tools, as the chat counts them (`ui/src/features/chat/group.ts`).
 
-- [ ] **Failing tests** (`// S-SW-6`, `// S-SW-7`, `// S-SW-10`):
+- [x] **Failing tests** (`// S-SW-6`, `// S-SW-7`, `// S-SW-10`):
   - `brief_table` (first switch; switch back; no git changes; nothing unanswered; an account switch);
   - `brief_is_deterministic` (same input twice → same bytes);
   - `brief_cap_8000_chars_never_splits_char` (Vietnamese text and emoji at the cut);
@@ -372,7 +380,17 @@ pub fn map_mode(mode: PermissionMode, to: AgentKind, last_on_target: Option<Perm
   - `brief_never_includes_tool_output_or_thinking` (planted secrets in `ToolFinished.output_preview`, `Thinking`,
     `ToolStarted.input` never appear);
   - `mode_map_table`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- agent_switch::brief agent_switch::mode`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- agent_switch::brief agent_switch::mode`; `npm run check`.
+> NOTE (26/11, CEO): red run with the interface and empty bodies: the eight tests failed on their assertions (an empty
+> brief, `unanswered` giving None, `map_mode` keeping the mode); `brief_is_deterministic` and
+> `brief_never_includes_tool_output_or_thinking` check that the brief has content, so an empty brief cannot pass them.
+> Green at the first run. Refined before the red tests, as written above: `HandoffLabels.uncommitted` (outside the list:
+> `agent_switch/model.rs`, its generated `ui/src/bindings/HandoffLabels.ts` and the §17.3 line of ARCHITECTURE). Each
+> section's share includes its heading and the last turns get 8 000 minus the other sections, so a brief never passes
+> 8 000 characters. A cut keeps whole what reads as one character: combining marks (Vietnamese typed decomposed), ZWJ
+> emoji, skin tones, variation selectors and flags (the `cut` cases of `brief_cap_8000_chars_never_splits_char`). Left
+> as is: a steered message starts a turn like any other message. Results: `agent_switch::` 23 passed; ac-core lib 1672
+> passed, 2 ignored; clippy (`-p ac-core --all-targets`) and fmt clean; traceability 278 covered or accepted.
 
 **Review:** privacy: the builder never reads the excluded fields; determinism (no clock, no map iteration order).
 
