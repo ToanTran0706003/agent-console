@@ -286,7 +286,7 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [x] M14-T15 UI Cài đặt › Máy chủ › WSL: danh sách, dừng, xuất, nhập, nhân bản, tiến độ job
 - [x] M14-T16 UI Sao lưu và bước sao lưu trong hộp thoại dừng, dọn đĩa, khởi động lại (đã làm: Sao lưu + bước sao lưu khi Dừng WSL; khởi động lại chờ M13-T22, dọn đĩa đi cùng M14-T13)
 - [x] M14-T17 UI gợi ý máy khi tạo worktree, chip dev server trên thẻ phiên, Chi tiết, bảng máy chủ
-- [ ] M14-T18 UI tab Đĩa: quét, mục lớn, hộp thoại dọn, báo cáo
+- [x] M14-T18 UI tab Đĩa: quét, mục lớn, hộp thoại dọn, báo cáo
 - [ ] M14-T19 Test chạy thật (AC_LIVE) trên máy dùng một lần; phần phá huỷ cần opt-in riêng. BLOCKED: chưa có máy dùng một lần
 - [ ] M14-T20 Đóng milestone
 

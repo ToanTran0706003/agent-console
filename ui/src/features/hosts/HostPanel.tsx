@@ -1,5 +1,5 @@
 import { ErrorMessage } from "../../ui/ErrorState";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Host } from "../../bindings/Host";
 import type { HostInfo } from "../../bindings/HostInfo";
 import type { Sample } from "../../bindings/Sample";
@@ -14,7 +14,9 @@ import { formatGb, formatRam, useMonitor, useMonitorPolling, useMonitorWatch } f
 import { useSessions } from "../../state/sessions";
 import { Modal } from "../../ui/Modal";
 import { Sparkline } from "../../ui/Sparkline";
+import { Tabs } from "../../ui/Tabs";
 import { Tooltip } from "../../ui/Tooltip";
+import { DiskTab } from "./DiskTab";
 import { HostHealth } from "./HostHealth";
 import { LostSessions } from "./LostSessions";
 import { HostTerminal as QuickTerminal } from "./HostTerminal";
@@ -121,6 +123,9 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const [reopening, setReopening] = useState(false);
   const reopenPending = useRef<object | null>(null);
   const [reopenError, setReopenError] = useState<DescribedError | null>(null);
+  // S-OPS-12: a WSL or SSH host gets a Đĩa tab beside the overview.
+  const [tab, setTab] = useState<"overview" | "disk">("overview");
+  const panelId = useId();
   useEffect(() => {
     reopenPending.current = null; setReopening(false); setReopenError(null);
     return () => { reopenPending.current = null; };
@@ -150,6 +155,7 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const uptime = snapshot?.uptime_s;
   const sample = snapshot?.sample;
   const ubuntu = host?.kind === "wsl" || host?.kind === "ssh";
+  const eligible = !!host && host.enabled && (host.kind === "docker" || snapshot?.state === "running");
   async function reopen() {
     if (reopenPending.current) return;
     const request = {};
@@ -161,9 +167,9 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
       reopenPending.current = null; setReopening(false);
     }
   }
-  return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" terminalKeys>
+  const overview = <>
     <LostSessions key={`lost-${hostId}`} hostId={hostId} />
-    {host && host.kind !== "local" && <HostActions key={host.id} host={host} eligible={host.enabled && (host.kind === "docker" || snapshot?.state === "running")} />}
+    {host && host.kind !== "local" && <HostActions key={host.id} host={host} eligible={eligible} />}
     {!snapshot ? <p>{t("vm09.loading")}</p> : snapshot.state === "no_data" ? <section className="host-panel" aria-label={t("ub20.noData")}>
       <h3>{t("ub20.noData")}</h3>
       <button type="button" className="btn btn-ghost btn-sm" disabled={reopening} aria-busy={reopening} onClick={() => void reopen()}>{t("ub20.reopen")}</button>
@@ -219,5 +225,14 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
         </>}
       </dl>}</div></section>}
     </div>}
+  </>;
+  return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" terminalKeys>
+    {host && ubuntu ? <>
+      <Tabs<typeof tab> label={t("op18.tabs")} value={tab} controls={panelId} className="host-tabs" onChange={setTab}
+        items={[{ value: "overview", label: t("op18.tab.overview") }, { value: "disk", label: t("op18.tab.disk") }]} />
+      <div id={panelId} role="tabpanel" aria-label={t(tab === "disk" ? "op18.tab.disk" : "op18.tab.overview")} className="host-tabpanel">
+        {tab === "disk" ? <DiskTab key={host.id} host={host} eligible={eligible} /> : overview}
+      </div>
+    </> : overview}
   </Modal>;
 }

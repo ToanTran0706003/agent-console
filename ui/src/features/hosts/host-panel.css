@@ -71,3 +71,29 @@
 .limits-buttons { grid-column: 1 / -1; display: flex; gap: 6px; }
 /* S-OPS-11: the owner after a port's Mở */
 .hp-port-owner { margin-left: var(--space-1); color: var(--muted-foreground); font-size: 12px; }
+
+/* M14-T18: the Đĩa tab (S-OPS-12/13). Paths wrap instead of being cut: the user must see exactly what goes. */
+.host-tabs { margin-bottom: 16px; }
+.disk-tab { display: grid; gap: 16px; min-width: 0; font-variant-numeric: tabular-nums; }
+.disk-tab p, .disk-tab h4 { margin: 0; }
+.disk-note { color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.disk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.disk-group { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.disk-group legend, .disk-group h4 { padding: 0; margin-bottom: 8px; font-size: 13px; line-height: 18px; font-weight: 600; }
+.disk-list { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.disk-item { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.disk-item:last-child { border-bottom: 0; }
+.disk-main { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.disk-check { display: flex; align-items: flex-start; gap: 8px; min-width: 0; cursor: pointer; }
+.disk-check .checkbox { flex: none; margin-top: 1px; }
+.disk-path { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.disk-meta { color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.disk-indent { padding-left: 24px; }
+.disk-end { display: flex; flex: none; align-items: center; gap: 4px; }
+.disk-size { flex: none; margin-left: auto; white-space: nowrap; }
+.disk-end .disk-size { margin-right: 4px; }
+.disk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.disk-terminal { display: grid; gap: 8px; }
+.disk-terminal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.disk-confirm-list { max-height: 240px; overflow-y: auto; }
+.disk-total { font-weight: 600; }
