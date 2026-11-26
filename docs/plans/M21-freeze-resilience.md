@@ -799,6 +799,17 @@ session_send(id, text, attachments, steer, client_id: Option<String>) -> SendOut
 > Ruling 12, what the code does: a forced stop keeps the queue as it is. The next message the user sends goes out
 > first and wakes the agent; the queue drains, head first, when that turn ends (`drain` at TurnCompleted), as after any
 > sleep. A restart drains nothing by itself.
+> Freeze soak (27/11, CEO; 3 min, `CHECK=1` against T10a's baseline, release E2E build of this branch merged with
+> `main` 2f4e7b99, quiet machine). Ruling (BOARD 27/11 01:10): a valid, complete run with failed emits 0 and no probe
+> errors, no budgeted number more than 10% above the worst baseline run. Run 1 (01:31:54) missed on one number,
+> `agent.p95` 696 ms against a limit of 685.3 (623 x 1.1); its agent median, 94 ms, was the lowest of all runs, and
+> nothing here touches the agent text path. Ruled before the rerun (BOARD 01:36): one rerun, both runs recorded, a pass
+> only if run 2 passes. Run 2 (01:36): complete, failed emits 0, no probe errors; `settings_get.p95` 2178 ms (limit
+> 2889), `terminal.p95` 59.9 (60.2), `send.max` 47.1 (103.4), `agent.p95` 576 (685.3), `frames.median` 102.6 (117.5),
+> `switch.max` 186.4 (219.9), composer fraction 1 (1). Budgets `main` already misses, not claimed here: IPC answers over
+> 2 s (31 and 50 in 3 min; `main`'s 3-minute check had 46), `settings_get`/`sessions_list` p95 above 100 ms, `agent.p95`
+> above 50 ms, `frames.median` above 17 ms, every typed key at or above 16 ms. The same build moved `agent.p95` from 696
+> to 576 and `terminal.p95` from 49.7 to 59.9 between the two runs.
 
 **Review:** only the session's own tree is killed; a forced stop never leaves Error; the handle is released by the lock
 holder; a client id is checked and recorded under the operation lock, so nothing is delivered twice.
