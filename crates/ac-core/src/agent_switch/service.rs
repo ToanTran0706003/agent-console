@@ -2,11 +2,14 @@
 use super::brief::build_brief;
 use super::facts::{current_account, destination, input_for, provider, Destination};
 use super::mode::map_mode;
-use super::model::{HandoffLabels, HandoffPreview, SwitchBlock, SwitchTarget};
+use super::model::{
+    HandoffLabels, HandoffPreview, SwitchAgentInput, SwitchBlock, SwitchResult, SwitchTarget,
+};
 use crate::auth::{self, AuthState};
 use crate::model::{AgentKind, Provider, Session, SessionMode, SessionState};
 use crate::sessions::runtime::SessionRuntime;
-use crate::{Core, Result};
+use crate::sessions::runtime_chat::SwitchPlan;
+use crate::{Core, CoreError, Result};
 
 #[derive(Debug, Default)]
 pub struct SwitchService;
@@ -47,6 +50,48 @@ pub fn handoff_preview(
         blocked,
         old_agent_limited: session.switch.limit.is_some(),
     })
+}
+
+/// Switches session `id` as the user confirmed (S-SW-1, S-SW-4): the same checks as the preview, then the runtime
+/// switches at a turn boundary (`ChatRuntime::switch_to`). The target goes on with the model and effort it last had in
+/// this session (S-SW-9) and the mode of `map_mode`; an account switch keeps the session's own.
+pub fn switch_agent(core: &Core, id: &str, input: &SwitchAgentInput) -> Result<SwitchResult> {
+    if input.brief.len() > 64 * 1024 {
+        return Err(CoreError::Invalid("the brief is longer than 64 KiB".into()));
+    }
+    let session = core.sessions.get(id)?;
+    let target = &input.target;
+    let to = destination(core, &session, target)?;
+    if let Some(block) = blocked(core, &session, target, &to)? {
+        return Ok(SwitchResult::Refused { block });
+    }
+    let (model, effort, last) = if target.agent == session.agent {
+        (session.model.clone(), session.effort.clone(), None)
+    } else {
+        let row = to.parked.as_ref().or(to.last.as_ref());
+        (
+            row.and_then(|row| row.model.clone()),
+            row.and_then(|row| row.effort.clone()),
+            to.last.as_ref().and_then(|row| row.permission_mode),
+        )
+    };
+    let brief = (!input.brief.trim().is_empty()).then(|| input.brief.clone());
+    core.chat.switch_to(
+        id,
+        SwitchPlan {
+            to: target.agent,
+            account_id: to.account.map(|account| account.id),
+            resume_ref: to.parked.and_then(|row| row.agent_ref),
+            model,
+            effort,
+            mode: map_mode(session.permission_mode, target.agent, last).0,
+            handoff_id: brief.as_ref().map(|_| crate::ids::new_id()),
+            brief,
+            from: session.agent,
+            from_key: current_account(core, &session)?.unwrap_or_default(),
+            remind_on_reset: input.remind_on_reset,
+        },
+    )
 }
 
 /// The first reason, in `SwitchBlock` order, why the switch cannot happen now (S-SW-3, ARCHITECTURE §17.5). The CLI

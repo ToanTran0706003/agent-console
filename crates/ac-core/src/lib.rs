@@ -619,6 +619,15 @@ impl Core {
         })
     }
 
+    /// Moves a chat session to the agent or account the user confirmed, with the brief as confirmed (S-SW-1, S-SW-4).
+    pub fn switch_agent(
+        &self,
+        id: &str,
+        input: agent_switch::model::SwitchAgentInput,
+    ) -> Result<agent_switch::model::SwitchResult> {
+        agent_switch::service::switch_agent(self, id, &input)
+    }
+
     /// Ends a session's process and keeps its worktree and transcript: a chat session's agent (`ChatRuntime::sleep`),
     /// a terminal session's PTY. The mode picks the runtime because only that one owns the process.
     pub fn sleep_session(&self, id: &str) -> Result<Session> {
