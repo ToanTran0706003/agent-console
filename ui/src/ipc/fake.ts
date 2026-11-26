@@ -454,6 +454,24 @@ export class FakeApi implements Api {
       ? { hostId: "local", cpuPct: 18, freeRamMb: 9200, freeDiskGb: 120, blocked: null, suggested: true }
       : { hostId: host.id, cpuPct: null, freeRamMb: null, freeDiskGb: null, blocked: host.enabled ? "no_reading" : "disabled", suggested: false });
   }
+  private diskReports = new Map<string, import("../bindings/DiskReport").DiskReport>();
+  async diskScan(hostId: string): Promise<import("../bindings/OpJob").OpJob> {
+    this.log("diskScan", hostId);
+    const host = this.seed.hosts.find(h => h.id === hostId);
+    if (!host?.enabled || !["wsl", "ssh"].includes(host.kind)) throw new Error("[invalid] disk_scan_host");
+    if (!host.work_root || !validWorkRoot(host.work_root)) throw new Error("[invalid] disk_scan_work_root");
+    const found = this.seed.diskScans?.[hostId];
+    const report: import("../bindings/DiskReport").DiskReport = found ? structuredClone(found) : { hostId, ok: true, complete: true, scannedAt: "", top: [], cleanable: [], cleanableKb: 0 };
+    report.scannedAt = new Date().toISOString();
+    this.diskReports.set(hostId, report);
+    const job: import("../bindings/OpJob").OpJob = { id: crypto.randomUUID(), kind: "disk_scan", hostId, distro: null, phase: "done", bytesDone: null, elapsedS: 0, error: null, backupId: null };
+    (this.seed.opsJobs ??= []).push(job);
+    return structuredClone(job);
+  }
+  async diskReport(hostId: string): Promise<import("../bindings/DiskReport").DiskReport | null> {
+    this.log("diskReport", hostId);
+    return structuredClone(this.diskReports.get(hostId) ?? null);
+  }
   async devServers(hostId: string): Promise<import("../bindings/DevServer").DevServer[]> {
     this.log("devServers", hostId);
     if (hostId !== "local" && !this.seed.hosts.some(h => h.id === hostId)) throw new Error(`[not_found] not found: host ${JSON.stringify(hostId)}`);

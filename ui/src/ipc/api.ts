@@ -120,6 +120,8 @@ export interface Api {
   provisionTerminal(hostId: string, items: import("../bindings/ProvisionKey").ProvisionKey[], cols: number, rows: number, onData: (data: string) => void): Promise<string>;
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]>;
   opsJobCancel(id: string): Promise<void>;
+  diskScan(hostId: string): Promise<import("../bindings/OpJob").OpJob>;
+  diskReport(hostId: string): Promise<import("../bindings/DiskReport").DiskReport | null>;
   devServers(hostId: string): Promise<import("../bindings/DevServer").DevServer[]>;
   placementSuggest(agent: import("../bindings/AgentKind").AgentKind, repoId: string): Promise<import("../bindings/HostChoice").HostChoice[]>;
   backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed>;

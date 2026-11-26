@@ -1,6 +1,7 @@
 //! Explicit host operations, with injected process execution.
 pub mod backup;
 pub mod devservers;
+pub mod disk;
 pub mod placement;
 pub mod provision;
 pub mod wsl;
@@ -356,6 +357,7 @@ pub struct OpsService {
     slots: Arc<Mutex<HashMap<String, OpKind>>>,
     jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
     pub(crate) dev_servers: devservers::DevServerCache,
+    pub(crate) disk_reports: disk::DiskReports,
 }
 struct JobEntry {
     job: OpJob,
@@ -485,6 +487,7 @@ impl OpsService {
             slots: Default::default(),
             jobs: Default::default(),
             dev_servers: Default::default(),
+            disk_reports: Default::default(),
         }
     }
     pub fn guard(&self, host: &str, distro: Option<&str>, kind: OpKind) -> Result<OpSlot> {
