@@ -7,6 +7,21 @@ use ac_core::ops::{
 use tauri::AppHandle;
 
 #[tauri::command]
+pub async fn disk_scan(app: AppHandle, host_id: String) -> Result<OpJob, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.ops().disk_scan(&host_id)).await
+}
+
+#[tauri::command]
+pub async fn disk_report(
+    app: AppHandle,
+    host_id: String,
+) -> Result<Option<ac_core::ops::disk::DiskReport>, String> {
+    let core = state::core(&app)?;
+    blocking(move || Ok(core.ops().disk_report(&host_id))).await
+}
+
+#[tauri::command]
 pub async fn dev_servers(
     app: AppHandle,
     host_id: String,

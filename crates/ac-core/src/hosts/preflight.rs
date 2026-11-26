@@ -394,14 +394,15 @@ mod tests {
         let svc = HostService::new(Arc::new(Db::open_in_memory().unwrap()));
         let host = svc.add_ssh("fixture").unwrap();
         for (seconds, fresh) in [(599, true), (601, false)] {
-            svc.last_preflight.lock().unwrap().insert(
-                host.id.clone(),
-                (
-                    host.clone(),
-                    Preflight::default(),
-                    std::time::Instant::now() - Duration::from_secs(seconds),
-                ),
-            );
+            // Windows counts `Instant` from boot: in the first ten minutes such an old instant does not exist yet.
+            let Some(at) = std::time::Instant::now().checked_sub(Duration::from_secs(seconds))
+            else {
+                return;
+            };
+            svc.last_preflight
+                .lock()
+                .unwrap()
+                .insert(host.id.clone(), (host.clone(), Preflight::default(), at));
             assert_eq!(svc.latest_preflight(&host.id).unwrap().is_some(), fresh);
         }
     }

@@ -182,6 +182,8 @@ fn main() {
             commands::ops::ops_job_cancel,
             commands::ops::placement_suggest,
             commands::ops::dev_servers,
+            commands::ops::disk_scan,
+            commands::ops::disk_report,
             commands::ops::backup_need,
             commands::ops::backup_create,
             commands::ops::backup_list,

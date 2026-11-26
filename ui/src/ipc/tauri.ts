@@ -112,6 +112,8 @@ export class TauriApi implements Api {
   }
   opsJobs(): Promise<import("../bindings/OpJob").OpJob[]> { return invoke("ops_jobs"); }
   opsJobCancel(id: string): Promise<void> { return invoke("ops_job_cancel", { id }); }
+  diskScan(hostId: string): Promise<import("../bindings/OpJob").OpJob> { return invoke("disk_scan", { hostId }); }
+  diskReport(hostId: string): Promise<import("../bindings/DiskReport").DiskReport | null> { return invoke("disk_report", { hostId }); }
   devServers(hostId: string): Promise<import("../bindings/DevServer").DevServer[]> { return invoke("dev_servers", { hostId }); }
   placementSuggest(agent: import("../bindings/AgentKind").AgentKind, repoId: string): Promise<import("../bindings/HostChoice").HostChoice[]> { return invoke("placement_suggest", { agent, repoId }); }
   backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed> { return invoke("backup_need", { hostId, action }); }

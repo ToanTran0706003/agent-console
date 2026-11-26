@@ -661,7 +661,7 @@ disk_report(host_id: String) -> Option<DiskReport>;
 - An item is cleanable only if its kind is on the allowlist and, for `target/` and `node_modules/`, git ignores it and its
   worktree's session has no live process.
 
-- [ ] **Failing tests** (`// S-OPS-12`):
+- [x] **Failing tests** (`// S-OPS-12`):
   - `parse_disk_scan_fixture`;
   - `disk_scan_script_constant_read_only`;
   - `live_session_build_dir_not_cleanable`;
@@ -669,8 +669,19 @@ disk_report(host_id: String) -> Option<DiskReport>;
   - `timeout_gives_partial_report` (`complete: false`);
   - `scan_never_runs_by_itself`;
   - `fake_disk_scan_report` (`ui/src/ipc/fake.disk.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::disk`; `npm --prefix ui test -- src/ipc/fake.disk.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::disk`; `npm --prefix ui test -- src/ipc/fake.disk.test.ts`;
   `npm run check`.
+> NOTE (26/11, CEO): the script stops each part on its own clock (biggest folders 70 s, candidate sizes 30 s, git answers
+> 10 s; coreutils `timeout`, none on a host without it) and prints `@@partial` when one was cut, because
+> `OpsRunner::remote` returns no output once its own 120 s run out: that case is `ok: false` with empty lists and the
+> job's error key `op_disk_scan_failed`. The work folder is `$1`, echoed as `@@root`, and goes to `du` before `$HOME`:
+> GNU `du` counts a folder once across its arguments, so a work folder inside the home still gets its own two levels. The
+> home and the work folder themselves are left out of the 50. Live = the session has a process (`is_running`) or a state
+> that may still have one (starting, working, needs permission, waiting input, disconnected). A scan takes the ops slot
+> through `guard_snapshot` with no sessions: it only reads, so working agents do not block it; another op or a hold does.
+> Refused: `disk_scan_host` (not an enabled WSL or SSH host), `disk_scan_work_root` (no valid work folder). Reports stay
+> in memory, the last one per host. Extra test `failed_scan_is_reported_and_refusals`. The UI words for these keys come
+> with T18.
 
 ### Task M14-T13 (R): Cleanup
 

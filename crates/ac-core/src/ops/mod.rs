@@ -1,6 +1,7 @@
 //! Explicit host operations, with injected process execution.
 pub mod backup;
 pub mod devservers;
+pub mod disk;
 pub mod placement;
 pub mod provision;
 pub mod wsl;
@@ -356,6 +357,7 @@ pub struct OpsService {
     slots: Arc<Mutex<HashMap<String, OpKind>>>,
     jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
     pub(crate) dev_servers: devservers::DevServerCache,
+    pub(crate) disk_reports: disk::DiskReports,
 }
 struct JobEntry {
     job: OpJob,
@@ -485,6 +487,7 @@ impl OpsService {
             slots: Default::default(),
             jobs: Default::default(),
             dev_servers: Default::default(),
+            disk_reports: Default::default(),
         }
     }
     pub fn guard(&self, host: &str, distro: Option<&str>, kind: OpKind) -> Result<OpSlot> {
@@ -1181,12 +1184,16 @@ mod tests {
         assert_eq!(count.load(Ordering::SeqCst), 1);
         assert!(ops.guard("panic-job", None, OpKind::Cleanup).is_ok());
         assert_eq!(ops.ops_jobs().len(), 1);
+        // Windows counts `Instant` from boot: in the first ten minutes a result that old does not exist yet.
+        let Some(old) = Instant::now().checked_sub(Duration::from_secs(601)) else {
+            return;
+        };
         ops.jobs
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_mut(&job.id)
             .unwrap()
-            .finished = Some(Instant::now() - Duration::from_secs(601));
+            .finished = Some(old);
         let slot = ops.guard("new-job", None, OpKind::Backup).unwrap();
         let new = ops.start_job(
             OpKind::Backup,
@@ -1209,7 +1216,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_mut(&new.id)
             .unwrap()
-            .finished = Some(Instant::now() - Duration::from_secs(601));
+            .finished = Some(old);
         assert!(ops.ops_jobs().is_empty());
         ops.ops_job_cancel("missing");
     }

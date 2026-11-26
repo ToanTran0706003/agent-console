@@ -100,6 +100,8 @@ export type Seed = {
   backups?: import("../bindings/Backup").Backup[];
   /** S-OPS-9: the hosts `placementSuggest` ranks; absent = this computer suggested, every other host without a reading. */
   placement?: import("../bindings/HostChoice").HostChoice[];
+  /** S-OPS-12: what a scan of each host finds; `diskReport` stays null until `diskScan` ran for that host. */
+  diskScans?: Record<string, import("../bindings/DiskReport").DiskReport>;
   /** S-OPS-11: the listening ports `devServers` returns, any host. */
   devServers?: import("../bindings/DevServer").DevServer[];
   dirtyBackupHosts?: string[];
@@ -443,6 +445,26 @@ export function defaultSeed(): Seed {
       { hostId: "local", port: 5432, address: "0.0.0.0", pid: 3880, program: null, sessionId: null },
       { hostId: "wsl:Ubuntu", port: 3000, address: "0.0.0.0", pid: null, program: "node", sessionId: null },
     ],
+    diskScans: {
+      "wsl:Ubuntu": {
+        hostId: "wsl:Ubuntu", ok: true, complete: true, scannedAt: "",
+        top: [
+          { path: "/home/demo/work/ticket-12", kb: 6291456, category: null, sessionId: "s-ticket" },
+          { path: "/home/demo/work/ticket-12/target", kb: 5033164, category: null, sessionId: "s-ticket" },
+          { path: "/home/demo/work/uat-95", kb: 3355443, category: null, sessionId: "s-wait" },
+          { path: "/home/demo/.cache", kb: 2202009, category: null, sessionId: null },
+          { path: "/home/demo/work/uat-95/node_modules", kb: 1468006, category: null, sessionId: "s-wait" },
+          { path: "/home/demo/.npm", kb: 943718, category: null, sessionId: null },
+        ],
+        cleanable: [
+          { path: "/home/demo/.cache", kb: 2202009, category: "user_cache", sessionId: null },
+          { path: "/home/demo/.npm/_cacache", kb: 891289, category: "npm_cache", sessionId: null },
+          { path: "/home/demo/work/ticket-12/target", kb: 5033164, category: "build_output", sessionId: "s-ticket" },
+          { path: "/tmp/demo-build-2611", kb: 122880, category: "old_tmp", sessionId: null },
+        ],
+        cleanableKb: 2202009 + 891289 + 5033164 + 122880,
+      },
+    },
     backups: [
       { id: "demo-work-complete", hostId: "wsl:Ubuntu", hostName: "Ubuntu", kind: "work", reason: "manual", path: "C:/demo/backups/ubuntu/20261124-090000", bytes: 5308416, complete: true, createdAt: new Date(now - 3 * 3600000).toISOString(), worktrees: [
         { path: "/home/demo/work/api", sessionId: null, patchBytes: 4096, untrackedFiles: 3, skippedFiles: ["recordings/demo-video.mp4"], bundleCommits: 2, statusSkipped: null },
