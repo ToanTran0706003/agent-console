@@ -633,10 +633,22 @@ dev_servers(host_id: String) -> Vec<DevServer>;   // "local" or a WSL/SSH host; 
 **Behaviour (S-OPS-11):** a remote socket's pid is matched to a session only through the last watchdog scan's session tree
 (`owner_of`); a pid not in it is "ngoài app".
 
-- [ ] **Failing tests** (`// S-OPS-11`): `owner_by_session_tree_only`; `stale_scan_gives_no_owner`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::devservers`; `npm run check`.
+- [x] **Failing tests** (`// S-OPS-11`): `owner_by_session_tree_only`; `stale_scan_gives_no_owner`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::devservers`; `npm run check`.
 
-> BLOCKED: waits M13-T16 (`owner_of`, the watchdog scan) and M14-T10.
+> NOTE (26/11, CEO): a WSL or SSH host now reads `ss -ltnHp` (through `host_argv` and the host gate, like `host_ports`).
+> `remote_rows` gives each socket its pid and matches it only against `watchdog::session_tree`: the `owner_of` list of
+> the host's last watchdog scan, while that scan is at most two scan periods (40 s) old. A pid in it is that session's;
+> a pid outside it is "ngoài app"; without a fresh scan (none yet, a failed one, the watchdog off or no longer scanning)
+> no pid is given, so nothing says "ngoài app". `ss -p` names only the SSH user's own sockets; another user's socket
+> stays without a pid. The pid is the line's last `pid=`: `ss` prints a process name as it is, before its pid, so a
+> process named `a",pid=4321,` cannot borrow a session's pid; a socket shared by several processes gives the last one's
+> (the T10 test `parse_ss_ltnp_users_field` expects 98 now). The system resolvers stay out (`is_resolver`). No IPC
+> change: the T17 UI shows the owners as they come. Outside the list: `crates/ac-core/src/hosts/watchdog.rs`
+> (`History.scanned`, set by every scan; `session_tree`), `crates/ac-core/src/hosts/ports.rs` (`is_resolver` is
+> `pub(crate)`). Security review (CEO): one constant command with no user text, nothing of the output logged, read only
+> while the host is watched or runs a session. Red run: both tests failed on their assertions against empty stubs; the
+> name case failed against the first-`pid=` parsing.
 
 ---
 
