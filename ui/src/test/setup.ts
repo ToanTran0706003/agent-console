@@ -2,6 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { setLanguage } from "../i18n";
+// Component unit tests also mount DB children directly, without going through the lazy DbView entry.
+import "../i18n/db";
 
 // xterm needs what jsdom lacks (a canvas, matchMedia listeners, a layout), so every test that mounts the Terminal
 // tab gets this stand-in. TerminalView.test.tsx mocks the same modules itself, with a mock it can look into.

@@ -1,3 +1,4 @@
+import "../../i18n/db";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
 import type { DbCatalog } from "../../bindings/DbCatalog";

@@ -9,6 +9,7 @@ import { renderWithApi } from "../../test/render";
 import type { ConnectionDialog } from "./ConnectionDialog";
 import DbView from "./DbView";
 import { useDbWorkspace } from "../../state/dbWorkspace";
+import { setLanguage, t } from "../../i18n";
 
 const dialog = vi.hoisted(() => vi.fn<typeof ConnectionDialog>(() => null));
 vi.mock("./ConnectionDialog", () => ({ ConnectionDialog: dialog }));
@@ -51,6 +52,22 @@ async function openTable() {
 
 const runs = (api: FakeApi) => api.calls.filter(call => call.name === "dbRun");
 const tableSql = 'SELECT * FROM "public"."don_hang"';
+
+// S-DB-10: first render and subsequent language changes never expose untranslated DB keys.
+test("DbView renders both languages and switches vi to en without raw keys", async () => {
+  const api = new FakeApi();
+  renderWithApi(<DbView />, api);
+  await screen.findByRole("button", { name: "Kho bán hàng (production)" });
+  for (const language of ["vi", "en", "vi", "en"] as const) {
+    act(() => setLanguage(language));
+    expect(screen.getByRole("searchbox", { name: t("db.filter") })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\bdb\.(?:query|tree|connection|catalog|grid|ask|empty|choose|filter)[\w.]*/);
+    for (const element of document.querySelectorAll("[aria-label], [title], [placeholder]")) {
+      for (const attribute of ["aria-label", "title", "placeholder"]) expect(element.getAttribute(attribute) ?? "").not.toMatch(/^db\./);
+    }
+  }
+  expect(runs(api)).toHaveLength(0);
+});
 
 function wholeCatalog(api: FakeApi) {
   const schemas = api.seed.dbCatalog.get("db-production")!.get("banhang")!;

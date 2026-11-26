@@ -364,7 +364,7 @@ Song song (∥) với milestone khác: T02, T07–T10 (chỉ file trong `ui/src/
 - [x] M17-T09 Lưới: tải thêm không chép lại (hết O(n²)), sao chép vùng chọn kèm tiêu đề 5 dạng, Ctrl A, kéo chọn
 - [x] M17-T10 Lưới: tìm trong kết quả, ô giá trị có Sao chép + cây JSON, lọc nhanh theo cột (review bảo mật)
 - [x] M17-T11 Hỏi agent: giải thích, sửa lỗi, viết SQL từ mô tả; chọn phiên; mở SQL từ câu trả lời (không tự gửi, không tự chạy)
-- [ ] M17-T12 Đóng milestone (đo lại ngân sách hiệu năng, ảnh chụp)
+- [x] M17-T12 Đóng milestone (đo lại ngân sách hiệu năng, ảnh chụp)
 
 ### M18 — Trải nghiệm làm việc
 

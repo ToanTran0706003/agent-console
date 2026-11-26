@@ -260,7 +260,212 @@ Budgets from `docs/design/DB_CLIENT.md` §1b that DB-R1 touches. Measured agains
 |---|---|---|
 | Connect + schema tree of a database with 1 000 tables (connect, databases, schemas, objects of `public`) | ≤ 1 s | 36 ms |
 | DB-R2 first page (1 000 rows × 10 columns, from sending the run to receiving `DbRun` on a warm tab, `pgclient_run::first_page_of_one_thousand_rows_and_ten_columns`) | ≤ 150 ms | 9.44 ms on PostgreSQL 18.4 over loopback |
-| App start | unchanged (±5 %) | unchanged by construction: `PgClient::new` builds an empty map; no socket, task or pool exists before the first `db_databases` / `db_connection_test` (`pgclient_live` checks that saving opens no server connection). Migration 0012 (two tables, one index) runs once. |
+| App start | unchanged (±5 %) | Not timed in DB-R1. Structural evidence only: `PgClient::new` builds an empty map; no socket, task or pool exists before the first `db_databases` / `db_connection_test`. Fresh native timings are below. |
+
+### M17-T12 re-measurement (26/11/2026; accepted memory gap, full gate pending)
+
+Same-source production UI and the CEO-approved temporary control, prepared on `81d48107`; the final native binary uses integrated main `0bef0c32` (the intervening M15-T03 changes no UI source). Post-Find-fix UI/regression evidence uses integrated main `15fd2b19`; that M15-T04 merge changes handoff behavior, not the DB backend, so the same native binary is reused. Startup/CPU/catalog evidence predates the isolated Find reset, which runs only after the DB view opens; no startup or CPU remeasurement is implied. The control removes only the DB lazy entry/skeleton and eager DB translations, stays in the ignored task worktree, and is never committed. There is no historical pre-DB baseline: concurrent M12–M16/M19 changes would confound it. Per-resource gzip totals include each entry's static JS/CSS imports, excluding dynamic imports and shared eager resources from the incremental DB closure.
+
+| Measure | Budget | Observed |
+|---|---|---|
+| Eager DB growth | ≤ 5,120 bytes gzip | PASS: **2,898 bytes**, margin **2,222 bytes**; JS 529,624 production vs 526,726 control; both CSS 25,521 |
+| Incremental DB static closure, including CSS and Ask chunk | ≤ 409,600 bytes gzip | PASS: **178,114 bytes** |
+
+Raw final manifest/resource results and passing assertions: dossier `work/m17/t12-bundle-final.json` and `t12-bundle-find-fix.log`. The initial assertion failed at 9,825 bytes (`t12-bundle.json/log`), before the fix. The preview-height CSS correction measured 2,900/178,109 bytes (`t12-bundle-with-layout.log`, archived `t12-bundle-before-find-fix.json`); the closed-Find fix produces the final totals above. The native memory budget still fails and is explicitly accepted by CEO 16:59 below; this is not a passing memory claim.
+
+CEO 15:03 requested cause isolation before implementing a fix. A second control changes only the 20 numbered DB locale fragments to empty exports, preserving App and base locale files byte-for-byte. Eager JS/CSS totals 557,540 gzip bytes: 4,532 bytes saved versus production, but **5,293 bytes of DB growth remain**, exceeding 5,120 by 173 bytes. The required assertion failed (`t12-cause-control.json/log`); implementation stopped for the next CEO decision. This does not justify raising or rounding away the budget.
+
+CEO 15:06 then approved including DB-only base keys. The refined control proved the 2,903-byte boundary before production edits. All 277 moved keys and dynamic callers are recorded in `t12-all-locale-uses.json`; shell, skeleton, shared errors/rejections, workspace notices and chat/SQL actions stay eager. Both languages register synchronously in the lazy DbView chunk, without changing `t()` or adding a request. The cold-module assertion failed before this change and passed afterward; parity, placeholders and forbidden-copy checks cover every locale fragment, including the new DB folder. Final focused UI verification: 22 files, 279 tests passed (`t12-db-regression.log`).
+
+#### Native method and timing boundaries
+
+The testing-feature binary has its own compiled identifier `com.agentconsole.m17perf`, own seeded application data, in-memory SecretStore, nonexistent agent executable paths and own WebView profile. No real agent, credential store, saved user connection or PostgreSQL service was used. PostgreSQL 18.4 runs in a fresh owned initdb directory on port 62339, with 1,000 tables of ten integer columns. Only processes descended from the owned app PID are sampled; process command lines are never collected. App, WebView browser, renderer and GPU roles come from that WebView's CDP process inventory before detaching.
+
+Timing uses the production Vite output, with identical measurement-only instrumentation in the production/control preview. Tauri's native invoke property is read-only: an initial attempted wrapper did not hook calls and is excluded from command/memory proof. The final preview wraps the installed API's invoke call site without editing product source. Initial smoke also read FCP before WebView published it; the corrected harness waits for the actual PaintTiming entry. Startup uses twenty fresh processes, ten per variant, ABBA order after two discarded warmups; OS caches and the private WebView disk profile are warm. This is not the first WebView launch after a reboot.
+
+| Measure and start → end | Spec boundary / budget | Observed |
+|---|---|---|
+| Process spawn → WebView first-contentful-paint presentation | App startup, ±5%; PERF ≤1 s | Production median **652.65 ms**, p90 **699.40 ms**; control median 647.90 ms, p90 694.60 ms; **+0.733%**, PASS |
+| Process spawn → `.app` committed plus two animation frames | Additional ready-render check, ±5% | Production median 632.65 ms/p90 669.50 ms; control 623.25/659.30 ms; **+1.508%** |
+| Enter → return from empty `PgClient::new` | Separate construction proof, not startup paint | 10,000 samples: median **300 ns**, p90 **300 ns**, max 44,700 ns; runtime/SQLite/MemoryStore set up outside timing; no connection/query |
+| Cached DB shortcut → visible DB view plus two animation frames | Cached view first paint ≤300 ms | Five opens: **31.9–32.2 ms**, PASS |
+| First `db_databases` invoke → 1,000-table group committed plus two animation frames | Connect + schema tree ≤1 s | Five fresh processes: median **692.3 ms**, p90 **697.5 ms**, PASS; includes the driver's database/schema expansion |
+| DB shortcut → that same tree render | Whole first cold open, disclosed separately (CEO 15:48) | Median **1,022.8 ms**, p90 **1,030.9 ms**: **first cold open above 1 s**, known gap |
+| `db_run` invoke, before sending SQL → first 1,000×10 result committed plus two animation frames | Server answer → first-page paint ≤150 ms | Three detached runs: median **62.5 ms**, max **67.0 ms**, PASS as a conservative upper bound starting before the server answer; IPC answer → render was 22.7–28.1 ms |
+| Run button action → first-page render | Additional input/driver timing, not the server-answer boundary | Detached run 3: **65.1 ms**; earlier CDP-driven samples **114.2 ms** and **159.7 ms**, including actionability/pre-invoke time; both raw logs retained |
+| Animation-frame timestamps while scrolling 100,000×10 loaded rows | 60 fps, no frame >50 ms | Three detached runs, 239 frame intervals each: median **16.7 ms** (~60 Hz), highest frame **33.4 ms**, 20–23 DOM rows, PASS |
+| Settled empty query → 100,000×10 loaded result, app + all WebView descendants | Working-set growth ≤80 MiB | **FAIL:** 99.105 / 99.223 / 98.387 MiB; median **99.105**, max **99.223 MiB** |
+| Close query, DB view still visible/mounted → natural working-set recovery | Within baseline +15 MiB by 60 s | Run 3 still **+31.316 MiB at 60.899 s**; runs 1/2 last sampled +46.867/+43.895 MiB at 55.284/55.432 s (their first harness ended early; no 60-second claim for those runs) |
+| Three connected own fixtures, idle start → ≥300 seconds later | Average machine CPU <0.1% | Observer-disabled DB/control/DB/control: DB **0.066374% / 0.061271%**, mean **0.063822%**, both PASS; ≥306 s each. Earlier post-query diagnostic **0.212292% FAIL** is retained with method limitations below |
+
+Whole cold-open breakdown, five runs (median / p90, milliseconds): resource load **14.3 / 14.9**, last resource response → DB module evaluation **17.5 / 31.5**, DB module evaluation → first connect invoke **298.1 / 300.8**, total before that invoke **330.5 / 333.5**, connect → tree render **692.3 / 697.5**. Component medians are not additive. The delay is mostly after module evaluation; a later candidate is recorded in `docs/ideas/IDEAS.md`, as directed by CEO 15:48. No lazy-reveal redesign or budget increase is made here.
+
+#### Memory diagnostic: failed, not a passing reinterpretation
+
+The initial CDP-attached run grew **120.223 MiB**, above 80 MiB (`t12-native-grid-final-r2.log`). Sending Network.disable on a new CDP session may leave Playwright's primary session retaining responses, so that result is suspect and remains recorded. CEO 15:53 required three repeats with CDP/DevTools fully disconnected during the in-page load/scroll/recovery loop, plus a 100-row×10-column control. Tiny local preview milestone messages contain counts/timings only; the host samples the owned process tree. No forced GC, working-set trim or DB-view unload is used for budget measurements.
+
+The detached median remains **99.105 MiB**. The tiny control grows **16.570 MiB**, returning to +14.879 MiB after 33.421 s. The control is diagnostic context; it is **not subtracted** to pass the 80 MiB budget. Raw process samples, sampled peaks, renderer roles and recovery are in `t12-native-detached{1,2,3,control}.json` and `t12-memory-summary.json`. The dominant growth is in the renderer; run 1 example (MiB, sampled per-process peaks need not occur simultaneously):
+
+| Process | Start working set | Loaded | Sampled peak through recovery | After query close, 55.284 s |
+|---|---|---|---|---|
+| App | 54.66 | 56.42 | 56.64 | 56.52 |
+| WebView browser | 113.28 | 115.01 | 116.63 | 116.50 |
+| Renderer | 127.29 | 216.20 | 248.13 | 160.45 |
+| GPU | 76.14 | 78.65 | 80.34 | 77.61 |
+
+The third run's five-minute idle also fails: 0.212292% machine CPU over 305.446 s. Per-process CPU deltas: app 1.375 s, WebView browser 2.359375 s, renderer 2.125 s, GPU 1.8125 s, network service 0.109375 s, remaining descendants 0 s. The in-page measurement function has returned, with no measurement timer or CDP attachment during this interval; however, source review found the measurement-only paint MutationObserver still active. Its overhead has not been quantified, so this remains a raw failed diagnostic, not proof of product CPU attribution. CEO 16:13 approved a DB/control/DB/control comparison on the same binary/profile. Its first incomplete 122-second interval was stopped before a result was recorded; all four complete runs below disable that observer identically before idle. They use fresh processes and three connected fixtures without an earlier 100k query, so both observer state and prior result workload differ from the raw failed sample; neither is silently attributed as the sole cause.
+
+The four comparison runs (`t12-idle-abba.{json,log}`, `t12-idle-abba-summary.json`) completed at 16:40. No DB view or DB command occurs in either control; no SQL runs in any sample. CDP is disconnected throughout each five-minute interval. PID/birth sets and per-process CPU sums were checked after completion, with no hidden process churn.
+
+| Run | Seconds | Machine CPU | App CPU s | Browser CPU s | Renderer CPU s | GPU CPU s | Network CPU s | Other CPU s |
+|---|---|---|---|---|---|---|---|---|
+| DB 1 | 306.031 | 0.066374% | 1.234375 | 0.406250 | 0.328125 | 0.375000 | 0.062500 | 0.031250 |
+| No DB 1 | 305.891 | 0.100884% | 1.625000 | 0.953125 | 0.734375 | 0.343750 | 0.015625 | 0.031250 |
+| DB 2 | 306.020 | 0.061271% | 1.218750 | 0.218750 | 0.359375 | 0.375000 | 0.062500 | 0.015625 |
+| No DB 2 | 305.868 | 0.074498% | 1.265625 | 0.687500 | 0.328125 | 0.421875 | 0 | 0.031250 |
+
+DB mean **0.063822%**, control mean **0.087691%**; the two controls differ by **0.026386 percentage points**, while DB minus control is **−0.023868 percentage points**. There is no DB excess beyond the measured control noise, and both DB runs pass 0.1%. One no-DB control slightly exceeds that threshold: record this as intermittent shell/WebView baseline headroom, with a later candidate in IDEAS per CEO 16:13. No product CPU/timer change is justified by these measurements.
+
+#### Heap retention diagnostic, not working-set proof
+
+CEO 16:01 required read-only heap retention analysis before a product fix. CEO 16:35 refined the disk guard: diagnostics without a dependency/new target/full native rebuild may run at 12–15 GiB, with only one raw heap on disk at once, summarized and deleted before the next. The diagnostic completed at 16:43, outside the timing window and concurrently with the permitted CEO local build. Before each snapshot the disk guard passed; available disk went from 14.352 to 13.878 GiB across the job. Each snapshot's summary, root paths, byte size and SHA-256 are preserved; each exact owned raw file was then removed. The native app, preview and temporary PostgreSQL cluster were stopped afterward (13.960 GiB free). No user service/profile/secret was used.
+
+| Heap metric | Before query | 100,000×10 loaded | After close/recovery |
+|---|---|---|---|
+| JavaScript used | 10.5265 MiB | 20.0138 MiB | 10.5895 MiB |
+| JavaScript committed | 11.6328 MiB | 20.8828 MiB | 11.6328 MiB |
+| Embedder heap used | 2.8255 MiB | 4.8552 MiB | 2.4845 MiB |
+| Unique row-data graph | 0 | 8.45942 MiB | **0** |
+| RowStore nodes | 0 | 101 | **0** |
+| DOM nodes (`Memory.getDOMCounters`) | 927 | 1113 | 943 |
+| React fiber nodes / shallow bytes | 938 / 97,552 B | 1616 / 168,064 B | 814 / 84,656 B |
+| Map/Set objects / own + backing-table shallow bytes | 170 / 32,520 B | 176 / 33,000 B | 172 / 32,376 B |
+
+Loaded row ownership is the current React props/hooks/context and `run.results`, as expected. The unique graph contains 100,100 page/row arrays, 100,100 backing arrays and 100,009 cell strings. Strings account for **1.96983 MiB**; stores/arrays together account for **6.48959 MiB**. Shared values are counted once. The analyzer's assertion-red/green self-check covers shared values and tracing the newest page-chain head rather than the oldest page. These are shallow byte sums over the row-data graph, not dominator retained sizes or physical working set. No Find/filter/preview is activated by this workload; no additional independent row-data copy is found. Catalog/cache maps are already present at baseline, and their shallow table totals remain nearly unchanged; this does not claim a separate retained-size measurement for every cache entry.
+
+After close, **zero RowStore nodes and zero row-data strings/arrays remain**; JavaScript used is only **0.06297 MiB** above baseline. The earlier suspicion that the measurement loop's DOM variable retained result pages is not supported by this snapshot. Heap snapshots may trigger collection: these results prove live ownership/release in this diagnostic, **not natural working-set recovery**. The failed CDP-free 99.105 MiB median / +31.316 MiB at 60.899 s remains unchanged. The much smaller live heap points toward transient allocation, collection policy or renderer reservation, but does not yet prove an engine root cause. Per CEO 16:01(4), no product memory patch is justified yet; results and a proposal for allocation sampling were reported for a CEO decision. Evidence: `t12-native-retention.{json,log}`, `t12-heap-{before,loaded,recovery}.heapsnapshot.summary.json` and matching analysis logs. At that point no product patch had been approved; the later allocation diagnostic and CEO 16:59 ruling below supersede that decision state. Full review/merge gates remain pending; M17-T12 is not complete.
+
+#### Allocation diagnostic and CEO memory ruling (26/11 16:59)
+
+Read-only V8 allocation sampling covers the explicit query, all pages and the three-second settle: 100,000×10 versus 100×10, with CDP attached for this diagnostic only. Sample interval is 16 KiB, including objects subsequently collected by minor/major GC; no collection is requested. These are estimated cumulative allocations, **not live heap, process growth or expected working-set savings**. Frame self sizes exclude children and are summed once, with their sum checked against the original profile. See the [DevTools HeapProfiler protocol](https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/js_protocol.pdl). Source contexts identify the compiled frames below; all byte values use MiB.
+
+| Sampled allocation owner | 100,000×10 | Tiny control |
+|---|---:|---:|
+| All sampled allocations | 68.55554 | 1.94340 |
+| Cell JSX mapping (`DbView` line 19, column 5294) | 14.18783 | 0.06257 |
+| Unattributed `(V8 API)` | 8.77607 | Not sampled |
+| Tooltip (`U`, index line 126, column 47870) | 3.34804 | 0.06256 |
+| React DOM prop updates (`cp`, index line 9, column 7985) | 3.19249 | 0.01563 |
+| React fiber creation (`Li`, index line 8, column 30001) | 2.24132 | 0.03134 |
+
+An unsampled frame is **not proof of zero allocation**. The V8 API bucket does not separately identify IPC payload strings or JSON parsing; no exact split is claimed. Page/store/array live ownership was measured separately above (6.48959 MiB, fully released); its cumulative allocation is not separately attributable in this sample. Native layout/paint allocation is outside the JavaScript sampler and remains unmeasured. Evidence: `t12-allocation-{100k,tiny}.profile.json`, matching summaries and `t12-allocation-comparison.json`.
+
+The evidence-supported minimal fix is the closed Find reset: `useGridFind` used a fresh empty array after every page even while Find was closed, causing an extra whole-grid commit. The real `ResultsGrid` Profiler test failed with **2 commits instead of 1** before the one-line reference-preserving reset (`t12-find-allocation-red.log`). CEO 16:59 approved that fix. Its expected saving is one redundant grid commit per page; a byte saving is not assumed. Targeted regression and three natural repeats plus the tiny control are still pending the CEO gate and the ≥12 GiB guard. No interning, compression, forced GC or working-set trim is introduced.
+
+CEO 16:59 ruled that **working set remains the 80 MiB growth / +15 MiB recovery metric**. Private bytes accompany it for every run; they do not replace it. Even though run 3 private recovery is only +6.758 MiB, loaded private growth is still 93–97 MiB. If the fresh post-fix median/recovery still fails, closeout must explicitly retain an accepted memory-budget gap in TRACEABILITY, the raw failures and a single follow-up in IDEAS. No passing memory claim or task tick follows from this diagnostic alone.
+
+#### Original CDP-free process working set and private bytes
+
+MiB; each cell is start / loaded / final recovery. These are the original runs, not a post-fix result. All process kinds, including helpers and services, are included; per-role sums are asserted against each total. Run 1/2 recovery ends at 55.284/55.432 seconds, run 3 at 60.899 seconds, tiny control at 33.421 seconds. Sampled peaks and process IDs/birth times remain in the raw artifacts.
+
+| Run | Process | Working set | Private bytes |
+|---|---|---:|---:|
+| 1 | app | 54.656 / 56.418 / 56.520 | 17.297 / 17.602 / 17.270 |
+| 1 | conhost.exe | 8.383 / 8.383 / 8.363 | 1.406 / 1.406 / 1.367 |
+| 1 | browser | 113.277 / 115.012 / 116.500 | 32.504 / 34.395 / 32.570 |
+| 1 | msedgewebview2.exe | 10.039 / 10.039 / 12.887 | 2.621 / 2.621 / 3.172 |
+| 1 | GPU | 76.137 / 78.652 / 77.605 | 120.852 / 129.223 / 171.828 |
+| 1 | network.mojom.NetworkService | 39.062 / 43.188 / 43.336 | 12.898 / 13.191 / 12.832 |
+| 1 | storage.mojom.StorageService | 20.141 / 20.203 / 20.188 | 7.484 / 7.492 / 7.398 |
+| 1 | renderer | 127.289 / 216.195 / 160.453 | 75.945 / 162.145 / 102.191 |
+| 1 | **Total** | 448.984 / 548.090 / 495.852 | 271.008 / 368.074 / 348.629 |
+| 2 | app | 52.328 / 53.992 / 53.773 | 17.094 / 16.984 / 16.402 |
+| 2 | conhost.exe | 8.371 / 8.371 / 8.352 | 1.406 / 1.406 / 1.371 |
+| 2 | browser | 116.180 / 117.156 / 119.680 | 34.688 / 34.590 / 33.062 |
+| 2 | msedgewebview2.exe | 10.043 / 10.043 / 12.891 | 2.629 / 2.629 / 3.176 |
+| 2 | GPU | 76.113 / 79.441 / 75.922 | 120.496 / 131.090 / 119.695 |
+| 2 | network.mojom.NetworkService | 39.066 / 43.207 / 43.348 | 12.906 / 13.180 / 12.855 |
+| 2 | storage.mojom.StorageService | 20.137 / 20.195 / 20.180 | 7.492 / 7.496 / 7.398 |
+| 2 | renderer | 128.688 / 217.742 / 160.676 | 76.688 / 161.059 / 103.035 |
+| 2 | **Total** | 450.926 / 550.148 / 494.820 | 273.398 / 368.434 / 296.996 |
+| 3 | app | 54.309 / 55.582 / 55.832 | 17.457 / 16.516 / 16.590 |
+| 3 | conhost.exe | 8.383 / 8.383 / 8.367 | 1.402 / 1.402 / 1.367 |
+| 3 | browser | 115.953 / 117.953 / 120.406 | 33.996 / 34.855 / 33.094 |
+| 3 | msedgewebview2.exe | 10.051 / 10.051 / 12.898 | 2.648 / 2.648 / 3.199 |
+| 3 | GPU | 76.223 / 77.246 / 76.570 | 120.734 / 125.805 / 115.371 |
+| 3 | network.mojom.NetworkService | 39.055 / 43.172 / 43.523 | 12.855 / 13.148 / 13.070 |
+| 3 | storage.mojom.StorageService | 20.133 / 20.203 / 20.180 | 7.488 / 7.500 / 7.398 |
+| 3 | renderer | 127.754 / 217.656 / 145.398 | 75.375 / 163.359 / 88.625 |
+| 3 | **Total** | 451.859 / 550.246 / 483.176 | 271.957 / 365.234 / 278.715 |
+| control | app | 54.457 / 55.711 / 55.543 | 16.852 / 17.766 / 16.723 |
+| control | conhost.exe | 8.375 / 8.375 / 8.355 | 1.402 / 1.402 / 1.367 |
+| control | browser | 113.691 / 114.461 / 115.484 | 34.152 / 34.129 / 34.242 |
+| control | msedgewebview2.exe | 10.055 / 10.055 / 18.574 | 2.652 / 2.652 / 3.516 |
+| control | GPU | 74.672 / 77.375 / 77.016 | 118.484 / 125.500 / 118.191 |
+| control | network.mojom.NetworkService | 39.129 / 43.098 / 43.234 | 12.949 / 13.117 / 13.129 |
+| control | storage.mojom.StorageService | 20.168 / 20.230 / 20.234 | 7.473 / 7.480 / 7.484 |
+| control | renderer | 130.879 / 138.691 / 127.863 | 79.137 / 85.719 / 74.047 |
+| control | **Total** | 451.426 / 467.996 / 466.305 | 273.102 / 287.766 / 268.699 |
+
+Run 1 has a GPU private-byte rise during recovery (+50.977 MiB), so its larger total is reported rather than hidden by a renderer-only total. Run 3 total private growth is +93.277 MiB loaded and +6.758 MiB recovered, while working set is +98.387/+31.316 MiB. The tiny control is context and is not subtracted from the budget result. Evidence: `t12-native-detached{1,2,3,control}.json`, `t12-memory-summary.json` (all-process sums verified).
+
+#### Post-fix natural repeats (26/11 17:08–17:14)
+
+Same isolated native binary/profile and query shape, production UI rebuilt with the closed-Find no-op; CDP disconnected throughout loading, scroll and recovery. Three fresh processes plus a tiny control. No collection, trim or DB-view unload is requested. The previous failures remain above. All four harness runs exit 0 because measurements are collected without aborting on the already-known memory miss; exit 0 does not mean the memory budget passed.
+
+| Run | WS loaded growth MiB | WS recovery growth MiB | Final recovery s | Private loaded growth MiB | Private recovery growth MiB |
+|---|---:|---:|---:|---:|---:|
+| 1 | 96.492 | 29.535 | 61.348 | 92.629 | 6.953 |
+| 2 | 94.699 | 26.719 | 61.208 | 90.566 | 5.359 |
+| 3 | 94.668 | 30.309 | 61.098 | 86.883 | 4.543 |
+| control | 9.992 | 14.352 | 27.825 | 8.504 | -3.703 |
+
+**Accepted memory-budget gap, CEO 16:59:** post-fix working-set growth median **94.699 MiB**, max **96.492 MiB**, exceeds 80 MiB; every final recovery is still **+26.719 to +30.309 MiB** after 61.098–61.348 s. No sample within 60 s reaches +15 MiB, and the final samples after 60 s are disclosed rather than presented as an exact 60-second measurement. Tiny-control growth is **9.992 MiB**, not subtracted. Private growth also remains above 80 MiB (86.883–92.629 loaded), despite recovering to +4.543–6.953 MiB. Working set remains the budget metric. The Find fix proves one fewer commit per append; the difference from the earlier cohort is descriptive, not an isolated causal byte-saving estimate. TRACEABILITY retains this accepted gap, with a single IDEAS follow-up for per-cell elements, a shared tooltip and transient IPC strings.
+
+Other freshly observed bounds: first-page invoke-to-paint 71.4 / 85.2 / 74.4 ms (all below 150); scroll max 17.0 / 17.2 / 19.3 ms (all below 50). CPU was not remeasured here; the completed observer-disabled ABBA evidence remains above. Native apps, owned preview and temporary PG were stopped at window end. Disk stayed 14.323→14.295 GiB during the four runs, above the 12 GiB diagnostic guard; the quiet window was announced on BOARD and no other M17 heavy job ran.
+
+MiB per process, each cell start / loaded / final recovery; all-process sums are asserted.
+
+| Run | Process | Working set | Private bytes |
+|---|---|---:|---:|
+| 1 | app | 54.344 / 55.980 / 55.746 | 16.715 / 17.203 / 16.246 |
+| 1 | conhost.exe | 8.391 / 8.391 / 8.371 | 1.402 / 1.402 / 1.367 |
+| 1 | browser | 115.137 / 115.984 / 116.809 | 34.543 / 34.531 / 32.715 |
+| 1 | msedgewebview2.exe | 10.051 / 10.051 / 12.887 | 2.645 / 2.645 / 3.184 |
+| 1 | GPU | 74.617 / 77.965 / 76.906 | 118.602 / 126.367 / 115.227 |
+| 1 | network.mojom.NetworkService | 39.469 / 43.496 / 43.527 | 13.211 / 13.422 / 12.965 |
+| 1 | storage.mojom.StorageService | 20.160 / 20.223 / 20.211 | 7.512 / 7.516 / 7.426 |
+| 1 | renderer | 129.156 / 215.727 / 146.402 | 75.730 / 159.902 / 88.184 |
+| 1 | **Total** | 451.324 / 547.816 / 480.859 | 270.359 / 362.988 / 277.312 |
+| 2 | app | 54.203 / 56.230 / 55.797 | 16.383 / 17.270 / 16.469 |
+| 2 | conhost.exe | 8.391 / 8.391 / 8.371 | 1.379 / 1.379 / 1.344 |
+| 2 | browser | 114.887 / 115.930 / 116.922 | 33.633 / 34.504 / 32.691 |
+| 2 | msedgewebview2.exe | 10.055 / 10.055 / 12.879 | 2.645 / 2.645 / 3.191 |
+| 2 | GPU | 76.090 / 77.625 / 76.680 | 120.418 / 126.234 / 115.453 |
+| 2 | network.mojom.NetworkService | 39.496 / 43.203 / 43.531 | 13.188 / 13.109 / 12.949 |
+| 2 | storage.mojom.StorageService | 20.145 / 20.211 / 20.188 | 7.500 / 7.508 / 7.402 |
+| 2 | renderer | 131.180 / 217.500 / 146.797 | 77.793 / 160.855 / 88.797 |
+| 2 | **Total** | 454.445 / 549.145 / 481.164 | 272.938 / 363.504 / 278.297 |
+| 3 | app | 54.352 / 55.973 / 55.855 | 16.504 / 16.816 / 16.457 |
+| 3 | conhost.exe | 8.387 / 8.387 / 8.371 | 1.406 / 1.406 / 1.371 |
+| 3 | browser | 114.949 / 115.633 / 117.004 | 34.707 / 34.551 / 32.867 |
+| 3 | msedgewebview2.exe | 10.047 / 10.047 / 12.871 | 2.637 / 2.637 / 3.168 |
+| 3 | GPU | 76.477 / 77.246 / 76.371 | 124.016 / 126.078 / 115.199 |
+| 3 | network.mojom.NetworkService | 39.531 / 43.238 / 43.621 | 13.289 / 13.211 / 13.074 |
+| 3 | storage.mojom.StorageService | 20.176 / 20.234 / 20.211 | 7.504 / 7.508 / 7.406 |
+| 3 | renderer | 132.121 / 219.949 / 152.043 | 77.016 / 161.754 / 92.078 |
+| 3 | **Total** | 456.039 / 550.707 / 486.348 | 277.078 / 363.961 / 281.621 |
+| control | app | 52.387 / 53.633 / 53.465 | 16.711 / 17.379 / 16.551 |
+| control | conhost.exe | 8.387 / 8.387 / 8.367 | 1.410 / 1.410 / 1.371 |
+| control | browser | 114.793 / 115.379 / 116.414 | 34.324 / 34.254 / 34.332 |
+| control | msedgewebview2.exe | 10.055 / 10.055 / 18.574 | 2.645 / 2.645 / 3.508 |
+| control | GPU | 76.156 / 76.066 / 76.578 | 120.449 / 124.438 / 119.027 |
+| control | network.mojom.NetworkService | 39.574 / 43.730 / 43.652 | 13.332 / 13.738 / 13.547 |
+| control | storage.mojom.StorageService | 20.168 / 20.227 / 20.230 | 7.469 / 7.473 / 7.477 |
+| control | renderer | 130.461 / 134.496 / 129.051 | 76.707 / 80.215 / 73.531 |
+| control | **Total** | 451.980 / 461.973 / 466.332 | 273.047 / 281.551 / 269.344 |
+
+Evidence: `t12-native-detachedfix{1,2,3,control}.json`, `t12-detached-fix{1,2,3,control}.log`, `t12-memory-fix-summary.json`, `t12-find-fix-disk.log`; regression **6 files / 73 tests passed** (`t12-find-grid-green.log`). Final production bundle: eager DB growth **2,898 gzip bytes** (2,222-byte margin), DB closure **178,114 bytes**, both pass; `t12-bundle-find-fix.log`. Final typecheck/Vite build passes (`t12-production-build-find-fix.log`). Full gate and CEO review/approval/merge remain pending.
 
 ## Not measured
 
@@ -269,3 +474,6 @@ Budgets from `docs/design/DB_CLIENT.md` §1b that DB-R1 touches. Measured agains
 - Streaming throughput with a real agent.
 - A soak with toasts on after the fix: it would pop about four toasts a second on the desktop. The unit test covers
   their handles.
+
+
+Fresh branch full gate (26/11 19:36, integrated main `1b85307e`): `leads/check.sh` through `rust_slot.sh` exited 0; 77 Rust summaries / 2483 passed / 0 failed / 32 configured ignored, 277 UI files / 3373 tests passed (211.65 s), fmt, clippy, typecheck, 18 script tests, traceability and the run-specific temporary-directory guard passed. Log: dossier `work/m17/t12-full-check.log`; C: 17.872 -> 17.964 GiB. CEO review/its final gate/merge remain pending. This check does not change the accepted memory-budget failure above.

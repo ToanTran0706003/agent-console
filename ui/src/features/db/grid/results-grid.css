@@ -222,7 +222,7 @@
 .db-grid-preview {
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   max-height: 50%;
   min-height: 0;
   min-width: 0;
@@ -260,8 +260,9 @@
 .db-grid-head-filtered .db-grid-column > .tooltip-trigger { height: 36px; flex: 0 0 36px; align-content: center; }
 .db-grid-quick-filter { width: 100%; min-width: 0; height: 28px; flex: 0 0 28px; font-weight: 400; overflow-x: clip; text-overflow: ellipsis; }
 .db-grid-preview-actions { display: flex; flex: 0 0 auto; gap: var(--space-1); }
+.db-grid-preview-actions [aria-pressed="true"] { background: var(--accent); color: var(--foreground); box-shadow: inset 0 0 0 1px var(--border); }
 .db-grid-value-note { margin: 0; padding: var(--space-1) var(--space-2); color: var(--muted-foreground); }
-.db-json-tree { flex: 1 1 240px; min-height: 72px; overflow: auto; font-family: var(--font-mono); }
+.db-json-tree { flex: 1 1 240px; min-height: 0; overflow: auto; font-family: var(--font-mono); }
 .db-json-node { position: absolute; inset-inline: 0; display: flex; align-items: center; gap: var(--space-1); min-width: 0; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; cursor: default; }
 .db-json-node:hover { background: var(--hover-fill); }
 .db-json-node:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; background: var(--accent); }
