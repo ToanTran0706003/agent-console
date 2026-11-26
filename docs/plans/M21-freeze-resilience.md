@@ -1,0 +1,1500 @@
+# M21 — Chống đơ (freeze resilience, never slower) Implementation Plan
+
+After hours of use, no chat or terminal session may stop taking input or showing output without an error and a way
+out, and nothing may get slower. The user saw another desktop agent app do exactly that (chat and terminal silent until
+a wait or a restart; its own traces show a 32 s renderer hang and a self-reload), and this app had one such freeze
+already (`docs/reviews/PERF.md`, "Fixed: unpaced streaming overflowed the window's thread and stopped IPC"). M21 removes
+the causes found by two read-only audits and proves with a soak that every budget holds and no number is worse than
+`main` before M21.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development or superpowers:executing-plans.
+> Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:**
+- **Window traffic** (S-RS-1, 2): every event to the window is paced and merged; a failed or overflowing send ends in
+  one resync instead of a silent drop; large tool inputs and diffs cross IPC as heads, the full row on request.
+- **Locks and database** (S-RS-9, 10): no terminal output waits on another session's start, a kill or the database;
+  Compact and long deletes run in steps.
+- **Terminal** (S-RS-3, 4, 5): one writer thread per PTY, keys never wait on the database or a full pipe; output
+  re-attaches by itself; a view that cannot attach says so; flow control; scrollback ≤ 100 000 lines.
+- **Chat** (S-RS-6, 7, 8): Stop answers within 1 s and ends a stuck agent; a silent agent is shown with two ways out;
+  exits are seen even when a child keeps stdout open.
+- **Interface** (S-RS-12..24): deadlines with Thử lại on the calls that block the next step; the sent message shows at
+  once and a send never stays stuck; markdown by block while streaming; no per-keystroke storage writes; errors isolated
+  per part; "Tải lại cửa sổ" that keeps sessions; a heartbeat that offers a reload when the window hangs; plain keys
+  typed in a terminal stay in it.
+- **Speed** (S-RS-11): the freeze soak proves the budgets and "never slower than `main`".
+
+**Done criteria:**
+- T10b: `MODE=freeze MINUTES=60` and `MODE=soak MINUTES=20` on the M21 build: every number ≤ its budget and ≤ the worst of
+  the three T10a baseline runs; no IPC answer over 2 s; no failed emit in the app log.
+- Freeze tests named in the tasks, among them `a_burst_of_session_changes_reaches_the_window_merged`,
+  `failed_send_stops_then_one_resync_then_flow` (T01a), `other_terminals_output_flows_while_a_report_waits_for_the_database`
+  (T02a), `write_returns_while_the_pipe_is_blocked` (T03), `a_subscriber_that_fails_is_dropped_and_reported_once` (T04a),
+  `stop_answers_while_a_send_waits_for_the_codex_thread` (T05a), `own_message_visible_before_the_core_answers` (T06b),
+  `streaming_reparses_only_the_last_block` (T07a), `plain_keys_typed_in_a_terminal_reach_the_terminal` (T09).
+- `npm run check` is green, and `node scripts/traceability.mjs --check` passes with S-RS-1..24 covered.
+
+**Speed budgets** (PERF.md "M21", added by T00):
+
+| Kind | Budget |
+|---|---|
+| Terminal key → character on screen, 10 sessions under heavy load | ≤ 50 ms p95 |
+| One key in the chat composer (Event Timing duration) | ≤ 16 ms p95 |
+| Click Send → own message shown | ≤ 100 ms |
+| Agent text → on screen | ≤ 50 ms p95 |
+| IPC answer during the freeze soak | ≤ 100 ms p95, none over 2 s |
+| Scrolling / streaming | median frame ≤ 17 ms (exists) |
+| Open / switch session | ≤ 300 ms (exists) |
+| One IPC read | ≤ 100 ms (exists) |
+| Not slower than `main` | every M21 number ≤ the worst of the 3 baseline runs (T10a) |
+
+**Architecture (where the work lands):**
+- `src-tauri/src/bridge.rs`: one ordered, paced queue for every event (`Coalescing`, `WindowSink`, `window-resync`).
+- `crates/ac-core/src/agents/cap.rs`: IPC heads (`ipc_item`); `session_transcript_item` for the stored row.
+- `crates/ac-core/src/pty.rs`: a writer thread per PTY, subscriptions with `pty_detach` and `pty-lost`, acks and
+  watermarks; `sessions/terminal.rs`: reports outside `trackers`, an in-memory key route.
+- `crates/ac-core/src/storage.rs`, `db/`: incremental vacuum in steps, deletes in batches.
+- `crates/ac-core/src/sessions/runtime_chat/`, `agents/process.rs`: Stop without the operation lock, forced end,
+  `session_agent_restart`, the exit waiter, `stalled_since`, idempotent sends.
+- `ui/src/ipc/deadline.ts` (`withDeadlines`), `features/chat/send.ts` + `PendingSend.tsx`, `markdownBlocks.ts`,
+  `app/ErrorBoundary.tsx` per part, `app/reload.ts`, `app/globalErrors.ts`, `src-tauri/src/ui_heartbeat.rs`.
+
+**Tech stack:** Rust (ac-core, rusqlite, tokio), Tauri 2.12.6 (`WebviewWindow::reload()`; `tauri-plugin-dialog`
+2.8.4 already in `src-tauri/Cargo.toml`), React 19 + TS, Vitest, the fake agent `crates/ac-core/src/bin/fake_agent.rs`.
+**No new crate, no new windows-sys feature and no npm package.** ARCHITECTURE §1 is unchanged.
+
+**Spec:** `docs/product/SPEC.md` §27 S-RS-1..24 (added by T00; §26 stays reserved for M20). Amended: S-HD-5 (S-RS-9),
+S-TM-1 (S-RS-5), S-CH-16 (S-RS-17), S-GL-14 (S-RS-18), S-SE-6 (S-RS-23), S-CH-7 (S-RS-24).
+
+**Source:** the user, 26/11/2026: the freeze request and "phải nhanh, không chậm rì" (dossier
+`~/.claude/dossiers/agent-console/2026-11-26-chong-do/request.md`); the audit in the same folder (`audit.md`); two
+planner drafts (`plan-rust.md`, `plan-ui.md`), merged here with the CEO rulings below.
+
+## CEO rulings (26/11/2026)
+
+These settle the planners' questions (Appendix B); a ruling wins over any task text that disagrees.
+
+1. **Hung window (T08b):** ask with a system dialog, **Tải lại cửa sổ** / **Chờ thêm**, as VS Code and Chrome do. Never
+   reload by itself: a long but finite hang recovers on its own and keeps open dialogs and unsaved editors.
+2. **Compact (T02b):** step-wise incremental vacuum, not VACUUM on a second connection: WAL allows one writer, so writes
+   on the shared connection would wait while holding its mutex and fail with "database is locked".
+3. **Stop (T05a):** 500 ms to take the operation lock, then a 10 s grace, then the agent's process tree is ended.
+4. **Silent agent (T05b, T05c):** 5 minutes without output in any turn, neutral wording, nothing automatic.
+5. **Permission inputs are never cut over IPC** (security): the card shows a head with "Hiện đầy đủ" and a shell command
+   whole (T01a, T07a).
+6. **Text deltas stay at 30 ms.** Lower `FLUSH` to 16 ms only if T10a's baseline misses the agent-text budget.
+7. **Sends are idempotent:** `session_send` takes a client id; a repeat of a settled id returns the first answer and
+   sends nothing, so "Gửi lại" can never send twice (core in T05a, UI in T06b).
+8. **Deadlines (T06a)** start from the values in the task; T10a measures p99 per blocking command and T06a sets each
+   deadline to at least max(3 × p99, the core's own wait for that call).
+9. **"Hiện đầy đủ" for capped tool inputs and diffs** ships in T01b, the same lane as T01a, so a head never ships
+   without a way to see the rest.
+10. **Follow-ups, not in M21** (T00 writes them to `docs/ideas/IDEAS.md`): the remote terminal start holding `trackers`
+    (`terminal.rs:2748`); the team task paste on the shared tick thread (`terminal.rs:1284`); a dropped agent line over
+    64 MB (`process.rs:16`); `app_first` chords taken from terminal programs (Ctrl+B, Ctrl+K/N/P, Alt+digits); one batched
+    `transcript-appended` event for a burst of rows; WebView2
+    `ProcessFailed` handling through `webview2-com` if T08b's manual check shows that `reload()` cannot recover a
+    looping renderer (a new direct dependency: needs the user's approval).
+11. **A crash during a batched delete** may leave a truncated session the user had asked to delete: accepted, with a
+    `ponytail:` comment, instead of a "deleting" column and a migration.
+12. **Queued messages after a forced stop** stay queued; the head goes out at the next send or restart (T05a records
+    what the code does today in its notes).
+
+## Global Constraints
+
+- AGENTS.md applies in full: test first; exact names; ts-rs for every IPC type; a FakeApi implementation for every new
+  command in the same task; `t()` with vi and en keys; `ac-core` without tauri; `CREATE_NO_WINDOW`; `PathBuf` only.
+- **No new dependency.** ARCHITECTURE §1 is unchanged.
+- **No real CLI in tests.** Chat tests use the fake agent; terminal tests use the existing PTY seams and fixtures.
+- **Never slower.** Every task states its latency effect. A task that touches a hot path (every R task, T06b, T07a,
+  T07b) also runs `MODE=freeze MINUTES=3 CHECK=1 BASELINE=<T10a json> node tools/e2e-soak.mjs`: every number ≤ its
+  budget and ≤ the worst baseline run.
+- **Red by assertion (M16 rule).** A new function, field or command lands in the test commit as a stub that returns a
+  neutral value; a red caused by a compile or import error is not a red.
+- **Nothing by itself.** No resend, restart, reload or kill without a user click, except the forced end that follows a
+  Stop the user pressed (S-RS-6).
+- **At most once.** A send with a client id reaches the agent at most once (ruling 7); typed keys are never logged
+  (S-UB-14).
+- **Strings.** Each task owns `ui/src/i18n/settings/rs<nn>.{vi,en}.ts` (keys `rs.*`). The T08b dialog is a system dialog
+  from the core: its vi/en text is picked in Rust by `settings.language.resolved()`, as `src-tauri/src/tray.rs` does,
+  and still goes through the wording review. The app never shows the word "Orca".
+- **Naming.** T08b's mechanism is the "heartbeat": "watchdog" already names the M13 host watchdog.
+- **Quality bar.** Every task with a visible change has a Benchmark line, a Vietnamese wording review and a UX review
+  (empty, loading, error, keyboard, focus, screen reader names, IME), and screenshots light/dark × vi/en.
+- **Order with M20:** M21 first (CEO recommendation 26/11/2026; the user may move M20 earlier). M21 uses today's
+  tokens and components and M20 restyles what M21 adds. Appendix A lists the files both touch.
+- **Shared files** (`src-tauri/src/main.rs`, `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/{api,tauri,fake}.ts`,
+  `crates/ac-core/src/sessions/mod.rs`, `ui/src/features/terminal/TerminalView.tsx`, `ui/src/state/wire.ts`, i18n):
+  append only; the first task to merge wins and the other rebases.
+
+## Lanes and order
+
+**R** = the Rust lane (CEO session "Bàn giao 19-11"; it also takes the two small UI tasks that finish its own
+features). **U** = the UI lane (Codex lead, BOARD prefix `M21U`). **L** = docs and measurement.
+
+| Task | Lane | Goal | Depends | Flags |
+|---|---|---|---|---|
+| T00 | L | Docs: SPEC §27, PERF budgets, accepted gaps, ROADMAP, IDEAS | – | – |
+| T10a | U | Freeze soak harness + baseline on `main` (3 runs) | T00 | – |
+| T01a | R | Paced bridge, `window-resync`, IPC heads, `session_transcript_item` + FakeApi | T10a | security · public API |
+| T01b | R | `window-resync` listener; "Hiện đầy đủ" for capped tool rows | T01a | – |
+| T02a | R | Locks: reports outside `trackers`, spawn and kill outside the registries, `session_focus` | T10a | – |
+| T02b | R | Compact in steps, session delete in batches | T10a | DB · data loss |
+| T03 | R | One writer thread per PTY, key route without DB, UI one write in flight | T02a | security · process leaks |
+| T04a | R | Output recovery: `pty_detach`, `pty-lost`, inline Retry | T03, T01a, T06a | public API |
+| T04b | R | Flow control (acks, watermarks), scrollback ≤ 100 000 | T04a | – |
+| T05a | R | Stop never waits; forced end; `session_agent_restart`; idempotent `session_send` + FakeApi | T10a | data loss · money · process leaks |
+| T05b | R | Exit by process waiter; `Session.stalled_since` | T05a | shared types |
+| T05c | R | Stall notice and frozen banner in chat | T05b | – |
+| T06a | U | One deadline table; open, cards and reconnect end in an error with Thử lại | T10a | – |
+| T06b | U | Send: own message at once, "Đang gửi…" after 300 ms, uncertain state, idempotent Gửi lại | T06a, T05a | data · money |
+| T09 | U | Plain keys typed in a terminal stay in it; a card takes the cursor only from an idle box | T10a | – |
+| T07a | U | Markdown by block while streaming; permission input head and its own clock; cap on the open session | T06b | data · security |
+| T07b | U | Debounced drafts; width saved on release; terminal theme only on a real change; ledger throttle; meeting grouping | T06b, T09 | data |
+| T08a | U | Errors isolated per part, reset on switch, "Tải lại cửa sổ", global error handlers | T07b | data (reload) |
+| T08b | U | Heartbeat: the core pings, the UI answers, a system dialog after 30 s | T08a | new internal IPC |
+| T10b | U | Closing soak, PERF before/after | all | – |
+| T11 | L | Close the milestone | all | – |
+
+**Waves:**
+- **W0:** T00 → T10a. The baseline is recorded before any fix merges.
+- **W1, R lane** (one worker, in this order): T05a → T02a → T01a → T03 → T02b → T05b → T01b → T05c → T04a → T04b.
+  T05a goes first because T06b needs its client id.
+  The chains inside it: terminal T02a → T03 → T04a → T04b (they share `pty.rs` and `terminal.rs`); chat T05a → T05b →
+  T05c; T01a → T01b. T04a waits for T06a's `deadline.ts`.
+- **W1, U lane** (serial): T06a → T09 → T06b (after T05a merged, for the client id) → T07a → T07b → T08a → T08b.
+- **W2:** T10b → T11.
+
+**Verification:** the task's named tests, then `npm run check`, then the 3-minute freeze soak when the task touches a
+hot path. Tests in `src-tauri` run with `cargo test -p agent-console -- <tests>`; `ac-core` tests with
+`cargo test -p ac-core --all-features -- <tests>` (Cargo takes one positional filter, so several go after `--`).
+
+## Tasks
+
+### Task M21-T00 (L): Docs
+
+**Files:** `docs/plans/M21-freeze-resilience.md` (this file), `docs/plans/ROADMAP.md`, `docs/product/SPEC.md` (§27),
+`docs/reviews/PERF.md` ("M21 budgets"), `docs/product/TRACEABILITY.md` (one "Accepted gap: planned in M21-Tnn" line per
+S-RS id, regenerated), `docs/ideas/IDEAS.md` (ruling 10).
+
+- [x] SPEC §27 "Freeze resilience" with S-RS-1..24; each item names what it amends, as §24 does.
+- [x] PERF.md "M21 budgets (S-RS-11)" under Budgets (the table above); T10a adds the method and the baseline.
+- [x] TRACEABILITY accepted gaps; `node scripts/traceability.mjs`, then `--check` green.
+- [x] ROADMAP: the M21 row and its task list.
+- [x] IDEAS: the follow-ups of ruling 10.
+- [x] **Verify:** `node scripts/traceability.mjs --check`; `npm run check`.
+
+### Task M21-T10a (U): Freeze soak harness and baseline on `main`
+
+**Files:**
+- `tools/e2e-soak.mjs` (`MODE=freeze`, `CHECK=1`, `BASELINE=<json>`).
+- `crates/ac-core/src/bin/fake_agent.rs` (`AC_FAKE_STAMP=1`: each text delta carries the wall-clock ms).
+- `docs/reviews/PERF.md` (§ "M21 freeze soak": method and baseline).
+
+**Depends:** T00. Runs before any other M21 task merges. It starts from the scripts of the baseline measured on `main` on
+26/11/2026 (implement dossier, `work/m21/`), which used the same load.
+
+**Load (`MODE=freeze`):**
+- `CHATS` (10) chat sessions at `PACE_MS` 0 with `AC_FAKE_LOOP`, on a recorded Claude turn whose tool rows are repeated
+  `TOOLS` times (default 20; fixture unverified).
+- `TERMS` (3) terminal sessions flooding output (a `for /L` echo loop).
+- One idle terminal and one chat open in the UI, with the GPU renderer off for the run.
+
+**Measured inside the page, with CDP detached as today:**
+1. IPC: `settings_get` and `sessions_list` every 250 ms; p50, p95, max, and the count of answers over 2 s.
+2. Key → echo: a marker typed into the open terminal every 500 ms, timed until it appears in the terminal rows.
+3. Composer key: Event Timing (`PerformanceObserver`, type `event`, keydown and input) duration while typing 20 keys/s.
+4. Send → shown: click Send, until the user message is in the transcript DOM.
+5. Agent text → screen: `Date.now() - stamp` when a stamped delta is in the DOM.
+6. Frames: rAF intervals during streaming (median).
+7. Open or switch a session: the `e2e-perf.mjs` method.
+8. Failed emits: the app log's "could not emit" lines, expected 0 (log path unverified).
+9. Deadlines (ruling 8): p99 of each command in T06a's table (`session_open`, `session_transcript_page`,
+   `session_reconnect`, `session_send`; `session_permission` and `session_answer_question` when the fake agent asks).
+   A command the load cannot produce is written "not measured", and T06a keeps its table value.
+
+Each number: at least 30 samples, with median, p95 and max.
+
+**Pass rule:** `CHECK=1` exits 1 when a number is over its budget or above the worst of the three baseline runs in
+`BASELINE`.
+
+- [ ] **Verify:** three baseline runs on `main` (`MINUTES=10`), pasted into PERF.md before any other M21 task merges;
+  `npm run check`.
+
+### Task M21-T01a (R): Every window event paced; heads over IPC; recover from a failed emit
+
+**Where it is today:**
+- `src-tauri/src/bridge.rs:20-36` paces `assistant-delta` only (30 ms).
+- Every other event goes out at once, one posted message each (`bridge.rs:109-112`).
+- `TauriSink::emit` logs a failed emit and drops it (`bridge.rs:12-17`).
+- `sessions/mod.rs:1725-1729` emits each appended row as stored. S-HD-4 allows up to 64 KiB per string value of a tool input and 512 KiB per diff (`agents/cap.rs:9-11`).
+- Pages carry the same rows (`SessionService::open`, `sessions/mod.rs:1564`).
+
+**Files:**
+- `src-tauri/src/bridge.rs`.
+- `crates/ac-core/src/agents/cap.rs`.
+- `crates/ac-core/src/sessions/mod.rs`: emit and pages through the heads; `transcript_item`.
+- `crates/ac-core/src/db/sessions.rs`: one-row read (the `queries` module of `sessions/mod.rs`; alias unverified).
+- `src-tauri/src/commands/sessions.rs`, `src-tauri/src/main.rs`.
+- `ui/src/ipc/{api,tauri,fake}.ts` (the event map gets `window-resync`).
+- New tests: `ui/src/ipc/fake.resilience.test.ts`, `crates/ac-core/tests/ipc_heads.rs`.
+
+**Depends:** T10a. **Flags:** security (permission inputs) · public API (new event, new command).
+
+**Interfaces:**
+```rust
+// bridge.rs
+trait WindowSink: Send + Sync {
+    fn send(&self, ev: &CoreEvent) -> bool;  // TauriSink: app.emit(..).is_ok()
+    fn resync(&self) -> bool;                // app.emit("window-resync", ()).is_ok()
+}
+pub struct Coalescing { /* one ordered queue, the existing flusher thread */ }
+const FLUSH: Duration = Duration::from_millis(30);      // deltas: unchanged
+const EVENT_GAP: Duration = Duration::from_millis(16);  // a non-delta event within 16 ms of the last send waits for the next flush
+const MAX_PENDING: usize = 1_000;                        // above it: queue dropped, one window-resync instead
+const RESYNC_RETRY_MS: [u64; 5] = [50, 100, 200, 500, 1_000]; // then every 1 000 ms
+fn merge_key(ev: &CoreEvent) -> Option<(&'static str, String)>;
+//   SessionChanged(id), QueueChanged / CommandsChanged / ModelsChanged (session_id), TeamChanged (lead_id),
+//   SettingsChanged / UsageChanged / ProjectsChanged / LostChanged (one each).
+//   A newer event replaces the pending one and moves to the end.
+//   TranscriptAppended, SessionRemoved, LoginEnded and LedgerChanged never merge.
+
+// agents/cap.rs
+pub const IPC_VALUE_HEAD: usize = 8 * 1024;  // bytes of each string of a ToolStarted input sent to the window
+pub const IPC_DIFF_HEAD: usize = 32 * 1024;  // bytes of a FileChanged diff sent to the window
+pub fn ipc_item(item: &TranscriptItem) -> TranscriptItem;
+//   cap_text / cap_json on those two fields only; PermissionRequested and every other event unchanged
+
+// sessions/mod.rs
+pub fn transcript_item(&self, id: &str, seq: i64) -> Result<TranscriptItem>;  // the stored row (S-HD-4 caps only)
+
+// IPC
+session_transcript_item(id: String, seq: i64) -> TranscriptItem;
+// event `window-resync`, payload null
+```
+```ts
+sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem>;
+```
+
+**Behaviour:**
+- **Leading edge:** a non-delta event when nothing went out in the last `EVENT_GAP` is sent at once, after the pending deltas (today's order rule).
+- **Bursts:** within the gap, events wait, merge per `merge_key`, and go 16 ms after the last send.
+- **Deltas:** unchanged (merge per message, `FLUSH`).
+- **Failed send or overflow** (a `send` returns false, or more than `MAX_PENDING` events wait):
+  - the failed event and everything pending are dropped;
+  - the flusher retries `resync()` on `RESYNC_RETRY_MS`;
+  - meanwhile new events only merge, bounded by `MAX_PENDING`;
+  - after the resync is accepted, flow resumes.
+  - Logging: one `tracing::warn!` per failure streak, with counts only, never payloads.
+- **Heads:**
+  - The window gets `ipc_item` of each appended row and of every row of `open`, `transcript_page` and `task_transcript`. The database and the core keep the stored row.
+  - Internal readers that need stored rows use the `queries` functions directly; the dev lists them in the PR (unverified which).
+  - The "Hiện đầy đủ" button that loads the stored row is T01b, in the same lane: T01a and T01b ship in the same release, so no head ships without a way to see the rest (ruling 9).
+- **Permission requests:** `PermissionRequested` is never cut for IPC. The user approves what the card shows.
+
+**Latency:**
+- An isolated event: 0 added (leading edge, guarded by `a_lone_event_after_quiet_goes_at_once`).
+- An event inside a burst: ≤ 16 ms.
+- Deltas: unchanged 30 ms.
+- Large tool rows get smaller, so they arrive sooner.
+
+- [ ] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
+  - **`bridge.rs`, with a test window that records sends and can refuse them:**
+    - `a_burst_of_session_changes_reaches_the_window_merged`: 1 000 `SessionChanged` for 10 ids inside one gap reach the window as ≤ 11 sends, each id's last snapshot. Red today: 1 000 sends.
+    - `failed_send_stops_then_one_resync_then_flow`: a window that refuses 3 sends; then no send until one `resync`, exactly one, then the next event. Red: the stub sends on and never resyncs.
+    - `slow_window_never_holds_more_than_max_pending`: 50 000 rows through a window that takes 1 ms per send; the queue stays ≤ `MAX_PENDING` and one resync is sent. Red: the queue is unbounded.
+  - **`tests/ipc_heads.rs`:**
+    - `appended_tool_input_reaches_the_window_as_a_head`: a Write with 60 KiB of content is emitted as ≤ 8 KiB plus "… [+N]". Red: 60 KiB emitted.
+    - `pages_carry_heads`: the same for `open` and `transcript_page`. Red.
+    - `transcript_item_returns_the_stored_row`. Red: the stub returns NotFound.
+  - **`fake.resilience.test.ts`:** `fake_session_transcript_item`. Red: the stub throws "not built".
+  - **Guards (green before and after):**
+    - `a_lone_event_after_quiet_goes_at_once` (≤ 5 ms);
+    - `merged_session_change_never_overtakes_its_row`;
+    - `permission_request_is_never_cut_for_the_window`;
+    - the two existing `bridge.rs` delta tests.
+- [ ] **Verify:** `cargo test -p agent-console -- bridge::`; `cargo test -p ac-core --all-features --test ipc_heads`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`; freeze soak (3 min).
+
+**Review:**
+- A card never arrives before its row.
+- Every drop is followed by exactly one resync.
+- Only snapshot events merge.
+- No payload is logged.
+- Permission inputs are whole.
+
+### Task M21-T01b (R): The window re-reads after a resync; capped tool rows show all on request
+
+**Files:**
+- `ui/src/state/wire.ts`, `ui/src/state/wire.resync.test.ts` (new).
+- `ui/src/features/chat/ToolRunGroup.tsx`, `ui/src/features/chat/ToolRunGroup.showall.test.tsx` (new).
+- `ui/src/i18n/settings/rs01.{vi,en}.ts` (new).
+
+**Depends:** T01a.
+
+**Behaviour:**
+- **Resync** (S-RS-1):
+  - On `window-resync`, the window re-reads `sessionsList` into the sessions store, the open session's newest page with
+    `sessionTranscriptPage(id, null)` (which marks nothing read) and its queue with `sessionQueueList(id)`.
+  - Pending draft deltas older than that page are dropped.
+  - A resync that arrives while one is running is merged into one more pass.
+  - Mounted terminals re-attach themselves (T04a).
+- **Hiện đầy đủ** (S-RS-2, ruling 9):
+  - A tool input value or a diff that ends with the cap marker `… [+N]` shows **Hiện đầy đủ ({n} ký tự)** under it, n
+    being the full length (the head's characters plus N).
+  - A click calls `sessionTranscriptItem(sessionId, seq)` once and shows that row's text in place (component state; the
+    store keeps the head), with **Thu gọn** to go back.
+  - While it loads the button is busy (`aria-busy`); a failure shows inline "Không tải được: {title}" with Thử lại.
+  - A row cut at storage (S-HD-4) comes back with the same marker: the button then goes away and the head stays.
+  - **Benchmark:** GitHub does not render a large diff until "Load diff" is clicked, and says so; nothing is cut silently.
+
+**Latency:** none on the normal path; a full row is read only on a click.
+
+**Interfaces:**
+```ts
+// ToolRunGroup.tsx
+export function cappedBy(text: string): number | null;  // N of a trailing "… [+N]", else null
+```
+
+Strings (`rs01`):
+
+| Key | vi | en |
+|---|---|---|
+| `rs.tool.showAll` | Hiện đầy đủ ({n} ký tự) | Show all ({n} characters) |
+| `rs.tool.showLess` | Thu gọn | Show less |
+| `rs.tool.loadFailed` | Không tải được: {title} | Couldn't load it: {title} |
+
+- [ ] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
+  - `wire.resync.test.ts`:
+    - `resync_reloads_sessions_open_page_and_queue_once`. Red: no listener, 0 calls.
+    - `resync_during_a_reload_runs_one_more_pass`.
+  - `ToolRunGroup.showall.test.tsx`:
+    - `capped_input_shows_all_on_request`: a Write whose content ends with "… [+52000]"; a click calls
+      `sessionTranscriptItem` once and shows the whole content. Red: the stub `cappedBy = () => null` shows no button.
+    - `capped_diff_shows_all_on_request`.
+    - `failed_load_shows_inline_retry`.
+    - `row_capped_at_storage_keeps_its_head`: the row comes back with the same marker; the button goes away.
+- [ ] **Verify:** `npm --prefix ui test -- src/state/wire.resync.test.ts src/features/chat/ToolRunGroup.showall.test.tsx`; `npm run check`.
+
+**Review:**
+- The button never shows for a text that only contains "… [+" in the middle.
+- The full row is read once per click, never on render.
+- Keyboard: focus stays on the button after loading; the longer text is announced politely.
+
+### Task M21-T02a (R): Terminal output and IPC never wait on another session's start, a kill or the database
+
+**Where it is today:**
+- `sessions/terminal.rs:1906-1933`: `on_output` reports each activity (a database read and write) while the reader holds the global `trackers` lock (comment at :1911-1914). Every other terminal's reader then waits (its hook takes `trackers`, :3654), and so does the 500 ms tick (:1287).
+- `terminal.rs:3639-3669`: `start_locked` holds `trackers` across `self.pty.open` (ConPTY plus CreateProcess).
+- `pty.rs:661-668`: `forget` holds `entries` across `Entry::kill`, which runs `taskkill` (:271-274).
+- `src-tauri/src/commands/sessions.rs:134-137`: `session_focus` takes `focused` on an async worker. `focused` is held across the database wait in `append_event_after_commit` (`sessions/mod.rs:1640-1641`).
+
+**Files:** `crates/ac-core/src/sessions/terminal.rs`, `crates/ac-core/src/pty.rs`, `src-tauri/src/commands/sessions.rs`,
+`src-tauri/src/commands/db.rs` (`db_split`).
+
+**Depends:** T10a.
+
+**Interfaces:**
+```rust
+// terminal.rs
+struct ActivityTracker { /* + */ report: Arc<Mutex<()>> }  // keeps one session's reports in order
+struct Reports { activities: Vec<Activity>, delivered: bool /* team.terminal_delivered */ }
+fn on_output(&self, id: &str, tracker: &mut ActivityTracker, bytes: &[u8]) -> Reports;  // decides only
+fn send_reports(&self, id: &str, reports: Reports);  // after `trackers` is released, holding only the tracker's `report`
+// The on_bytes hook (start_locked) and the tick thread:
+//   lock trackers → decide → clone and lock `report` → drop trackers → send_reports.
+//   Lock order trackers → report everywhere; nothing takes trackers inside a report.
+// start_locked: insert the tracker under `trackers`, release it, then `self.pty.open(..)`;
+//   on error remove the tracker only if its `run` is this run's.
+// test_output seam follows the hook path.
+
+// pty.rs
+pub fn forget(&self, key: &str) -> Result<()>;  // remove the slot under `entries`, then kill after releasing it
+#[cfg(test)] pub(crate) before_kill: Mutex<Option<SpawnHook>>;  // like before_spawn
+
+// commands/sessions.rs
+session_focus: blocking(move || { core.sessions.set_focused(id); Ok(()) }).await
+
+// commands/db.rs
+#[tauri::command] pub async fn db_split(sql: String) -> Vec<DbStatement>;  // async: the parse leaves the main thread; the UI is unchanged
+```
+Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) also holds `trackers` across a WSL list read and the spawn: a follow-up (ruling 10).
+
+**Latency:** lower. The normal path adds one uncontended mutex per read.
+
+- [ ] **Failing tests** (`// S-RS-10`):
+  - `other_terminals_output_flows_while_a_report_waits_for_the_database` (`terminal.rs`):
+    - setup: another thread holds `core.db.conn()`; a Codex tracker gets an OSC 7501 `working` (its report waits for the database);
+    - assertion: `test_output("two", b"x")` returns within 100 ms.
+    - Red: it waits for `trackers` until the database is released.
+  - `pty_spawn_does_not_hold_trackers`: `before_spawn` holds the spawn of session one; `trackers.try_lock()` succeeds within 100 ms. Red.
+  - `forget_does_not_hold_entries_while_killing` (`pty.rs`): `before_kill` pauses `forget("one")`; `is_alive("two")` answers within 50 ms. Red.
+  - `session_focus_runs_through_blocking` and `db_split_is_async`: src-tauri source checks, as
+    `password_never_logged_ipc_pass_through` does. Red.
+  - **Guards:** `hook_and_tracker_lock_orders_never_deadlock`, `one_read_of_many_osc_states_makes_one_report`, `round1_launch_preparation_does_not_lock_other_trackers`, `slow_spawn_does_not_block_other_keys`, `kill_all_skips_ptys_forgotten_before_their_turn`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- sessions::terminal pty::`; `cargo test -p agent-console -- session_focus_runs_through_blocking db_split_is_async`; `npm run check`; freeze soak (3 min).
+
+**Review:** lock order; no report reordered within a session; a failed spawn removes only its own tracker.
+
+### Task M21-T02b (R): Compact in steps; session delete in batches
+
+**Where it is today:**
+- `storage.rs:83-85`: Compact is one `VACUUM` under the shared connection; S-HD-5 says "other database work waits".
+- `db/mod.rs:64-66`: one connection.
+- `db/sessions.rs:245-266`: `delete` is one transaction. `DELETE FROM sessions` cascades to every transcript row, and each deleted row fires `session_search_delete` (`0015_search_status.sql:24`).
+
+**Files:**
+- `crates/ac-core/src/storage.rs`.
+- `crates/ac-core/src/db/mod.rs` (`init`).
+- `crates/ac-core/src/db/sessions.rs`.
+- `crates/ac-core/src/sessions/mod.rs` (`delete_inner` calls the batches before `db::sessions::delete`).
+- `crates/ac-core/tests/db_steps.rs` (new).
+
+**Depends:** T10a. **Flags:** DB (a PRAGMA, no schema migration) · data loss (review).
+
+**Interfaces:**
+```rust
+// storage.rs
+pub const COMPACT_STEP_PAGES: u32 = 2_048;  // 8 MiB at 4 KiB pages
+pub(crate) fn compact_with(db: &Db, dir: &Path, free_bytes: Option<u64>) -> Result<CompactResult>;
+//   auto_vacuum NONE (a database made before M21):
+//     PRAGMA auto_vacuum = INCREMENTAL; VACUUM;  — once, holding the connection as today
+//   INCREMENTAL:
+//     loop { db.conn(); PRAGMA incremental_vacuum(COMPACT_STEP_PAGES); release }
+//     until PRAGMA freelist_count = 0; then wal_checkpoint(TRUNCATE)
+// db/mod.rs init: a new database (user_version 0) gets PRAGMA auto_vacuum = INCREMENTAL before the first migration
+//   (unverified: whether journal_mode = WAL must come after it; if VACUUM cannot change auto_vacuum under WAL,
+//    the first compact runs with journal_mode DELETE and switches back to WAL, all under the held connection)
+
+// db/sessions.rs
+pub(crate) const DELETE_BATCH: usize = 2_000;
+pub(crate) fn delete_transcript_in_batches(db: &Db, session_id: &str) -> Result<()>;
+//   oldest first, one short transaction per batch, the connection released between batches
+```
+- Amends S-HD-5: the first Compact converts the database and other work waits, as before; later ones give space back while the app works.
+- Known limit, with a `ponytail:` comment: a crash between batches leaves the session in the list with only its newest rows. The user had asked to delete it.
+
+**Latency:** none on the normal path. Compact and delete stop other work for at most one step.
+
+- [ ] **Failing tests** (`// S-RS-9`):
+  - `second_compact_never_holds_the_connection_long` (`storage.rs`):
+    - setup: 40 MB of deleted rows; a first compact; refill and delete again.
+    - assertion: during the second compact, the longest wait of another thread for `db.conn()` is ≤ 50 ms.
+    - Red: one `VACUUM` holds the connection for the whole run.
+  - `new_database_frees_pages_in_steps`: `PRAGMA auto_vacuum` reads 2. Red: 0.
+  - `deleting_a_long_session_lets_other_work_run` (`tests/db_steps.rs`): 50 000 rows; the longest `db.conn()` wait is ≤ 100 ms; afterwards no transcript row and no search row is left. Red: one transaction.
+  - **Guards:** `compact_keeps_every_row`, `compact_shrinks_after_delete`, `compact_refused_without_space`, and the S-HD-1 backup tests.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- storage::`; `cargo test -p ac-core --all-features --test db_steps`; `npm run check`.
+
+**Review:** the batches delete rows of the session being deleted and nothing else; the first-compact conversion; the S-HD-5 wording.
+
+### Task M21-T03 (R): A keystroke never takes a blocking thread, never reads the database, never blocks on a full pipe
+
+**Where it is today:**
+- `src-tauri/src/commands/pty.rs:79-83`: one `spawn_blocking` per key.
+- `terminal.rs:7948-7954`: `Core::pty_write` reads the session from the database for every key. Worker permits read the lead's session too (`terminal.rs:3504-3532`).
+- `pty.rs:601-621`: a blocking write under the `writer` lock, with no timeout.
+- `TerminalView.tsx:244-250`: each key is its own `ptyWrite`, several can be in flight (so two can be written out of order), and errors are swallowed at :247 and :249.
+
+**Files:**
+- `crates/ac-core/src/pty.rs`.
+- `crates/ac-core/src/sessions/terminal.rs` (route cache, `Core::pty_write`, the pinned body in `password_never_logged_ipc_pass_through`).
+- `crates/ac-core/src/error.rs` (three codes).
+- `src-tauri/src/commands/pty.rs`.
+- `ui/src/features/terminal/TerminalView.tsx`.
+- `ui/src/features/terminal/TerminalView.input.test.tsx` (new).
+- `ui/src/i18n/settings/rs03.{vi,en}.ts` (new), plus the error-code titles wherever `error_codes_have_vi_and_en` reads them (file unverified).
+
+**Depends:** T02a. **Flags:** security (typed passwords: S-UB-14) · process leaks.
+
+**Interfaces:**
+```rust
+// pty.rs — one writer thread per PTY, made in open_checked; it ends when the PTY's writer is dropped (exit, kill, forget)
+pub const INPUT_QUEUE: usize = 256;
+pub const INPUT_STALL: Duration = Duration::from_secs(5);
+pub const WRITE_WAIT: Duration = Duration::from_secs(30);  // write_gated only, as agents/process.rs
+enum InputJob {
+    Keys { data: String, permits: Vec<OperationPermit> },  // permits dropped after the write, as today
+    Gated { data: String, taken: Arc<AtomicBool>, reply: mpsc::Sender<Result<()>> },
+}
+pub fn write(&self, key: &str, data: &str) -> Result<()>;  // try_send only: never blocks
+//   [pty_exited] / [pty_not_found] as today;
+//   [pty_input_stalled] when the write in flight is older than INPUT_STALL or the queue is full;
+//   [pty_input_failed] after the thread's last write failed (the thread then ends).
+// The thread takes one job and joins the Keys jobs already queued behind it into one write.
+pub(crate) fn write_gated(&self, key: &str, data: &str, gate: &mut dyn FnMut() -> Result<()>) -> Result<()>;
+//   contract unchanged (agents::is_unsent): the gate runs on the caller's thread, then a Gated job,
+//   then a wait ≤ WRITE_WAIT; a job whose caller gave up is never written (the `taken` rule of LineWriter)
+#[cfg(test)] fn writer_for_test(&self, key: &str, sink: Box<dyn Write + Send>);
+// close_writer_for_test stops the thread: the next write fails at once (S-UB-14 test)
+
+// terminal.rs
+struct InputRoute { key: String, hosts: Vec<String> }
+// TerminalRuntime.routes: Mutex<HashMap<String /* session id */, InputRoute>>; set by attach, removed by forget
+impl Core { pub fn pty_write(&self, session_id: &str, data: &str) -> Result<()>; }
+//   quick → as today;
+//   route → permits_for_hosts(route.hosts) (in memory) + pty.write;
+//   no route → [pty_not_attached]; no database read on any path
+
+// commands/pty.rs (the body the S-UB-14 test pins; the error mapping matches the form commands/mod.rs's tests accept, unverified)
+let core = state::core(&app)?; core.pty_write(&session_id, &data).map_err(|error| ipc_error(&error))
+```
+```ts
+// TerminalView write(): keys typed while one ptyWrite is in flight are joined and sent when it settles;
+// with none in flight they go at once. A copy-mode exit (sessionScroll) stays first in the same chain.
+// A rejection shows one inline status line, translated through describeError, until a write succeeds:
+//   vi "Không gửi được phím tới terminal: {title}" / en "Keys could not reach the terminal: {title}"
+```
+
+**Latency:**
+- An idle key loses the thread-pool hop, the database read and the permit read, so it is faster than `main`.
+- Keys are joined only while a write is in flight.
+- Proof: `write_returns_while_the_pipe_is_blocked`, plus the soak's key → echo p95 ≤ 50 ms and ≤ baseline.
+
+- [ ] **Failing tests** (`// S-RS-3`):
+  - **`pty.rs`, with a gated sink like `GatedSink` in `agents/process.rs`:**
+    - `write_returns_while_the_pipe_is_blocked`: 100 writes return in < 50 ms in total. Red: the first write blocks.
+    - `keys_queued_during_a_write_go_out_as_one_write_in_order`: the sink sees `["a", "bc"]`. Red: three calls, each blocking.
+    - `stalled_input_is_refused_fast`: with the `INPUT_STALL` seam at 100 ms, `[pty_input_stalled]` comes back in < 10 ms. Red.
+    - `a_gated_write_its_caller_gave_up_is_never_written`. Red: the stub writes it.
+  - **`terminal.rs`:** `keystrokes_need_no_database`: the database is held and `core.pty_write` still returns in < 50 ms. Red: `sessions.get` waits.
+  - **UI:**
+    - `key_with_nothing_in_flight_is_sent_at_once`;
+    - `keys_typed_while_a_write_is_pending_go_in_one_call_in_order` (red: three calls);
+    - `write_error_shown_once_until_a_write_succeeds` (red: swallowed);
+    - `copy_mode_exit_happens_before_the_keys`.
+  - **Guards:** `first_key_after_idle_is_written_at_once`, `password_never_logged` and `password_never_logged_ipc_pass_through` (with the new body).
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: sessions::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
+
+**Review:**
+- No typed text in any log.
+- Key order is kept.
+- Gated writes stay at most once.
+- The writer thread ends with its PTY.
+- Permits are held across the write, as today.
+
+### Task M21-T04a (R): Terminal output recovers; views detach; a view that cannot attach says so
+
+**Where it is today:**
+- `commands/pty.rs:72` and `:24`: `let _ = on_data.send(..)`. The JS Channel delivers in index order (audit, `@tauri-apps/api/core.js:138-156`, unverified here), so one lost message stalls the view for good.
+- `pty.rs:569-577`: one subscriber per PTY, never removed, so an unmounted view keeps receiving through a dead Channel.
+- `terminal.rs:3237-3241`: `attach` returns Ok without subscribing for an owned remote session that is not running. The screen stays blank and keys go nowhere.
+- `TerminalView.tsx:285-291`: a failed open is a 5 s toast. At :236, an open the core never answers holds back later opens.
+
+**Files:**
+- `crates/ac-core/src/pty.rs`, `crates/ac-core/src/sessions/terminal.rs`.
+- `src-tauri/src/commands/pty.rs`, `src-tauri/src/main.rs`.
+- `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/ipc/fake.pty.test.ts`, `ui/src/ipc/deadline.ts` (adds `ptyOpen: 10_000`).
+- `ui/src/features/terminal/TerminalView.tsx`, `ui/src/features/terminal/TerminalView.recover.test.tsx` (new).
+- `ui/src/i18n/settings/rs04.{vi,en}.ts` (new).
+- Generated bindings (`PtyAttach`).
+
+**Depends:** T03, T01a (`window-resync`), T06a (`deadline.ts`). **Flags:** public API (`pty_open` return type).
+
+**Interfaces:**
+```rust
+// pty.rs
+type Subscriber = Box<dyn Fn(String) -> bool + Send>;  // false: the view did not get it
+#[derive(Serialize, TS)] #[ts(export)]
+pub struct PtyAttach { pub subscription: Option<u32> }  // None: nothing to attach to; no output will come
+pub fn watch(&self, key: &str, on_data: Subscriber, on_lost: Box<dyn FnOnce() + Send>) -> Result<u32>;
+pub fn detach(&self, key: &str, subscription: u32) -> Result<()>;  // only that subscription; a newer one stays
+// Entry::publish: a subscriber that returns false is dropped at once (the backlog keeps the data); its on_lost runs once
+
+// terminal.rs
+pub fn attach(&self, session: &Session, cols: u16, rows: u16, on_data: Subscriber,
+              on_lost: Box<dyn FnOnce() + Send>) -> Result<PtyAttach>;
+// owned remote session not running → subscription: None
+
+// IPC
+pty_open(session_id, cols, rows, on_data: Channel<PtyChunk>, restart) -> PtyAttach;
+// on_lost: app.emit("pty-lost", { subscription })
+pty_detach(session_id: String, subscription: u32) -> ();  // through the T03 route, no database
+```
+```ts
+ptyOpen(...): Promise<PtyAttach>;
+ptyDetach(sessionId: string, subscription: number): Promise<void>;
+// TerminalView:
+//   unmount → ptyDetach(its subscription);
+//   `pty-lost` for its subscription, or `window-resync` → open() again (the backlog replaces the screen: the reset path at :265-271);
+//   subscription null → inline "Terminal chưa chạy." / "The terminal is not running." with Thử lại / Try again;
+//   a failed or timed-out open → inline "Không mở được terminal: {title}" / "The terminal could not be opened: {title}"
+//     with Thử lại, instead of only the toast (the terminal-limit wording stays).
+```
+
+**Latency:** none on the normal path. Dead views stop costing window messages.
+
+- [ ] **Failing tests** (`// S-RS-4`):
+  - **`pty.rs`:**
+    - `detach_drops_only_its_own_subscription`. Red: the stub detach does nothing, so data still reaches subscription 2.
+    - `a_subscriber_that_fails_is_dropped_and_reported_once`: false on the 3rd chunk; no 4th call; `on_lost` once; the backlog has everything. Red: the bool is ignored.
+  - **`terminal.rs`:** `remote_session_not_running_attaches_nothing`. Red: the stub returns `Some(0)`.
+  - **UI:**
+    - `unmount_detaches_its_subscription`;
+    - `pty_lost_reopens_and_resets_before_backlog`;
+    - `window_resync_reopens_mounted_terminals`;
+    - `failed_open_shows_inline_retry`;
+    - `not_running_shows_inline_state`;
+    - `fake.pty.test.ts`: `fake_pty_detach_and_lost`.
+  - **Guard:** `reattach_replays_the_backlog_without_gap_or_repeat`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: sessions::terminal`; `npm --prefix ui test -- src/features/terminal src/ipc/fake.pty.test.ts`; `npm run check`.
+
+**Review:** an older view's unmount never detaches a newer one; `on_lost` runs at most once.
+
+### Task M21-T04b (R): Flow control between the PTY and xterm; scrollback ≤ 100 000
+
+**Where it is today:**
+- `pty.rs:521-528`: the reader is held back only by a 16-entry channel; output goes to the view as fast as the PTY gives it.
+- `TerminalView.tsx:275`: `term.write(data)` without a callback. xterm discards writes past its 50 MB buffer (audit, unverified).
+- `settings_blocks/terminal.rs:141-142`: scrollback is accepted up to 1 000 000.
+
+**Files:**
+- `crates/ac-core/src/pty.rs`, `crates/ac-core/src/sessions/terminal.rs` (ack route).
+- `crates/ac-core/src/settings_blocks/terminal.rs` (`validate`, :123; a stored value above the cap reads back clamped).
+- `src-tauri/src/commands/pty.rs`, `src-tauri/src/main.rs`.
+- `ui/src/ipc/{api,tauri,fake}.ts`.
+- `ui/src/features/terminal/TerminalView.tsx`, `ui/src/features/terminal/TerminalView.flow.test.tsx` (new).
+- The scrollback field's maximum in Settings › Terminal (file unverified).
+
+**Depends:** T04a.
+
+**Interfaces:**
+```rust
+// units: UTF-16 code units (JS string length); Rust counts them with encode_utf16().count()
+pub const FLOW_HIGH: usize = 512 * 1024;  // unacknowledged units at which the forwarder stops taking reads (the program waits)
+pub const FLOW_LOW: usize = 128 * 1024;   // reading resumes below it
+pub const ACK_TIMEOUT: Duration = Duration::from_secs(5);  // unacknowledged output older than this: subscription lost (T04a path)
+pub const SCROLLBACK_MAX: u32 = 100_000;
+pub fn ack(&self, key: &str, subscription: u32, units: u32) -> Result<()>;
+// IPC (route, no database)
+pty_ack(session_id: String, subscription: u32, units: u32) -> ();
+```
+```ts
+// term.write(data, () => parsed += data.length);
+// ack when parsed-but-unacknowledged ≥ 64 KiB, or 1 s after the last parse that left some unacknowledged; never before xterm parsed it
+```
+- With no subscriber, output is never paused: the backlog keeps the tail.
+- A stuck window pauses the program for at most `ACK_TIMEOUT`; after that the program runs on, backlog only.
+
+**Latency:**
+- None while less than `FLOW_HIGH` is unacknowledged; typing echo never waits.
+- Acks: at most one per 64 KiB or per second, per terminal.
+
+- [ ] **Failing tests** (`// S-RS-5`):
+  - **`pty.rs`:**
+    - `reads_stop_at_high_and_resume_below_low`. Red: no flow control.
+    - `unacknowledged_output_for_5s_loses_the_subscription` (seam 200 ms). Red.
+  - **Settings:** `terminal_validate_bounds` (100 001 refused) and `stored_scrollback_over_cap_reads_as_100000`. Red.
+  - **UI:** `acks_after_64k_parsed_or_1s`, `never_acks_before_xterm_parsed`. Red.
+  - **Guards:** `no_subscriber_never_pauses`, `typing_echo_is_never_held`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: settings_blocks::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
+
+### Task M21-T05a (R): Stop answers at once, then escalates; a send reaches the agent at most once
+
+**Where it is today:**
+- `runtime_chat/mod.rs:1136-1159`: `interrupt` takes the session's `operation` lock, then `handle`.
+- A send holds both locks (`:889-918`) across waits of up to 30 s each:
+  - `codex.rs:744-756` (`thread_id` polls for 30 s);
+  - `codex.rs:803-814` (`request_acked` waits `WRITE_WAIT`, 30 s, `agents/process.rs:19`);
+  - `claude.rs:856-873` (`restore_effort` waits 30 s for initialize).
+- `claude.rs:790-793`: Stop only writes an interrupt line.
+- `state.rs:69`: the session shows "waiting" at once, whether or not the agent stopped.
+- `agents/process.rs:275-279`: `kill_tree` waits for the child with no bound.
+
+**Files:**
+- `crates/ac-core/src/sessions/runtime_chat/mod.rs`.
+- `crates/ac-core/src/agents/mod.rs` (`AgentHandle::killer`, trait at :30).
+- `crates/ac-core/src/agents/process.rs`.
+- `crates/ac-core/src/agents/claude.rs`, `crates/ac-core/src/agents/codex.rs` (`killer`; their waits end when the process has exited).
+- `crates/ac-core/src/bin/fake_agent.rs` (`AC_FAKE_HANG_AFTER=n`: after n printed lines it writes nothing more and reads nothing).
+- `src-tauri/src/commands/sessions.rs`, `src-tauri/src/main.rs`.
+- `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/ipc/fake.resilience.test.ts`.
+- `ui/src/i18n/settings/rs05.{vi,en}.ts` (new, `notice.stop_forced`).
+- `crates/ac-core/tests/chat_stall.rs` (new).
+
+**Depends:** T10a. **Flags:** data loss (a forced stop ends a turn the user asked to stop; the transcript keeps everything received) · process leaks · money (one delivery per client id).
+
+**Interfaces:**
+```rust
+// agents/process.rs
+#[derive(Clone)] pub struct ProcessKiller { child: Arc<Mutex<Child>>, pid: u32 }  // LineProcess::killer(); kill_tree(): taskkill /T /F, then Child::kill
+pub const KILL_WAIT: Duration = Duration::from_secs(5);
+pub(crate) fn wait_bounded(child: &Mutex<Child>, bound: Duration) -> Option<ExitStatus>;  // kill_tree uses it
+
+// agents/mod.rs
+fn killer(&self) -> Option<ProcessKiller> { None }  // Claude, Codex: Some(..)
+
+// runtime_chat/mod.rs
+pub const STOP_LOCK_WAIT: Duration = Duration::from_millis(500);
+pub const STOP_GRACE: Duration = Duration::from_secs(10);
+// AgentState + killer: Option<ProcessKiller> (set with the handle in start_locked_with)
+pub fn interrupt(&self, id: &str) -> Result<()>;
+//   operation lock within STOP_LOCK_WAIT → today's path + a STOP_GRACE timer for this generation (rt.spawn, as asks.rs);
+//   otherwise force_stop
+fn force_stop(&self, id: &str, generation: &str) -> Result<()>;
+//   no operation or handle lock: active = false, cancel pending, StateInput::Slept, notice.stop_forced, killer.kill_tree()
+pub fn restart(&self, id: &str) -> Result<Session>;  // force_stop, then wake
+
+// IPC
+session_agent_restart(id: String) -> Session;  // TS sessionAgentRestart
+
+// runtime_chat/mod.rs — at most once per client id (ruling 7)
+pub const SENT_IDS_KEPT: usize = 64;  // per session, memory only
+// AgentState + sent: Mutex<VecDeque<(String /* client id */, the answer)>>, next to `operation`
+pub fn send_with_id(&self, id: &str, text: &str, attachments: Vec<String>, steer: bool,
+                    client_id: Option<&str>) -> Result<SendOutcome>;  // `send` calls it with None
+//   under the operation lock: an id already in `sent` returns the first call's answer (its outcome or its error)
+//   and sends nothing; otherwise it sends and records the answer, except an error agents::is_unsent calls
+//   unsent, which is not recorded, so a retry sends for real
+session_send(id, text, attachments, steer, client_id: Option<String>) -> SendOutcome;
+// TS sessionSend(id, text, attachments, steer, clientId?: string); FakeApi keeps the same rule per session
+```
+
+**Behaviour:**
+- The interrupt line goes out as today. If this generation has neither `TurnCompleted` nor `Exited` after `STOP_GRACE`, `force_stop` runs.
+- A send whose wait a forced stop cut appends no `Error` and changes no state, because its generation is no longer active.
+- `CodexHandle::thread_id` and `ClaudeHandle::restore_effort` return at once once the process has exited (a flag set by the exit callback).
+- The next message wakes the agent with its conversation (the woke branch of `send_locked_admitted`).
+- `notice.stop_forced`: vi "Agent không dừng khi được yêu cầu nên đã bị buộc dừng. Gửi tin nhắn để tiếp tục." / en "The agent did not stop when asked, so it was ended. Send a message to continue."
+- **Client id:** the window gives every press of Send a new id and Gửi lại the same one (T06b), so the agent gets a
+  message once however often it is retried. Sends without an id (team, ledger, tests) behave as today.
+
+**Latency:** a normal send is unchanged (the id check is one short lock); Stop answers in ≤ 1 s.
+
+- [ ] **Failing tests** (`// S-RS-6`; fake agent only, no real CLI):
+  - `stop_answers_while_a_send_waits_for_the_codex_thread`: `chat.interrupt` returns in ≤ 1.5 s; the session is Sleeping with one notice and its process is gone. Red: waits for the lock (about 30 s).
+  - `stop_escalates_when_the_turn_does_not_end` (`STOP_GRACE` seam 300 ms). Red: WaitingInput with the process still alive.
+  - `forced_stop_leaves_no_error_from_the_cut_send`. Red.
+  - `message_after_forced_stop_resumes_the_conversation` (the args log shows the resume reference). Red.
+  - `wait_bounded_gives_up_on_a_live_child`, `wait_bounded_returns_the_exit_of_an_ended_child`. Red: the stub returns None.
+  - `fake_session_agent_restart`. Red.
+  - (`// S-RS-13`, in `tests/chat_stall.rs`) `a_repeated_client_id_reaches_the_agent_once`: two `send_with_id` with one
+    id; the fake agent's input log has the message once and both calls return `Sent`. Red: the stub ignores the id.
+  - (`// S-RS-13`) `an_unsent_error_lets_the_same_id_send_again`: a guard (the stub passes it too).
+  - (`// S-RS-13`) `fake.resilience.test.ts`: `fake_session_send_with_a_repeated_client_id_sends_once`. Red.
+- [ ] **Verify:** `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features -- agents::process`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`.
+
+**Review:** only the session's own tree is killed; a forced stop never leaves Error; the handle is released by the lock
+holder; a client id is checked and recorded under the operation lock, so nothing is delivered twice.
+
+### Task M21-T05b (R): Exit seen by a process waiter; stalled marker
+
+**Where it is today:**
+- `agents/process.rs:203-221`: the exit is seen only after stdout ends, so a descendant holding stdout hides it.
+- Nothing marks a turn whose agent went silent (the only timers are the `asks.rs` deadlines).
+
+**Files:**
+- `crates/ac-core/src/agents/process.rs`.
+- `crates/ac-core/src/sessions/runtime_chat/mod.rs`.
+- `crates/ac-core/src/sessions/mod.rs` (`SessionEvents` attaches `stalled_since` as it attaches `watchdog_frozen`, :103-109).
+- `crates/ac-core/src/model.rs`.
+- `crates/ac-core/src/db/sessions.rs` (decoder default, as `watchdog_frozen` at :71).
+- Generated `ui/src/bindings/Session.ts`.
+- `ui/src/ipc/{fake,seed}.ts` (seeded `s-stalled`).
+- `crates/ac-core/tests/chat_stall.rs`.
+
+**Depends:** T05a. **Flags:** shared types · process leaks (the waiter ends with the process).
+
+**Interfaces:**
+```rust
+// process.rs
+pub const EXIT_POLL: Duration = Duration::from_millis(100);
+pub const EXIT_DRAIN: Duration = Duration::from_secs(2);
+// after the root exits: wait EXIT_DRAIN for stdout's end; then close the job (ends what holds the pipe);
+// then report anyway. on_exit runs exactly once; lines read before EOF are delivered before it.
+
+// model.rs
+#[serde(default, skip_serializing_if = "Option::is_none")] #[ts(optional)]
+pub stalled_since: Option<String>,  // RFC 3339, memory only
+
+// runtime_chat/mod.rs
+pub const STALL_AFTER: Duration = Duration::from_secs(300);
+pub const STALL_CHECK: Duration = Duration::from_secs(30);
+// RunningAgent.last_output: Mutex<Instant>, stamped in on_agent_callback for every inbound of the current generation.
+// One tokio interval per ChatRuntime (rt.spawn, ends with the runtime):
+//   Working (not NeedsPermission) and silent ≥ STALL_AFTER → stalled_since + session-changed;
+//   the next inbound, a stop, a sleep or an exit clears it, with session-changed.
+```
+
+**Latency:** one `Instant` store per inbound; the waiter polls every 100 ms per agent; the tick reads active agents only.
+
+- [ ] **Failing tests** (`// S-RS-7`, `// S-RS-8`):
+  - `exit_is_seen_when_a_descendant_keeps_stdout_open`: fixture `orphan_stdout_fixture` in the `process.rs` tests, like `line_fixture`; `on_exit` ≤ 3 s. Red: about 30 s.
+  - `silent_working_session_is_marked_stalled_then_cleared` (seams: `STALL_AFTER` 300 ms, `STALL_CHECK` 50 ms). Red: the stub never sets it.
+  - `fake_seed_has_a_stalled_session`. Red.
+  - **Guards:** `lines_before_exit_are_delivered_before_on_exit`, `on_exit_runs_once`, `session_waiting_for_permission_is_never_stalled`.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- agents::process`; `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features export_bindings`; `npm run check`.
+
+### Task M21-T05c (R): "Agent không phản hồi" notice and the frozen banner in chat
+
+**Files:** `ui/src/features/chat/ChatView.tsx`, `ui/src/features/chat/StallNotice.tsx` (new), `ui/src/features/chat/StallNotice.test.tsx` (new), `ui/src/i18n/settings/rs05.{vi,en}.ts`.
+
+**Depends:** T05b.
+
+**Behaviour (S-RS-7):**
+- Text: vi "Agent chưa phản hồi từ 14:21." / en "The agent has not responded since 14:21."
+- Actions: **Dừng / Stop** (`sessionStop`) and **Khởi động lại / Restart** (`sessionAgentRestart`).
+- A polite live region announces it once; the notice goes away when `stalled_since` clears.
+- `watchdog_frozen` shows the existing `ub23.frozenBanner` text above the composer, as `TerminalView.tsx:660` does.
+- **Benchmark:** VS Code and Cursor say "taking longer than expected" with Cancel; Claude desktop shows nothing. M21 says since when and gives two ways out.
+
+- [ ] **Failing tests** (`// S-RS-7`): `shows_since_and_two_actions`, `stop_calls_session_stop`, `restart_calls_session_agent_restart`, `hides_when_cleared`, `frozen_banner_in_chat`, `announced_once`. All red: the stub renders nothing.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`.
+
+### Task M21-T06a (U): One deadline for the calls that block the next step
+
+**Where it is today:**
+- Every `TauriApi` method is a plain `invoke` in `ui/src/ipc/tauri.ts`: `sessionOpen` :412, `sessionReconnect` :444, `sessionPermission` :734, `sessionAnswerQuestion` :786.
+- A call the core never answers waits forever:
+  - the transcript stays on "Đang tải" (`Transcript.tsx:376-377`);
+  - a card keeps its buttons disabled (`PermissionCard.tsx:134-139`, `QuestionCard.tsx:121-127`).
+
+**Files:**
+- `ui/src/ipc/deadline.ts` (new), `ui/src/ipc/deadline.test.ts` (new).
+- `ui/src/ipc/index.ts`.
+- `ui/src/features/chat/PermissionCard.tsx` and `ui/src/features/chat/QuestionCard.tsx`: a Thử lại action on a deadline.
+- Their tests: `ui/src/features/chat/PermissionCard.test.tsx`, `ui/src/features/chat/QuestionCard.test.tsx`.
+- `ui/src/features/chat/Transcript.test.tsx`: test only.
+- No new string: the title is the existing `error.code.timeout` (the `timeout` ErrorCode is already in `errorText.ts:15`), the button the existing `error.retry`.
+
+**Depends:** T10a (its p99 per command, ruling 8). **Flags:** –.
+
+**Behaviour:**
+- One table, `DEADLINE_MS`, names the `Api` methods that block the user's next step and how long the UI waits for each:
+
+  | Method | Deadline |
+  |---|---|
+  | `sessionOpen` | 10 s |
+  | `sessionTranscriptPage` | 10 s |
+  | `sessionPermission` | 10 s |
+  | `sessionAnswerQuestion` | 10 s |
+  | `sessionReconnect` | 30 s |
+
+  These are starting values: a row is raised to 3 × the p99 T10a measured, or to the core's own wait for that call,
+  when either is longer (ruling 8). `sessionSend` joins in T06b with its UI; T04a adds `ptyOpen`.
+- `withDeadlines(api)` wraps those methods once, in `ipc/index.ts`, for both the real api and the preview fake. A late answer is dropped. The core's work is never cancelled.
+- When a deadline passes, the caller gets `DeadlineError` (`[timeout] <method> did not answer within <n> s`). `describeError` already titles that from `error.code.timeout`. Then:
+  - **Transcript:** shows its existing `ErrorState` with Thử lại (open: `Transcript.tsx:373-374`; earlier rows: `:379-380`).
+  - **Permission or question card:** re-enables its buttons. Its toast has Thử lại, which sends the same answer again. A risky Allow is not re-armed, because the user already confirmed it.
+  - **Reconnect card:** its existing Thử ngay is the retry. `TerminalView.tsx` is not edited.
+- **Edge:** if the request was answered meanwhile, the retry is refused by the core ("already answered") and the card closes when the resolved row arrives.
+- **Benchmark:** Slack and VS Code end a stalled request with a visible error and Retry; neither waits silently.
+
+**Latency:** none on the normal path. Each listed call adds one `setTimeout` and a `Promise.race`; the timer is cleared when the answer comes (`answer_on_time_passes_through_without_delay`).
+
+**Interfaces:**
+```ts
+// ui/src/ipc/deadline.ts
+export const DEADLINE_MS = { sessionOpen: 10_000, sessionTranscriptPage: 10_000, sessionPermission: 10_000,
+  sessionAnswerQuestion: 10_000, sessionReconnect: 30_000 } as const satisfies Partial<Record<keyof Api, number>>;
+export class DeadlineError extends Error { readonly method: string; readonly ms: number }  // "[timeout] <method> did not answer within <s> s"
+export function withDeadline<T>(answer: Promise<T>, ms: number, method: string): Promise<T>;
+export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyof Api, number>>): T;
+// A Proxy. Listed methods race their deadline and call the target's current method at call time (a vi.spyOn still works).
+// Every other member is the target's own; functions are bound to the target once, so `this` and identity stay stable.
+// ipc/index.ts: export const api: Api = withDeadlines("__TAURI_INTERNALS__" in window ? new TauriApi() : previewFake());
+```
+
+- [ ] **Failing tests** (`// S-RS-12`):
+  - `deadline.test.ts`:
+    - `answer_on_time_passes_through_without_delay`: it resolves without advancing timers, and `vi.getTimerCount()` is 0 afterwards.
+    - `no_answer_rejects_with_timeout_after_the_deadline`: with fake timers; `describeError` gives code `timeout`.
+    - `late_answer_after_the_deadline_is_dropped`: no unhandled rejection.
+    - `unlisted_members_are_untouched`: `on`, `emit` and `seed` reach the target, and `this` is the target.
+    - With the stub `withDeadlines = api => api`, the second and third tests never settle.
+  - `Transcript.test.tsx`: `open_that_never_answers_offers_retry`. `sessionOpen` never resolves; after 10 s Thử lại shows, and a click calls it again. Red today: "Đang tải" stays forever.
+  - `PermissionCard.test.tsx` and `QuestionCard.test.tsx`: `answer_that_never_returns_frees_the_buttons_with_retry`. Red today: the buttons stay disabled.
+- [ ] **Verify:** `npm --prefix ui test -- src/ipc/deadline.test.ts src/features/chat/Transcript.test.tsx src/features/chat/PermissionCard.test.tsx src/features/chat/QuestionCard.test.tsx`; `npm run check`.
+
+**Review:**
+- Only the listed methods change.
+- No late answer is applied after its deadline (the stale check in `useTranscript.fetch` stays).
+- UX: focus lands on Thử lại after the error is announced (S-GL-8).
+- The api that `main.tsx` passes to `ApiProvider` is believed to be the one `ipc/index.ts` exports (unverified). If `main.tsx` builds its own, wrap it there.
+
+### Task M21-T06b (U): The send is seen at once and never stays stuck
+
+**Where it is today:**
+- `Composer.tsx:169-191` moves the text into `sendingBySession` (`unsent.ts:113-120`) and waits for `sessionSend`.
+- The message appears only when the core's `transcript-appended` row arrives.
+- While a send is in flight, a second Enter returns silently (`unsent.ts:115`): no spinner, and no end if the core never answers.
+
+**Files:**
+- `ui/src/state/unsent.ts`, `ui/src/state/unsent.test.ts`.
+- `ui/src/ipc/deadline.ts`: the `sessionSend` row.
+- `ui/src/features/chat/send.ts` (new): the send routine shared by the box and the pending row.
+- `ui/src/features/chat/PendingSend.tsx` and `ui/src/features/chat/PendingSend.test.tsx` (new).
+- `ui/src/features/chat/Composer.tsx`, `ui/src/features/chat/Composer.test.tsx`.
+- `ui/src/features/chat/Transcript.tsx`: renders `PendingSend` after the blocks, before the agent's draft.
+- `ui/src/state/wire.ts`: settles a send from its row or its queue item. `ui/src/state/wire.test.ts`.
+- `ui/src/i18n/settings/rs06.{vi,en}.ts` (new).
+
+**Depends:** T06a, T05a (the client id). **Flags:**
+- Data loss: the in-flight text stays on disk until the send settles, as today.
+- Money: Gửi lại reuses the press's client id, so the core delivers the message at most once (ruling 7).
+
+**Behaviour:**
+- **At the press:** the message shows at once, muted, in the same commit as the press:
+  - normally, as a "mine" bubble at the end of the transcript;
+  - when the agent works and the message is not steered, as a pending row above the queue cards.
+- **After 300 ms without an answer:** the row says "Đang gửi…" (polite live region). Under 300 ms nothing extra shows, so there is no flicker.
+- **The send settles** at the first of these:
+  - the answer (`sent` or `queued`);
+  - the session's `user_message` row, newer than the press, with the same text;
+  - its queue item with the same text (`queue-changed`).
+
+  Then the pending row goes, the real one stays, and the lock is free.
+- **After `DEADLINE_MS.sessionSend` (30 s):** the row says "Chưa rõ đã gửi được chưa", with Gửi lại and Sửa and a hint that sending again is safe.
+  - Gửi lại calls `sessionSend` again with the same text and the same client id, with a new deadline. The core
+    delivers one client id at most once (T05a), so a message that did get through is never repeated.
+  - Sửa puts the text back into the box in front of what was typed meanwhile (the same merge as a failed send today) and frees the lock.
+  - A late answer, row or queue item still settles it.
+  - Nothing is ever resent without a click.
+- **Any other error** (not a deadline) works as today: the text comes back and the error toasts.
+- **Enter while a send is in flight:** the new text stays in the box and the hint line says "Đang gửi tin trước…", instead of nothing happening.
+- **Edges:**
+  - Session deleted meanwhile: the send is dropped (as today).
+  - Window reloaded meanwhile: the in-flight text comes back as the draft (as today).
+  - A queued message the core delivers at the end of a turn has a different text, so it never settles this send.
+- **Benchmark:** Slack shows the message at once, muted until it is sent, and marks a failed one with a retry; it never
+  resends by itself.
+
+**Latency:**
+- The own message is on screen in the press's own commit: 0 IPC round trips instead of 1.
+- The 300 ms timer exists only while a send is in flight.
+- Proof: `own_message_visible_before_the_core_answers`. Budget: send → own message ≤ 100 ms, measured by T10.
+
+**Interfaces:**
+```ts
+// unsent.ts
+export type Sending = { draft: Unsent; steer: boolean; afterSeq: number | null /* newest transcript seq at the press */;
+  expect: "transcript" | "queue" /* queue: the agent works and steer is off */; startedAt: number; uncertain: boolean;
+  clientId: string /* crypto.randomUUID() at the press; Gửi lại reuses it */ };
+sendingBySession: Record<string, Sending | undefined>;   // was Record<string, Unsent | undefined>; textOnly() reads .draft.text
+beginSend(sessionId: string, draft: Unsent, steer: boolean, afterSeq: number | null, expect: Sending["expect"]): boolean; // false while one is in flight
+markUncertain(sessionId: string, draft: Unsent): void;
+finishSend(sessionId: string, draft: Unsent, restore?: Unsent): boolean;    // unchanged: matches sendingBySession[id]?.draft === draft
+settleFrom(sessionId: string, text: string, seq: number | null): boolean;   // a row (seq) or a queue item (null) with this text ends the send
+// features/chat/send.ts
+export const SENDING_LABEL_AFTER_MS = 300;
+export async function deliver(api: Api, sessionId: string): Promise<void>;  // sends with the Sending's clientId; DeadlineError → markUncertain; any other error → restore + flash
+// deadline.ts: DEADLINE_MS.sessionSend = 30_000
+// PendingSend.tsx
+export function PendingSend(props: { sessionId: string; placement: "transcript" | "queue" }): JSX.Element | null;
+```
+
+Strings (`rs06`):
+
+| Key | vi | en |
+|---|---|---|
+| `rs.send.sending` | Đang gửi… | Sending… |
+| `rs.send.uncertain` | Chưa rõ đã gửi được chưa | Not sure it was sent |
+| `rs.send.uncertainHint` | Chưa nhận được trả lời. Gửi lại không làm tin bị gửi hai lần. | No answer yet. Sending again won't send it twice. |
+| `rs.send.retry` | Gửi lại | Send again |
+| `rs.send.edit` | Sửa | Edit |
+| `rs.send.busy` | Đang gửi tin trước… | Still sending the previous message… |
+
+- [ ] **Failing tests** (`// S-RS-13`):
+  - `Composer.test.tsx`:
+    - `own_message_visible_before_the_core_answers`: `sessionSend` never resolves; right after Enter the transcript holds the text, with no timer advanced. Red today: nothing shows until the row arrives.
+    - `second_enter_keeps_text_and_says_why`. Red today: no hint.
+  - `PendingSend.test.tsx`:
+    - `sending_label_only_after_300ms`: at 299 ms no label; at 300 ms "Đang gửi…".
+    - `deadline_turns_into_uncertain_with_send_again_and_edit`.
+    - `edit_returns_text_and_frees_the_lock`.
+    - `send_again_calls_once_more_and_never_by_itself`: no call without the click, even after more deadlines.
+    - `send_again_reuses_the_client_id`: both calls carry the press's id. Red: the stub sends without one.
+    - `queued_send_shows_above_the_queue_not_in_the_transcript`.
+  - `wire.test.ts`:
+    - `own_row_settles_a_send_whose_answer_was_lost`.
+    - `queued_item_settles_a_queued_send`.
+    - `another_queued_message_does_not_settle_it`.
+  - `unsent.test.ts`: `in_flight_text_stays_on_disk_until_settled` (today's behaviour in the new shape).
+- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx`; `npm run check`.
+
+**Review:**
+- Data loss: no path drops the in-flight text before it settles; Sửa merges and never overwrites.
+- Money: one call per user click, and Gửi lại carries the press's client id.
+- UX: after Sửa, the focus goes back to the box; "Đang gửi…" is announced once.
+- The match by text assumes the core stores the trimmed body as sent (unverified). If it does not, the send still settles by the answer.
+
+### Task M21-T07a (U): The chat stays cheap while streaming and over hours
+
+**Where it is today:**
+- The streaming draft is parsed as markdown whole on every frame (`Transcript.tsx:399` → `MessageBubble.tsx:96`): O(length) per frame, O(n²) per reply.
+- `PermissionCard.tsx` pretty-prints the whole tool input on every render (`inputText` :21-24, rendered :151). It re-renders every second for its clock (:116-120), each time running `JSON.stringify` for its key (:87) and its input.
+- `QuestionCard.tsx:109-113` re-renders every second the same way.
+- The open session's rows are never trimmed (`transcript.ts:188-215`), and each append copies the whole array.
+
+**Files:**
+- `ui/src/features/chat/markdownBlocks.ts` and `ui/src/features/chat/markdownBlocks.test.ts` (new).
+- `ui/src/features/chat/MessageBubble.tsx`.
+- `ui/src/features/chat/Transcript.tsx`: calls `trim`. Tests: `Transcript.perf.test.tsx`, `Transcript.test.tsx`.
+- `ui/src/features/chat/PermissionCard.tsx`: `Countdown` and the input head. `ui/src/features/chat/QuestionCard.tsx`: uses `Countdown`. Their tests.
+- `ui/src/state/transcript.ts`: `trim`, and the cap in `append`. `ui/src/state/transcript.paging.test.ts`.
+- `ui/src/i18n/settings/rs07.{vi,en}.ts` (new).
+
+**Depends:** T06b (same files). **Flags:**
+- Data: the trim never drops an open request or what the reader is looking at.
+- Security: a shell command is never cut.
+
+**Behaviour:**
+- **Markdown by block.**
+  - While the agent writes, the draft is split into finished blocks and the open last block.
+  - A finished block renders once and is kept (memoised by its text). Only the last block is parsed again, at most once per frame (the frame batching of M16-T11b).
+  - A block ends at a blank line outside a code fence when the next line starts a new block: not indented, not a list item, not `>`.
+  - An unclosed fence stays in the last block.
+  - A text with a link-reference or footnote definition line is not split, because those change earlier blocks.
+  - The final `assistant_text` row renders whole once, as today.
+- **Permission card.**
+  - The input text is built once per request.
+  - A shell `command` is shown whole.
+  - Any other input shows its first `PERM_INPUT_HEAD` (4 000) characters, never splitting a character, with "Hiện đầy đủ (n ký tự)" / "Thu gọn" (the words of T01b's button).
+  - A plan (`ExitPlanMode`) is shown whole (S-CH-11).
+  - The clock is its own component, so a tick re-renders the clock only. The question card uses the same clock.
+- **Cap on the open session.**
+  - While the reader follows the end, the open session keeps at most `OPEN_ITEMS_CAP` (2 000) rows.
+  - Past 2 200 rows, the oldest go. The cut moves back far enough that the oldest unresolved permission or question stays.
+  - "Hiện tin cũ hơn" reads the dropped rows from the core again (`hasMore`).
+  - A session no view holds is trimmed the same way in `append`.
+  - A reader who scrolled up, or asked for earlier rows, is never trimmed.
+- **Benchmark:** Claude desktop and ChatGPT keep markdown live while streaming, with block-memoised renderers (Vercel's streamdown). M16 already rejected "plain text while streaming".
+
+**Latency:**
+- Per streaming frame, the parse shrinks from the whole reply to its last block.
+- A clock tick re-renders one span instead of the whole card.
+- An append copies at most 2 200 rows instead of every row ever seen.
+- Proof: `streaming_reparses_only_the_last_block` and `countdown_tick_does_not_rerender_the_card`. The PR adds React profiler commit times for a 20 KB streamed reply, before and after (as M16-T11b did: 239.7 ms → 1.1 ms).
+
+**Interfaces:**
+```ts
+// markdownBlocks.ts
+export function splitMarkdownBlocks(text: string): { done: string[]; tail: string };
+// done.join("") + tail === text; for a longer text with the same prefix, the shorter `done` is a prefix of the longer
+// MessageBubble.tsx: when busy, done blocks render through a memoised <MarkdownBlock text components/> inside the same .md div, then the tail
+// PermissionCard.tsx
+export const PERM_INPUT_HEAD = 4_000;
+export function Countdown(props: { deadline: string; labelKey: "perm.countdown" | "ask.countdown" }): JSX.Element;
+// transcript.ts
+export const OPEN_ITEMS_CAP = 2_000;
+trim(id: string): boolean;  // true when rows were dropped; sets hasMore[id] and a new lineage[id]
+```
+
+Strings (`rs07`):
+
+| Key | vi | en |
+|---|---|---|
+| `rs.perm.showAll` | Hiện đầy đủ ({n} ký tự) | Show all ({n} characters) |
+| `rs.perm.showLess` | Thu gọn | Show less |
+
+- [ ] **Failing tests** (`// S-RS-14`, `// S-RS-15`, `// S-RS-16`):
+  - `markdownBlocks.test.ts`:
+    - `split_table`: paragraphs; a fence with blank lines; a `~~~` fence; an unclosed fence stays in the tail; a loose list stays one block; a quote with a blank line; an indented continuation; a heading.
+    - `definitions_turn_the_split_off`.
+    - `done_blocks_are_stable_as_the_text_grows`: for every prefix of a 3 KB sample.
+    - Red with the stub `{ done: [], tail: text }`.
+  - `Transcript.perf.test.tsx`: `streaming_reparses_only_the_last_block`. Ten paragraphs streamed over 20 frames: each finished paragraph reaches react-markdown once, and each frame parses new text at most once. Red today: the first paragraph is parsed on every frame. `delta_burst_renders_once_per_frame` stays green.
+  - `PermissionCard.test.tsx`:
+    - `big_input_shows_its_head_and_all_on_request`: a Write of 200 000 characters.
+    - `shell_command_is_never_cut`: a 10 000-character command.
+    - `countdown_tick_does_not_rerender_the_card`: `JSON.stringify` is called 0 times over 5 ticks. Red today: the whole input is shown, there is no button, and stringify runs 10 times.
+  - `QuestionCard.test.tsx`: `countdown_tick_does_not_rerender_the_questions`.
+  - `transcript.paging.test.ts`:
+    - `trim_keeps_the_cap_and_marks_more`: 2 300 rows → 2 000.
+    - `trim_never_drops_an_open_request`: a request at row 50 stays.
+    - `append_trims_a_session_no_view_holds`.
+    - Red with the stub `trim = () => false`.
+  - `Transcript.test.tsx`: `following_reader_is_trimmed_reader_scrolled_up_is_not`.
+- [ ] **Verify:** `npm --prefix ui test -- src/features/chat src/state/transcript.paging.test.ts`; `npm run check`.
+
+**Review:**
+- Security: the head never hides a command; the risky flag still comes from the core's full input.
+- Data: no trim while the reader reads; every open request is kept.
+- UX: a screenshot pair in the PR shows the draft-to-final handover without a visible jump.
+
+### Task M21-T07b (U): Background work that grows with use
+
+**Where it is today:**
+- **Drafts:** `useUnsent` persists through zustand `persist` on every `set`. Each keystroke runs `partialize` → `textOnly` over every draft (up to 200 000 characters each), then `JSON.stringify` and a synchronous `localStorage.setItem` (`unsent.ts:33-44`, `:72-80`, `:149`).
+- **Sidebar width:** `setSidebarWidth` writes `localStorage` on every pointermove (`ui.ts:223-232`, called from `SidebarResizeHandle.tsx:29-32`).
+- **Terminal theme:** any `style`, `class` or `data-theme` change on `<html>`, including `--sidebar-w` during a drag, reassigns `term.options.theme` in every live terminal and rebuilds its glyph atlas (`TerminalView.tsx:448-453`).
+- **Ledger:** every `session-changed` reads all ledger badges again, and every failure stacks a toast (`ledger.ts:33-44`, `flash.tsx:38-44`).
+- **Meeting view:** each lead event merges and sorts the whole task history and regroups it from scratch (`MeetingView.tsx:51-56`, `:90`).
+
+**Files:**
+- `ui/src/state/unsent.ts`, `ui/src/state/unsent.test.ts`.
+- `ui/src/state/ui.ts`: `openSession` flushes drafts; `setSidebarWidth` gets `persist`.
+- `ui/src/state/wire.ts`: flush on `app://quit-requested`.
+- `ui/src/features/sidebar/SidebarResizeHandle.tsx`, `ui/src/features/sidebar/SidebarResize.test.tsx`.
+- `ui/src/features/terminal/TerminalView.tsx`: the theme observer only, `:448-453`. `ui/src/features/terminal/TerminalView.test.tsx`.
+- `ui/src/state/ledger.ts`, `ui/src/state/ledger.test.ts` (new).
+- `ui/src/ui/flash.tsx`, `ui/src/ui/flash.test.tsx`.
+- `ui/src/features/team/MeetingView.tsx`, `ui/src/features/team/MeetingView.test.tsx`.
+
+**Depends:** T06b (`unsent.ts`), T09 (`TerminalView.tsx`). **Flags:** data (drafts are written up to 0.5 s later).
+
+**Behaviour:**
+- **Drafts are written to disk:**
+  - `DRAFT_SAVE_MS` (500 ms) after the last change;
+  - at once when another session opens, when the window is hidden (`visibilitychange`), on `pagehide`, and on `app://quit-requested`.
+
+  A keystroke itself neither serializes nor writes. The M16 test `draft_survives_reload` gets a `flushDrafts()` before its re-import; the commit says why.
+- **Sidebar width:** a drag updates the width live but saves it once, on release. Keys and double-click save at once, as today.
+- **Terminal theme:** a root change recolours a terminal only when the computed theme (every colour and the contrast ratio) differs from the applied one.
+- **Ledger badges:**
+  - The first `session-changed` reads them at once. Further events within `LEDGER_REFRESH_MS` (500 ms) are folded into one trailing read.
+  - A failure toasts with `key: "ledger-badges"`: a newer toast with the same key replaces the one on screen.
+  - `ledger-changed` stays immediate.
+- **Meeting view:**
+  - Task blocks come from `groupIncremental` with a lineage that changes only when history is merged or rows are prepended.
+  - When the lead's live rows only grew at the end, they are appended to the merged list without a re-sort.
+
+**Latency:**
+- Keystroke: the stringify of every draft and the synchronous storage write leave the input path.
+- Drag: no storage write per move.
+- Root style changes: up to 3 glyph-atlas rebuilds avoided.
+- Ledger: one change still reads at once; nothing is delayed.
+- Meeting: an append regroups only the new rows.
+- Proof: `keystrokes_write_storage_once_after_a_pause`, run with five 100 000-character drafts. Budget: one keystroke ≤ 16 ms, measured by T10.
+
+**Interfaces:**
+```ts
+// unsent.ts
+export const DRAFT_SAVE_MS = 500;
+export function flushDrafts(): void;  // writes what is pending now; the persist storage keeps only the latest value until then
+// ui.ts
+setSidebarWidth(width: number, persist?: boolean): void;  // default true; the drag passes false, then saves once on pointer up
+// ledger.ts
+export const LEDGER_REFRESH_MS = 500;  // leading + trailing
+// flash.tsx
+type FlashOptions = { /* … */ key?: string };  // same key on screen → replaced in place, timer restarted
+// MeetingView.tsx: tasks = groupIncremental(cache, taskItems, false, null, lineage).blocks.filter(kind === "task")
+```
+
+- [ ] **Failing tests** (`// S-RS-17`, `// S-RS-18`):
+  - `unsent.test.ts`:
+    - `keystrokes_write_storage_once_after_a_pause`: 50 sets, 10 ms apart, give 0 writes and 0 draft stringify; 500 ms later, 1 write. Red today: 50 writes.
+    - `opening_another_session_writes_at_once`.
+    - `hiding_or_leaving_the_page_writes_at_once`.
+    - `quit_request_writes_at_once`.
+  - `SidebarResize.test.tsx`: `drag_saves_width_once_on_release`. Red today: 20 writes for 20 moves.
+  - `TerminalView.test.tsx`:
+    - `root_style_change_without_colour_change_keeps_the_theme`. Red today.
+    - `theme_switch_still_recolours`: a guard.
+    - Use the xterm mock of `TerminalView.gpu.test.tsx`. How it exposes `options` is unverified.
+  - `ledger.test.ts`:
+    - `session_changed_burst_reads_badges_at_most_twice`: 20 events in 100 ms → 2 reads. Red today: 20.
+    - `failing_reads_show_one_toast`. Red today: 20 toasts.
+  - `flash.test.tsx`: `same_key_replaces_instead_of_stacking`.
+  - `MeetingView.test.tsx`: `lead_append_reuses_earlier_task_blocks`: 1 000 history rows plus one appended row; the earlier task blocks are the same objects. Red today.
+- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
+
+**Review:**
+- Data loss: every flush point is wired, and the worst case is 0.5 s of typing on a kill.
+- No storage write left on any per-keystroke or per-pixel path.
+
+### Task M21-T08a (U): One broken part never takes the window down
+
+**Where it is today:**
+- One `ErrorBoundary` with a constant `key="chat"` covers the chat, the meeting view and the whole terminal stack (`App.tsx:193-197`). It resets only when the user leaves Chat (`ErrorBoundary.tsx:18-23`).
+- Sidebar (`:190`), DetailsPane (`:204`) and StatusBar (`:205`) sit under the root boundary only: one crash there blanks the whole app.
+- Reload exists only on the crash panel, as a bare `location.reload()` (`ErrorBoundary.tsx:38`).
+- There is no `error` / `unhandledrejection` handler.
+
+**Files:**
+- `ui/src/app/ErrorBoundary.tsx`, `ui/src/app/ErrorBoundary.test.tsx`.
+- `ui/src/app/reload.ts` (new).
+- `ui/src/app/globalErrors.ts` and `ui/src/app/globalErrors.test.ts` (new).
+- `ui/src/main.tsx`: installs the handlers before the first render.
+- `ui/src/app/App.tsx` and `ui/src/app/Shell.test.tsx`.
+- `ui/src/features/chat/Transcript.tsx`: per row.
+- `ui/src/features/chat/ChatView.tsx`: around ChatHeader and Composer.
+- `ui/src/features/terminal/TerminalStack.tsx`: per kept terminal. `ui/src/features/terminal/TerminalStack.test.tsx`.
+- The palette's action list (`ui/src/features/palette/search.ts` or `Palette.tsx`; where static actions live is unverified) and `ui/src/features/palette/Palette.test.tsx`.
+- `ui/src/i18n/settings/rs08.{vi,en}.ts` (new).
+
+**Depends:** T07b (`flushDrafts`, `flash` key). **Flags:** data (a reload loses UI state other than drafts, Appendix B, U10).
+
+**Behaviour:**
+- **Inline boundaries:** each of these parts gets its own inline boundary: a transcript row (`BlockView`), the agent's draft, `PendingSend`, ChatHeader, Composer, each kept `TerminalView`, Sidebar, DetailsPane, StatusBar.
+  - A failing part shows one compact error: "Không hiển thị được mục này." (rows) or "Không hiển thị được phần này." (parts).
+  - It offers Sao chép chi tiết and Thử lại (render again).
+  - The rest of the window keeps working.
+- **Chat boundary:** the boundary at `App.tsx:193` gets `resetKey={currentSessionId}`, so opening another session clears a crashed chat column without remounting the terminal stack.
+- **"Tải lại cửa sổ":**
+  - It saves drafts first, then reloads the interface only. Sessions, agents and terminals keep running in the core; after the reload the UI re-subscribes and terminals re-attach from their backlog.
+  - It is reachable from the page panel (replacing the bare `location.reload()`), from the global error toast, and as a palette action.
+- **Global handlers:** `error` and `unhandledrejection` show a toast with `key: "ui-error"`, at most once per 10 s, with Sao chép chi tiết and Tải lại cửa sổ. Chromium's benign "ResizeObserver loop…" errors are ignored. The error text goes only to `console.error`, because it can hold paths.
+- **Benchmark:** VS Code isolates a failing view ("An error occurred while loading view…") and has "Reload Window" in its command palette.
+
+**Latency:** none on the normal path. A boundary costs nothing until a render throws; the two window listeners are passive.
+
+**Interfaces:**
+```ts
+// ErrorBoundary.tsx: new props
+resetKey?: unknown;            // a change clears the error
+fallback?: "page" | "inline";  // default "page"; inline = compact row with Sao chép chi tiết and Thử lại
+// app/reload.ts
+export function reloadWindow(reload?: () => void): void;  // flushDrafts(), then reload() (default location.reload()); injectable for tests
+// app/globalErrors.ts
+export const UI_ERROR_TOAST_EVERY_MS = 10_000;
+export function installGlobalErrorHandlers(target?: Window): () => void;
+```
+
+Strings (`rs08`):
+
+| Key | vi | en |
+|---|---|---|
+| `rs.crash.part` | Không hiển thị được phần này. | This part couldn't be shown. |
+| `rs.crash.row` | Không hiển thị được mục này. | This item couldn't be shown. |
+| `rs.reload` | Tải lại cửa sổ | Reload window |
+| `rs.reload.hint` | Các phiên vẫn chạy. | Your sessions keep running. |
+| `rs.uiError` | Cửa sổ gặp lỗi | Something went wrong in the window |
+
+- [ ] **Failing tests** (`// S-RS-19`, `// S-RS-20`, `// S-RS-21`):
+  - `ErrorBoundary.test.tsx`:
+    - `row_failure_stays_in_its_row`. Red today: the whole chat column shows the page panel.
+    - `chat_failure_clears_when_another_session_opens`. Red today: the panel stays.
+    - `inline_retry_renders_again`.
+  - `Shell.test.tsx`: `details_failure_keeps_the_chat` and `sidebar_failure_keeps_the_chat`. Red today: the root panel.
+  - `TerminalStack.test.tsx`: `terminal_failure_keeps_other_terminals_and_the_chat`.
+  - `globalErrors.test.ts`:
+    - `reload_saves_drafts_first`.
+    - `uncaught_error_shows_one_toast_with_reload`.
+    - `resize_observer_noise_is_ignored`.
+    - `rejections_toast_at_most_once_per_10s`.
+  - `Palette.test.tsx`: `palette_offers_reload_window`.
+- [ ] **Verify:** `npm --prefix ui test -- src/app src/features/chat src/features/terminal/TerminalStack.test.tsx src/features/palette`; `npm run check`.
+
+**Review:**
+- No boundary remounts healthy children; the terminal stack survives a session switch.
+- UX: focus inside an inline error; screen reader names.
+
+### Task M21-T08b (U): The core notices a hung window and offers a reload
+
+**Where it is today:** nothing notices a hung interface; the user restarts the app. These pieces already exist (no new crate):
+- Tauri 2.12.6 has `Webview::reload()` (`tauri-2.12.6/src/webview/mod.rs:1903`) and `WebviewWindow::reload()` (`webview_window.rs:2516`).
+- `tauri-plugin-dialog` 2.8.4 is already in `src-tauri/Cargo.toml`, with `MessageDialogButtons::OkCancelCustom` (`models.rs:64`) and `MessageDialogBuilder::show(FnOnce(bool))` (`lib.rs:338`).
+
+**Files:**
+- `src-tauri/src/ui_heartbeat.rs` (new, with its unit tests).
+- `src-tauri/src/window_visible.rs`: `pub fn is_visible`.
+- `src-tauri/src/commands/app.rs`: `ui_pong`.
+- `src-tauri/src/main.rs`: manage the state, start the thread, register the command.
+- `ui/src/ipc/{api,tauri,fake}.ts`: `uiPong` and the `ui-ping` event.
+- `ui/src/ipc/fake.heartbeat.test.ts` (new).
+- `ui/src/state/wire.ts`, `ui/src/state/wire.test.ts`.
+- No ts-rs type.
+
+**Depends:** T08a. Merges after, or rebases on, the Rust-lane tasks that touch `main.rs` and `ui/src/ipc/*`. **Flags:** new internal IPC (`ui_pong`, `ui-ping`).
+
+**Behaviour:**
+- Every `PING_EVERY` (5 s) while the main window is visible, the core emits `ui-ping` (a counter), directly from the window, outside the paced bridge. The UI answers at once with `uiPong(n)`.
+- **When the core asks:** the window has been visible for the whole of the last `HANG_AFTER` (30 s) and no pong came in that time.
+- **The dialog:** a system dialog without a parent window, titled with `APP_NAME` (`notify.rs`):
+  - vi: "Cửa sổ không phản hồi đã 30 giây. Các phiên vẫn chạy. Tải lại cửa sổ?", buttons **Tải lại cửa sổ** / **Chờ thêm**;
+  - en: "The window hasn't responded for 30 seconds. Your sessions keep running. Reload the window?", buttons Reload window / Keep waiting.
+- **The answer:**
+  - Reload calls `WebviewWindow::reload()` and restarts the clock.
+  - Chờ thêm restarts the clock; the core asks again after another 30 s.
+- **Rules:** one dialog at a time; never during quit; never while hidden or minimised; after a system sleep (a tick gap over 3 × 5 s) the clock restarts. Nothing reloads without the click (ruling 1).
+- **Edges:**
+  - A reload while the core's main thread is stuck cannot serve the page (Appendix B, U7).
+  - After a reload, stale JS listener ids stay registered until the webview is destroyed (`tauri-2.12.6/src/event/listener.rs:282-285`). There is still one eval per event per webview.
+- **Benchmark:** VS Code ("The window is not responding": Reopen / Keep Waiting) and Chrome ("Page unresponsive": Wait / Exit page) ask; neither reloads by itself.
+
+**Latency:** one event and one async IPC every 5 s while visible; nothing on the input path. `ui_pong` is `async`, so it never runs on the main thread.
+
+**Interfaces:**
+```rust
+// src-tauri/src/ui_heartbeat.rs
+pub const PING_EVERY: Duration = Duration::from_secs(5);
+pub const HANG_AFTER: Duration = Duration::from_secs(30);
+#[derive(Default)] pub struct UiHeartbeat { /* last_pong: Mutex<Option<Instant>>, asking: AtomicBool */ }
+pub fn hung(now: Instant, last_pong: Instant, visible_since: Option<Instant>, last_tick: Instant, asking: bool) -> bool;  // pure
+pub fn start(app: AppHandle);  // the ping thread; ends when the main window is gone
+// commands/app.rs
+#[tauri::command] pub async fn ui_pong(app: AppHandle, seq: u32);
+// window_visible.rs
+pub fn is_visible(app: &AppHandle) -> bool;
+```
+```ts
+"ui-ping": number;                   // EventPayload
+uiPong(seq: number): Promise<void>;  // Api; FakeApi records the call and emits no ping by itself
+// wire.ts: api.on("ui-ping", seq => void api.uiPong(seq).catch(() => {}))
+```
+
+- [ ] **Failing tests** (`// S-RS-22`):
+  - `cargo test -p agent-console -- ui_heartbeat`:
+    - `hang_rule_table`. Rows: visible 31 s with no pong → ask; pong 4 s ago → no; hidden → no; visible only 10 s → no; a dialog already open → no; tick gap 20 s after a sleep → no.
+    - `pong_restarts_the_clock`.
+    - `wait_restarts_the_clock_and_asks_again_later`.
+    - Red with `hung` returning false.
+  - `wire.test.ts`: `ui_ping_is_answered_at_once`. Red today: nobody listens.
+  - `fake.heartbeat.test.ts`: `fake_ui_pong_records_the_call`.
+- [ ] **Manual check** (dev build, reported in the PR): run `while (true) {}` in devtools. The dialog should show within about 35 s. Tải lại cửa sổ should bring the window back with sessions still running. Record whether WebView2's reload recovered the looping renderer (Appendix B, U6).
+- [ ] **Verify:** `cargo test -p agent-console -- ui_heartbeat`; `npm --prefix ui test -- src/state/wire.test.ts src/ipc/fake.heartbeat.test.ts`; `npm run check`.
+
+**Review:**
+- No thread outlives the window.
+- The dialog never shows twice or while hidden.
+- Wording of the Rust vi/en table, and no "Orca".
+
+### Task M21-T09 (U): Keys typed in a terminal stay in it; a card takes the cursor only from an idle box
+
+**Where it is today:**
+- `ui/src/ui/hotkeys.ts:106` skips typing targets except a terminal (`!terminal`), and `:109` stops the key from reaching xterm.
+- With the default `app_first` (`settings_blocks/shortcuts.rs`, `ShortcutsSettings::default`), every plain-key shortcut fires inside a terminal:
+  - MeetingView's 1–9 switch the member (`MeetingView.tsx:107-115`, always on);
+  - its Esc goes "back" (`:27-31`);
+  - the shell never sees the key.
+- `ChatView.tsx:44-60` moves the cursor to a new card whenever the box is empty, even while the user is typing. After `GRACE_MS` (600 ms, `:20`), a typed "a" or "d" answers the card.
+
+**Files:**
+- `ui/src/ui/hotkeys.ts`, `ui/src/ui/hotkeys.test.tsx`.
+- `ui/src/features/terminal/TerminalView.tsx`: line 586 only, `inTerminal: true` on the armed Esc.
+- `ui/src/features/team/MeetingView.terminal.test.tsx`: test only.
+- `ui/src/features/chat/ChatView.tsx`, `ui/src/features/chat/ChatView.test.tsx`.
+- `crates/ac-core/src/settings_blocks/shortcuts.rs`: the doc comment of `TerminalPolicy` only.
+- `ui/src/i18n/settings/k.{vi,en}.ts`: the `settings.k.terminalDescription` string only.
+
+**Depends:** T10a. **Flags:** –.
+
+**Behaviour:**
+- **Plain keys:** a key without Ctrl, Alt or Meta (Shift alone counts as plain) whose target is inside a terminal (`.term-host, .xterm`) never runs an app shortcut, under either policy, and reaches xterm untouched.
+- **Chords** keep the "Phím tắt trong terminal" policy as today. The test "terminal policy yields to a focused terminal…" (`hotkeys.test.tsx:152`) stays green.
+- **Terminal's own keys:** a terminal's own UI can still take one of its plain keys with `inTerminal: true`. Only the armed "Xoá lịch sử cuộn" Esc uses it.
+- **Card focus:** a new permission or question card takes the cursor from the box only when all three hold:
+  - the box is empty;
+  - no IME composition is open;
+  - no key was pressed in the box for `IDLE_MS` (1 500 ms).
+
+  Otherwise the cursor stays in the box. A/D stay idle while the box has the cursor (as today), and the card is reachable by click or Tab.
+- **New description wording:** "Phím thường luôn vào terminal. Chọn bên nhận trước các tổ hợp có Ctrl, Alt hoặc Win." / "Plain keys always go to the terminal. Choose who gets Ctrl, Alt and Win combinations first."
+- **Edges:**
+  - Esc in a member's terminal goes to the shell (vim). "Quay lại" stays on its button and on Esc outside a terminal.
+  - Enter (the send key) counts as a keystroke.
+- **Benchmark:** Windows Terminal and VS Code give plain keys to the shell; VS Code's `commandsToSkipShell` lists chords only.
+
+**Latency:** one constant-time check per keydown.
+
+**Interfaces:**
+```ts
+// hotkeys.ts
+export type HotkeyOptions = { /* … */ inTerminal?: boolean };  // a plain key a terminal's own UI handles while the terminal has focus
+// A resolved combo is plain when it has none of mod, ctrl, meta, alt. Inside a terminal, plain combos match only with inTerminal.
+// ChatView.tsx
+const IDLE_MS = 1_500;  // the box is idle after this long without a keydown in it (capture listener on the chat root)
+```
+
+- [ ] **Failing tests** (`// S-RS-23`, `// S-RS-24`):
+  - `hotkeys.test.tsx`:
+    - `plain_keys_typed_in_a_terminal_reach_the_terminal`: "1", "a" and "escape" registered; focus in a `.term-host` textarea; the handlers do not run and the terminal gets the keydown. Red today.
+    - `in_terminal_option_takes_the_terminals_own_plain_key`.
+  - `MeetingView.terminal.test.tsx`: `digits_typed_in_a_member_terminal_reach_the_terminal`. Red today: the member switches.
+  - `ChatView.test.tsx`:
+    - `card_does_not_take_the_cursor_from_a_box_in_use`: type "x", delete it; a card arrives 200 ms later; the box keeps the cursor; a typed "d" lands in the box and `sessionPermission` is not called. Red today.
+    - `card_does_not_take_the_cursor_during_ime_composition`. Red today.
+    - `card_takes_the_cursor_from_an_idle_empty_box`: a guard, green before and after.
+- [ ] **Verify:** `npm --prefix ui test -- src/ui/hotkeys.test.tsx src/features/chat/ChatView.test.tsx src/features/team src/features/terminal`; `npm run check`.
+
+**Review:**
+- The PR lists every plain-key `useHotkey` and checks each against a terminal target: ChatView a/d, SplitView, NeedsQueue, MeetingView 1–9 and Esc, TeamHeader Esc, Palette, TerminalView Esc.
+- No keyboard trap: Ctrl+Tab still leaves the terminal (S-GL-6).
+
+### Task M21-T10b (U): Closing soak
+
+- [ ] `MODE=freeze MINUTES=60` and `MODE=soak MINUTES=20` on the M21 build. Every number is ≤ its budget and ≤ the worst baseline run, and no answer takes over 2 s.
+- [ ] PERF.md table with before and after.
+- [ ] `npm run check`.
+
+### Task M21-T11 (L): Close the milestone
+
+- [ ] Every S-RS id has a test, and the "planned in M21" lines are gone from TRACEABILITY's accepted gaps.
+- [ ] PERF.md: T10b's before/after table. A budget missed is written as a gap the user accepted, never by raising it.
+- [ ] Visual audit of every visible change (T01b, T03, T04a, T05c, T06a, T06b, T07a, T08a and the T08b dialog): light and
+  dark, vi and en, with the wording checked against the glossary.
+- [ ] IDEAS holds the follow-ups of ruling 10; ROADMAP and this plan are ticked; SPEC §27 gets its status line.
+- [ ] **Verify:** `node scripts/traceability.mjs --check`; `npm run check`.
+
+## Appendix A: shared files
+
+Written by the two planners on 904e7b02, before M15 was dropped (its column cells are gone) and before the order with M20
+was settled. M20 task numbers are from M20's draft plan. T06–T09 in the R-lane table are the UI tasks before they were
+split into a and b.
+
+### R-lane tasks
+
+| Task | M20 (worktree plan) | UI lane T06–T09 | Other |
+|---|---|---|---|
+| T01a | T11 (`main.rs`, `ui/src/ipc/*`) | T06 (`tauri.ts` timeouts); T08 (`bridge.rs` if its heartbeat goes there, unverified) | – |
+| T01b | – | T07 or T08 if they touch `wire.ts` (unverified) | – |
+| T02a | – | – | `commands/sessions.rs` with T01a and T05a |
+| T02b | – | – | `sessions/mod.rs` with T01a and T05b |
+| T03 | T10, T11 (`TerminalView.tsx`) | T07 (`TerminalView.tsx:448-453` theme); T09 (keys in terminals, unverified) | – |
+| T04a | T10 (`TerminalView.tsx`, `TerminalStack.tsx`); T11 (`TerminalView.tsx`, `main.rs`, ipc) | T06 (open timeout, `tauri.ts`); T07; T09 | – |
+| T04b | T10, T11; T15 (`panes/terminal/contrib.tsx`) and T14 (settings panes) for the scrollback field | T07, T09 | – |
+| T05a | T11 (`main.rs`, ipc) | T06 (`tauri.ts`) | – |
+| T05b | T06 (`model.rs`, bindings) | – | – |
+| T05c | – | T09 (`ChatView.tsx:20, 44-60`) | – |
+| T10a/b | – | – | – |
+
+**i18n:** new fragments `rs03`, `rs04` and `rs05` only. The terms follow M20-T01's glossary. The new error-code titles go where M16-T08b reads them (a file shared with M20-T01; unverified).
+
+### U-lane tasks
+
+With M20 (its draft plan, not on `main`):
+
+| File | M21 tasks | M20 tasks |
+|---|---|---|
+| `features/chat/Transcript.tsx` | T06b, T07a, T08a | T07 |
+| `features/chat/MessageBubble.tsx` | T07a | T07 |
+| `features/chat/Composer.tsx` | T06b | T08 |
+| `features/chat/PermissionCard.tsx`, `QuestionCard.tsx` | T06a, T07a | T08 |
+| `features/terminal/TerminalView.tsx` | T07b (:448-453), T09 (:586) | T10, T11 |
+| `features/terminal/TerminalStack.tsx` | T08a | T10 |
+| `state/ui.ts` | T07b | T06, T09, T19 |
+| `app/App.tsx` | T08a | T19 |
+| `features/palette/*` | T08a | T13 (`Palette.tsx`) |
+| `i18n/settings/k.{vi,en}.ts` | T09 | T01, T16 |
+| new `i18n/settings/rs*.{vi,en}.ts` | T06a–T08a | T01 rewords every fragment (strings only) |
+| `src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts` | T08b | T11 |
+| `features/team/MeetingView.tsx` | T07b | possibly T04 (its component list was cut off in my read; unverified) |
+
+No M20 overlap: `ipc/deadline.ts`, `ipc/index.ts`, `state/unsent.ts`, `chat/send.ts`, `chat/PendingSend.tsx`, `state/wire.ts`, `state/ledger.ts`, `state/transcript.ts`, `chat/markdownBlocks.ts`, `ui/flash.tsx` (M20-T03 edits `flash.css` only), `ui/hotkeys.ts`, `chat/ChatView.tsx`, `app/ErrorBoundary.tsx`, `app/reload.ts`, `app/globalErrors.ts`, `main.tsx`, `SidebarResizeHandle.tsx`, `ui_heartbeat.rs`, `window_visible.rs`, `commands/app.rs`, `shortcuts.rs`.
+
+## Appendix B: the planners' questions
+
+Settled by the CEO rulings: R1 → 2, R2 → 3, R3 → 4, R4 → 5, R5 → 6, R6, R8, R9 and R13 → 10, R7 → T02a (`db_split`
+becomes async), R10 → 12, R11 → 11; U1 → 1, U2 → 8, U3 → 7, U5 → 5, U6 and U8 → 10. The others are risks the tasks carry.
+
+### R lane
+
+1. **Compact on its own connection (the brief's design)?** No. WAL allows one writer at a time, so writes on the shared connection would wait while holding its mutex, then fail with "database is locked", losing transcript rows. The default busy wait is believed to be 5 s (rusqlite; unverified). **Recommend T02b's step-wise incremental vacuum.**
+2. **Stop timings?** **Recommend 500 ms to get the lock, then 10 s grace before ending the agent.**
+3. **Stall threshold, and during a long tool call too?** **Recommend 5 minutes for every case, neutral wording, nothing automatic.** A silent `npm test` only shows the notice.
+4. **Cut permission inputs for IPC?** **No (security): the card shows what is approved.** UI-lane T07 handles its render cost.
+5. **Agent text ≤ 50 ms p95 against the 30 ms flush plus one frame (about 46 ms)?** **Keep 30 ms.** If T10a's baseline is over budget, lower `FLUSH` to 16 ms (≤ 63 delta events/s per session).
+6. **`start_remote_with_io` (`terminal.rs:2748`) holds `trackers` across a WSL list read and the spawn?** **Recommend a follow-up with the M13 owner**, keeping the invariant commented at :2751.
+7. **`db_split` is a sync command, so it parses on the main thread** (`commands/db.rs:160-163`). **Recommend `async` plus `blocking`** (one line, T02a or the M17 owner). `app_quit` is also sync; whether it reads the database is unverified.
+8. **The shared tick thread still waits up to 30 s for a team task paste** (`terminal.rs:1284`). **Recommend a follow-up moving worker delivery off the tick thread** (team owner).
+9. **An agent line over 64 MB is dropped** (`process.rs:16`), so the turn never ends. The S-RS-7 notice is the way out. **Recommend a follow-up Notice row for a dropped line.**
+10. **Queued messages after a forced stop:** **recommend they are kept and the head goes out at the next send or restart.** The current wake behaviour is unverified; T05a checks it and notes the result.
+11. **A crash during a batched delete leaves a truncated session.** **Recommend accepting it** (`ponytail:` comment) rather than a "deleting" column that would need a migration.
+12. **Tauri Channel internals (in-order buffer, 8 KB fetch path) are unverified on the installed version.** T04b's ack timeout catches any lost message either way.
+13. **`transcript-appended` is never merged:** a burst of distinct rows still costs one message each, bounded by `MAX_PENDING` and the resync. **A batched event would need a UI listener change (UI lane): not now.**
+
+### U lane
+
+1. **(For the user) Hang: ask or reload by itself?** I recommend asking with the system dialog, as VS Code and Chrome do. A long-running but finite operation, like Orca's 32 s hang, recovers on its own and keeps its state, while an automatic reload discards open dialogs and unsaved editors.
+2. **Deadline values** are believed, not measured. T00 should measure p99 per command on main under the 10-session soak and set each deadline to at least the larger of 3 × p99 and the core's own internal wait. The 30 s for send matches the 30 s ready wait of M15-T06; that a woken session waits as long is unverified.
+3. **Gửi lại can send twice** (money). Keep the click plus the warning. An idempotency key on `session_send` (the core ignores a repeat) would remove the risk; that is a Rust-lane decision (T05).
+4. **Does `session_send` append the `UserMessage` row before it waits?** It appends at `runtime_chat/mod.rs:879`; the ordering is unverified. If the row comes later, U2 still settles by the answer.
+5. **T01 must not cap `permission_requested.input`**: it is what the user approves. If T01 caps other tool inputs in events, the card must be able to read the whole input before Allow.
+6. **Can `reload()` recover a renderer stuck in a JS loop?** Unverified; Chromium may need the hung renderer to commit the navigation. T08b's manual check decides. If the reload fails, ask the user to approve `webview2-com` 0.39.1 (already in Cargo.lock through wry) as a direct dependency, to handle WebView2's `ProcessFailed` / `RenderProcessUnresponsive`. Until then, the dialog is still the right offer.
+7. **A hung core main thread** cannot be fixed by a reload, because the page and the IPC go through that thread. That is T01/T02's job, and the dialog wording promises no fix.
+8. **`app_first` chords also take keys from terminal programs:** Ctrl+B (sidebar) is tmux's default prefix, Ctrl+K/N/P are readline keys, and Alt+1..9 is readline's digit-argument. This is outside "plain keys". I recommend a separate decision after M21, for example giving those chords to the terminal by default.
+9. **Drafts on an exit that does not ask:** whether WebView2 fires `pagehide` then is unverified. The flush runs on `app://quit-requested`; if the check fails, also flush before `appQuit` in `QuitConfirm.tsx`. Worst case: 0.5 s of typing lost.
+10. **A reload loses UI state other than drafts:** open dialogs, and the SQL editor text if DB tabs do not persist (unverified). The wording only says "Các phiên vẫn chạy".
+11. **Global error toasts could get noisy:** ResizeObserver errors, and deadline rejections that callers do not catch. Handled by the filter, the 10 s limit and the key dedupe. Error text stays in `console.error` only.
+12. **`group.ts:241`** (the regroup cut cannot move while anything is open) is not in this lane; the 2 000-row cap bounds its cost. **Uncapped chat diffs** (`ToolRunGroup.tsx:61-72`): the core cap in T01 is enough, so this lane does not change the UI.

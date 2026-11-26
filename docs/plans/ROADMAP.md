@@ -28,6 +28,8 @@ Chữ H: M15 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 Chữ I: M17 và M18 song song với nhau và với M13–M16, chỉ ở các task đánh dấu ∥ trong plan (không chung file dùng chung: `main.rs`, `ui/src/ipc/*`, `model.rs`, bindings, `App.tsx`; không chờ task đang mở của milestone khác). Task đụng file của M16 (ô soạn tin, transcript, thẻ phiên, mã lỗi) gộp sau task M16 tương ứng.
 Chữ K: M19 làm ngay sau M13 (người dùng duyệt 25/11/2026: ưu tiên app desktop), trước M14; không song song với milestone khác.
 
+M21 (Chống đơ) làm ngay sau khi bỏ M15 (26/11/2026), trước M20 (CEO đề xuất, chờ người dùng chốt); trong M21, lane R (Rust) và lane U (giao diện) chạy song song.
+
 Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M13/M14 trong plan (không chung file, không chờ task M13/M14 nào đang mở). M16 là ưu tiên cao nhất (người dùng duyệt 23/11/2026).
 
 | Milestone | Nội dung | Phụ thuộc | Song song | Plan |
@@ -52,6 +54,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M17 | Cơ sở dữ liệu đợt 1: giữ tab/SQL/kết quả khi đổi màn và khi mở lại (không lưu dữ liệu dòng hay mật khẩu), EXPLAIN đúng (thời gian riêng, ước tính/thực tế, buffers), Xuất CSV/JSON/Markdown, nhãn môi trường prod/staging/dev + gõ tên CSDL trước khi ghi vào prod (kiểm ở core), kiểm tra quyền khi Lưu, danh sách kết nối có trạng thái, nhân bản, đọc cấu trúc 1 lần cho gợi ý + tìm cây, cây ảo hoá + tab xem trước/ghim + menu chuột phải, sao chép vùng chọn 5 dạng + tìm trong kết quả + lọc nhanh theo cột, nhờ agent giải thích/sửa/viết SQL (không tự gửi, không tự chạy) | §17 (DB-R1, R2, U1, U2 đã xong) | I | [M17-db-batch1.md](M17-db-batch1.md) |
 | M19 | Desktop vững & ảnh trong chat (học từ t3code và Orca, duyệt 25/11/2026): sao lưu file DB trước migration, cam kết không telemetry có test chặn mạng, mọi tiến trình con ẩn cửa sổ (kể cả đường kill) + cấm symlink/junction, dung lượng DB + nút dọn trong Cài đặt; ảnh thu nhỏ trong ô soạn tin và trong chat, ảnh agent đọc hiện dưới dòng công cụ, trình xem ảnh (phóng to, ←/→, sao chép, mở bằng app, hiện trong Explorer), chỉ ảnh trên máy, không tải ảnh từ mạng | M13 | K | [M19-desktop-hardening.md](M19-desktop-hardening.md) |
 | M18 | Trải nghiệm làm việc: tin nhắn đầu tiên khi tạo phiên (gửi tối đa một lần), các bước khi tạo, clone có tiến độ + Huỷ, ↑ lịch sử tin, lệnh / của app cho Codex, ngăn terminal trong phiên chat, thông báo Windows gọn (mỗi phiên 1 toast, nháy taskbar, âm thanh, giờ yên lặng), Ctrl K tìm mờ + lệnh cho phiên đang mở, gợi ý phím theo phím đang gán, thanh trạng thái bấm được + chi phí hôm nay, trưởng nhóm thấy nhánh/commit + `team_diff` + nút gộp, gửi cho worker Terminal, Bảng nhóm, Xem tất cả thay đổi + nhận xét dòng + stage từng đoạn, Ctrl F trong transcript, cài đặt có dấu đã đổi + tìm song ngữ, thẻ phiên có hoạt động cuối | M10, M7, M6 (đã xong); M16 ở các file chung | I | [M18-work-ux.md](M18-work-ux.md) |
+| M21 | **Chống đơ** (người dùng yêu cầu 26/11/2026): không phiên chat hay terminal nào đơ sau nhiều giờ dùng mà không báo và không có lối ra, và không chậm đi so với trước. Sự kiện tới cửa sổ có nhịp, gộp, tự đồng bộ lại khi lỡ; input công cụ lớn chỉ gửi phần đầu + Hiện đầy đủ; phím terminal không chờ DB hay pipe, output tự nối lại, kiểm soát luồng, cuộn tối đa 100 000 dòng; Dừng trả lời trong 1 s, buộc dừng sau 10 s, Khởi động lại agent, báo agent im lặng 5 phút, biết agent thoát trong 3 s; tin gửi hiện ngay, Gửi lại không bao giờ gửi trùng; Thu gọn DB từng bước, xoá phiên dài theo lô; hạn chờ + Thử lại; markdown theo khối khi stream; nháp lưu sau 0,5 s; lỗi giao diện cô lập từng phần, Tải lại cửa sổ giữ phiên, hỏi khi cửa sổ treo 30 s; phím thường trong terminal luôn vào terminal; đo trước/sau, không số nào chậm hơn main | M16, M19 (đã xong) | – | [M21-freeze-resilience.md](M21-freeze-resilience.md) |
 
 ## TODO theo task
 
@@ -414,6 +417,31 @@ Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (b�
 - [x] M19-T08 Ảnh trong transcript: ảnh đính kèm, ảnh agent đọc, ảnh markdown trên máy
 - [x] M19-T09 Trình xem ảnh: phóng to, ←/→, Sao chép ảnh, Mở bằng app mặc định, Hiện trong thư mục
 - [x] M19-T10 Đóng milestone
+
+### M21 — Chống đơ
+Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau một lúc dùng; "phải nhanh, không chậm rì") và audit code cùng ngày. Đặc tả SPEC §27 (S-RS-1..24). Lane R (Rust) và lane U (giao diện) chạy song song, mỗi lane làm tuần tự theo plan.
+- [x] M21-T00 Đặc tả §27, ngân sách tốc độ, truy vết, plan
+- [ ] M21-T10a Harness soak "đơ" + đo số nền trên main 3 lần (U)
+- [ ] M21-T01a Sự kiện tới cửa sổ có nhịp, gộp, tự đồng bộ lại khi lỡ; input công cụ lớn chỉ gửi phần đầu (R, bảo mật)
+- [ ] M21-T01b Cửa sổ đọc lại sau khi đồng bộ; Hiện đầy đủ cho dòng công cụ bị cắt (R)
+- [ ] M21-T02a Output terminal và IPC không chờ phiên khác khởi động, lệnh kill hay DB (R)
+- [ ] M21-T02b Thu gọn DB từng bước, xoá phiên dài theo lô (R, DB)
+- [ ] M21-T03 Phím terminal: một luồng ghi mỗi PTY, không đọc DB, không chặn khi pipe đầy (R, bảo mật)
+- [ ] M21-T04a Output terminal tự nối lại; báo tại chỗ khi không mở được, có Thử lại (R)
+- [ ] M21-T04b Kiểm soát luồng PTY ↔ xterm; cuộn tối đa 100 000 dòng (R)
+- [ ] M21-T05a Dừng trả lời ngay, buộc dừng sau 10 s, Khởi động lại agent; một tin chỉ tới agent một lần (R, tiền)
+- [ ] M21-T05b Biết agent thoát trong 3 s; đánh dấu agent im lặng (R)
+- [ ] M21-T05c Thông báo "Agent chưa phản hồi từ HH:mm" và băng "đóng băng" trong chat (R)
+- [ ] M21-T06a Hạn chờ cho các lệnh chặn bước kế tiếp, lỗi kèm Thử lại (U)
+- [ ] M21-T09 Phím thường gõ trong terminal luôn vào terminal; thẻ chỉ lấy con trỏ khi ô soạn rảnh (U)
+- [ ] M21-T06b Tin gửi hiện ngay, "Đang gửi…" sau 300 ms, trạng thái chưa rõ + Gửi lại không trùng (U, tiền)
+- [ ] M21-T07a Markdown theo khối khi stream; thẻ xin quyền nhẹ; giới hạn dòng của phiên đang mở (U)
+- [ ] M21-T07b Việc nền: nháp lưu sau 0,5 s, độ rộng thanh bên lưu khi thả, màu terminal chỉ đổi khi cần, sổ ticket, phòng họp (U)
+- [ ] M21-T08a Lỗi giao diện cô lập từng phần; Tải lại cửa sổ giữ phiên; bắt lỗi toàn cục (U)
+- [ ] M21-T08b Cửa sổ treo 30 s thì hỏi Tải lại cửa sổ / Chờ thêm (U)
+- [ ] M21-T10b Soak đóng milestone: trước/sau trong PERF (U)
+- [ ] M21-T11 Đóng milestone
+
 ## Sau v1 (chưa lập plan)
 
 - Chạy phiên Chat trên WSL / máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn); phiên Terminal trên WSL / SSH / Docker nằm trong M11.

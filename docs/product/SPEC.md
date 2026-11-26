@@ -575,3 +575,71 @@ a reason users left a competitor into a tested promise, or brings chat images to
 Out of scope for §25: a content security policy (it needs a check in the installed app first); screenshots from the app;
 images sent by tools other than a file read (Codex image items, generated images); images in AI meeting messages;
 uploading images anywhere; Linux and macOS process flags.
+
+## 27. Freeze resilience (M21, 26/11/2026)
+
+Asked by the user on 26/11/2026: after hours of use, a chat or a terminal must never stop taking input or showing output
+without saying so and offering a way out, and nothing may get slower. Plan `docs/plans/M21-freeze-resilience.md`. An
+item that changes an earlier one names it. §26 is kept for M20, whose plan is not on `main` yet.
+
+- **S-RS-1** Window events never stop the app. Events to the window are paced: one after a quiet moment goes at once, a
+  burst at most once per 16 ms with each session's newest snapshot kept, and text deltas every 30 ms. When the window
+  cannot take an event, the app sends nothing stale; once it can, the window re-reads the sessions, the open chat and its
+  queue.
+- **S-RS-2** Large tool rows. A tool input reaches the window as its first 8 KiB per value and a diff as its first 32 KiB,
+  each ending in "… [+N]"; **Hiện đầy đủ** / **Show all** loads the stored row. A permission request is always sent whole.
+- **S-RS-3** Terminal input. A key is sent at once when no write is in flight; keys typed during a write are joined, in
+  order, into the next one. A key never waits for the database or a full pipe. A write that fails, or stalls for 5 s, is
+  shown once in the terminal with its reason until a write succeeds.
+- **S-RS-4** Terminal output recovers. A terminal whose output link was lost re-attaches by itself from its backlog; a
+  view that closes detaches; a terminal that cannot attach or open says so in place, with **Thử lại**.
+- **S-RS-5** Terminal flow control (amends S-TM-1). A program writing faster than the view can show it is paused while the
+  view is 512 KiB behind; a view that does not answer for 5 s is detached and the program runs on. Scrollback is at most
+  100 000 lines.
+- **S-RS-6** Stop. Stop answers within 1 s, even while a send is waiting. An agent whose turn has not ended 10 s after
+  Stop is ended with its process tree, and the session sleeps with "Agent không dừng khi được yêu cầu nên đã bị buộc
+  dừng. Gửi tin nhắn để tiếp tục." / "The agent did not stop when asked, so it was ended. Send a message to continue.";
+  the next message resumes the conversation. **Khởi động lại** / **Restart** ends the agent and starts it again on the
+  same conversation.
+- **S-RS-7** Silent agent. A turn with no output from the agent for 5 minutes shows "Agent chưa phản hồi từ HH:mm." /
+  "The agent has not responded since HH:mm." with **Dừng** and **Khởi động lại**; nothing happens by itself, and the
+  notice goes when output comes. A session the host watchdog marks frozen says so in the chat too.
+- **S-RS-8** Exit. A chat agent's exit is noticed within 3 s, even when a program it started keeps its output open.
+- **S-RS-9** Database upkeep (amends S-HD-5). The first Compact converts the database while other work waits, as before;
+  later ones give space back in steps while the app keeps working. Deleting a session with a long history lets other
+  work run between its steps.
+- **S-RS-10** Locks. One terminal's output never waits for another session's start, a process kill or database work.
+- **S-RS-11** Speed. The budgets of `docs/reviews/PERF.md` "M21 budgets" hold in the freeze soak, and no number is worse
+  than on `main` before M21.
+- **S-RS-12** Deadlines. Opening a session, loading earlier messages, answering a permission or a question, and
+  reconnecting each end within a deadline (10, 10, 10, 10 and 30 s, or three times the measured p99 when that is longer)
+  with their result or a translated error and **Thử lại**. A deadline never cancels the core's work.
+- **S-RS-13** Sending. A sent message is on screen in the frame of the press. "Đang gửi…" appears only after 300 ms
+  without an answer. After 30 s the message reads "Chưa rõ đã gửi được chưa" with **Gửi lại** and **Sửa**; it settles by
+  itself when its answer, its row or its queue item arrives. Nothing is resent without a click, and the agent gets a
+  message at most once however often **Gửi lại** is pressed.
+- **S-RS-14** Streaming markdown. While the agent writes, finished markdown blocks render once and only the last block
+  renders again, at most once per frame. The final text renders whole.
+- **S-RS-15** Permission card (amends S-CH-7). A shell command is shown whole, any other tool input up to 4 000
+  characters with **Hiện đầy đủ**. A tick of the countdown redraws only the countdown.
+- **S-RS-16** Long sessions. While the reader follows the end, an open session keeps at most 2 000 rows in memory; older
+  rows come back with "Hiện tin cũ hơn". An open request and the rows a reader is looking at are never dropped.
+- **S-RS-17** Drafts (amends S-CH-16). A draft is written to disk 0.5 s after the last keystroke, and at once on opening
+  another session, hiding or reloading the window, or a quit request. A keystroke itself never writes to disk.
+- **S-RS-18** Background work (amends S-GL-14). The sidebar width is saved once, on release; a terminal is recoloured only
+  when its colours change; ledger badges are read at most twice per 0.5 s, the first read at once, and a repeated failure
+  shows one toast; the meeting view groups only new rows.
+- **S-RS-19** Errors stay in their part. A failure while drawing one part (a row, the message box, the chat header, a
+  terminal, the sidebar, the Details pane, the status bar) shows an error in that part only, with **Sao chép chi tiết**
+  and **Thử lại**. Opening another session clears the chat's error.
+- **S-RS-20** Reload window. **Tải lại cửa sổ** / **Reload window** saves the drafts and reloads only the interface:
+  sessions, agents and terminals keep running in the core and show again afterwards. It is on the error panel, on the
+  error toast and in Ctrl K.
+- **S-RS-21** No silent errors. An uncaught interface error or rejected promise shows a toast with **Sao chép chi tiết**
+  and **Tải lại cửa sổ**, at most one per 10 s.
+- **S-RS-22** Hung window. When the window has been visible and has not answered the core for 30 s, the app asks in a
+  system dialog: **Tải lại cửa sổ** or **Chờ thêm**. It never reloads or restarts by itself.
+- **S-RS-23** Keys in a terminal (amends S-SE-6). A key without Ctrl, Alt or Win typed in a terminal always reaches the
+  terminal; only combinations follow "Phím tắt trong terminal".
+- **S-RS-24** Card focus (amends S-CH-7). A new permission or question takes the cursor from the message box only when
+  the box is empty, no IME composition is open and no key was pressed in it for 1.5 s.

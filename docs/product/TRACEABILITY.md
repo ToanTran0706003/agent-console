@@ -284,6 +284,30 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-IMG-2 | ui/src/features/chat/images/TranscriptImages.test.tsx::sent_images_show_tiles<br>ui/src/features/chat/images/TranscriptImages.test.tsx::missing_image_shows_chip_note<br>ui/src/features/chat/images/TranscriptImages.test.tsx::read_tool_shows_image<br>ui/src/features/chat/images/TranscriptImages.test.tsx::failed_read_shows_nothing<br>ui/src/features/chat/images/TranscriptImages.test.tsx::local_markdown_image_shown<br>ui/src/features/chat/images/TranscriptImages.test.tsx::remote_markdown_image_stays_text<br>ui/src/features/chat/images/TranscriptImages.test.tsx::tiles_keep_size_while_loading |
 | S-IMG-3 | ui/src/features/chat/images/ImageTile.test.tsx::cache_evicts_oldest_offscreen<br>ui/src/ipc/fake.chatimage.test.ts::fake shows a known picture and refuses any other path<br>ui/src/ipc/fake.chatimage.test.ts::tauri asks the core with the session and the path<br>crates/ac-core/src/chat_image.rs::worktree_image_allowed<br>crates/ac-core/src/chat_image.rs::pasted_image_allowed<br>crates/ac-core/src/chat_image.rs::transcript_attachment_allowed<br>crates/ac-core/src/chat_image.rs::read_tool_path_allowed<br>crates/ac-core/src/chat_image.rs::other_path_refused<br>crates/ac-core/src/chat_image.rs::svg_refused<br>crates/ac-core/src/chat_image.rs::renamed_text_refused<br>crates/ac-core/src/chat_image.rs::symlink_refused<br>crates/ac-core/src/chat_image.rs::too_large_refused<br>crates/ac-core/src/chat_image.rs::other_sessions_attachment_refused |
 | S-IMG-4 | ui/src/features/chat/images/ImageViewerDialog.test.tsx::counter_reads_position<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::arrows_step_through_session_images<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::escape_closes<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::copy_writes_png<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::open_and_reveal_call_core<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::pictures follow the transcript and leave out failed reads<br>crates/ac-core/src/chat_image.rs::open_file_refuses_outside_allow_list<br>crates/ac-core/src/open.rs::reveal_argv_selects_file<br>crates/ac-core/src/open.rs::open_file_refuses_programs |
+| S-RS-1 | **ACCEPTED GAP**: Accepted gap: planned in M21-T01a and T01b |
+| S-RS-2 | **ACCEPTED GAP**: Accepted gap: planned in M21-T01a and T01b |
+| S-RS-3 | **ACCEPTED GAP**: Accepted gap: planned in M21-T03 |
+| S-RS-4 | **ACCEPTED GAP**: Accepted gap: planned in M21-T04a |
+| S-RS-5 | **ACCEPTED GAP**: Accepted gap: planned in M21-T04b |
+| S-RS-6 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05a |
+| S-RS-7 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05b and T05c |
+| S-RS-8 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05b |
+| S-RS-9 | **ACCEPTED GAP**: Accepted gap: planned in M21-T02b |
+| S-RS-10 | **ACCEPTED GAP**: Accepted gap: planned in M21-T02a |
+| S-RS-11 | **ACCEPTED GAP**: Accepted gap: planned in M21-T10a and T10b |
+| S-RS-12 | **ACCEPTED GAP**: Accepted gap: planned in M21-T06a |
+| S-RS-13 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05a and T06b |
+| S-RS-14 | **ACCEPTED GAP**: Accepted gap: planned in M21-T07a |
+| S-RS-15 | **ACCEPTED GAP**: Accepted gap: planned in M21-T07a |
+| S-RS-16 | **ACCEPTED GAP**: Accepted gap: planned in M21-T07a |
+| S-RS-17 | **ACCEPTED GAP**: Accepted gap: planned in M21-T07b |
+| S-RS-18 | **ACCEPTED GAP**: Accepted gap: planned in M21-T07b |
+| S-RS-19 | **ACCEPTED GAP**: Accepted gap: planned in M21-T08a |
+| S-RS-20 | **ACCEPTED GAP**: Accepted gap: planned in M21-T08a |
+| S-RS-21 | **ACCEPTED GAP**: Accepted gap: planned in M21-T08a |
+| S-RS-22 | **ACCEPTED GAP**: Accepted gap: planned in M21-T08b |
+| S-RS-23 | **ACCEPTED GAP**: Accepted gap: planned in M21-T09 |
+| S-RS-24 | **ACCEPTED GAP**: Accepted gap: planned in M21-T09 |
 
 ## Accepted gaps
 
@@ -352,6 +376,30 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UX-12: Accepted gap: planned in M18-T15
 - S-UX-13: Accepted gap: planned in M18-T14
 - S-UX-14: Accepted gap: planned in M18-T11
+- S-RS-1: Accepted gap: planned in M21-T01a and T01b
+- S-RS-2: Accepted gap: planned in M21-T01a and T01b
+- S-RS-3: Accepted gap: planned in M21-T03
+- S-RS-4: Accepted gap: planned in M21-T04a
+- S-RS-5: Accepted gap: planned in M21-T04b
+- S-RS-6: Accepted gap: planned in M21-T05a
+- S-RS-7: Accepted gap: planned in M21-T05b and T05c
+- S-RS-8: Accepted gap: planned in M21-T05b
+- S-RS-9: Accepted gap: planned in M21-T02b
+- S-RS-10: Accepted gap: planned in M21-T02a
+- S-RS-11: Accepted gap: planned in M21-T10a and T10b
+- S-RS-12: Accepted gap: planned in M21-T06a
+- S-RS-13: Accepted gap: planned in M21-T05a and T06b
+- S-RS-14: Accepted gap: planned in M21-T07a
+- S-RS-15: Accepted gap: planned in M21-T07a
+- S-RS-16: Accepted gap: planned in M21-T07a
+- S-RS-17: Accepted gap: planned in M21-T07b
+- S-RS-18: Accepted gap: planned in M21-T07b
+- S-RS-19: Accepted gap: planned in M21-T08a
+- S-RS-20: Accepted gap: planned in M21-T08a
+- S-RS-21: Accepted gap: planned in M21-T08a
+- S-RS-22: Accepted gap: planned in M21-T08b
+- S-RS-23: Accepted gap: planned in M21-T09
+- S-RS-24: Accepted gap: planned in M21-T09
 
 
 ## Checked by hand
