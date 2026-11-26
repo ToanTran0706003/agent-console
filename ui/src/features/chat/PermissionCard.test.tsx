@@ -4,6 +4,7 @@ import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
+import { withDeadlines } from "../../ipc/deadline";
 import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
@@ -11,12 +12,59 @@ import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
-import { useFlash } from "../../ui/flash";
+import { Flash, useFlash } from "../../ui/flash";
 import { useOverlayStore } from "../../ui/overlay";
 import { ChatView } from "./ChatView";
 import { formatCountdown, PermissionCard } from "./PermissionCard";
 
 let off: (() => void) | undefined;
+
+// S-RS-12, S-GL-8
+test("answer_that_never_returns_frees_the_buttons_with_retry", async () => {
+  setLanguage("vi");
+  vi.useFakeTimers();
+  const target = new FakeApi();
+  const answer = vi.spyOn(target, "sessionPermission").mockImplementation(() => new Promise(() => {}));
+  const api = withDeadlines(target);
+  renderWithApi(<><PermissionCard sessionId="s-perm" request={target.seed.transcripts["s-perm"]![3]!} /><Flash /></>, api);
+  await act(async () => {});
+  const deny = screen.getByRole("button", { name: /^Từ chối/ });
+  deny.focus();
+  fireEvent.click(deny);
+  expect(deny).toBeDisabled();
+  deny.blur(); // Browser focus can fall to body when the pressed button becomes disabled.
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(deny).toBeEnabled();
+  expect(deny).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+  expect(answer).toHaveBeenNthCalledWith(2, "s-perm", "req-1", { type: "deny", reason: null });
+  expect(deny).toBeDisabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+});
+
+// S-RS-12: Retry keeps the already-confirmed decision and cannot send twice while busy.
+test("deadline_retry_does_not_rearm_a_confirmed_risky_allow", async () => {
+  setLanguage("vi");
+  vi.useFakeTimers();
+  const target = new FakeApi();
+  const peek = await target.sessionPeek("s-perm");
+  vi.spyOn(target, "sessionPeek").mockResolvedValue({ ...peek, pending_permission: { ...peek.pending_permission!, risky: true } });
+  const answer = vi.spyOn(target, "sessionPermission").mockImplementation(() => new Promise(() => {}));
+  renderWithApi(<PermissionCard sessionId="s-perm" request={target.seed.transcripts["s-perm"]![3]!} />, withDeadlines(target));
+  await act(async () => {});
+  const allow = screen.getByRole("button", { name: /^Cho phép/ });
+  fireEvent.click(allow);
+  expect(answer).not.toHaveBeenCalled();
+  fireEvent.click(allow);
+  expect(answer).toHaveBeenCalledTimes(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  const retry = useFlash.getState().messages.at(-1)?.action;
+  expect(retry).toBeDefined();
+  act(() => { retry!.onClick(); retry!.onClick(); });
+  expect(answer).toHaveBeenCalledTimes(2);
+  expect(answer).toHaveBeenLastCalledWith("s-perm", "req-1", { type: "allow" });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+});
 afterEach(() => {
   off?.();
   off = undefined;
