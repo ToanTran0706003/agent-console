@@ -72,6 +72,9 @@ import type { DbHistoryEntry } from "../bindings/DbHistoryEntry";
 import type { DbPage } from "../bindings/DbPage";
 import type { DbRun } from "../bindings/DbRun";
 import type { DbStatement } from "../bindings/DbStatement";
+import type { HandoffLabels } from "../bindings/HandoffLabels";
+import type { HandoffPreview } from "../bindings/HandoffPreview";
+import type { SwitchTarget } from "../bindings/SwitchTarget";
 
 export type SavePathFilter = { name: string; extensions: string[] };
 
@@ -439,6 +442,15 @@ export interface Api {
   sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session>;
   /** S-CX-2: compact an idle running chat using its native protocol. */
   sessionCompact(id: string): Promise<void>;
+
+  // ---- switch agent in a session (S-SW-*) ----
+  /**
+   * What switching the session to `target` would do (S-SW-4): the brief built from its transcript and git, under `labels`
+   * as headings (S-SW-6, or S-SW-7 when the target resumes its own conversation), the permission mode line (S-SW-10), and
+   * `blocked` when it cannot happen now (S-SW-3). Changes nothing and starts no agent: only the target agent's CLI is asked
+   * who is logged in.
+   */
+  handoffPreview(id: string, target: SwitchTarget, labels: HandoffLabels): Promise<HandoffPreview>;
 
   // ---- Files tab (S-DT-4..7) ----
   /**

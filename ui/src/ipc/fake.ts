@@ -90,6 +90,10 @@ import type { DbNotice } from "../bindings/DbNotice";
 import type { DbPage } from "../bindings/DbPage";
 import type { DbRun } from "../bindings/DbRun";
 import type { DbStatement } from "../bindings/DbStatement";
+import type { HandoffLabels } from "../bindings/HandoffLabels";
+import type { HandoffPreview } from "../bindings/HandoffPreview";
+import type { SwitchBlock } from "../bindings/SwitchBlock";
+import type { SwitchTarget } from "../bindings/SwitchTarget";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import { t } from "../i18n";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
@@ -3178,6 +3182,49 @@ export class FakeApi implements Api {
 
   // ---- M7 split view: peek ----
   /** The core's `SessionService::peek` (`sessions/peek.rs`): what a pane shows of a session, from the newest 200 transcript items. */
+  /**
+   * The core's `handoff_preview`, shortened: the brief has the original request and the next step only (the core's
+   * builder is table-tested in Rust), and nothing resumes before a switch parks a conversation (M15-T06). The refusals
+   * come in the core's order; it changes nothing.
+   */
+  async handoffPreview(id: string, target: SwitchTarget, labels: HandoffLabels): Promise<HandoffPreview> {
+    this.log("handoffPreview", id, target, labels);
+    const session = this.sessionById(id);
+    if (target.agent === "blank") throw new Error("[invalid] a session switches to Claude or Codex");
+    const agent = target.agent;
+    const selected = (provider: Provider) => this.seed.accounts.find(a => a.provider === provider && a.is_default) ?? null;
+    const current = session.account_id ?? (session.agent === "blank" ? null : selected(session.agent)?.id ?? null);
+    const account = target.account_id !== null ? this.accountById(target.account_id)
+      : agent === session.agent ? (current === null ? null : this.accountById(current))
+      : selected(agent);
+    if (account !== null && account.provider !== agent) throw new Error("[invalid] the account belongs to another agent");
+    const items = this.transcriptRows(id);
+    const said = (e: TranscriptItem["event"]) => e.type === "user_message" && e.text.trim() !== "" ? e.text.trim() : null;
+    const first = items.map(i => said(i.event)).find(text => text !== null) ?? null;
+    const lastReply = items.map(i => i.event.type).lastIndexOf("assistant_text");
+    const next = items.slice(lastReply + 1).map(i => said(i.event)).filter(text => text !== null).at(-1) ?? null;
+    const brief = [
+      ...(first === null ? [] : [`## ${labels.original_request}\n${first}`]),
+      ...(next === null ? [] : [`## ${labels.next_step}\n${next.split("\n").map(line => `> ${line}`).join("\n")}`]),
+    ].join("\n\n");
+    const modeFrom = session.permission_mode;
+    const modeTo = modeFrom === "bypass" || (modeFrom === "plan" && agent === "codex") ? "ask" : modeFrom;
+    const signedIn = (this.seed.auth[statusKey(agent, account?.config_dir ?? null)]?.state ?? "logged_out") !== "logged_out";
+    const blocked: SwitchBlock | null = session.state === "working" ? "working"
+      : session.state === "needs_permission" ? "ask_open"
+      : session.state === "starting" ? "starting"
+      : session.mode === "terminal" ? "terminal_session"
+      : session.team ? "team_member"
+      : agent === session.agent && (account?.id ?? null) === current ? "same_conversation"
+      : this.health[agent] === null ? "not_installed"
+      : signedIn ? null : "not_signed_in";
+    return {
+      target: structuredClone(target), account_label: account?.label ?? null, resume: false, brief,
+      est_tokens: Math.ceil([...brief].length / 4), truncated: false,
+      mode_from: modeFrom, mode_to: modeTo, mode_changed: modeTo !== modeFrom, blocked, old_agent_limited: session.switch.limit !== null,
+    };
+  }
+
   async sessionPeek(id: string): Promise<SessionPeek> {
     this.log("sessionPeek", id);
     const session = this.sessionById(id);

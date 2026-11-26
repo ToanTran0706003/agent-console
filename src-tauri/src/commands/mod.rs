@@ -1,6 +1,7 @@
 use ac_core::error::ipc_error;
 
 pub mod accounts;
+pub mod agent_switch;
 pub mod app;
 pub mod auth;
 pub mod background;
