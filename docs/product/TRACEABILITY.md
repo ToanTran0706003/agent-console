@@ -294,7 +294,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-RS-8 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05b |
 | S-RS-9 | **ACCEPTED GAP**: Accepted gap: planned in M21-T02b |
 | S-RS-10 | **ACCEPTED GAP**: Accepted gap: planned in M21-T02a |
-| S-RS-11 | **ACCEPTED GAP**: Accepted gap: planned in M21-T10a and T10b |
+| S-RS-11 | **ACCEPTED GAP**: Accepted gap: M21-T10b must still prove speed budgets; T10a records the pre-M21 baseline |
 | S-RS-12 | **ACCEPTED GAP**: Accepted gap: planned in M21-T06a |
 | S-RS-13 | ui/src/ipc/fake.resilience.test.ts::fake_session_send_with_a_repeated_client_id_sends_once<br>ui/src/ipc/fake.resilience.test.ts::tauri gives the core the client id of the press, and null without one<br>crates/ac-core/tests/chat_stall.rs::a_repeated_client_id_reaches_the_agent_once<br>crates/ac-core/tests/chat_stall.rs::an_unsent_error_lets_the_same_id_send_again |
 | S-RS-14 | **ACCEPTED GAP**: Accepted gap: planned in M21-T07a |
@@ -385,7 +385,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-RS-8: Accepted gap: planned in M21-T05b
 - S-RS-9: Accepted gap: planned in M21-T02b
 - S-RS-10: Accepted gap: planned in M21-T02a
-- S-RS-11: Accepted gap: planned in M21-T10a and T10b
+- S-RS-11: Accepted gap: M21-T10b must still prove speed budgets; T10a records the pre-M21 baseline
 - S-RS-12: Accepted gap: planned in M21-T06a
 - S-RS-13: one part is still open, the rest is covered. The core delivers a client id at most once and keeps no answer of an unsent error, so the same id may send again (M21-T05a); the message on screen at the press, "Đang gửi…", the uncertain state and Gửi lại are planned in M21-T06b.
 - S-RS-14: Accepted gap: planned in M21-T07a

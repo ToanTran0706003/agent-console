@@ -187,6 +187,10 @@ S-RS id, regenerated), `docs/ideas/IDEAS.md` (ruling 10).
 
 ### Task M21-T10a (U): Freeze soak harness and baseline on `main`
 
+> CEO ruling 26/11 22:36: short trusted-input CDP windows only; never enable Network, Runtime or Log, and disconnect between windows. All clocks and load loops run in-page. Event Timing uses a 16 ms threshold and 8 ms granularity: report typed keys, entries and the fraction of keys at threshold; below 5% write p95 as `< 16 ms (censored, k of n keys >= 16 ms)`, never invent zeros. Composer passes when this fraction is below 5% and no greater than the worst baseline run. Use the identical method for all three baseline runs and T10b.
+
+> CEO rulings 27/11 00:45/00:49: preserve the three original raw captures byte-identically, record hashes, and recompute with exact typed-key start correlation (exclude unrelated palette keydowns). No recapture required. For `MINUTES<10`, probe windows start at0/1⁄4/1⁄2 of the run; fewer composer keys are allowed while every metric retains at least30 samples. Windows must never overlap and the last must end by95% of the run (171s for3min). Ten-minute sampling stays unchanged.
+
 **Files:**
 - `tools/e2e-soak.mjs` (`MODE=freeze`, `CHECK=1`, `BASELINE=<json>`).
 - `crates/ac-core/src/bin/fake_agent.rs` (`AC_FAKE_STAMP=1`: each text delta carries the wall-clock ms).
@@ -219,7 +223,7 @@ Each number: at least 30 samples, with median, p95 and max.
 **Pass rule:** `CHECK=1` exits 1 when a number is over its budget or above the worst of the three baseline runs in
 `BASELINE`.
 
-- [ ] **Verify:** three baseline runs on `main` (`MINUTES=10`), pasted into PERF.md before any other M21 task merges;
+- [x] **Verify:** three baseline runs on `main` (`MINUTES=10`), pasted into PERF.md before any other M21 task merges;
   `npm run check`.
 
 ### Task M21-T01a (R): Every window event paced; heads over IPC; recover from a failed emit
