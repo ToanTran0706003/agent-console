@@ -880,6 +880,8 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 
 ### Task M21-T06a (U): One deadline for the calls that block the next step
 
+> CEO ruling 26/11 23:33: `Transcript.tsx` is an approved extra file for initial-open Retry focus, only from the body or transcript list. Cards restore the pressed answer button only if focus fell to the body; the existing timed toast's Retry never takes focus. No `flash.tsx` change. Under ruling 8, reconnect uses 60 s for the core's explicit tracker wait; measured open/page p99 × 3 stays below the 10 s starting value.
+
 **Where it is today:**
 - Every `TauriApi` method is a plain `invoke` in `ui/src/ipc/tauri.ts`: `sessionOpen` :412, `sessionReconnect` :444, `sessionPermission` :734, `sessionAnswerQuestion` :786.
 - A call the core never answers waits forever:
@@ -932,7 +934,7 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 // ipc/index.ts: export const api: Api = withDeadlines("__TAURI_INTERNALS__" in window ? new TauriApi() : previewFake());
 ```
 
-- [ ] **Failing tests** (`// S-RS-12`):
+- [x] **Failing tests** (`// S-RS-12`):
   - `deadline.test.ts`:
     - `answer_on_time_passes_through_without_delay`: it resolves without advancing timers, and `vi.getTimerCount()` is 0 afterwards.
     - `no_answer_rejects_with_timeout_after_the_deadline`: with fake timers; `describeError` gives code `timeout`.
@@ -941,7 +943,7 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
     - With the stub `withDeadlines = api => api`, the second and third tests never settle.
   - `Transcript.test.tsx`: `open_that_never_answers_offers_retry`. `sessionOpen` never resolves; after 10 s Thử lại shows, and a click calls it again. Red today: "Đang tải" stays forever.
   - `PermissionCard.test.tsx` and `QuestionCard.test.tsx`: `answer_that_never_returns_frees_the_buttons_with_retry`. Red today: the buttons stay disabled.
-- [ ] **Verify:** `npm --prefix ui test -- src/ipc/deadline.test.ts src/features/chat/Transcript.test.tsx src/features/chat/PermissionCard.test.tsx src/features/chat/QuestionCard.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/ipc/deadline.test.ts src/features/chat/Transcript.test.tsx src/features/chat/PermissionCard.test.tsx src/features/chat/QuestionCard.test.tsx`; `npm run check`.
 
 **Review:**
 - Only the listed methods change.

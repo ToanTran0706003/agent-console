@@ -177,6 +177,15 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const firstPending = useMemo(() => blocks.findIndex(block =>
     (block.kind === "permission" || block.kind === "question") && !block.resolved), [blocks]);
   const listRef = useRef<HTMLDivElement>(null);
+  const openRetryButton = useRef<HTMLButtonElement>(null);
+  const openFailed = status?.kind === "error" && !items.length;
+  useLayoutEffect(() => {
+    if (!openFailed) return;
+    const button = openRetryButton.current, list = listRef.current;
+    if (!button || !list) return;
+    const active = list.ownerDocument.activeElement;
+    if (active === list.ownerDocument.body || (active && list.contains(active))) button.focus({ preventScroll: true });
+  }, [openFailed, props.sessionId]);
   const following = useRef(true);
   const [behind, setBehind] = useState<number | null>(null);
   const previousItems = useRef(items);
@@ -370,7 +379,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   return (
     <div className="tr" data-testid="transcript">
       <div className="tr-list" ref={listRef} onScroll={onScroll} style={{ overflowAnchor: "none" }} role="log" aria-label={t("chat.transcript")} tabIndex={-1} data-testid="transcript-list">
-        {status?.kind === "error" && !items.length ? <ErrorState error={describeError(status.error)}
+        {status?.kind === "error" && !items.length ? <ErrorState error={describeError(status.error)} retryRef={openRetryButton}
           onRetry={() => { void useTranscript.getState().fetch(api, props.sessionId).catch(() => {}); }} /> : null}
         {blocks.length === 0 && !draft && !hasMore && status?.kind === "loaded" ? <ChatEmptyState transcript /> : null}
         {status?.kind !== "loaded" && status?.kind !== "error" && !items.length

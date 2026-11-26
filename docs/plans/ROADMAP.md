@@ -432,7 +432,7 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [x] M21-T05a Dừng trả lời ngay, buộc dừng sau 10 s, Khởi động lại agent; một tin chỉ tới agent một lần (R, tiền)
 - [ ] M21-T05b Biết agent thoát trong 3 s; đánh dấu agent im lặng (R)
 - [ ] M21-T05c Thông báo "Agent chưa phản hồi từ HH:mm" và băng "đóng băng" trong chat (R)
-- [ ] M21-T06a Hạn chờ cho các lệnh chặn bước kế tiếp, lỗi kèm Thử lại (U)
+- [x] M21-T06a Hạn chờ cho các lệnh chặn bước kế tiếp, lỗi kèm Thử lại (U)
 - [ ] M21-T09 Phím thường gõ trong terminal luôn vào terminal; thẻ chỉ lấy con trỏ khi ô soạn rảnh (U)
 - [ ] M21-T06b Tin gửi hiện ngay, "Đang gửi…" sau 300 ms, trạng thái chưa rõ + Gửi lại không trùng (U, tiền)
 - [ ] M21-T07a Markdown theo khối khi stream; thẻ xin quyền nhẹ; giới hạn dòng của phiên đang mở (U)

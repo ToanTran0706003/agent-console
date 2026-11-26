@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AskQuestion } from "../../bindings/AskQuestion";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
+import { DeadlineError } from "../../ipc/deadline";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -103,8 +104,17 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
   const ask = request.event;
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const restoreFocus = useRef<HTMLButtonElement | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const waiting = resolved === undefined;
+
+  useLayoutEffect(() => {
+    if (busy) return;
+    const button = restoreFocus.current;
+    restoreFocus.current = null;
+    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) button.focus({ preventScroll: true });
+  }, [busy]);
 
   useEffect(() => {
     if (!waiting) return;
@@ -118,12 +128,19 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
   const draftAt = (i: number) => drafts[i] ?? EMPTY;
   const answers = ask.questions.map((q, i) => answerOf(q, draftAt(i)));
   const complete = answers.every(a => a.length > 0);
-  const send = (given: string[][] | null) => {
+  const send = (given: string[][] | null, button: HTMLButtonElement) => {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     api
       .sessionAnswerQuestion(sessionId, ask.request_id, given)
-      .catch(e => flash(describeError(e)))
-      .finally(() => setBusy(false));
+      .catch(e => {
+        if (e instanceof DeadlineError) restoreFocus.current = button;
+        flash(describeError(e), e instanceof DeadlineError ? {
+          action: { label: t("error.retry"), onClick: () => send(given, button) },
+        } : undefined);
+      })
+      .finally(() => { sending.current = false; setBusy(false); });
   };
   const name = t("ask.needs", { agent: t(`agent.${agent ?? "claude"}`) });
   return (
@@ -136,10 +153,10 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
         <Ask key={i} question={q} draft={draftAt(i)} busy={busy} onChange={d => setDrafts(ds => ask.questions.map((_, j) => (j === i ? d : (ds[j] ?? EMPTY))))} />
       ))}
       <div className="acts">
-        <button type="button" className="btn btn-default btn-sm" disabled={busy || !complete} onClick={() => send(answers)}>
+        <button type="button" className="btn btn-default btn-sm" disabled={busy || !complete} onClick={e => send(answers, e.currentTarget)}>
           {t("ask.submit")}
         </button>
-        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => send(null)}>
+        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={e => send(null, e.currentTarget)}>
           {t("ask.skip")}
         </button>
         <span className="pcd" role="timer">

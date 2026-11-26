@@ -4,6 +4,7 @@ import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
+import { withDeadlines } from "../../ipc/deadline";
 import { useTranscript } from "../../state/transcript";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
@@ -14,6 +15,39 @@ beforeEach(() => setLanguage("en"));
 afterEach(() => {
   off?.();
   off = undefined;
+  vi.useRealTimers();
+});
+
+// S-RS-12, S-GL-8
+test("open_that_never_answers_offers_retry", async () => {
+  vi.useFakeTimers();
+  const target = new FakeApi();
+  const open = vi.spyOn(target, "sessionOpen").mockImplementation(() => new Promise(() => {}));
+  const api = withDeadlines(target);
+  renderWithApi(<Transcript sessionId="s-run" />, api);
+  await act(async () => { void useTranscript.getState().fetch(api, "s-run").catch(() => {}); });
+  expect(screen.getByText("Loading conversation…")).toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  const retry = screen.queryByRole("button", { name: "Try again" });
+  expect(retry).not.toBeNull();
+  expect(retry).toHaveFocus();
+  await act(async () => { fireEvent.click(retry!); });
+  expect(open).toHaveBeenCalledTimes(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+});
+
+// S-RS-12, S-GL-8
+test.each(["list", "composer"])("open_timeout_focus_guard: %s", async origin => {
+  vi.useFakeTimers();
+  const target = new FakeApi();
+  vi.spyOn(target, "sessionOpen").mockImplementation(() => new Promise(() => {}));
+  const api = withDeadlines(target);
+  renderWithApi(<><Transcript sessionId="s-run" /><textarea aria-label="composer" /></>, api);
+  await act(async () => { void useTranscript.getState().fetch(api, "s-run").catch(() => {}); });
+  const composer = screen.getByRole("textbox", { name: "composer" });
+  (origin === "list" ? screen.getByTestId("transcript-list") : composer).focus();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(origin === "list" ? screen.getByRole("button", { name: "Try again" }) : composer).toHaveFocus();
 });
 
 let seq = 1000;

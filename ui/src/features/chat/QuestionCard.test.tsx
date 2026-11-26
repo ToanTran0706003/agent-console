@@ -1,8 +1,10 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { AskQuestion } from "../../bindings/AskQuestion";
+import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
+import { withDeadlines } from "../../ipc/deadline";
 import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
@@ -10,8 +12,9 @@ import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
-import { useFlash } from "../../ui/flash";
+import { Flash, useFlash } from "../../ui/flash";
 import { ChatView } from "./ChatView";
+import { QuestionCard } from "./QuestionCard";
 
 let off: (() => void) | undefined;
 afterEach(() => {
@@ -32,6 +35,54 @@ const colour: AskQuestion = {
   allow_other: true,
   secret: false,
 };
+
+// S-RS-12, S-GL-8
+test("answer_that_never_returns_frees_the_buttons_with_retry", async () => {
+  setLanguage("vi");
+  vi.useFakeTimers();
+  const target = new FakeApi();
+  const answer = vi.spyOn(target, "sessionAnswerQuestion").mockImplementation(() => new Promise(() => {}));
+  const api = withDeadlines(target);
+  const request = { seq: 4, at: new Date().toISOString(), event: { type: "question_asked" as const, request_id: "q-deadline", questions: [colour], deadline: new Date(Date.now() + 600_000).toISOString() } };
+  renderWithApi(<><QuestionCard sessionId="s-perm" request={request} /><Flash /></>, api);
+  fireEvent.click(screen.getByRole("button", { name: /^Green/ }));
+  const submit = screen.getByRole("button", { name: "Trả lời" });
+  submit.focus();
+  fireEvent.click(submit);
+  expect(submit).toBeDisabled();
+  submit.blur();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(submit).toBeEnabled();
+  expect(submit).toHaveFocus();
+  expect(screen.getByRole("button", { name: /^Green/ })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+  expect(answer).toHaveBeenNthCalledWith(2, "s-perm", "q-deadline", [["Green"]]);
+  expect(submit).toBeDisabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+});
+
+// S-RS-12, S-GL-8: no automatic retry or focus theft; stale Retry cannot overlap a new answer.
+test("deadline_keeps_other_field_focus_and_serializes_retry", async () => {
+  setLanguage("vi");
+  vi.useFakeTimers();
+  const target = new FakeApi();
+  const answer = vi.spyOn(target, "sessionAnswerQuestion").mockImplementation(() => new Promise(() => {}));
+  const request = { seq: 4, at: new Date().toISOString(), event: { type: "question_asked" as const, request_id: "q-focus", questions: [colour], deadline: new Date(Date.now() + 600_000).toISOString() } };
+  renderWithApi(<><QuestionCard sessionId="s-perm" request={request} /><input aria-label="other field" /></>, withDeadlines(target));
+  fireEvent.click(screen.getByRole("button", { name: "Bỏ qua" }));
+  const field = screen.getByRole("textbox", { name: "other field" });
+  field.focus();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(field).toHaveFocus();
+  expect(answer).toHaveBeenCalledTimes(1);
+  const retry = useFlash.getState().messages.at(-1)?.action;
+  expect(retry).toBeDefined();
+  act(() => { retry!.onClick(); retry!.onClick(); });
+  expect(answer).toHaveBeenCalledTimes(2);
+  expect(answer).toHaveBeenLastCalledWith("s-perm", "q-focus", null);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(field).toHaveFocus();
+});
 
 /** The seeded `s-perm` session, its pending permission replaced by `questions` (what the core puts on the transcript). */
 async function renderAsked(questions: AskQuestion[], { wired = false, resolved }: { wired?: boolean; resolved?: AgentEvent } = {}) {
