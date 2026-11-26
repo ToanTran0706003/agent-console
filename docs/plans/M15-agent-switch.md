@@ -290,7 +290,11 @@ No model call and no spending: read the types the installed CLIs ship, offline:
 > `db/sessions.rs`, `sessions/terminal.rs` and `src-tauri/src/notify.rs` (test sessions), `agents/fixtures.rs`
 > (variant names), `tests/core_open.rs` (schema version 24), `ui/src/ipc/fake.ts` and `ui/src/test/factories.ts`
 > (`noSwitch()` from `seed.ts`). Results: `db_m15` 7 passed; `export_bindings` ok; clippy and fmt clean; typecheck;
-> traceability 278 covered or accepted; UI 274 files, 3349 tests. The full Rust suite runs in the merge gate.
+> traceability 278 covered or accepted; UI 274 files, 3349 tests. The first merge gate went red on
+> `tests/db_m14.rs::migration_m14_keeps_rows`: it compares `SELECT *` rows of `sessions`, which now has two more
+> columns. It now compares the columns it wrote (`Some(sessions[0].len())`, as db_m13 does), and every test binary the
+> gate had not reached was run with `--no-fail-fast` before the second gate. With the join, `perf_session_list_500`
+> lists 500 sessions in 5.9 ms.
 
 **Review:** migration on a database with rows; the number is free on `main` at merge time; no IPC yet.
 
