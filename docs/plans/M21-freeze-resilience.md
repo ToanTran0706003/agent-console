@@ -455,6 +455,15 @@ Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) a
 > bounds the long waits (compact, delete); a per-session outbox would remove this limit if waits of seconds remain.
 > Verify: the named tests, the guards, `sessions::terminal pty::` and `npm run check` are green. The 3-minute freeze
 > soak needs T10a's harness on `main` and runs before the merge; this box and the ROADMAP line are ticked then.
+> Freeze soak (27/11, CEO; 3 min, `CHECK=1` against T10a's baseline, release E2E build of this branch merged with
+> `main` fdc16273, quiet machine): **not passed, not merged.** Both runs (02:02 and 02:06, the rerun ruled at 02:02
+> before the result) are invalid: the last probe window ended at 176 s and 181 s, past 95% of the load (171 s). It took
+> 73-74 s; on T05a's build and on `main` it took 50-61 s. Against those runs: IPC answers over 2 s 71 and 84 (T05a 31
+> and 50, `main` 46), `settings_get.p95` 2527 and 2730 ms (T05a 1732 and 2178), `session_open` p95 106 and 92 ms
+> (baseline at most 78.5), `agent.p95` 896 and 604 ms. Better than every baseline: `terminal.p95` 30.4 and 38.7 ms,
+> `frames.median` 51.8 and 42.7 ms. Believed, not shown: terminal output that no longer waits reaches the window
+> faster and crowds its IPC; T01a paces every window event. Next: count the window events per second on this build and
+> on `main`, then soak again on top of T01a.
 
 **Review:** lock order; no report reordered within a session; a failed spawn removes only its own tracker.
 
