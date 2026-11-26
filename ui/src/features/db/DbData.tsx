@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { DbRun } from "../../bindings/DbRun";
+import type { DbUiRun as DbRun } from "./resultPaging";
 import { useDbWorkspace, useDbMemory } from "../../state/dbWorkspace";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -156,6 +156,7 @@ export function DbData({ tabId, connectionId, location, label, active, blocked, 
       {paging.error !== null && <DbPageFailure error={paging.error} expired={paging.expired} disabled={disabled}
         retry={loadMore} rerun={() => void run(outcome.request)} />}
       <ResultsGrid key={outcome.id} columns={result.columns} rows={result.rows}
+        table={`${quoteIdentifier(location.schema)}.${quoteIdentifier(location.object.name)}`}
         hasMore={result.has_more && !paging.expired} loadingMore={paging.fetching}
         onLoadMore={active && !disabled && paging.error === null ? loadMore : undefined}
         sort={outcome.request.sort} onSort={sortColumn} sortDisabled={disabled} sql={outcome.sql} label={label} />

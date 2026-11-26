@@ -11,6 +11,8 @@ import { Menu, type MenuItem } from "../../../ui/Menu";
 import { Modal } from "../../../ui/Modal";
 import { Tooltip } from "../../../ui/Tooltip";
 import { formatResult, prettyJson, sqlBlock } from "./resultFormats";
+import { RowStore } from "../resultPaging";
+import { copySelection, copySelectionParts, type CopyFormat } from "./copyFormats";
 import "./results-grid.css";
 
 // Mount ResultsGrid with a key per run to reset paging for each new result.
@@ -18,7 +20,8 @@ export type GridSort = { column: string; direction: "ASC" | "DESC" };
 
 type Props = {
   columns: DbColumnMeta[];
-  rows: (string | null)[][];
+  rows: (string | null)[][] | RowStore;
+  table?: string;
   hasMore: boolean;
   loadingMore?: boolean;
   onLoadMore?(): void;
@@ -48,6 +51,7 @@ const MOVES = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRi
 
 type Cell = { row: number; col: number };
 type Selection = { anchor: Cell; end: Cell; wholeRow?: boolean };
+export type GridSelection = Selection | null;
 type Viewport = { top: number; left: number; height: number; width: number };
 type MenuPosition = { anchor: HTMLElement } | { point: { x: number; y: number } };
 const origin = { row: 0, col: 0 };
@@ -55,13 +59,13 @@ const emptyViewport = { top: 0, left: 0, height: 0, width: 0 };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const sameCell = (a: Cell, b: Cell) => a.row === b.row && a.col === b.col;
 
-function initialWidth(column: DbColumnMeta, rows: Props["rows"], index: number) {
+function initialWidth(column: DbColumnMeta, rows: RowStore, index: number) {
   let chars = 0;
   // Only inspect the first page. A single very long value is enough to reach the cap.
   const limit = Math.min(PAGE_SIZE, rows.length);
   const charLimit = (MAX_INITIAL_WIDTH - COLUMN_CHROME) / ESTIMATED_CHAR_WIDTH;
   for (let row = 0; row < limit && chars < charLimit; row++) {
-    const value = rows[row]?.[index];
+    const value = rows.row(row)[index];
     if (value != null) chars = Math.max(chars, value.length);
   }
   // The header also holds the resize gutter and the sort mark, so its text needs more room than a cell's.
@@ -96,8 +100,9 @@ export function ResultsGrid(props: Props): JSX.Element {
   return <Grid {...props} />;
 }
 
-function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, sortDisabled, sql, label }: Props) {
+function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, sort, onSort, sortDisabled, sql, label }: Props) {
   const t = useT();
+  const rows = useMemo(() => source instanceof RowStore ? source : new RowStore(source), [source]);
   const viewport = useRef<HTMLDivElement>(null);
   const previewClose = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef(false);
@@ -107,9 +112,14 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
   const [view, setView] = useState(emptyViewport);
   const [widths, setWidths] = useState<Record<number, { name: string; type: string; width: number }>>({});
   const [selection, setSelection] = useState<Selection>({ anchor: origin, end: origin });
+  const [hasSelection, setHasSelection] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const copyJob = useRef(0);
+  const cellDrag = useRef<{ pointer: number; anchor: Cell; start: Cell; captured: boolean; x: number; y: number; frame: number } | undefined>(undefined);
   const [expanded, setExpanded] = useState<Cell>();
   const [menu, setMenu] = useState<MenuPosition>();
   const [picking, setPicking] = useState(false);
+  useEffect(() => () => { copyJob.current++; if (cellDrag.current) cancelAnimationFrame(cellDrag.current.frame); }, []);
 
   const initialWidths = useMemo(() => columns.map((column, index) => initialWidth(column, rows, index)), [columns, rows]);
   const layout = useMemo(() => {
@@ -123,6 +133,13 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
     });
     return { offsets, sizes, width: ROW_NUMBER_WIDTH + offsets.at(-1)! };
   }, [columns, initialWidths, widths]);
+  useLayoutEffect(() => {
+    const current = cellDrag.current;
+    if (current) {
+      cancelAnimationFrame(current.frame);
+      current.frame = requestAnimationFrame(dragSelection);
+    }
+  }, [rows, layout]);
 
   function readViewport(el: HTMLDivElement) {
     const next = { top: el.scrollTop, left: el.scrollLeft, height: el.clientHeight, width: el.clientWidth };
@@ -152,7 +169,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
     end.col >= visibleCol && end.col < Math.max(visibleCol + 1, colEndVisible);
   const tabCell = endVisible ? end : { row: visibleRow, col: visibleCol };
   const bounds = selection.wholeRow ? { top: end.row, bottom: end.row, left: 0, right: columns.length - 1 } : range(selection);
-  const selected = (row: number, col: number) => row >= bounds.top && row <= bounds.bottom && col >= bounds.left && col <= bounds.right;
+  const selected = (row: number, col: number) => hasSelection && row >= bounds.top && row <= bounds.bottom && col >= bounds.left && col <= bounds.right;
 
   useEffect(() => {
     if (!hasMore || (requestedLength.current !== undefined && rows.length < requestedLength.current)) requestedLength.current = undefined;
@@ -196,6 +213,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
   }
 
   function choose(cell: Cell, extendFrom?: Cell) {
+    setHasSelection(true);
     setSelection(current => ({
       anchor: extendFrom && sameCell(extendFrom, current.end) ? current.anchor : extendFrom ?? cell,
       end: cell,
@@ -205,6 +223,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
   }
 
   function selectRow(row: number, col: number) {
+    setHasSelection(true);
     const cell = { row, col };
     setSelection({ anchor: cell, end: cell, wholeRow: true });
     pendingFocus.current = true;
@@ -212,6 +231,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
   }
 
   function expand(cell: Cell) {
+    setHasSelection(true);
     setSelection({ anchor: cell, end: cell });
     setExpanded(cell);
   }
@@ -229,13 +249,13 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
     const [row, col] = coord?.split(":").map(Number) ?? [tabCell.row, tabCell.col];
     const cell = { row: row!, col: col! };
     const move = MOVES[e.key as keyof typeof MOVES];
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault(); e.stopPropagation(); setHasSelection(true);
+      setSelection({ anchor: origin, end: { row: rows.length - 1, col: columns.length - 1 } });
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
       e.preventDefault();
       e.stopPropagation();
-      const { top, bottom, left, right } = bounds;
-      const lines = rows.slice(top, bottom + 1).map(row =>
-        Array.from({ length: Math.max(0, Math.min(right + 1, columns.length) - left) }, (_, index) => row[left + index] ?? "").join("\t"));
-      copy(lines.join("\n"), t("chat.copied"));
+      void copyCells("tsv", !e.shiftKey);
     } else if (move && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
@@ -269,28 +289,92 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
     if (drag.current?.pointer === e.pointerId) drag.current = undefined;
   }
 
-  function selectMenuItem(format: Parameters<typeof formatResult>[0]) {
-    copy(formatResult(format, columns, rows), t("chat.copied"));
+  function endSelection(e: PointerEvent<HTMLDivElement>) {
+    if (cellDrag.current?.pointer !== e.pointerId) return;
+    cancelAnimationFrame(cellDrag.current.frame); cellDrag.current = undefined;
+  }
+
+  function moveSelection(e: PointerEvent<HTMLDivElement>) {
+    const current = cellDrag.current;
+    if (!current || current.pointer !== e.pointerId) return;
+    current.x = e.clientX; current.y = e.clientY;
+    const coord = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]")?.dataset.cell;
+    const [row, col] = coord?.split(":").map(Number) ?? [];
+    const cell = coord ? { row: row!, col: col! } : undefined;
+    // Capturing pointerdown retargets Chromium's click/dblclick away from the cell.
+    if (!current.captured && (e.type === "pointerleave" || !cell || !sameCell(cell, current.start))) {
+      e.currentTarget.setPointerCapture(e.pointerId); current.captured = true;
+    }
+    if (cell) setSelection({ anchor: current.anchor, end: cell });
+    if (!current.frame) current.frame = requestAnimationFrame(dragSelection);
+  }
+
+  function dragSelection() {
+    const current = cellDrag.current; const el = viewport.current;
+    if (!current || !el) return;
+    current.frame = 0;
+    const rect = el.getBoundingClientRect();
+    const dy = current.y < rect.top + HEADER_HEIGHT + 20 ? -ROW_HEIGHT : current.y > rect.bottom - 20 ? ROW_HEIGHT : 0;
+    const dx = current.x < rect.left + ROW_NUMBER_WIDTH + 20 ? -28 : current.x > rect.right - 20 ? 28 : 0;
+    if (dy || dx) { el.scrollTop += dy; el.scrollLeft += dx; readViewport(el); }
+    const row = clamp(Math.floor((current.y - rect.top - HEADER_HEIGHT + el.scrollTop) / ROW_HEIGHT), 0, rows.length - 1);
+    const col = clamp(columnEdge(layout.offsets, current.x - rect.left - ROW_NUMBER_WIDTH + el.scrollLeft, false) - 1, 0, columns.length - 1);
+    setSelection({ anchor: current.anchor, end: { row, col } });
+    if (dy || dx) current.frame = requestAnimationFrame(dragSelection);
+  }
+
+  async function copyCells(format: CopyFormat, headers = true) {
+    const job = ++copyJob.current;
+    const selected = hasSelection ? selection : null;
+    const rowCount = selected ? bounds.bottom - bounds.top + 1 : rows.length;
+    const cellCount = rowCount * (selected ? bounds.right - bounds.left + 1 : columns.length);
+    const opts = { headers, table };
+    let text: string;
+    if (cellCount <= 50_000) text = copySelection(format, columns, rows, selected, opts);
+    else {
+      setCopying(true);
+      const parts: string[] = [];
+      const iterator = copySelectionParts(format, columns, rows, selected, opts);
+      let done = false;
+      while (!done) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        if (copyJob.current !== job) return;
+        const start = performance.now();
+        for (let count = 0; count < 500; count++) {
+          const part = iterator.next(); if (part.done) { done = true; break; }
+          parts.push(part.value);
+          if (performance.now() - start > 8) break;
+        }
+      }
+      if (copyJob.current !== job) return;
+      text = parts.join("");
+    }
+    setCopying(false);
+    copy(text, t("db.grid.copiedRows", { n: rowCount }));
   }
 
   const menuItems: MenuItem[] = [
-    { kind: "item", label: t("db.grid.copyCsv"), icon: "copy", onSelect: () => selectMenuItem("csv") },
-    { kind: "item", label: t("db.grid.copyJson"), icon: "copy", onSelect: () => selectMenuItem("json") },
-    { kind: "item", label: t("db.grid.copyMarkdown"), icon: "copy", onSelect: () => selectMenuItem("markdown") },
+    { kind: "head", label: t("db.grid.copyAs") },
+    ...(["tsv", "csv", "json", "markdown", "insert"] as const).map(format => ({ kind: "item" as const,
+      label: t(`db.grid.copy${format === "tsv" ? "Tsv" : format === "csv" ? "Csv" : format === "json" ? "Json" : format === "markdown" ? "Markdown" : "Insert"}`), icon: "copy" as const,
+      disabled: !rows.length || format === "insert" && !table,
+      description: format === "insert" && !table ? t("db.grid.insertUnavailable") : undefined,
+      onSelect: () => { void copyCells(format); },
+    })),
     { kind: "sep" },
     { kind: "item", label: t("db.grid.send"), icon: "send", onSelect: () => setPicking(true) },
   ];
 
   function send(id: string, name: string) {
     const drafts = useUnsent.getState();
-    const text = [drafts.bySession[id]?.text, sql ? sqlBlock(sql) : "", formatResult("markdown", columns, rows.slice(0, 50))]
+    const text = [drafts.bySession[id]?.text, sql ? sqlBlock(sql) : "", formatResult("markdown", columns, Array.from({ length: Math.min(50, rows.length) }, (_, i) => rows.row(i)))]
       .filter(Boolean).join("\n\n");
     drafts.set(id, { text });
     setPicking(false);
     flash(t("db.grid.sent", { name }), { kind: "success" });
   }
 
-  const previewValue = expanded ? rows[expanded.row]?.[expanded.col] : undefined;
+  const previewValue = expanded && expanded.row < rows.length ? rows.row(expanded.row)[expanded.col] : undefined;
   const previewType = expanded ? columns[expanded.col]?.type_name : undefined;
   const preview = useMemo(() => previewValue != null && (previewType === "json" || previewType === "jsonb")
     ? prettyJson(previewValue) : previewValue, [previewValue, previewType]);
@@ -301,7 +385,9 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
 
   return (
     <div className="db-grid" onKeyDown={e => {
-      if (expanded && e.key === "Escape" && !composing(e)) {
+      if (copying && e.key === "Escape" && !composing(e)) {
+        e.preventDefault(); e.stopPropagation(); copyJob.current++; setCopying(false);
+      } else if (expanded && e.key === "Escape" && !composing(e)) {
         e.preventDefault();
         e.stopPropagation();
         closePreview();
@@ -327,8 +413,18 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
         }}
         onKeyDown={onGridKey} onContextMenu={e => {
           e.preventDefault();
+          const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]");
+          if (cell) { const [row, col] = cell.dataset.cell!.split(":").map(Number); if (!selected(row!, col!)) choose({ row: row!, col: col! }); }
           setMenu({ point: { x: e.clientX, y: e.clientY } });
-        }}>
+        }} onPointerDown={e => {
+          if (e.button !== 0) return;
+          const coord = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]")?.dataset.cell;
+          if (!coord) return;
+          const [row, col] = coord.split(":").map(Number); const cell = { row: row!, col: col! };
+          choose(cell, e.shiftKey ? selection.anchor : undefined);
+          cellDrag.current = { pointer: e.pointerId, anchor: e.shiftKey ? selection.anchor : cell, start: cell, captured: false, x: e.clientX, y: e.clientY, frame: 0 };
+        }} onPointerMove={moveSelection} onPointerLeave={moveSelection}
+        onPointerUp={endSelection} onPointerCancel={endSelection} onLostPointerCapture={endSelection}>
         <div className="db-grid-canvas" role="presentation" style={{
           width: layout.width, height: HEADER_HEIGHT + (rows.length + Number(Boolean(loadingMore))) * ROW_HEIGHT,
         }}>
@@ -386,7 +482,8 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
           </div>
           {Array.from({ length: rowEnd - rowStart }, (_, i) => {
             const row = rowStart + i;
-            const rowSelected = row >= bounds.top && row <= bounds.bottom && bounds.left === 0 && bounds.right === columns.length - 1;
+            const values = rows.row(row);
+            const rowSelected = hasSelection && row >= bounds.top && row <= bounds.bottom && bounds.left === 0 && bounds.right === columns.length - 1;
             return <div key={row} className="db-grid-line db-grid-row" role="row" aria-rowindex={row + 2}
               style={{ top: HEADER_HEIGHT + row * ROW_HEIGHT, height: ROW_HEIGHT }}>
               <div className="db-grid-row-number" role="rowheader" aria-colindex={1} aria-selected={rowSelected}
@@ -395,7 +492,7 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
               {spacer}
               {columnIndices.map(col => {
                 const cell = { row, col };
-                const value = rows[row]?.[col] ?? null;
+                const value = values[col] ?? null;
                 const cellClass = value === null ? " db-grid-null" : "";
                 const alignClass = NUMBERS.has(columns[col]!.type_name) ? " db-grid-number" : "";
                 return <div key={col} role="gridcell" aria-colindex={col + 2} aria-selected={selected(row, col)} data-cell={`${row}:${col}`}
@@ -418,9 +515,9 @@ function Grid({ columns, rows, hasMore, loadingMore, onLoadMore, sort, onSort, s
         <pre tabIndex={0} className={previewValue == null ? "db-grid-null" : undefined}>{preview ?? t("db.grid.null")}</pre>
       </section>}
       <div className="db-grid-footer">
-        <Tooltip content={rowCount} dismissOnEscape={!expanded}>
+        {copying ? <span role="status">{t("db.grid.copying")}</span> : <Tooltip content={rowCount} dismissOnEscape={!expanded}>
           <span className="db-grid-clip">{rowCount}</span>
-        </Tooltip>
+        </Tooltip>}
       </div>
       {menu && <Menu {...menu} items={menuItems} label={t("db.grid.actions")} onClose={() => {
         setMenu(undefined);

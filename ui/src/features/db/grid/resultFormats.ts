@@ -3,12 +3,12 @@ import type { DbColumnMeta } from "../../../bindings/DbColumnMeta";
 type Rows = (string | null)[][];
 type Format = "csv" | "json" | "markdown";
 
-function csvCell(value: string | null) {
+export function csvCell(value: string | null) {
   if (value === null) return "";
   return value === "" || value.startsWith(" ") || value.endsWith(" ") || /[",\r\n]/.test(value)
     ? `"${value.replaceAll('"', '""')}"` : value;
 }
-const markdownCell = (value: string) => value
+export const markdownCell = (value: string) => value
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replace(/[\\|`*_~\[\]]/g, "\\$&").replace(/\r\n|[\r\n]/g, "<br>");
 

@@ -35,6 +35,120 @@ describe("results grid", () => {
     Reflect.deleteProperty(navigator, "clipboard");
   });
 
+  // S-DB-16
+  test("no_selection_has_no_highlight_and_menu_copies_all_loaded", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    expect(screen.getAllByRole("gridcell").every(cell => cell.getAttribute("aria-selected") === "false")).toBe(true);
+    openMenuItem("TSV");
+    expect(clipboard).toHaveBeenLastCalledWith('id\tpayload\n1\t\n2\t"{""items"":[1,2]}"');
+  });
+
+  // S-DB-16
+  test("pointerdown_keeps_cell_double_click_target_until_drag_starts", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const grid = screen.getByRole("grid");
+    const capture = vi.fn();
+    Object.defineProperty(grid, "setPointerCapture", { value: capture });
+    const first = screen.getByRole("gridcell", { name: "1" });
+    fireEvent.pointerDown(first, { pointerId: 8, button: 0, clientX: 80, clientY: 45 });
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.pointerMove(screen.getByRole("gridcell", { name: rows[1]![1]! }), { pointerId: 8, buttons: 1, clientX: 220, clientY: 80 });
+    expect(capture).toHaveBeenCalledWith(8);
+    fireEvent.pointerUp(grid, { pointerId: 8 });
+  });
+
+  // S-DB-16
+  test("copy_menu_items_are_format_names", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Thao tác kết quả" }));
+    for (const name of ["TSV", "CSV", "JSON", "Markdown"]) expect(screen.queryByRole("menuitem", { name })).not.toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^INSERT/ })).not.toBeNull();
+  });
+
+  // S-DB-16
+  test("english_copy_count_uses_singular_for_one_row", async () => {
+    setLanguage("en");
+    render(<ResultsGrid {...gridProps()} />);
+    const first = screen.getByRole("gridcell", { name: "1" });
+    fireEvent.click(first); fireEvent.keyDown(first, { key: "c", ctrlKey: true });
+    await waitFor(() => expect(useFlash.getState().text).toBe("Copied 1 row"));
+  });
+
+  // S-DB-16
+  test("ctrl_a_selects_all_loaded", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const first = screen.getByRole("gridcell", { name: "1" }); first.focus();
+    fireEvent.keyDown(first, { key: "a", ctrlKey: true });
+    expect(screen.getAllByRole("gridcell").every(cell => cell.getAttribute("aria-selected") === "true")).toBe(true);
+  });
+
+  // S-DB-16
+  test("drag_selects_range", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const first = screen.getByRole("gridcell", { name: "1" });
+    const last = screen.getByRole("gridcell", { name: rows[1]![1]! });
+    Object.defineProperty(screen.getByRole("grid"), "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(first, { pointerId: 7, button: 0, clientX: 80, clientY: 45 });
+    fireEvent.pointerMove(last, { pointerId: 7, buttons: 1, clientX: 220, clientY: 80 });
+    fireEvent.pointerUp(last, { pointerId: 7 });
+    expect(screen.getAllByRole("gridcell").every(cell => cell.getAttribute("aria-selected") === "true")).toBe(true);
+  });
+
+  // S-DB-16: holding a drag at the edge must include pages that arrive mid-drag.
+  test("drag_edge_includes_newly_loaded_page", () => {
+    const frames = new Map<number, FrameRequestCallback>(); let id = 0;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => { frames.set(++id, callback); return id; });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(frame => { frames.delete(frame); });
+    const { rerender } = render(<ResultsGrid {...gridProps()} />);
+    const grid = screen.getByRole("grid");
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({ top: 0, left: 0, right: 480, bottom: 280, width: 480, height: 280, x: 0, y: 0, toJSON() {} });
+    Object.defineProperty(grid, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(screen.getByRole("gridcell", { name: "1" }), { pointerId: 9, button: 0, clientX: 80, clientY: 45 });
+    fireEvent.pointerMove(grid, { pointerId: 9, buttons: 1, clientX: 400, clientY: 275 });
+    rerender(<ResultsGrid {...gridProps()} rows={[...rows, ["3", "third"], ["4", "fourth"]]} />);
+    act(() => { const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(0)); });
+    expect(screen.getByRole("gridcell", { name: "fourth" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.pointerUp(grid, { pointerId: 9 });
+  });
+
+  // S-DB-16
+  test("ctrl_c_copies_tsv_with_headers", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    const first = screen.getByRole("gridcell", { name: "1" }); fireEvent.click(first);
+    fireEvent.keyDown(first, { key: "c", ctrlKey: true });
+    expect(clipboard).toHaveBeenLastCalledWith("id\n1");
+    fireEvent.keyDown(first, { key: "c", ctrlKey: true, shiftKey: true });
+    expect(clipboard).toHaveBeenLastCalledWith("1");
+  });
+
+  // S-DB-16: query results have no source-table metadata in the current IPC.
+  test("insert_disabled_with_reason_for_multi_table_result", () => {
+    render(<ResultsGrid {...gridProps()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Thao tác kết quả" }));
+    const insert = screen.queryByRole("menuitem", { name: /INSERT/ });
+    expect(insert).not.toBeNull(); expect(insert).toBeDisabled();
+    expect(screen.getByText("Chỉ có khi kết quả lấy từ một bảng")).toBeInTheDocument();
+  });
+
+  // S-DB-16
+  test("large_copy_reports_count_and_stays_responsive", async () => {
+    const wide = Array.from({ length: 6 }, (_, i) => ({ name: `c${i}`, type_name: "text" }));
+    render(<ResultsGrid {...gridProps()} columns={wide} rows={Array.from({ length: 10_000 }, () => wide.map(() => "v"))} />);
+    const first = screen.getAllByRole("gridcell")[0]!; first.focus();
+    fireEvent.keyDown(first, { key: "a", ctrlKey: true }); fireEvent.keyDown(first, { key: "c", ctrlKey: true });
+    expect(screen.queryByText("Đang sao chép…")).not.toBeNull(); expect(clipboard).not.toHaveBeenCalled();
+    expect(document.querySelector(".db-grid-footer")!.children).toHaveLength(1);
+    let responsive = false; await new Promise<void>(resolve => setTimeout(() => { responsive = true; resolve(); }, 0));
+    expect(responsive).toBe(true);
+    await waitFor(() => expect(clipboard).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    expect(useFlash.getState().text).toContain("10.000");
+    fireEvent.keyDown(first, { key: "c", ctrlKey: true });
+    expect(screen.getByText("Đang sao chép…")).toBeInTheDocument();
+    fireEvent.keyDown(first, { key: "Escape" });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(clipboard).toHaveBeenCalledTimes(1); expect(screen.queryByText("Đang sao chép…")).toBeNull();
+  });
+
   test("windows 100,000 rows and the columns as the viewport scrolls", () => {
     const wide = Array.from({ length: 10 }, (_, i) => ({ name: `field_${i}`, type_name: "text" }));
     const large = Array.from({ length: 100_000 }, (_, i) => wide.map((_, col) => `${i}:${col}`));
@@ -224,26 +338,26 @@ describe("results grid", () => {
     const sqlNull = screen.getByRole("gridcell", { name: "NULL" });
     expect(sqlNull).toHaveFocus();
     fireEvent.keyDown(sqlNull, { key: "c", ctrlKey: true });
-    expect(clipboard).toHaveBeenLastCalledWith("1\t");
+    expect(clipboard).toHaveBeenLastCalledWith("id\tpayload\n1\t");
     const last = screen.getByRole("gridcell", { name: rows[1]![1]! });
     fireEvent.click(last, { shiftKey: true });
     fireEvent.keyDown(last, { key: "c", ctrlKey: true });
-    expect(clipboard).toHaveBeenLastCalledWith('1\t\n2\t{"items":[1,2]}');
+    expect(clipboard).toHaveBeenLastCalledWith('id\tpayload\n1\t\n2\t"{""items"":[1,2]}"');
     fireEvent.click(screen.getByRole("rowheader", { name: "Chọn dòng 2" }));
     fireEvent.keyDown(document.activeElement!, { key: "c", ctrlKey: true });
-    expect(clipboard).toHaveBeenLastCalledWith('2\t{"items":[1,2]}');
+    expect(clipboard).toHaveBeenLastCalledWith('id\tpayload\n2\t"{""items"":[1,2]}"');
   });
 
   test("copies the whole result as CSV, JSON or Markdown including escaped values", () => {
     const data = [['a,"b"\nc', "left|right"], [null, ""]];
     render(<ResultsGrid {...gridProps()} rows={data} />);
-    openMenuItem("Sao chép CSV");
+    openMenuItem("CSV");
     expect(clipboard).toHaveBeenLastCalledWith('id,payload\r\n"a,""b""\nc",left|right\r\n,""');
-    openMenuItem("Sao chép JSON");
+    openMenuItem("JSON");
     expect(JSON.parse(clipboard.mock.lastCall![0])).toEqual([{ id: 'a,"b"\nc', payload: "left|right" }, { id: null, payload: "" }]);
     const grid = screen.getByRole("grid");
     fireEvent.contextMenu(grid, { clientX: 20, clientY: 30 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Sao chép Markdown" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Markdown" }));
     expect(clipboard).toHaveBeenLastCalledWith('| id | payload |\n| --- | --- |\n| a,"b"<br>c | left\\|right |\n|  |  |');
   });
 
@@ -256,13 +370,13 @@ describe("results grid", () => {
     expect(actions).toBeInTheDocument();
     actions!.focus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("menuitem", { name: "Sao chép CSV" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "CSV" })).toBeInTheDocument();
   });
 
   // S-DB-6
   test("distinguishes NULL from empty text and quotes edge spaces in a one-column CSV", () => {
     render(<ResultsGrid {...gridProps()} columns={[columns[0]!]} rows={[[" leading"], ["trailing "], [null], [""], [null]]} />);
-    openMenuItem("Sao chép CSV");
+    openMenuItem("CSV");
     expect(clipboard).toHaveBeenLastCalledWith('id\r\n" leading"\r\n"trailing "\r\n\r\n""\r\n\r\n');
   });
 
@@ -271,7 +385,7 @@ describe("results grid", () => {
     render(<ResultsGrid {...gridProps()} columns={[columns[0]!, columns[0]!]} rows={[["1", null]]} />);
     expect(screen.getByText("1 row")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Result actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy JSON" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "JSON" }));
     expect(JSON.parse(clipboard.mock.lastCall![0])).toEqual({ columns: ["id", "id"], rows: [["1", null]] });
   });
 
