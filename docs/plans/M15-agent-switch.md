@@ -238,9 +238,15 @@ No model call and no spending: read the types the installed CLIs ship, offline:
 4. PROTOCOLS § "Usage limits": the table "line → `LimitReached { window, model, resets_at }`", the rule for "per model",
    and **PROVED / NOT PROVED** per row (synthetic rows are NOT PROVED until a real line is captured).
 
-- [ ] **Failing tests:** none (a spike); T03's tests replay these files.
-- [ ] **Verify:** the four fixtures parse as JSON lines (`node -e` one-liner in the README); PROTOCOLS lists
+- [x] **Failing tests:** none (a spike); T03's tests replay these files.
+- [x] **Verify:** the four fixtures parse as JSON lines (`node -e` one-liner in the README); PROTOCOLS lists
   "Consequences for M15 tasks" (DIFFERS where it contradicts this plan).
+> NOTE (26/11, CEO): PROTOCOLS § "Usage limits (M15-T01, 2026-11-26)" has the fields, the table (C1-C4 Claude,
+> X1-X4 Codex) and the per-model rule. Sources, read offline: codex-cli 0.171.0 `app-server generate-ts` (with an empty
+> temp `CODEX_HOME`) and the zod schemas inside the claude 2.1.332 binary (no `.d.ts` ships). DIFFERS from "Open /
+> unsure": a Codex snapshot alone is no limit (the turn error `usageLimitExceeded` is); Claude `seven_day_sonnet` is not
+> per model. New for T03/T08: Codex per-model buckets arrive as their own snapshots and today reach the status bar as
+> the account's window. The four fixtures are SYNTHETIC; all 26 lines parse (the README's `node -e` line).
 
 ---
 
