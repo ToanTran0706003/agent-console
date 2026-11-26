@@ -421,6 +421,10 @@ export class TauriApi implements Api {
     return invoke<TranscriptItem[]>("session_task_transcript", { id });
   }
 
+  sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem> {
+    return invoke<TranscriptItem>("session_transcript_item", { id, seq });
+  }
+
   sessionMarkRead(id: string): Promise<void> {
     return invoke<void>("session_mark_read", { id });
   }

@@ -85,6 +85,8 @@ export type EventPayload = {
   "app://quit-requested": RunningWork;
   "team-changed": TeamView;
   "lost-changed": null;
+  /** S-RS-1: events were dropped on their way to the window; it reads again what it shows. */
+  "window-resync": null;
   /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
   "window-visible": boolean;
   "settings-changed": Settings;
@@ -266,6 +268,8 @@ export interface Api {
   /** Transcript rows strictly before the cursor, or the newest page when the cursor is null. */
   sessionTranscriptPage(id: string, beforeSeq: number | null, limit?: number): Promise<TranscriptPage>;
   sessionTaskTranscript(id: string): Promise<TranscriptItem[]>;
+  /** One row as stored (S-RS-2): pages and appended rows carry heads of large tool inputs and diffs. */
+  sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem>;
   sessionMarkRead(id: string): Promise<void>;
   sessionMarkUnread(id: string): Promise<void>;
   /** The session whose chat is on screen, or `null`: what arrives for it does not make it unread. */

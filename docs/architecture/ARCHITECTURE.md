@@ -87,8 +87,9 @@ agent-console/
     src/state.rs              AppState { core services }
     src/commands/*.rs         one file per area, each fn = #[tauri::command]
     src/commands/db.rs        saved PostgreSQL connections and schema browser IPC
-    src/bridge.rs             TauriSink: impl EventSink -> app.emit(...); Coalescing merges text deltas per message
-                              every 30 ms (one posted message per event; the window thread queues 10 000)
+    src/bridge.rs             TauriSink -> app.emit(...); Coalescing paces every window event (S-RS-1): text deltas
+                              merged per message every 16 ms, a burst once per 16 ms with snapshots merged, a drop
+                              answered by one window-resync (one posted message per event; the thread queues 10 000)
     tauri.conf.json
     capabilities/default.json
   ui/                         React app (Vite root)

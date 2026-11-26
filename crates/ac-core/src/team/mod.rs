@@ -10216,12 +10216,14 @@ enabled = false
             },
             _ => None,
         });
-        assert!(
-            shown.unwrap()["content"]
-                .as_str()
-                .unwrap()
-                .ends_with("… [+5]"),
-            "emitted whole"
+        // S-RS-2: the window gets a head of the stored row
+        assert_eq!(
+            shown.unwrap()["content"],
+            crate::agents::cap::cap_text(
+                input["content"].as_str().unwrap(),
+                crate::agents::cap::IPC_VALUE_HEAD
+            ),
+            "emitted as the head of the stored row"
         );
     }
 

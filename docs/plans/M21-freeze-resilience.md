@@ -299,7 +299,7 @@ sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem>;
 - Deltas: unchanged 30 ms.
 - Large tool rows get smaller, so they arrive sooner.
 
-- [ ] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
+- [x] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
   - **`bridge.rs`, with a test window that records sends and can refuse them:**
     - `a_burst_of_session_changes_reaches_the_window_merged`: 1 000 `SessionChanged` for 10 ids inside one gap reach the window as ≤ 11 sends, each id's last snapshot. Red today: 1 000 sends.
     - `failed_send_stops_then_one_resync_then_flow`: a window that refuses 3 sends; then no send until one `resync`, exactly one, then the next event. Red: the stub sends on and never resyncs.
@@ -315,6 +315,25 @@ sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem>;
     - `permission_request_is_never_cut_for_the_window`;
     - the two existing `bridge.rs` delta tests.
 - [ ] **Verify:** `cargo test -p agent-console -- bridge::`; `cargo test -p ac-core --all-features --test ipc_heads`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`; freeze soak (3 min).
+
+> NOTE (27/11, CEO): red run with the stubs (`ipc_item` a clone, `transcript_item` NotFound, the fake throwing "not
+> built", the bridge sending each event at once): "61440 bytes reach the window" (appended row and both pages), the
+> NotFound, "1000 sends for 1 000 changes of 10 sessions", "b, after the resync: [Send(a, false), Send(b, false)]" (no
+> resync), "the emitting thread waited for the window: 3399 rows in 5.0s", "not built". The five guards were green.
+> Choices: (1) `FLUSH` is 16 ms, not 30: CEO ruling 6 (BOARD 26/11 22:29) after the baseline's agent text p95 of 62-110
+> ms; SPEC S-RS-1 and ARCHITECTURE say 16 ms. (2) A leading-edge event is sent by the thread that emits it, so it adds
+> nothing (a hand-off to the flusher would add a thread wake). Every send happens outside the lock, one sender at a
+> time (`busy`), so the order holds and the core's threads never wait for a slow window. (3) The queue keeps
+> `CoreEvent`s (deltas as `AssistantDelta`) with their merge keys. (4) While events are dropped, new ones queue and
+> merge, bounded by `MAX_PENDING`; an overflow then is the same streak. One `warn` per streak and one `info` when the
+> window takes the resync, counts only. The warning starts with "could not emit", which T10a's soak counts. (5) Heads go out with the appended row, `open`, `transcript_page` and
+> `task_transcript`. Stored rows stay with the internal readers: `transcript_tail` (the split-view peek, team hooks
+> and briefs; no tool input or diff reaches the window through them) and the `queries` functions.
+> (6) `team/mod.rs::chat_stores_a_capped_tool_input` now expects the emitted row to be the head of the stored one.
+> (7) A head of a value S-HD-4 already capped counts the stored marker in its N: the characters "Hiện đầy đủ" adds.
+> Verify (27/11 01:09): the named tests are green (`bridge::` 7/7, `ipc_heads` 4/4, the lib's transcript and capped-input
+> tests 13/13, `fake.resilience.test.ts` 2/2). `npm run check` and the 3-minute freeze soak run before the merge (the
+> machine's 02:30 stop came first); this box and the ROADMAP line are ticked then.
 
 **Review:**
 - A card never arrives before its row.

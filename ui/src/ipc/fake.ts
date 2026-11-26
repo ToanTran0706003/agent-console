@@ -1647,6 +1647,14 @@ export class FakeApi implements Api {
     return { items: structuredClone(items.slice(start, end)), has_more: start > 0 };
   }
 
+  async sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem> {
+    this.log("sessionTranscriptItem", id, seq);
+    this.sessionById(id);
+    const row = this.transcriptRows(id).find(item => item.seq === seq);
+    if (!row) throw new Error(`[not_found] not found: transcript row ${seq} of session ${id}`);
+    return structuredClone(row);
+  }
+
   async sessionTaskTranscript(id: string): Promise<TranscriptItem[]> {
     this.log("sessionTaskTranscript", id);
     this.sessionById(id);

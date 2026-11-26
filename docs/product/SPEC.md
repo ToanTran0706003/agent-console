@@ -583,7 +583,7 @@ without saying so and offering a way out, and nothing may get slower. Plan `docs
 item that changes an earlier one names it. §26 is kept for M20, whose plan is not on `main` yet.
 
 - **S-RS-1** Window events never stop the app. Events to the window are paced: one after a quiet moment goes at once, a
-  burst at most once per 16 ms with each session's newest snapshot kept, and text deltas every 30 ms. When the window
+  burst at most once per 16 ms with each session's newest snapshot kept, and text deltas every 16 ms. When the window
   cannot take an event, the app sends nothing stale; once it can, the window re-reads the sessions, the open chat and its
   queue.
 - **S-RS-2** Large tool rows. A tool input reaches the window as its first 8 KiB per value and a diff as its first 32 KiB,
