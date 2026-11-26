@@ -334,6 +334,8 @@ sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem>;
 > Verify (27/11 01:09): the named tests are green (`bridge::` 7/7, `ipc_heads` 4/4, the lib's transcript and capped-input
 > tests 13/13, `fake.resilience.test.ts` 2/2). `npm run check` and the 3-minute freeze soak run before the merge (the
 > machine's 02:30 stop came first); this box and the ROADMAP line are ticked then.
+> 27/11 02:24: `npm run check` green on this branch, before `main` was merged in: 79 Rust test files, UI 279 files
+> and 3380 tests, traceability 302. Next: merge `main` (fdc16273 and later), the soak, then this box.
 
 **Review:**
 - A card never arrives before its row.
