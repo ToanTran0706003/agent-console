@@ -122,6 +122,7 @@ export interface Api {
   opsJobCancel(id: string): Promise<void>;
   diskScan(hostId: string): Promise<import("../bindings/OpJob").OpJob>;
   diskReport(hostId: string): Promise<import("../bindings/DiskReport").DiskReport | null>;
+  diskCleanup(hostId: string, items: import("../bindings/CleanupItem").CleanupItem[], confirmedKb: number, backupId: string | null): Promise<import("../bindings/CleanupReport").CleanupReport>;
   devServers(hostId: string): Promise<import("../bindings/DevServer").DevServer[]>;
   placementSuggest(agent: import("../bindings/AgentKind").AgentKind, repoId: string): Promise<import("../bindings/HostChoice").HostChoice[]>;
   backupNeed(hostId: string, action: import("../bindings/OpKind").OpKind): Promise<import("../bindings/BackupNeed").BackupNeed>;

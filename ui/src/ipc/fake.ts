@@ -472,6 +472,20 @@ export class FakeApi implements Api {
     this.log("diskReport", hostId);
     return structuredClone(this.diskReports.get(hostId) ?? null);
   }
+  async diskCleanup(hostId: string, items: import("../bindings/CleanupItem").CleanupItem[], confirmedKb: number, backupId: string | null): Promise<import("../bindings/CleanupReport").CleanupReport> {
+    this.log("diskCleanup", hostId, items, confirmedKb, backupId);
+    const scan = this.diskReports.get(hostId);
+    if (!items.length || new Set(items.map(item => item.path)).size !== items.length) throw new Error("[invalid] cleanup_items");
+    if (!scan || Date.now() - Date.parse(scan.scannedAt) > 10 * 60_000) throw new Error("[conflict] cleanup_scan_stale");
+    const picked = items.map(item => scan.cleanable.find(c => c.path === item.path && c.category === item.category));
+    if (picked.some(item => !item)) throw new Error("[conflict] cleanup_not_scanned");
+    const deleted = picked as import("../bindings/BigItem").BigItem[];
+    const freedKb = deleted.reduce((sum, item) => sum + item.kb, 0);
+    if (freedKb !== confirmedKb) throw new Error("[conflict] cleanup_total_changed");
+    // Like the core: the scan is used up, the next cleanup needs a new one.
+    this.diskReports.delete(hostId);
+    return structuredClone({ hostId, complete: true, deleted, skipped: [], freedKb });
+  }
   async devServers(hostId: string): Promise<import("../bindings/DevServer").DevServer[]> {
     this.log("devServers", hostId);
     if (hostId !== "local" && !this.seed.hosts.some(h => h.id === hostId)) throw new Error(`[not_found] not found: host ${JSON.stringify(hostId)}`);

@@ -700,7 +700,7 @@ disk_cleanup(host_id: String, items: Vec<CleanupItem>, confirmed_kb: u64, backup
 - The core refuses unless every item is in the last report's `cleanable` with the same kind, the report is ≤ 10 minutes old,
   and `confirmed_kb` equals the sum. Then `guard`, `require_backup` and a `HoldGuard`, and one remote call.
 
-- [ ] **Failing tests** (`// S-OPS-13`):
+- [x] **Failing tests** (`// S-OPS-13`):
   - `cleanup_refused_on_stale_scan`;
   - `cleanup_refused_on_changed_total`;
   - `cleanup_refused_for_unscanned_path`;
@@ -710,8 +710,25 @@ disk_cleanup(host_id: String, items: Vec<CleanupItem>, confirmed_kb: u64, backup
   - `symlink_and_foreign_owner_skipped`;
   - `report_parsed_and_logged_without_paths`;
   - `fake_disk_cleanup` (`ui/src/ipc/fake.disk.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- ops::disk`; `npm --prefix ui test -- src/ipc/fake.disk.test.ts`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- ops::disk`; `npm --prefix ui test -- src/ipc/fake.disk.test.ts`;
   `npm run check`.
+> NOTE (26/11, CEO): items travel as `<kind> <path>` pairs after `$1`, and the output names them by number
+> (`@@deleted <n>`, `@@skipped <n> <reason>`, then `@@end`), so no path is printed or logged. Reasons: `outside`, `kind`,
+> `link`, `missing`, `owner`, `recent`, `tracked`, `failed`, and `not_reached` for an item without a line. Each kind has
+> one exact shape: `$HOME/.cache`, `$HOME/.npm/_cacache`, `$HOME/.cargo/registry/cache`, `$HOME/.local/share/Trash`,
+> `$1/.../target` and `$1/.../node_modules` (still ignored by git), `/tmp/<one name>` (still older than 7 days); a path
+> with a `.`, `..` or empty segment is `outside`. No link on the way: the physical folder of the path (`cd -P`) lies under
+> the physical base. Owner: `stat -c %u` equals `id -u` (the test fakes `id`; on Windows a junction plays the link). No
+> item starts after 240 s: the script then ends without `@@end` and the rest is `not_reached`; the call has 300 s.
+> Refused by the core: `cleanup_items` (empty, or a path twice), `cleanup_too_many` (over 24 KiB of kinds and paths: one
+> Windows command line), `cleanup_scan_stale` (no scan, or older than 10 minutes), `cleanup_not_scanned`,
+> `cleanup_total_changed`, `cleanup_session_live` (a build folder whose session is live again or gone); then the guard,
+> the backup rule, a hold, and the working check again under the hold. A failed call is `op_cleanup_failed`. Whatever the
+> host did, the scan is used up: the next cleanup needs a new one. One `ac::ops` line with counts and freed KB, never a
+> path. The host refusals `disk_scan_host` and `disk_scan_work_root` are reused. Extra test
+> `cleanup_script_stops_on_its_clock`. `seed.ts` unchanged: the fake cleans what a fake scan stored. Outside the list:
+> `crates/ac-core/src/testing.rs` gets `dir_link` (the test junction), because no file of `ops/` may start a process,
+> tests included (T03 guard `no_wsl_exe_outside_runner`). The UI words for these keys come with T18.
 
 **Review:** security and data loss: nothing outside the scanned allowlist, re-checked on the host in the same command, no
 sudo, no symlink, one file system.
