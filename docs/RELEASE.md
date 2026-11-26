@@ -15,10 +15,10 @@ The build runs `npm --prefix ui run build` before bundling. Versions in
 Installer: `target/release/bundle/nsis/Agent Console_0.2.0_x64-setup.exe`.
 The NSIS installer installs for the current user (`com.agentconsole.app`).
 
-To regenerate icons from the source SVG:
+To regenerate icons from the source PNG (1024×1024, transparent outside the tile):
 
 ```sh
-npm run tauri icon assets/app-icon.svg
+npm run tauri -- icon assets/app-icon.png --ios-color "#013036"
 ```
 
 ## Manual smoke checklist
