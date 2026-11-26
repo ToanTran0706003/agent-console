@@ -288,7 +288,7 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [x] M14-T17 UI gợi ý máy khi tạo worktree, chip dev server trên thẻ phiên, Chi tiết, bảng máy chủ
 - [x] M14-T18 UI tab Đĩa: quét, mục lớn, hộp thoại dọn, báo cáo
 - [ ] M14-T19 Test chạy thật (AC_LIVE) trên máy dùng một lần; phần phá huỷ cần opt-in riêng. BLOCKED: chưa có máy dùng một lần
-- [ ] M14-T20 Đóng milestone
+- [x] M14-T20 Đóng milestone (T01, T19 còn mở: cần máy dùng một lần; T09 chờ M11-T23)
 
 ### M15 — Chuyển agent trong phiên
 

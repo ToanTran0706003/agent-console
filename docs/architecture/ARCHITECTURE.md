@@ -907,31 +907,32 @@ There is no new event. The UI pulls as in §13.3, and a changed session arrives 
 
 ## 16. Ubuntu host operations (S-OPS-*, decided 2026-11-22)
 
-Plan: `docs/plans/M14-ubuntu-ops.md`. No new dependency: §1 is unchanged. Every program M14 runs is already on the machine: `wsl.exe` and `netstat.exe` on Windows; `sh`, `git`, `tar`, `du`, `find`, `ss`, `rm`, `apt-get` and `sudo` on the host. Windows free space uses `GetDiskFreeSpaceExW`, whose windows-sys feature §1 already lists.
+Plan: `docs/plans/M14-ubuntu-ops.md`. No new dependency: §1 is unchanged. Every program M14 runs is already on the machine: `wsl.exe` and `netstat.exe` on Windows; `sh`, `git`, `tar`, `du`, `find`, `ss`, `rm`, `stat`, `id`, `timeout` (used when present), `apt-get` and `sudo` on the host. Windows free space uses `GetDiskFreeSpaceExW`, whose windows-sys feature §1 already lists.
 
 ### 16.1 Core layout
 - `crates/ac-core/src/ops/`. `Core::ops()` creates `OpsService` on first use, with the `OnceLock` pattern of `Core::monitor()`.
-  - `mod.rs`: `OpsService`; the guard `guard(host_id)` (the busy check of S-UB-8, read from `hosts::maintenance`); the jobs table (`OpJob`, in memory); the seam `OpsRunner`.
+  - `mod.rs`: `OpsService`; the guard `guard(host, distro, kind) -> OpSlot` (the busy check of S-UB-8 through `hosts::maintenance::working_on`, the host's holds, and one operation per host or distro); the jobs table (`OpJob`, in memory); the seam `OpsRunner` (`ProcRunner` in production, `RecordingRunner` in tests).
   - `wsl.rs`: the distro list, `start`, `stop`, `export`, `import`, `clone`, `valid_distro_name`.
   - `backup.rs`: the work backup (`WORK_BACKUP_SCRIPT`), `backup_need` (pure), the backup list and delete, the start-up sweep.
   - `provision.rs`: `PROVISION_CHECK_SCRIPT` (read-only), `PROVISION_SCRIPT` (the install, in a PTY), `ProvisionKey`.
   - `placement.rs`: `rank_hosts`, pure.
-  - `devservers.rs`: `parse_ss_ltnp` and `parse_netstat_ano` (pure), the ownership match, the 20 s read.
+  - `devservers.rs`: `parse_ss_ltnp` and `parse_netstat_ano` (pure). On this computer a port's session is the one whose job holds its pid (`proc::JobUsage.pids`). On a WSL or SSH host `remote_rows` matches the pid of `ss -ltnHp` only against `hosts::watchdog::session_tree`: the `owner_of` list of the host's last watchdog scan, while that scan is at most two scan periods old. `DevServerCache` keeps a host's listing for 20 s; after that a request reads again only while the host is watched or runs a session.
   - `disk.rs`: `DISK_SCAN_SCRIPT` (read-only), `CLEANUP_SCRIPT`, the item check.
 - `crates/ac-core/src/admit.rs`: `QueueReason` gains `HighCpu` (S-OPS-10). `Load` gains `high_cpu: Option<bool>`, where `None` never blocks.
-- `crates/ac-core/src/hosts/maintenance.rs` (M13-T14) gains `hold_for_op(host_id) -> HoldGuard` (RAII; `held()` is true while a guard lives) and `working_on(host_id) -> Vec<String>`. These are planner-level names: M14-T03 reads M13-T14's code first.
+- `crates/ac-core/src/hosts/maintenance.rs` (M13-T14) gains `hold_for_op(host_id) -> HoldGuard` (RAII; `held(host_id)` is true while a guard lives; holds are process-wide, keyed by host id) and `working_on(host_id, sessions, queued_leads) -> Vec<String>`.
+- `crates/ac-core/src/hosts/watchdog.rs` (M13-T16) gains `History.scanned` (the time of the host's last good scan) and `session_tree(db, host, now)` for S-OPS-11.
 - IPC commands live in `src-tauri/src/commands/ops.rs`.
 
 ### 16.2 Data
-M14 takes one migration, with the next free number when M14-T02 runs (0022 is the highest on `main` at M14-T00; M12 may take more).
+M14 takes one migration, `0024_host_ops.sql`.
 - `backups(id, host_id NULL ON DELETE SET NULL, host_name, kind work|distro, reason manual|before_stop|before_reboot|before_cleanup, path, bytes, complete, created_at, manifest JSON)`.
 - `path` is absolute. A work backup is always a folder under `<data_dir>/backups/`. A distro export is a file there, or in a folder the user picked. Delete removes exactly the recorded path: a work folder only when it is under `<data_dir>/backups/`, an export file only when its size still equals `bytes`.
 - Jobs, dev servers, disk scans and placement are in memory only.
 
 ### 16.3 Types
-ts-rs, each in the module that owns it. The fields are planner-level: a task may refine them in its Interfaces block before its red tests.
+ts-rs, each in the module that owns it. Structs are camelCase on the wire, enums snake_case.
 ```rust
-pub enum OpKind { DistroStart, DistroStop, DistroExport, DistroImport, DistroClone, Backup, DiskScan, Cleanup, Provision }
+pub enum OpKind { Reboot, DistroStart, DistroStop, DistroExport, DistroImport, DistroClone, Backup, DiskScan, Cleanup, Provision }   // Reboot: the M13 reboot (S-UB-7), for backup_need
 pub enum JobPhase { Running, Done, Failed, Cancelled }
 pub struct OpJob { pub id: String, pub kind: OpKind, pub host_id: Option<String>, pub distro: Option<String>, pub phase: JobPhase, pub bytes_done: Option<u64>, pub elapsed_s: u32, pub error: Option<String>, pub backup_id: Option<String> }
 pub struct Busy { pub working: Vec<String>, pub op_running: Option<OpKind>, pub held: bool }   // CoreError::Busy payload
@@ -940,7 +941,7 @@ pub struct Distro { pub name: String, pub state: DistroState, pub version: Optio
 pub enum BackupKind { Work, Distro }
 pub enum BackupReason { Manual, BeforeStop, BeforeReboot, BeforeCleanup }
 pub enum BackupNeed { None, Offered, Required }
-pub struct WorktreeBackup { pub path: String, pub session_id: Option<String>, pub patch_bytes: u64, pub untracked_files: u32, pub skipped_files: Vec<String>, pub bundle_commits: u32 }
+pub struct WorktreeBackup { pub path: String, pub session_id: Option<String>, pub patch_bytes: u64, pub untracked_files: u32, pub skipped_files: Vec<String>, pub bundle_commits: u32, pub status_skipped: Option<String> }   // `git_config_unsafe`: git was not run there, and such a backup never counts as Required
 pub struct Backup { pub id: String, pub host_id: Option<String>, pub host_name: String, pub kind: BackupKind, pub reason: BackupReason, pub path: String, pub bytes: u64, pub complete: bool, pub created_at: String, pub worktrees: Vec<WorktreeBackup> }
 pub enum ProvisionKey { Git, Tmux, WorkRoot, GitIdentity, Claude, Codex, ClaudeSignedIn, CodexSignedIn, Disk, Apt, Sudo }
 pub enum ItemState { Ready, Missing, Unknown }
@@ -952,8 +953,10 @@ pub struct DevServer { pub host_id: String, pub port: u16, pub address: String, 
 pub enum CleanupCategory { BuildOutput, NodeModules, UserCache, NpmCache, CargoCache, Trash, OldTmp }
 pub struct BigItem { pub path: String, pub kb: u64, pub category: Option<CleanupCategory>, pub session_id: Option<String> }
 pub struct DiskReport { pub host_id: String, pub ok: bool, pub complete: bool, pub scanned_at: String, pub top: Vec<BigItem>, pub cleanable: Vec<BigItem>, pub cleanable_kb: u64 }
-pub struct CleanupItem { pub category: CleanupCategory, pub path: String }
-pub struct CleanupReport { pub deleted: Vec<String>, pub skipped: Vec<(String, String)>, pub refused: Vec<String>, pub freed_kb: u64 }
+pub struct CleanupItem { pub path: String, pub category: CleanupCategory }
+pub enum SkipReason { Outside, Kind, Link, Missing, Owner, Recent, Tracked, Failed, NotReached }
+pub struct SkippedItem { pub item: BigItem, pub reason: SkipReason }
+pub struct CleanupReport { pub host_id: String, pub complete: bool, pub deleted: Vec<BigItem>, pub skipped: Vec<SkippedItem>, pub freed_kb: u64 }
 ```
 
 ### 16.4 IPC
@@ -975,14 +978,14 @@ Every command has a FakeApi implementation. A long action returns an `OpJob`, an
   - `provision_check(host_id) -> ProvisionReport`;
   - `provision_terminal(host_id, items: Vec<ProvisionKey>, cols, rows, on_data: Channel<PtyChunk>) -> String`: an ephemeral PTY key, like `host_quick_terminal`.
 - Placement: `placement_suggest(agent: AgentKind, repo_id: String) -> Vec<HostChoice>`.
-- Dev servers: `dev_servers(host_id) -> Vec<DevServer>`; this computer is `local`.
+- Dev servers: `dev_servers(host_id) -> Vec<DevServer>`; this computer is `local`. The UI asks every 20 s while it shows a host's dev servers, through one reader per host.
 - Disk:
   - `disk_scan(host_id) -> OpJob`;
   - `disk_report(host_id) -> Option<DiskReport>`;
   - `disk_cleanup(host_id, items: Vec<CleanupItem>, confirmed_kb: u64, backup_id: Option<String>) -> CleanupReport`.
 
 ### 16.5 Rules
-- **Seam.** Every process of `ops/` starts through `OpsRunner`. In production that is `proc::cmd` with `CREATE_NO_WINDOW` (local `wsl.exe`, `netstat.exe`), or `host_argv` plus `HostGate` (remote one-shots). Tests inject a recording runner, so no test starts `wsl.exe`, reads `~/.ssh` or touches a real distro. A grep test keeps `wsl.exe` out of every `ops/` file except `wsl.rs`, and out of `wsl.rs` except through the runner.
+- **Seam.** Every process of `ops/` starts through `OpsRunner`. In production that is `proc::cmd` with `CREATE_NO_WINDOW` (local `wsl.exe`, `netstat.exe`), or `host_argv` plus `HostGate` (remote one-shots). The one exception is the dev server listing of a WSL or SSH host, which reuses the M11 port listing (`hosts::ports::run_listing_with`: the constant `ss -ltnHp` through `host_argv` and `HostGate`). Tests inject a recording runner, so no test starts `wsl.exe`, reads `~/.ssh` or touches a real distro. A grep test keeps `wsl.exe` out of every `ops/` file except `wsl.rs`, and out of `wsl.rs` except through the runner.
 - **Scripts.** Every remote script is a `const` sent through `host_argv` (§13.4): `PROVISION_CHECK_SCRIPT`, `PROVISION_SCRIPT`, `WORK_BACKUP_SCRIPT`, `DISK_SCAN_SCRIPT` and `CLEANUP_SCRIPT`. Paths, item keys, refs and names are only `$1…`. `PROVISION_SCRIPT` accepts only the keys `git`, `tmux` and `work_root`.
 - **WSL argv.** A distro name must pass `valid_distro_name` (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) and must be in the current `wsl.exe -l -v` list (stop, start, export, clone source), or must not be in it (import, clone target). Windows paths are `PathBuf`s; an argument never starts with `-`. Never `--shutdown`, never `--unregister` (the live test's own clean-up of an `ac-test-*` distro it created is the one exception), and never `--import` over an existing name.
 - **Destructive actions** (`wsl_stop`, `disk_cleanup`, `provision_terminal`):
