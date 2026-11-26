@@ -47,7 +47,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M12 | Phòng họp AI: Claude và Codex phân tích một vấn đề như hai bên ngang hàng, chỉ đọc; vòng 1 mù, phản biện, chen lời @Claude/@Codex, biên bản do một bên viết, xuất Markdown, chuyển cho nhóm agent | M10 (đã xong); song song M11 ở các task ∥M11 | E | [M12-ai-meeting.md](M12-ai-meeting.md) |
 | M13 | Máy Ubuntu: khôi phục & an toàn: mã boot, sổ phiên đã mất + khôi phục đúng hội thoại, khôi phục cả nhóm agent, sức khoẻ Ubuntu, khởi động lại máy SSH an toàn (chờ lượt agent xong), watchdog theo host và theo phiên, giới hạn chỉ cảnh báo, tinh chỉnh terminal tmux, tự nối lại SSH, trợ giúp khoá SSH | M11 (T06, T09, T15–T19, T22; khôi phục nhóm trên máy từ xa chờ M11-T23); song song M12 ở các task ∥M12 | F | [M13-ubuntu-hosts.md](M13-ubuntu-hosts.md) |
 | M14 | Vận hành máy Ubuntu: chuẩn bị máy một lần bấm, quản lý distro WSL (khởi động/dừng/xuất/nhập/nhân bản), sao lưu công việc trước thao tác rủi ro, gợi ý máy và giữ worker theo tải, tự nhận dev server, dọn đĩa có xác nhận | M13 (T13, T14, T16, T22), M11 (T04, T05, T16, T18, T19); worker trên máy từ xa chờ M11-T23; song song M13 ở các task ∥M13 | G | [M14-ubuntu-ops.md](M14-ubuntu-ops.md) |
-| M15 | Chuyển agent trong phiên: một phiên Chat đổi Claude ↔ Codex (hoặc đổi tài khoản khi hết hạn mức) mà vẫn là cùng phiên, phiếu bàn giao do app lập (không tốn token, sửa được trước khi gửi, gửi tối đa một lần), map chế độ quyền, nhận biết hết hạn mức và gợi ý theo thứ tự (tài khoản khác → model khác → agent khác → chờ), cảnh báo 90 %, chờ rồi gửi tiếp lúc có lại hạn mức, đề nghị chuyển về | M4, M5, M7 (đã xong); song song M13/M14 ở các task ∥M13/M14 | H | [M15-agent-switch.md](M15-agent-switch.md) |
+| M15 | **Đã bỏ 26/11/2026 (người dùng).** Chuyển agent trong phiên: một phiên Chat đổi Claude ↔ Codex (hoặc đổi tài khoản khi hết hạn mức) mà vẫn là cùng phiên, phiếu bàn giao do app lập (không tốn token, sửa được trước khi gửi, gửi tối đa một lần), map chế độ quyền, nhận biết hết hạn mức và gợi ý theo thứ tự (tài khoản khác → model khác → agent khác → chờ), cảnh báo 90 %, chờ rồi gửi tiếp lúc có lại hạn mức, đề nghị chuyển về | M4, M5, M7 (đã xong); song song M13/M14 ở các task ∥M13/M14 | H | [M15-agent-switch.md](M15-agent-switch.md) |
 | M16 | Ổn định & hiệu năng: hỏi trước khi thoát lúc agent đang chạy, sửa file của Claude hiện ở Thay đổi/sổ ticket, báo lượt bị ngắt sau khi app tắt, dòng transcript lạ không chặn mở phiên, giữ bản nháp, đếm token Claude đủ phần cache + ngân sách theo nhóm, bổ sung lệnh nguy hiểm, mã lỗi dịch được, test không rò thư mục tạm, lỗi khởi động không sập cả app; transcript theo trang, thanh bên/Ctrl K/terminal nhẹ hơn, sổ ticket rẻ hơn, trưởng nhóm chờ theo sự kiện | M4–M10 (đã xong); song song M13/M14 ở các task ∥M13/M14 | J | [M16-stability-performance.md](M16-stability-performance.md) |
 | M17 | Cơ sở dữ liệu đợt 1: giữ tab/SQL/kết quả khi đổi màn và khi mở lại (không lưu dữ liệu dòng hay mật khẩu), EXPLAIN đúng (thời gian riêng, ước tính/thực tế, buffers), Xuất CSV/JSON/Markdown, nhãn môi trường prod/staging/dev + gõ tên CSDL trước khi ghi vào prod (kiểm ở core), kiểm tra quyền khi Lưu, danh sách kết nối có trạng thái, nhân bản, đọc cấu trúc 1 lần cho gợi ý + tìm cây, cây ảo hoá + tab xem trước/ghim + menu chuột phải, sao chép vùng chọn 5 dạng + tìm trong kết quả + lọc nhanh theo cột, nhờ agent giải thích/sửa/viết SQL (không tự gửi, không tự chạy) | §17 (DB-R1, R2, U1, U2 đã xong) | I | [M17-db-batch1.md](M17-db-batch1.md) |
 | M19 | Desktop vững & ảnh trong chat (học từ t3code và Orca, duyệt 25/11/2026): sao lưu file DB trước migration, cam kết không telemetry có test chặn mạng, mọi tiến trình con ẩn cửa sổ (kể cả đường kill) + cấm symlink/junction, dung lượng DB + nút dọn trong Cài đặt; ảnh thu nhỏ trong ô soạn tin và trong chat, ảnh agent đọc hiện dưới dòng công cụ, trình xem ảnh (phóng to, ←/→, sao chép, mở bằng app, hiện trong Explorer), chỉ ảnh trên máy, không tải ảnh từ mạng | M13 | K | [M19-desktop-hardening.md](M19-desktop-hardening.md) |
@@ -290,7 +290,9 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 - [ ] M14-T19 Test chạy thật (AC_LIVE) trên máy dùng một lần; phần phá huỷ cần opt-in riêng. BLOCKED: chưa có máy dùng một lần
 - [x] M14-T20 Đóng milestone (T01, T19 còn mở: cần máy dùng một lần; T09 chờ M11-T23)
 
-### M15 — Chuyển agent trong phiên
+### M15 — Chuyển agent trong phiên — Đã bỏ 26/11/2026 (người dùng)
+
+**Đã bỏ 26/11/2026 (người dùng):** bỏ cả chuyển agent lẫn phần hạn mức (thông báo hết hạn mức, cảnh báo 90 %, chờ rồi gửi tiếp). T00–T06 đã gộp, giữ nguyên trong code, không dùng tới, không revert; giao diện không có chỗ nào gọi tới. T07 làm xong nhưng không gộp, lưu trên nhánh `m15/t07-delivery` (4844226b); T11 dở, lưu trên nhánh `m15/t11-agent-menu`. Không làm tiếp task nào dưới đây.
 
 Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task M13/M14 nào đang mở): T01, T03, T04, T17. T03 sửa `agents/claude.rs` và `agents/codex.rs`, nên gộp sau M12-T03 (`spawn_read_only`) hoặc rebase lên nó. Các task còn lại dùng chung `model.rs`, `src-tauri/src/main.rs`, `ui/src/ipc/*` hoặc bindings: gộp sau các task IPC đang mở của M13/M14. Migration của T02 lấy số trống kế tiếp lúc gộp. Không test nào chạy CLI thật; test chạy thật (T17) chỉ dùng model rẻ và không bao giờ cố tình làm hết hạn mức. Q1–Q8 đã được người dùng duyệt theo mặc định đề xuất (23/11/2026). Mỗi task UI phải so với Claude desktop, Cursor, Conductor, Codex app, qua review tiếng Việt và review UX ngoài code review; không ship nút chết hay trạng thái làm dở.
 
@@ -301,20 +303,20 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [x] M15-T04 Bộ lập phiếu bàn giao (hàm thuần, bảng test) + map chế độ quyền
 - [x] M15-T05 Dữ kiện git + `handoff_preview` + FakeApi
 - [x] M15-T06 Chuyển agent: cất hội thoại cũ, resume hoặc mở mới, `session_switch_agent` + FakeApi (mất dữ liệu)
-- [ ] M15-T07 Gửi phiếu tối đa một lần, `handoff_get`, `handoff_send` + FakeApi (mất dữ liệu)
-- [ ] M15-T08 Trạng thái hết hạn mức, cảnh báo 90 %, `limit_actions` + FakeApi
-- [ ] M15-T09 Chờ rồi gửi tiếp: hẹn gửi, bộ hẹn giờ, giữ qua khởi động lại, `scheduled_send_create`, `scheduled_send_cancel` + FakeApi (mất dữ liệu, tốn tiền)
-- [ ] M15-T10 Đề nghị chuyển về khi có lại hạn mức, `switch_back_dismiss` + FakeApi
-- [ ] M15-T11 UI menu pill agent, dấu agent trên thẻ, menu chuột phải, Ctrl K, ô soạn tin
-- [ ] M15-T12 UI hộp thoại xác nhận chuyển (phiếu sửa được, chế độ quyền, nhắc chuyển về)
-- [ ] M15-T13 UI dòng phân cách trong transcript + xem phiếu bàn giao
-- [ ] M15-T14 UI thông báo hết hạn mức (thứ tự hành động) + cảnh báo gần hết
-- [ ] M15-T15 UI thanh hẹn gửi + thông báo chuyển về
-- [ ] M15-T16 UI rà i18n vi/en
-- [ ] M15-T17 Test chạy thật (AC_LIVE): Claude → Codex → Claude
-- [ ] M15-T18 Đóng milestone
-- [ ] M15 (đề xuất 25/11, lập task khi tới M15) "Chạy tiếp khi hết giới hạn" + trạng thái hết hạn mức, làm trước phần bàn giao — nguồn: báo cáo t3code
-- [ ] M15 (đề xuất 25/11) Test AC_LIVE so token/quota giữa app và CLI gốc, đo các đường `--resume` (đánh thức phiên ngủ, khôi phục, đổi agent); chênh quá ngưỡng là chặn phát hành
+- [ ] ~~M15-T07 Gửi phiếu tối đa một lần, `handoff_get`, `handoff_send` + FakeApi (mất dữ liệu)~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T08 Trạng thái hết hạn mức, cảnh báo 90 %, `limit_actions` + FakeApi~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T09 Chờ rồi gửi tiếp: hẹn gửi, bộ hẹn giờ, giữ qua khởi động lại, `scheduled_send_create`, `scheduled_send_cancel` + FakeApi (mất dữ liệu, tốn tiền)~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T10 Đề nghị chuyển về khi có lại hạn mức, `switch_back_dismiss` + FakeApi~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T11 UI menu pill agent, dấu agent trên thẻ, menu chuột phải, Ctrl K, ô soạn tin~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T12 UI hộp thoại xác nhận chuyển (phiếu sửa được, chế độ quyền, nhắc chuyển về)~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T13 UI dòng phân cách trong transcript + xem phiếu bàn giao~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T14 UI thông báo hết hạn mức (thứ tự hành động) + cảnh báo gần hết~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T15 UI thanh hẹn gửi + thông báo chuyển về~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T16 UI rà i18n vi/en~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T17 Test chạy thật (AC_LIVE): Claude → Codex → Claude~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15-T18 Đóng milestone~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15 (đề xuất 25/11, lập task khi tới M15) "Chạy tiếp khi hết giới hạn" + trạng thái hết hạn mức, làm trước phần bàn giao — nguồn: báo cáo t3code~~ Đã bỏ 26/11/2026 (người dùng)
+- [ ] ~~M15 (đề xuất 25/11) Test AC_LIVE so token/quota giữa app và CLI gốc, đo các đường `--resume` (đánh thức phiên ngủ, khôi phục, đổi agent); chênh quá ngưỡng là chặn phát hành~~ Đã bỏ 26/11/2026 (người dùng); phần đo `--resume` khi đánh thức/khôi phục phiên có thể lập lại ở milestone khác
 
 ### M16 — Ổn định & hiệu năng
 

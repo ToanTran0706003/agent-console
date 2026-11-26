@@ -458,6 +458,10 @@ Out of scope for §22: unregistering a WSL distro or importing over one; creatin
 
 ## 23. Switch agent in a session (M15, approved 23/11/2026)
 
+**Status: dropped by the user on 26/11/2026 — Đã bỏ 26/11/2026 (người dùng).** M15 stopped after T06. What T00–T06 merged stays in
+the code as it is, not reverted, and no UI control reaches it; the rest of this section (S-SW-8, S-SW-12 to
+S-SW-16 and every UI part) is not built. The section is kept as the record of the design.
+
 Approved by the user on 23/11/2026, with the mockup `~/.claude/dossiers/agent-console/2026-11-16-implement/mockups/agent-switch.html` as the visual reference. "Switch" means that one **Chat** session goes on with the other agent (Claude ↔ Codex) or, for a usage limit, with another account of the same agent. A Terminal session, a team lead or worker (§18) and a meeting peer (§20) never switch. Nothing in §23 happens by itself: every switch, model change and scheduled send starts from a click.
 
 - **S-SW-1** One session, two agents. A switch keeps the **same session**: its card, id, title, worktree, branch, transcript, ticket, note, queued messages (S-CH-6) and permission mode (mapped by S-SW-10). The session stores one conversation reference per agent and account: the Claude `session_id` and the Codex thread id, each with the account it was made under, its model and its effort. Switching to an agent that already has a reference under the account it will use **resumes** that conversation (`claude --resume <id>`, Codex `thread/resume`); otherwise the agent starts a **new** conversation seeded with a handoff brief (S-SW-6). A conversation cannot be resumed under another account (PROTOCOLS §5, "No resume across login folders"), so a switch of account is a new conversation with a brief too. The account the other agent uses is the one its stored reference was made under, else the provider's selected account at that moment (S-AC-2); a switch never changes the global selection.
