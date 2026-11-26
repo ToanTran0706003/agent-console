@@ -19,6 +19,21 @@ pub struct ClaudeParseState {
     /// Tool ids of the subagents started (`task_started`): the CLI also sends `task_notification` for a plain tool
     /// that is stopped, which is not a subagent.
     tasks: HashSet<String>,
+    /// S-SW-11: the last refusal (PROTOCOLS "Usage limits" C1) as the `LimitReached` a failed turn ends with, and its
+    /// reset in epoch seconds; a later `rate_limit_event` replaces it.
+    limit: Option<(AgentEvent, Option<i64>)>,
+    /// Epoch seconds that stand for now, for tests; `None` is the system clock.
+    clock: Option<i64>,
+}
+
+/// The model a Claude limit window covers (PROTOCOLS "Usage limits", per model): the CLI's own labels only. Every other
+/// type is None, `seven_day_sonnet` included: on some plans the CLI calls it the weekly limit.
+fn limit_model(window: &str) -> Option<&'static str> {
+    match window {
+        "seven_day_opus" => Some("opus"),
+        "seven_day_overage_included" => Some("fable"),
+        _ => None,
+    }
 }
 
 /// The `commands` of the reply to `initialize` (PROTOCOLS "Slash commands"): in the agent's order, each name once,
@@ -410,6 +425,19 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                     resets_at: info["resetsAt"].as_i64().map(ts_to_rfc3339),
                 });
             }
+            // S-SW-11: only the top-level status refuses requests (C1); any other event replaces a refusal (C4).
+            st.limit = (info["status"] == "rejected").then(|| {
+                let window = info["rateLimitType"].as_str();
+                let resets = info["resetsAt"].as_i64();
+                (
+                    AgentEvent::LimitReached {
+                        window: window.map(Into::into),
+                        model: window.and_then(limit_model).map(Into::into),
+                        resets_at: resets.map(ts_to_rfc3339),
+                    },
+                    resets,
+                )
+            });
         }
         "result" => {
             let usage = &v["usage"];
@@ -421,6 +449,15 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
             .into_iter()
             .flatten()
             .reduce(u64::saturating_add);
+            // S-SW-11 (C2): a failed turn while a refusal holds ends as that limit, not as an error.
+            let now = st.clock.unwrap_or_else(|| chrono::Utc::now().timestamp());
+            let limit = st
+                .limit
+                .as_ref()
+                .filter(|(_, resets)| v["is_error"] == true && resets.is_none_or(|at| at > now))
+                .map(|(event, _)| event.clone());
+            let limited = limit.is_some();
+            out.extend(limit);
             out.push(AgentEvent::TurnCompleted {
                 duration_ms: v["duration_ms"].as_u64(),
                 input_tokens,
@@ -428,7 +465,8 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 cost_usd: v["total_cost_usd"].as_f64(),
             });
             // Interrupted tool execution has no result text; it completes the turn without an error.
-            if v["is_error"] == true
+            if !limited
+                && v["is_error"] == true
                 && !(v["subtype"] == "error_during_execution"
                     && v["result"].as_str().is_none_or(str::is_empty))
             {
@@ -1298,8 +1336,12 @@ mod tests {
     }
     use super::*;
     use crate::agents::{
+        codex,
         event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
-        fixtures::{cli_to_host, host_to_cli, kind_name},
+        fixtures::{
+            cli_to_host, host_to_cli, kind_name, CLAUDE_LIMIT_MODEL, CLAUDE_LIMIT_REJECTED,
+            CODEX_LIMIT_MODEL, CODEX_LIMIT_REACHED,
+        },
         Attachment, Inbound,
     };
     use crate::model::{AgentCommand, PermissionMode};
@@ -1978,5 +2020,256 @@ mod tests {
             )),
             [PermissionMode::Ask]
         );
+    }
+
+    /// The fixtures' reset times are 2026-11-20T07:30Z and 2026-11-24T18:30Z; this is a moment before both.
+    const BEFORE_RESET: i64 = 1_795_150_000;
+
+    fn limit_replay(name: &str, now: i64) -> (Vec<AgentEvent>, ClaudeParseState) {
+        let mut st = ClaudeParseState {
+            clock: Some(now),
+            ..Default::default()
+        };
+        let events = cli_to_host(name)
+            .iter()
+            .flat_map(|line| parse_line(line, &mut st))
+            .filter_map(|inbound| match inbound {
+                Inbound::Event(event) => Some(event),
+                _ => None,
+            })
+            .collect();
+        (events, st)
+    }
+
+    fn refused(window: &str) -> String {
+        json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1_795_159_800_i64,
+            "rateLimitType":window,"utilization":1.0}})
+        .to_string()
+    }
+
+    const FAILED_RESULT: &str = r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"duration_ms":5,"result":"You've hit your limit"}"#;
+
+    // S-SW-11
+    #[test]
+    fn claude_limit_rejected_maps_to_limit_reached() {
+        let (events, mut st) = limit_replay(CLAUDE_LIMIT_REJECTED, BEFORE_RESET);
+        let at = events
+            .iter()
+            .position(|e| matches!(e, AgentEvent::LimitReached { .. }))
+            .expect("the refused turn ends as a limit");
+        assert_eq!(
+            events[at],
+            AgentEvent::LimitReached {
+                window: Some("five_hour".into()),
+                model: None,
+                resets_at: Some("2026-11-20T07:30:00Z".into()),
+            }
+        );
+        assert!(
+            matches!(events.get(at + 1), Some(AgentEvent::TurnCompleted { .. })),
+            "the turn ends right after the limit"
+        );
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Error { .. })));
+        // A second refused turn brings no new rate_limit_event: the kept refusal covers it (C2).
+        let again = parse_line(FAILED_RESULT, &mut st);
+        assert!(matches!(
+            again.first(),
+            Some(Inbound::Event(AgentEvent::LimitReached { .. }))
+        ));
+        // Once its reset time is past, the refusal no longer holds and the failure is an error again.
+        st.clock = Some(1_795_159_800);
+        let late = parse_line(FAILED_RESULT, &mut st);
+        assert!(!late
+            .iter()
+            .any(|i| matches!(i, Inbound::Event(AgentEvent::LimitReached { .. }))));
+        assert!(late
+            .iter()
+            .any(|i| matches!(i, Inbound::Event(AgentEvent::Error { .. }))));
+    }
+
+    // S-SW-11
+    #[test]
+    fn claude_limit_model_specific() {
+        let (events, _) = limit_replay(CLAUDE_LIMIT_MODEL, BEFORE_RESET);
+        assert!(events.contains(&AgentEvent::LimitReached {
+            window: Some("seven_day_opus".into()),
+            model: Some("opus".into()),
+            resets_at: Some("2026-11-24T18:30:00Z".into()),
+        }));
+        // Only the CLI's own per-model types name a model; `seven_day_sonnet` is the weekly limit on some plans.
+        for (window, model) in [
+            ("seven_day_overage_included", Some("fable")),
+            ("seven_day_sonnet", None),
+            ("seven_day", None),
+            ("five_hour", None),
+            ("overage", None),
+        ] {
+            let mut st = ClaudeParseState {
+                clock: Some(BEFORE_RESET),
+                ..Default::default()
+            };
+            parse_line(&refused(window), &mut st);
+            assert_eq!(
+                parse_line(FAILED_RESULT, &mut st).first(),
+                Some(&Inbound::Event(AgentEvent::LimitReached {
+                    window: Some(window.into()),
+                    model: model.map(Into::into),
+                    resets_at: Some("2026-11-20T07:30:00Z".into()),
+                })),
+                "{window}"
+            );
+        }
+    }
+
+    // S-SW-11
+    #[test]
+    fn claude_allowed_warning_is_not_a_limit() {
+        for name in [
+            "claude-deny.jsonl",
+            "claude-image.jsonl",
+            "claude-commands.jsonl",
+        ] {
+            let (events, _) = limit_replay(name, BEFORE_RESET);
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::RateLimit { .. })),
+                "{name}"
+            );
+            assert!(
+                !events
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::LimitReached { .. })),
+                "{name}"
+            );
+        }
+        // A later allowed or allowed_warning event replaces a refusal (C4); a refused window inside
+        // `unifiedWindows` does not refuse while the top-level status allows.
+        for later in [
+            json!({"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1_795_159_800_i64,
+                "rateLimitType":"five_hour","utilization":0.95}}),
+            json!({"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour",
+                "utilization":0.2,"unifiedWindows":{"seven_day":{"status":"rejected"}}}}),
+        ] {
+            let mut st = ClaudeParseState {
+                clock: Some(BEFORE_RESET),
+                ..Default::default()
+            };
+            parse_line(&refused("five_hour"), &mut st);
+            assert!(
+                matches!(
+                    parse_line(FAILED_RESULT, &mut st).first(),
+                    Some(Inbound::Event(AgentEvent::LimitReached { .. }))
+                ),
+                "until a later event, the refusal holds"
+            );
+            let out = parse_line(&later.to_string(), &mut st);
+            assert!(matches!(
+                out.as_slice(),
+                [Inbound::Event(AgentEvent::RateLimit { .. })]
+            ));
+            let end = parse_line(FAILED_RESULT, &mut st);
+            assert!(!end
+                .iter()
+                .any(|i| matches!(i, Inbound::Event(AgentEvent::LimitReached { .. }))));
+            assert!(end
+                .iter()
+                .any(|i| matches!(i, Inbound::Event(AgentEvent::Error { .. }))));
+        }
+    }
+
+    fn codex_replay(name: &str) -> Vec<Inbound> {
+        let mut st = codex::CodexParseState::default();
+        cli_to_host(name)
+            .iter()
+            .flat_map(|line| codex::parse_line(line, &mut st))
+            .collect()
+    }
+
+    fn failed_turn(info: Value) -> String {
+        json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"failed",
+            "error":{"message":"You've hit your usage limit.","codexErrorInfo":info},"durationMs":5}}})
+        .to_string()
+    }
+
+    // S-SW-11
+    #[test]
+    fn limit_turn_is_not_error() {
+        use crate::model::SessionState;
+        use crate::sessions::state::{next_state, StateInput};
+        let claude = |name: &str| {
+            let mut st = ClaudeParseState {
+                clock: Some(BEFORE_RESET),
+                ..Default::default()
+            };
+            cli_to_host(name)
+                .iter()
+                .flat_map(|line| parse_line(line, &mut st))
+                .collect::<Vec<_>>()
+        };
+        for (name, inbound) in [
+            (CLAUDE_LIMIT_REJECTED, claude(CLAUDE_LIMIT_REJECTED)),
+            (CLAUDE_LIMIT_MODEL, claude(CLAUDE_LIMIT_MODEL)),
+            (CODEX_LIMIT_REACHED, codex_replay(CODEX_LIMIT_REACHED)),
+            (CODEX_LIMIT_MODEL, codex_replay(CODEX_LIMIT_MODEL)),
+        ] {
+            let end = inbound
+                .iter()
+                .filter_map(|i| match i {
+                    Inbound::Event(event) => Some(event),
+                    _ => None,
+                })
+                .fold(SessionState::Working, |state, event| {
+                    next_state(state, &StateInput::Agent(event))
+                });
+            assert_eq!(end, SessionState::WaitingInput, "{name}");
+        }
+    }
+
+    // S-SW-11
+    #[test]
+    fn unknown_error_stays_error() {
+        let is_error = |out: &[Inbound]| {
+            out.iter()
+                .any(|i| matches!(i, Inbound::Event(AgentEvent::Error { .. })))
+                && !out
+                    .iter()
+                    .any(|i| matches!(i, Inbound::Event(AgentEvent::LimitReached { .. })))
+        };
+        // Codex: only `usageLimitExceeded` is a limit; text that mentions a limit is not.
+        for line in [
+            failed_turn(json!("rateLimitExceeded")),
+            failed_turn(json!("sessionBudgetExceeded")),
+            failed_turn(json!("other")),
+            failed_turn(json!({"responseTooManyFailedAttempts":{"httpStatusCode":429}})),
+            failed_turn(Value::Null),
+            json!({"method":"error","params":{"willRetry":false,
+                "error":{"message":"You've hit your usage limit.","codexErrorInfo":null}}})
+            .to_string(),
+        ] {
+            assert!(
+                is_error(&codex::parse_line(
+                    &line,
+                    &mut codex::CodexParseState::default()
+                )),
+                "{line}"
+            );
+        }
+        // The error notification of a limit says nothing: the turn's end carries the limit (X3).
+        assert!(codex::parse_line(
+            &json!({"method":"error","params":{"willRetry":false,
+                "error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}})
+            .to_string(),
+            &mut codex::CodexParseState::default()
+        )
+        .is_empty());
+        // Claude: a 429 or a limit text without a refusal that holds stays an error (C3).
+        let mut st = ClaudeParseState::default();
+        for line in [
+            r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"duration_ms":5,"result":"You've hit your 5-hour limit"}"#,
+            r#"{"type":"result","subtype":"success","is_error":true,"duration_ms":5,"result":"usage limit reached"}"#,
+        ] {
+            assert!(is_error(&parse_line(line, &mut st)), "{line}");
+        }
     }
 }

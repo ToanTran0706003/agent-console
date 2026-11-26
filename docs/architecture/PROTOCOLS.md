@@ -714,7 +714,11 @@ weekly limit, and the stream does not name the plan.
 - **New** (ARCHITECTURE §17 says nothing else in the adapters changes): a Codex per-model bucket arrives as its own
   snapshot, with a `limitId` other than `codex`. Today `rate_limit_events` does not read `limitId`, so such a bucket
   shows as the account's window in the status bar and would trigger the near-limit notice. Decide in T03: either emit
-  `RateLimit` only for `limitId` `codex` or null, or have T08 skip the other buckets for S-SW-13.
+  `RateLimit` only for `limitId` `codex` or null, or have T08 skip the other buckets for S-SW-13. **Decided in T03:**
+  `RateLimit` comes only from a snapshot whose `limitId` is `codex` or null; another bucket still gives its
+  `LimitReached` (window, reset, model) but never a status-bar window or a near-limit notice. A later snapshot of the
+  same bucket whose `rateLimitReachedType` is null clears the kept X1, so a past reset time is never shown; another
+  bucket, or a sparse update without the field, keeps it.
 - **T08:** a limit covers the catalog models whose id contains the Claude family (`opus`, `fable`), or whose slug equals
   the Codex `normalModelSlug`. The first catalog model the limit does not cover is option 2.
 - **T09:** Chờ needs `resets_at`, and the Codex `workspace_*` types give none.

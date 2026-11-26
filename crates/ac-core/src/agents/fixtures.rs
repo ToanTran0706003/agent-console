@@ -3,6 +3,11 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 pub const CLAUDE_EDIT: &str = "claude-edit.jsonl";
+/// S-SW-11: the SYNTHETIC usage-limit captures of M15-T01 (`fixtures/protocol/limits/README.md`).
+pub const CLAUDE_LIMIT_REJECTED: &str = "limits/claude-limit-rejected.jsonl";
+pub const CLAUDE_LIMIT_MODEL: &str = "limits/claude-limit-model.jsonl";
+pub const CODEX_LIMIT_REACHED: &str = "limits/codex-limit-reached.jsonl";
+pub const CODEX_LIMIT_MODEL: &str = "limits/codex-limit-model.jsonl";
 
 pub fn fixture_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

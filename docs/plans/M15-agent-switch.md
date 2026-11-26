@@ -312,14 +312,30 @@ AgentEvent::LimitReached { window: Option<String>, model: Option<String> /* only
 // a turn that a recognised limit stopped: LimitReached, then TurnCompleted; never Error.
 ```
 
-- [ ] **Failing tests** (`// S-SW-11`):
+- [x] **Failing tests** (`// S-SW-11`):
   - `claude_limit_rejected_maps_to_limit_reached` (`limits/claude-limit-rejected.jsonl`);
   - `claude_limit_model_specific` (`model` is set only from the field T01 named);
   - `claude_allowed_warning_is_not_a_limit` (the existing fixtures: still `RateLimit` only);
   - `codex_limit_reached_maps_to_limit_reached`, `codex_limit_model_specific`;
   - `limit_turn_is_not_error` (`next_state` over the replayed events ends in WaitingInput);
   - `unknown_error_stays_error` (an error text that mentions "limit" without the structured field is `Error`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- agents::claude agents::codex`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- agents::claude agents::codex`; `npm run check`.
+> NOTE (26/11, CEO): red run, before any adapter code: the seven tests failed on their assertions (no `LimitReached`
+> from the four fixtures; `limit_turn_is_not_error` ended in Error, not WaitingInput; the Codex `error` notification with
+> `usageLimitExceeded` still gave an Error). `claude_allowed_warning_is_not_a_limit` passed before the code, so it got a
+> positive control (a refusal, then a failed turn, is a limit) and then failed on it. One compile fix in a test only
+> (`None::<&str>`). Claude: the last `rate_limit_event` whose `status` is `rejected` is kept with its `resetsAt`, and any
+> later event replaces it (C1, C4); a failed result while it holds (no reset, or a reset still ahead) gives
+> `LimitReached`, then `TurnCompleted`, and no Error (C2); `model` only from `seven_day_opus` (opus) and
+> `seven_day_overage_included` (fable). Codex: a snapshot with a `rateLimitReachedType` keeps a limit with the window at
+> 100 % (the later reset when both are) and the model from `normalModelSlug` only for a bucket other than `codex`; the
+> same bucket no longer reached clears it, another bucket or a sparse update keeps it (added to
+> `codex_limit_model_specific`; two mutations of that rule each fail it); a failed turn with `usageLimitExceeded` gives the
+> kept limit (or one without fields), then `TurnCompleted`, and no Error; its `error` notification gives nothing (X3).
+> The per-model choice PROTOCOLS left to T03 is written there: `RateLimit` only from a `codex` or null bucket, so a
+> per-model bucket never reaches the status bar or S-SW-13 (outside the list: `docs/architecture/PROTOCOLS.md`, one
+> sentence, and one more for the clearing rule). Results: `agents::` 108 passed; ac-core lib 1664 passed, 2 ignored; clippy (`-p ac-core --all-targets`) and fmt clean;
+> traceability 278 covered or accepted.
 
 **Review:** structured fields only; no text matching.
 
