@@ -1181,12 +1181,16 @@ mod tests {
         assert_eq!(count.load(Ordering::SeqCst), 1);
         assert!(ops.guard("panic-job", None, OpKind::Cleanup).is_ok());
         assert_eq!(ops.ops_jobs().len(), 1);
+        // Windows counts `Instant` from boot: in the first ten minutes a result that old does not exist yet.
+        let Some(old) = Instant::now().checked_sub(Duration::from_secs(601)) else {
+            return;
+        };
         ops.jobs
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_mut(&job.id)
             .unwrap()
-            .finished = Some(Instant::now() - Duration::from_secs(601));
+            .finished = Some(old);
         let slot = ops.guard("new-job", None, OpKind::Backup).unwrap();
         let new = ops.start_job(
             OpKind::Backup,
@@ -1209,7 +1213,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_mut(&new.id)
             .unwrap()
-            .finished = Some(Instant::now() - Duration::from_secs(601));
+            .finished = Some(old);
         assert!(ops.ops_jobs().is_empty());
         ops.ops_job_cancel("missing");
     }
