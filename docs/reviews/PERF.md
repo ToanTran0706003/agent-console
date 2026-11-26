@@ -39,6 +39,21 @@ These budgets are set here; the specs name none. They follow RAIL.
 | Click to a heavy view rendered (a session, a tree folder, the grid) | ≤ 300 ms |
 | Scrolling | median frame ≤ 17 ms (60 Hz) |
 
+### M21 budgets (S-RS-11, 26/11/2026)
+
+Set with the user's "phải nhanh, không chậm rì" (26/11/2026). Measured by the freeze soak (`MODE=freeze` in
+`tools/e2e-soak.mjs`, M21-T10a): ten chat sessions streaming and three terminals flooding output. The budgets above hold
+under the same load.
+
+| Kind | Budget |
+|---|---|
+| Terminal key → character on screen | ≤ 50 ms p95 |
+| One key in the chat composer (Event Timing duration) | ≤ 16 ms p95 |
+| Click Send → own message shown | ≤ 100 ms |
+| Agent text → on screen | ≤ 50 ms p95 |
+| IPC answer | ≤ 100 ms p95, none over 2 s |
+| Not slower than `main` | every M21 number ≤ the worst of the three baseline runs (M21-T10a) |
+
 ## Results
 
 Builds:
