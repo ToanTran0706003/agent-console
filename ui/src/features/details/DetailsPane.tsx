@@ -5,6 +5,7 @@ import type { Api } from "../../ipc/api";
 import { useApi } from "../../ipc/context";
 import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useChanges } from "../../state/changes";
+import { openDevServer, useHostDevServers } from "../../state/devservers";
 import { useHosts } from "../../state/hosts";
 import { useLedger } from "../../state/ledger";
 import { formatRam, useMonitor, useMonitorPolling } from "../../state/monitor";
@@ -196,6 +197,8 @@ export function DetailsPane(props: { sessionId: string }) {
   const changed = useChanges(s => s.bySession[props.sessionId]?.status?.files.length) ?? 0;
   const project = useProjects(s => s.projects.find(p => p.id === session?.project_id));
   const host = useHosts(s => s.hosts.find(h => h.id === session?.host_id));
+  // S-OPS-11: the session's dev servers, each with Mở (the keyboard's way to the card's chip)
+  const servers = useHostDevServers(session?.host_id ?? null).filter(d => d.sessionId === props.sessionId);
   const pane = useRef<HTMLElement>(null);
   useEffect(() => {
     const overlay = window.matchMedia(DETAILS_OVERLAY);
@@ -239,6 +242,7 @@ export function DetailsPane(props: { sessionId: string }) {
   const account =
     session.account_id === null ? t("details.accountDefault") : accounts === null ? t("details.loading") : (accounts.find(a => a.id === session.account_id)?.label ?? session.account_id);
   const fail = (e: unknown) => flash(describeError(e));
+  const devHost = session.host_id === "local" ? { id: "local", kind: "local" as const } : host;
   const value = (text: string | null | undefined, mono = false, description?: string, empty = false) => {
     const label = text?.trim() ? text : t("details.none");
     return <Tooltip content={description ?? label}><span aria-label={description} className={`dt-value${mono ? " dt-mono" : ""}${!text?.trim() || empty ? " empty" : ""}`}>{label}</span></Tooltip>;
@@ -283,6 +287,17 @@ export function DetailsPane(props: { sessionId: string }) {
         ]
       : []),
     { term: t("details.host"), value: value(host ? (host.kind === "local" ? t("host.local") : host.name) : session.host_id) },
+    ...(servers.length ? [{ term: t("op17.devServer"), value: (
+      <span className="dt-dev">
+        {servers.map(d => (
+          <span key={d.port} className="dt-dev-port">
+            <code>:{d.port}</code>
+            <button type="button" className="btn btn-ghost btn-xs" aria-label={t("op17.openPort", { port: String(d.port) })} disabled={!devHost}
+              onClick={() => { if (devHost) void openDevServer(api, devHost, d.port).catch(fail); }}>{t("op17.open")}</button>
+          </span>
+        ))}
+      </span>
+    ) }] : []),
     { term: t("vm10.resources"), value: session.host_id === "local" && usage ? value(t("vm10.sessionUsage", {
       cpu: Math.round(usage.cpu_pct), ram: formatRam(t, usage.ram_mb),
     }), false, t("vm10.usage", {

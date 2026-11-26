@@ -69,3 +69,5 @@
 .limits-form label { display: contents; font-size: 12px; }
 .limits-form label > span { font-size: 12px; }
 .limits-buttons { grid-column: 1 / -1; display: flex; gap: 6px; }
+/* S-OPS-11: the owner after a port's Mở */
+.hp-port-owner { margin-left: var(--space-1); color: var(--muted-foreground); font-size: 12px; }

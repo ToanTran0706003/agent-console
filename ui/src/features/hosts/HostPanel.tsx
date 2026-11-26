@@ -8,6 +8,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useHosts } from "../../state/hosts";
+import { useHostDevServers } from "../../state/devservers";
 import { useUi } from "../../state/ui";
 import { formatGb, formatRam, useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
 import { useSessions } from "../../state/sessions";
@@ -34,6 +35,14 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
   const sessions = useSessions(s => s.byId);
   const selectedId = useUi(s => s.currentSessionId);
   const [ports, setPorts] = useState<ListeningPort[] | null>(null);
+  // S-OPS-11: who listens on each port. No pid means the host did not say (SSH and WSL until M14-T11): nothing is claimed.
+  const servers = useHostDevServers(eligible ? host.id : null);
+  const owner = (port: number) => {
+    const server = servers.find(d => d.port === port);
+    const text = server?.sessionId ? t("op17.ownedBy", { title: sessions[server.sessionId]?.title ?? server.sessionId })
+      : server && server.pid !== null ? t("op17.outsideApp") : null;
+    return text && <span className="hp-port-owner">{text}</span>;
+  };
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -88,6 +97,7 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
         if (!validPort(port)) throw new Error(t("vm22.invalidForward"));
         await api.openUrl(`http://localhost:${port}`);
       })}>{t(busy === String(row.port) ? "vm22.opening" : "vm22.openPort", { port: String(row.port) })}</button>
+      {owner(row.port)}
     </div>))}
     </div>
   </section>;

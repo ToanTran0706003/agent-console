@@ -33,3 +33,15 @@
 .cw-opt-sub label { font-size: 13px; line-height: 18px; font-weight: 500; }
 .cw-foot { display: flex; flex: 1; flex-direction: column; align-items: flex-end; gap: var(--space-2); min-width: 0; }
 .cw-submit { width: 224px; font-variant-numeric: tabular-nums; }
+/* S-OPS-9: each host's load under Run on, one suggested; the selected host's row is marked.
+   Two lines (name with Gợi ý or why, then the numbers) so CPU, RAM and disk all stay readable beside Dùng máy này. */
+.cw-loads { display: flex; flex-direction: column; gap: 2px; margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.cw-load { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.cw-load[aria-current="true"] { background: var(--accent); color: var(--accent-foreground); }
+.cw-load-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.cw-load-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.cw-load-name, .cw-load-why, .cw-load-nums { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.cw-load-name { color: var(--foreground); font-weight: 500; }
+.cw-load-head .badge { flex: none; }
+.cw-load-nums { font-variant-numeric: tabular-nums; }
+.cw-load .btn { flex: none; }
