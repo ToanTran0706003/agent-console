@@ -300,7 +300,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [x] M15-T03 Adapter báo `LimitReached` từ trường có cấu trúc; lượt hết hạn mức không phải Error
 - [x] M15-T04 Bộ lập phiếu bàn giao (hàm thuần, bảng test) + map chế độ quyền
 - [x] M15-T05 Dữ kiện git + `handoff_preview` + FakeApi
-- [ ] M15-T06 Chuyển agent: cất hội thoại cũ, resume hoặc mở mới, `session_switch_agent` + FakeApi (mất dữ liệu)
+- [x] M15-T06 Chuyển agent: cất hội thoại cũ, resume hoặc mở mới, `session_switch_agent` + FakeApi (mất dữ liệu)
 - [ ] M15-T07 Gửi phiếu tối đa một lần, `handoff_get`, `handoff_send` + FakeApi (mất dữ liệu)
 - [ ] M15-T08 Trạng thái hết hạn mức, cảnh báo 90 %, `limit_actions` + FakeApi
 - [ ] M15-T09 Chờ rồi gửi tiếp: hẹn gửi, bộ hẹn giờ, giữ qua khởi động lại, `scheduled_send_create`, `scheduled_send_cancel` + FakeApi (mất dữ liệu, tốn tiền)

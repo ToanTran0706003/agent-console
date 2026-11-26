@@ -30,7 +30,7 @@ pub(super) fn decode<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqli
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(e)))
 }
 
-fn encode<T: Serialize>(value: &T) -> Result<String> {
+pub(super) fn encode<T: Serialize>(value: &T) -> Result<String> {
     match serde_json::to_value(value).map_err(invalid)? {
         serde_json::Value::String(text) => Ok(text),
         _ => Err(CoreError::Invalid("expected a session enum string".into())),

@@ -83,6 +83,8 @@ import type { DbRun } from "../bindings/DbRun";
 import type { DbStatement } from "../bindings/DbStatement";
 import type { HandoffLabels } from "../bindings/HandoffLabels";
 import type { HandoffPreview } from "../bindings/HandoffPreview";
+import type { SwitchAgentInput } from "../bindings/SwitchAgentInput";
+import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
@@ -744,6 +746,10 @@ export class TauriApi implements Api {
 
   handoffPreview(id: string, target: SwitchTarget, labels: HandoffLabels): Promise<HandoffPreview> {
     return invoke("handoff_preview", { id, target, labels });
+  }
+
+  sessionSwitchAgent(id: string, input: SwitchAgentInput): Promise<SwitchResult> {
+    return invoke("session_switch_agent", { id, input });
   }
 
   chatImage(sessionId: string, path: string): Promise<ChatImage> {

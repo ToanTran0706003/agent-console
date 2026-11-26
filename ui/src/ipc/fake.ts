@@ -27,6 +27,7 @@ import type { SessionUsage } from "../bindings/SessionUsage";
 import type { HostInfo } from "../bindings/HostInfo";
 import type { ListeningPort } from "../bindings/ListeningPort";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
+import type { PermissionMode } from "../bindings/PermissionMode";
 import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
 import type { Repo } from "../bindings/Repo";
@@ -92,7 +93,9 @@ import type { DbRun } from "../bindings/DbRun";
 import type { DbStatement } from "../bindings/DbStatement";
 import type { HandoffLabels } from "../bindings/HandoffLabels";
 import type { HandoffPreview } from "../bindings/HandoffPreview";
+import type { SwitchAgentInput } from "../bindings/SwitchAgentInput";
 import type { SwitchBlock } from "../bindings/SwitchBlock";
+import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import { t } from "../i18n";
@@ -3189,15 +3192,7 @@ export class FakeApi implements Api {
    */
   async handoffPreview(id: string, target: SwitchTarget, labels: HandoffLabels): Promise<HandoffPreview> {
     this.log("handoffPreview", id, target, labels);
-    const session = this.sessionById(id);
-    if (target.agent === "blank") throw new Error("[invalid] a session switches to Claude or Codex");
-    const agent = target.agent;
-    const selected = (provider: Provider) => this.seed.accounts.find(a => a.provider === provider && a.is_default) ?? null;
-    const current = session.account_id ?? (session.agent === "blank" ? null : selected(session.agent)?.id ?? null);
-    const account = target.account_id !== null ? this.accountById(target.account_id)
-      : agent === session.agent ? (current === null ? null : this.accountById(current))
-      : selected(agent);
-    if (account !== null && account.provider !== agent) throw new Error("[invalid] the account belongs to another agent");
+    const { session, account, modeFrom, modeTo, blocked } = this.switchFacts(id, target);
     const items = this.transcriptRows(id);
     const said = (e: TranscriptItem["event"]) => e.type === "user_message" && e.text.trim() !== "" ? e.text.trim() : null;
     const first = items.map(i => said(i.event)).find(text => text !== null) ?? null;
@@ -3207,8 +3202,50 @@ export class FakeApi implements Api {
       ...(first === null ? [] : [`## ${labels.original_request}\n${first}`]),
       ...(next === null ? [] : [`## ${labels.next_step}\n${next.split("\n").map(line => `> ${line}`).join("\n")}`]),
     ].join("\n\n");
+    return {
+      target: structuredClone(target), account_label: account?.label ?? null, resume: false, brief,
+      est_tokens: Math.ceil([...brief].length / 4), truncated: false,
+      mode_from: modeFrom, mode_to: modeTo, mode_changed: modeTo !== modeFrom, blocked, old_agent_limited: session.switch.limit !== null,
+    };
+  }
+
+  /**
+   * The core's `session_switch_agent`, shortened: the session takes the target agent, account and mapped mode at once
+   * (no process, no parked conversation to restore), with the divider and the mode notice. Refusals change nothing.
+   */
+  async sessionSwitchAgent(id: string, input: SwitchAgentInput): Promise<SwitchResult> {
+    this.log("sessionSwitchAgent", id, input);
+    if (new TextEncoder().encode(input.brief).length > 64 * 1024) throw new Error("[invalid] the brief is longer than 64 KiB");
+    const { session, agent, account, modeFrom, modeTo, blocked } = this.switchFacts(id, input.target);
+    if (blocked !== null) return { kind: "refused", block: blocked };
+    const from = session.agent;
+    const handoffId = input.brief === "" ? null : crypto.randomUUID();
+    Object.assign(session, {
+      agent, account_id: account?.id ?? null, permission_mode: modeTo, state: handoffId === null ? "waiting_input" : "working",
+      switch: { ...session.switch, switched: true, limit: null },
+    });
+    this.appendItem(id, {
+      type: "agent_switched", from, to: agent, account_changed: agent === from, handoff_id: handoffId,
+      est_tokens: handoffId === null ? null : Math.ceil([...input.brief].length / 4),
+    });
+    if (modeTo !== modeFrom) this.appendItem(id, { type: "notice", text: `notice.sw_mode_mapped|${modeFrom}|${modeTo}` });
+    this.emit("session-changed", structuredClone(session));
+    return { kind: "switched", session: structuredClone(session), handoff_id: handoffId };
+  }
+
+  /** What the core decides before a switch of session `id` to `target`: the account, the mode, the first refusal. */
+  private switchFacts(id: string, target: SwitchTarget) {
+    const session = this.sessionById(id);
+    if (target.agent === "blank") throw new Error("[invalid] a session switches to Claude or Codex");
+    const agent = target.agent;
+    const selected = (provider: Provider) => this.seed.accounts.find(a => a.provider === provider && a.is_default) ?? null;
+    const current = session.account_id ?? (session.agent === "blank" ? null : selected(session.agent)?.id ?? null);
+    const account = target.account_id !== null ? this.accountById(target.account_id)
+      : agent === session.agent ? (current === null ? null : this.accountById(current))
+      : selected(agent);
+    if (account !== null && account.provider !== agent) throw new Error("[invalid] the account belongs to another agent");
     const modeFrom = session.permission_mode;
-    const modeTo = modeFrom === "bypass" || (modeFrom === "plan" && agent === "codex") ? "ask" : modeFrom;
+    const modeTo: PermissionMode = modeFrom === "bypass" || (modeFrom === "plan" && agent === "codex") ? "ask" : modeFrom;
     const signedIn = (this.seed.auth[statusKey(agent, account?.config_dir ?? null)]?.state ?? "logged_out") !== "logged_out";
     const blocked: SwitchBlock | null = session.state === "working" ? "working"
       : session.state === "needs_permission" ? "ask_open"
@@ -3218,11 +3255,7 @@ export class FakeApi implements Api {
       : agent === session.agent && (account?.id ?? null) === current ? "same_conversation"
       : this.health[agent] === null ? "not_installed"
       : signedIn ? null : "not_signed_in";
-    return {
-      target: structuredClone(target), account_label: account?.label ?? null, resume: false, brief,
-      est_tokens: Math.ceil([...brief].length / 4), truncated: false,
-      mode_from: modeFrom, mode_to: modeTo, mode_changed: modeTo !== modeFrom, blocked, old_agent_limited: session.switch.limit !== null,
-    };
+    return { session, agent, account, modeFrom, modeTo, blocked };
   }
 
   async sessionPeek(id: string): Promise<SessionPeek> {

@@ -74,6 +74,8 @@ import type { DbRun } from "../bindings/DbRun";
 import type { DbStatement } from "../bindings/DbStatement";
 import type { HandoffLabels } from "../bindings/HandoffLabels";
 import type { HandoffPreview } from "../bindings/HandoffPreview";
+import type { SwitchAgentInput } from "../bindings/SwitchAgentInput";
+import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 
 export type SavePathFilter = { name: string; extensions: string[] };
@@ -451,6 +453,13 @@ export interface Api {
    * who is logged in.
    */
   handoffPreview(id: string, target: SwitchTarget, labels: HandoffLabels): Promise<HandoffPreview>;
+  /**
+   * Switches the session to the agent or account the user confirmed, sending `input.brief` as it stands ("" sends
+   * nothing, at most 64 KiB): the same session, worktree and transcript, one divider row (S-SW-1, S-SW-4, S-SW-5).
+   * `refused` when it cannot happen now, with nothing changed (S-SW-3); `resume_failed` when the CLI could not resume the
+   * stored conversation: nothing was sent and the reference is dropped, so the next preview offers a new conversation.
+   */
+  sessionSwitchAgent(id: string, input: SwitchAgentInput): Promise<SwitchResult>;
 
   // ---- Files tab (S-DT-4..7) ----
   /**

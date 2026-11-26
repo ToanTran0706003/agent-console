@@ -465,7 +465,7 @@ impl ChatRuntime { pub(crate) fn switch_to(&self, id: &str, plan: SwitchPlan) ->
 - A mode change appends `notice.sw_mode_mapped|<from>|<to>`. The scheduled send of the session, if any, is cancelled
   (T09 adds the call; T06 leaves a `// T09` hook only if T09 is not merged).
 
-- [ ] **Failing tests** (`crates/ac-core/tests/agent_switch.rs`, fake agent; `// S-SW-1`, `// S-SW-3`, `// S-SW-9`):
+- [x] **Failing tests** (`crates/ac-core/tests/agent_switch.rs`, fake agent; `// S-SW-1`, `// S-SW-3`, `// S-SW-9`):
   - `switch_refused_while_working`, `switch_refused_with_open_ask`, `switch_refused_while_starting`;
   - `switch_keeps_id_worktree_branch_transcript` (same id, `cwd`, branch, ticket, note; transcript grows by one row);
   - `switch_parks_and_resumes_conversation` (Claude → Codex → Claude: the third spawn gets the first `resume_ref`);
@@ -476,8 +476,32 @@ impl ChatRuntime { pub(crate) fn switch_to(&self, id: &str, plan: SwitchPlan) ->
   - `queued_messages_survive_switch`;
   - `switch_never_writes_cli_folders` (the fake agent's config dir is unchanged);
   - `fake_session_switch_agent`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test agent_switch`;
+- [x] **Verify:** `cargo test -p ac-core --all-features --test agent_switch`;
   `npm --prefix ui test -- src/ipc/fake.switch.test.ts`; `npm run check`.
+> NOTE (26/11, CEO): red run with `switch_agent` returning an error: eleven Rust tests failed at the switch's `unwrap`
+> ("M15-T06: not built yet"); the 64 KiB one passed on that stub, so it now asserts the message, and was red too;
+> `fake.switch.test.ts` failed on the missing `sessionSwitchAgent`. Two tests changed after the first green run:
+> `switch_never_writes_cli_folders` uses Claude accounts (the fake agent logs `CLAUDE_CONFIG_DIR` first, which the test's
+> own environment may export for a Codex start), and the UI test ends the brief's turn before it switches back (a brief
+> makes the session work). Added `switch_refuses_a_brief_over_64_kib` (S-SW-4). `SwitchPlan` also carries `from`,
+> `from_key` and `remind_on_reset`. `switch_to` refuses again under the lock (state, open ask) and answers `Conflict`
+> when the session's agent moved since the plan. One transaction parks the current conversation (left at the divider's
+> seq, with the reset time of its limit), points the session at the target (limit, CLI cost counter and context meter
+> cleared), stores the `pending` handoff and appends the divider, the session Sleeping; the old generation is muted in
+> the same critical section, then ended and waited for before the new one starts under the plan's account
+> (`start_locked_with` takes it; the global selection is untouched). Ready: Claude's reply to `initialize` (its commands
+> or models), Codex's thread (`SessionStarted`); an `Exited` or `Error` first, a failed spawn or 30 s is a failure. The
+> target's parked row stays until ready. A failed resume ends that process, drops the target row's `agent_ref` and puts
+> the session back on the conversation it left (pointers, account, limit, launch account), Sleeping, with
+> `notice.sw_resume_failed`; its handoff stays `pending` (T07: a pending handoff for an agent that is not the current one
+> is never sent). A new conversation that fails before ready is still `Switched`, its error in the transcript and its
+> brief `pending`. The brief is written once after ready, as no user message (T07 adds the marks); a blank brief sends
+> nothing. The old agent's slash commands and models are cleared. `// T09` marks where the scheduled send is cancelled.
+> Known: after a switch to Claude with no brief the session stays Starting until the first message (Claude's own start),
+> so the next switch waits for it. Outside the list: `db/sessions.rs` (`encode` is `pub(super)`, like `decode`) and
+> `docs/product/TRACEABILITY.md` (S-SW-1, 3, 5, 7, 9, 10). Results: `agent_switch` 12 passed; `--lib` 1678
+> passed; 16 other integration files of the chat runtime, accounts and team all passed; clippy (`-p ac-core
+> --all-targets`) and fmt clean; UI 277 files, 3375 tests; typecheck clean; traceability 278 covered or accepted.
 
 **Review:** data loss: the parked row is written before the old process ends; one transaction; the old process is gone
 before the new one starts.

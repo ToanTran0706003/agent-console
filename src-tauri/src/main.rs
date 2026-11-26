@@ -295,7 +295,8 @@ fn main() {
             commands::team::team_spawn_answer,
             commands::team::team_stop_all,
             commands::team::team_worker_retry,
-            commands::agent_switch::handoff_preview
+            commands::agent_switch::handoff_preview,
+            commands::agent_switch::session_switch_agent
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent Console")

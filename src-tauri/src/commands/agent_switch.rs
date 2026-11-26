@@ -1,4 +1,6 @@
-use ac_core::agent_switch::model::{HandoffLabels, HandoffPreview, SwitchTarget};
+use ac_core::agent_switch::model::{
+    HandoffLabels, HandoffPreview, SwitchAgentInput, SwitchResult, SwitchTarget,
+};
 use tauri::AppHandle;
 
 use super::blocking;
@@ -16,4 +18,16 @@ pub async fn handoff_preview(
     let core = state::core(&app)?;
     blocking(move || ac_core::agent_switch::service::handoff_preview(&core, &id, &target, &labels))
         .await
+}
+
+/// Moves the session to the agent or account the user confirmed, with the brief as confirmed (S-SW-1). It stops one
+/// agent and waits for the next to get ready, so it stays off the async workers.
+#[tauri::command]
+pub async fn session_switch_agent(
+    app: AppHandle,
+    id: String,
+    input: SwitchAgentInput,
+) -> Result<SwitchResult, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.switch_agent(&id, input)).await
 }

@@ -1,16 +1,19 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
+use std::time::Duration;
 
 use crate::accounts::AccountService;
+use crate::agent_switch::model::{SwitchBlock, SwitchResult};
 use crate::agents::event::AgentEvent;
 use crate::agents::{AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions};
+use crate::db::agent_switch::{self as switch_db, Pointers};
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
 use crate::model::{
-    AgentCommand, AgentKind, AgentModel, PermissionMode, Provider, QueuedMessage, SendOutcome,
-    Session, SessionState, TeamRole,
+    Account, AgentCommand, AgentKind, AgentModel, PermissionMode, Provider, QueuedMessage,
+    SendOutcome, Session, SessionState, TeamRole, TranscriptItem,
 };
 use crate::settings::SettingsService;
 use crate::team::TeamService;
@@ -36,6 +39,32 @@ struct AgentState {
     usage_account: Option<String>,
     // Outer None means never bound; Some(None) means the CLI's System default.
     launch_account: Option<Option<String>>,
+    /// Whether this generation got ready (Claude: its reply to `initialize`; Codex: its thread) or ended or failed first:
+    /// what `switch_to` waits for, with `RunningAgent::ready`. `None` until one of them comes.
+    ready: Option<bool>,
+}
+
+/// How long a switch waits for the new agent to get ready, as the Codex adapter waits for its thread.
+const READY_WAIT: Duration = Duration::from_secs(30);
+
+/// A switch the user confirmed, as `agent_switch::service::switch_agent` worked it out (S-SW-1, ARCHITECTURE §17.1).
+pub(crate) struct SwitchPlan {
+    pub to: AgentKind,
+    /// `None`: System default.
+    pub account_id: Option<String>,
+    /// The target's own parked conversation; `None` starts a new one.
+    pub resume_ref: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub mode: PermissionMode,
+    /// The brief as confirmed; `None` sends nothing.
+    pub brief: Option<String>,
+    pub handoff_id: Option<String>,
+    /// The agent the plan was made on: a session that moved meanwhile is not switched.
+    pub from: AgentKind,
+    /// The current conversation's key in `session_conversations`.
+    pub from_key: String,
+    pub remind_on_reset: bool,
 }
 
 /// What a message sent with [`ChatRuntime::send_gated`] is about to do to the session.
@@ -63,6 +92,8 @@ struct RunningAgent {
     operation: Mutex<()>,
     handle: Mutex<Option<Box<dyn AgentHandle>>>,
     state: Mutex<AgentState>,
+    /// Signalled with `state` when `AgentState::ready` is set.
+    ready: Condvar,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -1236,15 +1267,19 @@ impl ChatRuntime {
     }
 
     fn start_locked(&self, session: &Session) -> Result<()> {
-        self.start_locked_with(session, |sessions| {
-            sessions.set_state_input(&session.id, StateInput::Spawned)
-        })
+        self.start_locked_with(
+            session,
+            |sessions| sessions.set_state_input(&session.id, StateInput::Spawned),
+            None,
+        )
     }
 
+    /// `launch`: the account to start under (`Some(None)`: System default); `None` follows the provider's selection.
     fn start_locked_with(
         &self,
         session: &Session,
         spawned: impl FnOnce(&SessionService) -> Result<Session>,
+        launch: Option<Option<Account>>,
     ) -> Result<()> {
         let _launch = self.accounts.launch_guard();
         if session.agent == AgentKind::Blank {
@@ -1265,6 +1300,7 @@ impl ChatRuntime {
             state.generation = generation.clone();
             state.active = true;
             state.idle_slept = false;
+            state.ready = None;
             spawned(&sessions)?;
         }
         let result = (|| {
@@ -1274,7 +1310,10 @@ impl ChatRuntime {
                 AgentKind::Codex => Provider::Codex,
                 AgentKind::Blank => unreachable!(),
             };
-            let account = self.accounts.default_for(provider)?;
+            let account = match launch {
+                Some(account) => account,
+                None => self.accounts.default_for(provider)?,
+            };
             let usage_account = account.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| {
                 format!(
                     "system:{}",
@@ -1337,6 +1376,7 @@ impl ChatRuntime {
             let id = session.id.clone();
             let callback_generation = generation.clone();
             let callback_agent = Arc::downgrade(&agent);
+            let kind = session.agent;
             super::hooks::spawn::chat_agent(
                 &settings,
                 session.agent,
@@ -1348,7 +1388,7 @@ impl ChatRuntime {
                     let Some(agent) = callback_agent.upgrade() else {
                         return;
                     };
-                    runtime.on_agent_callback(&agent, &id, &callback_generation, inbound);
+                    runtime.on_agent_callback(&agent, &id, &callback_generation, kind, inbound);
                 }),
                 team_args,
                 team_worker,
@@ -1549,12 +1589,252 @@ impl ChatRuntime {
         }
         let (session, changed) = wake()?;
         *lost_changed |= changed;
-        self.start_locked_with(&session, |sessions| {
-            let (session, changed) = sessions.set_restore_state(id, StateInput::Spawned)?;
-            *lost_changed |= changed;
-            Ok(session)
-        })?;
+        self.start_locked_with(
+            &session,
+            |sessions| {
+                let (session, changed) = sessions.set_restore_state(id, StateInput::Spawned)?;
+                *lost_changed |= changed;
+                Ok(session)
+            },
+            None,
+        )?;
         sessions.get(id)
+    }
+
+    /// S-SW-1, ARCHITECTURE §17.1: moves session `id` to `plan` at a turn boundary. Under the session's operation lock the
+    /// state is checked again; one transaction parks the current conversation, points the session at the target, stores
+    /// the brief (`pending`) and appends the divider, and the old agent is muted with it, so that a late event of it
+    /// cannot reach the new pointers. The old process ends before the new one starts, under the plan's account and never
+    /// the provider's selection (S-SW-1); the brief is written once the new agent is ready. A resume that fails before
+    /// ready puts the session back on the conversation it left, without the target's reference (`ResumeFailed`), so that
+    /// the next switch starts a new conversation with the brief.
+    pub(crate) fn switch_to(&self, id: &str, plan: SwitchPlan) -> Result<SwitchResult> {
+        let sessions = self.sessions()?;
+        let _permits = crate::hosts::maintenance::session_permits(&sessions.get(id)?, None)?;
+        let launch = plan
+            .account_id
+            .as_deref()
+            .map(|account| self.accounts.get(account))
+            .transpose()?;
+        let to_key = plan.account_id.clone().unwrap_or_default();
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (before, launched) = {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let session = sessions.get(id)?;
+            let block = match session.state {
+                SessionState::Working => Some(SwitchBlock::Working),
+                SessionState::NeedsPermission => Some(SwitchBlock::AskOpen),
+                _ if self.has_pending(id) => Some(SwitchBlock::AskOpen),
+                SessionState::Starting => Some(SwitchBlock::Starting),
+                _ => None,
+            };
+            if let Some(block) = block {
+                return Ok(SwitchResult::Refused { block });
+            }
+            if session.agent != plan.from {
+                return Err(CoreError::Conflict(
+                    "the session changed; preview again".into(),
+                ));
+            }
+            let divider = AgentEvent::AgentSwitched {
+                from: session.agent,
+                to: plan.to,
+                account_changed: plan.to == session.agent,
+                handoff_id: plan.handoff_id.clone(),
+                est_tokens: plan.brief.as_deref().map(|brief| {
+                    u32::try_from(brief.chars().count().div_ceil(4)).unwrap_or(u32::MAX)
+                }),
+            };
+            let limited_until = session
+                .switch
+                .limit
+                .as_ref()
+                .and_then(|hit| hit.resets_at.as_deref());
+            let (before, _) = self.append_with(&sessions, id, divider, |tx, seq| {
+                let current = switch_db::pointers(tx, id)?;
+                switch_db::park(
+                    tx,
+                    id,
+                    &current,
+                    &plan.from_key,
+                    seq,
+                    limited_until,
+                    plan.remind_on_reset,
+                )?;
+                switch_db::point(
+                    tx,
+                    id,
+                    &Pointers {
+                        agent: plan.to,
+                        agent_ref: plan.resume_ref.clone(),
+                        account_id: plan.account_id.clone(),
+                        model: plan.model.clone(),
+                        effort: plan.effort.clone(),
+                        permission_mode: plan.mode,
+                        limit_json: None,
+                    },
+                )?;
+                if let (Some(handoff), Some(brief)) = (&plan.handoff_id, &plan.brief) {
+                    switch_db::insert_handoff(
+                        tx,
+                        handoff,
+                        id,
+                        current.agent,
+                        plan.to,
+                        plan.resume_ref.is_some(),
+                        brief,
+                    )?;
+                }
+                Ok(current)
+            })?;
+            state.active = false;
+            state.idle_slept = false;
+            (before, state.launch_account.clone())
+        };
+        // The old agent's slash commands and models are not the new one's (S-CH-10): as for an agent not started yet.
+        self.commands
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        self.models
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        self.sink.emit(CoreEvent::CommandsChanged {
+            session_id: id.into(),
+            commands: Vec::new(),
+        });
+        self.sink.emit(CoreEvent::ModelsChanged {
+            session_id: id.into(),
+            models: Vec::new(),
+        });
+        // T09: the session's scheduled send is cancelled here.
+        self.stop_locked(id)?;
+        if plan.mode != before.permission_mode {
+            sessions.append_event(
+                id,
+                AgentEvent::Notice {
+                    text: format!(
+                        "notice.sw_mode_mapped|{}|{}",
+                        before.permission_mode.name(),
+                        plan.mode.name()
+                    ),
+                },
+            )?;
+        }
+        super::hooks::lifecycle::clear_user_stopped(&sessions.db.conn(), id)?;
+        let started = self.start_locked_with(
+            &sessions.get(id)?,
+            |sessions| sessions.set_state_input(id, StateInput::Spawned),
+            Some(launch),
+        );
+        let ready = started.is_ok() && {
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let (state, _) = agent
+                .ready
+                .wait_timeout_while(state, READY_WAIT, |state| state.ready.is_none())
+                .unwrap_or_else(PoisonError::into_inner);
+            state.ready == Some(true)
+        };
+        if !ready && plan.resume_ref.is_some() {
+            self.stop_locked(id)?;
+            agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .launch_account = launched;
+            let notice = AgentEvent::Notice {
+                text: "notice.sw_resume_failed".into(),
+            };
+            let ((), session) = self.append_with(&sessions, id, notice, |tx, _| {
+                switch_db::forget_ref(tx, id, plan.to, &to_key)?;
+                switch_db::point(tx, id, &before)?;
+                switch_db::unpark(tx, id, before.agent, &plan.from_key)
+            })?;
+            return Ok(SwitchResult::ResumeFailed { session });
+        }
+        switch_db::unpark(&sessions.db.conn(), id, plan.to, &to_key)?;
+        if let (true, Some(brief)) = (ready, plan.brief.as_deref()) {
+            // T07: `deliver_once` marks the handoff at its first byte. The brief is no user message: the divider shows it.
+            let active = {
+                let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+                if state.active {
+                    sessions.set_state_input(id, StateInput::UserSent)?;
+                }
+                state.active
+            };
+            let result = if active {
+                agent
+                    .handle
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_mut()
+                    .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))
+                    .and_then(|handle| handle.send(brief, &[]))
+            } else {
+                Ok(())
+            };
+            if let Err(error) = result {
+                let event = AgentEvent::Error {
+                    message: error.to_string(),
+                };
+                let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+                sessions.append_event(id, event.clone())?;
+                sessions.set_state_input(id, StateInput::Agent(&event))?;
+            }
+        }
+        Ok(SwitchResult::Switched {
+            session: sessions.get(id)?,
+            handoff_id: plan.handoff_id,
+        })
+    }
+
+    /// Appends `event` to session `id` in one transaction with `change`, which gets the row's seq: a switch's rows and its
+    /// transcript row are written together (ARCHITECTURE §17.2). The session is left Sleeping: none of its agents runs at
+    /// that point.
+    fn append_with<T>(
+        &self,
+        sessions: &SessionService,
+        id: &str,
+        event: AgentEvent,
+        change: impl FnOnce(&rusqlite::Transaction<'_>, i64) -> Result<T>,
+    ) -> Result<(T, Session)> {
+        let (value, item, session) = {
+            let focused = sessions
+                .focused
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let mut conn = sessions.db.conn();
+            let tx = conn.transaction()?;
+            let seq = tx.query_row("SELECT last_seq FROM sessions WHERE id = ?1", [id], |row| {
+                row.get::<_, i64>(0)
+            })? + 1;
+            let value = change(&tx, seq)?;
+            let mut session = crate::db::sessions::get(&tx, id)?;
+            session.state = SessionState::Sleeping;
+            session.updated_at = crate::ids::now_rfc3339();
+            let item = TranscriptItem {
+                seq,
+                at: session.updated_at.clone(),
+                event,
+            };
+            crate::db::sessions::append(&tx, &session, &item, focused.as_deref() == Some(id))?;
+            let session = crate::db::sessions::get(&tx, id)?;
+            tx.commit()?;
+            (value, item, session)
+        };
+        sessions.sink.emit(CoreEvent::TranscriptAppended {
+            session_id: id.into(),
+            item,
+        });
+        sessions
+            .sink
+            .emit(CoreEvent::SessionChanged(session.clone()));
+        Ok((value, session))
     }
 
     fn on_agent_callback(
@@ -1562,6 +1842,7 @@ impl ChatRuntime {
         agent: &RunningAgent,
         id: &str,
         generation: &str,
+        kind: AgentKind,
         mut inbound: Inbound,
     ) {
         if let Inbound::Event(
@@ -1577,10 +1858,24 @@ impl ChatRuntime {
             let completed = matches!(inbound, Inbound::Event(AgentEvent::TurnCompleted { .. }));
             let initialized = matches!(inbound, Inbound::Models(_));
             let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
+            let ready = match (&inbound, kind) {
+                (Inbound::Commands(_) | Inbound::Models(_), AgentKind::Claude)
+                | (Inbound::Event(AgentEvent::SessionStarted { .. }), AgentKind::Codex) => {
+                    Some(true)
+                }
+                (Inbound::Event(AgentEvent::Exited { .. } | AgentEvent::Error { .. }), _) => {
+                    Some(false)
+                }
+                _ => None,
+            };
             if exited {
                 state.active = false;
             }
             self.on_inbound(id, inbound, state.usage_account.as_deref());
+            if ready.is_some() && state.ready.is_none() {
+                state.ready = ready;
+                agent.ready.notify_all();
+            }
             drop(state);
             if initialized {
                 self.protocol_write(id, generation, true);
@@ -2428,6 +2723,7 @@ mod tests {
                 &agent,
                 id,
                 "",
+                AgentKind::Claude,
                 Inbound::Event(AgentEvent::Exited {
                     code: Some(0),
                     run_id: None,
