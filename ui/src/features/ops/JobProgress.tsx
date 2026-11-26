@@ -19,7 +19,9 @@ export const opsErrorKeys = [
   "ops_busy", "wsl_path_refused", "file_exists", "free_space_unknown", "import_folder_not_empty",
   "wsl_transfer_failed", "wsl_export_failed", "import_tar_refused", "distro_list_failed",
   "distro_start_failed", "distro_stop_failed", "backup_not_usable", "backup_has_skipped", "not_found",
-  "ops_job_failed", "op_process_failed", "op_output_limit", "unknown",
+  "ops_job_failed", "op_process_failed", "op_output_limit",
+  "disk_scan_host", "disk_scan_work_root", "op_disk_scan_failed", "cleanup_items", "cleanup_too_many", "cleanup_scan_stale",
+  "cleanup_not_scanned", "cleanup_total_changed", "cleanup_session_live", "op_cleanup_failed", "unknown",
 ] as const;
 
 function opsBusyExplanation(raw: string, sessions: Session[]): string {

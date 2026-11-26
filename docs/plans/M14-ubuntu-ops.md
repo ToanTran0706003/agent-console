@@ -831,9 +831,23 @@ Details; the port list's owner column. The new queue reason "Máy đang bận CP
 compaction note; other items get Copy path and Terminal nhanh. S-OPS-13 Dọn dẹp dialog lists exactly the picked paths and
 sizes, the `BackupStep`, two presses, sends the total; the report (deleted, skipped with reason, refused, freed).
 
-- [ ] **Failing tests:** `DiskTab.test.tsx` (new; `// S-OPS-12`, `// S-OPS-13`): nothing scans on open; only cleanable items
+- [x] **Failing tests:** `DiskTab.test.tsx` (new; `// S-OPS-12`, `// S-OPS-13`): nothing scans on open; only cleanable items
   have a checkbox; the confirm lists the paths and sends the total; the report.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/hosts`; `npm run check`.
+> NOTE (26/11, CEO): the panel of a WSL or SSH host has two tabs, Tổng quan (the panel as before) and Đĩa; other hosts
+> keep the single view. Opening Đĩa only reads (`diskReport`, and `opsJobs` to follow a scan of this host still running);
+> Quét starts `diskScan` and reads `opsJobs` every second until the job ends; Huỷ quét calls `opsJobCancel`. A partial or
+> failed scan says so above the lists. Có thể dọn lists the cleanable items with a checkbox (path, kind, session, size)
+> and the total; Thư mục lớn nhất lists every top item with Copy path and Terminal nhanh, which opens a quick terminal
+> (M11-T18) under the lists and `cd`s into the folder (the path in POSIX single quotes; disabled while the host is not
+> running). Dọn dẹp… opens the confirm dialog: exactly the picked paths and sizes, the total, `BackupStep` with action
+> `cleanup` (the button reads "Sao lưu rồi xoá <size>" while a backup is checked), two presses (disarmed after 5 s), then
+> `diskCleanup(host, items, totalKb, backupId)`. The report lists the deleted items and the kept ones with their reason
+> and the space freed; the scan is used up, so the lists stay away until Quét lại. Refusals and failures use
+> `op15.error.*` words. The dialog sets its live flag on mount: under React StrictMode (development) the cleanup ran but
+> the dialog stayed at "Đang dọn…". Outside the list: `ui/src/features/ops/JobProgress.tsx` (the ten T12/T13 error keys
+> in `opsErrorKeys`), `ui/src/features/hosts/host-panel.css` (styles of the tab). Red run: the first 10 tests failed (no
+> Đĩa tab); the StrictMode test failed against the dialog before that fix; the backup-label test came after the code.
 
 ---
 
