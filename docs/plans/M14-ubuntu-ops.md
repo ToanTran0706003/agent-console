@@ -799,10 +799,26 @@ owner), `ui/src/i18n/settings/op17.{vi,en}.ts` (new).
 itself; the dialog takes `monitorWatch` leases while open. S-OPS-11 "Dev server :<port>" chip with Mở on the card and in
 Details; the port list's owner column. The new queue reason "Máy đang bận CPU" (S-OPS-10) where queue reasons show.
 
-- [ ] **Failing tests:** `CreateWorktreeDialog.placement.test.tsx`, `SessionCard.devserver.test.tsx` (new; `// S-OPS-9`,
+- [x] **Failing tests:** `CreateWorktreeDialog.placement.test.tsx`, `SessionCard.devserver.test.tsx` (new; `// S-OPS-9`,
   `// S-OPS-11`): suggestion shown, not selected; Dùng máy này selects; chip opens via `portForward` for SSH and the direct
   URL for local and WSL; the HighCpu reason text.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/create src/features/sidebar src/features/hosts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/create src/features/sidebar src/features/hosts`; `npm run check`.
+> NOTE (26/11, CEO): one shared reader per host (`ui/src/state/devservers.ts`: `useHostDevServers`, `openDevServer`) asks
+> `devServers` every 20 s while a card, Details or the host panel shows that host and the window is visible; a failed read
+> shows no port. The card chip "Dev server :<port>" ("+n" for more ports; ":<port>" in the compact layout) follows the
+> host name and opens on a mouse click only, because it sits inside the card's button; keyboard users open it from
+> Details, which has a Dev server row with one Mở per port. The card's accessible name gets the chip text before the
+> counts. Beside the chip the host name keeps up to 40% of the line and the ticket gives way. The host panel names an
+> owner only when the core gives one: session → "thuộc <title>", pid without session → "ngoài app", no pid → nothing
+> (SSH and WSL until T11). Run on (Terminal mode, more than one enabled host) asks `placementSuggest` every 10 s and
+> lists each host on two lines (name with Gợi ý or the block reason, then CPU, free RAM, free disk) so nothing is cut
+> beside Dùng máy này; it leases each remote host with `monitorWatch` while open; Chat mode shows no list. Ports go to
+> `t()` as strings (a number gets locale grouping: "5.173"). Outside the list: `ui/src/state/devservers.ts` (the shared
+> reader); `cards.css`, `create.css`, `host-panel.css` (styles of the new elements); base `vi.ts`/`en.ts`
+> (`team.queue.high_cpu` takes the SPEC S-OPS-10 text "Máy đang bận CPU" / "The CPU is busy");
+> `MeetingView.workers.test.tsx` (its exhaustive reason table holds the vi text); `ui/src/ipc/preview.ts`
+> (`?scenario=placement` for the screenshots). Red run: 14 failing; the Chat-mode test passes before the code by design
+> (it checks that nothing shows).
 
 ### Task M14-T18 (U): Host panel › Đĩa
 

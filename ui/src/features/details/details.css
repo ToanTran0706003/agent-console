@@ -97,3 +97,6 @@
 .dt-links button { justify-content: flex-start; max-width: 100%; }
 .dt-links .tooltip-trigger { min-width: 0; max-width: 100%; }
 .dt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* S-OPS-11: one port per item, each with its Mở */
+.dt-dev { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.dt-dev-port { display: inline-flex; align-items: center; gap: var(--space-1); }

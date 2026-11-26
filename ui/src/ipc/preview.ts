@@ -26,6 +26,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * `?scenario=ssh-host` adds an SSH host (build-box) for the reboot dialog (M13-T22).
  * `?scenario=tmux` puts the terminal session "Dò lỗi bằng terminal" on build-box, dropped and reconnecting (M13-T24).
  * `?scenario=watchdog` adds build-box with watchdog findings, a session over its CPU limit and a frozen session (M13-T23).
+ * `?scenario=placement` adds build-box, each host's load with one suggestion, and dev servers with owners (M14-T17).
  * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
@@ -134,6 +135,21 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     if (term) { term.host_id = "ssh:build-box"; term.state = "disconnected"; term.reconnect = { attempt: 2, next_in_s: 15 }; }
   }
   if (scenario === "ssh-host") seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
+  if (scenario === "placement") {
+    // M14-T17: Run on with each host's load and one suggestion; dev servers on cards, in Details and in the port list.
+    seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
+    seed.settings.default_mode = "terminal";
+    seed.placement = [
+      { hostId: "local", cpuPct: 78, freeRamMb: 2150, freeDiskGb: 41.2, blocked: null, suggested: false },
+      { hostId: "wsl:Ubuntu", cpuPct: 9, freeRamMb: 6350, freeDiskGb: 86.4, blocked: null, suggested: true },
+      { hostId: "ssh:build-box", cpuPct: null, freeRamMb: null, freeDiskGb: null, blocked: "no_reading", suggested: false },
+    ];
+    // Owners on a WSL host come with M14-T11; shown here so the port list's owner column can be reviewed.
+    // Core lists a port once per host: these replace the base seed's WSL entry.
+    seed.devServers = [...(seed.devServers ?? []).filter(d => d.hostId !== "wsl:Ubuntu"), { hostId: "wsl:Ubuntu", port: 3000, address: "0.0.0.0", pid: 812, program: "node", sessionId: "s-wait" },
+      { hostId: "wsl:Ubuntu", port: 5432, address: "0.0.0.0", pid: 77, program: "postgres", sessionId: null }];
+    seed.hostPorts = [3000, 5432, 22].map(port => ({ port, address: "0.0.0.0", process: null }));
+  }
   if (scenario === "fresh") {
     seed.projects = []; seed.sessions = []; seed.accounts = []; seed.auth = {};
     fake.orcaImport = { detected: false, claude: 0, codex: 0 };

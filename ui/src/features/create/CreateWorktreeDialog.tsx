@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentKind } from "../../bindings/AgentKind";
 import type { BranchPlan } from "../../bindings/BranchPlan";
 import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
+import type { Host } from "../../bindings/Host";
+import type { HostChoice } from "../../bindings/HostChoice";
 import type { SessionMode } from "../../bindings/SessionMode";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { useT } from "../../i18n";
@@ -13,7 +15,7 @@ import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
-import { useMonitor, useMonitorPolling } from "../../state/monitor";
+import { formatGb, formatRam, useMonitor, useMonitorPolling, useMonitorWatch } from "../../state/monitor";
 import { useUi, type CreateDialog } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
@@ -35,6 +37,15 @@ const PLAN_DELAY_MS = 250;
 
 /** The "Add a new project…" entry at the end of the Project picker. */
 const ADD_PROJECT = "__add";
+
+/** S-OPS-9: how often the open dialog asks for the hosts' load and suggestion again. */
+const PLACEMENT_MS = 10_000;
+
+/** S-OPS-9: while the dialog lists a remote host it keeps that host watched (the cost rule of S-VM-7). */
+function WatchHost({ hostId }: { hostId: string }) {
+  useMonitorWatch(hostId);
+  return null;
+}
 
 /** "Create worktree" (S-CW-1..8), opened by Ctrl N, a project's + and "New child worktree…". Nothing in it is required. */
 export function CreateWorktreeDialog() {
@@ -139,6 +150,28 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   // the branches of the repo, for the Branch from chip and the suggestions
   const [loaded, setLoaded] = useState<{ key: string; list: string[] } | null>(null);
   const repoId = repo?.id;
+  // S-OPS-9: for a Terminal session, each enabled host's load and one suggestion; the selection only changes on a click
+  const showLoads = mode === "terminal" && enabledHosts.length > 1 && !!repoId;
+  const placementKey = showLoads ? JSON.stringify([agent, repoId]) : null;
+  const [placement, setPlacement] = useState<{ key: string; list: HostChoice[] } | null>(null);
+  useEffect(() => {
+    if (!placementKey || !repoId) return;
+    let live = true;
+    const read = () => void api.placementSuggest(agent, repoId).then(
+      list => { if (live) setPlacement({ key: placementKey, list }); },
+      () => { if (live) setPlacement({ key: placementKey, list: [] }); },
+    );
+    read();
+    const timer = setInterval(read, PLACEMENT_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [api, placementKey]);
+  const loads = new Map((placement?.key === placementKey ? placement.list : []).map(c => [c.hostId, c]));
+  const hostName = (h: Host) => h.kind === "local" ? t("host.local") : hosts.some(other => other.id !== h.id && other.name === h.name) ? `${h.name} · ${h.id}` : h.name;
+  const loadText = (c: HostChoice) => c.blocked === "no_reading" || (c.cpuPct === null && c.freeRamMb === null && c.freeDiskGb === null) ? t("op17.noReading") : [
+    c.cpuPct !== null ? t("op17.cpu", { n: Math.round(c.cpuPct) }) : "",
+    c.freeRamMb !== null ? t("op17.ram", { ram: formatRam(t, c.freeRamMb) }) : "",
+    c.freeDiskGb !== null ? t("op17.disk", { gb: formatGb(c.freeDiskGb * 1024) }) : "",
+  ].filter(Boolean).join(" · ");
   const mappingKey = JSON.stringify([repoId, hostId]);
   const [mapping, setMapping] = useState<{ key: string; path: string | null } | null>(null);
   const [pathDraft, setPathDraft] = useState("");
@@ -440,11 +473,31 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               {invalidHost && <option value={hostId} disabled>{hostId}</option>}
               {enabledHosts.map(h => (
                 <option key={h.id} value={h.id}>
-                  {h.kind === "local" ? t("host.local") : hosts.some(other => other.id !== h.id && other.name === h.name) ? `${h.name} · ${h.id}` : h.name}
+                  {hostName(h)}
                 </option>
               ))}
             </select></span>
             {invalidHost && <p className="cw-help" role="alert">{t("vm22.selectAnotherHost")}</p>}
+            {showLoads && enabledHosts.filter(h => h.kind !== "local").map(h => <WatchHost key={h.id} hostId={h.id} />)}
+            {showLoads && <ul className="cw-loads" aria-label={t("op17.loads")}>
+              {enabledHosts.map(h => {
+                const load = loads.get(h.id);
+                return <li key={h.id} className="cw-load" aria-current={h.id === hostId ? "true" : undefined}>
+                  <span className="cw-load-text">
+                    <span className="cw-load-head">
+                      <span className="cw-load-name">{hostName(h)}</span>
+                      {load?.suggested && <span className="badge badge-success">{t("op17.suggested")}</span>}
+                      {load?.blocked && load.blocked !== "no_reading" && <span className="cw-load-why">{t(`op17.block.${load.blocked}`)}</span>}
+                    </span>
+                    {load && <span className="cw-load-nums">{loadText(load)}</span>}
+                  </span>
+                  {load?.suggested && h.id !== hostId && <button type="button" className="btn btn-ghost btn-xs" onClick={() => {
+                    setHostPick(h.id);
+                    document.getElementById(`${uid}-host`)?.focus();
+                  }}>{t("op17.useThis")}</button>}
+                </li>;
+              })}
+            </ul>}
           </div> : invalidHost ? <div className="cw-field">
             <p className="cw-help" role="alert">{t("vm22.selectAnotherHost")}</p>
             {enabledHosts.map(h => <button key={h.id} type="button" className="btn btn-outline" onClick={() => {

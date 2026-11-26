@@ -2,11 +2,15 @@ import { memo, useEffect, useState, type CSSProperties, type KeyboardEvent, type
 import { useShallow } from "zustand/react/shallow";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { describeError } from "../../ipc/errorText";
+import { openDevServer, useHostDevServers } from "../../state/devservers";
 import { useProjects } from "../../state/projects";
 import { useHosts } from "../../state/hosts";
 import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
 import { useSettings } from "../../state/settings";
+import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { composing } from "../../ui/hotkeys";
 import { Tooltip } from "../../ui/Tooltip";
@@ -69,6 +73,12 @@ function SessionCardImpl(props: {
   const host = hosts.find(h => h.id === s.host_id);
   const hostLabel = s.host_id !== "local" ? host ? hosts.some(h => h.id !== host.id && h.name === host.name) ? `${host.name} · ${host.id}` : host.name : s.host_id : null;
   const limits = useLimitChips(s);
+  const api = useApi();
+  // S-OPS-11: the ports this session listens on, the lowest first; one reader per host however many cards show it
+  const servers = useHostDevServers(s.host_id).filter(d => d.sessionId === s.id);
+  const dev = servers[0];
+  const devText = dev ? servers.length > 1 ? t("op17.chipMore", { port: String(dev.port), n: servers.length - 1 }) : t("op17.chip", { port: String(dev.port) }) : "";
+  const devHost = s.host_id === "local" ? { id: "local", kind: "local" as const } : host;
   const badge = useLedger(useShallow(l => l.badges[s.id]));
   const open = useUi(u => u.view === "chat" && u.currentSessionId === s.id);
   const project = useProjects(p => (showProject ? p.projects.find(x => x.id === s.project_id) : undefined));
@@ -77,10 +87,20 @@ function SessionCardImpl(props: {
   const titleSlug = s.title.normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").slice(0, 40).replace(/-$/, "");
   const redundant = slug !== "" && slug === titleSlug;
   const counts = teamLine(t, { n: props.teamWorkers ?? 0, m: props.teamWaiting ?? 0 });
-  const otherMeta = Boolean(hostLabel || project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
+  const otherMeta = Boolean(hostLabel || dev || project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
   const hasMeta = layout === "detailed" && (otherMeta || (branch !== "" && !redundant));
   const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !otherMeta ? "branch-only" : "", s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
-  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${counts ? ` · ${counts}` : ""}${hostLabel ? ` · ${hostLabel}` : ""}${s.watchdog_frozen ? ` · ${t("ub23.frozen")}` : ""}${limits.map(k => ` · ${t(`ub23.over.${k}`)}`).join("")}`;
+  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${devText ? ` · ${devText}` : ""}${counts ? ` · ${counts}` : ""}${hostLabel ? ` · ${hostLabel}` : ""}${s.watchdog_frozen ? ` · ${t("ub23.frozen")}` : ""}${limits.map(k => ` · ${t(`ub23.over.${k}`)}`).join("")}`;
+
+  // Mouse only, inside the card's button: the keyboard opens it from Details (S-OPS-11), the card stays one control.
+  const devChip = dev && (
+    <Tooltip content={t("op17.chipTitle", { port: String(dev.port) })}>
+      <span className="wdev" onClick={e => {
+        e.stopPropagation();
+        if (devHost) void openDevServer(api, devHost, dev.port).catch(error => flash(describeError(error)));
+      }}>{layout === "compact" ? t("op17.chipShort", { port: String(dev.port) }) : devText}</span>
+    </Tooltip>
+  );
 
   function menuFromKeyboard(e: KeyboardEvent<HTMLButtonElement>) {
     if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
@@ -132,6 +152,7 @@ function SessionCardImpl(props: {
           {s.unread ? <span className="srx">{t("sidebar.unread")}</span> : null}
           <span className="wt">{s.title}</span>
           {layout === "compact" && hostLabel && <span className="wmeta">{hostLabel}</span>}
+          {layout === "compact" && devChip}
           {s.unread ? <Icon name="eye" size={12} /> : null}
           {s.pinned ? <Icon name="pin" size={12} /> : null}
           {s.permission_mode === "bypass" ? (
@@ -142,7 +163,8 @@ function SessionCardImpl(props: {
         </span>
         {layout === "detailed" ? (
           <span className="w2">
-            {hostLabel && <span className="wmeta">{hostLabel}</span>}
+            {hostLabel && <span className="wmeta whost">{hostLabel}</span>}
+            {devChip}
             {project ? (
               <span className="wpj" aria-label={project.name}>
                 {project.name}

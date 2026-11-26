@@ -78,4 +78,10 @@
 /* S-UB-10/11: frozen and over-limit chips sit with the bypass badge on the title line. */
 .wlimit, .wfrozen { flex: none; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .wlimit { color: var(--status-warning-text); }
+/* S-OPS-11: the dev server chip opens its page; it reads as a link inside the card. */
+.w1 > .tooltip-trigger:has(> .wdev), .w2 > .tooltip-trigger:has(> .wdev) { flex: none; }
+.wdev { flex: none; color: var(--primary); font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.wdev:hover { text-decoration: underline; }
+/* Beside the chip the host keeps its name (up to 40% of the line); the ticket and other metadata give way first. */
+.w2 > .whost { flex-shrink: 0; max-width: 40%; }
 .wfrozen { color: var(--primary); }
