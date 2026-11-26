@@ -82,6 +82,10 @@ pub trait AgentHandle: Send {
     fn usage(&self) -> Option<crate::proc::JobUsage> {
         None
     }
+    /// What ends the agent's process tree without this handle's lock (S-RS-6): `None` when the adapter has no process.
+    fn killer(&self) -> Option<process::ProcessKiller> {
+        None
+    }
     fn shutdown(&mut self);
 }
 

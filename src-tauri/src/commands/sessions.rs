@@ -191,16 +191,29 @@ pub async fn session_send(
     text: String,
     attachments: Vec<String>,
     steer: bool,
+    client_id: Option<String>,
 ) -> Result<SendOutcome, String> {
     let core = state::core(&app)?;
-    blocking(move || core.chat.send(&id, &text, attachments, steer)).await
+    blocking(move || {
+        core.chat
+            .send_with_id(&id, &text, attachments, steer, client_id.as_deref())
+    })
+    .await
 }
 
-/// Stops the running turn and keeps the agent process (the header's Sleep is what ends it).
+/// Stops the running turn and keeps the agent process (the header's Sleep is what ends it); a turn that does not end
+/// ends with its agent (S-RS-6).
 #[tauri::command]
 pub async fn session_stop(app: AppHandle, id: String) -> Result<(), String> {
     let core = state::core(&app)?;
     blocking(move || core.chat.interrupt(&id)).await
+}
+
+/// Ends the agent at once and starts it again on the same conversation (S-RS-6).
+#[tauri::command]
+pub async fn session_agent_restart(app: AppHandle, id: String) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.restart(&id)).await
 }
 
 #[tauri::command]

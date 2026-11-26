@@ -1,7 +1,10 @@
 use std::{
     fs::{self, OpenOptions},
     io::{self, BufRead, Read, Write},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
     thread,
 };
 
@@ -95,10 +98,22 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .ok()
         .map(|path| OpenOptions::new().create(true).append(true).open(path))
         .transpose()?;
+    // AC_FAKE_HANG_AFTER=n (M21-T05a): after n printed lines the agent writes nothing more and reads nothing more, as a
+    // CLI that hangs: what the app writes then stays in the pipe.
+    let hang_after = std::env::var("AC_FAKE_HANG_AFTER")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok());
+    let hung = Arc::new(AtomicBool::new(false));
+    let reader_hung = hung.clone();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut log = log;
         for line in io::stdin().lock().lines() {
+            if reader_hung.load(Ordering::Acquire) {
+                loop {
+                    thread::park();
+                }
+            }
             let Ok(line) = line else {
                 break;
             };
@@ -163,6 +178,12 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                     printed += 1;
                     if crash_after == Some(printed) {
                         return Ok(3);
+                    }
+                    if hang_after == Some(printed) {
+                        hung.store(true, Ordering::Release);
+                        loop {
+                            thread::park();
+                        }
                     }
                 }
                 Some("host->cli") => {

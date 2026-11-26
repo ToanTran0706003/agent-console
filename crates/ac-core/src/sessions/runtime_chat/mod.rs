@@ -1,14 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, Weak};
+use std::time::{Duration, Instant};
 
 use crate::accounts::AccountService;
 use crate::agent_switch::model::{SwitchBlock, SwitchResult};
 use crate::agents::event::AgentEvent;
-use crate::agents::{AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions};
+use crate::agents::process::ProcessKiller;
+use crate::agents::{AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions, UNSENT};
 use crate::db::agent_switch::{self as switch_db, Pointers};
+use crate::error::ErrorCode;
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::new_id;
 use crate::model::{
@@ -42,10 +44,39 @@ struct AgentState {
     /// Whether this generation got ready (Claude: its reply to `initialize`; Codex: its thread) or ended or failed first:
     /// what `switch_to` waits for, with `RunningAgent::ready`. `None` until one of them comes.
     ready: Option<bool>,
+    /// What ends this generation's process tree without the handle's lock (S-RS-6): set with the handle.
+    killer: Option<ProcessKiller>,
+    /// Stop asked this generation's turn to end and it has not ended yet: the grace timer then ends the agent (S-RS-6).
+    stopping: bool,
+    /// Stop ended this generation before its process was handed over: the start ends that process (S-RS-6).
+    ended_while_starting: bool,
+}
+
+/// What a send with a client id answered (S-RS-13): its outcome, or its error as the window gets it.
+type SentAnswer = std::result::Result<SendOutcome, (ErrorCode, String)>;
+
+/// The session's operation lock if it comes within `wait`: Stop does not wait longer for a send that waits on the agent.
+fn lock_within(mutex: &Mutex<()>, wait: Duration) -> Option<MutexGuard<'_, ()>> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match mutex.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) if Instant::now() >= deadline => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
 }
 
 /// How long a switch waits for the new agent to get ready, as the Codex adapter waits for its thread.
 const READY_WAIT: Duration = Duration::from_secs(30);
+
+/// How long Stop waits for the session's operation lock before it ends the agent (S-RS-6, ruling 3).
+pub const STOP_LOCK_WAIT: Duration = Duration::from_millis(500);
+/// How long a turn has to end after Stop asked it to before the agent is ended (S-RS-6).
+pub const STOP_GRACE: Duration = Duration::from_secs(10);
+/// How many client ids of sends each session remembers (S-RS-13, ruling 7). Memory only.
+pub const SENT_IDS_KEPT: usize = 64;
 
 /// A switch the user confirmed, as `agent_switch::service::switch_agent` worked it out (S-SW-1, ARCHITECTURE §17.1).
 pub(crate) struct SwitchPlan {
@@ -94,6 +125,9 @@ struct RunningAgent {
     state: Mutex<AgentState>,
     /// Signalled with `state` when `AgentState::ready` is set.
     ready: Condvar,
+    /// The answers of the last `SENT_IDS_KEPT` sends that came with a client id, oldest first (S-RS-13). Read and
+    /// written under `operation`.
+    sent: Mutex<VecDeque<(String, SentAnswer)>>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -125,6 +159,8 @@ pub struct ChatRuntime {
     shutting_down: AtomicBool,
     /// Sessions whose queue a maintenance hold paused (S-UB-8): until it is empty, a new send goes behind it.
     held_backlog: Mutex<std::collections::HashSet<String>>,
+    /// `STOP_GRACE` in ms; a test makes it shorter.
+    stop_grace_ms: AtomicU64,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
     #[cfg(test)]
@@ -172,6 +208,7 @@ impl ChatRuntime {
             team: OnceLock::new(),
             shutting_down: AtomicBool::new(false),
             held_backlog: Mutex::new(std::collections::HashSet::new()),
+            stop_grace_ms: AtomicU64::new(STOP_GRACE.as_millis() as u64),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
             #[cfg(test)]
@@ -586,14 +623,79 @@ impl ChatRuntime {
         attachments: Vec<String>,
         steer: bool,
     ) -> Result<SendOutcome> {
+        self.send_with_id(id, text, attachments, steer, None)
+    }
+
+    /// `send`, at most once per `client_id` (S-RS-13, ruling 7): a repeat of an id already answered returns that answer
+    /// (its outcome or its error) and sends nothing. The answer is kept, under the operation lock, unless it is an error
+    /// that [`crate::agents::is_unsent`] calls unsent: nothing reached the agent, so the same id may send for real.
+    pub fn send_with_id(
+        &self,
+        id: &str,
+        text: &str,
+        attachments: Vec<String>,
+        steer: bool,
+        client_id: Option<&str>,
+    ) -> Result<SendOutcome> {
         self.sessions()?.get(id)?;
         let agent = self.agent(id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if let Some(client_id) = client_id {
+            let answered = agent
+                .sent
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .find(|(sent, _)| sent == client_id)
+                .map(|(_, answer)| answer.clone());
+            if let Some(answer) = answered {
+                return answer.map_err(|(code, detail)| CoreError::coded(code, detail));
+            }
+        }
         super::hooks::lifecycle::clear_user_stopped(&self.sessions()?.db.conn(), id)?;
-        self.send_locked(id, text, attachments, steer, None, None, &mut |_| Ok(()))
+        let result = self.send_locked(id, text, attachments, steer, None, None, &mut |_| Ok(()));
+        let answer = match &result {
+            Ok(outcome) => Some(Ok(outcome.clone())),
+            Err(error) if crate::agents::is_unsent(error) => None,
+            Err(error) => Some(Err((error.code(), error.to_string()))),
+        };
+        if let (Some(client_id), Some(answer)) = (client_id, answer) {
+            let mut sent = agent.sent.lock().unwrap_or_else(PoisonError::into_inner);
+            sent.push_back((client_id.to_owned(), answer));
+            while sent.len() > SENT_IDS_KEPT {
+                sent.pop_front();
+            }
+        }
+        result
+    }
+
+    /// Ends the agent at once and starts it again on the same conversation (S-RS-6: Khởi động lại).
+    pub fn restart(&self, id: &str) -> Result<Session> {
+        let session = self.sessions()?.get(id)?;
+        if session.mode != crate::model::SessionMode::Chat || session.agent == AgentKind::Blank {
+            return Err(CoreError::Invalid(
+                "only a chat session's agent can restart".into(),
+            ));
+        }
+        let generation = self
+            .agent(id)
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .generation
+            .clone();
+        self.end_now(id, &generation, None, false)?;
+        self.wake(id)
+    }
+
+    /// Test seam for `STOP_GRACE`.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_stop_grace(&self, grace: Duration) {
+        self.stop_grace_ms
+            .store(grace.as_millis() as u64, Ordering::Relaxed);
     }
 
     /// A message for the session, once `gate` has agreed to what it is about to do (queue behind the turn, or start a
@@ -932,9 +1034,13 @@ impl ChatRuntime {
             let event = AgentEvent::Error {
                 message: error.to_string(),
             };
-            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-            sessions.append_event(id, event.clone())?;
-            sessions.set_state_input(id, StateInput::Agent(&event))?;
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            // A send whose wait a forced stop cut short adds no Error and leaves the state as the stop set it: the
+            // generation it was for has ended (S-RS-6).
+            if state.active && state.generation == captured {
+                sessions.append_event(id, event.clone())?;
+                sessions.set_state_input(id, StateInput::Agent(&event))?;
+            }
             // A plain message the agent may have got in part: the user is told it is uncertain, and it leaves the queue so
             // that no drain sends it again or records it as delivered without a word. (Team messages stay uncertain, T10.)
             if let Some(queued_id) = queued_id {
@@ -1133,15 +1239,26 @@ impl ChatRuntime {
         Ok(session)
     }
 
+    /// Stop (S-RS-6): within `STOP_LOCK_WAIT` the turn is asked to end and has `STOP_GRACE` to do it; a session whose
+    /// lock does not come that soon (a send waiting on an agent that does not answer) has its agent ended at once.
     pub fn interrupt(&self, id: &str) -> Result<()> {
         let agent = self.agent(id);
-        let _operation = agent
-            .operation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        {
-            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(_operation) = lock_within(&agent.operation, STOP_LOCK_WAIT) else {
+            let generation = agent
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .generation
+                .clone();
+            return self.force_stop(id, &generation);
+        };
+        let grace_for = {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             let sessions = self.sessions()?;
+            let in_turn = matches!(
+                sessions.get(id)?.state,
+                SessionState::Working | SessionState::NeedsPermission
+            );
             self.cancel_pending(id)?;
             sessions.append_event(
                 id,
@@ -1150,12 +1267,85 @@ impl ChatRuntime {
                 },
             )?;
             sessions.set_state_input(id, StateInput::UserStopped)?;
+            // A Stop pressed again finds the session in WaitingInput: it keeps the first Stop's grace running.
+            let in_turn = in_turn && state.active;
+            state.stopping |= in_turn;
+            in_turn.then(|| state.generation.clone())
+        };
+        // Armed before the interrupt is written: a write that blocks on an agent that reads nothing ends with the agent.
+        if let Some(generation) = grace_for {
+            self.arm_stop_grace(id, generation);
         }
         let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
         handle
             .as_mut()
             .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
             .interrupt()
+    }
+
+    /// Ends the turn Stop asked to end if it has not ended `STOP_GRACE` later (S-RS-6).
+    fn arm_stop_grace(&self, id: &str, generation: String) {
+        let runtime = self.weak_self.clone();
+        let id = id.to_owned();
+        let grace = Duration::from_millis(self.stop_grace_ms.load(Ordering::Relaxed));
+        self.rt.spawn(async move {
+            tokio::time::sleep(grace).await;
+            // Ending a process tree blocks: keep the runtime's timer workers free.
+            tokio::task::spawn_blocking(move || {
+                let Some(runtime) = runtime.upgrade() else {
+                    return;
+                };
+                if let Err(error) =
+                    runtime.end_now(&id, &generation, Some("notice.stop_forced"), true)
+                {
+                    tracing::warn!(%id, %error, "cannot end an agent that did not stop");
+                }
+            });
+        });
+    }
+
+    /// Ends this generation's agent without the session's operation or handle lock (S-RS-6): whoever holds them (a send
+    /// waiting on the agent) finds the generation gone once its wait ends with the process, and the handle is dropped
+    /// after the exit (`release_handle`).
+    fn force_stop(&self, id: &str, generation: &str) -> Result<()> {
+        self.end_now(id, generation, Some("notice.stop_forced"), false)
+    }
+
+    /// `force_stop` with or without its notice; `only_if_stopping`: only while the turn Stop asked to end still runs.
+    fn end_now(
+        &self,
+        id: &str,
+        generation: &str,
+        notice: Option<&str>,
+        only_if_stopping: bool,
+    ) -> Result<()> {
+        let agent = self.agent(id);
+        let sessions = self.sessions()?;
+        let killer = {
+            let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.generation != generation
+                || !state.active
+                || (only_if_stopping && !state.stopping)
+            {
+                return Ok(());
+            }
+            state.active = false;
+            state.idle_slept = false;
+            state.stopping = false;
+            // no killer yet: the process is being started, and the start ends it
+            state.ended_while_starting = state.killer.is_none();
+            self.cancel_pending(id)?;
+            if let Some(text) = notice {
+                sessions.append_event(id, AgentEvent::Notice { text: text.into() })?;
+            }
+            sessions.set_state_input(id, StateInput::Slept)?;
+            state.killer.clone()
+        };
+        // Off the caller's thread: Stop answers at once, and `taskkill` takes a moment.
+        if let Some(killer) = killer {
+            self.rt.spawn_blocking(move || killer.kill_tree());
+        }
+        Ok(())
     }
 
     fn drain(self: &Arc<Self>, id: &str, generation: &str) {
@@ -1301,6 +1491,9 @@ impl ChatRuntime {
             state.active = true;
             state.idle_slept = false;
             state.ready = None;
+            state.killer = None;
+            state.stopping = false;
+            state.ended_while_starting = false;
             spawned(&sessions)?;
         }
         let result = (|| {
@@ -1396,6 +1589,20 @@ impl ChatRuntime {
         })();
         match result {
             Ok(handle) => {
+                let killer = handle.killer();
+                {
+                    let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+                    if state.generation == generation && state.ended_while_starting {
+                        // Stop ended this generation while it started (S-RS-6): its process goes too.
+                        drop(state);
+                        let mut handle = handle;
+                        handle.shutdown();
+                        return Err(CoreError::Process(format!(
+                            "{UNSENT}: the agent was stopped while it started"
+                        )));
+                    }
+                    state.killer = killer;
+                }
                 *agent.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
                 Ok(())
             }
@@ -1870,6 +2077,10 @@ impl ChatRuntime {
             };
             if exited {
                 state.active = false;
+            }
+            if completed || exited {
+                // the turn Stop asked to end has ended: no forced end (S-RS-6)
+                state.stopping = false;
             }
             self.on_inbound(id, inbound, state.usage_account.as_deref());
             if ready.is_some() && state.ready.is_none() {
