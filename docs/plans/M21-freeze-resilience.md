@@ -761,7 +761,7 @@ session_send(id, text, attachments, steer, client_id: Option<String>) -> SendOut
 
 **Latency:** a normal send is unchanged (the id check is one short lock); Stop answers in ≤ 1 s.
 
-- [ ] **Failing tests** (`// S-RS-6`; fake agent only, no real CLI):
+- [x] **Failing tests** (`// S-RS-6`; fake agent only, no real CLI):
   - `stop_answers_while_a_send_waits_for_the_codex_thread`: `chat.interrupt` returns in ≤ 1.5 s; the session is Sleeping with one notice and its process is gone. Red: waits for the lock (about 30 s).
   - `stop_escalates_when_the_turn_does_not_end` (`STOP_GRACE` seam 300 ms). Red: WaitingInput with the process still alive.
   - `forced_stop_leaves_no_error_from_the_cut_send`. Red.
@@ -772,7 +772,29 @@ session_send(id, text, attachments, steer, client_id: Option<String>) -> SendOut
     id; the fake agent's input log has the message once and both calls return `Sent`. Red: the stub ignores the id.
   - (`// S-RS-13`) `an_unsent_error_lets_the_same_id_send_again`: a guard (the stub passes it too).
   - (`// S-RS-13`) `fake.resilience.test.ts`: `fake_session_send_with_a_repeated_client_id_sends_once`. Red.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features -- agents::process`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features -- agents::process`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`.
+
+> NOTE (26/11, CEO): red run with the interfaces as stubs (`send_with_id` ignoring the id, `restart` answering the
+> session as it is, `set_stop_grace` and `wait_bounded` doing nothing, `ProcessKiller::kill_tree` empty): the six
+> `chat_stall` tests failed on their assertions ("Stop took 30.0s"; WaitingInput after the grace; an `Error` "Codex did
+> not start a thread" after the cut send; `(Sent, Queued)` for one client id; the same error again for the retried id),
+> `wait_bounded_*` on theirs, and the two FakeApi tests on theirs (`working` for `starting`, `queued` for `sent`). The
+> guard `an_unsent_error_lets_the_same_id_send_again` was red as well, not green as planned: an unsent error needs an
+> agent that ends while the send waits, which is Stop's forced end. `restart_ends_the_agent_and_resumes_the_conversation`
+> is an extra core test (the plan has only the FakeApi one), written after the code and seen red against the stub.
+> Choices: (1) Stop arms the grace only for a turn (Working or NeedsPermission): an idle agent is never ended by a
+> Stop. (2) The forced end runs `kill_tree` off the caller's thread, so Stop answers in about `STOP_LOCK_WAIT`.
+> (3) A wait that the agent's exit ends returns an unsent error (`agent input is closed: Codex exited before it
+> started a thread`): nothing went out, so the same client id may send again. (4) A Stop that cuts a start ends the
+> new process when the start hands it over (`ended_while_starting`); a CLI that crashes while starting is unchanged.
+> (5) Restart writes no notice of its own: the transcript shows the exit and the new start. (6) A replayed error keeps
+> the first call's code and text (`CoreError::Coded`), so the window reads the same `[code] text`. (7) Stop puts the
+> session in WaitingInput at once, so a second Stop on the stuck agent keeps the first one's grace instead of taking
+> it back (found in review; `a_second_stop_keeps_the_grace_of_the_first`, seen red first). The grace is armed before
+> the interrupt is written, so a write that blocks on an agent that reads nothing ends with the agent.
+> Ruling 12, what the code does: a forced stop keeps the queue as it is. The next message the user sends goes out
+> first and wakes the agent; the queue drains, head first, when that turn ends (`drain` at TurnCompleted), as after any
+> sleep. A restart drains nothing by itself.
 
 **Review:** only the session's own tree is killed; a forced stop never leaves Error; the handle is released by the lock
 holder; a client id is checked and recorded under the operation lock, so nothing is delivered twice.
