@@ -225,34 +225,8 @@ impl OpsService {
     /// most [`SCAN_TIMEOUT`]. Only the Quét click calls this. It reads, so a working agent does not block it; another op
     /// on the host or a maintenance hold does.
     pub fn disk_scan(&self, host_id: &str) -> Result<OpJob> {
-        let host = crate::hosts::HostService::new(self.sessions.db.clone()).get(host_id)?;
-        if !host.enabled || !matches!(host.kind, HostKind::Wsl | HostKind::Ssh) {
-            return Err(CoreError::Invalid("disk_scan_host".into()));
-        }
-        let root = host
-            .work_root
-            .clone()
-            .filter(|root| crate::hosts::valid_work_root(root))
-            .ok_or_else(|| CoreError::Invalid("disk_scan_work_root".into()))?;
-        let worktrees: Vec<(String, String, bool)> = self
-            .sessions
-            .list()?
-            .into_iter()
-            .filter(|s| s.host_id == host.id)
-            .filter_map(|s| {
-                // Conservative: a session that may still have a process on the host counts as live.
-                let live = self.sessions.is_running(&s.id)
-                    || matches!(
-                        s.state,
-                        SessionState::Starting
-                            | SessionState::Working
-                            | SessionState::NeedsPermission
-                            | SessionState::WaitingInput
-                            | SessionState::Disconnected
-                    );
-                Some((s.worktree?.path, s.id, live))
-            })
-            .collect();
+        let (host, root) = self.disk_host(host_id)?;
+        let worktrees = self.disk_worktrees(&host.id)?;
         // Not `guard`: a read-only scan does not wait for working agents, only for another op or a hold.
         let slot = self.guard_snapshot(&host.id, None, OpKind::DiskScan, &[], &[])?;
         let runner = self.runner.clone();
@@ -305,12 +279,360 @@ impl OpsService {
             .get(host_id)
             .cloned()
     }
+
+    /// S-OPS-13: deletes `items` of the last scan of `host_id` after the user's two presses. Refused unless every item
+    /// is in that scan's cleanable list with the same kind, the scan is at most ten minutes old and `confirmed_kb` is
+    /// their total. Then the op slot (refused while agents work), the backup rule, a maintenance hold, and one run of
+    /// [`CLEANUP_SCRIPT`], which checks every path again on the host. The scan is used up: the next cleanup needs a new
+    /// one.
+    pub fn disk_cleanup(
+        &self,
+        host_id: &str,
+        items: &[CleanupItem],
+        confirmed_kb: u64,
+        backup_id: Option<&str>,
+    ) -> Result<CleanupReport> {
+        let result = self.cleanup_checked(host_id, items, confirmed_kb, backup_id);
+        let (outcome, report) = match &result {
+            Ok(report) => ("done", Some(report)),
+            Err(error) if error.code() == crate::error::ErrorCode::HostBusy => return result,
+            Err(CoreError::Process(_)) => ("failed", None),
+            Err(_) => ("refused", None),
+        };
+        // Counts and sizes only, never a path (M14 logging rule).
+        tracing::info!(
+            target: "ac::ops",
+            host = host_id,
+            session = "",
+            action = OpKind::Cleanup.action(),
+            outcome,
+            deleted = report.map_or(0, |r| r.deleted.len()),
+            skipped = report.map_or(0, |r| r.skipped.len()),
+            freed_kb = report.map_or(0, |r| r.freed_kb),
+        );
+        result
+    }
+
+    fn cleanup_checked(
+        &self,
+        host_id: &str,
+        items: &[CleanupItem],
+        confirmed_kb: u64,
+        backup_id: Option<&str>,
+    ) -> Result<CleanupReport> {
+        let (host, root) = self.disk_host(host_id)?;
+        let mut paths = std::collections::HashSet::new();
+        if items.is_empty() || !items.iter().all(|item| paths.insert(item.path.as_str())) {
+            return Err(CoreError::Invalid("cleanup_items".into()));
+        }
+        // One remote call: the paths must fit on one Windows command line (32 767 characters, the script included).
+        if items.iter().map(|item| item.path.len() + 16).sum::<usize>() > ARGS_BUDGET {
+            return Err(CoreError::Invalid("cleanup_too_many".into()));
+        }
+        let scan = self
+            .disk_report(&host.id)
+            .filter(|scan| fresh(&scan.scanned_at, std::time::SystemTime::now()))
+            .ok_or_else(|| CoreError::Conflict("cleanup_scan_stale".into()))?;
+        let picked: Vec<BigItem> = items
+            .iter()
+            .map(|item| {
+                scan.cleanable
+                    .iter()
+                    .find(|c| c.path == item.path && c.category == Some(item.category))
+                    .cloned()
+                    .ok_or_else(|| CoreError::Conflict("cleanup_not_scanned".into()))
+            })
+            .collect::<Result<_>>()?;
+        if picked.iter().map(|item| item.kb).sum::<u64>() != confirmed_kb {
+            return Err(CoreError::Conflict("cleanup_total_changed".into()));
+        }
+        // A build folder whose session came back since the scan is no longer cleanable.
+        let worktrees = self.disk_worktrees(&host.id)?;
+        if picked.iter().any(|item| {
+            matches!(
+                item.category,
+                Some(CleanupCategory::BuildOutput | CleanupCategory::NodeModules)
+            ) && worktree_of(&item.path, &worktrees).is_none_or(|(_, _, live)| *live)
+        }) {
+            return Err(CoreError::Conflict("cleanup_session_live".into()));
+        }
+        let _slot = self.guard(&host.id, None, OpKind::Cleanup)?;
+        let need = self.backup_need(&host.id, OpKind::Cleanup)?;
+        super::backup::require_backup(
+            &self.sessions.db,
+            &host.id,
+            need,
+            backup_id,
+            std::time::SystemTime::now(),
+        )?;
+        let _hold = crate::hosts::maintenance::hold_for_op(&host.id);
+        let sessions = self.sessions.list()?;
+        let working =
+            crate::hosts::maintenance::working_on(&host.id, &sessions, &self.team.queued_leads()?);
+        if !working.is_empty() {
+            return Err(super::Busy {
+                working,
+                op_running: None,
+                held: false,
+            }
+            .conflict(&host.id, OpKind::Cleanup));
+        }
+        let mut args = vec![root.as_str()];
+        for item in &picked {
+            args.push(item.category.map_or("", kind_word));
+            args.push(&item.path);
+        }
+        let out = self.runner.remote(
+            &host,
+            Priority::User,
+            CLEANUP_SCRIPT,
+            &args,
+            CLEANUP_TIMEOUT,
+        );
+        // Whatever happened on the host, this scan is used up.
+        self.disk_reports
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&host.id);
+        let out = out.map_err(|_| CoreError::Process("op_cleanup_failed".into()))?;
+        let mut report = parse_cleanup(&out.stdout, &picked);
+        report.host_id = host.id;
+        Ok(report)
+    }
+
+    /// An enabled WSL or SSH host and its valid work folder: the only hosts a scan or a cleanup runs on.
+    fn disk_host(&self, host_id: &str) -> Result<(crate::model::Host, String)> {
+        let host = crate::hosts::HostService::new(self.sessions.db.clone()).get(host_id)?;
+        if !host.enabled || !matches!(host.kind, HostKind::Wsl | HostKind::Ssh) {
+            return Err(CoreError::Invalid("disk_scan_host".into()));
+        }
+        let root = host
+            .work_root
+            .clone()
+            .filter(|root| crate::hosts::valid_work_root(root))
+            .ok_or_else(|| CoreError::Invalid("disk_scan_work_root".into()))?;
+        Ok((host, root))
+    }
+
+    /// The app worktrees on `host_id`: (path, session id, whether the session may still have a process there).
+    fn disk_worktrees(&self, host_id: &str) -> Result<Vec<(String, String, bool)>> {
+        Ok(self
+            .sessions
+            .list()?
+            .into_iter()
+            .filter(|s| s.host_id == host_id)
+            .filter_map(|s| {
+                // Conservative: a session that may still have a process on the host counts as live.
+                let live = self.sessions.is_running(&s.id)
+                    || matches!(
+                        s.state,
+                        SessionState::Starting
+                            | SessionState::Working
+                            | SessionState::NeedsPermission
+                            | SessionState::WaitingInput
+                            | SessionState::Disconnected
+                    );
+                Some((s.worktree?.path, s.id, live))
+            })
+            .collect())
+    }
+}
+
+/// What one cleanup may take, the host gate's wait included.
+pub const CLEANUP_TIMEOUT: Duration = Duration::from_secs(300);
+/// How old the scan behind a cleanup may be (S-OPS-13).
+const SCAN_MAX_AGE: Duration = Duration::from_secs(600);
+/// What the kinds and paths of one cleanup may take on the command line (bytes, 16 per item for the kind and quoting).
+const ARGS_BUDGET: usize = 24 * 1024;
+
+/// Whether a scan taken at `scanned_at` (RFC 3339) is at most [`SCAN_MAX_AGE`] old at `now`.
+fn fresh(scanned_at: &str, now: std::time::SystemTime) -> bool {
+    chrono::DateTime::parse_from_rfc3339(scanned_at)
+        .ok()
+        .and_then(|at| now.duration_since(std::time::SystemTime::from(at)).ok())
+        .is_some_and(|age| age <= SCAN_MAX_AGE)
+}
+
+/// `$1` is the work folder, then one `<kind> <path>` pair per item. Each path is checked again on the host right before
+/// it is deleted, cheap checks first: absolute, no `.`/`..`/`//`, the exact shape of its kind under the home folder, the
+/// work folder or `/tmp`; then it exists, is no symbolic link, its folder really lies under that base (no link on the
+/// way), it belongs to the user running the script, an old `/tmp` entry is still older than 7 days and a build folder
+/// is still ignored by git. A path that fails is skipped. Deletion never uses `sudo` and stays on one file system.
+/// Output names items by number, never by path: `@@deleted <n>` or `@@skipped <n> <reason>`, then `@@end`. No item
+/// starts after 240 s (inside [`CLEANUP_TIMEOUT`]): the script then ends without `@@end`, so a slow host still reports
+/// what it did and the rest is not reached.
+pub const CLEANUP_SCRIPT: &str = r#"export LC_ALL=C
+root="${1%/}"; shift
+home="${HOME%/}"
+uid=$(id -u)
+end=$(( $(date +%s) + 240 ))
+phys() { (cd -P "$1" 2>/dev/null && pwd -P); }
+n=0
+while [ $# -ge 2 ]; do
+  [ "$(date +%s)" -lt "$end" ] || exit 0
+  kind="$1"; p="$2"; shift 2; n=$((n + 1)); why=; base=; rest=
+  case "$kind" in
+    user_cache) base=$home; rest=/.cache ;;
+    npm_cache) base=$home; rest=/.npm/_cacache ;;
+    cargo_cache) base=$home; rest=/.cargo/registry/cache ;;
+    trash) base=$home; rest=/.local/share/Trash ;;
+    build_output) base=$root; rest=target ;;
+    node_modules) base=$root; rest=node_modules ;;
+    old_tmp) base=/tmp ;;
+  esac
+  case "$p" in /*) ;; *) why=outside ;; esac
+  case "$p/" in */./*|*/../*|*//*) why=outside ;; esac
+  if [ -z "$why" ]; then
+    case "$base" in /?*) ;; *) why=kind ;; esac
+    case "$kind" in
+      build_output|node_modules) case "$p" in "$base"/*/"$rest") ;; *) why=kind ;; esac ;;
+      old_tmp) case "${p#/tmp/}" in "$p"|*/*) why=kind ;; esac ;;
+      *) [ "$p" = "$base$rest" ] || why=kind ;;
+    esac
+  fi
+  if [ -z "$why" ]; then
+    pb=$(phys "$base")
+    if [ -L "$p" ]; then why=link
+    elif [ ! -e "$p" ]; then why=missing
+    elif [ -z "$pb" ]; then why=link
+    elif case "$(phys "${p%/*}")/" in "$pb"/*) false ;; *) true ;; esac; then why=link
+    elif [ "$(stat -c %u "$p" 2>/dev/null)" != "$uid" ]; then why=owner
+    elif [ "$kind" = old_tmp ] && [ -z "$(find "$p" -maxdepth 0 -mtime +7 2>/dev/null)" ]; then why=recent
+    elif { [ "$kind" = build_output ] || [ "$kind" = node_modules ]; } && ! git -C "${p%/*}" check-ignore -q -- "$p" 2>/dev/null; then why=tracked
+    fi
+  fi
+  if [ -n "$why" ]; then echo "@@skipped $n $why"; continue; fi
+  rm -rf --one-file-system -- "$p" 2>/dev/null
+  if [ -e "$p" ] || [ -L "$p" ]; then echo "@@skipped $n failed"; else echo "@@deleted $n"; fi
+done
+echo @@end
+"#;
+
+/// The word [`CLEANUP_SCRIPT`] knows a kind by (its serde name).
+fn kind_word(category: CleanupCategory) -> &'static str {
+    match category {
+        CleanupCategory::BuildOutput => "build_output",
+        CleanupCategory::NodeModules => "node_modules",
+        CleanupCategory::UserCache => "user_cache",
+        CleanupCategory::NpmCache => "npm_cache",
+        CleanupCategory::CargoCache => "cargo_cache",
+        CleanupCategory::Trash => "trash",
+        CleanupCategory::OldTmp => "old_tmp",
+    }
+}
+
+/// One item the user picked from the last scan's cleanable list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CleanupItem {
+    pub path: String,
+    pub category: CleanupCategory,
+}
+
+/// Why the host left an item in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SkipReason {
+    /// Not an absolute plain path under the home folder, the work folder or `/tmp`.
+    Outside,
+    /// Not the exact shape of its kind.
+    Kind,
+    /// A symbolic link, or a link on the way to it.
+    Link,
+    Missing,
+    /// Belongs to another user.
+    Owner,
+    /// A `/tmp` entry younger than 7 days.
+    Recent,
+    /// A build folder git no longer ignores.
+    Tracked,
+    /// `rm` left it in place.
+    Failed,
+    /// The script ended before this item.
+    NotReached,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SkippedItem {
+    pub item: BigItem,
+    pub reason: SkipReason,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CleanupReport {
+    pub host_id: String,
+    /// The script ran to its end.
+    pub complete: bool,
+    pub deleted: Vec<BigItem>,
+    pub skipped: Vec<SkippedItem>,
+    /// The scanned size of what was deleted.
+    #[ts(type = "number")]
+    pub freed_kb: u64,
+}
+
+/// The report of one run of [`CLEANUP_SCRIPT`] over `items` (in the order they were sent). An item without a line was
+/// not reached; an unknown reason counts as a failure.
+pub fn parse_cleanup(text: &str, items: &[BigItem]) -> CleanupReport {
+    let mut outcome: Vec<Option<Option<SkipReason>>> = vec![None; items.len()];
+    let mut complete = false;
+    for line in text.lines() {
+        let mut words = line.trim_end_matches('\r').split(' ');
+        let (tag, n, reason) = (words.next(), words.next(), words.next());
+        if tag == Some("@@end") {
+            complete = true;
+            continue;
+        }
+        let Some(slot) = n
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|i| outcome.get_mut(i))
+        else {
+            continue;
+        };
+        match (tag, reason) {
+            (Some("@@deleted"), None) => *slot = Some(None),
+            (Some("@@skipped"), Some(reason)) => {
+                *slot = Some(Some(
+                    serde_json::from_value(serde_json::Value::String(reason.into()))
+                        .unwrap_or(SkipReason::Failed),
+                ))
+            }
+            _ => {}
+        }
+    }
+    let mut report = CleanupReport {
+        host_id: String::new(),
+        complete,
+        deleted: vec![],
+        skipped: vec![],
+        freed_kb: 0,
+    };
+    for (item, outcome) in items.iter().zip(outcome) {
+        match outcome {
+            Some(None) => {
+                report.freed_kb += item.kb;
+                report.deleted.push(item.clone());
+            }
+            reason => report.skipped.push(SkippedItem {
+                item: item.clone(),
+                reason: reason.flatten().unwrap_or(SkipReason::NotReached),
+            }),
+        }
+    }
+    report
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ops::{JobPhase, RecordedCall, RecordingRunner};
+    use std::path::{Path, PathBuf};
 
     const SCAN: &str = "@@home\t/home/dev\n@@root\t/work\n@@top\n\
         9000000\t/home/dev\n5000000\t/work\n3000000\t/work/app-w1\n1200000\t/home/dev/.cache\n\
@@ -556,5 +878,556 @@ mod tests {
         let bare = core.hosts.add_ssh("bare").unwrap();
         assert!(ops.disk_scan(&bare.id).is_err());
         assert_eq!(runner.calls.lock().unwrap().len(), 1);
+    }
+
+    /// A session `id` in state `state` on the demo host whose worktree (same id) is at `path`.
+    fn worktree_session(core: &crate::Core, id: &str, path: &str, state: &str) {
+        core.db.conn().execute_batch("INSERT OR IGNORE INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','/work','folder','red','now'); INSERT OR IGNORE INTO repos(id,project_id,name,path,default_branch) VALUES ('r','p','r','/repo','main');").unwrap();
+        core.db.conn().execute("INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at) VALUES (?1,'r',?2,?1,'main','now')", rusqlite::params![id, path]).unwrap();
+        core.db.conn().execute("INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES (?1,'p',?1,'ssh:demo','Demo','otter','claude','terminal',?2,'now','now')", rusqlite::params![id, state]).unwrap();
+    }
+
+    /// The fixture scanned `age` ago on the demo host while `s1` (app-w1) slept: four cleanable items, 3 550 000 KB.
+    fn scanned(ops: &OpsService, host: &crate::model::Host, age: Duration) -> DiskReport {
+        let mut report = parse_disk_scan(SCAN, &[("/work/app-w1".into(), "s1".into(), false)]);
+        report.host_id = host.id.clone();
+        report.scanned_at =
+            chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now() - age).to_rfc3339();
+        ops.disk_reports
+            .lock()
+            .unwrap()
+            .insert(host.id.clone(), report.clone());
+        report
+    }
+
+    fn items(report: &DiskReport) -> Vec<CleanupItem> {
+        report
+            .cleanable
+            .iter()
+            .map(|i| CleanupItem {
+                path: i.path.clone(),
+                category: i.category.unwrap(),
+            })
+            .collect()
+    }
+
+    fn key(result: Result<CleanupReport>) -> String {
+        match result {
+            Err(CoreError::Conflict(key) | CoreError::Invalid(key)) => key,
+            other => panic!("not a refusal: {other:?}"),
+        }
+    }
+
+    /// The host's answers to an accepted cleanup: the backup rule's status read of `s1` (failed, so a backup is only
+    /// offered), then the script's `stdout`.
+    fn answers(runner: &RecordingRunner, stdout: &str) {
+        let mut results = runner.results.lock().unwrap();
+        results.push_back(Err(CoreError::Process("status".into())));
+        results.push_back(Ok(crate::proc::Captured {
+            success: true,
+            stdout: stdout.into(),
+            stderr: String::new(),
+        }));
+    }
+
+    const ALL_DELETED: &str = "@@deleted 1\n@@deleted 2\n@@deleted 3\n@@deleted 4\n@@end\n";
+
+    // S-OPS-13
+    #[test]
+    fn cleanup_refused_on_stale_scan() {
+        let (_dir, core, runner, ops, host) = setup();
+        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        let cache = CleanupItem {
+            path: "/home/dev/.cache".into(),
+            category: CleanupCategory::UserCache,
+        };
+        // No scan yet, then one eleven minutes old: refused before the host is asked.
+        assert_eq!(
+            key(ops.disk_cleanup(&host.id, std::slice::from_ref(&cache), 1_200_000, None)),
+            "cleanup_scan_stale"
+        );
+        let report = scanned(&ops, &host, Duration::from_secs(660));
+        assert_eq!(
+            key(ops.disk_cleanup(&host.id, &items(&report), report.cleanable_kb, None)),
+            "cleanup_scan_stale"
+        );
+        assert!(runner.calls.lock().unwrap().is_empty());
+        // Nine minutes old is still fresh.
+        let report = scanned(&ops, &host, Duration::from_secs(540));
+        answers(&runner, ALL_DELETED);
+        let done = ops
+            .disk_cleanup(&host.id, &items(&report), report.cleanable_kb, None)
+            .unwrap();
+        assert_eq!((done.deleted.len(), done.freed_kb), (4, 3_550_000));
+    }
+
+    // S-OPS-13
+    #[test]
+    fn cleanup_refused_on_changed_total() {
+        let (_dir, core, runner, ops, host) = setup();
+        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        let report = scanned(&ops, &host, Duration::ZERO);
+        assert_eq!(
+            key(ops.disk_cleanup(&host.id, &items(&report), report.cleanable_kb + 1, None)),
+            "cleanup_total_changed"
+        );
+        // Two items with the total of all four.
+        let caches = &items(&report)[..2];
+        assert_eq!(
+            key(ops.disk_cleanup(&host.id, caches, report.cleanable_kb, None)),
+            "cleanup_total_changed"
+        );
+        assert!(runner.calls.lock().unwrap().is_empty());
+        answers(&runner, "@@deleted 1\n@@deleted 2\n@@end\n");
+        let done = ops.disk_cleanup(&host.id, caches, 1_500_000, None).unwrap();
+        assert_eq!(done.freed_kb, 1_500_000);
+    }
+
+    // S-OPS-13
+    #[test]
+    fn cleanup_refused_for_unscanned_path() {
+        let (_dir, core, runner, ops, host) = setup();
+        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        scanned(&ops, &host, Duration::ZERO);
+        let item = |path: &str, category| CleanupItem {
+            path: path.into(),
+            category,
+        };
+        for (items, expected) in [
+            // Listed among the biggest only, not cleanable.
+            (
+                vec![item("/home/dev/projects", CleanupCategory::UserCache)],
+                "cleanup_not_scanned",
+            ),
+            // A scanned path under another kind.
+            (
+                vec![item("/home/dev/.cache", CleanupCategory::Trash)],
+                "cleanup_not_scanned",
+            ),
+            // The live session's build folder the scan left out.
+            (
+                vec![item(
+                    "/work/app-w2/node_modules",
+                    CleanupCategory::NodeModules,
+                )],
+                "cleanup_not_scanned",
+            ),
+            (vec![], "cleanup_items"),
+            (
+                vec![
+                    item("/home/dev/.cache", CleanupCategory::UserCache),
+                    item("/home/dev/.cache", CleanupCategory::UserCache),
+                ],
+                "cleanup_items",
+            ),
+            // More than one command line carries.
+            (
+                vec![item(
+                    &format!("/tmp/{}", "x".repeat(25_000)),
+                    CleanupCategory::OldTmp,
+                )],
+                "cleanup_too_many",
+            ),
+        ] {
+            let kb = if items.len() == 2 {
+                2_400_000
+            } else {
+                1_200_000
+            };
+            assert_eq!(
+                key(ops.disk_cleanup(&host.id, &items, kb, None)),
+                expected,
+                "{:.200}",
+                format!("{items:?}")
+            );
+        }
+        // The build folder of a session that came back since the scan.
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET state='waiting_input' WHERE id='s1'",
+                [],
+            )
+            .unwrap();
+        let target = [item("/work/app-w1/target", CleanupCategory::BuildOutput)];
+        assert_eq!(
+            key(ops.disk_cleanup(&host.id, &target, 2_000_000, None)),
+            "cleanup_session_live"
+        );
+        assert!(runner.calls.lock().unwrap().is_empty());
+        core.db
+            .conn()
+            .execute("UPDATE sessions SET state='sleeping' WHERE id='s1'", [])
+            .unwrap();
+        answers(&runner, "@@deleted 1\n@@end\n");
+        let done = ops
+            .disk_cleanup(&host.id, &target, 2_000_000, None)
+            .unwrap();
+        assert_eq!(done.deleted[0].path, "/work/app-w1/target");
+    }
+
+    // S-OPS-13
+    #[test]
+    fn cleanup_refused_while_working() {
+        let (_dir, core, runner, ops, host) = setup();
+        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        worktree_session(&core, "s2", "/work/app-w2", "working");
+        let report = scanned(&ops, &host, Duration::ZERO);
+        let caches = &items(&report)[..2];
+        let error = ops
+            .disk_cleanup(&host.id, caches, 1_500_000, None)
+            .unwrap_err();
+        assert_eq!(error.code(), crate::error::ErrorCode::HostBusy);
+        assert!(runner.calls.lock().unwrap().is_empty());
+        // The scan is still there once the agent is done; two worktrees now, so two status reads first.
+        core.db
+            .conn()
+            .execute("UPDATE sessions SET state='sleeping' WHERE id='s2'", [])
+            .unwrap();
+        let mut results = runner.results.lock().unwrap();
+        results.push_back(Err(CoreError::Process("status".into())));
+        drop(results);
+        answers(&runner, "@@deleted 1\n@@deleted 2\n@@end\n");
+        assert!(ops.disk_cleanup(&host.id, caches, 1_500_000, None).is_ok());
+    }
+
+    // S-OPS-13
+    #[test]
+    fn cleanup_script_constant() {
+        let script = CLEANUP_SCRIPT;
+        for word in [
+            "sudo",
+            "eval",
+            "-delete",
+            "-exec",
+            "xargs",
+            "chmod",
+            "chown",
+            "mv ",
+            "cp ",
+            "> ",
+            ">>",
+            "tee",
+            "--no-preserve-root",
+            "/home",
+            "/work",
+            "/root",
+            "C:",
+        ] {
+            assert!(!script.contains(word), "{word}");
+        }
+        // One deletion, of the checked argument only, on one file system.
+        assert_eq!(script.matches("rm ").count(), 1);
+        assert!(script.contains(r#"rm -rf --one-file-system -- "$p""#));
+        // Data comes in as arguments: the work folder, then kind and path pairs.
+        assert!(script.contains(r#"root="${1%/}"; shift"#));
+        assert!(script.contains(r#"kind="$1"; p="$2"; shift 2"#));
+        // The output never echoes a path.
+        for echoed in script.split("echo ").skip(1) {
+            let text = echoed.split(';').next().unwrap();
+            assert!(
+                !text.contains("$p") && !text.contains("$root") && !text.contains("$home"),
+                "{text}"
+            );
+        }
+    }
+
+    /// Runs the real [`CLEANUP_SCRIPT`] with sh (Git for Windows' here, as the finder tests do) and `home` as HOME:
+    /// `$1` is `root`, then the pairs. A path may start with `@home` or `@root`, put in as is (cygpath would fold a
+    /// `..`); a Windows path becomes an MSYS path. `fake` is one command first on PATH.
+    fn run_cleanup(
+        home: &Path,
+        root: &Path,
+        pairs: &[(&str, String)],
+        fake: Option<(&str, &str)>,
+    ) -> String {
+        let bin = fake.map(|(name, body)| {
+            let dir = home.parent().unwrap().join("fake-bin");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            dir.to_string_lossy().into_owned()
+        });
+        let list: String = pairs
+            .iter()
+            .map(|(kind, path)| format!("{kind}\n{path}\n"))
+            .collect();
+        let out = crate::hosts::conversation::tests::run_sh(
+            home,
+            r#"if [ -n "$T_BIN" ]; then PATH="$(cygpath -u "$T_BIN" 2>/dev/null || printf '%s' "$T_BIN"):$PATH"; fi
+posix() { case "$1" in [A-Za-z]:*) cygpath -u "$1" ;; *) printf '%s\n' "$1" ;; esac; }
+r=$(posix "$T_ROOT")
+set -- "$r"
+while IFS= read -r kind && IFS= read -r p; do
+  case "$p" in @home*) p="$HOME${p#@home}" ;; @root*) p="$r${p#@root}" ;; *) p=$(posix "$p") ;; esac
+  set -- "$@" "$kind" "$p"
+done <<EOF
+$T_PAIRS
+EOF
+sh -c "$T_SCRIPT" sh "$@""#,
+            &[
+                ("T_SCRIPT", CLEANUP_SCRIPT),
+                ("T_ROOT", &root.to_string_lossy()),
+                ("T_PAIRS", &list),
+                ("T_BIN", bin.as_deref().unwrap_or("")),
+            ],
+        );
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// The folder sh calls `/tmp` (on Windows the msys mount of the user's temp folder).
+    fn sh_tmp(home: &Path) -> PathBuf {
+        let out = crate::hosts::conversation::tests::run_sh(
+            home,
+            "cygpath -w /tmp 2>/dev/null || echo /tmp",
+            &[],
+        );
+        PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        crate::git::run_git(dir, args).unwrap();
+    }
+
+    use crate::testing::dir_link as link;
+
+    // S-OPS-13
+    #[test]
+    fn cleanup_script_rechecks_each_path() {
+        let dir = crate::testing::temp_dir();
+        let (home, root) = (dir.path().join("home"), dir.path().join("work"));
+        let app = root.join("app");
+        for folder in [
+            home.join(".cache/x"),
+            home.join(".npm/_cacache/y"),
+            app.join("target/debug"),
+            app.join("node_modules/pkg"),
+        ] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        git(&app, &["init", "-q"]);
+        std::fs::write(app.join(".gitignore"), "target/\n").unwrap();
+        let tmp = sh_tmp(&home);
+        let old = tempfile::Builder::new()
+            .prefix("ac-t13-old-")
+            .tempfile_in(&tmp)
+            .unwrap();
+        old.as_file()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(10 * 86_400))
+            .unwrap();
+        let young = tempfile::Builder::new()
+            .prefix("ac-t13-new-")
+            .tempfile_in(&tmp)
+            .unwrap();
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let out = run_cleanup(
+            &home,
+            &root,
+            &[
+                ("user_cache", "@home/.cache".into()),
+                ("user_cache", "@home/.npm/_cacache".into()),
+                ("build_output", "@root/app/target".into()),
+                ("node_modules", "@root/app/node_modules".into()),
+                ("old_tmp", text(old.path())),
+                ("old_tmp", text(young.path())),
+                ("build_output", "@root/app/gone/target".into()),
+                ("user_cache", "/srv/ac-none/.cache".into()),
+                ("build_output", "relative/target".into()),
+                ("build_output", "@root/app/../app/target".into()),
+                ("trash", "@home/.cache".into()),
+                ("cargo_cache", "@root/app/target".into()),
+                ("old_tmp", "/tmp/a/b".into()),
+                ("unknown", "@home/.npm/_cacache".into()),
+            ],
+            None,
+        );
+        assert_eq!(
+            out,
+            "@@deleted 1\n@@skipped 2 kind\n@@deleted 3\n@@skipped 4 tracked\n@@deleted 5\n@@skipped 6 recent\n\
+             @@skipped 7 missing\n@@skipped 8 kind\n@@skipped 9 outside\n@@skipped 10 outside\n@@skipped 11 kind\n\
+             @@skipped 12 kind\n@@skipped 13 kind\n@@skipped 14 kind\n@@end\n"
+        );
+        assert!(
+            !home.join(".cache").exists() && !app.join("target").exists() && !old.path().exists()
+        );
+        assert!(home.join(".npm/_cacache/y").exists() && app.join("node_modules/pkg").exists());
+        assert!(young.path().exists() && app.join(".gitignore").exists());
+    }
+
+    // S-OPS-13
+    #[test]
+    fn symlink_and_foreign_owner_skipped() {
+        let dir = crate::testing::temp_dir();
+        let (home, root) = (dir.path().join("home"), dir.path().join("work"));
+        let elsewhere = dir.path().join("elsewhere");
+        for folder in [
+            home.join(".cache/x"),
+            root.join("app2"),
+            elsewhere.join("t/x"),
+            elsewhere.join("real3/target/x"),
+        ] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        // The folder itself is a link; then a link on the way to a real `target`.
+        link(&elsewhere.join("t"), &root.join("app2/target"));
+        link(&elsewhere.join("real3"), &root.join("app3"));
+        let out = run_cleanup(
+            &home,
+            &root,
+            &[
+                ("build_output", "@root/app2/target".into()),
+                ("build_output", "@root/app3/target".into()),
+            ],
+            None,
+        );
+        assert_eq!(out, "@@skipped 1 link\n@@skipped 2 link\n@@end\n");
+        assert!(elsewhere.join("t/x").exists() && elsewhere.join("real3/target/x").exists());
+        // Another user's folder: `id` answers another uid.
+        let out = run_cleanup(
+            &home,
+            &root,
+            &[("user_cache", "@home/.cache".into())],
+            Some(("id", "echo 4242")),
+        );
+        assert_eq!(out, "@@skipped 1 owner\n@@end\n");
+        assert!(home.join(".cache/x").exists());
+        // The same folder for its owner.
+        let out = run_cleanup(&home, &root, &[("user_cache", "@home/.cache".into())], None);
+        assert_eq!(out, "@@deleted 1\n@@end\n");
+    }
+
+    // S-OPS-13
+    #[test]
+    fn cleanup_script_stops_on_its_clock() {
+        let dir = crate::testing::temp_dir();
+        let (home, root) = (dir.path().join("home"), dir.path().join("work"));
+        std::fs::create_dir_all(home.join(".cache").join("x")).unwrap();
+        // `date` answers 1000 at the start, then 2000: the 240 s are over before the first item.
+        let date = r#"if [ -e "$0.n" ]; then echo 2000; else : > "$0.n"; echo 1000; fi"#;
+        let out = run_cleanup(
+            &home,
+            &root,
+            &[("user_cache", "@home/.cache".into())],
+            Some(("date", date)),
+        );
+        assert_eq!(out, "");
+        assert!(home.join(".cache").join("x").exists());
+    }
+
+    // S-OPS-13
+    #[test]
+    fn report_parsed_and_logged_without_paths() {
+        let (_dir, core, runner, ops, host) = setup();
+        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        let report = scanned(&ops, &host, Duration::ZERO);
+        answers(
+            &runner,
+            "@@deleted 1\n@@skipped 2 owner\n@@deleted 3\n@@end\n",
+        );
+        let mut done = None;
+        let events = crate::hosts::gate::log_capture::capture(|| {
+            done = Some(ops.disk_cleanup(&host.id, &items(&report), report.cleanable_kb, None));
+        });
+        let done = done.unwrap().unwrap();
+        assert_eq!(
+            paths(&done.deleted),
+            ["/home/dev/.cache", "/work/app-w1/target"]
+        );
+        let skipped: Vec<_> = done
+            .skipped
+            .iter()
+            .map(|s| (s.item.path.as_str(), s.reason))
+            .collect();
+        assert_eq!(
+            skipped,
+            [
+                ("/home/dev/.npm/_cacache", SkipReason::Owner),
+                ("/tmp/old-build", SkipReason::NotReached)
+            ]
+        );
+        assert_eq!(
+            (done.freed_kb, done.complete, done.host_id.as_str()),
+            (3_200_000, true, host.id.as_str())
+        );
+        // One run of the constant script; the paths go in as arguments.
+        let calls = runner.calls.lock().unwrap();
+        let RecordedCall::Remote(_, priority, script, args, timeout) = calls.last().unwrap() else {
+            panic!("not a remote call");
+        };
+        assert_eq!(
+            (*priority, *script, *timeout),
+            (Priority::User, CLEANUP_SCRIPT, CLEANUP_TIMEOUT)
+        );
+        assert_eq!(
+            args,
+            &[
+                "/work",
+                "user_cache",
+                "/home/dev/.cache",
+                "npm_cache",
+                "/home/dev/.npm/_cacache",
+                "build_output",
+                "/work/app-w1/target",
+                "old_tmp",
+                "/tmp/old-build"
+            ]
+        );
+        drop(calls);
+        // One log line with counts and size, and no path anywhere in the log.
+        let lines: Vec<_> = events
+            .iter()
+            .filter(|e| e.fields.get("action").map(String::as_str) == Some("op_cleanup"))
+            .collect();
+        assert_eq!(lines.len(), 1, "{events:?}");
+        for (field, value) in [
+            ("outcome", "done"),
+            ("deleted", "2"),
+            ("skipped", "2"),
+            ("freed_kb", "3200000"),
+        ] {
+            assert_eq!(
+                lines[0].fields.get(field).map(String::as_str),
+                Some(value),
+                "{field}"
+            );
+        }
+        let ops_lines = events.iter().filter(|e| e.target == "ac::ops");
+        assert!(ops_lines.clone().count() >= 1);
+        for line in ops_lines {
+            assert!(line.fields.values().all(|v| !v.contains('/')), "{line:?}");
+        }
+        // The scan is used up.
+        assert_eq!(ops.disk_report(&host.id), None);
+        assert_eq!(
+            key(ops.disk_cleanup(&host.id, &items(&report), report.cleanable_kb, None)),
+            "cleanup_scan_stale"
+        );
+        // A run that never answered: failed, and the scan is used up as well.
+        scanned(&ops, &host, Duration::ZERO);
+        let mut results = runner.results.lock().unwrap();
+        results.push_back(Err(CoreError::Process("status".into())));
+        results.push_back(Err(CoreError::Process("timeout".into())));
+        drop(results);
+        let events = crate::hosts::gate::log_capture::capture(|| {
+            let failed = ops.disk_cleanup(&host.id, &items(&report), report.cleanable_kb, None);
+            assert!(matches!(failed, Err(CoreError::Process(key)) if key == "op_cleanup_failed"));
+        });
+        assert!(events
+            .iter()
+            .any(|e| e.fields.get("outcome").map(String::as_str) == Some("failed")));
+        assert_eq!(ops.disk_report(&host.id), None);
+        // The parser alone: an unknown reason is a failure, numbers out of range are ignored, no `@@end` is partial.
+        let parsed = parse_cleanup(
+            "@@skipped 1 weird\n@@deleted 9\n@@deleted 0\n",
+            &report.cleanable[..1],
+        );
+        assert_eq!(
+            (parsed.skipped[0].reason, parsed.complete),
+            (SkipReason::Failed, false)
+        );
     }
 }

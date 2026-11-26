@@ -22,6 +22,22 @@ pub async fn disk_report(
 }
 
 #[tauri::command]
+pub async fn disk_cleanup(
+    app: AppHandle,
+    host_id: String,
+    items: Vec<ac_core::ops::disk::CleanupItem>,
+    confirmed_kb: u64,
+    backup_id: Option<String>,
+) -> Result<ac_core::ops::disk::CleanupReport, String> {
+    let core = state::core(&app)?;
+    blocking(move || {
+        core.ops()
+            .disk_cleanup(&host_id, &items, confirmed_kb, backup_id.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn dev_servers(
     app: AppHandle,
     host_id: String,

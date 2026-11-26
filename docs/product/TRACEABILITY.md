@@ -243,7 +243,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-OPS-10 | crates/ac-core/src/admit.rs::high_cpu_queues_worker<br>crates/ac-core/src/admit.rs::unknown_cpu_never_queues<br>crates/ac-core/src/team/mod.rs::local_lead_gets_high_cpu_from_snapshot |
 | S-OPS-11 | ui/src/ipc/fake.devservers.test.ts::fake_dev_servers<br>crates/ac-core/src/ops/devservers.rs::parse_netstat_ano_fixture<br>crates/ac-core/src/ops/devservers.rs::parse_ss_ltnp_users_field<br>crates/ac-core/src/ops/devservers.rs::foreign_socket_has_no_owner<br>crates/ac-core/src/ops/devservers.rs::local_owner_by_session_job<br>crates/ac-core/src/ops/devservers.rs::read_only_while_watched_or_running<br>crates/ac-core/src/ops/devservers.rs::read_never_forwards |
 | S-OPS-12 | ui/src/ipc/fake.disk.test.ts::fake_disk_scan_report<br>crates/ac-core/src/ops/disk.rs::parse_disk_scan_fixture<br>crates/ac-core/src/ops/disk.rs::disk_scan_script_constant_read_only<br>crates/ac-core/src/ops/disk.rs::live_session_build_dir_not_cleanable<br>crates/ac-core/src/ops/disk.rs::tracked_build_dir_not_cleanable<br>crates/ac-core/src/ops/disk.rs::timeout_gives_partial_report<br>crates/ac-core/src/ops/disk.rs::scan_never_runs_by_itself<br>crates/ac-core/src/ops/disk.rs::failed_scan_is_reported_and_refusals |
-| S-OPS-13 | **ACCEPTED GAP**: Accepted gap: planned in M14-T13 |
+| S-OPS-13 | ui/src/ipc/fake.disk.test.ts::fake_disk_cleanup<br>crates/ac-core/src/ops/disk.rs::cleanup_refused_on_stale_scan<br>crates/ac-core/src/ops/disk.rs::cleanup_refused_on_changed_total<br>crates/ac-core/src/ops/disk.rs::cleanup_refused_for_unscanned_path<br>crates/ac-core/src/ops/disk.rs::cleanup_refused_while_working<br>crates/ac-core/src/ops/disk.rs::cleanup_script_constant<br>crates/ac-core/src/ops/disk.rs::cleanup_script_rechecks_each_path<br>crates/ac-core/src/ops/disk.rs::symlink_and_foreign_owner_skipped<br>crates/ac-core/src/ops/disk.rs::cleanup_script_stops_on_its_clock<br>crates/ac-core/src/ops/disk.rs::report_parsed_and_logged_without_paths |
 | S-OPS-14 | **ACCEPTED GAP**: Accepted gap: planned in M14-T19 |
 | S-SW-1 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
 | S-SW-2 | **ACCEPTED GAP**: Accepted gap: planned in M15-T11 |
@@ -322,7 +322,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-MEET-16: Accepted gap: planned in M12-T13
 - S-MEET-17: Accepted gap: planned in M12-T09
 - S-MEET-18: Accepted gap: planned in M12-T02
-- S-OPS-13: Accepted gap: planned in M14-T13
 - S-OPS-14: Accepted gap: planned in M14-T19
 - S-SW-1: Accepted gap: planned in M15-T06
 - S-SW-2: Accepted gap: planned in M15-T11

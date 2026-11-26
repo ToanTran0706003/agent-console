@@ -137,6 +137,30 @@ pub fn wait_for_process_exit_within(process: &std::os::windows::io::OwnedHandle,
     assert_eq!(result, WAIT_OBJECT_0, "process did not finish cleanup");
 }
 
+/// `link` becomes a link to the folder `target`: a junction on Windows (no privilege needed; msys sees it as a symbolic
+/// link), a symbolic link elsewhere. Here rather than in `ops/`, whose files may not start processes (M14-T03 guard).
+pub fn dir_link(target: &Path, link: &Path) {
+    // Native separators: cmd reads a `/` inside a path as a switch.
+    let (target, link): (PathBuf, PathBuf) =
+        (target.components().collect(), link.components().collect());
+    #[cfg(windows)]
+    {
+        let out = crate::proc::cmd("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&target)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "mklink /J: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+}
+
 /// Extend a fixture with zeros. The file lives in a `TestDir`, so it goes away with the test.
 // ponytail: plain set_len (no sparse-file ioctl: that needs windows-sys features ARCHITECTURE §1 does not list); the
 // few large fixtures are deleted with their TestDir.

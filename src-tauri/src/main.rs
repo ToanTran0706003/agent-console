@@ -184,6 +184,7 @@ fn main() {
             commands::ops::dev_servers,
             commands::ops::disk_scan,
             commands::ops::disk_report,
+            commands::ops::disk_cleanup,
             commands::ops::backup_need,
             commands::ops::backup_create,
             commands::ops::backup_list,
