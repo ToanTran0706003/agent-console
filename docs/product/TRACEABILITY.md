@@ -293,7 +293,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-RS-7 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05b and T05c |
 | S-RS-8 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05b |
 | S-RS-9 | **ACCEPTED GAP**: Accepted gap: planned in M21-T02b |
-| S-RS-10 | **ACCEPTED GAP**: Accepted gap: planned in M21-T02a |
+| S-RS-10 | crates/ac-core/src/pty.rs::forget_does_not_hold_entries_while_killing<br>crates/ac-core/src/sessions/terminal.rs::other_terminals_output_flows_while_a_report_waits_for_the_database<br>crates/ac-core/src/sessions/terminal.rs::pty_spawn_does_not_hold_trackers<br>src-tauri/src/commands/db.rs::db_split_is_async<br>src-tauri/src/commands/sessions.rs::session_focus_runs_through_blocking |
 | S-RS-11 | **ACCEPTED GAP**: Accepted gap: planned in M21-T10a and T10b |
 | S-RS-12 | **ACCEPTED GAP**: Accepted gap: planned in M21-T06a |
 | S-RS-13 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05a and T06b |
@@ -385,7 +385,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-RS-7: Accepted gap: planned in M21-T05b and T05c
 - S-RS-8: Accepted gap: planned in M21-T05b
 - S-RS-9: Accepted gap: planned in M21-T02b
-- S-RS-10: Accepted gap: planned in M21-T02a
+- S-RS-10: Accepted gap: one part is still open, the rest is covered. A local terminal's output, its spawn, a kill and the database no longer hold up other terminals (M21-T02a). The remote start still holds `trackers` across its WSL list read and its spawn (`start_remote_with_io`), a follow-up outside M21 (ruling 10, docs/ideas/IDEAS.md).
 - S-RS-11: Accepted gap: planned in M21-T10a and T10b
 - S-RS-12: Accepted gap: planned in M21-T06a
 - S-RS-13: Accepted gap: planned in M21-T05a and T06b

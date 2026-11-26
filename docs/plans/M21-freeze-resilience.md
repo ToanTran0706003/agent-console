@@ -422,7 +422,7 @@ Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) a
 
 **Latency:** lower. The normal path adds one uncontended mutex per read.
 
-- [ ] **Failing tests** (`// S-RS-10`):
+- [x] **Failing tests** (`// S-RS-10`):
   - `other_terminals_output_flows_while_a_report_waits_for_the_database` (`terminal.rs`):
     - setup: another thread holds `core.db.conn()`; a Codex tracker gets an OSC 7501 `working` (its report waits for the database);
     - assertion: `test_output("two", b"x")` returns within 100 ms.
@@ -433,6 +433,24 @@ Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) a
     `password_never_logged_ipc_pass_through` does. Red.
   - **Guards:** `hook_and_tracker_lock_orders_never_deadlock`, `one_read_of_many_osc_states_makes_one_report`, `round1_launch_preparation_does_not_lock_other_trackers`, `slow_spawn_does_not_block_other_keys`, `kill_all_skips_ptys_forgotten_before_their_turn`.
 - [ ] **Verify:** `cargo test -p ac-core --all-features -- sessions::terminal pty::`; `cargo test -p agent-console -- session_focus_runs_through_blocking db_split_is_async`; `npm run check`; freeze soak (3 min).
+
+> NOTE (26/11, CEO): red run with the `before_kill` seam called where `forget` killed under the registry lock: the five
+> new tests failed on their assertions ("another terminal's read waited 4.71s for a report"; "the PTY spawn held the
+> trackers lock"; `is_alive("two")` gave `Err(Timeout)` while `forget("one")` killed; the source checks read
+> `pub fn db_split(` and a `set_focused` outside `blocking`). The report test first failed on its own clean-up (a send
+> to a holder that had let go); fixed before the red that counts.
+> Choices: (1) `on_output` takes no id (it decides only; `process_codex` is an associated function). `send_after(trackers,
+> id, reports)` is the one place that clones and locks `report` and drops `trackers`. The two on_bytes hooks, the tick
+> and `test_output` go through `output(id, run, bytes)`. (2) The other reports made under `trackers` take the session's
+> `report` too: `notified`, the tick's `settle_worker` and `process_exited`. A report on its way is never overtaken. They
+> still report under `trackers` as before; they are rare (a worker's end, an exit). (3) A failed start removes its
+> tracker only when the tracker is its own run's (`started`). (4) `forget` no longer keeps the slot when a kill fails
+> (a `ponytail:` comment says how to restore it).
+> Known limit (`ponytail:` comment on `send_after`): a second report for a session whose last report still waits for the
+> database waits for it while holding `trackers`. In practice that is the tick's Idle 2 s into such a wait. T02b
+> bounds the long waits (compact, delete); a per-session outbox would remove this limit if waits of seconds remain.
+> Verify: the named tests, the guards, `sessions::terminal pty::` and `npm run check` are green. The 3-minute freeze
+> soak needs T10a's harness on `main` and runs before the merge; this box and the ROADMAP line are ticked then.
 
 **Review:** lock order; no report reordered within a session; a failed spawn removes only its own tracker.
 
