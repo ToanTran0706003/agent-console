@@ -771,7 +771,14 @@ mod tests {
     ) {
         let dir = crate::testing::temp_dir();
         let core = crate::Core::open(dir.path(), Arc::new(crate::events::NullSink)).unwrap();
-        let host = core.hosts.add_ssh("demo").unwrap();
+        // Maintenance holds are process-wide and keyed by host id, and tests run in parallel: each test gets its own
+        // host, so a hold taken by another test (an accepted cleanup holds its host) never refuses this one.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let alias = format!(
+            "disk-{}",
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
+        let host = core.hosts.add_ssh(&alias).unwrap();
         let host = core
             .hosts
             .update(
@@ -880,14 +887,14 @@ mod tests {
         assert_eq!(runner.calls.lock().unwrap().len(), 1);
     }
 
-    /// A session `id` in state `state` on the demo host whose worktree (same id) is at `path`.
-    fn worktree_session(core: &crate::Core, id: &str, path: &str, state: &str) {
+    /// A session `id` in state `state` on `host` whose worktree (same id) is at `path`.
+    fn worktree_session(core: &crate::Core, host: &str, id: &str, path: &str, state: &str) {
         core.db.conn().execute_batch("INSERT OR IGNORE INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','/work','folder','red','now'); INSERT OR IGNORE INTO repos(id,project_id,name,path,default_branch) VALUES ('r','p','r','/repo','main');").unwrap();
         core.db.conn().execute("INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at) VALUES (?1,'r',?2,?1,'main','now')", rusqlite::params![id, path]).unwrap();
-        core.db.conn().execute("INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES (?1,'p',?1,'ssh:demo','Demo','otter','claude','terminal',?2,'now','now')", rusqlite::params![id, state]).unwrap();
+        core.db.conn().execute("INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES (?1,'p',?1,?3,'Demo','otter','claude','terminal',?2,'now','now')", rusqlite::params![id, state, host]).unwrap();
     }
 
-    /// The fixture scanned `age` ago on the demo host while `s1` (app-w1) slept: four cleanable items, 3 550 000 KB.
+    /// The fixture scanned `age` ago on the test host while `s1` (app-w1) slept: four cleanable items, 3 550 000 KB.
     fn scanned(ops: &OpsService, host: &crate::model::Host, age: Duration) -> DiskReport {
         let mut report = parse_disk_scan(SCAN, &[("/work/app-w1".into(), "s1".into(), false)]);
         report.host_id = host.id.clone();
@@ -936,7 +943,7 @@ mod tests {
     #[test]
     fn cleanup_refused_on_stale_scan() {
         let (_dir, core, runner, ops, host) = setup();
-        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        worktree_session(&core, &host.id, "s1", "/work/app-w1", "sleeping");
         let cache = CleanupItem {
             path: "/home/dev/.cache".into(),
             category: CleanupCategory::UserCache,
@@ -965,7 +972,7 @@ mod tests {
     #[test]
     fn cleanup_refused_on_changed_total() {
         let (_dir, core, runner, ops, host) = setup();
-        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        worktree_session(&core, &host.id, "s1", "/work/app-w1", "sleeping");
         let report = scanned(&ops, &host, Duration::ZERO);
         assert_eq!(
             key(ops.disk_cleanup(&host.id, &items(&report), report.cleanable_kb + 1, None)),
@@ -987,7 +994,7 @@ mod tests {
     #[test]
     fn cleanup_refused_for_unscanned_path() {
         let (_dir, core, runner, ops, host) = setup();
-        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        worktree_session(&core, &host.id, "s1", "/work/app-w1", "sleeping");
         scanned(&ops, &host, Duration::ZERO);
         let item = |path: &str, category| CleanupItem {
             path: path.into(),
@@ -1070,8 +1077,8 @@ mod tests {
     #[test]
     fn cleanup_refused_while_working() {
         let (_dir, core, runner, ops, host) = setup();
-        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
-        worktree_session(&core, "s2", "/work/app-w2", "working");
+        worktree_session(&core, &host.id, "s1", "/work/app-w1", "sleeping");
+        worktree_session(&core, &host.id, "s2", "/work/app-w2", "working");
         let report = scanned(&ops, &host, Duration::ZERO);
         let caches = &items(&report)[..2];
         let error = ops
@@ -1322,7 +1329,7 @@ sh -c "$T_SCRIPT" sh "$@""#,
     #[test]
     fn report_parsed_and_logged_without_paths() {
         let (_dir, core, runner, ops, host) = setup();
-        worktree_session(&core, "s1", "/work/app-w1", "sleeping");
+        worktree_session(&core, &host.id, "s1", "/work/app-w1", "sleeping");
         let report = scanned(&ops, &host, Duration::ZERO);
         answers(
             &runner,
