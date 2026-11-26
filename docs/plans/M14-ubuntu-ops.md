@@ -898,11 +898,21 @@ sizes, the `BackupStep`, two presses, sends the total; the report (deleted, skip
 
 ### Task M14-T20 (L): Close the milestone
 
-- [ ] Every S-OPS gap line removed or rewritten with a reason (live-only parts stay as accepted gaps naming T19; S-OPS-10's
+- [x] Every S-OPS gap line removed or rewritten with a reason (live-only parts stay as accepted gaps naming T19; S-OPS-10's
   remote part names T09 while M11-T23 is BLOCKED); `node scripts/traceability.mjs --check` green.
-- [ ] ARCHITECTURE §16 matches what was built.
-- [ ] ROADMAP ticked.
-- [ ] CEO re-runs `npm run check`.
+- [x] ARCHITECTURE §16 matches what was built.
+- [x] ROADMAP ticked.
+- [x] CEO re-runs `npm run check`.
+> NOTE (26/11, CEO): closed without T01, T09 and T19: T01 and T19 need a disposable host, T09 waits for M11-T23
+> (BLOCKED). TRACEABILITY: the S-OPS-14 line gives its reason now (the injected runner is checked under S-OPS-8, the live
+> tests are T19), a new line names T09 for the remote part of S-OPS-10, and the live parts of S-OPS-1..14 are under
+> "Checked by hand" as waiting for T01 and T19. ARCHITECTURE §16 was checked against the build and updated: the guard and
+> maintenance signatures, migration 0024, the dev server owners (job pids on this computer, the watchdog's session tree
+> on a host, the 20 s cache), the watchdog additions, `OpKind::Reboot`, `WorktreeBackup.status_skipped`, the cleanup
+> report types, the wire casing, the host tools, and the one seam exception (a host's port listing). The IPC list of
+> §16.4 matched as it was. The done criteria's tests all exist. `npm run check`: the full merge gate of M14-T11 ran it on
+> this same code (only docs change here): Rust 75 test results ok, 0 failed; UI 274 of 274 test files. This branch's own
+> gate re-runs the docs checks.
 
 ---
 
