@@ -429,7 +429,7 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [ ] M21-T03 Phím terminal: một luồng ghi mỗi PTY, không đọc DB, không chặn khi pipe đầy (R, bảo mật)
 - [ ] M21-T04a Output terminal tự nối lại; báo tại chỗ khi không mở được, có Thử lại (R)
 - [ ] M21-T04b Kiểm soát luồng PTY ↔ xterm; cuộn tối đa 100 000 dòng (R)
-- [ ] M21-T05a Dừng trả lời ngay, buộc dừng sau 10 s, Khởi động lại agent; một tin chỉ tới agent một lần (R, tiền)
+- [x] M21-T05a Dừng trả lời ngay, buộc dừng sau 10 s, Khởi động lại agent; một tin chỉ tới agent một lần (R, tiền)
 - [ ] M21-T05b Biết agent thoát trong 3 s; đánh dấu agent im lặng (R)
 - [ ] M21-T05c Thông báo "Agent chưa phản hồi từ HH:mm" và băng "đóng băng" trong chat (R)
 - [ ] M21-T06a Hạn chờ cho các lệnh chặn bước kế tiếp, lỗi kèm Thử lại (U)

@@ -235,6 +235,7 @@ fn main() {
             commands::sessions::session_branch_plan,
             commands::sessions::session_send,
             commands::sessions::session_stop,
+            commands::sessions::session_agent_restart,
             commands::sessions::session_queue_list,
             commands::sessions::session_queue_remove,
             commands::sessions::session_queue_send_now,

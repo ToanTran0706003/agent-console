@@ -393,10 +393,17 @@ export interface Api {
    * Gives the session's agent a message. `sent`: it went out now (a sleeping session is woken first). `queued`: the agent was
    * busy and `steer` was off, so it waits and is sent when the turn ends. `steer` injects it into the running turn instead.
    * Rejects, sending nothing, on an empty message, an attachment that is not a file, or a session without an agent.
+   * `clientId`: one per press of Send (S-RS-13); a repeat of an id the core has answered resolves with that answer and
+   * sends nothing, so a retry never reaches the agent twice.
    */
-  sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome>;
-  /** Stops the running turn; the agent process stays and the session waits for input. Whatever is queued goes out next. */
+  sessionSend(id: string, text: string, attachments: string[], steer: boolean, clientId?: string): Promise<SendOutcome>;
+  /**
+   * Stops the running turn; the agent process stays and the session waits for input. Whatever is queued goes out next.
+   * A turn that has not ended 10 s later ends with its agent, and the session sleeps (S-RS-6).
+   */
   sessionStop(id: string): Promise<void>;
+  /** Ends the agent at once and starts it again on the same conversation (S-RS-6); resolves with the session, now `starting`. */
+  sessionAgentRestart(id: string): Promise<Session>;
   /** The messages waiting for the turn to end, oldest first. */
   sessionQueueList(id: string): Promise<QueuedMessage[]>;
   /** Deletes one queued message. Every queue command resolves with the queue as it is now. */

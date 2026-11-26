@@ -1,13 +1,13 @@
 use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
-    process::{Child, Stdio},
+    process::{Child, ExitStatus, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        mpsc, Arc, Mutex, PoisonError,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::UNSENT;
@@ -17,6 +17,83 @@ const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
 
 /// How long a caller waits to hear what became of a line it gave the writer thread (a pipe nobody reads blocks it).
 const WRITE_WAIT: Duration = Duration::from_secs(30);
+
+/// How long `kill_tree` waits for the ended agent to be reaped: a child that does not end in time is left to its job
+/// object, which ends it when the handle is dropped (S-RS-6).
+pub const KILL_WAIT: Duration = Duration::from_secs(5);
+
+/// Ends an agent's process tree from outside the lock that holds its handle (S-RS-6): `LineProcess::killer`.
+#[derive(Clone)]
+pub struct ProcessKiller {
+    child: Arc<Mutex<Child>>,
+    pid: u32,
+}
+
+impl ProcessKiller {
+    /// `taskkill /T /F` on the agent, then `Child::kill`; waits for it at most `KILL_WAIT`. A root that has ended already
+    /// is left alone: what it started ends with its job when the handle is dropped. The `Child` kept here holds the
+    /// process handle, so the pid cannot name another process meanwhile.
+    pub fn kill_tree(&self) {
+        if wait_bounded(&self.child, Duration::ZERO).is_some() {
+            return;
+        }
+        if !taskkill_tree(self.pid) {
+            let _ = self
+                .child
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .kill();
+        }
+        let _ = wait_bounded(&self.child, KILL_WAIT);
+    }
+}
+
+/// `taskkill /T /F` on `pid` and its descendants: whether it ended them.
+#[cfg(windows)]
+fn taskkill_tree(pid: u32) -> bool {
+    match proc::cmd("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .output()
+    {
+        Ok(output) if output.status.success() => true,
+        Ok(output) => {
+            tracing::debug!(stderr = %String::from_utf8_lossy(&output.stderr), "taskkill failed; falling back to Child::kill");
+            false
+        }
+        Err(e) => {
+            tracing::debug!(%e, "taskkill failed; falling back to Child::kill");
+            false
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn taskkill_tree(_pid: u32) -> bool {
+    false
+}
+
+/// Waits at most `bound` for `child` to end, without holding its lock across the wait: its exit, or `None`.
+pub(crate) fn wait_bounded(child: &Mutex<Child>, bound: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + bound;
+    loop {
+        match child
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_wait()
+        {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) => {}
+            Err(e) => {
+                tracing::debug!(%e, "agent wait failed");
+                return None;
+            }
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
 
 /// A line for the writer thread, and the way back to the caller that may wait for the result.
 struct Job {
@@ -247,36 +324,30 @@ impl LineProcess {
         self.pid
     }
 
+    /// What ends this process tree without the lock of the handle that owns it (S-RS-6).
+    pub fn killer(&self) -> ProcessKiller {
+        ProcessKiller {
+            child: self.child.clone(),
+            pid: self.pid,
+        }
+    }
+
     /// S-VM-4: what the CLI and everything it started use now; `None` once the job is closed or when none was made.
     pub fn usage(&self) -> Option<proc::JobUsage> {
         self.job.usage()
     }
 
     pub fn kill_tree(&mut self) {
-        let job_closed = self.job.close();
-        #[cfg(windows)]
-        let tree_killed = job_closed
-            || match proc::cmd("taskkill")
-                .args(["/T", "/F", "/PID", &self.pid.to_string()])
-                .output()
-            {
-                Ok(output) if output.status.success() => true,
-                Ok(output) => {
-                    tracing::debug!(stderr = %String::from_utf8_lossy(&output.stderr), "taskkill failed; falling back to Child::kill");
-                    false
-                }
-                Err(e) => {
-                    tracing::debug!(%e, "taskkill failed; falling back to Child::kill");
-                    false
-                }
-            };
-        #[cfg(not(windows))]
-        let tree_killed = job_closed;
-        let mut child = self.child.lock().unwrap();
+        let tree_killed = self.job.close() || taskkill_tree(self.pid);
         if !tree_killed {
-            let _ = child.kill();
+            let _ = self
+                .child
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .kill();
         }
-        let _ = child.wait();
+        // S-RS-6: bounded, and without the child's lock across the wait (the reader polls it).
+        let _ = wait_bounded(&self.child, KILL_WAIT);
     }
 }
 
@@ -314,6 +385,57 @@ mod tests {
         );
         assert!(child.wait().unwrap().success());
         assert!(lines.iter().any(|line| line == "valid\n"));
+    }
+
+    /// A child of this test binary that ends after `AC_SLEEP_FIXTURE` ms (or at once without it).
+    fn fixture_child(sleep_ms: Option<u64>) -> Mutex<Child> {
+        let mut command = proc::cmd(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "agents::process::tests::sleep_fixture",
+                "--nocapture",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(ms) = sleep_ms {
+            command.env("AC_SLEEP_FIXTURE", ms.to_string());
+        }
+        Mutex::new(command.spawn().unwrap())
+    }
+
+    #[test]
+    fn sleep_fixture() {
+        if let Some(ms) = std::env::var("AC_SLEEP_FIXTURE")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+        {
+            thread::sleep(Duration::from_millis(ms));
+        }
+    }
+
+    // S-RS-6: ending an agent never waits for it without a bound.
+    #[test]
+    fn wait_bounded_gives_up_on_a_live_child() {
+        let child = fixture_child(Some(30_000));
+        let started = std::time::Instant::now();
+        assert!(wait_bounded(&child, Duration::from_millis(300)).is_none());
+        let waited = started.elapsed();
+        assert!(
+            waited >= Duration::from_millis(300) && waited < Duration::from_secs(5),
+            "gave up after {waited:?}"
+        );
+        let mut child = child.into_inner().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    // S-RS-6
+    #[test]
+    fn wait_bounded_returns_the_exit_of_an_ended_child() {
+        let child = fixture_child(None);
+        let status = wait_bounded(&child, Duration::from_secs(30));
+        assert!(status.is_some_and(|status| status.success()), "{status:?}");
     }
 
     #[test]
