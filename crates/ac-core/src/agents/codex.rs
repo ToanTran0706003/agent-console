@@ -32,6 +32,9 @@ pub struct CodexParseState {
     /// The ids of the questions of each `item/tool/requestUserInput` not answered yet: the answer is keyed by them.
     questions: HashMap<String, Vec<String>>,
     permissions: HashMap<String, Value>,
+    /// S-SW-11: the last snapshot that reached a limit (PROTOCOLS "Usage limits" X1): its `limitId` and the
+    /// `LimitReached` that a turn the limit stops ends with.
+    limit: Option<(Option<String>, AgentEvent)>,
 }
 
 pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
@@ -151,7 +154,7 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             && v["result"].get("rateLimits").is_some()
         {
             st.pending_rate_read = None;
-            out.extend(rate_limit_events(&v["result"]["rateLimits"]));
+            out.extend(snapshot(&v["result"]["rateLimits"], st));
         }
         return out.into_iter().map(Inbound::Event).collect();
     }
@@ -253,17 +256,31 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             );
         }
         "account/rateLimits/updated" => {
-            out.extend(rate_limit_events(&p["rateLimits"]));
+            out.extend(snapshot(&p["rateLimits"], st));
         }
         "turn/completed" => {
             let turn = &p["turn"];
+            // S-SW-11 (X2): a turn the usage limit stopped ends as that limit, not as an error; without a kept
+            // snapshot the limit has no window, reset or model.
+            let limited = turn["status"] == "failed"
+                && turn["error"]["codexErrorInfo"] == "usageLimitExceeded";
+            if limited {
+                out.push(st.limit.as_ref().map_or(
+                    AgentEvent::LimitReached {
+                        window: None,
+                        model: None,
+                        resets_at: None,
+                    },
+                    |(_, event)| event.clone(),
+                ));
+            }
             out.push(AgentEvent::TurnCompleted {
                 duration_ms: turn["durationMs"].as_u64(),
                 input_tokens: Some(st.turn_in),
                 output_tokens: Some(st.turn_out),
                 cost_usd: None,
             });
-            if turn["status"] == "failed" {
+            if turn["status"] == "failed" && !limited {
                 out.push(AgentEvent::Error {
                     message: turn["error"]["message"]
                         .as_str()
@@ -278,6 +295,8 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
         }
         // A retryable error is transient; the turn continues, so it must not flip the session to Error.
         "error" if p["willRetry"] == true => {}
+        // S-SW-11 (X3): the `turn/completed` after it carries the limit.
+        "error" if p["error"]["codexErrorInfo"] == "usageLimitExceeded" => {}
         "error" => {
             if let Some(message) = p["error"]["message"]
                 .as_str()
@@ -331,6 +350,58 @@ fn user_input_questions(params: &Value) -> Vec<(String, AskQuestion)> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A rate-limit snapshot (`account/rateLimits/updated` or the read reply): keeps a reached limit (S-SW-11, X1) and
+/// gives the account's windows. A per-model bucket (`limitId` other than `codex`) is no window of the account, so it
+/// gives no `RateLimit` (PROTOCOLS "Usage limits", decided in M15-T03).
+fn snapshot(limits: &Value, st: &mut CodexParseState) -> Vec<AgentEvent> {
+    let id = limits["limitId"].as_str();
+    match limits.get("rateLimitReachedType") {
+        Some(Value::String(kind)) => {
+            // `rate_limit_reached`: the window at 100 %, the later reset when both are; credits and spend caps
+            // (`workspace_*`) have no window or reset time.
+            let window = (kind == "rate_limit_reached")
+                .then(|| {
+                    ["primary", "secondary"]
+                        .into_iter()
+                        .map(|name| &limits[name])
+                        .filter(|w| w["usedPercent"].as_f64().is_some_and(|used| used >= 100.0))
+                        .max_by_key(|w| w["resetsAt"].as_i64())
+                })
+                .flatten();
+            st.limit = Some((
+                id.map(Into::into),
+                AgentEvent::LimitReached {
+                    window: window
+                        .and_then(|w| w["windowDurationMins"].as_u64())
+                        .map(window_name),
+                    model: id
+                        .filter(|id| *id != "codex")
+                        .and(limits["normalModelSlug"].as_str())
+                        .map(Into::into),
+                    resets_at: window
+                        .and_then(|w| w["resetsAt"].as_i64())
+                        .map(ts_to_rfc3339),
+                },
+            ));
+        }
+        // Not reached any more: clears a limit kept from the same bucket only.
+        Some(_)
+            if st
+                .limit
+                .as_ref()
+                .is_some_and(|(kept, _)| kept.as_deref() == id) =>
+        {
+            st.limit = None
+        }
+        // A sparse update without the field (or another bucket) leaves the kept limit as it is.
+        _ => {}
+    }
+    if id.is_some_and(|id| id != "codex") {
+        return vec![];
+    }
+    rate_limit_events(limits)
 }
 
 fn rate_limit_events(limits: &Value) -> Vec<AgentEvent> {
@@ -1008,7 +1079,7 @@ mod tests {
     use super::*;
     use crate::agents::{
         event::AgentEvent,
-        fixtures::{cli_to_host, host_to_cli, kind_name},
+        fixtures::{cli_to_host, host_to_cli, kind_name, CODEX_LIMIT_MODEL, CODEX_LIMIT_REACHED},
         Inbound,
     };
     use serde_json::{json, Value};
@@ -1466,5 +1537,149 @@ mod tests {
         assert_eq!(asked, 1);
         let error = result.expect_err("the pipe was closed: the task was not delivered");
         assert!(crate::agents::is_unsent(&error), "{error}");
+    }
+
+    fn limit_events(name: &str) -> Vec<AgentEvent> {
+        replay(name, &mut CodexParseState::default())
+            .into_iter()
+            .filter_map(|inbound| match inbound {
+                Inbound::Event(event) => Some(event),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn failed_turn(info: Value) -> String {
+        json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"failed",
+            "error":{"message":"You've hit your usage limit.","codexErrorInfo":info},"durationMs":5}}})
+        .to_string()
+    }
+
+    // S-SW-11
+    #[test]
+    fn codex_limit_reached_maps_to_limit_reached() {
+        let events = limit_events(CODEX_LIMIT_REACHED);
+        let at = events
+            .iter()
+            .position(|e| matches!(e, AgentEvent::LimitReached { .. }))
+            .expect("the failed turn ends as a limit");
+        // The window at 100 % gives the window and the reset; the account's bucket names no model.
+        assert_eq!(
+            events[at],
+            AgentEvent::LimitReached {
+                window: Some("five_hour".into()),
+                model: None,
+                resets_at: Some("2026-11-20T07:30:00Z".into()),
+            }
+        );
+        assert!(matches!(
+            events.get(at + 1),
+            Some(AgentEvent::TurnCompleted { .. })
+        ));
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Error { .. })));
+        // The account's windows still reach the status bar.
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, AgentEvent::RateLimit { .. }))
+                .count(),
+            2
+        );
+        // No snapshot kept: the limit has no window, reset or model.
+        let mut st = CodexParseState::default();
+        assert_eq!(
+            parse_line(&failed_turn(json!("usageLimitExceeded")), &mut st).first(),
+            Some(&Inbound::Event(AgentEvent::LimitReached {
+                window: None,
+                model: None,
+                resets_at: None,
+            }))
+        );
+    }
+
+    // S-SW-11
+    #[test]
+    fn codex_limit_model_specific() {
+        let events = limit_events(CODEX_LIMIT_MODEL);
+        assert!(events.contains(&AgentEvent::LimitReached {
+            window: Some("seven_day".into()),
+            model: Some("gpt-6.1-sol".into()),
+            resets_at: Some("2026-11-24T18:30:00Z".into()),
+        }));
+        // A per-model bucket is not the account's window: it does not reach the status bar.
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::RateLimit { .. })));
+        // Credits and spend caps have no reset time; the account's bucket and a bucket without a slug name no model.
+        for (snapshot, expected) in [
+            (
+                json!({"limitId":"codex","normalModelSlug":null,"rateLimitReachedType":"workspace_member_credits_depleted",
+                    "primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1_795_159_800_i64},"secondary":null}),
+                (None, None::<&str>, None),
+            ),
+            (
+                json!({"limitId":"codex_other","normalModelSlug":null,"rateLimitReachedType":"rate_limit_reached",
+                    "primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1_795_159_800_i64},"secondary":null}),
+                (Some("five_hour"), None, Some("2026-11-20T07:30:00Z")),
+            ),
+            (
+                json!({"limitId":null,"normalModelSlug":"gpt-6.1-sol","rateLimitReachedType":"rate_limit_reached",
+                    "primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1_795_159_800_i64},
+                    "secondary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":1_795_545_000_i64}}),
+                (Some("seven_day"), None, Some("2026-11-24T18:30:00Z")),
+            ),
+        ] {
+            let mut st = CodexParseState::default();
+            parse_line(
+                &json!({"method":"account/rateLimits/updated","params":{"rateLimits":snapshot}})
+                    .to_string(),
+                &mut st,
+            );
+            let (window, model, resets_at) = expected;
+            assert_eq!(
+                parse_line(&failed_turn(json!("usageLimitExceeded")), &mut st).first(),
+                Some(&Inbound::Event(AgentEvent::LimitReached {
+                    window: window.map(Into::into),
+                    model: model.map(Into::into),
+                    resets_at: resets_at.map(Into::into),
+                })),
+                "{snapshot}"
+            );
+        }
+        // A later snapshot from another bucket, or one without `rateLimitReachedType`, keeps the limit; the same
+        // bucket no longer reached clears it.
+        let update = |limits: Value| {
+            json!({"method":"account/rateLimits/updated","params":{"rateLimits":limits}})
+                .to_string()
+        };
+        let mut st = CodexParseState::default();
+        replay(CODEX_LIMIT_MODEL, &mut st);
+        for keeps in [
+            json!({"limitId":"codex","rateLimitReachedType":null,"primary":null,"secondary":null}),
+            json!({"limitId":"codex_gpt_6_1_sol","primary":{"usedPercent":40,"windowDurationMins":300,"resetsAt":1_795_159_800_i64}}),
+        ] {
+            parse_line(&update(keeps.clone()), &mut st);
+            assert_eq!(
+                parse_line(&failed_turn(json!("usageLimitExceeded")), &mut st).first(),
+                Some(&Inbound::Event(AgentEvent::LimitReached {
+                    window: Some("seven_day".into()),
+                    model: Some("gpt-6.1-sol".into()),
+                    resets_at: Some("2026-11-24T18:30:00Z".into()),
+                })),
+                "{keeps}"
+            );
+        }
+        parse_line(
+            &update(json!({"limitId":"codex_gpt_6_1_sol","rateLimitReachedType":null})),
+            &mut st,
+        );
+        assert_eq!(
+            parse_line(&failed_turn(json!("usageLimitExceeded")), &mut st).first(),
+            Some(&Inbound::Event(AgentEvent::LimitReached {
+                window: None,
+                model: None,
+                resets_at: None,
+            }))
+        );
     }
 }

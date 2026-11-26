@@ -255,7 +255,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-SW-8 | **ACCEPTED GAP**: Accepted gap: planned in M15-T07 |
 | S-SW-9 | **ACCEPTED GAP**: Accepted gap: planned in M15-T06 |
 | S-SW-10 | **ACCEPTED GAP**: Accepted gap: planned in M15-T04 |
-| S-SW-11 | **ACCEPTED GAP**: Accepted gap: planned in M15-T03 |
+| S-SW-11 | crates/ac-core/src/agents/claude.rs::claude_limit_rejected_maps_to_limit_reached<br>crates/ac-core/src/agents/claude.rs::claude_limit_model_specific<br>crates/ac-core/src/agents/claude.rs::claude_allowed_warning_is_not_a_limit<br>crates/ac-core/src/agents/claude.rs::limit_turn_is_not_error<br>crates/ac-core/src/agents/claude.rs::unknown_error_stays_error<br>crates/ac-core/src/agents/codex.rs::codex_limit_reached_maps_to_limit_reached<br>crates/ac-core/src/agents/codex.rs::codex_limit_model_specific |
 | S-SW-12 | **ACCEPTED GAP**: Accepted gap: planned in M15-T08 |
 | S-SW-13 | **ACCEPTED GAP**: Accepted gap: planned in M15-T08 |
 | S-SW-14 | **ACCEPTED GAP**: Accepted gap: planned in M15-T09 |
@@ -334,7 +334,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-SW-8: Accepted gap: planned in M15-T07
 - S-SW-9: Accepted gap: planned in M15-T06
 - S-SW-10: Accepted gap: planned in M15-T04
-- S-SW-11: Accepted gap: planned in M15-T03
+- S-SW-11: one part is still open, the rest is covered. The adapters end a turn that the CLI marks as stopped by a usage limit with `LimitReached` and not an Error, and the session ends WaitingInput (M15-T03); the limit kept with the session is planned in M15-T08, the card's "hạn mức" badge in M15-T11 and the limit notice in M15-T14.
 - S-SW-12: Accepted gap: planned in M15-T08
 - S-SW-13: Accepted gap: planned in M15-T08
 - S-SW-14: Accepted gap: planned in M15-T09

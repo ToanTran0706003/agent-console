@@ -297,7 +297,7 @@ Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task
 - [x] M15-T00 Docs: SPEC §23 S-SW, ARCHITECTURE §17, plan (Q1–Q8 đã duyệt 23/11/2026), roadmap, accepted gaps
 - [x] M15-T01 Fixture hết hạn mức (tổng hợp từ kiểu dữ liệu của chính CLI, không gọi model) + PROTOCOLS "Usage limits"
 - [x] M15-T02 Migration 0026 (số trống kế tiếp): `session_conversations`, `handoffs`, `scheduled_sends`; kiểu dữ liệu, `Session.switch`, `AgentEvent` mới (DB)
-- [ ] M15-T03 Adapter báo `LimitReached` từ trường có cấu trúc; lượt hết hạn mức không phải Error
+- [x] M15-T03 Adapter báo `LimitReached` từ trường có cấu trúc; lượt hết hạn mức không phải Error
 - [ ] M15-T04 Bộ lập phiếu bàn giao (hàm thuần, bảng test) + map chế độ quyền
 - [ ] M15-T05 Dữ kiện git + `handoff_preview` + FakeApi
 - [ ] M15-T06 Chuyển agent: cất hội thoại cũ, resume hoặc mở mới, `session_switch_agent` + FakeApi (mất dữ liệu)
