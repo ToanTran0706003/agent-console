@@ -10,9 +10,11 @@ import { Icon } from "../../../ui/Icon";
 import { Menu, type MenuItem } from "../../../ui/Menu";
 import { Modal } from "../../../ui/Modal";
 import { Tooltip } from "../../../ui/Tooltip";
-import { formatResult, prettyJson, sqlBlock } from "./resultFormats";
+import { formatResult, sqlBlock } from "./resultFormats";
 import { RowStore } from "../resultPaging";
 import { copySelection, copySelectionParts, type CopyFormat } from "./copyFormats";
+import { GridFind, useGridFind } from "./GridFind";
+import { ValuePanel } from "./ValuePanel";
 import "./results-grid.css";
 
 // Mount ResultsGrid with a key per run to reset paging for each new result.
@@ -22,6 +24,10 @@ type Props = {
   columns: DbColumnMeta[];
   rows: (string | null)[][] | RowStore;
   table?: string;
+  quickFilters?: Record<string, string>;
+  initialQuickFocus?: string;
+  onQuickFilterChange?(column: string, value: string): void;
+  onQuickFilterApply?(column: string, clear: boolean, input: HTMLInputElement): void;
   hasMore: boolean;
   loadingMore?: boolean;
   onLoadMore?(): void;
@@ -100,12 +106,13 @@ export function ResultsGrid(props: Props): JSX.Element {
   return <Grid {...props} />;
 }
 
-function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, sort, onSort, sortDisabled, sql, label }: Props) {
+function Grid({ columns, rows: source, table, quickFilters, initialQuickFocus, onQuickFilterChange, onQuickFilterApply, hasMore, loadingMore, onLoadMore, sort, onSort, sortDisabled, sql, label }: Props) {
   const t = useT();
   const rows = useMemo(() => source instanceof RowStore ? source : new RowStore(source), [source]);
   const viewport = useRef<HTMLDivElement>(null);
-  const previewClose = useRef<HTMLButtonElement>(null);
+  const headerHeight = HEADER_HEIGHT + (onQuickFilterApply ? 32 : 0);
   const pendingFocus = useRef(false);
+  const quickFocus = useRef(initialQuickFocus);
   const pendingResizeFocus = useRef<Element | null>(null);
   const requestedLength = useRef<number | undefined>(undefined);
   const drag = useRef<{ pointer: number; x: number; width: number } | undefined>(undefined);
@@ -119,6 +126,17 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
   const [expanded, setExpanded] = useState<Cell>();
   const [menu, setMenu] = useState<MenuPosition>();
   const [picking, setPicking] = useState(false);
+  const [finding, setFinding] = useState(0);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
+  const { matches, searching } = useGridFind(rows, columns.length, findQuery, finding > 0);
+  const matchSet = useMemo(() => new Set(matches), [matches]);
+  const matchCell = (index: number) => ({ row: Math.floor(matches[index]! / columns.length), col: matches[index]! % columns.length });
+  const revealFind = useRef(false);
+  useLayoutEffect(() => {
+    if (searching) { setFindIndex(0); revealFind.current = true; }
+    else if (revealFind.current) { revealFind.current = false; if (matches.length) reveal(matchCell(0)); }
+  }, [matches, searching]);
   useEffect(() => () => { copyJob.current++; if (cellDrag.current) cancelAnimationFrame(cellDrag.current.frame); }, []);
 
   const initialWidths = useMemo(() => columns.map((column, index) => initialWidth(column, rows, index)), [columns, rows]);
@@ -156,7 +174,7 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
   }, []);
 
   const visibleRow = clamp(Math.floor(view.top / ROW_HEIGHT), 0, Math.max(0, rows.length - 1));
-  const rowEndVisible = Math.ceil((view.top + Math.max(0, view.height - HEADER_HEIGHT)) / ROW_HEIGHT);
+  const rowEndVisible = Math.ceil((view.top + Math.max(0, view.height - headerHeight)) / ROW_HEIGHT);
   const rowStart = Math.max(0, visibleRow - ROW_OVERSCAN);
   const rowEnd = Math.min(rows.length, Math.max(visibleRow + 1, rowEndVisible) + ROW_OVERSCAN);
   const visibleCol = clamp(columnEdge(layout.offsets, view.left, false) - 1, 0, columns.length - 1);
@@ -173,11 +191,11 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
 
   useEffect(() => {
     if (!hasMore || (requestedLength.current !== undefined && rows.length < requestedLength.current)) requestedLength.current = undefined;
-    if (!hasMore || loadingMore || !onLoadMore || view.height <= HEADER_HEIGHT ||
+    if (!hasMore || loadingMore || !onLoadMore || view.height <= headerHeight ||
         rowEndVisible + LOAD_AHEAD < rows.length || requestedLength.current === rows.length) return;
     requestedLength.current = rows.length;
     onLoadMore();
-  }, [hasMore, loadingMore, onLoadMore, rowEndVisible, rows.length, view.height]);
+  }, [hasMore, loadingMore, onLoadMore, rowEndVisible, rows.length, view.height, headerHeight]);
 
   function focusCell(cell: Cell) {
     const el = viewport.current!;
@@ -194,14 +212,10 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
     }
   });
 
-  useLayoutEffect(() => {
-    if (expanded) previewClose.current?.focus({ preventScroll: true });
-  }, [expanded]);
-
   function reveal(cell: Cell) {
     const el = viewport.current!;
     const y = cell.row * ROW_HEIGHT;
-    const bodyHeight = Math.max(ROW_HEIGHT, el.clientHeight - HEADER_HEIGHT);
+    const bodyHeight = Math.max(ROW_HEIGHT, el.clientHeight - headerHeight);
     if (y < el.scrollTop) el.scrollTop = y;
     else if (y + ROW_HEIGHT > el.scrollTop + bodyHeight) el.scrollTop = y + ROW_HEIGHT - bodyHeight;
     const x = layout.offsets[cell.col]!;
@@ -211,6 +225,17 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
     else if (end > el.scrollLeft + bodyWidth) el.scrollLeft = end - bodyWidth;
     readViewport(el);
   }
+
+  useLayoutEffect(() => {
+    const name = quickFocus.current;
+    if (name === undefined) return;
+    const col = columns.findIndex(column => column.name === name);
+    if (col < 0) { quickFocus.current = undefined; return; }
+    reveal({ row: 0, col });
+    const input = Array.from(viewport.current!.querySelectorAll<HTMLInputElement>("[data-quick-column]"))
+      .find(input => input.dataset.quickColumn === name);
+    if (input) { quickFocus.current = undefined; input.focus({ preventScroll: true }); }
+  });
 
   function choose(cell: Cell, extendFrom?: Cell) {
     setHasSelection(true);
@@ -242,9 +267,24 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
     else focusCell(tabCell);
   }
 
+  function moveFind(direction: number) {
+    if (!matches.length) return;
+    const index = (findIndex + direction + matches.length) % matches.length;
+    setFindIndex(index); reveal(matchCell(index));
+  }
+  function closeFind() {
+    setFinding(0); setFindQuery("");
+    choose(matches.length ? matchCell(Math.min(findIndex, matches.length - 1)) : selection.end);
+  }
+
   function onGridKey(e: KeyboardEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement;
-    if (e.defaultPrevented || composing(e) || !rows.length || target.closest('button, [role="separator"]')) return;
+    if (target.closest("input, textarea, [contenteditable=true]")) return;
+    if (e.defaultPrevented || composing(e) || target.closest('button, [role="separator"]')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      e.preventDefault(); e.stopPropagation(); setFinding(current => current + 1); return;
+    }
+    if (!rows.length) return;
     const coord = target.closest<HTMLElement>("[data-cell]")?.dataset.cell;
     const [row, col] = coord?.split(":").map(Number) ?? [tabCell.row, tabCell.col];
     const cell = { row: row!, col: col! };
@@ -314,10 +354,10 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
     if (!current || !el) return;
     current.frame = 0;
     const rect = el.getBoundingClientRect();
-    const dy = current.y < rect.top + HEADER_HEIGHT + 20 ? -ROW_HEIGHT : current.y > rect.bottom - 20 ? ROW_HEIGHT : 0;
+    const dy = current.y < rect.top + headerHeight + 20 ? -ROW_HEIGHT : current.y > rect.bottom - 20 ? ROW_HEIGHT : 0;
     const dx = current.x < rect.left + ROW_NUMBER_WIDTH + 20 ? -28 : current.x > rect.right - 20 ? 28 : 0;
     if (dy || dx) { el.scrollTop += dy; el.scrollLeft += dx; readViewport(el); }
-    const row = clamp(Math.floor((current.y - rect.top - HEADER_HEIGHT + el.scrollTop) / ROW_HEIGHT), 0, rows.length - 1);
+    const row = clamp(Math.floor((current.y - rect.top - headerHeight + el.scrollTop) / ROW_HEIGHT), 0, rows.length - 1);
     const col = clamp(columnEdge(layout.offsets, current.x - rect.left - ROW_NUMBER_WIDTH + el.scrollLeft, false) - 1, 0, columns.length - 1);
     setSelection({ anchor: current.anchor, end: { row, col } });
     if (dy || dx) current.frame = requestAnimationFrame(dragSelection);
@@ -375,9 +415,6 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
   }
 
   const previewValue = expanded && expanded.row < rows.length ? rows.row(expanded.row)[expanded.col] : undefined;
-  const previewType = expanded ? columns[expanded.col]?.type_name : undefined;
-  const preview = useMemo(() => previewValue != null && (previewType === "json" || previewType === "jsonb")
-    ? prettyJson(previewValue) : previewValue, [previewValue, previewType]);
   const rowCount = t("db.grid.rowCount", { n: rows.length }) + (hasMore ? ` · ${t("db.grid.more")}` : "");
   const spacer = colStart > 0
     ? <div aria-hidden="true" className="db-grid-col-spacer" style={{ width: layout.offsets[colStart] }} />
@@ -393,6 +430,8 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
         closePreview();
       }
     }}>
+      {finding > 0 && <GridFind query={findQuery} onChange={setFindQuery} index={findIndex} count={matches.length} searching={searching}
+        loaded={rows.length} hasMore={hasMore} focusKey={finding} onMove={moveFind} onClose={closeFind} />}
       <div ref={viewport} className="db-grid-viewport" role="grid" aria-label={label} aria-multiselectable="true"
         aria-rowcount={rows.length + 1} aria-colcount={columns.length + 1} tabIndex={rows.length ? -1 : 0}
         onScroll={e => {
@@ -405,13 +444,14 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
             const [row, col] = coord.split(":").map(Number);
             const y = row! * ROW_HEIGHT;
             const x = layout.offsets[col!]!;
-            const outside = y + ROW_HEIGHT <= el.scrollTop || y >= el.scrollTop + el.clientHeight - HEADER_HEIGHT ||
+            const outside = y + ROW_HEIGHT <= el.scrollTop || y >= el.scrollTop + el.clientHeight - headerHeight ||
               layout.offsets[col! + 1]! <= el.scrollLeft || x >= el.scrollLeft + el.clientWidth - ROW_NUMBER_WIDTH;
             if (outside) pendingFocus.current = true;
           }
           readViewport(el);
         }}
         onKeyDown={onGridKey} onContextMenu={e => {
+          if ((e.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return;
           e.preventDefault();
           const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]");
           if (cell) { const [row, col] = cell.dataset.cell!.split(":").map(Number); if (!selected(row!, col!)) choose({ row: row!, col: col! }); }
@@ -426,9 +466,9 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
         }} onPointerMove={moveSelection} onPointerLeave={moveSelection}
         onPointerUp={endSelection} onPointerCancel={endSelection} onLostPointerCapture={endSelection}>
         <div className="db-grid-canvas" role="presentation" style={{
-          width: layout.width, height: HEADER_HEIGHT + (rows.length + Number(Boolean(loadingMore))) * ROW_HEIGHT,
+          width: layout.width, height: headerHeight + (rows.length + Number(Boolean(loadingMore))) * ROW_HEIGHT,
         }}>
-          <div className="db-grid-line db-grid-head" role="row" aria-rowindex={1} style={{ height: HEADER_HEIGHT }}>
+          <div className={`db-grid-line db-grid-head${onQuickFilterApply ? " db-grid-head-filtered" : ""}`} role="row" aria-rowindex={1} style={{ height: headerHeight }}>
             <div className="db-grid-row-number" role="columnheader" aria-colindex={1} aria-label={t("db.grid.rowNumber")} style={{ width: ROW_NUMBER_WIDTH }}>
               <Tooltip content={t("db.grid.actions")}>
                 <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.grid.actions")}
@@ -477,6 +517,17 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
                       }} />
                   </span>
                 </Tooltip>
+                {onQuickFilterApply && <input type="text" className="input input-compact db-grid-quick-filter" data-quick-column={column.name}
+                  aria-label={t("db.grid.quickFilter", { name: column.name })} placeholder={t("db.grid.quickFilterHint")}
+                  value={quickFilters && Object.hasOwn(quickFilters, column.name) ? quickFilters[column.name] : ""} readOnly={sortDisabled}
+                  onChange={event => onQuickFilterChange?.(column.name, event.target.value)}
+                  onKeyDown={event => {
+                    if (event.defaultPrevented || composing(event) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+                    if (event.key === "Enter" || event.key === "Escape") {
+                      event.preventDefault(); event.stopPropagation();
+                      if (!sortDisabled) onQuickFilterApply(column.name, event.key === "Escape", event.currentTarget);
+                    }
+                  }} />}
               </div>;
             })}
           </div>
@@ -485,7 +536,7 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
             const values = rows.row(row);
             const rowSelected = hasSelection && row >= bounds.top && row <= bounds.bottom && bounds.left === 0 && bounds.right === columns.length - 1;
             return <div key={row} className="db-grid-line db-grid-row" role="row" aria-rowindex={row + 2}
-              style={{ top: HEADER_HEIGHT + row * ROW_HEIGHT, height: ROW_HEIGHT }}>
+              style={{ top: headerHeight + row * ROW_HEIGHT, height: ROW_HEIGHT }}>
               <div className="db-grid-row-number" role="rowheader" aria-colindex={1} aria-selected={rowSelected}
                 aria-label={t("db.grid.selectRow", { n: row + 1 })} style={{ width: ROW_NUMBER_WIDTH }}
                 onClick={() => selectRow(row, visibleCol)}>{row + 1}</div>
@@ -496,7 +547,7 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
                 const cellClass = value === null ? " db-grid-null" : "";
                 const alignClass = NUMBERS.has(columns[col]!.type_name) ? " db-grid-number" : "";
                 return <div key={col} role="gridcell" aria-colindex={col + 2} aria-selected={selected(row, col)} data-cell={`${row}:${col}`}
-                  tabIndex={sameCell(cell, tabCell) ? 0 : -1} className={`db-grid-cell db-grid-clip${cellClass}${alignClass}`}
+                  tabIndex={sameCell(cell, tabCell) ? 0 : -1} className={`db-grid-cell db-grid-clip${cellClass}${alignClass}${matchSet.has(row * columns.length + col) ? " db-grid-match" : ""}`}
                   style={{ width: layout.sizes[col] }}
                   onClick={e => choose(cell, e.shiftKey ? selection.end : undefined)}
                   onDoubleClick={() => expand(cell)}>{value ?? t("db.grid.null")}</div>;
@@ -504,16 +555,10 @@ function Grid({ columns, rows: source, table, hasMore, loadingMore, onLoadMore, 
             </div>;
           })}
           {loadingMore && <div className="db-grid-skeleton" role="status" aria-label={t("db.grid.loadingMore")}
-            style={{ top: HEADER_HEIGHT + rows.length * ROW_HEIGHT, height: ROW_HEIGHT }} />}
+            style={{ top: headerHeight + rows.length * ROW_HEIGHT, height: ROW_HEIGHT }} />}
         </div>
       </div>
-      {expanded && <section className="db-grid-preview" aria-label={t("db.grid.value")}>
-        <div className="db-grid-preview-head">
-          <span className="db-grid-clip">{t("db.grid.value")}</span>
-          <button ref={previewClose} type="button" className="btn btn-ghost btn-xs" onClick={closePreview}>{t("common.close")}</button>
-        </div>
-        <pre tabIndex={0} className={previewValue == null ? "db-grid-null" : undefined}>{preview ?? t("db.grid.null")}</pre>
-      </section>}
+      {expanded && <ValuePanel key={`${expanded.row}:${expanded.col}`} value={previewValue ?? null} onClose={closePreview} />}
       <div className="db-grid-footer">
         {copying ? <span role="status">{t("db.grid.copying")}</span> : <Tooltip content={rowCount} dismissOnEscape={!expanded}>
           <span className="db-grid-clip">{rowCount}</span>
