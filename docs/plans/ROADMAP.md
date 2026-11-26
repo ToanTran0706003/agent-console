@@ -295,7 +295,7 @@ Song song với M13 (∥M13, không chung file và không chờ task M13 nào đ
 Song song với M13 và M14 (∥M13/M14, không chung file và không chờ task M13/M14 nào đang mở): T01, T03, T04, T17. T03 sửa `agents/claude.rs` và `agents/codex.rs`, nên gộp sau M12-T03 (`spawn_read_only`) hoặc rebase lên nó. Các task còn lại dùng chung `model.rs`, `src-tauri/src/main.rs`, `ui/src/ipc/*` hoặc bindings: gộp sau các task IPC đang mở của M13/M14. Migration của T02 lấy số trống kế tiếp lúc gộp. Không test nào chạy CLI thật; test chạy thật (T17) chỉ dùng model rẻ và không bao giờ cố tình làm hết hạn mức. Q1–Q8 đã được người dùng duyệt theo mặc định đề xuất (23/11/2026). Mỗi task UI phải so với Claude desktop, Cursor, Conductor, Codex app, qua review tiếng Việt và review UX ngoài code review; không ship nút chết hay trạng thái làm dở.
 
 - [x] M15-T00 Docs: SPEC §23 S-SW, ARCHITECTURE §17, plan (Q1–Q8 đã duyệt 23/11/2026), roadmap, accepted gaps
-- [ ] M15-T01 Fixture hết hạn mức (tổng hợp từ kiểu dữ liệu của chính CLI, không gọi model) + PROTOCOLS "Usage limits"
+- [x] M15-T01 Fixture hết hạn mức (tổng hợp từ kiểu dữ liệu của chính CLI, không gọi model) + PROTOCOLS "Usage limits"
 - [ ] M15-T02 Migration (số trống kế tiếp): `session_conversations`, `handoffs`, `scheduled_sends`; kiểu dữ liệu, `Session.switch`, `AgentEvent` mới (DB)
 - [ ] M15-T03 Adapter báo `LimitReached` từ trường có cấu trúc; lượt hết hạn mức không phải Error
 - [ ] M15-T04 Bộ lập phiếu bàn giao (hàm thuần, bảng test) + map chế độ quyền

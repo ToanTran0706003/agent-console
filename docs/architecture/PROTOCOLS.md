@@ -621,3 +621,102 @@ Candidates measured and not chosen: the chat launch in plan mode (rows above); `
   remain a risk (9). This gate does not remove the other accepted risks (3–5).
 - T03 re-runs the live gate and records version, pass/ignore counts and pending checks in PROGRESS before claiming closure.
 - Not measured: an administrator's managed settings; an evidence folder created after the launch; a resume from another working directory (T08 resumes in the same one); the Codex sandbox (T01b).
+
+## Usage limits (M15-T01, 2026-11-26)
+
+Read offline, with no model call and no limit reached. Codex: codex-cli 0.171.0, `codex app-server generate-ts --out
+<temp dir>` with `CODEX_HOME` set to an empty temp folder, so no real login or config was read. Claude: claude 2.1.332,
+a native binary that ships no `.d.ts`; its zod schemas and helper functions were read from the binary with `grep -a`.
+The fixtures in `fixtures/protocol/limits/` are SYNTHETIC (see the README there). Below, **PROVED** means the field and
+its values are in the CLI's own types or code. A row stays **NOT PROVED** until a real line is captured: M15-T17 records
+one if a limit happens, and nobody reaches a limit on purpose.
+
+### Claude
+
+`rate_limit_info` of `{"type":"rate_limit_event","rate_limit_info":…,"uuid","session_id"}`, "emitted when rate limit
+info changes":
+- `status`: `allowed` | `allowed_warning` | `rejected`. The top-level status says whether requests are refused. A
+  `rejected` window inside `unifiedWindows` alone does not (the CLI's own description), so only the top-level field
+  counts.
+- `resetsAt`: integer epoch seconds. `utilization`: the used fraction of the window (above 1 is possible).
+- `rateLimitType`: `five_hour` | `seven_day` | `seven_day_opus` | `seven_day_sonnet` | `seven_day_overage_included` |
+  `overage`.
+- Also `overageStatus`, `overageResetsAt`, `overageDisabledReason`, `isUsingOverage`, `surpassedThreshold`,
+  `unifiedWindows` (`five_hour`, `seven_day`, `seven_day_overage_included`) and several `@internal` fields. None of them
+  decides a limit.
+
+A turn that a limit stops ends with an assistant message the CLI writes itself (`message.model` `<synthetic>`, text
+"You've hit your 5-hour limit · resets …"). Its `error` is one of `authentication_failed`, `oauth_org_not_allowed`,
+`account_on_hold`, `verification_required`, `billing_error`, `rate_limit`, `overloaded`, `invalid_request`,
+`model_not_found`, `server_error`, `unknown`, `max_output_tokens`, `cloud_credential_error`. Then comes a `result` with
+`is_error: true` and `api_error_status`, the HTTP status (429). Both messages also carry `@internal` fields: `api_error`
+(one value is `usage_limit_reached`), `api_error_type` and `api_error_code`. They are internal, so the app does not use
+them.
+
+Per model, from the CLI's own code: it classifies `five_hour` as the session limit, `seven_day` as weekly, and
+`seven_day_opus`, `seven_day_sonnet` and `seven_day_overage_included` as "model". Its labels for those three are "Opus
+limit", "Sonnet limit" and "Fable limit". On the `pro` and `enterprise` plans, though, it shows `seven_day_sonnet` as the
+weekly limit, and the stream does not name the plan.
+
+### Codex
+
+- `RateLimitSnapshot` comes in `account/rateLimits/updated` (`params.rateLimits`, a sparse rolling update) and in the
+  `account/rateLimits/read` reply. Its fields:
+  - `limitId`, `limitName`, and `normalModelSlug` ("Normal model whose display name and reasoning options describe this
+    quota alias");
+  - `primary` and `secondary`, each a `RateLimitWindow { usedPercent, windowDurationMins, resetsAt }`, with `resetsAt` in
+    epoch seconds;
+  - `credits`, `individualLimit`, `spendControlReached` and `planType`;
+  - `rateLimitReachedType`: `rate_limit_reached` | `workspace_owner_credits_depleted` |
+    `workspace_member_credits_depleted` | `workspace_owner_usage_limit_reached` | `workspace_member_usage_limit_reached`
+    | null.
+
+  The read reply also has `rateLimitsByLimitId`, "keyed by metered limit_id (for example, `codex`)".
+- `TurnError { message, codexErrorInfo, additionalDetails, misalignment }` comes on `turn/completed` (`turn.status`
+  `failed`, `turn.error`) and on the `error` notification (`{ error, willRetry, threadId, turnId }`). `codexErrorInfo`
+  values include `usageLimitExceeded`, `rateLimitExceeded`, `sessionBudgetExceeded`, `contextWindowExceeded`,
+  `serverOverloaded`, `{ responseTooManyFailedAttempts: { httpStatusCode } }` and `other`.
+- The CLI's own texts:
+  - "You've hit your usage limit. …";
+  - "You've hit your usage limit for <model>. Switch to another model now, …": the per-model case offers a model switch;
+  - "Your workspace is out of credits. …";
+  - "You hit your spend cap …".
+
+### Line → `LimitReached { window, model, resets_at }`
+
+| # | Line | Result | Status |
+|---|---|---|---|
+| C1 | Claude `rate_limit_event`, top-level `status: "rejected"` | Kept as the process's latest limit info until a later `rate_limit_event` replaces it. `window` = `rateLimitType` as it is, `resets_at` = `resetsAt` as RFC 3339 (missing → None), `model` by the rule below. | fields PROVED (2.1.332 schema); a real line NOT PROVED |
+| C2 | Claude `result` with `is_error: true` while the kept C1 still holds (no later `allowed` event, and its `resetsAt`, if any, still ahead) | `LimitReached` from C1, then `TurnCompleted`; no `Error`. | NOT PROVED: believed order C1, the error message, `result`. A second refused turn may bring no new C1, because the CLI emits one only when the info changes; the kept C1 covers that. |
+| C3 | Claude `result` with `is_error: true` and `api_error_status: 429`, or an assistant `error: "rate_limit"`, with no C1 that holds | Stays `Error`: an API-key 429 looks the same and has no reset time. | fields PROVED; fail closed |
+| C4 | Claude `status: "allowed"` or `"allowed_warning"` | `RateLimit` only, as today (S-ST-1, S-SW-13); never a limit. Replaces a kept C1. | PROVED (recorded fixtures) |
+| X1 | Codex snapshot with `rateLimitReachedType` non-null | Kept as the process's latest reached snapshot. For `rate_limit_reached`: `window` = `window_name(windowDurationMins)` of the window at `usedPercent` ≥ 100 (the one with the later `resetsAt` when both are), `resets_at` = its `resetsAt`. For the four `workspace_*` values, `window` and `resets_at` are None: credits or a spend cap have no reset time, so there is no Chờ. `model` by the rule below. | fields PROVED (0.171.0 types); a real line NOT PROVED |
+| X2 | Codex `turn/completed` with `turn.status: "failed"` and `turn.error.codexErrorInfo: "usageLimitExceeded"` | `LimitReached` from the kept X1 (none → all three None), then `TurnCompleted`; no `Error`. | values PROVED; a real line NOT PROVED |
+| X3 | Codex `error` notification with `willRetry: false` and `codexErrorInfo: "usageLimitExceeded"` | Nothing: X2 follows and carries the limit. | NOT PROVED: believed order `error`, then `turn/completed` |
+| X4 | Codex `codexErrorInfo` `rateLimitExceeded`, `sessionBudgetExceeded` or any other value | Stays `Error`. | values PROVED; NOT PROVED whether `rateLimitExceeded` is a usage limit with a reset time, so fail closed |
+
+**Per model** (`model` of `LimitReached`), fail closed:
+- Claude: `seven_day_opus` → `opus` and `seven_day_overage_included` → `fable` (the CLI's labels). Every other type →
+  None, `seven_day_sonnet` included, because on `pro` and `enterprise` the CLI itself calls it the weekly limit and the
+  stream does not say the plan.
+- Codex: a snapshot whose `limitId` is not `codex` and whose `normalModelSlug` is set → that slug. `limitId` `codex` (the
+  account's bucket), a null `limitId`, or no slug → None.
+
+### Consequences for M15 tasks
+
+- **T03** follows the table. Claude keeps C1 and emits `LimitReached` only at C2. Codex keeps X1 and emits it at X2;
+  neither X2 nor X3 emits `Error`. The window names are the ones `RateLimit` already uses (`rateLimitType`, or
+  `window_name` for Codex).
+- **DIFFERS** ("Open / unsure", item 1): a Codex snapshot alone does not end a turn as a limit. The turn error
+  `usageLimitExceeded` does, and the snapshot only gives the window, reset and model. `rateLimitExceeded` stays an Error.
+- **DIFFERS** (item 2): Claude's `seven_day_sonnet` is not per model (see above). Option 2 of S-SW-12 is offered for
+  Claude only on `seven_day_opus` and `seven_day_overage_included`, and for Codex only with a slug.
+- **New** (ARCHITECTURE §17 says nothing else in the adapters changes): a Codex per-model bucket arrives as its own
+  snapshot, with a `limitId` other than `codex`. Today `rate_limit_events` does not read `limitId`, so such a bucket
+  shows as the account's window in the status bar and would trigger the near-limit notice. Decide in T03: either emit
+  `RateLimit` only for `limitId` `codex` or null, or have T08 skip the other buckets for S-SW-13.
+- **T08:** a limit covers the catalog models whose id contains the Claude family (`opus`, `fable`), or whose slug equals
+  the Codex `normalModelSlug`. The first catalog model the limit does not cover is option 2.
+- **T09:** Chờ needs `resets_at`, and the Codex `workspace_*` types give none.
+- **T17:** if a limit happens during the live test, replace the synthetic file with the recorded lines (same name).
+  Never reach a limit on purpose.
