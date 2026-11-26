@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type Rea
 import type { DbConnection } from "../../bindings/DbConnection";
 import type { DbExplain } from "../../bindings/DbExplain";
 import type { DbRejection } from "../../bindings/DbRejection";
-import type { DbRun } from "../../bindings/DbRun";
+import type { DbUiRun as DbRun } from "./resultPaging";
 import type { DbStatement } from "../../bindings/DbStatement";
 import { formatDateTime, useT } from "../../i18n";
 import { useDbWorkspace, useDbMemory } from "../../state/dbWorkspace";

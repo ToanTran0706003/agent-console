@@ -634,7 +634,11 @@ preview tabs and speed search; TablePlus SELECT on open; ours adds catalog-wide 
 ## Phase 5: grid
 
 ### Task M17-T09 (U): Grid A: paging without O(n²), copy the selection, Ctrl+A, drag-select
-
+> NOTE (26/11): RowStore keeps immutable page references; append never visits old rows. The grid reuses virtualization, Menu and clipboard error handling. Copy uses the current range/whole row, or all loaded rows before a selection; Ctrl+C includes headers, Ctrl+Shift+C omits them. Large copies yield between frames and Esc cancels before clipboard write. Edge cases include branching stores, NULL versus empty CSV, spreadsheet-safe TSV, duplicate JSON names, exact int8 text and quoted identifiers/literals. Capture starts when a drag leaves its starting cell, preserving Chromium double-click; only one edge-scroll frame is pending.
+>
+> Decisions: INSERT requires the explicit quoted Data-tab target; DbColumnMeta has no origin OID, so query INSERT stays disabled under the plan default. [DataGrip](https://www.jetbrains.com/help/datagrip/export-data.html) offers selected-cell extractors/headers and [DBeaver](https://dbeaver.com/docs/dbeaver/Data-Viewing-and-Editing/) advanced copy/INSERT; this task provides the five planned selection formats with cancellable construction. R1 review removes repeated Copy verbs, fixes English singular counts and checks double-click/drag/Shift+click in real Chromium; evidence and gate totals live on BOARD.
+>
+> Scope deviations: DbQuery.tsx and DbData.tsx adopt the UI-local RowStore run type; DbData supplies its known table. resultFormats.ts exports existing CSV/Markdown escaping for reuse. ROADMAP/plan/TRACEABILITY are required bookkeeping. Self-review: no new SQL execution, IPC, dependency, secret log, persistence or production write path; INSERT is clipboard text only. Cancellation/unmount invalidates clipboard jobs, existing failure handling and environment labels remain. RowStore random lookup walks page nodes; T12 must measure scrolling and final clipboard string allocation. Screenshots use fake data and a mocked clipboard; real clipboard permissions are not claimed.
 **Files:** `ui/src/features/db/resultPaging.tsx`, `ui/src/features/db/resultPaging.test.ts` (new),
 `ui/src/features/db/grid/ResultsGrid.tsx`, `ui/src/features/db/grid/copyFormats.ts` (new),
 `ui/src/features/db/grid/copyFormats.test.ts` (new), `ui/src/features/db/grid/ResultsGrid.test.tsx`,
@@ -659,12 +663,12 @@ export function copySelection(format: CopyFormat, columns: DbColumnMeta[], store
 - Ctrl+A selects every loaded cell; mouse drag selects a range (auto-scrolls at the edges); Shift+click extends.
 - A copy over 50 000 cells is built in chunks between frames with "Đang sao chép…", and stays cancellable by Esc.
 
-- [ ] **Failing tests** (`// S-DB-16`): `resultPaging.test.ts`: `append_page_keeps_old_pages`,
+- [x] **Failing tests** (`// S-DB-16`): `resultPaging.test.ts`: `append_page_keeps_old_pages`,
   `hundred_pages_append_linear`; `copyFormats.test.ts`: `copy_formats_use_selection_with_headers` (table over five
   formats), `insert_quotes_literals_and_nulls`, `markdown_escapes_pipes`, `csv_quotes_commas_quotes_newlines`;
   `ResultsGrid.test.tsx`: `ctrl_a_selects_all_loaded`, `drag_selects_range`, `ctrl_c_copies_tsv_with_headers`,
   `insert_disabled_with_reason_for_multi_table_result`, `large_copy_reports_count_and_stays_responsive`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/db/grid src/features/db/resultPaging.test.ts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/db/grid src/features/db/resultPaging.test.ts`; `npm run check`.
 
 **Review:** scroll fps unchanged (T12 measures); copy correctness. **Benchmark:** DataGrip extractors and DBeaver's
 advanced copy; TablePlus copies as CSV/JSON/SQL. Ours covers the five common forms of the selection in one menu.
