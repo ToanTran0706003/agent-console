@@ -320,6 +320,7 @@ mod tests {
             team_limits: Default::default(),
             reconnect: None,
             watchdog_frozen: None,
+            switch: Default::default(),
             team: None,
             id: id.into(),
             project_id: "p".into(),

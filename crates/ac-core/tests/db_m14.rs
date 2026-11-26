@@ -53,7 +53,7 @@ fn migration_m14_keeps_rows() {
         let db = Db::open(&path).unwrap();
         let conn = db.conn();
         assert_eq!(rows(&conn, "hosts", None), hosts);
-        assert_eq!(rows(&conn, "sessions", None), sessions);
+        assert_eq!(rows(&conn, "sessions", Some(sessions[0].len())), sessions);
         conn.execute(
             "INSERT INTO backups(id, host_id, host_name, kind, reason, path, created_at)
              VALUES (?1, 'ssh:box', 'Box', 'work', 'manual', 'C:/backups/work', 'now')",

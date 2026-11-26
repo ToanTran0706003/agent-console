@@ -19,6 +19,7 @@ import type { ProjectKind } from "../bindings/ProjectKind";
 import type { QueuedWorker } from "../bindings/QueuedWorker";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { Session } from "../bindings/Session";
+import type { SwitchState } from "../bindings/SwitchState";
 import type { Settings } from "../bindings/Settings";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
@@ -76,6 +77,9 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
 
 
 /** The key of one login in a list of statuses: a provider and its login folder (`null`: the provider's own default folder). */
+/** `Session.switch` of a session that never switched and has no limit (S-SW-1); a new object each time. */
+export const noSwitch = (): SwitchState => ({ switched: false, limit: null, near_limit: null, scheduled: null, switch_back: null });
+
 export const statusKey = (provider: Provider, configDir: string | null) => `${provider}|${configDir ?? ""}`;
 
 export function defaultProjectWorkflow(): ProjectWorkflow {
@@ -342,6 +346,7 @@ function session(projects: Project[], id: string, projectId: string, repoId: str
     effort: null,
     context_usage: null,
     cost_usd: null,
+    switch: noSwitch(),
     parent_id: null,
     title,
     creature: slug,

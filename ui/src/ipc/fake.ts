@@ -95,7 +95,7 @@ import { t } from "../i18n";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 import { describeError } from "./errorText";
 import { FAKE_COMMANDS } from "./fake.commands";
-import { defaultProjectWorkflow, defaultSeed, fakeBigSource, statusKey, type FakeDbObject, type FakeDbRows, type Seed } from "./seed";
+import { defaultProjectWorkflow, defaultSeed, fakeBigSource, noSwitch, statusKey, type FakeDbObject, type FakeDbRows, type Seed } from "./seed";
 
 /** A few of the core's creature names (it has 30): enough for the browser demo, and the same `-2`, `-3` suffix when they run out. */
 const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
@@ -1550,6 +1550,7 @@ export class FakeApi implements Api {
       effort: null,
       context_usage: null,
       cost_usd: null,
+      switch: noSwitch(),
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     if (this.isRemoteTerminal(session)) this.startRemotePty(session);
@@ -1902,7 +1903,7 @@ export class FakeApi implements Api {
       ...structuredClone(lead), id, parent_id: null, team: { role: "worker", lead_id: lead.id },
       title: request.title, agent: request.agent, state: "working", auto_named: false,
       unread: false, last_seen_seq: null, pinned: false, created_at: now, updated_at: now,
-      context_usage: null, cost_usd: null,
+      context_usage: null, cost_usd: null, switch: noSwitch(),
     };
     this.sessions.push(worker);
     this.seed.transcripts[id] = [];

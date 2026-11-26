@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
@@ -7,16 +8,23 @@ use crate::agents::event::AgentEvent;
 use crate::model::{PermissionMode, Session, TeamRole, TranscriptItem, TranscriptPage, Worktree};
 use crate::{CoreError, Result};
 
-const SELECT: &str = "SELECT s.id, s.project_id, s.host_id, s.account_id, s.parent_id, \
+/// The session row; `Session.switch` comes from column 36 on (`agent_switch::COLUMNS`).
+static SELECT: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT s.id, s.project_id, s.host_id, s.account_id, s.parent_id, \
     s.title, s.creature, s.auto_named, s.agent, s.mode, s.state, s.work_status, \
     s.note, s.pinned, s.ticket, s.last_seq > s.seen_seq, s.created_at, s.updated_at, \
     w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path), \
     s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd, s.last_seen_seq, s.team_role, s.team_lead_id, \
-    s.ram_limit_mb, s.cpu_limit_pct, s.team_ram_limit_mb, s.team_cpu_limit_pct \
+    s.ram_limit_mb, s.cpu_limit_pct, s.team_ram_limit_mb, s.team_cpu_limit_pct, {} \
     FROM sessions s JOIN projects p ON p.id = s.project_id \
-    LEFT JOIN worktrees w ON w.id = s.worktree_id";
+    LEFT JOIN worktrees w ON w.id = s.worktree_id {}",
+        super::agent_switch::COLUMNS,
+        super::agent_switch::JOIN
+    )
+});
 
-fn decode<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
+pub(super) fn decode<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
     let text: String = row.get(index)?;
     serde_json::from_value(serde_json::Value::String(text))
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(e)))
@@ -61,6 +69,7 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
         ),
         reconnect: None,
         watchdog_frozen: None,
+        switch: super::agent_switch::switch_state(row, 36)?,
         team: match (
             row.get::<_, Option<String>>(30)?.as_deref(),
             row.get::<_, Option<String>>(31)?,
@@ -106,21 +115,22 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
 }
 
 pub(crate) fn list(conn: &Connection) -> Result<Vec<Session>> {
-    let mut stmt = conn.prepare(&format!("{SELECT} ORDER BY s.created_at, s.rowid"))?;
+    let mut stmt = conn.prepare(&format!("{} ORDER BY s.created_at, s.rowid", *SELECT))?;
     let rows = stmt.query_map([], session)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub(crate) fn team_workers(conn: &Connection, lead_id: &str) -> Result<Vec<Session>> {
     let mut stmt = conn.prepare(&format!(
-        "{SELECT} WHERE s.team_lead_id = ?1 AND s.team_role = 'worker' ORDER BY s.created_at, s.rowid"
+        "{} WHERE s.team_lead_id = ?1 AND s.team_role = 'worker' ORDER BY s.created_at, s.rowid",
+        *SELECT
     ))?;
     let rows = stmt.query_map([lead_id], session)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub(crate) fn get(conn: &Connection, id: &str) -> Result<Session> {
-    conn.query_row(&format!("{SELECT} WHERE s.id = ?1"), [id], session)
+    conn.query_row(&format!("{} WHERE s.id = ?1", *SELECT), [id], session)
         .optional()?
         .ok_or_else(|| CoreError::NotFound(format!("session {id}")))
 }
