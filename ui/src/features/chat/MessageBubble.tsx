@@ -32,7 +32,7 @@ function CodeBlock(props: { code: string; language: string; children: ReactNode;
   return (
     <div className="code">
       <div className="code-head"><span>{props.language || t("p4.code")}</span>
-      {props.language.toLowerCase() === "sql" && <button type="button" className="btn btn-ghost btn-xs" disabled={opening} aria-busy={opening}
+      {props.language.toLowerCase() === "sql" && <button type="button" className="btn btn-ghost btn-xs" style={{ marginLeft: "auto" }} disabled={opening} aria-busy={opening}
         onClick={() => void openSql()}>{t("db.ask.openSql")}</button>}
       <button type="button" className="btn btn-ghost btn-xs code-copy" onClick={() => copy(props.code, t("chat.copied"))}>
         {t("chat.copy")}

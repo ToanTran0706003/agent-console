@@ -7,7 +7,7 @@ import { Modal } from "../../../ui/Modal";
 import { Tooltip } from "../../../ui/Tooltip";
 import { fold } from "../../settings/filter";
 
-export function SessionPicker({ onClose, onPick, disabled, children }: { onClose(): void; onPick(id: string, name: string): void; disabled?: boolean; children?: ReactNode }) {
+export function SessionPicker({ onClose, onPick, disabled, children, title }: { onClose(): void; onPick(id: string, name: string): void; disabled?: boolean; children?: ReactNode; title?: string }) {
   const t = useT(); const id = useId(); const [filter, setFilter] = useState("");
   const sessions = Object.values(useSessions(state => state.byId)).filter(session => session.mode === "chat")
     .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
@@ -15,11 +15,11 @@ export function SessionPicker({ onClose, onPick, disabled, children }: { onClose
   const project = (id: string) => projects.find(item => item.id === id)?.name ?? "";
   const agent = (name: string) => t(name === "codex" ? "agent.codex" : "agent.claude");
   const matches = sessions.filter(session => fold(`${session.title} ${project(session.project_id)} ${agent(session.agent)}`).includes(fold(filter)));
-  return <Modal title={t("db.ask.pick")} size="list" description={t("db.ask.notice")} closeLabel={t("common.close")} onClose={onClose}>
+  return <Modal title={title ?? t("db.ask.pick")} size="list" description={t("db.ask.notice")} closeLabel={t("common.close")} onClose={onClose}>
     {children}
     {sessions.length === 0 ? <>
       <p>{t("db.ask.noChats")}</p>
-      <button type="button" className="btn btn-primary btn-sm" onClick={() => { onClose(); useUi.getState().openCreate(); }}>{t("create.title")}</button>
+      <button type="button" className="btn btn-primary btn-sm" onClick={() => { onClose(); useUi.getState().openCreate(); }}>{t("p4.empty.create")}</button>
     </> : <>
       <input className="input" aria-label={t("db.ask.filter")} placeholder={t("db.ask.filter")} value={filter} onChange={event => setFilter(event.target.value)} />
       {matches.length === 0 && <p role="status">{t("db.ask.noMatches")}</p>}

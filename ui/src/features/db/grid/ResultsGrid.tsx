@@ -567,7 +567,7 @@ function Grid({ columns, rows: source, table, quickFilters, initialQuickFocus, o
         setMenu(undefined);
         if ("point" in menu && document.activeElement?.closest('[role="menu"]')) focusCell(tabCell);
       }} />}
-      {picking && <SessionPicker onClose={() => setPicking(false)} onPick={send} />}
+      {picking && <SessionPicker title={t("db.grid.pickSession")} onClose={() => setPicking(false)} onPick={send} />}
     </div>
   );
 }

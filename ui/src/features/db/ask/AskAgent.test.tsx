@@ -14,6 +14,7 @@ import { useDbWorkspace } from "../../../state/dbWorkspace";
 import { MessageBubble } from "../../chat/MessageBubble";
 import { AskAgentMenu, schemaForSql } from "./AskAgentMenu";
 import { SessionPicker } from "./SessionPicker";
+import { ResultsGrid } from "../grid/ResultsGrid";
 import type { DbCatalog } from "../../../bindings/DbCatalog";
 
 configure({ asyncUtilTimeout: 10_000 });
@@ -135,8 +136,18 @@ test("no_chat_session_offers_create", () => {
   renderWithApi(<SessionPicker onClose={() => {}} onPick={() => {}} />);
   act(() => useSessions.getState().upsert(mkSession({ mode: "terminal" })));
   expect(screen.getByText("Chưa có phiên chat")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Tạo worktree" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tạo phiên mới" }));
   expect(useUi.getState().createDialog.open).toBe(true);
+});
+
+// S-DB-16, S-DB-17: sharing the picker must preserve the result-send context.
+test("results_picker_has_result_title_and_never_sends_automatically", async () => {
+  const api = new FakeApi(); const send = vi.spyOn(api, "sessionSend"); const run = vi.spyOn(api, "dbRun");
+  renderWithApi(<ResultsGrid columns={[{ name: "id", type_name: "int4" }]} rows={[["1"]]} hasMore={false} label="Kết quả thử" sql="SELECT 1" />, api);
+  fireEvent.click(screen.getByRole("button", { name: "Thao tác kết quả" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Gửi cho agent…" }));
+  expect(screen.getByRole("dialog", { name: "Chọn phiên chat nhận kết quả" })).toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled(); expect(run).not.toHaveBeenCalled();
 });
 
 // S-DB-17
