@@ -294,7 +294,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-RS-8 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05b |
 | S-RS-9 | **ACCEPTED GAP**: Accepted gap: planned in M21-T02b |
 | S-RS-10 | **ACCEPTED GAP**: Accepted gap: planned in M21-T02a |
-| S-RS-11 | **ACCEPTED GAP**: Accepted gap: planned in M21-T10a and T10b |
+| S-RS-11 | **ACCEPTED GAP**: Accepted gap: M21-T10b must still prove speed budgets; T10a records the pre-M21 baseline |
 | S-RS-12 | **ACCEPTED GAP**: Accepted gap: planned in M21-T06a |
 | S-RS-13 | **ACCEPTED GAP**: Accepted gap: planned in M21-T05a and T06b |
 | S-RS-14 | **ACCEPTED GAP**: Accepted gap: planned in M21-T07a |
@@ -386,7 +386,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-RS-8: Accepted gap: planned in M21-T05b
 - S-RS-9: Accepted gap: planned in M21-T02b
 - S-RS-10: Accepted gap: planned in M21-T02a
-- S-RS-11: Accepted gap: planned in M21-T10a and T10b
+- S-RS-11: Accepted gap: M21-T10b must still prove speed budgets; T10a records the pre-M21 baseline
 - S-RS-12: Accepted gap: planned in M21-T06a
 - S-RS-13: Accepted gap: planned in M21-T05a and T06b
 - S-RS-14: Accepted gap: planned in M21-T07a

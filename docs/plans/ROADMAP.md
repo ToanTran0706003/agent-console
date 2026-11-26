@@ -421,7 +421,7 @@ Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (b�
 ### M21 — Chống đơ
 Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau một lúc dùng; "phải nhanh, không chậm rì") và audit code cùng ngày. Đặc tả SPEC §27 (S-RS-1..24). Lane R (Rust) và lane U (giao diện) chạy song song, mỗi lane làm tuần tự theo plan.
 - [x] M21-T00 Đặc tả §27, ngân sách tốc độ, truy vết, plan
-- [ ] M21-T10a Harness soak "đơ" + đo số nền trên main 3 lần (U)
+- [x] M21-T10a Harness soak "đơ" + đo số nền trên main 3 lần (U)
 - [ ] M21-T01a Sự kiện tới cửa sổ có nhịp, gộp, tự đồng bộ lại khi lỡ; input công cụ lớn chỉ gửi phần đầu (R, bảo mật)
 - [ ] M21-T01b Cửa sổ đọc lại sau khi đồng bộ; Hiện đầy đủ cho dòng công cụ bị cắt (R)
 - [ ] M21-T02a Output terminal và IPC không chờ phiên khác khởi động, lệnh kill hay DB (R)
