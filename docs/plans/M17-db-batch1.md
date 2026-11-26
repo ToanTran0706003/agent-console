@@ -772,6 +772,8 @@ the message and the run.
 
 ### Task M17-T12 (L): Close the milestone
 
+> NOTE (26/11 19:44, CEO APPROVED round 1): CEO approved `be380721` / `5bc7affa`, including the retained accepted memory gap and the tracked narrow-layout badge gap. The CEO re-run checkbox and ROADMAP task line are closed by the CEO merge gate: `merge.sh` runs `check.sh` on the merged tree and refuses the merge on any failure; numbers are recorded in the CEO MERGED line. These ticks reach main only if that gate passes. CEO owns its PDB sidecar, requires C: >=15 GiB, and directed no other change and no M18.
+
 > NOTE (26/11 19:36, CEO toolbar disposition): the pre-existing secondary environment pill clips at <=960 px because the hidden running controls retain their width (`DbQuery.tsx` 303-330, `db.css` 116). CEO approved deferral: primary PROD labels stay visible in the connection list, query tab and footer. Known narrow-layout gap is shown in `docs/design/audit/after-m17-workspace-light-en-960.png` and tracked once in IDEAS; fixing it later requires browser assertion RED and 960/1440 reshoots. No toolbar change in T12.
 
 > NOTE (26/11 19:36, fresh branch gate): integrated main `1b85307e` is clean; `rust_slot.sh -> t12-full-check-inner.sh -> leads/check.sh` exited 0 after the user resumed. `work/m17/t12-full-check.log`: 77 Rust result summaries, 2483 passed / 0 failed / 32 configured ignored; 277 UI files / 3373 tests passed (211.65 s), fmt/clippy/typecheck, 18 script tests, temporary-run cleanup and traceability (278 requirements, 0 missing, 68 accepted gaps). C: 17.872 -> 17.964 GiB. The added ignored construction probe was separately run for 10000 samples; no real user DB or live agent was used. Source tree is unchanged from the validated measurement/screenshot tree. Self-review reconfirmed the one-line Find reset preserves search/append cancellation and removes only a redundant empty-state commit; lazy locale values/order are equivalent, both languages load synchronously, and no IPC, SQL execution, credential/row persistence or dependency was added. Memory remains the explicit accepted 80/15 failure per CEO 16:59; every functional S-DB-10..17 planned gap is covered. The pre-existing secondary PROD badge clipping at 960 EN was reported to CEO; primary PROD labels remain visible. CEO review, its gate, final task/ROADMAP ticks, merge and cleanup are pending; this is not a task-complete claim.
@@ -796,8 +798,8 @@ the message and the run.
   first paint, 1 000-table catalog, scroll fps with 100 000 rows, working set with the view kept mounted, idle CPU).
 - [x] Screenshots light/dark at 1440×900 and 960×600 (`docs/design/audit/after-m17-*.png`).
 - [x] Every functional S-DB-10..17 planned gap removed; `node scripts/traceability.mjs --check` green. The cross-cutting memory-budget gap remains explicitly accepted by CEO 26/11 16:59.
-- [x] ARCHITECTURE §18 matches what was built. ROADMAP final tick is held for the CEO gate/approval below.
-- [ ] CEO re-runs `npm run check`.
+- [x] ARCHITECTURE §18 matches what was built. ROADMAP ticked under the CEO merge-gate condition above.
+- [x] CEO re-runs `npm run check` (closed by the CEO merge gate as recorded above).
 
 ---
 
