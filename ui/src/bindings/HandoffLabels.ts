@@ -15,4 +15,8 @@ since_other: string,
 /**
  * "Đã chạy {n} lệnh, sửa {m} file"
  */
-ran: string, };
+ran: string, 
+/**
+ * The worktree's uncommitted counts (S-SW-6 "Thay đổi"): "{staged}", "{changed}" and "{untracked}" (M15-T04).
+ */
+uncommitted: string, };

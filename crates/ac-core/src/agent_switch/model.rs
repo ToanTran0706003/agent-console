@@ -26,6 +26,8 @@ pub struct HandoffLabels {
     pub since_other: String,
     /// "Đã chạy {n} lệnh, sửa {m} file"
     pub ran: String,
+    /// The worktree's uncommitted counts (S-SW-6 "Thay đổi"): "{staged}", "{changed}" and "{untracked}" (M15-T04).
+    pub uncommitted: String,
 }
 
 /// Why a switch cannot happen now (S-SW-4, ARCHITECTURE §17.5).
