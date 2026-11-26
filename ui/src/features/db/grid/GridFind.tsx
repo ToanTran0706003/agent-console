@@ -11,7 +11,7 @@ export function useGridFind(rows: RowStore, columns: number, query: string, open
     const last = previous.current;
     const appending = last.open && open && last.query === query && last.columns === columns && rows.length > last.length;
     previous.current = { length: rows.length, columns, query, open };
-    if (!appending) setMatches([]);
+    if (!appending) setMatches(current => current.length ? [] : current);
     const needle = query.toLocaleLowerCase();
     if (!open || !needle) { setSearching(false); return; }
     let frame = 0; let cancelled = false; let row = 0; let col = 0;

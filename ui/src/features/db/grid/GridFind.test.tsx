@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ResultsGrid } from "./ResultsGrid";
+import { RowStore } from "../resultPaging";
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280);
@@ -8,6 +10,20 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 const columns = [{ name: "item", type_name: "text" }];
+
+// S-DB-16 — DB_CLIENT §1b: closed Find must not commit the entire grid again after each page.
+test("closed_find_does_not_add_a_grid_commit_after_appending_a_page", () => {
+  let commits = 0;
+  const frame = (rows: RowStore) => <Profiler id="result-grid" onRender={() => { commits++; }}>
+    <ResultsGrid columns={columns} rows={rows} hasMore={true} label="Kết quả" />
+  </Profiler>;
+  const rows = new RowStore([["first"]]);
+  const view = render(frame(rows));
+  const before = commits;
+  view.rerender(frame(rows.append([["next"]])));
+  expect(commits - before).toBe(1);
+});
+
 function find(rows: (string | null)[][], hasMore = false) {
   const view = render(<ResultsGrid columns={columns} rows={rows} hasMore={hasMore} label="Kết quả" />);
   const cell = screen.getAllByRole("gridcell")[0]!;
