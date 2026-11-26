@@ -1118,7 +1118,7 @@ Plan: `docs/plans/M17-db-batch1.md`. No new dependency.
   `features/db/ask/`. `App.tsx` keeps `DbView` mounted (`hidden`, `inert`) after its first open.
 
 ### 18.2 Data
-Migration (next free number): `ALTER TABLE db_connections ADD COLUMN environment TEXT NOT NULL DEFAULT 'none' CHECK
+Migration `0025_db_environment.sql`: `ALTER TABLE db_connections ADD COLUMN environment TEXT NOT NULL DEFAULT 'none' CHECK
 (environment IN ('none','dev','staging','prod'))`. The workspace is not in SQLite.
 
 ### 18.3 Types (`pgclient/model.rs`, ts-rs)
@@ -1139,7 +1139,7 @@ Idle, Failed { kind } }`, `DbConnectionState { id, status }`; `DbCatalog`, `DbCa
 
 ### 18.5 Rules
 - The prod check runs in the core on every run path: a `Prod` connection's run whose statements are not all reads is
-  refused with `ProdConfirm` unless `prod_confirm` equals the connection's database, before any statement.
+  refused with `ProdConfirm` unless `prod_confirm` equals the target `database` argument, before any statement.
 - No row value, password, connection string or error detail is persisted by the UI; the agent message of S-DB-17 holds
   schema, SQL, error and plan, never rows.
 - The catalog read is the only query the app sends by itself, read-only, on connect, on opening a database, on Làm mới and

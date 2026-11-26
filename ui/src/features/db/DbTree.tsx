@@ -279,7 +279,7 @@ export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, dat
       <div className="label-xs">{t("db.tree.recent")}</div><div className="db-recent-list">
         {recent.map(location => <Tooltip key={objectKey(location, connectionId)} content={`${location.database} · ${location.schema}.${objectLabel(location.object)}`}>
           <button type="button" className="btn btn-ghost btn-sm db-recent-item" onClick={() => onOpen(location)}
-            onDoubleClick={() => onOpen(location, true)}><Icon name="activity" size={12} /><span className="db-ellipsis">{location.schema}.{objectLabel(location.object)}</span></button>
+            onDoubleClick={() => onOpen(location, true)}><Icon name="clock" size={12} /><span className="db-ellipsis">{location.schema}.{objectLabel(location.object)}</span></button>
         </Tooltip>)}
       </div>
     </section>}
