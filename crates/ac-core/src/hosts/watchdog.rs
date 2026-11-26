@@ -727,6 +727,7 @@ pub(crate) struct History {
     last_rules: Vec<Rule>,
     measured: BTreeSet<(u32, u64)>,
     interval: Option<(u64, u64)>,
+    pub(crate) scanned: Option<Instant>,
 }
 impl History {
     fn report(
@@ -744,8 +745,10 @@ impl History {
             self.samples.clear();
             self.last_ms = None;
             self.clock_ticks = None;
+            self.scanned = None;
             return unknown(host);
         };
+        self.scanned = Some(Instant::now());
         if self
             .last_ms
             .is_some_and(|last| now < last || now - last > CPU_MAX_GAP_MS)
@@ -934,6 +937,22 @@ impl SamplerHandle {
     pub(crate) fn report(&self, host: &str) -> WatchdogReport {
         report_for(&self.db, host)
     }
+}
+
+/// S-OPS-11: the session tree ([`owner_of`]) of the last scan of `host`, while that scan is at most two scan periods
+/// old at `now`. `None` without one: no scan yet, a failed scan, or none for a while (the host is no longer watched,
+/// its watchdog is off), since a pid read then may belong to another process by now.
+pub(crate) fn session_tree(
+    db: &crate::db::Db,
+    host: &str,
+    now: Instant,
+) -> Option<Vec<(u32, String)>> {
+    let reports = db.2.lock().unwrap();
+    let (history, report) = reports.get(host)?;
+    let fresh = history
+        .scanned
+        .is_some_and(|at| now.saturating_duration_since(at) <= SCAN_PERIOD * 2);
+    (report.ok && fresh).then(|| report.owner.clone())
 }
 
 fn report_for(db: &Arc<crate::db::Db>, host: &str) -> WatchdogReport {

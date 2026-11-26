@@ -57,7 +57,7 @@ type Argv = fn(&Host, u16, u16) -> Result<(PathBuf, Vec<OsString>)>;
 /// A DNS server of the user's own on `0.0.0.0`, `::`, `*`, `127.0.0.1` or `::1` is listed like any other listener.
 ///
 /// ponytail: a user's DNS server bound to one specific address (not a wildcard, not 127.0.0.1) is hidden too.
-fn is_resolver(address: &str, port: u16) -> bool {
+pub(crate) fn is_resolver(address: &str, port: u16) -> bool {
     port == 53 && !matches!(address, "0.0.0.0" | "::" | "*" | "127.0.0.1" | "::1")
 }
 

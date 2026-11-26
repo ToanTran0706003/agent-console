@@ -1,7 +1,7 @@
 //! S-OPS-11: dev servers. The listening TCP ports of a host, each matched to the session that owns it. This computer
 //! reads `netstat.exe -ano` and matches the pid against the processes of each session's job (S-VM-4); a WSL or SSH host
-//! reads `ss -ltnH` through the host gate, and its owners stay unknown until M14-T11. Reading never opens or forwards a
-//! port: "Mở" is a separate click (S-VM-12).
+//! reads `ss -ltnHp` through the host gate and matches the pid against the session tree of the host's last watchdog
+//! scan (S-UB-10). Reading never opens or forwards a port: "Mở" is a separate click (S-VM-12).
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::Path;
@@ -78,24 +78,23 @@ pub fn parse_netstat_ano(stdout: &str) -> Vec<(ListeningPort, u32)> {
 }
 
 /// `ss -ltnHp`: like `ss -ltnH`, plus the `users:(("name",pid=N,fd=M))` field when the socket is the user's own (`ss`
-/// shows other users' sockets without it). One row per port.
+/// shows other users' sockets without it). One row per port. The pid is the line's last `pid=`: `ss` prints a process
+/// name as it is and before its own pid, so a process named `a",pid=1,` cannot pass a pid of its choosing (with
+/// several processes on one socket, the last one's).
 pub fn parse_ss_ltnp(stdout: &str) -> Vec<(ListeningPort, Option<u32>, Option<String>)> {
     let mut by_port = BTreeMap::new();
     for line in stdout.lines() {
         let Some((address, port)) = line.split_whitespace().nth(3).and_then(split_local) else {
             continue;
         };
-        let users = line
-            .split_once("users:((\"")
-            .map(|(_, rest)| rest.split(')').next().unwrap_or(""));
+        let users = line.split_once("users:((\"").map(|(_, rest)| rest);
         let program = users
             .and_then(|u| u.split_once('"'))
             .map(|(name, _)| name.to_owned())
             .filter(|name| !name.is_empty());
-        let pid = users.and_then(|u| {
-            u.split(',')
-                .find_map(|part| part.strip_prefix("pid=")?.parse().ok())
-        });
+        let pid = users
+            .and_then(|u| u.rsplit_once(",pid="))
+            .and_then(|(_, rest)| rest.split(',').next()?.parse().ok());
         by_port.entry(port).or_insert((address, pid, program));
     }
     by_port
@@ -110,6 +109,31 @@ pub fn parse_ss_ltnp(stdout: &str) -> Vec<(ListeningPort, Option<u32>, Option<St
                 pid,
                 program,
             )
+        })
+        .collect()
+}
+
+/// The dev servers of a WSL or SSH host from its `ss -ltnHp`. A socket's session comes only from `tree`, the session
+/// tree of the host's last watchdog scan ([`crate::hosts::watchdog::session_tree`]): a pid in it is that session's, a
+/// pid outside it belongs to no session of the app ("ngoài app"). Without a tree nothing is known, so no pid is given
+/// either. The system's resolvers are no dev servers.
+pub fn remote_rows(host_id: &str, stdout: &str, tree: Option<&[(u32, String)]>) -> Vec<DevServer> {
+    parse_ss_ltnp(stdout)
+        .into_iter()
+        .filter(|(port, ..)| !crate::hosts::ports::is_resolver(&port.address, port.port))
+        .map(|(port, pid, program)| {
+            let pid = pid.filter(|_| tree.is_some());
+            DevServer {
+                host_id: host_id.into(),
+                port: port.port,
+                address: port.address,
+                pid,
+                program,
+                session_id: tree
+                    .zip(pid)
+                    .and_then(|(tree, pid)| tree.iter().find(|(p, _)| *p == pid))
+                    .map(|(_, id)| id.clone()),
+            }
         })
         .collect()
 }
@@ -222,17 +246,24 @@ impl crate::Core {
                         .collect())
                 } else {
                     let host = self.hosts.get(host_id)?;
-                    Ok(crate::hosts::ports::host_ports(&host)?
-                        .into_iter()
-                        .map(|port| DevServer {
-                            host_id: host_id.into(),
-                            port: port.port,
-                            address: port.address,
-                            pid: None,
-                            program: port.process,
-                            session_id: None,
-                        })
-                        .collect())
+                    crate::hosts::ports::require_enabled(&host)?;
+                    // `-p` gives the pid of the SSH user's own sockets; the session comes from the watchdog's tree only.
+                    let (program, args) =
+                        crate::hosts::exec::host_argv(&host, None, "ss", &["-ltnHp"])?;
+                    let out = crate::hosts::ports::run_listing_with(
+                        crate::hosts::gate::HostGate::global(),
+                        &host,
+                        &program,
+                        &args,
+                        crate::monitor::remote::read_wsl_running,
+                    )
+                    .filter(|out| out.success)
+                    .ok_or_else(|| {
+                        crate::CoreError::Process("the host could not list its ports".into())
+                    })?;
+                    let tree =
+                        crate::hosts::watchdog::session_tree(&self.db, host_id, Instant::now());
+                    Ok(remote_rows(host_id, &out.stdout, tree.as_deref()))
                 }
             })
     }
@@ -299,7 +330,7 @@ mod tests {
             (rows[0].1, rows[0].2.as_deref()),
             (Some(4321), Some("node"))
         );
-        assert_eq!((rows[1].0.address.as_str(), rows[1].1), ("::", Some(99)));
+        assert_eq!((rows[1].0.address.as_str(), rows[1].1), ("::", Some(98)));
         assert_eq!((rows[2].1, rows[2].2.clone()), (None, None));
     }
 
@@ -402,5 +433,77 @@ mod tests {
                 .iter()
                 .all(|r| r.session_id.is_none() && r.host_id == "local"));
         }
+    }
+    // S-OPS-11
+    #[test]
+    fn owner_by_session_tree_only() {
+        let ss = "LISTEN 0 511 0.0.0.0:3000 0.0.0.0:* users:((\"node\",pid=4321,fd=20))\n\
+                  LISTEN 0 4096 [::]:5173 [::]:* users:((\"node\",pid=99,fd=3))\n\
+                  LISTEN 0 128 127.0.0.1:5432 0.0.0.0:*\n\
+                  LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*\n\
+                  LISTEN 0 511 0.0.0.0:8080 0.0.0.0:* users:((\"a\",pid=4321,\",pid=777,fd=3))\n";
+        // The last watchdog scan's session tree: 4321 runs under the tmux server of s1.
+        let tree = [(4321, "s1".to_string()), (4400, "s2".to_string())];
+        let rows = remote_rows("ssh:box", ss, Some(&tree));
+        let seen: Vec<_> = rows
+            .iter()
+            .map(|r| (r.port, r.pid, r.program.as_deref(), r.session_id.as_deref()))
+            .collect();
+        // In the tree: its session. Outside it: no session ("ngoài app"). No pid (another user's socket): unknown.
+        // The system resolver is no dev server.
+        assert_eq!(
+            seen,
+            [
+                (3000, Some(4321), Some("node"), Some("s1")),
+                (5173, Some(99), Some("node"), None),
+                (5432, None, None, None),
+                // ss prints a process name as it is: one named `a",pid=4321,` cannot borrow a pid of the tree.
+                (8080, Some(777), Some("a"), None),
+            ]
+        );
+        assert!(rows.iter().all(|r| r.host_id == "ssh:box"));
+    }
+
+    // S-OPS-11
+    #[test]
+    fn stale_scan_gives_no_owner() {
+        use crate::hosts::watchdog::{session_tree, History, WatchdogReport, SCAN_PERIOD};
+        let data = crate::testing::temp_dir();
+        let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        let now = Instant::now();
+        let put = |age: Duration, ok: bool| {
+            let mut history = History::default();
+            history.scanned = Some(now.checked_sub(age).unwrap());
+            let report = WatchdogReport {
+                host_id: "ssh:box".into(),
+                ok,
+                procs: vec![],
+                owner: vec![(4321, "s1".into())],
+                findings: vec![],
+                skipped: 0,
+            };
+            core.db
+                .2
+                .lock()
+                .unwrap()
+                .insert("ssh:box".into(), (history, report));
+        };
+        let tree = || session_tree(&core.db, "ssh:box", now);
+        assert_eq!(tree(), None, "no scan yet");
+        put(Duration::from_secs(5), true);
+        assert_eq!(tree(), Some(vec![(4321, "s1".to_string())]));
+        put(SCAN_PERIOD * 3, true);
+        assert_eq!(tree(), None, "a scan three periods old");
+        put(Duration::ZERO, false);
+        assert_eq!(tree(), None, "a failed scan");
+        // Without a tree no socket has an owner, and none reads "ngoài app": no pid is shown.
+        let ss = "LISTEN 0 511 0.0.0.0:3000 0.0.0.0:* users:((\"node\",pid=4321,fd=20))\n";
+        let rows = remote_rows("ssh:box", ss, None);
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.port, r.pid, r.session_id.as_deref()))
+                .collect::<Vec<_>>(),
+            [(3000, None, None)]
+        );
     }
 }
