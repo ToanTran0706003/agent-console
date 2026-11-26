@@ -1,5 +1,11 @@
 # M15 — Chuyển agent trong phiên (Switch agent in a session) Implementation Plan
 
+> **DROPPED — Đã bỏ 26/11/2026 (người dùng).** The user dropped the whole milestone, the switch and the limit part alike (limit
+> notice, 90 % warning, send at reset). T00–T06 are merged and stay on main as they are, dormant, not reverted;
+> no UI control calls them. T07 was finished but not merged: it is kept on branch `m15/t07-delivery` (4844226b)
+> as an archive. T11 is kept as a wip on branch `m15/t11-agent-menu`. Start no task of this plan; the text below
+> is the record of the design.
+
 One chat session can go on with the other agent (Claude ↔ Codex) and back, or with another account of the same agent
 when a usage limit stops it. It stays the same session: card, id, worktree, branch, transcript, ticket and permission
 settings. The app hands the work over with a brief it builds itself, from stored data, for no tokens, and the user sees
