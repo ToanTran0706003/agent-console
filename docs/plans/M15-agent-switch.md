@@ -415,15 +415,31 @@ handoff_preview(id: String, target: SwitchTarget, labels: HandoffLabels) -> Hand
   health and `auth::check` (no model call), only for the target agent.
 - `resume` is true when a parked row for `(session, target.agent, account_key)` has an `agent_ref`.
 
-- [ ] **Failing tests** (`// S-SW-4`, `// S-SW-6`):
+- [x] **Failing tests** (`// S-SW-4`, `// S-SW-6`):
   - `preview_collects_git_diff_stat_and_status` (a temp repo with a commit and dirty files);
   - `preview_has_no_side_effects` (no row, no process, transcript unchanged);
   - `preview_refuses_terminal_and_team_sessions`;
   - `preview_reports_target_not_signed_in` (fake auth);
   - `preview_resume_uses_since_section`;
   - `fake_handoff_preview` (`ui/src/ipc/fake.switch.test.ts`).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- agent_switch::facts agent_switch::service`;
+- [x] **Verify:** `cargo test -p ac-core --all-features -- agent_switch::facts agent_switch::service`;
   `npm --prefix ui test -- src/ipc/fake.switch.test.ts`; `npm run check`.
+> NOTE (26/11, CEO): red run with the interfaces and empty bodies: the six Rust tests failed on their assertions (no
+> brief, no `resume`, no git facts, `blocked` always none), and `fake.switch.test.ts` on the missing `handoffPreview`.
+> Green at the first run. `brief_input` reads the transcript and, for a session with a worktree, `git diff --stat
+> <base>...HEAD` (quotePath off, no external diff or textconv) and the porcelain status counts through the session's git
+> runner; no worktree, or a git that cannot answer, leaves them out. The account: `target.account_id`, else for the same
+> agent the current one (as `Core::switch_session_account` reads it), else the one of the agent's last parked
+> conversation (an account removed since falls back), else the provider's selected one. `handoff_preview` is a free
+> function in `service.rs` (`SwitchService` holds no state before T09). The refusals come in `SwitchBlock` order with the
+> CLI checks last: health (the last probe) and `auth::check` under the target account's login folder, for the target
+> agent only; only `LoggedOut` refuses, `Unknown` does not. The mode line restores the mode of the target agent's last
+> parked conversation (none for an account switch). Added `preview_blocks_in_order` (S-SW-3). The FakeApi's brief has
+> the original request and the next step only. Tests use stand-in CLIs (batch files) for both agents, never a real one.
+> Outside the list: `db/agent_switch.rs` (`parked`: every SQL of §17.2 lives there, ARCHITECTURE §17.1) and
+> `docs/product/TRACEABILITY.md` (the S-SW-3, 4, 6, 7 and 10 lines). Results: `agent_switch::` 29 passed; clippy
+> (`-p ac-core --all-targets`) and fmt clean; `fake.switch.test.ts` 3 passed; typecheck clean; traceability 278 covered
+> or accepted.
 
 ### Task M15-T06 (R): The switch
 

@@ -81,6 +81,9 @@ import type { DbHistoryEntry } from "../bindings/DbHistoryEntry";
 import type { DbPage } from "../bindings/DbPage";
 import type { DbRun } from "../bindings/DbRun";
 import type { DbStatement } from "../bindings/DbStatement";
+import type { HandoffLabels } from "../bindings/HandoffLabels";
+import type { HandoffPreview } from "../bindings/HandoffPreview";
+import type { SwitchTarget } from "../bindings/SwitchTarget";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
 export class TauriApi implements Api {
@@ -737,6 +740,10 @@ export class TauriApi implements Api {
 
   pickSavePath(defaultName: string, filters: SavePathFilter[]): Promise<string | null> {
     return save({ defaultPath: defaultName, filters });
+  }
+
+  handoffPreview(id: string, target: SwitchTarget, labels: HandoffLabels): Promise<HandoffPreview> {
+    return invoke("handoff_preview", { id, target, labels });
   }
 
   chatImage(sessionId: string, path: string): Promise<ChatImage> {
