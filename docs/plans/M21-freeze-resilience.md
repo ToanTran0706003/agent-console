@@ -1299,7 +1299,7 @@ Strings (`rs06`):
     - `queued_item_settles_a_queued_send`.
     - `another_queued_message_does_not_settle_it`.
   - `unsent.test.ts`: `in_flight_text_stays_on_disk_until_settled` (today's behaviour in the new shape).
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx src/features/chat/Composer.slash.test.tsx src/features/team/MeetingView.workers.test.tsx`; `node tools/e2e-soak.mjs --self-test`; `npm run check`. The last two UI files guard the approved UUID-only fixture updates; the separate preview observer proof covers the Send selector correction.
+- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx src/features/chat/Composer.slash.test.tsx src/features/team/MeetingView.workers.test.tsx`; `node tools/e2e-soak.mjs --self-test`; `npm run check`. The last two UI files guard the approved UUID-only fixture updates; the separate preview observer proof covers the Send selector correction. After review 1, the 7-file check passed again on merged main 95df2c54; the driver fix's full check is assigned to the CEO merge gate (21:16).
 
 > NOTE (27/11, CEO): the shared deadline proxy intentionally drops late answers. A `sessionSend` table row would also
 > time out quick palette and grid sends, which have no client id and could then be sent twice by the user. T06b keeps
@@ -1355,7 +1355,9 @@ Strings (`rs06`):
 > failures remain recorded (including 4 IPC answers over 2 s); the earlier ABAB verdict stays PASS.
 > Final self-check and all 18 script tests pass. Artifacts: `work/m21u/t06b-review1-proof*` and
 > `t06b-review1-{final-selftest,scripts}.*`. Per CEO 21:16, the merged-tree CEO gate supplies this fix's full check;
-> no separate full check or further freeze is authorized. Main 95df2c54 integration and 7-file UI check follow.
+> no separate full check or further freeze is authorized. Main 95df2c54 was merged as 12cce6b8 without conflicts;
+> both sides' plan/ROADMAP/TRACE were preserved and TRACE regenerated (318 requirements, 0 missing, 95 gaps).
+> All 7 named UI files passed on the merged tree: 155 tests in 34.92 s, no additional fixture edits.
 
 ### Task M21-T07a (U): The chat stays cheap while streaming and over hours
 
