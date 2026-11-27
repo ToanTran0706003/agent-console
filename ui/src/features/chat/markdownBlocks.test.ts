@@ -36,11 +36,13 @@ test("definitions_turn_the_split_off", () => {
 // S-RS-14: finishing a block cannot invalidate already memoised prefixes.
 test("done_blocks_are_stable_as_the_text_grows", () => {
   const text = ("A **paragraph**.\n\n- one\n\n- two\n\n1. numbered\n\n2. next\n\n> quote\n\n> continuation\n\n```ts\na\n\nb\n```\n\nNext.\n\n").repeat(26);
-  let previous: string[] = [];
-  for (let end = 0; end <= text.length; end++) {
-    const prefix = text.slice(0, end), result = splitMarkdownBlocks(prefix);
-    expect(result.done.slice(0, previous.length)).toEqual(previous);
-    expect(result.done.join("") + result.tail).toBe(prefix);
-    previous = result.done;
+  for (const sample of [text, text.replaceAll("\n", "\r\n")]) {
+    let previous: string[] = [];
+    for (let end = 0; end <= sample.length; end++) {
+      const prefix = sample.slice(0, end), result = splitMarkdownBlocks(prefix);
+      expect(result.done.slice(0, previous.length)).toEqual(previous);
+      expect(result.done.join("") + result.tail).toBe(prefix);
+      previous = result.done;
+    }
   }
 });

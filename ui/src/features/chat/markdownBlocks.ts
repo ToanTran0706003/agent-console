@@ -5,7 +5,7 @@ export function splitMarkdownBlocks(text: string): { done: string[]; tail: strin
   let start = 0, offset = 0, blank = false;
   let fence: { marker: string; length: number } | undefined;
   for (const raw of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
-    const line = raw.replace(/\r?\n$/, "");
+    const line = raw.replace(/\r?\n$|\r$/, "");
     const empty = /^[ \t]*$/.test(line);
     // A partial list marker must not finish the previous block before its next character arrives.
     const continuation = /^[ \t>]/.test(line) || /^(?:[-+*](?:\s|$)|\d+(?:[.)](?:\s|$)|$))/.test(line);
