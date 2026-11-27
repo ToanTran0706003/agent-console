@@ -1633,6 +1633,13 @@ Strings (`rs07`):
 
 ### Task M21-T07b (U): Background work that grows with use
 
+> HOLD (CEO 28/11 03:36): comparative judge2 PASS alone does not clear this task. Both task
+> busy-frame medians (104.6/104.9 ms) are worse than same-hour main (69.25/51.0 ms).
+> Diagnose the cause with source/raw-data inspection first, then only the granted bounded ablation
+> pairs after lane R's T04b gate (or an earlier explicit slot). No merge until cause or proof it is
+> unrelated, any needed fix, one fresh ABAB and CEO full gate. Earlier test/build evidence stays valid;
+> the verification checkbox is open for this performance HOLD.
+
 > NOTE (CEO 28/11 01:57): approved two additional files, `ui/src/features/chat/group.ts` and `ui/src/features/chat/group.incremental.test.ts` (20 files total). GREEN 189/190 exposed a real limitation: task history has no `user_message`, the helper's only checkpoint. Add a checkpoint before `task_started` with the existing no-open-work guard plus empty non-restored open state (including the tool run); leave the Meeting fixture and existing tests unchanged. First observe assertion RED, then prove every split of the 1 000-row task-only fixture and an existing chat fixture equals full grouping, task-only reuse, late-link full fallback and open-work guards. Explain both extra files in the commit. RED awaits its own slot after R's ABAB and before R's gate.
 
 > NOTE (CEO 28/11, 00:22): an approved 18th file is `ui/src/features/chat/Composer.test.tsx`,
@@ -1713,7 +1720,7 @@ type FlashOptions = { /* … */ key?: string };  // same key on screen → repla
     - `failing_reads_show_one_toast`. Red today: 20 toasts.
   - `flash.test.tsx`: `same_key_replaces_instead_of_stacking`.
   - `MeetingView.test.tsx`: `lead_append_reuses_earlier_task_blocks`: 1 000 history rows plus one appended row; the earlier task blocks are the same objects. Red today.
-- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
+- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
 
 > Verified (28/11, M21U): assertion RED before each implementation stage; final GREEN 13 files /
 > 232 tests and UI-only check.sh 288 files / 3 530 tests pass, with typecheck, 18 script tests
