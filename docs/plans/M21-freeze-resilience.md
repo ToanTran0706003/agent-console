@@ -950,14 +950,14 @@ pty_ack(session_id: String, subscription: u32, units: u32) -> ();
 - None while less than `FLOW_HIGH` is unacknowledged; typing echo never waits.
 - Acks: at most one per 64 KiB or per second, per terminal.
 
-- [ ] **Failing tests** (`// S-RS-5`):
+- [x] **Failing tests** (`// S-RS-5`):
   - **`pty.rs`:**
     - `reads_stop_at_high_and_resume_below_low`. Red: no flow control.
     - `unacknowledged_output_for_5s_loses_the_subscription` (seam 200 ms). Red.
   - **Settings:** `terminal_validate_bounds` (100 001 refused) and `stored_scrollback_over_cap_reads_as_100000`. Red.
   - **UI:** `acks_after_64k_parsed_or_1s`, `never_acks_before_xterm_parsed`. Red.
   - **Guards:** `no_subscriber_never_pauses`, `typing_echo_is_never_held`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: settings_blocks::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
+- [x] **Verify:** `cargo test -p ac-core --all-features -- pty:: settings_blocks::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
 
 > NOTE (28/11, CEO): red runs before the code. Rust, with stubs (`watch_paced` was `watch`, `ack` did nothing, the
 > forwarder ignored its timeout, the cap was not used): `reads_stop_at_high_and_resume_below_low` failed with "the view
@@ -982,6 +982,10 @@ pty_ack(session_id: String, subscription: u32, units: u32) -> ();
 > Extra files: `crates/ac-core/src/settings.rs` (the read clamp and its test); `ui/src/features/terminal/TerminalStack.test.tsx`
 > and `TerminalView.test.tsx` (four expectations of `term.write` now name its parse callback); `docs/architecture/ARCHITECTURE.md`
 > (`pty_ack`).
+> Green (28/11 03:47-03:56, with main 97d509f6 merged in): the `--lib` tests of `pty::`, `settings_blocks::terminal` and
+> `settings::tests` (56) and `terminal_runtime` (28) pass, clippy `--workspace --all-targets` is clean, the UI tests of
+> `src/features/terminal`, `settings/panes/terminal` and `src/ipc` pass (61 files, 504 tests), the type check is clean.
+> No screenshots: nothing on screen changes (the Settings field only stops at 100 000).
 
 ### Task M21-T05a (R): Stop answers at once, then escalates; a send reaches the agent at most once
 
