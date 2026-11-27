@@ -436,6 +436,8 @@ export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?
 
 ### Task M20-T05 (U): Title bar, status ledger, layout rules
 
+> NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). Two chips still hard-code a space: `App.tsx:279` `Ctrl N` and `TitleBar.tsx:37` `Ctrl K`. Write `Ctrl+N` and `Ctrl+K`.
+
 **Files:**
 - App shell: `ui/src/app/App.tsx` (the grid; M21-T08a's error boundaries stay), `ui/src/app/TitleBar.tsx`,
   `ui/src/app/titlebar.css`, `ui/src/app/layout.css`.
@@ -821,6 +823,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 ### Task M20-T13 (U): New session dialog, palette, onboarding, confirm dialogs
 
+> NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The create button's chip hard-codes `Ctrl Enter` (`CreateWorktreeDialog.tsx:407`). Write `Ctrl+Enter`.
+
 **Files:**
 - `ui/src/features/create/CreateWorktreeDialog.tsx` and `create.css`.
 - `ui/src/features/palette/Palette.tsx` and `palette.css`.
@@ -859,6 +863,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 ---
 
 ### Task M20-T14 (U): Settings: five groups, rows in the right place
+
+> NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The UI scale hint hard-codes `Ctrl =`, `Ctrl -` and `Ctrl 0` (`panes/appearance/index.tsx:50`). Write `Ctrl+=`, `Ctrl+-` and `Ctrl+0`.
 
 **Files:**
 - Settings shell (`ui/src/features/settings/`): `registry.ts`, `SettingsNav.tsx`, `SettingsPage.tsx`, `filter.ts`, `settings.css`.
@@ -957,6 +963,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 ---
 
 ### Task M20-T16 (U): Settings › Phím tắt as a table
+
+> NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). `settings/shortcuts.ts` stores combos with spaces (`Ctrl Shift G`). The Phím column shows them as `Ctrl+Shift+G`.
 
 **Files:**
 - `ui/src/features/settings/panes/shortcuts/index.tsx`, `actions.ts`, `shortcuts.css` and `shortcuts.test.tsx`.
