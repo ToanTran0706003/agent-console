@@ -1018,12 +1018,12 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 
 **Latency:** one `Instant` store per inbound; the waiter polls every 100 ms per agent; the tick reads active agents only.
 
-- [ ] **Failing tests** (`// S-RS-7`, `// S-RS-8`):
+- [x] **Failing tests** (`// S-RS-7`, `// S-RS-8`):
   - `exit_is_seen_when_a_descendant_keeps_stdout_open`: fixture `orphan_stdout_fixture` in the `process.rs` tests, like `line_fixture`; `on_exit` ≤ 3 s. Red: about 30 s.
   - `silent_working_session_is_marked_stalled_then_cleared` (seams: `STALL_AFTER` 300 ms, `STALL_CHECK` 50 ms). Red: the stub never sets it.
   - `fake_seed_has_a_stalled_session`. Red.
   - **Guards:** `lines_before_exit_are_delivered_before_on_exit`, `on_exit_runs_once`, `session_waiting_for_permission_is_never_stalled`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- agents::process`; `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features export_bindings`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- agents::process`; `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features export_bindings`; `npm run check`.
 
 > NOTE (27/11, CEO): red run with the interfaces as stubs (`set_stall_timing` ignoring its values, no timer,
 > `stalled_since` never set, the exit seen as on `main`, the seed without `s-stalled`):
@@ -1069,7 +1069,28 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 > Verify results: the library suite 1 702/1 702 (with every `agents::process` test and `export_bindings`), 21 chat
 > test binaries all ok (`chat_stall` 11/11), fmt and clippy (`--workspace --all-targets --all-features -D warnings`)
 > clean, typecheck clean, UI 281 files after the seed updates (the 5 updated files 123/123, the other 276 unchanged and
-> passing); `npm run check` is the merge gate's. Freeze soak: pending.
+> passing); `npm run check` is the merge gate's.
+>
+> Freeze soak (10:35 same-hour ABAB, 21:06-21:19): four official 3-minute runs back to back, main fff7e3e0, T05b
+> 9d702574, main, T05b, each a release E2E build in `.target-m21` with its own fake. Every run completed with no probe
+> errors and no failed emits. `judge2.js` gives both T05b runs PASS; the second is the deciding one (02:02). One send of
+> 30 took 804 ms in T05b's first run; main's second run had one of 1 211 ms in the same hour, so it is the machine's.
+> The stall check reads nothing for an agent that spoke within `STALL_AFTER`. Raw CHECK exits are 1 in all four runs,
+> as on main: the IPC p95 misses its strict budget under this load.
+
+| Metric (ms except fraction/count) | Main 1 | T05b 1 | Main 2 | T05b 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 1634.4 | 1588.9 | 1514.4 | 1649.5 |
+| sessions_list p95 | 1634.0 | 1588.7 | 1515.2 | 1649.3 |
+| terminal p95 | 26.7 | 29.4 | 26.7 | 31.8 |
+| Send max | 66.8 | 804.4 | 1210.9 | 76.6 |
+| agent p95 | 523 | 309 | 625 | 466 |
+| busy frames median | 48.8 | 102.5 | 102.6 | 65.9 |
+| switch max | 182.1 | 172.9 | 186.8 | 183.4 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 12 | 6 | 6 | 16 |
+| session_open p95 (info) | 83.5 | 79.0 | 85.7 | 77.8 |
+| transcript_page p95 (info) | 37.4 | 44.3 | 44.1 | 24.1 |
 
 ### Task M21-T05c (R): "Agent không phản hồi" notice and the frozen banner in chat
 
