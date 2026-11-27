@@ -42,7 +42,7 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
     const answeredQuestions = new Set<string>();
     for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
       const event = items![i]!.event;
-      if (event.type === "question_answered") answeredQuestions.add(event.request_id);
+      if (event.type === "question_resolved") answeredQuestions.add(event.request_id);
       else if ((event.type === "permission_requested" && event.request_id === pending)
         || (event.type === "question_asked" && !answeredQuestions.has(event.request_id))) return event;
     }

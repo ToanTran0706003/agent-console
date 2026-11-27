@@ -45,7 +45,7 @@ async function arrivingCard(kind: "permission" | "question") {
 }
 
 function activityClock() {
-  const wall = Date.now(), monotonic = performance.now();
+  const wall = Date.now(), monotonic = Math.floor(performance.now());
   let elapsed = 0;
   vi.spyOn(Date, "now").mockImplementation(() => wall + elapsed);
   vi.spyOn(performance, "now").mockImplementation(() => monotonic + elapsed);
@@ -165,6 +165,36 @@ test("permission_keys_find_the_permission_beside_a_question_with_the_same_id", a
   tick(700);
   await user.keyboard("d");
   expect(answer).toHaveBeenCalledExactlyOnceWith("s-wait", "t09-request", { type: "deny", reason: null });
+});
+
+// S-RS-24: a resolved question no longer owns focus or disables an older permission's keys.
+test.each(["recent", "idle"])("resolved_question_leaves_the_pending_permission_reachable: %s", async state => {
+  const tick = activityClock();
+  const { api, user, box, arrive } = await arrivingCard("question");
+  const older = { seq: 90, at: new Date().toISOString(), event: {
+    type: "permission_requested" as const, request_id: "still-pending", tool: "Bash", input: { command: "git status" },
+    reason: null, deadline: new Date(Date.now() + 600_000).toISOString(),
+  } };
+  api.seed.transcripts["s-wait"]!.push(older);
+  act(() => useTranscript.getState().append("s-wait", older));
+  box.focus();
+  tick(1_500);
+  expect(arrive()).toHaveFocus();
+  await user.type(box, "x{Backspace}");
+  expect(box).toHaveValue("");
+  tick(state === "idle" ? 1_500 : 200);
+  const resolved = { seq: 101, at: new Date().toISOString(), event: {
+    type: "question_resolved" as const, request_id: "t09-request", answers: null, auto: false, app_closed: false,
+  } };
+  api.seed.transcripts["s-wait"]!.push(resolved);
+  act(() => useTranscript.getState().append("s-wait", resolved));
+  const permission = document.querySelector<HTMLElement>('.permcard:not(.askcard)[data-request-id="still-pending"]')!;
+  expect(state === "idle" ? permission : box).toHaveFocus();
+  await user.click(permission);
+  tick(700);
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  await user.keyboard("a");
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-wait", "still-pending", { type: "allow" });
 });
 
 // S-CH-1, S-CH-2: P4 column, Messenger D3 override and compact header.
