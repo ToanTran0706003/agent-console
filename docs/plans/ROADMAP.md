@@ -421,7 +421,7 @@ Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (b�
 ### M21 — Chống đơ
 Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau một lúc dùng; "phải nhanh, không chậm rì") và audit code cùng ngày. Đặc tả SPEC §27 (S-RS-1..24). Lane R (Rust) và lane U (giao diện) chạy song song, mỗi lane làm tuần tự theo plan.
 - [x] M21-T00 Đặc tả §27, ngân sách tốc độ, truy vết, plan
-- [ ] M21-T10a Harness soak "đơ" + đo số nền trên main 3 lần (U)
+- [x] M21-T10a Harness soak "đơ" + đo số nền trên main 3 lần (U)
 - [ ] M21-T01a Sự kiện tới cửa sổ có nhịp, gộp, tự đồng bộ lại khi lỡ; input công cụ lớn chỉ gửi phần đầu (R, bảo mật)
 - [ ] M21-T01b Cửa sổ đọc lại sau khi đồng bộ; Hiện đầy đủ cho dòng công cụ bị cắt (R)
 - [ ] M21-T02a Output terminal và IPC không chờ phiên khác khởi động, lệnh kill hay DB (R)
@@ -429,10 +429,10 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [ ] M21-T03 Phím terminal: một luồng ghi mỗi PTY, không đọc DB, không chặn khi pipe đầy (R, bảo mật)
 - [ ] M21-T04a Output terminal tự nối lại; báo tại chỗ khi không mở được, có Thử lại (R)
 - [ ] M21-T04b Kiểm soát luồng PTY ↔ xterm; cuộn tối đa 100 000 dòng (R)
-- [ ] M21-T05a Dừng trả lời ngay, buộc dừng sau 10 s, Khởi động lại agent; một tin chỉ tới agent một lần (R, tiền)
+- [x] M21-T05a Dừng trả lời ngay, buộc dừng sau 10 s, Khởi động lại agent; một tin chỉ tới agent một lần (R, tiền)
 - [ ] M21-T05b Biết agent thoát trong 3 s; đánh dấu agent im lặng (R)
 - [ ] M21-T05c Thông báo "Agent chưa phản hồi từ HH:mm" và băng "đóng băng" trong chat (R)
-- [ ] M21-T06a Hạn chờ cho các lệnh chặn bước kế tiếp, lỗi kèm Thử lại (U)
+- [x] M21-T06a Hạn chờ cho các lệnh chặn bước kế tiếp, lỗi kèm Thử lại (U)
 - [ ] M21-T09 Phím thường gõ trong terminal luôn vào terminal; thẻ chỉ lấy con trỏ khi ô soạn rảnh (U)
 - [ ] M21-T06b Tin gửi hiện ngay, "Đang gửi…" sau 300 ms, trạng thái chưa rõ + Gửi lại không trùng (U, tiền)
 - [ ] M21-T07a Markdown theo khối khi stream; thẻ xin quyền nhẹ; giới hạn dòng của phiên đang mở (U)

@@ -482,7 +482,180 @@ MiB per process, each cell start / loaded / final recovery; all-process sums are
 
 Evidence: `t12-native-detachedfix{1,2,3,control}.json`, `t12-detached-fix{1,2,3,control}.log`, `t12-memory-fix-summary.json`, `t12-find-fix-disk.log`; regression **6 files / 73 tests passed** (`t12-find-grid-green.log`). Final production bundle: eager DB growth **2,898 gzip bytes** (2,222-byte margin), DB closure **178,114 bytes**, both pass; `t12-bundle-find-fix.log`. Final typecheck/Vite build passes (`t12-production-build-find-fix.log`). Full gate and CEO review/approval/merge remain pending.
 
-## Not measured
+## M21 freeze soak
+
+`tools/e2e-soak.mjs` adds `MODE=freeze`. It measures the isolated release app (`com.agentconsole.e2e`, CDP9333), with
+only the repository's fake-agent executable. `logs_dir` must identify that E2E profile before settings are changed.
+The app uses fixture login folders; no real Claude/Codex, account, SSH or WSL is involved. Node22+ supplies the raw
+WebSocket driver; freeze mode needs no browser automation dependency.
+
+The default load is `CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`: ten replaying chat sessions, three cmd terminals running
+`for /L %i in (1,0,2) do @echo freeze-load-%i`, plus a quiet terminal for echo probes. Terminal GPU rendering is off.
+The five recorded text deltas come from `claude-partial.jsonl`; the recorded Write/result pair comes from
+`claude-stream-json-permission.jsonl`, repeated20 with distinct tool ids. The pair is inserted before the final text,
+so a delta can reach a frame before the recorded final response replaces its draft. There are no replay sleeps.
+`AC_FAKE_STAMP=1` prefixes every text delta at its native stdout write with `m21t<wall-clock-ms>x<sequence>` and keeps
+its original text. The flag is opt-in; other fake runs retain their original output.
+
+The loop runs in-page, including independent `settings_get` and `sessions_list` probes every250ms, even while earlier
+probes are outstanding; slow answers and every answer over2s are recorded. Idle chat sessions start their next turn there,
+without Node/CDP driving the load. rAF measures streaming frame intervals; a MutationObserver records each distinct
+stamped delta when its text is in the connected transcript DOM. This is stdout-to-DOM latency, not the older
+stdout-to-next-rAF measurement.
+
+Per the CEO's26/11 22:36 ruling, trusted keys use three short raw-CDP windows at0,1/3 and2/3 of a ten-minute run. No Network,
+Runtime or Log domain is enabled. Runtime.evaluate reads/installs page logic; Input.dispatchKeyEvent supplies trusted
+keys with their occurrence timestamps, so waiting on CDP cannot hide input delay. The connection is completely closed
+between windows. Each ten-minute window schedules100 composer keys at20keys/s independently of their CDP answers, measures
+ten idle-confirmed Send clicks, ten quiet-terminal keys500ms apart, and session switches through the palette.
+Each terminal marker is one distinct character: timing starts on its trusted keydown and ends when that character's
+count increases in xterm's rows. This excludes existing prompt text and measures one key rather than the ordering of
+several async PTY writes. Send timing
+starts at the in-page click and ends at the matching own transcript row. Switch timing starts at palette acceptance
+and ends on the next frame with the target title and content; palette search/preparation is excluded, as in e2e-perf.
+
+For runs shorter than ten minutes, the CEO's27/11 00:49 ruling moves the windows to0,1/4 and1/2 of the run and uses
+30 composer keys per window (90 total). Every other metric still has30 or more samples. Windows run sequentially,
+never overlap, and must all end by95% of the run (171s for CHECK3); otherwise CHECK fails as an invalid measurement.
+
+Composer uses PerformanceObserver `type: event`, keydown/input, durationThreshold16ms and8ms duration granularity.
+Report keys typed, entries seen, distinct keys at threshold, and their fraction. Multiple entries for one key use its
+largest duration; full-key percentiles rank the whole key population, with censored bounds for the unobserved prefix.
+Only keydown entries whose start matches a recorded typed key contribute to its duration. Unrelated palette chords
+remain in the raw entries-seen count and are reported separately as excluded entries.
+Below5% observed keys, p95 is written `< 16 ms (censored, k of n keys >= 16 ms)`. Missing entries are never filled with
+zero. Max is the largest observed duration, or not measured when there is no entry. Passing requires under5% at
+threshold and no more than the worst baseline fraction. See the [Event Timing specification](https://www.w3.org/TR/event-timing/).
+
+Every other metric reports n/median/p95/p99/max and requires at least30samples. Selected budget/regression statistics
+are: both IPC p95<=100ms and none>2s, terminal p95<=50ms, Send max<=100ms, stamped text p95<=50ms, streaming frame
+median<=17ms, switch max<=300ms. `CHECK=1 BASELINE=<json>` exits1 for a budget failure or regression above the worst of
+three complete10min baseline runs, and for missing samples, failed probes/emits or invalid baselines. BASELINE is a
+JSON object `{ "runs": [<run1>, <run2>, <run3>] }` with the same chat/terminal/tool/pace settings; preserve the raw run
+objects. A baseline budget overrun is evidence for the owning M21 fix, not a reason to relax the budget.
+
+Successful `session_open`, `session_transcript_page` and `session_send` calls are timed in-page for their per-command
+p99; the first two get at least30 explicit calls during the windows. `session_reconnect` is not measured: the core
+requires a remote disconnected session, outside this local fake scope. Permission/question are not measured because
+the repeated load has no interactive request. For unmeasured commands T06a keeps its starting value unless the
+core's own longer wait requires an increase under ruling8. Failed emits
+are counted from new bytes in the E2E logs (`agent-console.log.<date>`) including rotated files, expected0.
+
+The driver removes its observers/listeners/timers, sleeps only its own fake sessions, kills only its own PTYs and
+deletes only the folder-mode records it created. App process cleanup separately verifies PID birth and executable.
+Process command lines are never collected; legacy resource samples keep aggregate WebView figures and explicitly
+leave renderer subdivision unmeasured.
+
+### Baseline on pre-M21 main (27/11/2026, UTC+7)
+
+The release app comes from904e7b02; its app/core/UI source is identical to main52d99a64. Only the opt-in stamped
+fake agent differs. Node26.3.0 drives it. Each run starts a fresh native process on the same573-record fake profile
+(including the500 seeded sessions and5,000-event transcript), then returns to573 records after cleanup.
+The CEO reserved this capture window from other lane builds/tests. Resource snapshots during the three runs found
+no cargo/rustc process or active check gate; other agent sessions stayed open. This is not a claim that Windows was idle.
+
+| Metric (n / median / p95 / max, ms) | Run 1 | Run 2 | Run 3 |
+|---|---:|---:|---:|
+| settings_get | 1054 / 520.8 / 2497.0 / 4816.8 | 1047 / 561.6 / 2626.6 / 4065.1 | 1045 / 536.1 / 2619.2 / 4525.2 |
+| sessions_list | 1054 / 520.1 / 2500.9 / 4816.7 | 1047 / 574.5 / 2638.0 / 4064.9 | 1045 / 537.0 / 2619.0 / 4524.8 |
+| terminal | 30 / 26.7 / 50.6 / 58.2 | 30 / 33.3 / 54.7 / 59.1 | 30 / 32.1 / 50.2 / 60.2 |
+| send | 30 / 34.5 / 51.4 / 94.0 | 30 / 37.7 / 52.8 / 53.0 | 30 / 35.4 / 46.1 / 92.6 |
+| agent | 1270 / 139.0 / 484.0 / 1851.0 | 1260 / 156.5 / 623.0 / 1381.0 | 1220 / 149.5 / 392.0 / 1424.0 |
+| frames | 3623 / 106.4 / 121.2 / 148.0 | 3693 / 106.5 / 122.7 / 132.9 | 3653 / 106.8 / 122.7 / 167.8 |
+| switch | 36 / 149.0 / 176.6 / 187.5 | 36 / 148.7 / 198.1 / 199.9 | 36 / 152.5 / 171.0 / 172.1 |
+
+| Composer Event Timing | Run 1 | Run 2 | Run 3 |
+|---|---:|---:|---:|
+| Keys typed | 300.0 | 300.0 | 300.0 |
+| Entries seen | 600.0 | 601.0 | 600.0 |
+| Unrelated keydown excluded | 0.0 | 1.0 | 0.0 |
+| Keys >=16ms | 300.0 | 300.0 | 300.0 |
+| Fraction | 1.0 | 1.0 | 1.0 |
+| Median ms | 40.0 | 40.0 | 40.0 |
+| p95 ms | 48.0 | 56.0 | 48.0 |
+| Max ms | 64.0 | 56.0 | 64.0 |
+
+| Command | Run 1 n / p99 ms | Run 2 n / p99 ms | Run 3 n / p99 ms | Worst p99 × 3 ms |
+|---|---:|---:|---:|---:|
+| session_open | 30 / 76.5 | 30 / 84.8 | 30 / 75.8 | 254.4 |
+| session_transcript_page | 30 / 32.8 | 30 / 141.5 | 30 / 32.1 | 424.5 |
+| session_reconnect | not measured | not measured | not measured | starting value / core wait (ruling8) |
+| session_send | 2592 / 3245.4 | 2539 / 3329.7 | 2539 / 3294.2 | 9989.1 |
+| session_permission | not measured | not measured | not measured | starting value / core wait (ruling8) |
+| session_answer_question | not measured | not measured | not measured | starting value / core wait (ruling8) |
+
+| Run | elapsed s | load-loop Sends | IPC answers >2s | failed emits | CDP windows s |
+|---|---:|---:|---:|---:|---|
+| 1 | 601.4 | 2592 | 285 | 0 | 32.2, 67.2, 91.2 |
+| 2 | 601.5 | 2539 | 374 | 0 | 30.6, 69.6, 77.5 |
+| 3 | 602.3 | 2539 | 336 | 0 | 31.4, 75.2, 85.7 |
+
+Load-loop Sends count calls made by the automatic fake load, not completed agent turns. The raw `turns` counter
+counts idle candidates observed before the active-send guard, so it is not a throughput measurement.
+
+All three runs exceed both IPC p95 budgets and the2s tail rule, terminal p95, agent-text p95, streaming-frame median,
+and composer threshold coverage. All300 typed keys in each run are at/above16ms; composer therefore fails the
+under5% rule. Send max and switch max pass in every run. These are pre-existing main failures for later M21 tasks,
+not passing speed evidence for S-RS-11. The speed requirement remains open through T10b.
+
+The three original raw files remain byte-identical. Per CEO00:45, all statistics were recomputed with the fixed
+post-processing. Run2 has one palette keydown30,126ms after its last typed key: excluded from key durations while
+still counted in601 entries seen. All selected median/p95/max/fraction results remain identical after correction.
+Raw SHA-256 (dossier work/m21u/raw-analysis-proof.json also records the analysis-source hash):
+
+- baseline-1.json: `72826257bdb370446cf6fd34c43640f3ad212b76ac76cba8db9e01f848f1fee5`
+- baseline-2.json: `63fa68aad4f2b0fffdd46079fba9f1470f97b96a1b8f38c69961eb8df7cb1775`
+- baseline-3.json: `f2216734e110959d3bbb7b21c94755fc0a8ac69a32fcb004222388f884ff2f7e`
+
+Earlier smoke, multi-key echo, stale palette-selection and two build-contention runs are retained as diagnostics
+and excluded. One quiet trial is also excluded in full: Windows Kernel-General event1 recorded a2,104.8421ms clock
+advance at00:06:17.990, coinciding with ten negative native/browser clock samples. No sample was clamped or replaced.
+
+### Three-minute CHECK on unchanged main
+
+The corrected short-run capture completed in181.0s, with90 typed keys /180 entries /0 ignored entries,
+30 terminal and Send samples,36 switches, and30 explicit open/page calls. The windows were0.052–31.218s,
+45.011–97.044s and97.050–153.579s: no overlap and the last ends before171s. Cleanup returns573 records; failed emits0.
+
+| Metric | n | median ms | p95 ms | max ms |
+|---|---:|---:|---:|---:|
+| settings_get | 426 | 318.9 | 2009.6 | 3484.8 |
+| sessions_list | 426 | 325.3 | 2009.1 | 3484.5 |
+| terminal | 30 | 30.6 | 48.0 | 53.2 |
+| send | 30 | 29.7 | 54.0 | 57.5 |
+| agent | 465 | 107.0 | 653.0 | 1366.0 |
+| frames | 1237 | 102.9 | 115.1 | 158.5 |
+| switch | 36 | 148.8 | 171.9 | 173.8 |
+
+Composer p95=48ms, max=56ms; all90 keys are at/above16ms. IPC answers over2s: 46.
+`CHECK=1` exits1 for IPC p95/tail, agent text, frames and composer; agent p95=653ms also exceeds the worst baseline623ms.
+This proves the gate rejects the unchanged pre-M21 app; it is not a passing performance result. Terminal p95, Send max
+and switch max pass in this shorter capture. The earlier184.428s CHECK is excluded because its last window ran past
+the180s load; its raw file is retained as invalid-overrun-check-3min.json.
+
+
+
+### Earlier26/11 measurements
+
+The earlier baseline used paced30ms deltas and paced terminal output. Its composer measurement was keydown-to-rAF,
+which cannot be renamed Event Timing; the text figure ended on the next frame rather than DOM mutation. Keep those
+measurements as separate evidence (dossier `work/m21/baseline.md`); the new unpaced load is deliberately different.
+Recomputed from the original raw samples, each cell is n / median / p95 / max in ms:
+
+| Earlier paced run | settings_get | terminal DOM | Send DOM | agent DOM | frames | switch |
+|---|---:|---:|---:|---:|---:|---:|
+| Light | 30 / 3.1 / 12.5 / 24.4 | 30 / 12.0 / 30.0 / 31.0 | 30 / 5.3 / 7.8 / 9.8 | 302 / 39.0 / 48.0 / 50.0 | 5321 / 16.7 / 17.3 / 20.8 | 30 / 29.5 / 37.4 / 41.2 |
+| Heavy 1 | 30 / 2.5 / 4.3 / 7.7 | 30 / 13.0 / 52.0 / 53.0 | not valid (queued; excluded) | 299 / 33.0 / 47.0 / 53.0 | 5278 / 16.7 / 17.5 / 30.6 | 30 / 29.2 / 34.1 / 39.9 |
+| Heavy 2 | 30 / 3.3 / 27.2 / 49.4 | 30 / 14.5 / 31.0 / 54.0 | 30 / 6.5 / 13.1 / 32.3 | 315 / 35.0 / 94.0 / 132.0 | 4829 / 16.6 / 24.2 / 117.7 | 30 / 38.1 / 50.5 / 51.9 |
+
+The corrected Light Send samples were taken while its chat was confirmed idle; Heavy1 Send is excluded because the
+old async wait predicate did not await the idle check. Heavy2 uses its corrected idle-confirmed samples. Agent text
+uses each original sample's dom_ms; the older report used its later rAF value. Terminal Heavy1 p95=52ms and agent
+Heavy2 p95=94ms exceed their50ms budgets. The other measured selected statistics pass. sessions_list at250ms and
+Event Timing were not measured in that cohort, so no claim for their M21 criteria follows from it. Composer
+keydown-to-rAF p95 was14.8/16.3/15.0ms (Light/Heavy1/Heavy2), retained only as a separate older measurement.
+
+## Earlier scope limitations
 
 - Several transcripts open at once. The soak had one.
 - A truly cold start (first WebView2 start after a reboot).

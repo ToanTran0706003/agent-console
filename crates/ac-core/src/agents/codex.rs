@@ -1,8 +1,8 @@
 use super::{
     event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
     preview,
-    process::LineProcess,
-    ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, ModeChange, SpawnOptions,
+    process::{LineProcess, ProcessKiller},
+    ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, ModeChange, SpawnOptions, UNSENT,
 };
 use crate::model::{AgentModel, PermissionMode};
 use crate::{CoreError, Result};
@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     path::Path,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
     thread,
@@ -585,6 +585,8 @@ pub struct CodexHandle {
     effort: Option<String>,
     /// What each new turn is started with (S-PM-1).
     mode: PermissionMode,
+    /// Set by the exit callback: a wait for the thread ends then (S-RS-6).
+    exited: Arc<AtomicBool>,
 }
 
 impl CodexHandle {
@@ -597,6 +599,7 @@ impl CodexHandle {
             model: None,
             effort: None,
             mode: PermissionMode::Ask,
+            exited: Arc::new(AtomicBool::new(false)),
         }
     }
     pub fn spawn(opts: SpawnOptions, on_inbound: InboundFn) -> Result<CodexHandle> {
@@ -619,6 +622,8 @@ impl CodexHandle {
         let reader_process = Arc::downgrade(&process);
         let reader_state = state.clone();
         let reader_inbound = on_inbound.clone();
+        let exited = Arc::new(AtomicBool::new(false));
+        let exit_flag = exited.clone();
         let program = opts
             .program
             .as_deref()
@@ -689,6 +694,7 @@ impl CodexHandle {
                 }
             }),
             Box::new(move |code| {
+                exit_flag.store(true, Ordering::Release);
                 on_inbound(Inbound::Event(AgentEvent::Exited { code, run_id: None }))
             }),
         )?;
@@ -701,6 +707,7 @@ impl CodexHandle {
             model: opts.model,
             effort: opts.effort,
             mode: opts.permission_mode,
+            exited,
         };
         handle.request("initialize", json!({
             "clientInfo":{"name":"agent-console","title":null,"version":env!("CARGO_PKG_VERSION")},
@@ -746,6 +753,12 @@ impl CodexHandle {
         loop {
             if let Some(id) = self.state.lock().unwrap().thread_id.clone() {
                 return Ok(id);
+            }
+            // A Codex that ended starts no thread: nothing of the message went out (S-RS-6).
+            if self.exited.load(Ordering::Acquire) {
+                return Err(CoreError::Process(format!(
+                    "{UNSENT}: Codex exited before it started a thread"
+                )));
             }
             if Instant::now() >= deadline {
                 return Err(CoreError::Invalid("Codex did not start a thread".into()));
@@ -898,6 +911,10 @@ impl AgentHandle for CodexHandle {
 
     fn usage(&self) -> Option<crate::proc::JobUsage> {
         self.process.lock().ok()?.as_ref()?.usage()
+    }
+
+    fn killer(&self) -> Option<ProcessKiller> {
+        self.process.lock().ok()?.as_ref().map(LineProcess::killer)
     }
 
     fn shutdown(&mut self) {
@@ -1528,6 +1545,7 @@ mod tests {
             model: None,
             effort: None,
             mode: PermissionMode::Ask,
+            exited: Arc::new(AtomicBool::new(false)),
         };
         let mut asked = 0;
         let result = handle.send_gated("task", &[], false, &mut || {

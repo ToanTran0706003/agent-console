@@ -711,12 +711,16 @@ export class TauriApi implements Api {
   }
 
   // ---- M4 chat: send, queue, stop, permission ----
-  sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome> {
-    return invoke<SendOutcome>("session_send", { id, text, attachments, steer });
+  sessionSend(id: string, text: string, attachments: string[], steer: boolean, clientId?: string): Promise<SendOutcome> {
+    return invoke<SendOutcome>("session_send", { id, text, attachments, steer, clientId: clientId ?? null });
   }
 
   sessionStop(id: string): Promise<void> {
     return invoke<void>("session_stop", { id });
+  }
+
+  sessionAgentRestart(id: string): Promise<Session> {
+    return invoke<Session>("session_agent_restart", { id });
   }
 
   sessionQueueList(id: string): Promise<QueuedMessage[]> {

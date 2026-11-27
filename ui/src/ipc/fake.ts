@@ -2870,9 +2870,42 @@ export class FakeApi implements Api {
   private nextQueuedId = 1;
   private nextMessageId = 1;
 
-  async sessionSend(id: string, text: string, attachments: string[], steer: boolean): Promise<SendOutcome> {
-    this.log("sessionSend", id, text, attachments, steer);
-    return this.deliver(id, text, attachments, steer);
+  /** The core's `ChatRuntime::send_with_id` memory: per session, the answer of each client id, the last 64 (S-RS-13). */
+  private sentIds = new Map<string, Array<{ clientId: string; answer: { outcome: SendOutcome } | { error: unknown } }>>();
+
+  async sessionSend(id: string, text: string, attachments: string[], steer: boolean, clientId?: string): Promise<SendOutcome> {
+    // the id is logged only when given: the calls of every send without one read as before
+    this.log("sessionSend", id, text, attachments, steer, ...(clientId === undefined ? [] : [clientId]));
+    if (clientId === undefined) return this.deliver(id, text, attachments, steer);
+    const kept = this.sentIds.get(id) ?? [];
+    let answer = kept.find(entry => entry.clientId === clientId)?.answer;
+    if (!answer) {
+      try {
+        answer = { outcome: this.deliver(id, text, attachments, steer) };
+      } catch (error) {
+        answer = { error };
+      }
+      this.sentIds.set(id, [...kept, { clientId, answer }].slice(-64));
+    }
+    if ("error" in answer) throw answer.error;
+    return structuredClone(answer.outcome);
+  }
+
+  /** The core's `ChatRuntime::restart` (S-RS-6): the turn ends at once, the agent starts again on the same conversation. */
+  async sessionAgentRestart(id: string): Promise<Session> {
+    this.log("sessionAgentRestart", id);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank") throw new Error("[invalid] only a chat session's agent can restart");
+    this.cancelTurn(id);
+    for (const request_id of this.unanswered(id)) {
+      this.appendItem(id, { type: "permission_resolved", request_id, decision: { type: "deny", reason: "stopped" }, auto: true, app_closed: false });
+    }
+    this.moveTo(id, "sleeping");
+    const started = this.moveTo(id, "starting");
+    setTimeout(() => {
+      if (this.seed.sessions.find(s => s.id === id)?.state === "starting") this.moveTo(id, "waiting_input");
+    }, 300);
+    return started;
   }
 
   /** The core's `ChatRuntime::interrupt`: the notice says why, the state waits for the user, and the next queued message goes out. A session that runs no turn is left alone. */

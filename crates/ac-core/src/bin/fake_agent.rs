@@ -1,11 +1,25 @@
 use std::{
     fs::{self, OpenOptions},
     io::{self, BufRead, Read, Write},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
     thread,
 };
 
 use serde_json::Value;
+
+fn stamp_text(message: &mut Value, millis: u128, sequence: usize) {
+    if message["event"]["type"] == "content_block_delta"
+        && message["event"]["delta"]["type"] == "text_delta"
+    {
+        if let Some(text) = message["event"]["delta"]["text"].as_str() {
+            message["event"]["delta"]["text"] =
+                Value::String(format!("m21t{millis}x{sequence} {text}"));
+        }
+    }
+}
 
 fn matches(expected: &Value, actual: &Value) -> bool {
     if let Some(kind) = expected.get("type") {
@@ -84,10 +98,22 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .ok()
         .map(|path| OpenOptions::new().create(true).append(true).open(path))
         .transpose()?;
+    // AC_FAKE_HANG_AFTER=n (M21-T05a): after n printed lines the agent writes nothing more and reads nothing more, as a
+    // CLI that hangs: what the app writes then stays in the pipe.
+    let hang_after = std::env::var("AC_FAKE_HANG_AFTER")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok());
+    let hung = Arc::new(AtomicBool::new(false));
+    let reader_hung = hung.clone();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut log = log;
         for line in io::stdin().lock().lines() {
+            if reader_hung.load(Ordering::Acquire) {
+                loop {
+                    thread::park();
+                }
+            }
             let Ok(line) = line else {
                 break;
             };
@@ -127,6 +153,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .position(|row| row["_dir"] == "host->cli" && row["msg"]["type"] == "user")
         .unwrap_or(0);
     let mut from = 0;
+    let stamp = std::env::var("AC_FAKE_STAMP").is_ok_and(|value| value == "1");
     loop {
         for row in &rows[from..] {
             match row["_dir"].as_str() {
@@ -134,11 +161,29 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                     if let Some(pace) = pace {
                         thread::sleep(pace);
                     }
-                    writeln!(stdout, "{}", row["msg"])?;
+                    if stamp {
+                        let mut message = row["msg"].clone();
+                        stamp_text(
+                            &mut message,
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)?
+                                .as_millis(),
+                            printed,
+                        );
+                        writeln!(stdout, "{message}")?;
+                    } else {
+                        writeln!(stdout, "{}", row["msg"])?;
+                    }
                     stdout.flush()?;
                     printed += 1;
                     if crash_after == Some(printed) {
                         return Ok(3);
+                    }
+                    if hang_after == Some(printed) {
+                        hung.store(true, Ordering::Release);
+                        loop {
+                            thread::park();
+                        }
                     }
                 }
                 Some("host->cli") => {
@@ -182,8 +227,27 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::matches;
+    use super::{matches, stamp_text};
     use serde_json::json;
+
+    // Freeze measurements retain the text and identify each native write; this does not assert the speed budget.
+    #[test]
+    fn stamp_carries_wall_clock_and_preserves_unicode_text() {
+        let mut message = json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Xin chào"}}});
+        stamp_text(&mut message, 1795700000123, 7);
+        assert_eq!(
+            message["event"]["delta"]["text"],
+            "m21t1795700000123x7 Xin chào"
+        );
+    }
+
+    #[test]
+    fn stamp_leaves_tool_and_control_messages_unchanged() {
+        let mut message = json!({"type":"control_request","request":{"subtype":"can_use_tool"}});
+        let original = message.clone();
+        stamp_text(&mut message, 123, 1);
+        assert_eq!(message, original);
+    }
 
     // S-CX-1: the new context request must not release a replay's interrupt gate.
     #[test]
