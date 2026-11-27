@@ -65,7 +65,7 @@ test.each([false, true])("first project action also handles hidden projects (%s)
   const { user } = renderWithApi(<App />, api);
   const empty = await screen.findByTestId("shell-empty");
   expect(await within(empty).findByRole("heading", { name: "Thêm dự án đầu tiên" })).toBeInTheDocument();
-  expect(within(empty).getByText("Agent Console làm việc trong thư mục mã nguồn của bạn. Thêm một thư mục để bắt đầu phiên đầu tiên.")).toBeInTheDocument();
+  expect(within(empty).getByText("Termplex làm việc trong thư mục mã nguồn của bạn. Thêm một thư mục để bắt đầu phiên đầu tiên.")).toBeInTheDocument();
   expect(within(empty).queryByText("Ctrl N")).toBeNull();
   await user.click(within(empty).getByRole("button", { name: "Thêm dự án" }));
   expect(useUi.getState().dialog).toEqual({ kind: "addProject" });

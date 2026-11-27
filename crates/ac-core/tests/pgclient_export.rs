@@ -259,7 +259,7 @@ fn export_runs_read_only() {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let count: i64 = admin.query_one(
-                "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = $1",
+                "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'Termplex' AND datname = $1",
                 &[&database],
             ).await.unwrap().get(0);
             if count == 0 {
@@ -312,7 +312,7 @@ fn export_cancel_deletes_part_file() {
         let job = tokio::spawn(export);
         let deadline = Instant::now() + Duration::from_secs(5);
         let pid: i32 = loop {
-            let active = server.query_opt("SELECT pid FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = 'export_cancel' AND state = 'active' AND query LIKE 'FETCH %'", &[]).await.unwrap();
+            let active = server.query_opt("SELECT pid FROM pg_stat_activity WHERE application_name = 'Termplex' AND datname = 'export_cancel' AND state = 'active' AND query LIKE 'FETCH %'", &[]).await.unwrap();
             if let Some(active) = active { break active.get(0); }
             if job.is_finished() { panic!("export ended before its slow FETCH: {:?}", job.await); }
             assert!(Instant::now() < deadline, "export never reached PostgreSQL");

@@ -18,7 +18,7 @@ use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 use crate::state;
 
 /// The product name (S-GL-3): the toast titles and the tray use it.
-pub(crate) const APP_NAME: &str = "Agent Console";
+pub(crate) const APP_NAME: &str = "Termplex";
 
 /// How long after a toast the next focus of the window counts as the click on it.
 const CLICK_WINDOW: Duration = Duration::from_secs(60);
@@ -838,10 +838,10 @@ mod tests {
         );
         assert_eq!(
             test_text(Language::En),
-            ("Agent Console".to_string(), "Test notification".to_string())
+            ("Termplex".to_string(), "Test notification".to_string())
         );
         let vi = test_text(Language::Vi);
-        assert_eq!(vi.0, "Agent Console");
+        assert_eq!(vi.0, "Termplex");
         assert!(vi.1.starts_with("Thông báo"), "{}", vi.1);
     }
 

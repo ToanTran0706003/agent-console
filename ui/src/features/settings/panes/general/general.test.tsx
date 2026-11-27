@@ -69,7 +69,7 @@ it("PATH warnings check loaded commands and presets, describe the input and do n
   api.seed.settings.general = { ...api.seed.settings.general, open_in: [{ id: "custom-1", label: "Editor", program: "missing", args: ["{path}"] }] };
   const { user } = renderWithApi(<SettingsPage initialSection="general" />, api);
   const command = await screen.findByRole("textbox", { name: "App 1 command" });
-  const warning = await screen.findByText("Not found on PATH. Agent Console cannot open this app until the command resolves.");
+  const warning = await screen.findByText("Not found on PATH. Termplex cannot open this app until the command resolves.");
   expect(command).toHaveAttribute("aria-describedby", warning.id);
   expect(warning.querySelector("svg")).not.toBeNull();
   await user.clear(command);

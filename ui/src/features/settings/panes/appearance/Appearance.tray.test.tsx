@@ -12,7 +12,7 @@ it("offers 'minimize to tray on close', off by default, in its own Window group,
   const { api, user, container } = renderWithApi(<SettingsPage initialSection="appearance" />);
   const toggle = await screen.findByRole("switch", { name: "Thu nhỏ xuống khay khi đóng" });
   expect(toggle).toHaveAttribute("aria-checked", "false");
-  expect(screen.getByText("Khi bật, đóng cửa sổ chỉ ẩn Agent Console xuống khay hệ thống; các phiên vẫn chạy. Mở lại hoặc thoát từ biểu tượng ở khay.")).toBeInTheDocument();
+  expect(screen.getByText("Khi bật, đóng cửa sổ chỉ ẩn Termplex xuống khay hệ thống; các phiên vẫn chạy. Mở lại hoặc thoát từ biểu tượng ở khay.")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Cửa sổ" })).toBeInTheDocument();
   expect([...container.querySelectorAll("[data-settings-row]")].at(-1)?.getAttribute("data-row")).toBe("appearance.tray");
   await user.click(toggle);
