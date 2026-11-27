@@ -16,7 +16,7 @@ The app keeps every feature. What changes is how each screen looks, where each c
 - Plan written 26/11/2026. The user approved the demo and answered both decisions on 26/11/2026.
 - Position (user orders 27/11/2026: "làm xong chống đơ -> cập nhật giao diện mới rồi release app trước 1 bản",
   "tranh thủ nhất có thể"):
-  - M21 (Chống đơ), then this milestone, then M22, the first release. M18 and the rest wait until after M22.
+  - M21 (Chống đơ), then this milestone, then M22, the first release (`docs/plans/M22-first-release.md`). M18 and the rest wait until after M22.
   - Two Codex lanes run it (user approved 27/11/2026). Lane B starts at T01 while M21 still runs; M21's lane U
     becomes lane A after M21-T08b. See **Lanes and file owners**.
   - The displayed name becomes **Termplex** in T01b (user 27/11/2026). The identifier `com.agentconsole.app`, and
@@ -95,7 +95,8 @@ The app keeps every feature. What changes is how each screen looks, where each c
   M21, has a file in common with it. A lane with nothing ready may take the other lane's next ready task, after a
   CLAIM line on the BOARD. M21 goes first: when an M21 task and an M20 task change the same file, the M20 task
   waits or rebases, and it keeps every M21 state, button and test.
-- **M21-T10b** (lane R's closing soak) runs while no M20 task is open; its NOTE names the M20 tasks in the build.
+- **M21-T10b** (M21's closing soak, by M21U once lane R is done) runs as a quiet window: no M20 gate or heavy job
+  during it. Its NOTE names the M20 tasks already on the measured main.
 
 | Shared file | Owner | What other tasks may do |
 |---|---|---|
