@@ -959,6 +959,30 @@ pty_ack(session_id: String, subscription: u32, units: u32) -> ();
   - **Guards:** `no_subscriber_never_pauses`, `typing_echo_is_never_held`.
 - [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: settings_blocks::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
 
+> NOTE (28/11, CEO): red runs before the code. Rust, with stubs (`watch_paced` was `watch`, `ack` did nothing, the
+> forwarder ignored its timeout, the cap was not used): `reads_stop_at_high_and_resume_below_low` failed with "the view
+> was given 2097230 units", `unacknowledged_output_for_5s_loses_the_subscription` with 0 losses where 1 was expected,
+> `terminal_validate_bounds` with "accepted scrollback=100001" and `stored_scrollback_over_cap_reads_as_100000` with
+> 500000 against 100000; the guards passed (`no_subscriber_never_pauses` failed on its first run for a bug in the test,
+> the ended shell's backlog not counted, fixed before any code). UI, with the view as it was: the three
+> `TerminalView.flow` tests failed with no ack sent; `parsed_before_the_answer_is_acked_after_it` is the third, added
+> for choice (6). Choices:
+> (1) Only the Terminal tab's view is paced: `attach` uses `watch_paced`. Quick terminals and logins do not acknowledge,
+> so they `watch` as before and are never held.
+> (2) The backlog a paced view is given counts as owed: the view acknowledges it once xterm parsed it.
+> (3) The hold sits in the forwarder, before it takes its next read: the reader then waits on its 16-read channel, and
+> the program on the PTY. An acknowledgement, a newer view or a detach wakes it.
+> (4) The 5-second clock runs from the view's last acknowledgement (or its first unacknowledged output) and is looked at
+> only while held, so a hidden window that owes less than `FLOW_HIGH` is never dropped. A terminal killed while held
+> ends once its view answers or after `ACK_TIMEOUT`.
+> (5) A stored scrollback above the cap reads back as 100 000 in `SettingsService::get`; a write above it is refused.
+> The Settings field (`ui/src/features/settings/panes/terminal/index.tsx`, the plan's unverified file) stops at 100 000.
+> (6) The view acknowledges per open: what xterm parsed before the open's answer goes once the answer names the
+> subscription; an open that was replaced or went acknowledges nothing more.
+> Extra files: `crates/ac-core/src/settings.rs` (the read clamp and its test); `ui/src/features/terminal/TerminalStack.test.tsx`
+> and `TerminalView.test.tsx` (four expectations of `term.write` now name its parse callback); `docs/architecture/ARCHITECTURE.md`
+> (`pty_ack`).
+
 ### Task M21-T05a (R): Stop answers at once, then escalates; a send reaches the agent at most once
 
 **Where it is today:**

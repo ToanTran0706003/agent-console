@@ -2131,6 +2131,11 @@ export class FakeApi implements Api {
     this.dropPtySubscription(sessionId, subscription);
   }
 
+  /** S-RS-5: recorded only; the fake's shell never prints enough to be held. */
+  async ptyAck(sessionId: string, subscription: number, units: number): Promise<void> {
+    this.log("ptyAck", sessionId, subscription, units);
+  }
+
   /** Test helper (S-RS-4): the view of `sessionId` missed a chunk, so its subscription ends and the window hears `pty-lost`. */
   losePty(sessionId: string): void {
     const subscription = this.ptySubscriptions.get(sessionId);

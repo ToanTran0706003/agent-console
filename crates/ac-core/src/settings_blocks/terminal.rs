@@ -119,6 +119,9 @@ impl Default for TerminalSettings {
     }
 }
 
+/// The most lines of scrollback a terminal keeps (S-RS-5); a value stored before this cap reads back as the cap.
+pub const SCROLLBACK_MAX: u32 = 100_000;
+
 impl TerminalSettings {
     pub fn validate(&self) -> crate::Result<()> {
         let invalid = |message: &str| crate::CoreError::Invalid(message.into());
@@ -138,8 +141,8 @@ impl TerminalSettings {
         if !(1.0..=3.0).contains(&self.line_height) {
             return Err(invalid("terminal.line_height must be 1.0..=3.0"));
         }
-        if self.scrollback > 1_000_000 {
-            return Err(invalid("terminal.scrollback must be 0..=1000000"));
+        if self.scrollback > SCROLLBACK_MAX {
+            return Err(invalid("terminal.scrollback must be 0..=100000"));
         }
         for (name, value) in [
             ("scroll_sensitivity", self.scroll_sensitivity),
@@ -244,10 +247,11 @@ mod tests {
                 vec![json!(0.99), json!(3.01)],
                 vec![json!(1.0), json!(3.0)],
             ),
+            // S-RS-5
             (
                 "scrollback",
-                vec![json!(1_000_001)],
-                vec![json!(0), json!(1_000_000)],
+                vec![json!(100_001), json!(1_000_000)],
+                vec![json!(0), json!(100_000)],
             ),
             (
                 "scroll_sensitivity",

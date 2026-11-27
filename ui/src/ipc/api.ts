@@ -308,6 +308,11 @@ export interface Api {
   ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart?: boolean): Promise<PtyAttach>;
   /** S-RS-4: the view went; its subscription ends, never a newer view's of the same session. */
   ptyDetach(sessionId: string, subscription: number): Promise<void>;
+  /**
+   * S-RS-5: xterm parsed `units` more of this subscription's output (UTF-16 code units, a string's length). A view that
+   * owes too much holds the program back until it acknowledges; one silent for 5 s is lost, as with `pty-lost`.
+   */
+  ptyAck(sessionId: string, subscription: number, units: number): Promise<void>;
   /** Keystrokes and pastes. Rejects when the PTY has exited. */
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;

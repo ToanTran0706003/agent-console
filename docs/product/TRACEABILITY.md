@@ -392,7 +392,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UX-12: Accepted gap: planned in M18-T15
 - S-UX-13: Accepted gap: planned in M18-T14
 - S-UX-14: Accepted gap: planned in M18-T11
-- S-RS-5: Accepted gap: planned in M21-T04b
 - S-RS-10: Accepted gap: one part is still open, the rest is covered. A local terminal's output, its spawn, a kill and the database no longer hold up other terminals (M21-T02a). The remote start still holds `trackers` across its WSL list read and its spawn (`start_remote_with_io`), a follow-up outside M21 (ruling 10, docs/ideas/IDEAS.md).
 - S-RS-11: Accepted gap: M21-T10b must still prove speed budgets; T10a records the pre-M21 baseline
 - S-RS-17: Accepted gap: planned in M21-T07b

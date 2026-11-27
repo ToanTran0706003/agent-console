@@ -106,6 +106,13 @@ function isFindShortcut(e: KeyboardEvent) {
 /** xterm's mouse-reporting modes (S-UB-12): what "Chọn chữ không cần Shift" refuses for a remote tmux terminal. */
 const MOUSE_MODES = new Set([1000, 1002, 1003, 1005, 1006, 1015]);
 const CLEAR_ARM_MS = 4000;
+/**
+ * S-RS-5: the view tells the core what xterm has parsed (UTF-16 units, a string's length) once 64 Ki is owed, or 1 s
+ * after the last parse that left some untold, never before xterm parsed it. A program that prints faster than the
+ * window can draw waits for that.
+ */
+const ACK_UNITS = 64 * 1024;
+const ACK_IDLE_MS = 1000;
 
 /** The session's PTY runs or is starting: an open attaches to it, where in any other state it would start one. */
 function runs(state: Session["state"]) {
@@ -290,6 +297,28 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       let firstChunk = true;
       let cols = term.cols;
       let rows = term.rows;
+      // S-RS-5: what xterm parsed of this open's output and the core has not been told, which goes with this open's
+      // subscription once its answer names it (the backlog can be parsed before that)
+      let parsed = 0;
+      let ackTimer: number | undefined;
+      let acking: number | null = null;
+      const ack = () => {
+        window.clearTimeout(ackTimer);
+        ackTimer = undefined;
+        if (acking === null || !parsed || !live || token !== openToken.current) return;
+        const units = parsed;
+        parsed = 0;
+        void api.ptyAck(id, acking, units).catch(() => {});
+      };
+      const onParsed = (units: number) => {
+        if (!live || token !== openToken.current) return;
+        parsed += units;
+        if (parsed >= ACK_UNITS) ack();
+        else {
+          window.clearTimeout(ackTimer);
+          ackTimer = window.setTimeout(ack, ACK_IDLE_MS);
+        }
+      };
       const result = openChain
         .then(() => {
           if (!live) return;
@@ -306,7 +335,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
               // Backlog can arrive before the open reply.
               firstSuccessfulOpen = Math.min(firstSuccessfulOpen, token);
             }
-            term.write(data);
+            term.write(data, () => onParsed(data.length));
           }, restart);
         })
         .then(
@@ -323,6 +352,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
               return;
             }
             subscription = got;
+            acking = got;
+            if (parsed) ack();
             setOpenProblem(attach && got === null ? "not_running" : null);
             const lostAlready = got !== null && lostBefore.has(got);
             lostBefore.clear();
