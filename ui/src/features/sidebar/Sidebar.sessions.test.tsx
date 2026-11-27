@@ -73,7 +73,7 @@ test("a capped session needing permission appears after visible cards and leaves
 test("pinned sessions come first in Pinned, followed by the original project lists", async () => {
   await renderSidebar();
   await expandAll();
-  expect(cardIds()).toEqual(["s-a1", "s-a2", "s-run", "s-perm", "s-wait", "s-start", "s-sleep", "s-exit"]);
+  expect(cardIds()).toEqual(["s-a1", "s-a2", "s-run", "s-perm", "s-wait", "s-stalled", "s-start", "s-sleep", "s-exit"]);
 });
 
 // S-SB-4, S-SB-5
@@ -83,10 +83,10 @@ test("options menu: group by status shows status headers with counts and persist
   await user.click(screen.getByRole("menuitemradio", { name: /Trạng thái|Status/ }));
   expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { sidebar: { group_by: string } }).sidebar.group_by === "status")).toBe(true);
   expect(await screen.findByText(/Đang làm|In progress/)).toBeInTheDocument();
-  // One of six in-progress sessions is in Pinned; five remain in the status group.
+  // One of seven in-progress sessions is in Pinned; six remain in the status group.
   const header = (name: RegExp) => screen.getByText(name).closest(".wgh") as HTMLElement;
   expect(header(/Cần làm|Todo/)).toHaveTextContent("1");
-  expect(header(/Đang làm|In progress/)).toHaveTextContent("5");
+  expect(header(/Đang làm|In progress/)).toHaveTextContent("6");
   expect(header(/Đang review|In review/)).toHaveTextContent("1");
   expect(screen.queryByText(/^Xong$|^Done$/)).toBeNull();
   expect(api.seed.settings.sidebar.group_by).toBe("status");
@@ -132,9 +132,9 @@ test("project_badge_counts_needs_you", async () => {
 test("host_count_excludes_done", async () => {
   await renderSidebar();
   const host = screen.getByRole("button", { name: /Máy này/ });
-  // Eight local sessions, one done; Ubuntu has one active and one done session.
-  expect(host.querySelector(".hc")).toHaveTextContent("7");
-  expect(host).toHaveAttribute("aria-label", expect.stringContaining("7"));
+  // Nine local sessions, one done; Ubuntu has one active and one done session.
+  expect(host.querySelector(".hc")).toHaveTextContent("8");
+  expect(host).toHaveAttribute("aria-label", expect.stringContaining("8"));
   expect(screen.getByRole("button", { name: /^Ubuntu ·/ }).querySelector(".hc")).toHaveTextContent("1");
 });
 
@@ -211,7 +211,7 @@ test("group by none lists every visible session flat with its project chip; grou
   const api = new FakeApi();
   api.seed.settings.sidebar.group_by = "none";
   await renderSidebar(api);
-  expect(cardIds()).toEqual(["s-a1", "s-perm", "s-wait", "s-a2", "s-run", "s-start", "s-sleep", "s-exit"]);
+  expect(cardIds()).toEqual(["s-a1", "s-perm", "s-wait", "s-a2", "s-run", "s-stalled", "s-start", "s-sleep", "s-exit"]);
   const card = document.querySelector('[data-session-id="s-wait"]') as HTMLElement;
   expect(card).toHaveTextContent("Project B");
   expect(document.querySelector(".nprow")).toBeNull();

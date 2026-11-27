@@ -1018,12 +1018,79 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 
 **Latency:** one `Instant` store per inbound; the waiter polls every 100 ms per agent; the tick reads active agents only.
 
-- [ ] **Failing tests** (`// S-RS-7`, `// S-RS-8`):
+- [x] **Failing tests** (`// S-RS-7`, `// S-RS-8`):
   - `exit_is_seen_when_a_descendant_keeps_stdout_open`: fixture `orphan_stdout_fixture` in the `process.rs` tests, like `line_fixture`; `on_exit` ≤ 3 s. Red: about 30 s.
   - `silent_working_session_is_marked_stalled_then_cleared` (seams: `STALL_AFTER` 300 ms, `STALL_CHECK` 50 ms). Red: the stub never sets it.
   - `fake_seed_has_a_stalled_session`. Red.
   - **Guards:** `lines_before_exit_are_delivered_before_on_exit`, `on_exit_runs_once`, `session_waiting_for_permission_is_never_stalled`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- agents::process`; `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features export_bindings`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- agents::process`; `cargo test -p ac-core --all-features --test chat_stall`; `cargo test -p ac-core --all-features export_bindings`; `npm run check`.
+
+> NOTE (27/11, CEO): red run with the interfaces as stubs (`set_stall_timing` ignoring its values, no timer,
+> `stalled_since` never set, the exit seen as on `main`, the seed without `s-stalled`):
+> `exit_is_seen_when_a_descendant_keeps_stdout_open` failed on its time (the exit was seen 30.03 s after it),
+> `silent_working_session_is_marked_stalled_then_cleared` and the extra `a_stall_counts_from_the_turn_and_output_clears_it`
+> on "the silent turn is marked stalled", `fake_seed_has_a_stalled_session` on a missing `s-stalled`; the three guards
+> passed. Choices:
+> (1) The waiter is a thread of its own that asks `try_wait` every `EXIT_POLL`, never holding the child's lock across a
+> wait; the reader only reads. Lines go out through a slot the waiter empties before `on_exit`, so no line comes after
+> the exit, and `on_exit` has one caller, so it runs once.
+> (2) After the root's exit the waiter waits `EXIT_DRAIN` for the end of stdout, then closes the job (it ends what holds
+> the pipe), then waits again in rounds of `EXIT_DRAIN` for as long as the caller is still taking a line, and reports
+> at the first round in which it is not. The rounds go beyond the plan's "report anyway": a caller slow over one line
+> (the database busy, as during the first Compact's `VACUUM`) would otherwise lose the lines behind it in the pipe.
+> Guard `a_slow_caller_gets_every_line_before_the_exit`; its red on a single second wait is a lock race and was not
+> shown.
+> (3) The job is shared with the waiter (`Arc<Mutex<JobGuard>>`); `kill_tree` and `usage` hold its lock briefly and
+> never across `taskkill`.
+> (4) The stall check is one tokio task per `ChatRuntime`: a `select!` between a sleep of `STALL_CHECK` and a `Notify`
+> that the test seam `set_stall_timing` wakes, so a test does not wait out the old period. Each tick runs `check_stalls`
+> in `spawn_blocking` (std locks and a database read); the task holds a weak link and ends at the first tick after the
+> runtime is gone.
+> (5) The silence is the shorter of the agent's (`last_output`) and the time since the session last changed
+> (`updated_at`): a turn that has just begun is not silent for the quiet before it, where an agent idle for an hour and
+> then sent a message would be marked at the first tick. `a_stall_counts_from_the_turn_and_output_clears_it` pins
+> this, and that the agent's next line clears the mark while the turn goes on.
+> (6) `stalled_since` is now minus the silence, RFC 3339 in whole seconds like `updated_at`.
+> (7) The mark lives in `SessionEvents` beside the frozen flag, in memory only, and `set_watchdog_flag` attaches it to a
+> Working session only, so a stop, a sleep, an exit, a permission request or the end of the turn clears it with the
+> announcement of that change and no extra event; `forget` drops it. The agent's next line clears it with one
+> `session-changed`, sent only when a mark was there. A session waiting for permission is not Working and is never
+> marked (guard `session_waiting_for_permission_is_never_stalled`).
+> (8) The FakeApi clears the mark when a session leaves `working`, as the core does; the seed's `s-stalled` ("Chuyển dữ
+> liệu cũ") is a working chat whose last row is a Bash command started at 10:32, stalled since 10:32. It is a new
+> session, not a mark on the seed's working `s-run`: the tests clone `s-run` by the dozen, and T05c's notice would then
+> show in every chat they open. The new session moves counts and orders that 18 tests in 5 files read off the whole
+> seed (9 panes instead of 8, 2 working sessions instead of 1, the sidebar and palette orders); their expectations
+> now count it, and the Alt+9 check removes it so that slot 9 stays a missing one.
+> Extra files: `sessions/terminal.rs`, `src-tauri/src/bridge.rs` and `src-tauri/src/notify.rs` (their test sessions
+> need the new field), `ui/src/ipc/fake.resilience.test.ts` (the seed test sits with the other M21 FakeApi tests),
+> `docs/product/TRACEABILITY.md` (S-RS-8 covered; S-RS-7's notice in the chat stays open for T05c), and the 5 test files
+> above (`sessionKeys`, `SplitView`, `palette/search`, `Sidebar.sessions`, `StatusBar`).
+> Verify results: the library suite 1 702/1 702 (with every `agents::process` test and `export_bindings`), 21 chat
+> test binaries all ok (`chat_stall` 11/11), fmt and clippy (`--workspace --all-targets --all-features -D warnings`)
+> clean, typecheck clean, UI 281 files after the seed updates (the 5 updated files 123/123, the other 276 unchanged and
+> passing); `npm run check` is the merge gate's.
+>
+> Freeze soak (10:35 same-hour ABAB, 21:06-21:19): four official 3-minute runs back to back, main fff7e3e0, T05b
+> 9d702574, main, T05b, each a release E2E build in `.target-m21` with its own fake. Every run completed with no probe
+> errors and no failed emits. `judge2.js` gives both T05b runs PASS; the second is the deciding one (02:02). One send of
+> 30 took 804 ms in T05b's first run; main's second run had one of 1 211 ms in the same hour, so it is the machine's.
+> The stall check reads nothing for an agent that spoke within `STALL_AFTER`. Raw CHECK exits are 1 in all four runs,
+> as on main: the IPC p95 misses its strict budget under this load.
+
+| Metric (ms except fraction/count) | Main 1 | T05b 1 | Main 2 | T05b 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 1634.4 | 1588.9 | 1514.4 | 1649.5 |
+| sessions_list p95 | 1634.0 | 1588.7 | 1515.2 | 1649.3 |
+| terminal p95 | 26.7 | 29.4 | 26.7 | 31.8 |
+| Send max | 66.8 | 804.4 | 1210.9 | 76.6 |
+| agent p95 | 523 | 309 | 625 | 466 |
+| busy frames median | 48.8 | 102.5 | 102.6 | 65.9 |
+| switch max | 182.1 | 172.9 | 186.8 | 183.4 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 12 | 6 | 6 | 16 |
+| session_open p95 (info) | 83.5 | 79.0 | 85.7 | 77.8 |
+| transcript_page p95 (info) | 37.4 | 44.3 | 44.1 | 24.1 |
 
 ### Task M21-T05c (R): "Agent không phản hồi" notice and the frozen banner in chat
 
