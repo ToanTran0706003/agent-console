@@ -509,6 +509,21 @@
 .tg-diff .hunk {
   color: var(--muted-foreground);
 }
+/* S-RS-2: a text the core cut, Hiện đầy đủ / Thu gọn under it, and why it could not be read */
+.tg-cut {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.tg-more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font: 400 12px/16px var(--chat-font, var(--font-sans));
+  white-space: normal;
+}
+.tg-more [role="alert"] {
+  color: var(--destructive-text);
+}
 .task-card {
   flex: none;
   padding: var(--space-2) var(--space-3);
