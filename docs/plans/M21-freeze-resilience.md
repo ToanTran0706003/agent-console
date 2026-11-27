@@ -1674,6 +1674,24 @@ Strings (`rs07`):
 > series integrates the main of that moment, including c9420ffa and its separate TerminalView
 > flow-control hunks. Tonight is WIP, STATE and notes only: no further M21U machine job.
 > Verification and ROADMAP stay unchecked; no T08a.
+> NOTE (CEO 05:30 amendment; M21U 05:44): steps (1)/(2) above were explicitly permitted
+> tonight and completed in ONE same-hour full/reverted pair, no product change or rebuild.
+> External harness recorded every rAF timestamp/busy flag and actual assistant-delta arrival
+> timestamps/character counts, no contents. Assertion RED then summary/instrumentation/original
+> driver self-checks PASS. Full/reverted: 3498/3863 frame samples, 1886/1559 delta arrivals.
+> Long (>50 ms) full-interval time per busy minute: 56.160/50.778 s (+10.60%);
+> count per busy minute: 542.901/503.666 (+7.79%). Busy time uses the left rAF sample:
+> 120.243/117.935 s; both/either-endpoint bounds 104.839-132.147/105.544-125.145 s.
+> Legacy busy median 104.7/56.25 ms; unconditional median 29.9/25.1, p95 111.7/110.
+> Delta load remains unequal (10.440/8.648 arrivals/s; turns 1837/1564). Timing may be
+> perturbed by instrumentation; sub-frame busy duration is unknown and only one pair exists.
+> Both runs completed/cleaned, errors/failed emits/IPC over 2 s zero, all 16 gated numbers
+> finite, cohort 573, each seven-process tree stopped with zero survivors/CDP closed.
+> Inputs/exes/sources verified unchanged. Dossier work/m21u/t07b-frame-summary.json contains
+> all requested measures and one-second load bins; raw captures retain complete timestamps.
+> This completes steps (1)/(2) ONLY. HOLD, CEO step (3), any plan/PERF grading explanation
+> and the official series remain for morning. No gate, fix, completion or harmlessness claim.
+> Eight authorized diagnostic captures are now used; none repeated. Keep WIP/evidence.
 > NOTE (CEO 28/11 01:57): approved two additional files, `ui/src/features/chat/group.ts` and `ui/src/features/chat/group.incremental.test.ts` (20 files total). GREEN 189/190 exposed a real limitation: task history has no `user_message`, the helper's only checkpoint. Add a checkpoint before `task_started` with the existing no-open-work guard plus empty non-restored open state (including the tool run); leave the Meeting fixture and existing tests unchanged. First observe assertion RED, then prove every split of the 1 000-row task-only fixture and an existing chat fixture equals full grouping, task-only reuse, late-link full fallback and open-work guards. Explain both extra files in the commit. RED awaits its own slot after R's ABAB and before R's gate.
 
 > NOTE (CEO 28/11, 00:22): an approved 18th file is `ui/src/features/chat/Composer.test.tsx`,
