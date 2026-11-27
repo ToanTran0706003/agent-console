@@ -427,7 +427,7 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [x] M21-T01a Sự kiện tới cửa sổ có nhịp, gộp, tự đồng bộ lại khi lỡ; input công cụ lớn chỉ gửi phần đầu (R, bảo mật)
 - [ ] M21-T01b Cửa sổ đọc lại sau khi đồng bộ; Hiện đầy đủ cho dòng công cụ bị cắt (R)
 - [x] M21-T02a Output terminal và IPC không chờ phiên khác khởi động, lệnh kill hay DB (R)
-- [ ] M21-T02b Thu gọn DB từng bước, xoá phiên dài theo lô (R, DB)
+- [x] M21-T02b Thu gọn DB từng bước, xoá phiên dài theo lô (R, DB)
 - [x] M21-T03 Phím terminal: một luồng ghi mỗi PTY, không đọc DB, không chặn khi pipe đầy (R, bảo mật)
 - [ ] M21-T04a Output terminal tự nối lại; báo tại chỗ khi không mở được, có Thử lại (R)
 - [ ] M21-T04b Kiểm soát luồng PTY ↔ xterm; cuộn tối đa 100 000 dòng (R)
