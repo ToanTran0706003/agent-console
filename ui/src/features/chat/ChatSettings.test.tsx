@@ -134,11 +134,11 @@ describe("S-SE-7 Chat consumers", () => {
     expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
     await user.clear(box);
     await user.type(box, "a{Shift>}{Enter}{/Shift}b{Enter}");
-    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "a\nb", [], true] });
+    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "a\nb", [], true, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
     await user.type(box, "later{Control>}{Enter}{/Control}");
-    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "later", [], false] });
+    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "later", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
     await user.type(box, "also later{Meta>}{Enter}{/Meta}");
-    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "also later", [], false] });
+    expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "also later", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
     act(() => setLanguage("vi"));
     expect(screen.getByText("Enter chen vào lượt · Ctrl+Enter xếp hàng · Esc để dừng")).toBeInTheDocument();
   });

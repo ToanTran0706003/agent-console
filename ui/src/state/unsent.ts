@@ -4,13 +4,19 @@ import { resetters } from "./registry";
 
 /** What the user has typed for a session and not sent yet: the text and the files that go with it. */
 export type Unsent = { text: string; attachments: string[] };
+export type Sending = {
+  draft: Unsent; steer: boolean; afterSeq: number | null; expect: "transcript" | "queue";
+  startedAt: number; uncertain: boolean; clientId: string;
+};
 
 type UnsentState = {
   bySession: Record<string, Unsent | undefined>;
-  sendingBySession: UnsentState["bySession"];
+  sendingBySession: Record<string, Sending | undefined>;
   /** Change the text and/or the files of a session's message; what is not in `patch` stays. */
   set(sessionId: string, patch: Partial<Unsent>): void;
-  beginSend(sessionId: string, draft: Unsent): boolean;
+  beginSend(sessionId: string, draft: Unsent, steer: boolean, afterSeq: number | null, expect: Sending["expect"]): boolean;
+  markUncertain(sessionId: string, draft: Unsent): void;
+  settleFrom(sessionId: string, text: string, seq: number | null): boolean;
   finishSend(sessionId: string, draft: Unsent, restore?: Unsent): boolean;
   remove(sessionId: string): void;
   prune(keep: (sessionId: string) => boolean): void;
@@ -34,7 +40,7 @@ function textOnly({ bySession, sendingBySession }: UnsentState): StoredDrafts["b
   const ids = new Set([...Object.keys(bySession), ...Object.keys(sendingBySession)]);
   const drafts: StoredDrafts["bySession"] = Object.create(null);
   for (const id of ids) {
-    const sending = sendingBySession[id]?.text;
+    const sending = sendingBySession[id]?.draft.text;
     const editing = bySession[id]?.text;
     // ponytail: past the cap the in-flight text wins over what was typed after it; both stay in memory until reload.
     const text = cap(sending && editing ? `${sending}\n${editing}` : sending || editing || "");
@@ -110,17 +116,30 @@ export const useUnsent = create<UnsentState>()(persist((set, get) => ({
     set({ bySession: { ...bySession, [sessionId]: { text, attachments } } });
   },
   // Keep the submitted draft on disk while the composer accepts the next message.
-  beginSend(sessionId, draft) {
+  beginSend(sessionId, draft, steer, afterSeq, expect) {
     const { bySession, sendingBySession } = get();
     if (Object.hasOwn(sendingBySession, sessionId)) return false;
     const remaining = { ...bySession };
     delete remaining[sessionId];
-    set({ bySession: remaining, sendingBySession: { ...sendingBySession, [sessionId]: draft } });
+    set({ bySession: remaining, sendingBySession: { ...sendingBySession,
+      [sessionId]: { draft, steer, afterSeq, expect, startedAt: Date.now(), uncertain: false, clientId: crypto.randomUUID() } } });
     return true;
+  },
+  markUncertain(sessionId, draft) {
+    const { sendingBySession } = get();
+    const sending = sendingBySession[sessionId];
+    if (sending?.draft !== draft || sending.uncertain) return;
+    set({ sendingBySession: { ...sendingBySession, [sessionId]: { ...sending, uncertain: true } } });
+  },
+  settleFrom(sessionId, text, seq) {
+    const sending = get().sendingBySession[sessionId];
+    if (!sending || text !== sending.draft.text.trim()) return false;
+    if (seq !== null && sending.afterSeq !== null && seq <= sending.afterSeq) return false;
+    return get().finishSend(sessionId, sending.draft);
   },
   finishSend(sessionId, draft, restore) {
     const { bySession, sendingBySession } = get();
-    if (sendingBySession[sessionId] !== draft) return false;
+    if (sendingBySession[sessionId]?.draft !== draft) return false;
     const remaining = { ...sendingBySession };
     delete remaining[sessionId];
     set(restore

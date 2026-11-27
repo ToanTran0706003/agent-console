@@ -17,6 +17,11 @@ export type Session = { limits?: SessionLimits, team_limits?: SessionLimits, rec
  */
 permission_mode: PermissionMode, model: string | null, effort: string | null, context_usage: ContextUsage | null, cost_usd: number | null, team?: TeamRole | null, watchdog_frozen?: boolean, 
 /**
+ * S-RS-7: a working chat session whose agent has said nothing for `STALL_AFTER`: since when (RFC 3339). Memory
+ * only; its next output, a stop, a sleep or an exit clears it.
+ */
+stalled_since?: string, 
+/**
  * S-SW-*: the session's switch, limit and scheduled send (ARCHITECTURE §17.3); empty for a session that never
  * switched.
  */

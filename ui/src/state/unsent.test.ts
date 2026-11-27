@@ -9,6 +9,19 @@ const reload = async () => {
 
 afterEach(() => localStorage.removeItem(KEY));
 
+// S-RS-13: preserve the existing disk guarantee through the new Sending representation.
+test("in_flight_text_stays_on_disk_until_settled", async () => {
+  const store = await reload();
+  const draft = { text: "sending", attachments: ["private.txt"] };
+  store.getState().set("s", draft);
+  store.getState().beginSend("s", draft, false, null, "transcript");
+  store.getState().set("s", { text: "next" });
+  expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.s).toEqual({ text: "sending\nnext" });
+  store.getState().finishSend("s", draft);
+  expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.s).toEqual({ text: "next" });
+  expect((await reload()).getState().bySession.s).toEqual({ text: "next", attachments: [] });
+});
+
 // S-CH-16
 test("draft_survives_reload", async () => {
   const store = await reload();

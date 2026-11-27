@@ -67,7 +67,7 @@ test("a failed save of keep awake is flashed and leaves the label as it was", as
 test("session counts: working and needs you, hidden when both are 0", async () => {
   const { api } = renderWithApi(<StatusBar />);
   await act(async () => useSessions.getState().load(api));
-  expect(screen.getByText("1 đang chạy · 3 cần bạn")).toBeInTheDocument();
+  expect(screen.getByText("2 đang chạy · 3 cần bạn")).toBeInTheDocument();
   act(() => useSessions.setState({ byId: {} }));
   expect(screen.queryByText(/đang chạy ·/)).toBeNull();
 });
@@ -245,7 +245,7 @@ test("English labels", async () => {
   const { api } = renderWithApi(<StatusBar />);
   await act(async () => useSessions.getState().load(api));
   expect(screen.getByRole("button", { name: "Keep awake: Auto" })).toHaveTextContent(/^Auto$/);
-  expect(screen.getByText("1 working · 3 need you")).toBeInTheDocument();
+  expect(screen.getByText("2 working · 3 need you")).toBeInTheDocument();
   await act(async () => useUsage.getState().load());
   expect(screen.getByRole("button", { name: /Open Claude details and account switcher/ })).toHaveTextContent("82%");
 });

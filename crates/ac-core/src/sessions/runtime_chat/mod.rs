@@ -77,6 +77,10 @@ pub const STOP_LOCK_WAIT: Duration = Duration::from_millis(500);
 pub const STOP_GRACE: Duration = Duration::from_secs(10);
 /// How many client ids of sends each session remembers (S-RS-13, ruling 7). Memory only.
 pub const SENT_IDS_KEPT: usize = 64;
+/// How long a working agent may say nothing before its session is marked stalled (S-RS-7).
+pub const STALL_AFTER: Duration = Duration::from_secs(300);
+/// How often the runtime looks for stalled agents (S-RS-7).
+pub const STALL_CHECK: Duration = Duration::from_secs(30);
 
 /// A switch the user confirmed, as `agent_switch::service::switch_agent` worked it out (S-SW-1, ARCHITECTURE §17.1).
 pub(crate) struct SwitchPlan {
@@ -116,7 +120,6 @@ enum QueueDelivery<'a> {
     Immediate(&'a str),
 }
 
-#[derive(Default)]
 struct RunningAgent {
     // Outbound operations are serialized per session. Readers never acquire
     // either of these locks, so a full stdin pipe cannot stall stdout draining.
@@ -128,6 +131,21 @@ struct RunningAgent {
     /// The answers of the last `SENT_IDS_KEPT` sends that came with a client id, oldest first (S-RS-13). Read and
     /// written under `operation`.
     sent: Mutex<VecDeque<(String, SentAnswer)>>,
+    /// When the current generation last said something (S-RS-7): stamped for every inbound.
+    last_output: Mutex<Instant>,
+}
+
+impl Default for RunningAgent {
+    fn default() -> Self {
+        Self {
+            operation: Mutex::default(),
+            handle: Mutex::default(),
+            state: Mutex::default(),
+            ready: Condvar::new(),
+            sent: Mutex::default(),
+            last_output: Mutex::new(Instant::now()),
+        }
+    }
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -161,6 +179,10 @@ pub struct ChatRuntime {
     held_backlog: Mutex<std::collections::HashSet<String>>,
     /// `STOP_GRACE` in ms; a test makes it shorter.
     stop_grace_ms: AtomicU64,
+    /// `STALL_AFTER` and `STALL_CHECK` in ms; a test makes them shorter and wakes the timer with `stall_rearm`.
+    stall_after_ms: AtomicU64,
+    stall_check_ms: AtomicU64,
+    stall_rearm: Arc<tokio::sync::Notify>,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
     #[cfg(test)]
@@ -191,7 +213,7 @@ impl ChatRuntime {
         sink: Arc<dyn EventSink>,
         rt: tokio::runtime::Handle,
     ) -> Arc<ChatRuntime> {
-        Arc::new_cyclic(|weak| Self {
+        let runtime = Arc::new_cyclic(|weak| Self {
             sessions: Arc::downgrade(&sessions),
             accounts,
             settings,
@@ -209,6 +231,9 @@ impl ChatRuntime {
             shutting_down: AtomicBool::new(false),
             held_backlog: Mutex::new(std::collections::HashSet::new()),
             stop_grace_ms: AtomicU64::new(STOP_GRACE.as_millis() as u64),
+            stall_after_ms: AtomicU64::new(STALL_AFTER.as_millis() as u64),
+            stall_check_ms: AtomicU64::new(STALL_CHECK.as_millis() as u64),
+            stall_rearm: Arc::new(tokio::sync::Notify::new()),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
             #[cfg(test)]
@@ -217,7 +242,86 @@ impl ChatRuntime {
             test_before_ack: Mutex::new(None),
             #[cfg(any(test, feature = "testing"))]
             before_handoff: Mutex::new(None),
-        })
+        });
+        runtime.spawn_stall_check();
+        runtime
+    }
+
+    /// One timer per runtime (S-RS-7): every `STALL_CHECK` it looks for stalled agents, off the timer's workers. It
+    /// ends with the runtime.
+    fn spawn_stall_check(&self) {
+        let weak = self.weak_self.clone();
+        let rearm = self.stall_rearm.clone();
+        self.rt.spawn(async move {
+            loop {
+                let Some(period) = weak.upgrade().map(|runtime| {
+                    Duration::from_millis(runtime.stall_check_ms.load(Ordering::Relaxed))
+                }) else {
+                    return;
+                };
+                tokio::select! {
+                    _ = tokio::time::sleep(period) => {}
+                    // the timing changed (a test): wait again with the new one
+                    _ = rearm.notified() => continue,
+                }
+                let Some(runtime) = weak.upgrade() else {
+                    return;
+                };
+                let _ = tokio::task::spawn_blocking(move || runtime.check_stalls()).await;
+            }
+        });
+    }
+
+    /// S-RS-7: marks the working sessions whose agent has said nothing for `STALL_AFTER`. The silence runs from the
+    /// agent's last output or the session's last change, whichever is later: a turn that has just begun is not silent
+    /// for the quiet before it. Reads the agents that run only, and stops nothing.
+    fn check_stalls(&self) {
+        let after = Duration::from_millis(self.stall_after_ms.load(Ordering::Relaxed));
+        let Ok(sessions) = self.sessions() else {
+            return;
+        };
+        let agents: Vec<_> = self
+            .handles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(id, agent)| (id.clone(), agent.clone()))
+            .collect();
+        for (id, agent) in agents {
+            // Held to the mark, as when the agent's output is stamped and its mark cleared: no line comes in between.
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if !state.active {
+                continue;
+            }
+            let output = agent
+                .last_output
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .elapsed();
+            if output < after {
+                continue;
+            }
+            let Ok(session) = sessions.get(&id) else {
+                continue;
+            };
+            if session.state != SessionState::Working || session.stalled_since.is_some() {
+                continue;
+            }
+            let now = chrono::Utc::now();
+            // ponytail: the last change is a wall-clock time in whole seconds; a clock set back reads as no silence.
+            let changed = chrono::DateTime::parse_from_rfc3339(&session.updated_at)
+                .ok()
+                .and_then(|at| (now - at.with_timezone(&chrono::Utc)).to_std().ok())
+                .unwrap_or_default();
+            let silent = output.min(changed);
+            if silent >= after {
+                let since = now - chrono::Duration::from_std(silent).unwrap_or_default();
+                sessions.set_stalled(
+                    &id,
+                    Some(since.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                );
+            }
+        }
     }
 
     fn sessions(&self) -> Result<Arc<SessionService>> {
@@ -696,6 +800,16 @@ impl ChatRuntime {
     pub fn set_stop_grace(&self, grace: Duration) {
         self.stop_grace_ms
             .store(grace.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Test seam for `STALL_AFTER` and `STALL_CHECK`.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_stall_timing(&self, after: Duration, check: Duration) {
+        self.stall_after_ms
+            .store(after.as_millis() as u64, Ordering::Relaxed);
+        self.stall_check_ms
+            .store(check.as_millis() as u64, Ordering::Relaxed);
+        self.stall_rearm.notify_one();
     }
 
     /// A message for the session, once `gate` has agreed to what it is about to do (queue behind the turn, or start a
@@ -2062,6 +2176,10 @@ impl ChatRuntime {
         if state.generation == generation
             && (state.active || matches!(inbound, Inbound::Event(AgentEvent::Exited { .. })))
         {
+            *agent
+                .last_output
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Instant::now();
             let completed = matches!(inbound, Inbound::Event(AgentEvent::TurnCompleted { .. }));
             let initialized = matches!(inbound, Inbound::Models(_));
             let exited = matches!(inbound, Inbound::Event(AgentEvent::Exited { .. }));
@@ -2083,6 +2201,10 @@ impl ChatRuntime {
                 state.stopping = false;
             }
             self.on_inbound(id, inbound, state.usage_account.as_deref());
+            // the agent spoke: its session is not stalled any more (S-RS-7)
+            if let Ok(sessions) = self.sessions() {
+                sessions.set_stalled(id, None);
+            }
             if ready.is_some() && state.ready.is_none() {
                 state.ready = ready;
                 agent.ready.notify_all();

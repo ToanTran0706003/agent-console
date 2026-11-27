@@ -375,7 +375,8 @@ function item(seq: number, minute: number, event: AgentEvent): TranscriptItem {
  * Sessions in every state across projects a, b and c. These ids are fixed because later tests use them:
  * `s-a1` (pinned, parent of `s-a2` and `s-a3`), `s-a3` (done), `s-run`, `s-wait` (unread, with a note),
  * `s-perm` (pending request `req-1`) and `s-sleep` (a terminal session). `s-a2` is the failed one;
- * `s-start` and `s-exit` cover the two states left.
+ * `s-start` and `s-exit` cover the two states left. `s-stalled` is a working chat whose agent has said nothing since
+ * 10:32 (S-RS-7).
  */
 function seedSessions(projects: Project[]): Session[] {
   const s = (id: string, projectId: string, repoId: string, slug: string, title: string, rest: Partial<Session>) =>
@@ -400,6 +401,7 @@ function seedSessions(projects: Project[]): Session[] {
     s("s-start", "c", "c-main", "oarfish", "oarfish", { creature: "oarfish", auto_named: true, state: "starting", work_status: "todo", created_at: at(10, 50), updated_at: at(10, 50) }),
     s("s-exit", "c", "c-main", "terminal-trong", "Terminal trống", { creature: "stingray", state: "exited", mode: "terminal", agent: "blank", created_at: at(5), updated_at: at(5, 30) }),
     s("s-ticket", "c", "c-main", "ticket-12", "TICKET-12 Duplicate gift line", { ticket: "TICKET-12", state: "done", work_status: "done" }),
+    s("s-stalled", "c", "c-main", "chuyen-du-lieu-cu", "Chuyển dữ liệu cũ", { creature: "nautilus", state: "working", stalled_since: at(10, 32), created_at: at(10, 25), updated_at: at(10, 32) }),
   ];
 }
 
@@ -635,6 +637,12 @@ export function defaultSeed(): Seed {
           text: "Truy vấn quét cả bảng vì thiếu chỉ mục theo ngày giao. Mình đề xuất:\n\n```sql\nCREATE INDEX ix_orders_delivery_date\n  ON orders (delivery_date DESC);\n```\n\nĐang chạy lại bài đo để so sánh.",
         }),
         item(10, 6, { type: "tool_started", id: "runt3", name: "Bash", input: { command: "dotnet test --filter Orders" } }),
+      ],
+      "s-stalled": [
+        item(1, 25, { type: "session_started", agent_ref: "ref-stalled", model: "claude-sonnet" }),
+        item(2, 30, { type: "user_message", text: "Chuyển dữ liệu khách hàng cũ sang bảng mới.", attachments: [], steered: false }),
+        item(3, 31, { type: "assistant_text", id: "stallm1:0", text: "Mình chạy script chuyển dữ liệu rồi đếm lại số dòng ở hai bảng." }),
+        item(4, 32, { type: "tool_started", id: "stallt1", name: "Bash", input: { command: "python scripts/migrate_customers.py" } }),
       ],
       "s-wait": [
         item(1, 0, { type: "session_started", agent_ref: "ref-wait", model: "claude-opus" }),

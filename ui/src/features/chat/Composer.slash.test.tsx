@@ -119,7 +119,7 @@ test("Tab completes the highlighted command and leaves the cursor after it, read
   expect(box().selectionStart).toBe("/context ".length);
   expect(sends(api)).toHaveLength(0);
   await user.keyboard("now{Enter}");
-  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/context now", [], false]); // sent as it was typed
+  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/context now", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)]); // sent as it was typed
 });
 
 // S-CH-10
@@ -130,7 +130,7 @@ test("Enter on a word that is not a whole command completes the highlighted one 
   expect(box()).toHaveValue("/compact ");
   expect(sends(api)).toHaveLength(0);
   await user.keyboard("{Enter}");
-  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/compact", [], false]);
+  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/compact", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)]);
 });
 
 // S-CH-10
@@ -138,10 +138,10 @@ test("Enter on a command typed in full sends it unchanged, and so does one of it
   const { api, user } = await renderChat("s-wait");
   await user.click(box());
   await user.keyboard("/compact{Enter}");
-  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/compact", [], false]);
+  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/compact", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)]);
   expect(box()).toHaveValue("");
   await user.keyboard("/cost{Enter}"); // `usage` answers to `cost`
-  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/cost", [], false]);
+  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/cost", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)]);
 });
 
 // S-CH-10
@@ -163,7 +163,7 @@ test("Ctrl+Enter steers what is in the box even while the list is open", async (
   const { api, user } = await renderChat("s-wait");
   await user.click(box());
   await user.keyboard("/comp{Control>}{Enter}{/Control}");
-  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/comp", [], true]);
+  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/comp", [], true, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)]);
 });
 
 // S-CH-10
@@ -253,7 +253,7 @@ test("an agent with no command list gets one line of hint, and what is typed is 
   await user.keyboard("{Escape}");
   expect(composer.queryByRole("status")).toBeNull();
   await user.keyboard("{Enter}");
-  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/compact", [], false]);
+  expect(sends(api).at(-1)?.args).toEqual(["s-wait", "/compact", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)]);
 });
 
 // S-CH-10, S-GL-1

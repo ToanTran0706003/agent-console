@@ -6,12 +6,14 @@ import { describeError } from "../../ipc/errorText";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { useSettings } from "../../state/settings";
+import { useUnsent } from "../../state/unsent";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
 import { ErrorState } from "../../ui/ErrorState";
 import { Tooltip } from "../../ui/Tooltip";
 import { agentError, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
 import { MessageBubble } from "./MessageBubble";
+import { PendingSend } from "./PendingSend";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { TaskCard } from "./TaskCard";
@@ -164,6 +166,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const status = useTranscript(s => s.status[props.sessionId]);
   const hasMore = useTranscript(s => s.hasMore[props.sessionId] === true);
   const draft = useTranscript(s => s.drafts[props.sessionId]);
+  const sending = useUnsent(s => s.sendingBySession[props.sessionId]?.expect === "transcript");
   const chat = useSettings(s => s.settings?.chat) ?? SETTINGS_BLOCK_DEFAULTS.chat;
   const lastSeen = useTranscript(s => s.lastSeenOnOpen[props.sessionId]) ?? null;
   const boundary = chat.mark_new ? lastSeen : null;
@@ -381,7 +384,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
       <div className="tr-list" ref={listRef} onScroll={onScroll} style={{ overflowAnchor: "none" }} role="log" aria-label={t("chat.transcript")} tabIndex={-1} data-testid="transcript-list">
         {status?.kind === "error" && !items.length ? <ErrorState error={describeError(status.error)} retryRef={openRetryButton}
           onRetry={() => { void useTranscript.getState().fetch(api, props.sessionId).catch(() => {}); }} /> : null}
-        {blocks.length === 0 && !draft && !hasMore && status?.kind === "loaded" ? <ChatEmptyState transcript /> : null}
+        {blocks.length === 0 && !draft && !sending && !hasMore && status?.kind === "loaded" ? <ChatEmptyState transcript /> : null}
         {status?.kind !== "loaded" && status?.kind !== "error" && !items.length
           ? <p className="tr-earlier" role="status">{t("transcript.loading")}</p> : null}
         {start > 0 || before !== undefined ? (
@@ -405,6 +408,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
             </Fragment>
           );
         })}
+        <PendingSend sessionId={props.sessionId} placement="transcript" />
         {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
       </div>
       <div className="sr-only" role="status">{draft ? <span key={draft.id}>{t("transcript.writing")}</span> : null}</div>

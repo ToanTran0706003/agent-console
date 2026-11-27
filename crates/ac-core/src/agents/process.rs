@@ -4,7 +4,8 @@ use std::{
     process::{Child, ExitStatus, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex, PoisonError,
+        mpsc::{self, RecvTimeoutError},
+        Arc, Mutex, PoisonError, TryLockError,
     },
     thread,
     time::{Duration, Instant},
@@ -21,6 +22,12 @@ const WRITE_WAIT: Duration = Duration::from_secs(30);
 /// How long `kill_tree` waits for the ended agent to be reaped: a child that does not end in time is left to its job
 /// object, which ends it when the handle is dropped (S-RS-6).
 pub const KILL_WAIT: Duration = Duration::from_secs(5);
+
+/// How often the waiter asks whether the agent's own process has ended (S-RS-8).
+pub const EXIT_POLL: Duration = Duration::from_millis(100);
+/// How long the waiter waits for the end of stdout once the agent's process has ended, before it ends the job: a
+/// program the agent started may keep the pipe open (S-RS-8).
+pub const EXIT_DRAIN: Duration = Duration::from_secs(2);
 
 /// Ends an agent's process tree from outside the lock that holds its handle (S-RS-6): `LineProcess::killer`.
 #[derive(Clone)]
@@ -246,7 +253,8 @@ fn read_lines(mut reader: impl BufRead, cap: usize, mut on_line: impl FnMut(Stri
 
 pub struct LineProcess {
     child: Arc<Mutex<Child>>,
-    job: proc::JobGuard,
+    /// Shared with the exit waiter, which ends the job when something the agent started keeps its stdout open.
+    job: Arc<Mutex<proc::JobGuard>>,
     stdin: LineWriter,
     pid: u32,
 }
@@ -257,7 +265,7 @@ impl LineProcess {
         args: &[String],
         cwd: &Path,
         env: &[(String, String)],
-        mut on_line: Box<dyn FnMut(String) + Send>,
+        on_line: Box<dyn FnMut(String) + Send>,
         on_exit: Box<dyn FnOnce(Option<i32>) + Send>,
     ) -> Result<LineProcess> {
         let mut child = proc::cmd(program)
@@ -271,29 +279,61 @@ impl LineProcess {
             .stderr(Stdio::piped())
             .spawn()?;
         let pid = child.id();
-        let job = proc::JobGuard::new(&child);
+        let job = Arc::new(Mutex::new(proc::JobGuard::new(&child)));
         let stdin = LineWriter::spawn(child.stdin.take().expect("piped stdin"));
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
         let child = Arc::new(Mutex::new(child));
-        let reader_child = child.clone();
+        // Lines go out through this slot; the waiter empties it before `on_exit`, so no line comes after the exit.
+        let lines = Arc::new(Mutex::new(Some(on_line)));
+        let (stdout_ended, ended) = mpsc::channel::<()>();
+        let reader_lines = lines.clone();
         thread::spawn(move || {
-            read_lines(BufReader::new(stdout), MAX_LINE_BYTES, &mut on_line);
-            // Do not hold the child mutex across a blocking wait: a process can close
-            // stdout while still alive, and shutdown must still be able to kill it.
+            read_lines(BufReader::new(stdout), MAX_LINE_BYTES, |line| {
+                if let Some(on_line) = reader_lines
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_mut()
+                {
+                    on_line(line);
+                }
+            });
+            let _ = stdout_ended.send(());
+        });
+        // S-RS-8: the exit is the root's, not the end of stdout, which a program the agent started may hold open.
+        let waiter_child = child.clone();
+        let waiter_job = job.clone();
+        thread::spawn(move || {
+            // Never holds the child's lock across a wait: shutdown must still be able to kill it.
             let code = loop {
-                let mut child = reader_child.lock().unwrap();
-                match child.try_wait() {
-                    Ok(Some(_)) => break child.wait().ok().and_then(|s| s.code()),
+                match waiter_child
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .try_wait()
+                {
+                    Ok(Some(status)) => break status.code(),
+                    Ok(None) => {}
                     Err(e) => {
                         tracing::debug!(%e, "agent wait failed");
                         break None;
                     }
-                    Ok(None) => {}
                 }
-                drop(child);
-                thread::sleep(Duration::from_millis(10));
+                thread::sleep(EXIT_POLL);
             };
+            if ended.recv_timeout(EXIT_DRAIN).is_err() {
+                // Something the agent started still holds its stdout: end the job, then report the exit anyway. A
+                // caller still taking a line is slow, not held: wait for it, so no line the pipe holds is lost.
+                waiter_job
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .close();
+                while matches!(
+                    ended.recv_timeout(EXIT_DRAIN),
+                    Err(RecvTimeoutError::Timeout)
+                ) && matches!(lines.try_lock(), Err(TryLockError::WouldBlock))
+                {}
+            }
+            lines.lock().unwrap_or_else(PoisonError::into_inner).take();
             on_exit(code);
         });
         thread::spawn(move || {
@@ -334,11 +374,19 @@ impl LineProcess {
 
     /// S-VM-4: what the CLI and everything it started use now; `None` once the job is closed or when none was made.
     pub fn usage(&self) -> Option<proc::JobUsage> {
-        self.job.usage()
+        self.job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .usage()
     }
 
     pub fn kill_tree(&mut self) {
-        let tree_killed = self.job.close() || taskkill_tree(self.pid);
+        let job_closed = self
+            .job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .close();
+        let tree_killed = job_closed || taskkill_tree(self.pid);
         if !tree_killed {
             let _ = self
                 .child
@@ -436,6 +484,189 @@ mod tests {
         let child = fixture_child(None);
         let status = wait_bounded(&child, Duration::from_secs(30));
         assert!(status.is_some_and(|status| status.success()), "{status:?}");
+    }
+
+    /// What a fixture's `LineProcess` reported, in the order it reported it.
+    #[derive(Debug, PartialEq)]
+    enum Report {
+        Line(String),
+        Exit(Option<i32>),
+    }
+
+    /// `LineProcess::spawn` on the fixture test `name` of this binary, run in `dir`.
+    fn spawn_fixture(
+        dir: &Path,
+        name: &str,
+        env: &[(&str, &str)],
+    ) -> (LineProcess, mpsc::Receiver<Report>) {
+        let exe = std::env::current_exe().unwrap();
+        let args = ["--exact", name, "--nocapture"].map(String::from);
+        let env: Vec<_> = env
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        let (tx, rx) = mpsc::channel();
+        let lines = tx.clone();
+        let process = LineProcess::spawn(
+            &exe,
+            &args,
+            dir,
+            &env,
+            Box::new(move |line| {
+                let _ = lines.send(Report::Line(line));
+            }),
+            Box::new(move |code| {
+                let _ = tx.send(Report::Exit(code));
+            }),
+        )
+        .unwrap();
+        (process, rx)
+    }
+
+    /// Starts a program of its own that keeps this process's stdout open for `AC_ORPHAN_FIXTURE` ms, says its pid and
+    /// ends at once: a CLI that leaves something it started behind.
+    #[test]
+    // The fixture must exit without waiting: the program it leaves behind is the point.
+    #[allow(clippy::zombie_processes)]
+    fn orphan_stdout_fixture() {
+        if let Some(ms) = std::env::var_os("AC_ORPHAN_FIXTURE") {
+            let holder = proc::cmd(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "agents::process::tests::sleep_fixture",
+                    "--nocapture",
+                ])
+                .env("AC_SLEEP_FIXTURE", ms)
+                .spawn()
+                .unwrap();
+            println!("\nholder={}", holder.id());
+        }
+    }
+
+    // S-RS-8: the exit is noticed within 3 s although a program the CLI started keeps its stdout open; that program is
+    // ended with the job.
+    #[cfg(windows)]
+    #[test]
+    fn exit_is_seen_when_a_descendant_keeps_stdout_open() {
+        let dir = crate::testing::temp_dir();
+        let (_process, reports) = spawn_fixture(
+            dir.path(),
+            "agents::process::tests::orphan_stdout_fixture",
+            &[("AC_ORPHAN_FIXTURE", "30000")],
+        );
+        // the fixture says its holder's pid and ends: from then on the exit is due
+        let mut holder = None;
+        let (code, took) = loop {
+            match reports.recv_timeout(Duration::from_secs(45)) {
+                Ok(Report::Line(line)) => {
+                    if let Some(pid) = line.trim().strip_prefix("holder=") {
+                        holder = Some((
+                            crate::testing::running_process(pid.parse().unwrap()),
+                            Instant::now(),
+                        ));
+                    }
+                }
+                Ok(Report::Exit(code)) => {
+                    let (_, said) = holder.as_ref().expect("the fixture said its holder");
+                    break (code, said.elapsed());
+                }
+                Err(error) => panic!("no exit: {error}"),
+            }
+        };
+        assert!(
+            took <= Duration::from_secs(3),
+            "the exit was seen {took:?} after it"
+        );
+        assert_eq!(code, Some(0));
+        crate::testing::wait_for_process_exit(&holder.unwrap().0);
+    }
+
+    // S-RS-8 guard: what the CLI wrote before it ended reaches the caller before its exit (a 1 MiB line keeps the pipe
+    // full when the process ends), and nothing comes after the exit.
+    #[test]
+    fn lines_before_exit_are_delivered_before_on_exit() {
+        let dir = crate::testing::temp_dir();
+        let (_process, reports) = spawn_fixture(
+            dir.path(),
+            "agents::process::tests::line_fixture",
+            &[("AC_LINE_FIXTURE", "1")],
+        );
+        let mut valid = false;
+        loop {
+            match reports.recv_timeout(Duration::from_secs(30)) {
+                Ok(Report::Line(line)) => valid |= line == "valid\n",
+                Ok(Report::Exit(_)) => break,
+                Err(error) => panic!("no exit: {error}"),
+            }
+        }
+        assert!(valid, "the last line came after the exit or not at all");
+        assert!(
+            reports.recv_timeout(Duration::from_millis(300)).is_err(),
+            "something came after the exit"
+        );
+    }
+
+    // S-RS-8 guard: one exit, also for a process ended while the waiter watches it.
+    #[test]
+    fn on_exit_runs_once() {
+        let dir = crate::testing::temp_dir();
+        let (process, reports) = spawn_fixture(
+            dir.path(),
+            "agents::process::tests::sleep_fixture",
+            &[("AC_SLEEP_FIXTURE", "30000")],
+        );
+        drop(process);
+        let exits = std::iter::from_fn(|| reports.recv_timeout(Duration::from_secs(10)).ok())
+            .filter(|report| matches!(report, Report::Exit(_)))
+            .count();
+        assert_eq!(exits, 1);
+    }
+
+    // S-RS-8 guard: a caller that takes longer than both waits over one line while the CLI ends still gets every line
+    // the pipe holds before the exit: a slow caller is not a held pipe.
+    #[test]
+    fn a_slow_caller_gets_every_line_before_the_exit() {
+        let dir = crate::testing::temp_dir();
+        let exe = std::env::current_exe().unwrap();
+        let args = [
+            "--exact",
+            "agents::process::tests::sleep_fixture",
+            "--nocapture",
+        ]
+        .map(String::from);
+        let (tx, reports) = mpsc::channel();
+        let lines = tx.clone();
+        let mut first = true;
+        let _process = LineProcess::spawn(
+            &exe,
+            &args,
+            dir.path(),
+            &[],
+            Box::new(move |line| {
+                // the fixture writes all it has and ends while its first line is being taken
+                if std::mem::take(&mut first) {
+                    thread::sleep(EXIT_DRAIN * 2 + Duration::from_secs(1));
+                }
+                let _ = lines.send(Report::Line(line));
+            }),
+            Box::new(move |code| {
+                let _ = tx.send(Report::Exit(code));
+            }),
+        )
+        .unwrap();
+        let mut seen = Vec::new();
+        loop {
+            match reports.recv_timeout(Duration::from_secs(30)) {
+                Ok(Report::Line(line)) => seen.push(line),
+                Ok(Report::Exit(_)) => break,
+                Err(error) => panic!("no exit: {error}"),
+            }
+        }
+        // libtest's summary is the last line the fixture writes
+        assert!(
+            seen.iter().any(|line| line.starts_with("test result:")),
+            "lines before the exit: {seen:?}"
+        );
     }
 
     #[test]
