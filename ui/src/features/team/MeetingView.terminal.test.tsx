@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
 import type { Session } from "../../bindings/Session";
@@ -96,6 +96,27 @@ async function terminalFor(api: FakeApi, id: string) {
   noComposer();
   await waitFor(() => expect(api.calls.filter(c => c.name === "ptyOpen").map(c => c.args[0])).toContain(id));
 }
+
+// S-RS-23: xterm owns these keys; Escape outside it still returns to the lead.
+test("digits_typed_in_a_member_terminal_reach_the_terminal", async () => {
+  const { api } = await teamApp({ onWorker: "worker0", workers: [{ state: "working" }, { state: "working" }] });
+  await terminalFor(api, "worker0");
+  const host = stage().querySelector<HTMLElement>(".term-host")!;
+  const field = document.createElement("textarea");
+  host.append(field); // the mocked xterm's input
+  const terminal = vi.fn();
+  field.addEventListener("keydown", terminal);
+  field.focus();
+  for (const key of ["1", "2", "9", "Escape"]) {
+    const event = createEvent.keyDown(field, { key, cancelable: true });
+    fireEvent(field, event);
+    expect(useUi.getState().currentSessionId).toBe("worker0");
+    expect(event.defaultPrevented).toBe(false);
+  }
+  expect(terminal).toHaveBeenCalledTimes(4);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+});
 
 // S-TEAM-12
 test("codex_tile_says_open_big", async () => {

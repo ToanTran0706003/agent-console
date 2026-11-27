@@ -167,6 +167,84 @@ test("terminal policy yields to a focused terminal or takes its shortcut exclusi
   expect(terminal).toHaveBeenCalledTimes(1);
 });
 
+// S-RS-23
+test.each(["app_first", "terminal_first"] as const)("plain_keys_typed_in_a_terminal_reach_the_terminal: %s", policy => {
+  const shortcut = vi.fn(), terminal = vi.fn();
+  function Keys() {
+    useHotkey("1", shortcut);
+    useHotkey("a", shortcut);
+    useHotkey("escape", shortcut);
+    useHotkey("shift+f10", shortcut);
+    return <div className="term-host" onKeyDown={terminal}><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<Keys />);
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: { bindings: {}, terminal_policy: policy } }));
+  const field = getByLabelText("terminal");
+  field.focus();
+  for (const key of [{ key: "1", code: "Digit1" }, { key: "a" }, { key: "Escape" },
+    { key: "A", shiftKey: true }, { key: "F10", shiftKey: true }]) {
+    const event = createEvent.keyDown(field, { ...key, cancelable: true });
+    fireEvent(field, event);
+    expect(event.defaultPrevented).toBe(false);
+  }
+  expect(shortcut).not.toHaveBeenCalled();
+  expect(terminal).toHaveBeenCalledTimes(5);
+});
+
+// S-RS-23: the exception applies to plain keys under either policy, never to chords under terminal_first.
+test.each(["app_first", "terminal_first"] as const)("in_terminal_option_takes_the_terminals_own_plain_key: %s", policy => {
+  const own = vi.fn(), chord = vi.fn(), terminal = vi.fn();
+  function Keys() {
+    useHotkey("escape", own, { inTerminal: true });
+    useHotkey("mod+k", chord, { inTerminal: true });
+    return <div className="xterm" onKeyDown={terminal}><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<Keys />);
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: { bindings: {}, terminal_policy: policy } }));
+  const field = getByLabelText("terminal");
+  const escape = createEvent.keyDown(field, { key: "Escape", cancelable: true });
+  fireEvent(field, escape);
+  expect(own).toHaveBeenCalledTimes(1);
+  expect(escape.defaultPrevented).toBe(true);
+  expect(terminal).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: "k", ctrlKey: true });
+  expect(chord).toHaveBeenCalledTimes(policy === "app_first" ? 1 : 0);
+  expect(terminal).toHaveBeenCalledTimes(policy === "terminal_first" ? 1 : 0);
+});
+
+// S-RS-23: a saved plain binding is still the shell's, even when its default is a chord.
+test("terminal_plain_key_guard_follows_saved_bindings", () => {
+  const shortcut = vi.fn(), terminal = vi.fn();
+  function Keys() {
+    useHotkey("mod+k", shortcut);
+    return <div className="term-host" onKeyDown={terminal}><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<Keys />);
+  withBindings({ palette: ["j", "Alt+P"] });
+  const field = getByLabelText("terminal");
+  fireEvent.keyDown(field, { key: "j" });
+  expect(shortcut).not.toHaveBeenCalled();
+  expect(terminal).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(field, { key: "p", altKey: true });
+  expect(shortcut).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(shortcut).toHaveBeenCalledTimes(2);
+});
+
+// S-RS-23: guard, a plain default rebound to a combination still follows terminal policy.
+test.each(["app_first", "terminal_first"] as const)("rebound_combinations_keep_terminal_policy: %s", policy => {
+  const shortcut = vi.fn(), terminal = vi.fn();
+  function Keys() {
+    useHotkey("a", shortcut);
+    return <div className="term-host" onKeyDown={terminal}><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<Keys />);
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: { bindings: { permission: ["Ctrl+Y"] }, terminal_policy: policy } }));
+  fireEvent.keyDown(getByLabelText("terminal"), { key: "y", ctrlKey: true });
+  expect(shortcut).toHaveBeenCalledTimes(policy === "app_first" ? 1 : 0);
+  expect(terminal).toHaveBeenCalledTimes(policy === "terminal_first" ? 1 : 0);
+});
+
 // S-SE-6
 test("an armed recorder suspends app shortcuts, even those allowed in inputs", () => {
   const fn = vi.fn();
