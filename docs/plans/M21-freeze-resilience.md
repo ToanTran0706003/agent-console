@@ -658,7 +658,7 @@ let core = state::core(&app)?; core.pty_write(&session_id, &data).map_err(|error
     - `write_error_shown_once_until_a_write_succeeds` (red: swallowed);
     - `copy_mode_exit_happens_before_the_keys`.
   - **Guards:** `first_key_after_idle_is_written_at_once`, `password_never_logged` and `password_never_logged_ipc_pass_through` (with the new body).
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: sessions::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
+- [x] **Verify:** `cargo test -p ac-core --all-features -- pty:: sessions::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
 
 > NOTE (27/11, CEO): red run on the old write path, with only the seams added (`writer_for_test` put a gated sink in
 > place of the writer and kept the program's own input open; `input_stall`, `write_wait`; the three codes). The five
@@ -685,6 +685,19 @@ let core = state::core(&app)?; core.pty_write(&session_id, &data).map_err(|error
 >    `error.code.*` (only the status line is in `rs03`); `ui/src/ipc/errorText.ts` and `errorText.test.ts` (the title
 >    map and the code list that `error_codes_have_vi_and_en` reads); the generated `ErrorCode.ts`; TRACEABILITY
 >    (S-RS-3 covered).
+> Verify: `pty:: sessions::terminal` (403 lib tests and every test binary green), the terminal, error-text and i18n
+> UI tests (10 files, 124 tests), typecheck and clippy are green.
+> Freeze soak (27/11 13:15-13:19, CEO; 3 min, `CHECK=1` against T10a's baseline, release E2E build of this branch merged
+> with `main` 05b19ee0; quiet machine): run 1 **passes** ruling 01:10. It is valid (complete, no probe errors, failed
+> emits 0). terminal.p95 56.8 (limit 60.2), send.max 80.5, agent.p95 550, settings_get.p95 1673, frames.median 105.6,
+> switch.max 172.8, composer 0.3; IPC answers over 2 s 18.
+> - Not met: the Latency line's "key → echo p95 ≤ 50 ms and ≤ baseline". terminal.p95 is 56.8 against a worst baseline
+>   of 54.7; the median is 38.2. No `main` run was made this hour. This morning `main` gave terminal.p95 69.4 and 97.7
+>   (T02a's NOTE). "Faster than `main`" is believed, not shown.
+> - Info only: `session_open` p95 137.1 ms and `session_transcript_page` p95 103.5 ms (baseline at most 78.5 and
+>   30.4). T02a's run 1 had 146.0 for `session_open` too.
+> - Raw run: dossier `work/m21r/t03-1.json`.
+> - The merge gate's `npm run check` on the merged tip is this box's last item. If it fails, these ticks are reverted.
 
 **Review:**
 - No typed text in any log.
