@@ -1235,6 +1235,13 @@ pub fn terminal_env(agent: AgentKind, account: Option<&Account>) -> Vec<(String,
     account.map(account_env).unwrap_or_default()
 }
 
+/// Where a view's keys go (S-RS-3): learnt when the view attaches, so a key reads no database.
+struct InputRoute {
+    key: String,
+    /// The hosts its writes need permits of: the session's own and, for a worker, its lead's (S-UB-8).
+    hosts: Vec<String>,
+}
+
 pub struct TerminalRuntime {
     retries: Mutex<HashMap<String, Retry>>,
     pty: Arc<PtyManager>,
@@ -1251,6 +1258,8 @@ pub struct TerminalRuntime {
     weak_self: Weak<TerminalRuntime>,
     remote_runs: Mutex<HashMap<String, (HostKind, Session)>>,
     quick: Mutex<HashMap<String, String>>,
+    /// By session id: set by `attach`, removed by `forget`.
+    routes: Mutex<HashMap<String, InputRoute>>,
     shutting_down: std::sync::atomic::AtomicBool,
     /// Test seam: runs when a `remote_context` lookup returns (the wait a SQLite lock can add).
     #[cfg(test)]
@@ -1275,6 +1284,7 @@ impl TerminalRuntime {
             reporter: OnceLock::new(),
             remote_runs: Mutex::new(HashMap::new()),
             quick: Mutex::new(HashMap::new()),
+            routes: Mutex::new(HashMap::new()),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             lookup_hook: Mutex::new(None),
@@ -3278,8 +3288,8 @@ impl TerminalRuntime {
             .get(key)
             .cloned()
             .ok_or_else(remote_refused)?;
-        let _host_permit = crate::hosts::maintenance::permit(&host)?;
-        self.pty.write(key, data)
+        let host_permit = crate::hosts::maintenance::permit(&host)?;
+        self.pty.write_keys(key, data, vec![host_permit])
     }
     pub fn quick_resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
         if !self.owns_quick(key) {
@@ -3317,6 +3327,14 @@ impl TerminalRuntime {
         on_data: Box<dyn Fn(String) + Send>,
     ) -> Result<()> {
         let key = terminal_key(session);
+        let hosts = self.maintenance_hosts(session)?;
+        self.routes.lock().unwrap().insert(
+            session.id.clone(),
+            InputRoute {
+                key: key.clone(),
+                hosts,
+            },
+        );
         if !self.pty.is_alive(&key) {
             // Viewing any owned remote session is offline. Only explicit create/wake/reconnect may spawn.
             if self.remote_context(session)?.is_some() {
@@ -3585,8 +3603,27 @@ impl TerminalRuntime {
 
     /// Keystrokes and pastes from the Terminal tab: to the session's own PTY (`terminal_key`).
     pub fn write(&self, session: &Session, data: &str) -> Result<()> {
-        let _permits = self.maintenance_permits(session)?;
-        self.pty.write(&terminal_key(session), data)
+        let permits = self.maintenance_permits(session)?;
+        self.pty.write_keys(&terminal_key(session), data, permits)
+    }
+
+    /// A view's keys (S-RS-3): through the route its attach left, with the permits of its hosts. No database read.
+    fn write_attached(&self, session_id: &str, data: &str) -> Result<()> {
+        let route = self
+            .routes
+            .lock()
+            .unwrap()
+            .get(session_id)
+            .map(|route| (route.key.clone(), route.hosts.clone()));
+        let (key, hosts) = route.ok_or_else(|| {
+            CoreError::coded(
+                ErrorCode::PtyNotAttached,
+                format!("PTY not attached: {session_id}"),
+            )
+        })?;
+        let permits =
+            crate::hosts::maintenance::permits_for_hosts(hosts.iter().map(String::as_str), &[])?;
+        self.pty.write_keys(&key, data, permits)
     }
 
     fn maintenance_permits(
@@ -3845,6 +3882,7 @@ impl SessionRuntime for TerminalRuntime {
                 team.terminal_exited(session_id);
             }
         }
+        self.routes.lock().unwrap().remove(session_id);
         self.pty.forget(session_id)?;
         self.pty.forget(&format!("{session_id}:shell"))
     }
@@ -6717,6 +6755,57 @@ echo "$T_ALT $T_MODE"
         assert!(free, "the PTY spawn held the trackers lock");
     }
 
+    // S-RS-3
+    #[cfg(windows)]
+    #[test]
+    fn keystrokes_need_no_database() {
+        use crate::model::{AddMode, AddProjectInput, CreateSessionInput};
+        use std::sync::mpsc;
+        let data = crate::testing::temp_dir();
+        let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                agent: AgentKind::Blank,
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap();
+        core.terminal
+            .attach(&session, 80, 24, Box::new(|_| {}))
+            .unwrap();
+        let db = core.db.clone();
+        let (held_tx, held_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let _conn = db.conn();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+        });
+        held_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let started = Instant::now();
+        let written = core.pty_write(&session.id, "x");
+        let waited = started.elapsed();
+        // The holder may have let the database go on its own already.
+        let _ = release_tx.send(());
+        holder.join().unwrap();
+        core.pty.kill_all();
+        written.unwrap();
+        assert!(
+            waited < Duration::from_millis(50),
+            "a keystroke waited {waited:?} for the database"
+        );
+    }
+
     #[test]
     fn round1_launch_preparation_does_not_lock_other_trackers() {
         struct Probe {
@@ -8207,13 +8296,12 @@ echo "$T_ALT $T_MODE"
 }
 
 impl crate::Core {
-    /// Input routing shared by the IPC command and its regression test.
+    /// Input routing shared by the IPC command and its regression test. No path reads the database (S-RS-3).
     pub fn pty_write(&self, session_id: &str, data: &str) -> Result<()> {
         if self.terminal.owns_quick(session_id) {
             return self.terminal.quick_write(session_id, data);
         }
-        let session = self.sessions.get(session_id)?;
-        self.terminal.write(&session, data)
+        self.terminal.write_attached(session_id, data)
     }
 }
 
@@ -8238,7 +8326,7 @@ mod sshkey_install_tests {
         let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
         // Exact allowlist also excludes log/trace/print macros and any extra calls.
         assert!(
-            compact == "letcore=state::core(&app)?;blocking(move||core.pty_write(&session_id,&data)).await",
+            compact == "letcore=state::core(&app)?;core.pty_write(&session_id,&data).map_err(|error|ipc_error(&error))",
             "pty_write IPC handler must only pass through to core without logging"
         );
     }

@@ -3,7 +3,7 @@ use ac_core::pty::PtyInfo;
 use tauri::ipc::Channel;
 use tauri::AppHandle;
 
-use super::blocking;
+use super::{blocking, ipc_error};
 use crate::state;
 
 #[tauri::command]
@@ -76,10 +76,12 @@ pub async fn pty_open(
     .await
 }
 
+/// A key never takes a blocking thread: `pty_write` only queues it for the PTY's writer thread (S-RS-3).
 #[tauri::command]
 pub async fn pty_write(app: AppHandle, session_id: String, data: String) -> Result<(), String> {
     let core = state::core(&app)?;
-    blocking(move || core.pty_write(&session_id, &data)).await
+    core.pty_write(&session_id, &data)
+        .map_err(|error| ipc_error(&error))
 }
 
 #[tauri::command]
