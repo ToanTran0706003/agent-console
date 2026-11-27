@@ -308,6 +308,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-RS-22 | **ACCEPTED GAP**: Accepted gap: planned in M21-T08b |
 | S-RS-23 | **ACCEPTED GAP**: Accepted gap: planned in M21-T09 |
 | S-RS-24 | **ACCEPTED GAP**: Accepted gap: planned in M21-T09 |
+| S-RS-25 | **ACCEPTED GAP**: Accepted gap: planned in M21-T09b |
 
 ## Accepted gaps
 
@@ -398,6 +399,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-RS-22: Accepted gap: planned in M21-T08b
 - S-RS-23: Accepted gap: planned in M21-T09
 - S-RS-24: Accepted gap: planned in M21-T09
+- S-RS-25: Accepted gap: planned in M21-T09b
 
 
 ## Checked by hand

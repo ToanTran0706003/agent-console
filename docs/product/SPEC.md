@@ -639,7 +639,11 @@ item that changes an earlier one names it. §26 is kept for M20, whose plan is n
   and **Tải lại cửa sổ**, at most one per 10 s.
 - **S-RS-22** Hung window. When the window has been visible and has not answered the core for 30 s, the app asks in a
   system dialog: **Tải lại cửa sổ** or **Chờ thêm**. It never reloads or restarts by itself.
-- **S-RS-23** Keys in a terminal (amends S-SE-6). A key without Ctrl, Alt or Win typed in a terminal always reaches the
-  terminal; only combinations follow "Phím tắt trong terminal".
+- **S-RS-23** Keys in a terminal (amends S-SE-6). A key without Ctrl, Alt or Win typed in a terminal, and Ctrl+B
+  (tmux's key, added 27/11/2026), always reach the terminal; only the other combinations follow "Phím tắt trong terminal".
 - **S-RS-24** Card focus (amends S-CH-7). A new permission or question takes the cursor from the message box only when
   the box is empty, no IME composition is open and no key was pressed in it for 1.5 s.
+- **S-RS-25** The user's own tmux (amends S-UB-12; asked 27/11/2026). The app's own tmux takes no prefix key and leaves
+  no `TMUX` or `TMUX_PANE` in its pane, so a `tmux` typed in a remote terminal runs the user's own sessions with their
+  own config, as on a plain login: it is not refused as nested, and one Ctrl+B reaches it. Copy mode, the wheel and
+  **Xoá lịch sử cuộn** keep working.
