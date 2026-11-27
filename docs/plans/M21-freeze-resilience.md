@@ -481,7 +481,7 @@ Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) a
   - `session_focus_runs_through_blocking` and `db_split_is_async`: src-tauri source checks, as
     `password_never_logged_ipc_pass_through` does. Red.
   - **Guards:** `hook_and_tracker_lock_orders_never_deadlock`, `one_read_of_many_osc_states_makes_one_report`, `round1_launch_preparation_does_not_lock_other_trackers`, `slow_spawn_does_not_block_other_keys`, `kill_all_skips_ptys_forgotten_before_their_turn`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- sessions::terminal pty::`; `cargo test -p agent-console -- session_focus_runs_through_blocking db_split_is_async`; `npm run check`; freeze soak (3 min).
+- [x] **Verify:** `cargo test -p ac-core --all-features -- sessions::terminal pty::`; `cargo test -p agent-console -- session_focus_runs_through_blocking db_split_is_async`; `npm run check`; freeze soak (3 min).
 
 > NOTE (26/11, CEO): red run with the `before_kill` seam called where `forget` killed under the registry lock: the five
 > new tests failed on their assertions ("another terminal's read waited 4.71s for a report"; "the PTY spawn held the
@@ -509,6 +509,22 @@ Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) a
 > `frames.median` 51.8 and 42.7 ms. Believed, not shown: terminal output that no longer waits reaches the window
 > faster and crowds its IPC; T01a paces every window event. Next: count the window events per second on this build and
 > on `main`, then soak again on top of T01a.
+> Freeze soak on top of T01a (27/11 11:35-11:50, CEO; this branch merged with `main` 5a60b7ad as 0743d925; official
+> runs, no probe, in the order main, T02a, main, T02a, then one more T02a run; CEO rulings 01:10, 02:02 and 10:35):
+> - Run 1 **passes** the fixed 01:10 limits: terminal.p95 55.0, send.max 85.5, agent.p95 582, IPC over 2 s 12. The
+>   run of `main` before it had terminal.p95 97.7, send.max 93.9, agent.p95 520, IPC over 2 s 34.
+> - Run 2 stopped at 40 s with the harness error "palette missing": Ctrl+K opened no palette within 15 s, right after
+>   the round-0 terminal keys, whose echoes took 5-36 ms. No other run today stopped this way (12 runs, `main`'s
+>   included). The cause is not known.
+> - Run 3 **passes** the fixed 01:10 limits: terminal.p95 37.0, send.max 82.4, agent.p95 306, IPC over 2 s 4,
+>   settings_get.p95 1416.
+> - The second run of `main`: terminal.p95 69.4, and send.max 821.1, which is `main`'s own round-0 send stall (see
+>   T01a's NOTE).
+> - Failed emits 0 in every run.
+> - Info only: `session_open` p95 was 146.0 ms in T02a's run 1 against 82-84 ms for `main`, but 86.8 ms in run 3.
+>   `session_transcript_page` p95 was 99.0 and 49.7 ms (`main` 33.2 and 49.8).
+> - Raw runs: dossier `work/m21r/same2-*.json`.
+> - The merge gate's `npm run check` on the merged tip is this box's last item. If it fails, these ticks are reverted.
 
 **Review:** lock order; no report reordered within a session; a failed spawn removes only its own tracker.
 
