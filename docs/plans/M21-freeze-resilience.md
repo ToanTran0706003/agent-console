@@ -1164,8 +1164,49 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 - `watchdog_frozen` shows the existing `ub23.frozenBanner` text above the composer, as `TerminalView.tsx:660` does.
 - **Benchmark:** VS Code and Cursor say "taking longer than expected" with Cancel; Claude desktop shows nothing. M21 says since when and gives two ways out.
 
-- [ ] **Failing tests** (`// S-RS-7`): `shows_since_and_two_actions`, `stop_calls_session_stop`, `restart_calls_session_agent_restart`, `hides_when_cleared`, `frozen_banner_in_chat`, `announced_once`. All red: the stub renders nothing.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`.
+- [x] **Failing tests** (`// S-RS-7`): `shows_since_and_two_actions`, `stop_calls_session_stop`, `restart_calls_session_agent_restart`, `hides_when_cleared`, `frozen_banner_in_chat`, `announced_once`. All red: the stub renders nothing.
+- [x] **Verify:** `npm --prefix ui test -- src/features/chat`; `npm run check`.
+
+> NOTE (27/11, CEO): red run with `StallNotice` a stub that renders nothing: the six tests failed on their first
+> assertion (expected null not to be null: no notice, no banner). A seventh test,
+> `focus_goes_to_the_message_box_when_the_notice_goes`, was added after the first green run and failed red on its focus
+> (the page's body) before the code below. Choices:
+> (1) The notice is a muted line in the message box's column, just above it, with Dừng and Khởi động lại as two small
+> outline buttons of the same weight: neither is chosen for the user, and nothing happens by itself. The time is the
+> hour and minute of the core's `stalled_since` in the window's language, on the 24-hour clock.
+> (2) The frozen banner is the terminal's words (`ub23.frozenBanner`) in the same line style; when both come it is
+> above the notice.
+> (3) Each sits in a polite live region (`role="status"`) that is always there, so it is read once, when it comes. The
+> notice is keyed by `stalled_since`: a new stall is read again, and other changes of the session write nothing into
+> the region (`announced_once`).
+> (4) While a click's call runs, both buttons are `aria-disabled` and keep the focus, and another click does nothing. A
+> failure is a toast with the error's words (`describeError`); the notice stays until the core clears the mark. When
+> the call is done, a focus still on the button (or fallen to the page when the notice went) goes to the message box.
+> Extra file: `ui/src/features/chat/chat.css` (`.chat-notice`: the line in the chat's column and font; the terminal's
+> `.term-exit` bar is full width with a rule above it, made for the foot of a terminal).
+>
+> Freeze soak (10:35 same-hour ABAB, 28/11 00:48-01:01): four official 3-minute runs back to back, main 59b001eb,
+> T05c 7b67182c (T05c merged with that main), main, T05c, each a release E2E build in `.target-m21` with its own fake.
+> Every run completed with no probe errors, no failed emits and no IPC answer over 2 s. `judge2.js` gives both T05c
+> runs PASS; the second is the deciding one (02:02). Raw CHECK exits are 1 in all four runs, as on main. No session
+> stalls in a 3-minute run (the mark needs 5 silent minutes), so the notice rendered nothing there. Not proved, believed
+> to be the machine's: terminal p95 is above both main runs in both T05c runs (36.0 and 31.2 against 27.6 and 26.5),
+> and agent p95 is 448 in T05c's second run (292 in its first, main 335 and 324). Both are inside the 01:10 limits, and
+> T05c changes only the chat view, which a terminal does not render.
+
+| Metric (ms except fraction/count) | Main 1 | T05c 1 | Main 2 | T05c 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 793.4 | 809.7 | 842.0 | 829.4 |
+| sessions_list p95 | 794.5 | 809.5 | 844.1 | 829.0 |
+| terminal p95 | 27.6 | 36.0 | 26.5 | 31.2 |
+| Send max | 8.8 | 19.1 | 4.1 | 3.9 |
+| agent p95 | 335 | 292 | 324 | 448 |
+| busy frames median | 47.1 | 35.1 | 37.4 | 47.1 |
+| switch max | 153.6 | 150.0 | 153.4 | 147.3 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 0 | 0 | 0 | 0 |
+| session_open p95 (info) | 73.7 | 70.2 | 67.5 | 76.2 |
+| transcript_page p95 (info) | 18.9 | 20.3 | 20.3 | 32.1 |
 
 ### Task M21-T06a (U): One deadline for the calls that block the next step
 
