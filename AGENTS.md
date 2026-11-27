@@ -9,7 +9,8 @@ Agent Console: a Windows desktop app (Tauri 2: Rust backend + React/TypeScript U
 - Product spec: `docs/product/SPEC.md` (requirement ids `S-…`)
 - Architecture and binding names/types/IPC: `docs/architecture/ARCHITECTURE.md`
 - CLI protocols + recorded fixtures: `docs/architecture/PROTOCOLS.md`, `fixtures/protocol/`
-- Visual reference: open `docs/design/mockup.html` in a browser; tokens and rules in `docs/design/DESIGN.md`
+- Visual reference: `docs/design/identity/` (identity B "Terminal", approved 26/11/2026); rules in `docs/design/DESIGN.md`,
+  values in `docs/design/DESIGN_SYSTEM.md`, words in `docs/design/GLOSSARY.md`
 - Work plan: `docs/plans/ROADMAP.md`, then one plan file per milestone `docs/plans/M<n>-*.md`
 
 ## How to take a task

@@ -576,11 +576,115 @@ Out of scope for §25: a content security policy (it needs a check in the instal
 images sent by tools other than a file read (Codex image items, generated images); images in AI meeting messages;
 uploading images anywhere; Linux and macOS process flags.
 
+## 26. Identity and layout (M20, approved 26/11/2026)
+
+Approved by the user on 26/11/2026: identity B "Terminal" on every screen (mocks B3 and B4, the B5 layout notes, the
+after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11/2026 the name Termplex. Plan
+`docs/plans/M20-new-look.md`; rules `docs/design/DESIGN.md`; words `docs/design/GLOSSARY.md`; reference images
+`docs/design/identity/`. An item that changes an earlier one names it.
+
+- **S-VI-1** Colour roles.
+  - Orange (`--agent-question`, `--need-*`) means only "needs you".
+  - Cyan (`--primary`, `--link`, `--selection-mark`, `--ring`) means only the primary action, a link, the selection or the focus.
+  - Red, green and amber appear only as small state marks, diff lines, danger controls and warning text.
+  - Everything else is grey.
+  - No segment, chip or tag has a tinted background, except the one solid "◆ n cần bạn" block.
+  - Project colours avoid the state hues and cyan.
+- **S-VI-2** Every session state is drawn by `StateGlyph` with a shape, a colour and a label:
+  - spinner = working;
+  - ◆ = needs you;
+  - ✕ = error;
+  - ✓ = done;
+  - ○ = starting, sleeping, exited, or waiting (seen).
+
+  It is the same everywhere (sidebar, header, split pane, queue, palette, status bar). The shape alone tells the state, so it still reads under forced colours or colour blindness.
+- **S-VI-3** Mono.
+  - Paths, branches, commands, hosts, times, counts, sizes, tokens and money are mono.
+  - Code ligatures are off everywhere.
+  - Section labels are mono 11px uppercase with room above for Vietnamese marks (S-GL-11).
+  - Prose is Geist.
+- **S-VI-4** The "›" marks only these:
+  - the logo;
+  - the selected row (sidebar session, settings nav, palette option, split pane);
+  - the user's prompt in the transcript;
+  - the composer caret.
+- **S-VI-5** Prompt line.
+  - Every session body ends with one mono line "host · folder · branch".
+  - In Chat it is the first line of the composer; in Terminal it is under the terminal.
+  - Its right side shows the live activity, a state message, or the context use.
+  - Every turn ends with a receipt line: duration, commands, files, tokens, and cost when the agent reports it.
+- **S-VI-6** Status ledger.
+  - The status bar is one mono line of segments.
+  - Left: provider usage, then keep-awake.
+  - Right: this computer's CPU and RAM, then the S-UX-9 count buttons, then the solid needs-you block.
+  - A segment with nothing to show is hidden.
+- **S-VI-7** Terminal colours.
+  - The terminal is dark in both themes, with the palette of Appendix A.
+  - `file:line` in the output of a session on this computer is a link that opens VS Code at that line (Ctrl+click).
+- **S-VI-8** Words.
+  - The interface uses the terms in `docs/design/GLOSSARY.md`.
+  - A test fails on:
+    - a banned variant in any Vietnamese string;
+    - an old-style tone mark;
+    - «» quotes;
+    - a key combo not written `Ctrl+K`.
+  - Every key the core sends (`"notice.…"`) exists in vi and in en.
+- **S-VI-9** Layout budgets at 1440×900.
+  - The resting composer is at most 128px tall.
+  - The terminal has exactly one bar above it and one line below it.
+  - Each host is one 28px row, and the Hosts section collapses.
+  - The Details pane opens over the content when the main column would be narrower than 760px.
+  - Split view uses fewer columns rather than make a pane narrower than 340px.
+  - At 960×600 nothing scrolls sideways.
+- **S-VI-10** Session header.
+  - One 48px header for Chat and Terminal: glyph, title, mono meta.
+  - On the right: "VS Code", the session's dev-server links and the Details toggle.
+  - The needs-you text sits in this header, not in a separate band.
+  - The Details pane opens on Thay đổi.
+- **S-VI-11** Split view.
+  - Panes are cells divided by lines.
+  - The selected pane is marked "›" with a cyan ring.
+  - Only the selected pane frames its reply input; the others show one dim "› Trả lời…" line that becomes the input on focus.
+  - A Terminal pane shows its last three lines.
+- **S-VI-12** Settings.
+  - Groups: Bắt đầu · Ứng dụng · Agent · Git & worktree · Máy & dữ liệu · Giới thiệu · Dự án.
+  - No heading repeats its pane title.
+  - Every field saves the same way: on change, or on blur/Enter for text.
+  - Tools for managing a host (SSH key, WSL distros, backups) live in the host's panel.
+  - Agent shows one card per CLI, and Phím tắt is a table.
+- **S-VI-13** Database screen.
+  - While the screen is open, the app sidebar is a rail, so the screen has one side panel.
+  - Environment tags are text only: PROD in red, STAGING in amber, none for dev.
+  - The tree's header names the connection, and the filter sits under it.
+  - Each empty state offers its action.
+  - The SQL editor colours are grey tones only.
+- **S-VI-14** The product name (asked 27/11/2026).
+  - The app is called **Termplex** everywhere a user sees its name: the window title, the title bar, the installer,
+    the Start menu, Apps & features, notifications, dialogs, Settings › Giới thiệu, the diagnostics file and the
+    name PostgreSQL shows for its connections.
+  - The identifier `com.agentconsole.app` is unchanged, so the data folder, settings and sessions carry over.
+
+Amended by this section:
+- S-GL-7: the glyphs of S-VI-2.
+- S-CH-1: the header of S-VI-10.
+- S-CH-2:
+  - the prompt block replaces "user bubbles right";
+  - a collapsed tool line names its first command or file;
+  - TurnCompleted shows the receipt.
+- S-CH-8: key hints only while typing; state messages in the prompt line.
+- S-SB-2: one-line host rows, numbers in the tooltip, collapsible.
+- S-DT-2: the pane opens on Changes.
+- S-SV-3: only the selected pane frames its reply input.
+- S-ST-2: the ledger of S-VI-6.
+- S-TM-4: plus `file:line` links.
+- S-SE-1: the groups of S-VI-12.
+- S-UX-9: implemented by M20-T05.
+
 ## 27. Freeze resilience (M21, 26/11/2026)
 
 Asked by the user on 26/11/2026: after hours of use, a chat or a terminal must never stop taking input or showing output
 without saying so and offering a way out, and nothing may get slower. Plan `docs/plans/M21-freeze-resilience.md`. An
-item that changes an earlier one names it. §26 is kept for M20, whose plan is not on `main` yet.
+item that changes an earlier one names it. §26 is M20's.
 
 - **S-RS-1** Window events never stop the app. Events to the window are paced: one after a quiet moment goes at once, a
   burst at most once per 16 ms with each session's newest snapshot kept, and text deltas every 16 ms. When the window
