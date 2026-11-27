@@ -42,7 +42,10 @@ export const useSessions = create<SessionsState>()(set => ({
   load: async api => {
     const changes: NonNullable<typeof pendingChanges> = [];
     pendingChanges = changes;
-    set({ loading: true });
+    // S-RS-1: a list on screen stays there while it is read again (a resync) and when that read fails. The sidebar, the
+    // needs list and Split view hide it only while it loads for the first time or after a load that failed.
+    const shown = (s: SessionsState) => s.loaded && s.error === null;
+    set(s => (shown(s) ? s : { loading: true }));
     try {
       const list = await api.sessionsList();
       if (pendingChanges !== changes) return;
@@ -54,7 +57,7 @@ export const useSessions = create<SessionsState>()(set => ({
     } catch (error) {
       if (pendingChanges === changes) {
         pendingChanges = null;
-        set({ error: { cause: error }, loading: false });
+        set(s => (shown(s) ? s : { error: { cause: error }, loading: false }));
       }
       throw error;
     }
