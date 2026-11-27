@@ -1,11 +1,10 @@
 import type { ITheme } from "@xterm/xterm";
 import type { TerminalSettings } from "../../bindings/TerminalSettings";
 
-// xterm 6's default ANSI palette (browser/Types.ts). These are terminal colour data, shared by the renderer
-// and the override pickers so an unset red/green/etc. never misleadingly previews as the foreground colour.
+// M20 Appendix A, shared by the terminal renderer and the override pickers.
 const ansi = {
-  black: "#2e3436", red: "#cc0000", green: "#4e9a06", yellow: "#c4a000", blue: "#3465a4", magenta: "#75507b", cyan: "#06989a", white: "#d3d7cf",
-  brightBlack: "#555753", brightRed: "#ef2929", brightGreen: "#8ae234", brightYellow: "#fce94f", brightBlue: "#729fcf", brightMagenta: "#ad7fa8", brightCyan: "#34e2e2", brightWhite: "#eeeeec",
+  black: "#16181c", red: "#f26d6d", green: "#4fd08f", yellow: "#f2c25b", blue: "#6cb6ff", magenta: "#c9a7ff", cyan: "#4cc9f0", white: "#d7dae0",
+  brightBlack: "#6b717c", brightRed: "#f26d6d", brightGreen: "#4fd08f", brightYellow: "#f2c25b", brightBlue: "#6cb6ff", brightMagenta: "#c9a7ff", brightCyan: "#4cc9f0", brightWhite: "#f3f4f6",
 };
 
 /** Empty names preserve the existing palette. App appearance is an optional palette; overrides always win. */
@@ -15,12 +14,12 @@ export function terminalTheme(settings: TerminalSettings): ITheme {
   const light = document.documentElement.dataset.theme === "light";
   const name = light && settings.use_separate_light ? settings.theme_light : settings.theme_dark;
   const surface = name === "app";
-  const background = token(surface ? "--background" : "--terminal-bg", "#0a0e14");
-  const foreground = token(surface ? "--foreground" : "--terminal-fg", "#d4dae3");
+  const background = token(surface ? "--background" : "--terminal-bg", "#0b0c0f");
+  const foreground = token(surface ? "--foreground" : "--terminal-fg", "#d7dae0");
   return {
     ...ansi, background, foreground, cursor: foreground, cursorAccent: "#000000",
-    // Retain the pre-settings selection colour in both themes (R8), without depending on legacy aliases.
-    selectionBackground: token("--terminal-selection", light ? "#1650f066" : "#4c8dff66"),
+    // The Appendix A terminal palette is identical in both themes; user overrides below still win.
+    selectionBackground: token("--terminal-selection", "rgba(76,201,240,.25)"),
     ...settings.color_overrides,
   };
 }

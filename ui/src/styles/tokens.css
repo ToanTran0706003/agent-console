@@ -1,4 +1,4 @@
-/* DESIGN_SYSTEM.md sections 2.1-2.3. applyTheme resolves system on <html data-theme>. */
+/* M20 Appendix A palette. applyTheme resolves system on <html data-theme>. */
 :root,
 [data-theme="light"] {
   color-scheme: light;
@@ -6,132 +6,158 @@
   --bg-alpha-shell: 97%;
   --bg-alpha-card: 97%;
   /* surfaces */
-  --background: #ffffff;          /* main pane (chat, files, settings page) */
-  --foreground: #0a0a0a;
-  --card: #ffffff;                /* details pane, settings group, dialog base */
-  --card-foreground: #0a0a0a;
-  --popover: #ffffff;             /* menus, popovers, palette */
-  --popover-foreground: #0a0a0a;
-  --sidebar: #f5f5f5;             /* title bar, sidebar, status bar (the shell) */
-  --sidebar-foreground: #0a0a0a;
-  --sidebar-accent: #eaeaea;      /* selected row in the shell */
-  --sidebar-accent-foreground: #171717;
-  --sidebar-border: #e5e5e5;
+  --background: #ffffff;
+  --foreground: #0f1115;
+  --card: #f3f4f6;
+  --card-foreground: #0f1115;
+  --popover: #ffffff;
+  --popover-foreground: #0f1115;
+  --sidebar: #f6f7f9;
+  --sidebar-foreground: #0f1115;
+  --sidebar-accent: rgb(8 108 143 / 0.07);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: #e3e6ea;
   /* actions */
-  --primary: #171717;
-  --primary-foreground: #fafafa;
-  --secondary: #f5f5f5;
-  --secondary-foreground: #171717;
-  --muted: #f5f5f5;               /* fields, code blocks, table heads */
-  --muted-foreground: #696969;    /* secondary text */
-  --accent: #f5f5f5;              /* ghost hover, menu hover */
-  --accent-foreground: #171717;
-  --hover-fill: #f5f5f5;          /* row hover on --background / --card (shell rows use --sidebar-accent) */
+  --primary: #2bb5e0;
+  --primary-foreground: #04161d;
+  --secondary: #eaedf0;
+  --secondary-foreground: var(--foreground);
+  --muted: #eaedf0;
+  --muted-foreground: #4a515b;
+  --accent: #eaedf0;
+  --accent-foreground: var(--foreground);
+  --hover-fill: #eaedf0;
   --active-fill: rgb(0 0 0 / 0.08);          /* pressed / menu focus (Orca black/8) */
   /* lines and rings */
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --control-border: #8c8c8c;      /* [dev] checkbox, switch-off, radio edge: 3.36:1 on white */
-  --ring: #808080;                /* [dev] Orca #a1a1a1 is 2.58:1; this is 3.95:1 on white, 3.28:1 on a selected shell row (UI_AUDIT_3) */
-  --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
-  --split-divider: #868690;       /* Orca; 3.6:1 on white */
+  --border: #e3e6ea;
+  --input: #d0d5db;
+  --control-border: #838383;
+  --ring: #086c8f;
+  --ring-halo: rgb(8 108 143 / 0.35);
+  --split-divider: #e3e6ea;
   /* state */
-  --destructive: #e40014;
+  --destructive: #bc2020;
   --destructive-foreground: #ffffff;
-  --destructive-text: #c10007;    /* [dev] error text: --destructive is 4.05-4.47:1 on hovered, selected and tinted rows; this is 5.34:1 or more */
-  --status-success: #147638;
+  --destructive-text: #bc2020;
+  --status-success: #14713a;
   --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
   --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
-  --status-warning: #ca8a04;
-  --status-warning-text: color-mix(in srgb, var(--status-warning) 70%, var(--foreground)); /* 5.75:1 */
-  --agent-working: #a16207;       /* [dev] Orca yellow-500 is ~1.9:1 on white; 4.92:1 */
-  --agent-question: #d9510b;      /* [dev] dot / icon: Orca #ea580c is 2.96:1 on a selected shell row; this is 3.40:1 (4.09:1 on white) */
-  --agent-question-text: #c2410c; /* text, 5.18:1 */
-  --unread: #3b82f6;
-  --link: #0969da;                /* 5.19:1 */
+  --status-warning: #9a5d06;
+  --status-warning-text: #9a5d06;
+  --agent-working: #9a5d06;
+  --agent-question: #e7570b;
+  --agent-question-text: #be3f0b;
+  --link: #086c8f;
   /* chat */
   --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
   --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
-  --chat-composer-border: color-mix(in srgb, var(--foreground) 11%, transparent);
-  --diff-add-bg: color-mix(in srgb, var(--status-success) 12%, transparent);
-  --diff-del-bg: color-mix(in srgb, var(--destructive) 10%, transparent);
-  --terminal-bg: #0f1720;
-  --terminal-fg: #d8dee9;
+  --chat-composer-border: #d0d5db;
+  --diff-add-bg: rgb(21 128 61 / 0.08);
+  --diff-del-bg: rgb(220 38 38 / 0.06);
+  --terminal-bg: #0b0c0f;
+  --terminal-fg: #d7dae0;
   /* overlays and elevation */
   --overlay: rgb(0 0 0 / 0.55);
-  --dialog-surface: color-mix(in srgb, var(--background) 96%, transparent);
+  --dialog-surface: #ffffff;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.05);
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --shadow-menu: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.08);
-  --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
+  --shadow-floating: 0 4px 16px rgba(15,17,21,.06);
   --shadow-dialog: 0 20px 60px rgb(0 0 0 / 0.28);
-  --menu-border: rgb(0 0 0 / 0.07);
-  --dialog-border: rgb(0 0 0 / 0.14);
+  --menu-border: #e3e6ea;
+  --dialog-border: #e3e6ea;
   --focus-fill-menu: rgb(0 0 0 / 0.08);
+  --chrome: #eef0f3;
+  --code-surface: #f7f8fa;
+  --meta-foreground: #626974;
+  --separator: #c3c8cf;
+  --selection-mark: #086c8f;
+  --need-fill: #fb923c;
+  --need-ink: #1c0e04;
+  --need-surface: #fffaf5;
+  --need-border: rgb(234 88 12 / 0.45);
+  --need-border-soft: rgb(234 88 12 / 0.30);
+  --need-track: rgb(234 88 12 / 0.14);
+  --agent-sleeping: #7b828e;
+  --kbd-bg: rgb(15 17 21 / 0.04);
+  --kbd-border: rgb(15 17 21 / 0.14);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-alpha-canvas: 90%;
-  --bg-alpha-shell: 90%;
-  --bg-alpha-card: 90%;
-  --background: #0a0a0a;
-  --foreground: #f0f0f0;
-  --card: #171717;
-  --card-foreground: #f0f0f0;
-  --popover: #171717;
-  --popover-foreground: #f0f0f0;
-  --sidebar: #2a2a2a;             /* Orca "lifted worktree sidebar": 1.38:1 vs --background */
-  --sidebar-foreground: #f0f0f0;
-  --sidebar-accent: #353535;
-  --sidebar-accent-foreground: #f0f0f0;
-  --sidebar-border: rgb(255 255 255 / 0.07);
-  --primary: #e5e5e5;
-  --primary-foreground: #171717;
-  --secondary: #262626;
-  --secondary-foreground: #f0f0f0;
-  --muted: #262626;
-  --muted-foreground: #acacac;
-  --accent: #404040;
-  --accent-foreground: #f0f0f0;
-  --hover-fill: color-mix(in srgb, #404040 50%, transparent);   /* Orca ghost: dark:hover:bg-accent/50 */
+  --bg-alpha-canvas: 93%;
+  --bg-alpha-shell: 93%;
+  --bg-alpha-card: 93%;
+  --background: #101114;
+  --foreground: #e6e8eb;
+  --card: #16181c;
+  --card-foreground: #e6e8eb;
+  --popover: #16181c;
+  --popover-foreground: #e6e8eb;
+  --sidebar: #0d0e11;
+  --sidebar-foreground: #e6e8eb;
+  --sidebar-accent: rgb(76 201 240 / 0.09);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: #1f2227;
+  --primary: #4cc9f0;
+  --primary-foreground: #04161d;
+  --secondary: #1b1d22;
+  --secondary-foreground: var(--foreground);
+  --muted: #1b1d22;
+  --muted-foreground: #a1a7b1;
+  --accent: #1b1d22;
+  --accent-foreground: var(--foreground);
+  --hover-fill: #1b1d22;
   --active-fill: rgb(255 255 255 / 0.14);                    /* Orca white/14 */
-  --border: rgb(255 255 255 / 0.07);
-  --input: rgb(255 255 255 / 0.15);
-  --control-border: #737373;      /* 3.78:1 on card, 3.03:1 on sidebar */
-  --ring: #949494;                /* [dev] #737373 was 2.19:1 on --accent and 2.59:1 on --sidebar-accent; this is 3.42:1 and 4.04:1 */
-  --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
-  --split-divider: #71717a;
-  --destructive: #ff6568;
-  --destructive-foreground: #450a0a;
-  --destructive-text: #ffa2a2;    /* [dev] error text: --destructive is 3.61:1 on --accent; this is 5.40:1 */
-  --status-success: #86efac;
+  --border: #1f2227;
+  --input: #2c3038;
+  --control-border: #737373;
+  --ring: #4cc9f0;
+  --ring-halo: rgb(76 201 240 / 0.30);
+  --split-divider: #1f2227;
+  --destructive: #f45b5b;
+  --destructive-foreground: #1f0606;
+  --destructive-text: #f45b5b;
+  --status-success: #3fcf8e;
   --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
   --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
-  --status-warning: #eab308;
-  --status-warning-text: #eab308;
-  --agent-working: #eab308;       /* 9.35:1 on card */
-  --agent-question: #f97316;
-  --agent-question-text: #fdba74; /* 10.63:1 on card */
-  --unread: #60a5fa;
-  --link: #6cb6ff;                /* [dev] #4493f8 was 3.34:1 on a selected row (--accent); this is 4.83:1 there, 8.34:1 on card */
+  --status-warning: #f2b84b;
+  --status-warning-text: #f2b84b;
+  --agent-working: #f2b84b;
+  --agent-question: #ff8a3d;
+  --agent-question-text: #ff8a3d;
+  --link: #8adcf6;
   --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
   --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
-  --chat-composer-border: color-mix(in srgb, var(--foreground) 11%, transparent);
-  --diff-add-bg: color-mix(in srgb, var(--status-success) 12%, transparent);
-  --diff-del-bg: color-mix(in srgb, var(--destructive) 14%, transparent);
-  --terminal-bg: #0a0e14;
-  --terminal-fg: #d4dae3;
+  --chat-composer-border: #2c3038;
+  --diff-add-bg: rgb(63 207 142 / 0.07);
+  --diff-del-bg: rgb(244 91 91 / 0.07);
+  --terminal-bg: #0b0c0f;
+  --terminal-fg: #d7dae0;
   --overlay: rgb(0 0 0 / 0.55);
-  --dialog-surface: rgb(23 23 23 / 0.96);
+  --dialog-surface: #16181c;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px -1px rgb(0 0 0 / 0.5);
   --shadow-menu: 0 12px 32px rgb(0 0 0 / 0.45);
-  --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.5);
+  --shadow-floating: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.035);
   --shadow-dialog: 0 24px 72px rgb(0 0 0 / 0.55);
-  --menu-border: rgb(255 255 255 / 0.09);
-  --dialog-border: rgb(255 255 255 / 0.14);
+  --menu-border: #1f2227;
+  --dialog-border: #1f2227;
   --focus-fill-menu: rgb(255 255 255 / 0.14);
+  --chrome: #0a0b0d;
+  --code-surface: #0b0c0f;
+  --meta-foreground: #888f9a;
+  --separator: #3a3f48;
+  --selection-mark: #4cc9f0;
+  --need-fill: #ff8a3d;
+  --need-ink: #1c0e04;
+  --need-surface: #14110f;
+  --need-border: rgb(255 138 61 / 0.50);
+  --need-border-soft: rgb(255 138 61 / 0.35);
+  --need-track: rgb(255 138 61 / 0.14);
+  --agent-sleeping: #6c727d;
+  --kbd-bg: rgb(255 255 255 / 0.06);
+  --kbd-border: rgb(255 255 255 / 0.12);
 }
 
 :root {
@@ -145,7 +171,7 @@
   --window-close-foreground: #ffffff;
   /* font */
   --font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
   /* radius (Orca: --radius .625rem and calc multipliers) */
   --radius: 10px;
   --radius-sm: 6px;   /* 0.6 x */

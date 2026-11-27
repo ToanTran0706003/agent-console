@@ -306,6 +306,26 @@ and keep their app id across renames.
 
 ### Task M20-T02 (U): Tokens, fonts, contrast
 
+> NOTE (CEO 03:51, 28/11/2026): the original input/control-border alias was wrong (only 1.34:1 on card). Keep input decorative and control-border separate at dark #737373/light #838383; retain the existing 3:1 test. Update DESIGN_SYSTEM values/contrast and T03's off-switch note. Extra TerminalSettings.test.tsx:373 expected ANSI red may change from #cc0000 to #f26d6d ONLY AFTER open M21-T04b MERGED and latest main integrated; no REVIEW until the whole tree is green.
+
+
+> NOTE (T02 font provenance, 28/11/2026): Google Fonts CSS requested with Edge User-Agent; exactly latin, latin-ext and vietnamese variable weight 100-800 subsets. OFL is from JetBrains/JetBrainsMono. Asset URL and SHA-256:
+>
+> - JetBrainsMono-latin.woff2 | https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbV2o-flEEny0FZhsfKu5WU4xD7OwE.woff2 | SHA256 18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e | 40404 bytes
+> - JetBrainsMono-latin-ext.woff2 | https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbV2o-flEEny0FZhsfKu5WU4xD1OwG_TA.woff2 | SHA256 79bfdab9ba467e26eea4122e6f2567e188dd8a09a8c730d501fc487c4ab99c6e | 15196 bytes
+> - JetBrainsMono-vietnamese.woff2 | https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbV2o-flEEny0FZhsfKu5WU4xD0OwG_TA.woff2 | SHA256 2288795da89dd97e648954b96e22b4501bd85dfc453264460b252f888b582ca2 | 7504 bytes
+> - OFL-JetBrainsMono.txt | https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/OFL.txt | SHA256 a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697 | 4399 bytes
+
+> NOTE (T02 measured light contrast, 28/11/2026): first named run found 21 light PAIRS below 4.5:1, plus destructive/card at 4.3883:1. Per the task permission, darken light values only: destructive/destructive-text #dc2626 -> #bc2020 (4.5119:1 on its 14% error tint); question text #c2410c -> #be3f0b (minimum 4.5490:1); working/warning/warning-text #a16207 -> #9a5d06 (minimum 4.5061:1). Dark values and every threshold stay unchanged; Appendix A records these final values.
+
+> NOTE (T02 evidence, 28/11/2026): actual initial RED: tokens/a11y 2 files, 52 tests, 7 assertion failures and 45 passes (17.00s). After implementation, named styles/a11y/terminal plus the approved TerminalSettings pin: 14 files, 267 tests, 2 light-contrast failures and 265 passes (20.08s). Authorized light darkening above then passes all 14 files / 267 tests (19.66s), including font bundling, ligatures and ANSI. Full UI check subsequently passed (see final validation NOTE). Per CEO 04:20, no merge tonight: every-main-screen screenshots and CEO visual review are pending for the morning; task remains open.
+
+> RESOLVED (CEO 05:13/05:23, focused verification subsequently passed): historical T02 full gate 05:12 28/11/2026: 288 UI files / 3508 tests, 4 failures. primitives.test.tsx:42 pins the old ring RGB (needs approved expected-only exception). Existing background contrast proves dark destructive text on 90% card over white is 4.1405:1 (<4.5); dark palette is fixed. Asked CEO to raise the three equal dark plate alphas minimally, preserving palette and thresholds. Light glyph on a selected row is 2.9356:1 (<3), covered by task permission to darken light values. No full-green or completion claim.
+
+> NOTE (CEO 05:13/05:23, T02 wallpaper proof): approved expected-ring-only + comment in primitives.test.tsx; approved background.contrast.test.ts arrays gain meta text and warning/sleeping/selection marks. Expanded actual RED: 3 files / 18 tests, 2 failures and 16 passes (2.87s): dark meta over white 4.3028:1; light meta on the conservative selected surface 4.4334:1. Keep dark palette except the explicitly authorized minimal meta adjustment #858c97 -> #888f9a (+3/channel; +2 gives 4.4608, +3 gives 4.5191 on the 93% card over white). All three dark plate alphas become 93%, light stays 97%; this amends the old bg-alpha preservation line in T20. A 95% plate was rejected to retain wallpaper visibility. SPEC S-BG-5 dark range becomes about 80%-93%. Authorized light darkening: meta #646b76 -> #626974 (-1 gives 4.49968, -2 gives 4.56715) and question glyph #ea580c -> #e7570b (3.00376). All thresholds, other dark palette values, plate formulas and user transparency settings stay. Appendix A contains the final values. Expanded GREEN and full check subsequently passed (see final validation NOTE); morning QA remains mandatory.
+
+> NOTE (T02 final night validation, 05:30 28/11/2026): expanded named GREEN passes 16 files / 278 tests (21.61s). UI-only full check.sh passes 18 script tests, typecheck, all 318 requirements covered or accepted, and exactly all 288 HEAD UI test files / 3508 tests (178.82s; 192.17s including other checks), exit 0. This includes exact 93%/97% plate pins and every expanded opaque/wallpaper pair. Rust is unchanged and skipped by the permitted UI-only gate. S-BG-4 also states the new 93% dark default, matching S-BG-5 and the approved uniform-alpha change. No screenshot or visual-review PASS is claimed: CEO owns the full morning QA pass (all main views, sizes, themes, languages, Vietnamese marks), so T02/ROADMAP stay open and this branch is WIP only; no merge tonight.
+
 **Files:**
 - `ui/src/styles/tokens.css`, `ui/src/styles/fonts.css` and `ui/src/styles/base.css`.
 - Tests: `ui/src/styles/tokens.test.ts`, `ui/src/a11y.test.tsx` (PAIRS).
@@ -347,6 +367,8 @@ and keep their app id across renames.
 
 ### Task M20-T03 (U): Primitives in the new look
 
+> NOTE (CEO 03:51, 28/11/2026): use --control-border for the off switch track; --input is decorative and is not a sufficient visible control edge. T02 separates the tokens and preserves its existing 3:1 check.
+
 **Files:**
 - CSS: `ui/src/ui/primitives.css`, `ui/src/ui/menu.css`, `ui/src/ui/modal.css`, `ui/src/ui/flash.css`, `ui/src/ui/viewer.css`.
 - Components: `ui/src/ui/Tabs.tsx`, `ui/src/ui/Switch.tsx`, `ui/src/ui/ChipLabel.tsx`.
@@ -370,7 +392,7 @@ and keep their app id across renames.
   - `--popover`, a `--border` line, `--shadow-floating`, radius 8;
   - a toast shows a state mark, never a coloured fill;
   - a focused menu item gets the hover fill. "›" is reserved for selection, not focus.
-- **Switch:** the track is `--input` when off and `--primary` when on.
+- **Switch:** the track is `--control-border` when off and `--primary` when on.
 - **`.section-label` (new):**
   - mono 11px, line-height 16px, uppercase, letter-spacing .08em, `--meta-foreground`;
   - `padding-top: 2px`, which is the S-GL-11 room above capitals.
@@ -1148,7 +1170,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 - **Light pass:** every screen of T05–T19 in light at 1440×900, against the B4 light mocks. The terminal stays dark (S-VI-7).
 - **Background image** (ordered 18/11/2026; kept):
   - A scrim keeps text on every panel at 4.5:1 or better over a white image and over a black image.
-  - The existing `bg-alpha` / `bg-panel` limits stay.
+  - The existing `bg-panel` formulas and user transparency limit stay. Default equal `bg-alpha` values are dark 93%, light 97% (CEO 05:23, T02); see T02's wallpaper-proof NOTE.
 - **960×600 (S-VI-9):**
   - nothing scrolls sideways;
   - the narrow-sidebar rule (`App.tsx:74`, 999px) and the T05 overlay rule agree;
@@ -1186,6 +1208,7 @@ Mock name → token. Values come from the approved mock template (`mock3/templat
 
 | Token | Role | Dark | Light |
 |---|---|---|---|
+| `--bg-alpha-canvas`, `--bg-alpha-shell`, `--bg-alpha-card` | equal wallpaper plate opacity (S-BG-4/5) | `93%` | `97%` |
 | `--chrome` (new) | title bar, status bar | `#0a0b0d` | `#eef0f3` |
 | `--sidebar` | sidebar, Details pane, settings nav, DB panel | `#0d0e11` | `#f6f7f9` |
 | `--background` | main area | `#101114` | `#ffffff` |
@@ -1199,10 +1222,11 @@ Mock name → token. Values come from the approved mock template (`mock3/templat
 | Token | Role | Dark | Light |
 |---|---|---|---|
 | `--border` (= `--sidebar-border`, `--menu-border`, `--dialog-border`, `--split-divider`) | lines | `#1f2227` | `#e3e6ea` |
-| `--input` (= `--control-border`, `--chat-composer-border`) | field and button borders, bar tracks | `#2c3038` | `#d0d5db` |
+| `--input` (= `--chat-composer-border`) | decorative field and button borders, bar tracks | `#2c3038` | `#d0d5db` |
+| `--control-border` | visible checkbox, radio and switch edges (3:1) | `#737373` | `#838383` |
 | `--foreground` (and `--card-foreground`, `--popover-foreground`, `--sidebar-foreground`) | text | `#e6e8eb` | `#0f1115` |
 | `--muted-foreground` | second text, paths, branches | `#a1a7b1` | `#4a515b` |
-| `--meta-foreground` (new) | labels, times, counts, line numbers | `#858c97` | `#646b76` |
+| `--meta-foreground` (new) | labels, times, counts, line numbers | `#888f9a` | `#626974` |
 | `--separator` (new) | "·" and rules inside mono lines (decorative) | `#3a3f48` | `#c3c8cf` |
 
 **Action and selection (cyan)**
@@ -1221,17 +1245,17 @@ Mock name → token. Values come from the approved mock template (`mock3/templat
 
 | Token | Role | Dark | Light |
 |---|---|---|---|
-| `--agent-working` | spinner, high usage bar | `#f2b84b` | `#a16207` |
-| `--agent-question` | needs-you glyph | `#ff8a3d` | `#ea580c` |
-| `--agent-question-text` | needs-you text | `#ff8a3d` | `#c2410c` |
+| `--agent-working` | spinner, high usage bar | `#f2b84b` | `#9a5d06` |
+| `--agent-question` | needs-you glyph | `#ff8a3d` | `#e7570b` |
+| `--agent-question-text` | needs-you text | `#ff8a3d` | `#be3f0b` |
 | `--need-fill` / `--need-ink` (new) | the one solid "◆ n cần bạn" block | `#ff8a3d` / `#1c0e04` | `#fb923c` / `#1c0e04` |
 | `--need-surface` (new) | permission and question cards | `#14110f` | `#fffaf5` |
 | `--need-border` / `--need-border-soft` (new) | card border / header rule | `rgba(255,138,61,.50)` / `.35` | `rgba(234,88,12,.45)` / `.30` |
 | `--need-track` (new) | countdown track | `rgba(255,138,61,.14)` | `rgba(234,88,12,.14)` |
-| `--destructive`, `--destructive-text` | error glyph, danger, error text | `#f45b5b` | `#dc2626` |
+| `--destructive`, `--destructive-text` | error glyph, danger, error text | `#f45b5b` | `#bc2020` |
 | `--destructive-foreground` | ink on a danger fill | `#1f0606` | `#ffffff` |
 | `--status-success` | done glyph, `+n`, ✓ | `#3fcf8e` | `#14713a` |
-| `--status-warning`, `--status-warning-text` | STAGING tag, warnings | `#f2b84b` | `#a16207` |
+| `--status-warning`, `--status-warning-text` | STAGING tag, warnings | `#f2b84b` | `#9a5d06` |
 | `--agent-sleeping` (new) | idle ring | `#6c727d` | `#7b828e` |
 | `--diff-add-bg` / `--diff-del-bg` | diff lines | `rgba(63,207,142,.07)` / `rgba(244,91,91,.07)` | `rgba(21,128,61,.08)` / `rgba(220,38,38,.06)` |
 

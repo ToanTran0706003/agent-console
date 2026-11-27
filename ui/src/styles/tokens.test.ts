@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
 import tokens from "./tokens.css?raw";
 import base from "./base.css?raw";
+import fonts from "./fonts.css?raw";
 import html from "../../index.html?raw";
+import { contrast, themeTokens } from "../test/colour";
+import { terminalTheme } from "../features/terminal/theme";
+import { SETTINGS_BLOCK_DEFAULTS } from "../ipc/seed";
 
 function declarations(css: string) {
   return Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(m => [m[1]!, m[2]!.trim()]));
@@ -15,13 +19,39 @@ const themes = {
 };
 
 describe("P1 design-system palette and compatibility", () => {
+  // S-VI-1, S-VI-3
   test("both themes expose the colour and scale values agreed in the design system", () => {
-    const specified = {
-      light: { "--background": "#ffffff", "--foreground": "#0a0a0a", "--sidebar": "#f5f5f5", "--primary": "#171717", "--primary-foreground": "#fafafa", "--muted-foreground": "#696969", "--ring": "#808080" },
-      dark: { "--background": "#0a0a0a", "--foreground": "#f0f0f0", "--sidebar": "#2a2a2a", "--primary": "#e5e5e5", "--primary-foreground": "#171717", "--muted-foreground": "#acacac", "--ring": "#949494" },
+    // Appendix A, dark then light; space-separated rgb is the same colour as its rgba notation.
+    const specified: Record<string, [string, string]> = {
+      "bg-alpha-canvas": ["93%", "97%"], "bg-alpha-shell": ["93%", "97%"], "bg-alpha-card": ["93%", "97%"],
+      chrome: ["#0a0b0d", "#eef0f3"], sidebar: ["#0d0e11", "#f6f7f9"], background: ["#101114", "#ffffff"],
+      card: ["#16181c", "#f3f4f6"], popover: ["#16181c", "#ffffff"], "dialog-surface": ["#16181c", "#ffffff"],
+      "code-surface": ["#0b0c0f", "#f7f8fa"], "hover-fill": ["#1b1d22", "#eaedf0"],
+      secondary: ["#1b1d22", "#eaedf0"], muted: ["#1b1d22", "#eaedf0"], accent: ["#1b1d22", "#eaedf0"],
+      border: ["#1f2227", "#e3e6ea"], "sidebar-border": ["#1f2227", "#e3e6ea"], "menu-border": ["#1f2227", "#e3e6ea"],
+      "dialog-border": ["#1f2227", "#e3e6ea"], "split-divider": ["#1f2227", "#e3e6ea"],
+      input: ["#2c3038", "#d0d5db"], "chat-composer-border": ["#2c3038", "#d0d5db"], "control-border": ["#737373", "#838383"],
+      foreground: ["#e6e8eb", "#0f1115"], "card-foreground": ["#e6e8eb", "#0f1115"],
+      "popover-foreground": ["#e6e8eb", "#0f1115"], "sidebar-foreground": ["#e6e8eb", "#0f1115"],
+      "muted-foreground": ["#a1a7b1", "#4a515b"], "meta-foreground": ["#888f9a", "#626974"], separator: ["#3a3f48", "#c3c8cf"],
+      primary: ["#4cc9f0", "#2bb5e0"], "primary-foreground": ["#04161d", "#04161d"], link: ["#8adcf6", "#086c8f"],
+      "selection-mark": ["#4cc9f0", "#086c8f"], "sidebar-accent": ["rgb(76 201 240 / 0.09)", "rgb(8 108 143 / 0.07)"],
+      ring: ["#4cc9f0", "#086c8f"], "ring-halo": ["rgb(76 201 240 / 0.30)", "rgb(8 108 143 / 0.35)"],
+      "agent-working": ["#f2b84b", "#9a5d06"], "agent-question": ["#ff8a3d", "#e7570b"],
+      "agent-question-text": ["#ff8a3d", "#be3f0b"], "need-fill": ["#ff8a3d", "#fb923c"], "need-ink": ["#1c0e04", "#1c0e04"],
+      "need-surface": ["#14110f", "#fffaf5"], "need-border": ["rgb(255 138 61 / 0.50)", "rgb(234 88 12 / 0.45)"],
+      "need-border-soft": ["rgb(255 138 61 / 0.35)", "rgb(234 88 12 / 0.30)"], "need-track": ["rgb(255 138 61 / 0.14)", "rgb(234 88 12 / 0.14)"],
+      destructive: ["#f45b5b", "#bc2020"], "destructive-text": ["#f45b5b", "#bc2020"], "destructive-foreground": ["#1f0606", "#ffffff"],
+      "status-success": ["#3fcf8e", "#14713a"], "status-warning": ["#f2b84b", "#9a5d06"], "status-warning-text": ["#f2b84b", "#9a5d06"],
+      "agent-sleeping": ["#6c727d", "#7b828e"], "diff-add-bg": ["rgb(63 207 142 / 0.07)", "rgb(21 128 61 / 0.08)"],
+      "diff-del-bg": ["rgb(244 91 91 / 0.07)", "rgb(220 38 38 / 0.06)"], "kbd-bg": ["rgb(255 255 255 / 0.06)", "rgb(15 17 21 / 0.04)"],
+      "kbd-border": ["rgb(255 255 255 / 0.12)", "rgb(15 17 21 / 0.14)"],
+      "shadow-floating": ["0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.035)", "0 4px 16px rgba(15,17,21,.06)"],
+      "terminal-bg": ["#0b0c0f", "#0b0c0f"], "terminal-fg": ["#d7dae0", "#d7dae0"],
     };
     for (const [theme, actual] of Object.entries(themes)) {
-      for (const [name, value] of Object.entries({ ...specified[theme as keyof typeof specified], "--radius-md": "8px", "--chat-max": "46rem", "--h-md": "36px", "--z-tooltip": "90", "--dur-base": "150ms" })) {
+      for (const [name, values] of Object.entries(specified)) expect(actual[`--${name}`], `${theme} --${name}`).toBe(values[theme === "dark" ? 0 : 1]);
+      for (const [name, value] of Object.entries({ "--radius-md": "8px", "--chat-max": "46rem", "--h-md": "36px", "--z-tooltip": "90", "--dur-base": "150ms" })) {
         expect(actual[name], `${theme} ${name}`).toBe(value);
       }
     }
@@ -29,7 +59,7 @@ describe("P1 design-system palette and compatibility", () => {
 
   // P9b: the P1 compatibility aliases are gone; nothing may define or read them again (C10 tokens only)
   test("no legacy alias tokens are defined or used", () => {
-    const legacy = ["canvas", "surface", "shell", "bg2", "bg3", "hover", "line", "line-strong", "text", "sub", "faint", "ok", "ok-soft", "warn", "warn-soft", "bad", "bad-soft", "org", "org-soft", "term", "termtext", "shadow", "r", "mono", "blue", "blue-soft", "acc", "acc-hover", "on-acc", "bub", "branch", "badge"];
+    const legacy = ["canvas", "surface", "shell", "bg2", "bg3", "hover", "line", "line-strong", "text", "sub", "faint", "ok", "ok-soft", "warn", "warn-soft", "bad", "bad-soft", "org", "org-soft", "term", "termtext", "shadow", "r", "mono", "blue", "blue-soft", "acc", "acc-hover", "on-acc", "bub", "branch", "badge", "unread"];
     for (const palette of Object.values(themes)) for (const name of legacy) expect(palette[`--${name}`], name).toBeUndefined();
     const sources = import.meta.glob<string>(["../**/*.css", "../**/*.tsx", "!../**/*.test.tsx"], { query: "?raw", import: "default", eager: true });
     const used = new RegExp(`var\\(--(${legacy.join("|")})\\)`);
@@ -48,20 +78,6 @@ describe("P1 design-system palette and compatibility", () => {
 
   test("text, placeholders, state, control edges and focus pairs meet WCAG in both themes", () => {
     // the full table, with selected, hovered and tinted rows and see-through surfaces, is in a11y.test.tsx (S-GL-9)
-    type RGB = [number, number, number];
-    const colour = (name: string, palette: Record<string, string>): RGB => {
-      const value = palette[`--${name}`];
-      if (!value) throw new Error(`Missing --${name}`);
-      if (value.startsWith("var(")) return colour(value.slice(6, -1), palette);
-      const mix = value.match(/^color-mix\(in srgb, var\(--([\w-]+)\) (\d+)%, var\(--([\w-]+)\)\)$/);
-      if (mix) {
-        const a = colour(mix[1]!, palette), b = colour(mix[3]!, palette), weight = Number(mix[2]) / 100;
-        return a.map((c, i) => c * weight + b[i]! * (1 - weight)) as RGB;
-      }
-      if (!/^#[\da-f]{6}$/i.test(value)) throw new Error(`Unsupported colour ${value}`);
-      return [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16)) as RGB;
-    };
-    const luminance = (rgb: RGB) => rgb.map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
     const pairs: [string, string[], number][] = [
       ["foreground", ["background", "card", "sidebar"], 4.5],
       ["muted-foreground", ["background", "card", "muted", "sidebar", "sidebar-accent"], 4.5],
@@ -70,12 +86,56 @@ describe("P1 design-system palette and compatibility", () => {
       ["destructive-foreground", ["destructive"], 4.5], ["status-success", ["card", "sidebar"], 4.5],
       ["status-warning-text", ["card"], 4.5], ["agent-working", ["card", "sidebar"], 4.5],
       ["agent-question", ["card", "sidebar"], 3], ["agent-question-text", ["card"], 4.5],
-      ["link", ["card"], 4.5], ["unread", ["card"], 3],
+      ["link", ["card"], 4.5], ["agent-question", ["card"], 3],
       ["ring", ["background", "card", "sidebar"], 3], ["control-border", ["background", "card", "sidebar"], 3],
     ];
-    for (const [theme, palette] of Object.entries(themes)) for (const [fg, backgrounds, threshold] of pairs) for (const bg of backgrounds) {
-      const a = luminance(colour(fg, palette)), b = luminance(colour(bg, palette));
-      expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), `${theme}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(threshold);
+    for (const theme of ["light", "dark"] as const) for (const [fg, backgrounds, threshold] of pairs) for (const bg of backgrounds) {
+      expect(contrast(`--${fg}`, `--${bg}`, themeTokens(theme)), `${theme}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(threshold);
+    }
+  });
+
+  // S-VI-3
+  test("fonts_bundle_mono_with_licence", () => {
+    expect(themes.light["--font-mono"]).toBe('"JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace');
+    const assets = import.meta.glob<string>("../assets/fonts/JetBrainsMono-*.woff2", { query: "?raw", import: "default", eager: true });
+    for (const subset of ["latin", "latin-ext", "vietnamese"]) {
+      const file = `JetBrainsMono-${subset}.woff2`;
+      const bytes = assets[`../assets/fonts/${file}`];
+      expect(bytes, file).toBeDefined();
+      expect(bytes?.slice(0, 4)).toBe("wOF2");
+      const face = fonts.split("@font-face").find(block => block.includes(file)) ?? "";
+      expect(face).toMatch(/font-family:\s*"JetBrains Mono"/);
+      expect(face).toMatch(/font-weight:\s*100 800/);
+      expect(face).toMatch(/font-display:\s*swap/);
+      expect(face).toMatch(/unicode-range:\s*U\+/);
+    }
+    const licences = import.meta.glob<string>("../assets/fonts/OFL-JetBrainsMono.txt", { query: "?raw", import: "default", eager: true });
+    expect(licences["../assets/fonts/OFL-JetBrainsMono.txt"]).toContain("SIL OPEN FONT LICENSE");
+  });
+
+  // S-VI-3
+  test("ligatures_are_off", () => {
+    expect(base).toMatch(/html\s*\{[^}]*font-variant-ligatures:\s*none/);
+    expect(base).toMatch(/\.num\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
+  });
+
+  // S-VI-7
+  test("terminal_palette_matches_appendix_a", () => {
+    const ansi = {
+      black: "#16181c", brightBlack: "#6b717c", red: "#f26d6d", brightRed: "#f26d6d", green: "#4fd08f", brightGreen: "#4fd08f",
+      yellow: "#f2c25b", brightYellow: "#f2c25b", blue: "#6cb6ff", brightBlue: "#6cb6ff", magenta: "#c9a7ff", brightMagenta: "#c9a7ff",
+      cyan: "#4cc9f0", brightCyan: "#4cc9f0", white: "#d7dae0", brightWhite: "#f3f4f6", cursor: "#d7dae0", selectionBackground: "rgba(76,201,240,.25)",
+    };
+    const previous = document.documentElement.dataset.theme;
+    try {
+      for (const theme of ["light", "dark"]) {
+        document.documentElement.dataset.theme = theme;
+        expect(terminalTheme(SETTINGS_BLOCK_DEFAULTS.terminal)).toMatchObject({ ...ansi, background: "#0b0c0f", foreground: "#d7dae0" });
+        expect(terminalTheme({ ...SETTINGS_BLOCK_DEFAULTS.terminal, color_overrides: { red: "#123456" } }).red).toBe("#123456");
+      }
+    } finally {
+      if (previous === undefined) delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = previous;
     }
   });
 });

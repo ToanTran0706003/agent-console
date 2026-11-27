@@ -13,6 +13,14 @@ body,
   height: 100%;
 }
 
+html {
+  font-variant-ligatures: none;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
 html,
 body {
   overflow: hidden;
