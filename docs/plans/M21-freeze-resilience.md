@@ -1184,6 +1184,29 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 > the call is done, a focus still on the button (or fallen to the page when the notice went) goes to the message box.
 > Extra file: `ui/src/features/chat/chat.css` (`.chat-notice`: the line in the chat's column and font; the terminal's
 > `.term-exit` bar is full width with a rule above it, made for the foot of a terminal).
+>
+> Freeze soak (10:35 same-hour ABAB, 28/11 00:48-01:01): four official 3-minute runs back to back, main 59b001eb,
+> T05c 7b67182c (T05c merged with that main), main, T05c, each a release E2E build in `.target-m21` with its own fake.
+> Every run completed with no probe errors, no failed emits and no IPC answer over 2 s. `judge2.js` gives both T05c
+> runs PASS; the second is the deciding one (02:02). Raw CHECK exits are 1 in all four runs, as on main. No session
+> stalls in a 3-minute run (the mark needs 5 silent minutes), so the notice rendered nothing there. Not proved, believed
+> to be the machine's: terminal p95 is above both main runs in both T05c runs (36.0 and 31.2 against 27.6 and 26.5),
+> and agent p95 is 448 in T05c's second run (292 in its first, main 335 and 324). Both are inside the 01:10 limits, and
+> T05c changes only the chat view, which a terminal does not render.
+
+| Metric (ms except fraction/count) | Main 1 | T05c 1 | Main 2 | T05c 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 793.4 | 809.7 | 842.0 | 829.4 |
+| sessions_list p95 | 794.5 | 809.5 | 844.1 | 829.0 |
+| terminal p95 | 27.6 | 36.0 | 26.5 | 31.2 |
+| Send max | 8.8 | 19.1 | 4.1 | 3.9 |
+| agent p95 | 335 | 292 | 324 | 448 |
+| busy frames median | 47.1 | 35.1 | 37.4 | 47.1 |
+| switch max | 153.6 | 150.0 | 153.4 | 147.3 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 0 | 0 | 0 | 0 |
+| session_open p95 (info) | 73.7 | 70.2 | 67.5 | 76.2 |
+| transcript_page p95 (info) | 18.9 | 20.3 | 20.3 | 32.1 |
 
 ### Task M21-T06a (U): One deadline for the calls that block the next step
 
