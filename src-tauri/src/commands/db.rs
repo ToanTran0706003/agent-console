@@ -157,8 +157,9 @@ pub async fn db_object_ddl(
         .await
 }
 
+/// Async: a sync command runs on the main thread, and a long script's parse must not (S-RS-10).
 #[tauri::command]
-pub fn db_split(sql: String) -> Vec<DbStatement> {
+pub async fn db_split(sql: String) -> Vec<DbStatement> {
     script::split(&sql)
 }
 
@@ -223,4 +224,21 @@ pub async fn db_export(
     pg(&app)?
         .export(&tab_id, &connection_id, &database, &sql, format, &path)
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    // S-RS-10
+    #[test]
+    fn db_split_is_async() {
+        let line = include_str!("db.rs")
+            .lines()
+            .find(|line| line.contains("fn db_split("))
+            .unwrap();
+        // A sync command runs on the main thread, and the parse of a long script must not.
+        assert!(
+            line.starts_with("pub async fn db_split("),
+            "db_split must be async: {line}"
+        );
+    }
 }

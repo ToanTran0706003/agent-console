@@ -348,6 +348,8 @@ pub struct PtyManager {
     settings: Option<Arc<crate::settings::SettingsService>>,
     #[cfg(test)]
     pub(crate) before_spawn: Mutex<Option<SpawnHook>>,
+    #[cfg(test)]
+    pub(crate) before_kill: Mutex<Option<SpawnHook>>,
 }
 
 #[cfg(test)]
@@ -360,6 +362,8 @@ impl PtyManager {
             settings: None,
             #[cfg(test)]
             before_spawn: Mutex::new(None),
+            #[cfg(test)]
+            before_kill: Mutex::new(None),
         })
     }
 
@@ -369,6 +373,8 @@ impl PtyManager {
             settings: Some(settings),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
+            #[cfg(test)]
+            before_kill: Mutex::new(None),
         })
     }
 
@@ -657,13 +663,27 @@ impl PtyManager {
         infos
     }
 
-    /// Discard a closed terminal's backlog, subscriber and process handles.
+    /// Discard a closed terminal's backlog, subscriber and process handles. The slot goes under the registry lock and the
+    /// process tree is killed after it is let go (`taskkill` takes a moment): every other terminal keeps answering
+    /// (S-RS-10).
     pub fn forget(&self, key: &str) -> Result<()> {
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(entry) = entries.get(key).and_then(Slot::entry) {
+        let removed = self
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key);
+        #[cfg(test)]
+        {
+            let hook = self.before_kill.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook(key);
+            }
+        }
+        // ponytail: a kill that fails leaves no slot to try again from (it kept the slot before S-RS-10); put it back
+        // if a kill ever fails in practice (taskkill and TerminateProcess both refused).
+        if let Some(entry) = removed.as_ref().and_then(Slot::entry) {
             entry.kill()?;
         }
-        entries.remove(key);
         Ok(())
     }
 
@@ -976,6 +996,49 @@ mod tests {
         let descendant = crate::testing::running_process(pid);
         manager.forget("tree").unwrap();
         crate::testing::wait_for_process_exit(&descendant);
+    }
+
+    // S-RS-10
+    #[cfg(windows)]
+    #[test]
+    fn forget_does_not_hold_entries_while_killing() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let dir = crate::testing::temp_dir();
+        let spec = || PtySpec {
+            program: "cmd.exe".into(),
+            args: vec!["/D".into(), "/Q".into()],
+            cwd: dir.path().to_path_buf(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        let manager = PtyManager::new();
+        for key in ["one", "two"] {
+            manager.open(key, spec(), PtyHooks::none()).unwrap();
+        }
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        *manager.before_kill.lock().unwrap() = Some(Box::new(move |_| {
+            entered_tx.send(()).unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(10));
+        }));
+        let forgetting = manager.clone();
+        let forget = std::thread::spawn(move || forgetting.forget("one"));
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let asking = manager.clone();
+        let (answer_tx, answer_rx) = mpsc::channel();
+        let ask = std::thread::spawn(move || answer_tx.send(asking.is_alive("two")).unwrap());
+        let answered = answer_rx.recv_timeout(Duration::from_millis(50));
+        release_tx.send(()).unwrap();
+        forget.join().unwrap().unwrap();
+        ask.join().unwrap();
+        manager.kill_all();
+        assert_eq!(
+            answered,
+            Ok(true),
+            "another terminal waited for the kill of a forgotten one"
+        );
     }
 
     // S-TM-2

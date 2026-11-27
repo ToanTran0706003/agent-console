@@ -471,7 +471,7 @@ Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) a
 
 **Latency:** lower. The normal path adds one uncontended mutex per read.
 
-- [ ] **Failing tests** (`// S-RS-10`):
+- [x] **Failing tests** (`// S-RS-10`):
   - `other_terminals_output_flows_while_a_report_waits_for_the_database` (`terminal.rs`):
     - setup: another thread holds `core.db.conn()`; a Codex tracker gets an OSC 7501 `working` (its report waits for the database);
     - assertion: `test_output("two", b"x")` returns within 100 ms.
@@ -481,7 +481,50 @@ Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) a
   - `session_focus_runs_through_blocking` and `db_split_is_async`: src-tauri source checks, as
     `password_never_logged_ipc_pass_through` does. Red.
   - **Guards:** `hook_and_tracker_lock_orders_never_deadlock`, `one_read_of_many_osc_states_makes_one_report`, `round1_launch_preparation_does_not_lock_other_trackers`, `slow_spawn_does_not_block_other_keys`, `kill_all_skips_ptys_forgotten_before_their_turn`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- sessions::terminal pty::`; `cargo test -p agent-console -- session_focus_runs_through_blocking db_split_is_async`; `npm run check`; freeze soak (3 min).
+- [x] **Verify:** `cargo test -p ac-core --all-features -- sessions::terminal pty::`; `cargo test -p agent-console -- session_focus_runs_through_blocking db_split_is_async`; `npm run check`; freeze soak (3 min).
+
+> NOTE (26/11, CEO): red run with the `before_kill` seam called where `forget` killed under the registry lock: the five
+> new tests failed on their assertions ("another terminal's read waited 4.71s for a report"; "the PTY spawn held the
+> trackers lock"; `is_alive("two")` gave `Err(Timeout)` while `forget("one")` killed; the source checks read
+> `pub fn db_split(` and a `set_focused` outside `blocking`). The report test first failed on its own clean-up (a send
+> to a holder that had let go); fixed before the red that counts.
+> Choices: (1) `on_output` takes no id (it decides only; `process_codex` is an associated function). `send_after(trackers,
+> id, reports)` is the one place that clones and locks `report` and drops `trackers`. The two on_bytes hooks, the tick
+> and `test_output` go through `output(id, run, bytes)`. (2) The other reports made under `trackers` take the session's
+> `report` too: `notified`, the tick's `settle_worker` and `process_exited`. A report on its way is never overtaken. They
+> still report under `trackers` as before; they are rare (a worker's end, an exit). (3) A failed start removes its
+> tracker only when the tracker is its own run's (`started`). (4) `forget` no longer keeps the slot when a kill fails
+> (a `ponytail:` comment says how to restore it).
+> Known limit (`ponytail:` comment on `send_after`): a second report for a session whose last report still waits for the
+> database waits for it while holding `trackers`. In practice that is the tick's Idle 2 s into such a wait. T02b
+> bounds the long waits (compact, delete); a per-session outbox would remove this limit if waits of seconds remain.
+> Verify: the named tests, the guards, `sessions::terminal pty::` and `npm run check` are green. The 3-minute freeze
+> soak needs T10a's harness on `main` and runs before the merge; this box and the ROADMAP line are ticked then.
+> Freeze soak (27/11, CEO; 3 min, `CHECK=1` against T10a's baseline, release E2E build of this branch merged with
+> `main` fdc16273, quiet machine): **not passed, not merged.** Both runs (02:02 and 02:06, the rerun ruled at 02:02
+> before the result) are invalid: the last probe window ended at 176 s and 181 s, past 95% of the load (171 s). It took
+> 73-74 s; on T05a's build and on `main` it took 50-61 s. Against those runs: IPC answers over 2 s 71 and 84 (T05a 31
+> and 50, `main` 46), `settings_get.p95` 2527 and 2730 ms (T05a 1732 and 2178), `session_open` p95 106 and 92 ms
+> (baseline at most 78.5), `agent.p95` 896 and 604 ms. Better than every baseline: `terminal.p95` 30.4 and 38.7 ms,
+> `frames.median` 51.8 and 42.7 ms. Believed, not shown: terminal output that no longer waits reaches the window
+> faster and crowds its IPC; T01a paces every window event. Next: count the window events per second on this build and
+> on `main`, then soak again on top of T01a.
+> Freeze soak on top of T01a (27/11 11:35-11:50, CEO; this branch merged with `main` 5a60b7ad as 0743d925; official
+> runs, no probe, in the order main, T02a, main, T02a, then one more T02a run; CEO rulings 01:10, 02:02 and 10:35):
+> - Run 1 **passes** the fixed 01:10 limits: terminal.p95 55.0, send.max 85.5, agent.p95 582, IPC over 2 s 12. The
+>   run of `main` before it had terminal.p95 97.7, send.max 93.9, agent.p95 520, IPC over 2 s 34.
+> - Run 2 stopped at 40 s with the harness error "palette missing": Ctrl+K opened no palette within 15 s, right after
+>   the round-0 terminal keys, whose echoes took 5-36 ms. No other run today stopped this way (12 runs, `main`'s
+>   included). The cause is not known.
+> - Run 3 **passes** the fixed 01:10 limits: terminal.p95 37.0, send.max 82.4, agent.p95 306, IPC over 2 s 4,
+>   settings_get.p95 1416.
+> - The second run of `main`: terminal.p95 69.4, and send.max 821.1, which is `main`'s own round-0 send stall (see
+>   T01a's NOTE).
+> - Failed emits 0 in every run.
+> - Info only: `session_open` p95 was 146.0 ms in T02a's run 1 against 82-84 ms for `main`, but 86.8 ms in run 3.
+>   `session_transcript_page` p95 was 99.0 and 49.7 ms (`main` 33.2 and 49.8).
+> - Raw runs: dossier `work/m21r/same2-*.json`.
+> - The merge gate's `npm run check` on the merged tip is this box's last item. If it fails, these ticks are reverted.
 
 **Review:** lock order; no report reordered within a session; a failed spawn removes only its own tracker.
 

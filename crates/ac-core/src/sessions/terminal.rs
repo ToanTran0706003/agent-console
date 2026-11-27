@@ -2,7 +2,7 @@ use crate::error::ErrorCode;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use crate::accounts::{account_env, AccountService};
@@ -983,6 +983,14 @@ pub enum Activity {
     Codex(CodexOsc),
 }
 
+/// What a read or a tick decided under `trackers`, sent once it is let go (`send_after`, S-RS-10).
+#[derive(Debug, Default)]
+struct Reports {
+    activities: Vec<Activity>,
+    /// A worker took its task up: `team.terminal_delivered`, after its state.
+    delivered: bool,
+}
+
 /// Where the output is, as far as a bell goes. ConPTY ends the window title it sends (`ESC ] 0 ; title BEL`) with a BEL
 /// that rings nothing, and so do the OSC strings a shell writes (prompt marks, the working folder); a BEL inside a DCS,
 /// SOS, PM or APC string is payload. The terminal on screen reads them the same way. Fixed state: no payload is kept
@@ -1023,6 +1031,9 @@ const OSC_7501_LIMIT: usize = 256;
 
 pub struct ActivityTracker {
     run: Arc<()>,
+    /// Keeps this session's reports in the order they were decided (S-RS-10): taken before `trackers` is let go and
+    /// held while they are sent. Lock order: `trackers`, then `report`; nothing takes `trackers` inside a report.
+    report: Arc<Mutex<()>>,
     retry_episode: Option<(Arc<RetryToken>, Arc<std::sync::atomic::AtomicBool>)>,
     idle_after: Duration,
     last_bytes: Option<Instant>,
@@ -1044,6 +1055,7 @@ impl ActivityTracker {
     pub fn new(idle_after: Duration) -> Self {
         Self {
             run: Arc::new(()),
+            report: Arc::new(Mutex::new(())),
             retry_episode: None,
             idle_after,
             last_bytes: None,
@@ -1285,13 +1297,23 @@ impl TerminalRuntime {
                     runtime.pty.write_gated(&id, text, gate)
                 });
                 let mut trackers = runtime.trackers.lock().unwrap();
-                if let Some(tracker) = trackers.get_mut(&id) {
-                    if let Some(activity) = tracker.tick(Instant::now()) {
-                        if tracker.worker.is_none() {
-                            runtime.report_activity(&id, activity);
-                        }
-                    }
-                }
+                let activities = trackers
+                    .get_mut(&id)
+                    .and_then(|tracker| {
+                        tracker
+                            .tick(Instant::now())
+                            .filter(|_| tracker.worker.is_none())
+                    })
+                    .into_iter()
+                    .collect();
+                runtime.send_after(
+                    trackers,
+                    &id,
+                    Reports {
+                        activities,
+                        delivered: false,
+                    },
+                );
             }
         });
         runtime
@@ -1594,11 +1616,13 @@ impl TerminalRuntime {
     /// them no more, and is reported (done) now. Nothing happens to any other session.
     pub(crate) fn notified(&self, id: &str) {
         let mut trackers = self.trackers.lock().unwrap();
-        if let Some(worker) = trackers
-            .get_mut(id)
-            .and_then(|tracker| tracker.worker.as_mut())
-        {
-            self.release_end(id, worker);
+        if let Some(tracker) = trackers.get_mut(id) {
+            // After this session's reports on their way (S-RS-10).
+            let report = tracker.report.clone();
+            let _in_order = report.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(worker) = tracker.worker.as_mut() {
+                self.release_end(id, worker);
+            }
         }
     }
 
@@ -1636,6 +1660,9 @@ impl TerminalRuntime {
             .get_mut(id)
             .filter(|tracker| Arc::ptr_eq(&tracker.run, &run))
         {
+            // What it reports goes after this session's reports on their way (S-RS-10).
+            let report = tracker.report.clone();
+            let _in_order = report.lock().unwrap_or_else(PoisonError::into_inner);
             self.settle_worker(&team, id, tracker, &step, written);
         }
     }
@@ -1902,16 +1929,64 @@ impl TerminalRuntime {
         self.reporter.get().and_then(Weak::upgrade)
     }
 
-    /// What the output of a session's PTY does, as the reader thread sees it.
-    fn on_output(&self, id: &str, tracker: &mut ActivityTracker, bytes: &[u8]) {
+    /// The reader thread's read of a session's PTY (`run`, the PTY's run): decided under `trackers`, reported once it is
+    /// let go (S-RS-10). The on_bytes hooks and the test seam come here.
+    fn output(&self, id: &str, run: &Arc<()>, bytes: &[u8]) {
+        let mut trackers = self.trackers.lock().unwrap();
+        let Some(tracker) = trackers
+            .get_mut(id)
+            .filter(|tracker| Arc::ptr_eq(&tracker.run, run))
+        else {
+            return;
+        };
+        let reports = self.on_output(tracker, bytes);
+        self.send_after(trackers, id, reports);
+    }
+
+    /// Sends `reports` of `id` once `trackers` is let go, in the order they were decided (S-RS-10): the tracker's `report`
+    /// is taken before `trackers` goes and held while they are sent, so a report that waits for the database holds up
+    /// this session's next reports only.
+    // ponytail: a second report decided while this session's last one still waits for the database waits for it holding
+    // `trackers` (the tick's Idle 2 s into such a wait); T02b bounds the long waits, a per-session outbox if they remain.
+    fn send_after(
+        &self,
+        trackers: MutexGuard<'_, HashMap<String, ActivityTracker>>,
+        id: &str,
+        reports: Reports,
+    ) {
+        if reports.activities.is_empty() && !reports.delivered {
+            return;
+        }
+        let Some(report) = trackers.get(id).map(|tracker| tracker.report.clone()) else {
+            return;
+        };
+        let _in_order = report.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(trackers);
+        self.send_reports(id, reports);
+    }
+
+    /// What a read or a tick decided (`send_after`). The state goes first: a worker that stops being guarded must already
+    /// read as working.
+    fn send_reports(&self, id: &str, reports: Reports) {
+        for activity in reports.activities {
+            self.report_activity(id, activity);
+        }
+        if reports.delivered {
+            if let Some(team) = self.team() {
+                team.terminal_delivered(id);
+            }
+        }
+    }
+
+    /// What the output of a session's PTY does, as the reader thread sees it: decided only, sent by `send_after`.
+    fn on_output(&self, tracker: &mut ActivityTracker, bytes: &[u8]) -> Reports {
         if let Some(startup) = tracker.worker.as_mut() {
             startup.output(Instant::now(), bytes);
         }
         let activities = tracker.on_bytes(Instant::now(), bytes);
         // A read can hold hundreds of `OSC 7501` states (8 KB of them is about 420), and each report is a database read
-        // and write made while the reader holds the trackers lock: of the states of a read the last is what the terminal
-        // says now, and that one is reported (`process_codex`), with whether a `working` and whether a `blocked` came
-        // among them.
+        // and write: of the states of a read the last is what the terminal says now, and that one is reported
+        // (`process_codex`), with whether a `working` and whether a `blocked` came among them.
         let last = activities
             .iter()
             .rposition(|activity| matches!(activity, Activity::Codex(_)));
@@ -1921,27 +1996,28 @@ impl TerminalRuntime {
                 .any(|activity| matches!(activity, Activity::Codex(state) if *state == wanted))
         };
         let (worked, blocked) = (among(CodexOsc::Working), among(CodexOsc::Blocked));
+        let mut reports = Reports::default();
         for (at, activity) in activities.into_iter().enumerate() {
             match activity {
                 Activity::Codex(state) if Some(at) == last => {
-                    self.process_codex(id, tracker, state, worked, blocked)
+                    Self::process_codex(tracker, state, worked, blocked, &mut reports)
                 }
                 Activity::Codex(_) => {}
-                activity => self.report_activity(id, activity),
+                activity => reports.activities.push(activity),
             }
         }
+        reports
     }
 
     /// What the `OSC 7501` states of one read did: `state` is the last of them, `worked` and `blocked` whether one of them
     /// was `working` or `blocked`. They count for a Codex terminal only: a shell or Claude may print those bytes, and they
     /// say nothing there.
     fn process_codex(
-        &self,
-        id: &str,
         tracker: &mut ActivityTracker,
         state: CodexOsc,
         worked: bool,
         blocked: bool,
+        reports: &mut Reports,
     ) {
         if !tracker.codex {
             return;
@@ -1964,18 +2040,16 @@ impl TerminalRuntime {
                 worker.ended = None;
             }
         }
-        // The state goes first: a worker that stops being guarded must already read as working.
+        // The state goes first: a worker that stops being guarded must already read as working (`send_reports`).
         if let Some(state) = report {
-            self.report_activity(id, Activity::Codex(state));
+            reports.activities.push(Activity::Codex(state));
         }
         if took_up {
             // Taken up: the delivery permit goes (the Enter's write was the acknowledgement).
             if let Some(worker) = tracker.worker.as_mut() {
                 worker.delivery_permits.clear();
             }
-            if let Some(team) = self.team() {
-                team.terminal_delivered(id);
-            }
+            reports.delivered = true;
         }
     }
 
@@ -2068,8 +2142,8 @@ impl TerminalRuntime {
     /// Test seam: PTY output for a tracker `test_terminal_worker` made, by the path of the reader thread.
     #[cfg(test)]
     pub(crate) fn test_output(&self, id: &str, bytes: &[u8]) {
-        let mut trackers = self.trackers.lock().unwrap();
-        self.on_output(id, trackers.get_mut(id).unwrap(), bytes);
+        let run = self.trackers.lock().unwrap()[id].run.clone();
+        self.output(id, &run, bytes);
     }
 
     fn process_exited(&self, id: &str, run: &Arc<()>, team_session: bool, code: Option<i32>) {
@@ -2118,9 +2192,14 @@ impl TerminalRuntime {
         {
             return;
         }
-        let episode = trackers
-            .remove(id)
-            .and_then(|tracker| tracker.retry_episode);
+        let Some(tracker) = trackers.remove(id) else {
+            return;
+        };
+        let report = tracker.report.clone();
+        let episode = tracker.retry_episode.clone();
+        drop(tracker);
+        // The exit is reported after this run's reports on their way (S-RS-10).
+        let in_order = report.lock().unwrap_or_else(PoisonError::into_inner);
         self.remote_runs.lock().unwrap().remove(id);
         if team_session {
             if let Some(team) = self.team() {
@@ -2135,6 +2214,7 @@ impl TerminalRuntime {
             }
         }
         self.exited.notify_all();
+        drop(in_order);
         drop(trackers);
         let mut retries = self.retries.lock().unwrap();
         if let Some((token, confirmed)) = &episode {
@@ -2785,12 +2865,7 @@ impl TerminalRuntime {
         let hooks = PtyHooks {
             on_bytes: Box::new(move |bytes| {
                 if let Some(runtime) = bytes_runtime.upgrade() {
-                    let mut trackers = runtime.trackers.lock().unwrap();
-                    if let Some(tracker) = trackers.get_mut(&bytes_id) {
-                        if Arc::ptr_eq(&tracker.run, &bytes_run) {
-                            runtime.on_output(&bytes_id, tracker, bytes);
-                        }
-                    }
+                    runtime.output(&bytes_id, &bytes_run, bytes);
                 }
             }),
             on_exit: Box::new(move |code| {
@@ -3581,6 +3656,8 @@ impl TerminalRuntime {
                 r.report(&session.id, StateInput::Spawned);
             }
         }
+        // The run of the tracker this start registered, if it got that far.
+        let mut started: Option<Arc<()>> = None;
         let result = (|| {
             let settings = self.settings.get()?;
             let account = match (session.agent, self.accounts.get()) {
@@ -3634,10 +3711,13 @@ impl TerminalRuntime {
             let tracker = ActivityTracker::for_session(session.agent, worker);
             let run = tracker.run.clone();
             let bytes_run = run.clone();
-            // Serialize registration/spawn with bytes and exit, but never slow
-            // ensure_server/icacls/settings writes above with every PTY's lock.
-            let mut trackers = self.trackers.lock().unwrap();
-            trackers.insert(session.id.clone(), tracker);
+            started = Some(run.clone());
+            // Registered before the spawn, which runs without the lock: every other terminal's reader and the tick need
+            // it, and a spawn (ConPTY, CreateProcess) takes a moment (S-RS-10). A failed spawn removes its own tracker only.
+            self.trackers
+                .lock()
+                .unwrap()
+                .insert(session.id.clone(), tracker);
             let bytes_runtime = self.weak_self.clone();
             let exit_runtime = self.weak_self.clone();
             let bytes_id = session.id.clone();
@@ -3651,13 +3731,7 @@ impl TerminalRuntime {
                         let Some(runtime) = bytes_runtime.upgrade() else {
                             return;
                         };
-                        let mut trackers = runtime.trackers.lock().unwrap();
-                        if let Some(tracker) = trackers.get_mut(&bytes_id) {
-                            if !Arc::ptr_eq(&tracker.run, &bytes_run) {
-                                return;
-                            }
-                            runtime.on_output(&bytes_id, tracker, bytes);
-                        }
+                        runtime.output(&bytes_id, &bytes_run, bytes);
                     }),
                     on_exit: Box::new(move |code| {
                         let Some(runtime) = exit_runtime.upgrade() else {
@@ -3674,7 +3748,15 @@ impl TerminalRuntime {
                     team.terminal_exited(&session.id);
                 }
             }
-            self.trackers.lock().unwrap().remove(&session.id);
+            let mut trackers = self.trackers.lock().unwrap();
+            if trackers.get(&session.id).is_some_and(|tracker| {
+                started
+                    .as_ref()
+                    .is_some_and(|run| Arc::ptr_eq(&tracker.run, run))
+            }) {
+                trackers.remove(&session.id);
+            }
+            drop(trackers);
             if let Some(r) = reporter {
                 r.exited(&session.id, None);
             }
@@ -6453,6 +6535,119 @@ echo "$T_ALT $T_MODE"
         );
     }
 
+    // S-RS-10
+    #[test]
+    fn other_terminals_output_flows_while_a_report_waits_for_the_database() {
+        use std::sync::mpsc;
+        let data = crate::testing::temp_dir();
+        let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        let terminal = core.terminal.clone();
+        terminal.trackers.lock().unwrap().insert(
+            "one".into(),
+            ActivityTracker::for_session(AgentKind::Codex, None),
+        );
+        terminal
+            .trackers
+            .lock()
+            .unwrap()
+            .insert("two".into(), ActivityTracker::new(IDLE_AFTER));
+        // "two" is busy already: its next read reports nothing.
+        terminal.test_output("two", b"x");
+        let db = core.db.clone();
+        let (held_tx, held_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let _conn = db.conn();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+        });
+        held_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let reporting = terminal.clone();
+        let reader = std::thread::spawn(move || {
+            reporting.test_output("one", b"\x1b]7501;state=working\x07");
+        });
+        // The reader of "one" is in its report, waiting for the database.
+        std::thread::sleep(Duration::from_millis(300));
+        let started = Instant::now();
+        terminal.test_output("two", b"x");
+        let waited = started.elapsed();
+        // The holder may have let the database go on its own already.
+        let _ = release_tx.send(());
+        holder.join().unwrap();
+        reader.join().unwrap();
+        assert!(
+            waited < Duration::from_millis(100),
+            "another terminal's read waited {waited:?} for a report"
+        );
+    }
+
+    // S-RS-10
+    #[cfg(windows)]
+    #[test]
+    fn pty_spawn_does_not_hold_trackers() {
+        use crate::model::{AddMode, AddProjectInput, CreateSessionInput, SettingsPatch};
+        use std::sync::mpsc;
+        let data = crate::testing::temp_dir();
+        let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
+        core.settings
+            .set(SettingsPatch {
+                claude_path: Some(Some("cmd.exe".into())),
+                ..Default::default()
+            })
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                agent: AgentKind::Claude,
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap();
+        core.sleep_session(&session.id).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while core.pty.is_alive(&session.id)
+            || core
+                .terminal
+                .trackers
+                .lock()
+                .unwrap()
+                .contains_key(&session.id)
+        {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        *core.pty.before_spawn.lock().unwrap() = Some(Box::new(move |_| {
+            entered_tx.send(()).unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(10));
+        }));
+        let core = Arc::new(core);
+        let waking = core.clone();
+        let id = session.id.clone();
+        let wake = std::thread::spawn(move || waking.wake_session(&id));
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let mut free = false;
+        while !free && Instant::now() < deadline {
+            free = core.terminal.trackers.try_lock().is_ok();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        release_tx.send(()).unwrap();
+        wake.join().unwrap().unwrap();
+        core.pty.kill_all();
+        assert!(free, "the PTY spawn held the trackers lock");
+    }
+
     #[test]
     fn round1_launch_preparation_does_not_lock_other_trackers() {
         struct Probe {
@@ -6856,11 +7051,10 @@ echo "$T_ALT $T_MODE"
         assert_eq!(notices("notice.team_open_terminal"), 1);
         assert_eq!(notices("notice.team_trust"), 0, "one notice, not two");
         // The user answers the prompt in the terminal; Codex says idle
-        core.terminal.on_output(
-            &worker.id,
-            &mut tracker,
-            b"\x1b]7501;state=idle:app=codex\x1b\\",
-        );
+        let reports = core
+            .terminal
+            .on_output(&mut tracker, b"\x1b]7501;state=idle:app=codex\x1b\\");
+        core.terminal.send_reports(&worker.id, reports);
         assert_eq!(state(), SessionState::WaitingInput);
         assert_eq!(notices("notice.team_open_terminal"), 1);
     }

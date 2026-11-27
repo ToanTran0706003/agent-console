@@ -143,8 +143,13 @@ pub async fn session_mark_unread(app: AppHandle, id: String) -> Result<(), Strin
 /// The session whose chat is on screen (`None` when none is): events appended to it stay read.
 #[tauri::command]
 pub async fn session_focus(app: AppHandle, id: Option<String>) -> Result<(), String> {
-    state::core(&app)?.sessions.set_focused(id);
-    Ok(())
+    let core = state::core(&app)?;
+    // `focused` is held across a database wait (a bell, an append): not on an async worker (S-RS-10).
+    blocking(move || {
+        core.sessions.set_focused(id);
+        Ok(())
+    })
+    .await
 }
 
 /// Ends the session's process (a chat session's agent, a terminal session's shell) and keeps its worktree and transcript.
@@ -313,4 +318,26 @@ pub async fn session_set_permission_mode(
 ) -> Result<Session, String> {
     let core = state::core(&app)?;
     blocking(move || core.chat.set_permission_mode(&id, mode)).await
+}
+
+#[cfg(test)]
+mod tests {
+    // S-RS-10
+    #[test]
+    fn session_focus_runs_through_blocking() {
+        let source = include_str!("sessions.rs");
+        let handler = source
+            .split_once("fn session_focus(")
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        let compact: String = handler.chars().filter(|c| !c.is_whitespace()).collect();
+        // `focused` is held by a bell across a database wait: the focus waits off the async workers.
+        assert!(
+            compact.contains("blocking(move||{core.sessions.set_focused(id);Ok(())}).await"),
+            "session_focus must run through blocking: {compact}"
+        );
+    }
 }
