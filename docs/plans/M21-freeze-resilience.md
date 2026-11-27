@@ -1514,14 +1514,25 @@ Strings (`rs07`):
     - `append_trims_a_session_no_view_holds`.
     - Red with the stub `trim = () => false`.
   - `Transcript.test.tsx`: `following_reader_is_trimmed_reader_scrolled_up_is_not`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/chat src/state/transcript.paging.test.ts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/chat src/state/transcript.paging.test.ts`; `npm run check`.
 
-> UI checkpoint (27/11, M21U): assertion RED before implementation; seven files / 129 tests green;
-> task Verify 32 files / 395 tests green; approved UI-only gate 283 files / 3 471 tests, typecheck,
-> 18 script tests and traceability pass. React Profiler, 20 KB / 20 frames: total 786.3 → 121.6 ms,
-> max commit 61.2 → 18.9 ms; finished-paragraph parse count 19 → 1. All 16 screenshots viewed,
-> draft/final child geometry within 1 px in light/dark × vi/en. Release build and ABAB remain pending
-> under the CEO's machine order; Verify and the ROADMAP task stay unchecked until that evidence lands.
+> Verified (27–28/11, M21U): assertion RED before implementation; final integrated task Verify
+> 33 files / 402 tests and approved UI-only gate 285 files / 3 485 tests pass, with typecheck,
+> 18 script tests and traceability. HEAD's 285 test files match the gate. Windows partial-CRLF
+> regression has RED/GREEN proof plus 5 878 stable/lossless prefixes. React Profiler, 20 KB / 20 frames:
+> total 786.3 → 127.1 ms, max commit 61.2 → 14.5 ms; finished-paragraph parse count 19 → 1.
+> These are test-renderer times; an overlapped capture was excluded and replaced once after lane R's END.
+> All 16 fresh final-tree screenshots personally viewed (plus 16 originals retained); draft/final child
+> content and geometry match in light/dark × vi/en, with no page errors or global overflow.
+> App-only E2E release build passes on 4e2c0377 (main 99a87a2f integrated); canonical fake unchanged.
+> Official 23:57–00:11 ABAB main/task/main/task: all four complete, cleaned, errors 0, failed emits 0;
+> unchanged judge2 PASS/PASS, second task decides. Task 2: Send max 4.5 ms, terminal p95 30.0 ms,
+> agent p95 419 ms, frame median 41.1 ms, switch max 161.1 ms, IPC over 2 s 0. Raw CHECK exits 1
+> and all five strict budget misses per run remain recorded; this is the CEO's comparative gate,
+> not an absolute-latency PASS. Remote reconnect and interactive permission/question deadlines are
+> unmeasured in the fake recording; hardware IME and screen-reader speech remain manual gaps.
+> Raw logs, hashes, all four metric rows, judge output and process cleanup are in work/m21u/t07a-dev.md
+> and t07a-abab-*.json in the dossier. Own processes and locks 0; no main write or push.
 
 **Review:**
 - Security: the head never hides a command; the risky flag still comes from the core's full input.
