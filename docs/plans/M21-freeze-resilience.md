@@ -1057,11 +1057,19 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 > `session-changed`, sent only when a mark was there. A session waiting for permission is not Working and is never
 > marked (guard `session_waiting_for_permission_is_never_stalled`).
 > (8) The FakeApi clears the mark when a session leaves `working`, as the core does; the seed's `s-stalled` ("Chuyển dữ
-> liệu cũ") is a working chat whose last row is a Bash command started at 10:32, stalled since 10:32.
+> liệu cũ") is a working chat whose last row is a Bash command started at 10:32, stalled since 10:32. It is a new
+> session, not a mark on the seed's working `s-run`: the tests clone `s-run` by the dozen, and T05c's notice would then
+> show in every chat they open. The new session moves counts and orders that 18 tests in 5 files read off the whole
+> seed (9 panes instead of 8, 2 working sessions instead of 1, the sidebar and palette orders); their expectations
+> now count it, and the Alt+9 check removes it so that slot 9 stays a missing one.
 > Extra files: `sessions/terminal.rs`, `src-tauri/src/bridge.rs` and `src-tauri/src/notify.rs` (their test sessions
 > need the new field), `ui/src/ipc/fake.resilience.test.ts` (the seed test sits with the other M21 FakeApi tests),
-> `docs/product/TRACEABILITY.md` (S-RS-8 covered; S-RS-7's notice in the chat stays open for T05c).
-> Verify results: pending.
+> `docs/product/TRACEABILITY.md` (S-RS-8 covered; S-RS-7's notice in the chat stays open for T05c), and the 5 test files
+> above (`sessionKeys`, `SplitView`, `palette/search`, `Sidebar.sessions`, `StatusBar`).
+> Verify results: the library suite 1 702/1 702 (with every `agents::process` test and `export_bindings`), 21 chat
+> test binaries all ok (`chat_stall` 11/11), fmt and clippy (`--workspace --all-targets --all-features -D warnings`)
+> clean, typecheck clean, UI 281 files after the seed updates (the 5 updated files 123/123, the other 276 unchanged and
+> passing); `npm run check` is the merge gate's. Freeze soak: pending.
 
 ### Task M21-T05c (R): "Agent không phản hồi" notice and the frozen banner in chat
 

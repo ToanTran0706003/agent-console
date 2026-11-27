@@ -48,10 +48,10 @@ test("grid pages panes and peeks while preserving full counts and focusing the n
 });
 
 // S-SV-1
-test("the eight-pane seed has no more button", async () => {
+test("the nine-pane seed has no more button", async () => {
   setLanguage("vi");
   await renderGrid();
-  expect(await panes()).toHaveLength(8);
+  expect(await panes()).toHaveLength(9);
   expect(screen.queryByRole("button", { name: /Hiện thêm/ })).toBeNull();
 });
 
@@ -231,7 +231,7 @@ test("o_opens_selected_session", async () => {
 });
 
 test("arrows move by one and by a row, and stop at the ends", async () => {
-  const { user } = await renderGrid(); // 8 panes in 3 columns
+  const { user } = await renderGrid(); // 9 panes in 3 columns
   const list = await panes();
   await user.keyboard("{ArrowRight}");
   expect(selected(list)).toBe(1);
@@ -244,9 +244,9 @@ test("arrows move by one and by a row, and stop at the ends", async () => {
   await user.keyboard("{ArrowLeft}{ArrowUp}");
   expect(selected(list)).toBe(0);
   await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
-  expect(selected(list)).toBe(7); // clamped to the last pane
+  expect(selected(list)).toBe(8); // clamped to the last pane
   await user.keyboard("{ArrowRight}j");
-  expect(selected(list)).toBe(7);
+  expect(selected(list)).toBe(8);
 });
 
 test("r, R and Enter put the cursor in the reply box of the selected pane, and Esc takes it out", async () => {
@@ -321,24 +321,24 @@ test("a pane shows its title and the state of its session, and is named after it
   const pane = paneOf(list, "s-wait");
   expect(pane).toHaveAccessibleName("UAT-95 làm tròn tiền");
   expect(within(pane).getByText("Chờ bạn")).toBeInTheDocument();
-  expect(list.map(p => p.dataset.sessionId)).toEqual(["s-perm", "s-wait", "s-a2", "s-run", "s-a1", "s-start", "s-sleep", "s-exit"]);
+  expect(list.map(p => p.dataset.sessionId)).toEqual(["s-perm", "s-wait", "s-a2", "s-run", "s-stalled", "s-a1", "s-start", "s-sleep", "s-exit"]);
 });
 
 // S-SV-2
 test("the top bar counts the live sessions, the pills count their kinds and say which one is on", async () => {
   const { user } = await renderGrid();
   await panes();
-  expect(screen.getByText("8 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
+  expect(screen.getByText("9 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
   const pill = (name: RegExp) => screen.getByRole("button", { name });
-  expect(pill(/^Tất cả/)).toHaveTextContent("8");
+  expect(pill(/^Tất cả/)).toHaveTextContent("9");
   expect(pill(/^Tất cả/)).toHaveAttribute("aria-pressed", "true");
   expect(pill(/^Cần bạn/)).toHaveTextContent("3"); // a permission, an unread turn, an error
-  expect(pill(/^Đang chạy/)).toHaveTextContent("1");
+  expect(pill(/^Đang chạy/)).toHaveTextContent("2");
   expect(pill(/^Đang ngủ/)).toHaveTextContent("1");
   await user.click(pill(/^Đang chạy/));
   expect(pill(/^Đang chạy/)).toHaveAttribute("aria-pressed", "true");
   expect(pill(/^Tất cả/)).toHaveAttribute("aria-pressed", "false");
-  expect((await panes()).map(p => p.dataset.sessionId)).toEqual(["s-run"]);
+  expect((await panes()).map(p => p.dataset.sessionId)).toEqual(["s-run", "s-stalled"]);
 });
 
 test("choosing a pill selects the first pane again", async () => {
@@ -364,7 +364,7 @@ test("a pill with nobody in it says so", async () => {
 test("the selection stays on its session when the panes change places", async () => {
   const { user } = await renderGrid();
   const list = await panes();
-  await user.keyboard("jjjj"); // s-a1
+  await user.keyboard("jjjjj"); // s-a1
   expect(paneOf(list, "s-a1")).toHaveAttribute("data-selected", "true");
   // s-start now needs a permission: it moves to the front, and the ring does not move to the pane that took its place
   act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-start"]!, state: "needs_permission", updated_at: "2026-11-16T12:00:00Z" }));
@@ -377,12 +377,12 @@ test("the selection stays on its session when the panes change places", async ()
 test("when the selected session leaves, the ring stays at the same place, or at the last pane", async () => {
   const { user } = await renderGrid();
   const list = await panes();
-  await user.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}"); // 7: the last pane
-  expect(selected(list)).toBe(7);
+  await user.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}{ArrowRight}"); // 8: the last pane
+  expect(selected(list)).toBe(8);
   act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-exit"]!, state: "done" }));
   const after = await panes();
-  expect(after).toHaveLength(7);
-  expect(selected(after)).toBe(6);
+  expect(after).toHaveLength(8);
+  expect(selected(after)).toBe(7);
 });
 
 test("a message that is queued flashes it and clears the box; one that is sent just clears it", async () => {
@@ -492,9 +492,9 @@ test("a pane whose peek fails still has its title and its reply box", async () =
   api.failNext("sessionPeek", "database is locked");
   await renderGrid(api);
   const list = await panes();
-  expect(list).toHaveLength(8);
+  expect(list).toHaveLength(9);
   list.forEach(p => expect(p.querySelector(".gp-reply, .gp-open")).toBeInTheDocument());
-  await waitFor(() => expect(api.calls.filter(c => c.name === "sessionPeek").length).toBeGreaterThanOrEqual(8));
+  await waitFor(() => expect(api.calls.filter(c => c.name === "sessionPeek").length).toBeGreaterThanOrEqual(9));
 });
 
 // S-SV-1
@@ -534,8 +534,8 @@ test("the Split view button of the sidebar shows the grid in place of the chat, 
   renderWithApi(<App />, api);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: /Xem song song/ }));
-  await screen.findByText("8 phiên đang hoạt động cùng lúc");
-  expect(document.querySelectorAll(".gridv [role=group]")).toHaveLength(8); // the sidebar has groups of its own
+  await screen.findByText("9 phiên đang hoạt động cùng lúc");
+  expect(document.querySelectorAll(".gridv [role=group]")).toHaveLength(9); // the sidebar has groups of its own
   expect(screen.queryByText(/Chọn một phiên bên trái/)).toBeNull();
   await user.keyboard("o");
   expect(useUi.getState().view).toBe("chat");

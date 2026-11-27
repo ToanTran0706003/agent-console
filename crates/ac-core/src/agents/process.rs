@@ -327,8 +327,10 @@ impl LineProcess {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .close();
-                while matches!(ended.recv_timeout(EXIT_DRAIN), Err(RecvTimeoutError::Timeout))
-                    && matches!(lines.try_lock(), Err(TryLockError::WouldBlock))
+                while matches!(
+                    ended.recv_timeout(EXIT_DRAIN),
+                    Err(RecvTimeoutError::Timeout)
+                ) && matches!(lines.try_lock(), Err(TryLockError::WouldBlock))
                 {}
             }
             lines.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -524,6 +526,8 @@ mod tests {
     /// Starts a program of its own that keeps this process's stdout open for `AC_ORPHAN_FIXTURE` ms, says its pid and
     /// ends at once: a CLI that leaves something it started behind.
     #[test]
+    // The fixture must exit without waiting: the program it leaves behind is the point.
+    #[allow(clippy::zombie_processes)]
     fn orphan_stdout_fixture() {
         if let Some(ms) = std::env::var_os("AC_ORPHAN_FIXTURE") {
             let holder = proc::cmd(std::env::current_exe().unwrap())
