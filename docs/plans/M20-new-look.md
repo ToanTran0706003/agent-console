@@ -284,13 +284,15 @@ pub(crate) const APP_NAME: &str = "Termplex";
 // src-tauri/tauri.conf.json: "productName": "Termplex"; app.windows[0].title "Termplex"; "identifier" unchanged
 ```
 
-- [ ] **Failing tests** (`// S-VI-14`):
+> NOTE (M20B, 28/11/2026): actual RED on a408a0ba: 13 UI files, 170 tests (19 failed, 151 passed), all old-name assertions; source_guards 6 passed/1 failed (8 shipped paths), team_hooks 21 passed/1 failed (old denial text), no compile failure. CEO 01:29 allowed other files first and deferred main.rs until T04a MERGED f0669ae7; that main was fast-forwarded with all 27 own file hashes preserved, then only its expect text changed. Named GREEN: Rust 7+22 passed; UI 51 files/678 tests. Full check PASS: 81 Rust result blocks, 287/287 tracked UI files, 3502 tests, fmt/clippy/typecheck/scripts/traceability; own PDB/incremental/processes/locks all 0 at END 03:01. Three code/copy/UX self-reviews in work/m20b/t01b-dev.md. Text-only screenshot exception applies; installer/exe/upgrade checks stay with M22. README title/status and AGENTS product introduction changed; its generic instruction heading stays as it is. TRACEABILITY and ROADMAP record the required task evidence.
+
+- [x] **Failing tests** (`// S-VI-14`):
   - `source_guards.rs::old_app_name_is_gone`: no "Agent Console" in the non-test code of `crates/ac-core/src`,
     `src-tauri/src` and `ui/src`, in `src-tauri/tauri.conf.json` or in `ui/index.html`; and `tauri.conf.json` still has
     `"identifier": "com.agentconsole.app"`. Red today.
   - `i18n.test.ts`: `t("app.name")` is "Termplex". Red today.
   - The pinned tests above expect "Termplex".
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features --test source_guards --test team_hooks`
   - `npm --prefix ui test -- src/i18n src/app src/spec.test.tsx src/features/onboarding src/features/settings src/features/accounts`
   - `npm run check`

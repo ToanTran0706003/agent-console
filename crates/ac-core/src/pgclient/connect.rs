@@ -42,7 +42,7 @@ pub(super) async fn connect_raw(
         .port(endpoint.port)
         .user(endpoint.user)
         .dbname(database)
-        .application_name("Agent Console")
+        .application_name("Termplex")
         .options("-c standard_conforming_strings=on -c client_encoding=UTF8")
         .keepalives_idle(Duration::from_secs(60))
         .ssl_mode(match endpoint.sslmode {

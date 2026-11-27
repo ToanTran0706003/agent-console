@@ -1,1 +1,1 @@
-export const APP_NAME = "Agent Console";
+export const APP_NAME = "Termplex";

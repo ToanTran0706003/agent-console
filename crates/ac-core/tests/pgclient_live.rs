@@ -30,7 +30,7 @@ async fn app_connections(cluster: &TestCluster, database: &str, want: i64) -> i6
     loop {
         let count: i64 = admin
             .query_one(
-                "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = $1",
+                "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'Termplex' AND datname = $1",
                 &[&database],
             )
             .await

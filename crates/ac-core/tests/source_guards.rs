@@ -291,3 +291,58 @@ fn notice_keys_are_translated() {
     }
     assert!(missing.is_empty(), "untranslated notices: {missing:?}");
 }
+
+// S-VI-14
+#[test]
+fn old_app_name_is_gone() {
+    let root = repo();
+    let mut old: BTreeSet<String> = uses(&["Agent Console"])
+        .into_iter()
+        .map(|(file, _)| file)
+        .collect();
+    let mut directories = vec![root.join("ui/src")];
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.extension().is_some_and(|extension| {
+                matches!(
+                    extension.to_str(),
+                    Some(
+                        "ts" | "tsx"
+                            | "js"
+                            | "jsx"
+                            | "mts"
+                            | "mjs"
+                            | "css"
+                            | "html"
+                            | "json"
+                            | "svg"
+                    )
+                )
+            }) && !path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains(".test.")
+                && fs::read_to_string(&path).unwrap().contains("Agent Console")
+            {
+                old.insert(path.strip_prefix(&root).unwrap().display().to_string());
+            }
+        }
+    }
+    for file in ["src-tauri/tauri.conf.json", "ui/index.html"] {
+        if fs::read_to_string(root.join(file))
+            .unwrap()
+            .contains("Agent Console")
+        {
+            old.insert(file.to_owned());
+        }
+    }
+    let config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("src-tauri/tauri.conf.json")).unwrap())
+            .unwrap();
+    assert_eq!(config["identifier"], "com.agentconsole.app");
+    assert!(old.is_empty(), "old product name in shipped code: {old:?}");
+}

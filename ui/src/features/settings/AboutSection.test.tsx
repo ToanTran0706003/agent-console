@@ -49,7 +49,7 @@ it("reports missing Git", async () => {
 // S-HD-2
 it("states that no usage data leaves the computer, in both languages", async () => {
   renderWithApi(<SettingsPage initialSection="about" />);
-  expect(await screen.findByText("Agent Console sends no usage data or machine information anywhere.")).toBeInTheDocument();
+  expect(await screen.findByText("Termplex sends no usage data or machine information anywhere.")).toBeInTheDocument();
   setLanguage("vi");
-  expect(await screen.findByText("Agent Console không gửi dữ liệu sử dụng hay thông tin máy đi đâu.")).toBeInTheDocument();
+  expect(await screen.findByText("Termplex không gửi dữ liệu sử dụng hay thông tin máy đi đâu.")).toBeInTheDocument();
 });

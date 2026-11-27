@@ -302,7 +302,7 @@ fn main() {
             commands::agent_switch::session_switch_agent
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Agent Console")
+        .expect("error while building Termplex")
         .run(|app, event| {
             // Let OS session-end requests proceed without a confirmation.
             if matches!(

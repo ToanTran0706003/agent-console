@@ -108,7 +108,7 @@ it("syncs on opening Accounts, shows the linked origin and safe Remove copy, and
   expect(within(row).getByText("Linked")).toHaveClass("badge");
   await user.click(within(row).getByRole("button", { name: "Remove" }));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("Remove it from Agent Console. Its sign-in folder stays where it is, untouched.")).toBeInTheDocument();
+  expect(within(dialog).getByText("Remove it from Termplex. Its sign-in folder stays where it is, untouched.")).toBeInTheDocument();
   expect(within(dialog).queryByText(/deletes/)).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await user.click(toggle);

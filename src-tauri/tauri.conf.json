@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Agent Console",
+  "productName": "Termplex",
   "version": "0.2.0",
   "identifier": "com.agentconsole.app",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Agent Console",
+        "title": "Termplex",
         "width": 1280,
         "height": 800,
         "maximized": true,
