@@ -460,14 +460,18 @@ fn silent_working_session_is_marked_stalled_then_cleared() {
         since >= before - chrono::Duration::seconds(1) && since <= after,
         "{since} is not between {before} and {after}"
     );
-    assert!(
-        stall_marks(&t).iter().any(Option::is_some),
-        "the window was not told"
-    );
+    // The window hears of a mark a moment after the core holds it: `set_stalled` emits once it has let go of the mark.
+    wait_for("the window is told", Duration::from_secs(5), || {
+        stall_marks(&t).iter().any(Option::is_some)
+    });
     // Stop clears it, and the window is told
     t.core.chat.interrupt(&t.session.id).unwrap();
     assert_eq!(stalled(&t), None);
-    assert_eq!(stall_marks(&t).last(), Some(&None));
+    wait_for(
+        "the window is told of the clear",
+        Duration::from_secs(5),
+        || stall_marks(&t).last() == Some(&None),
+    );
 }
 
 // S-RS-7: the silence of a turn that has just begun counts from its start, not from what the agent said before it, and
@@ -513,7 +517,12 @@ fn a_stall_counts_from_the_turn_and_output_clears_it() {
         || stalled(&t).is_none(),
     );
     assert_eq!(state(&t), SessionState::Working);
-    assert_eq!(stall_marks(&t).last(), Some(&None));
+    // the clear reaches the window a moment after the core's own mark goes (a read of the sink at once could miss it)
+    wait_for(
+        "the window is told of the clear",
+        Duration::from_secs(5),
+        || stall_marks(&t).last() == Some(&None),
+    );
 }
 
 // S-RS-7 guard: a session that waits for the user's answer is never stalled, however long it waits.
