@@ -27,6 +27,9 @@ function statistics(values) {
 }
 const FREEZE_LIMITS = { settings_get: ['p95', 100], sessions_list: ['p95', 100], terminal: ['p95', 50], send: ['max', 100], agent: ['p95', 50], frames: ['median', 17], switch: ['max', 300] };
 const TERMINAL_MARKERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123';
+function hasCommittedOwnMessage(text) {
+  return [...document.querySelectorAll('.tr-row.mine')].some(e => !e.closest('[data-pending-send]') && e.textContent.includes(text));
+}
 function freezeSchedule(minutes) { return { spacing: minutes * 60000 / (minutes < 10 ? 4 : 3), keysPerWindow: minutes < 10 ? 30 : 100 }; }
 function validProbeWindows(windows, start, duration) {
   return windows.length === 3 && windows.every((w, i) =>
@@ -77,6 +80,22 @@ function freezeFailures(run, baseline) {
   return failures;
 }
 if (process.argv.includes('--self-test')) {
+  // S-RS-11: pending paint must not let the next IPC probe race core acceptance.
+  const mine = (textContent, pending = false) => ({ textContent, closest: selector => {
+    assert.equal(selector, '[data-pending-send]'); return pending ? {} : null;
+  } });
+  let ownRows = [];
+  globalThis.document = { querySelectorAll: selector => { assert.equal(selector, '.tr-row.mine'); return ownRows; } };
+  assert.equal(hasCommittedOwnMessage('probe-send'), false);
+  ownRows = [mine('probe-send', true)];
+  assert.equal(hasCommittedOwnMessage('probe-send'), false, 'a pending bubble is not core acceptance');
+  ownRows = [mine('probe-send', true), mine('another message')];
+  assert.equal(hasCommittedOwnMessage('probe-send'), false);
+  ownRows.push(mine('probe-send'));
+  assert.equal(hasCommittedOwnMessage('probe-send'), true);
+  ownRows = [mine('probe-send')];
+  assert.equal(hasCommittedOwnMessage('probe-send'), true, 'main already has a committed bubble');
+  delete globalThis.document;
   assert.equal(TERMINAL_MARKERS.length, 30);
   assert.equal(new Set(TERMINAL_MARKERS).size, 30);
   const keyTimes = Array.from({ length: 100 }, (_, i) => i * 50);
@@ -107,7 +126,7 @@ if (process.argv.includes('--self-test')) {
   assert(freezeFailures({ ...good, deadlines: {} }, baseline).some(x => x.includes('deadline')));
   assert(freezeFailures(good, { runs: Array(3).fill({ ...good, deadlines: {} }) }).some(x => x.includes('baseline')));
   assert(freezeFailures(good, { runs: Array(3).fill({ ...good, minutes: 3 }) }).some(x => x.includes('baseline')));
-  console.log('freeze self-check PASS (statistics, budgets, censoring, regression, completeness)');
+  console.log('freeze self-check PASS (send acceptance, statistics, budgets, censoring, regression, completeness)');
   process.exit(0);
 }
 const MODE = env.MODE ?? 'soak', OUT = env.OUT, FAKE = env.FAKE, FOLDER = env.FOLDER, APP_PID = Number(env.APP_PID);
@@ -336,6 +355,8 @@ async function freeze() {
             start = performance.now(); document.querySelector('.composer button.send').click();
           });
         }, text);
+        // Pending paint can precede core acceptance while sessions_list still says waiting_input.
+        await wait(hasCommittedOwnMessage, text, 'sent message not committed after 5s', 5000);
         await wait(async id => (await window.__TAURI_INTERNALS__.invoke('sessions_list')).find(s => s.id === id)?.state === 'waiting_input', ids[0], 'send turn did not finish');
         await cdp.evaluate(async id => { await window.__freeze.invoke('session_open', { id, limit: 200 }); await window.__freeze.invoke('session_transcript_page', { id, beforeSeq: null, limit: 200 }); }, ids[0]);
       }

@@ -1143,7 +1143,8 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 - `ui/src/features/chat/Transcript.tsx`: renders `PendingSend` after the blocks, before the agent's draft.
 - `ui/src/state/wire.ts`: settles a send from its row or its queue item. `ui/src/state/wire.test.ts`.
 - `ui/src/i18n/settings/rs06.{vi,en}.ts` (new).
-- `tools/e2e-soak.mjs`: only the Send observer's root selector, per the proved queued-message gap and CEO 17:05.
+- `tools/e2e-soak.mjs`: the Send observer's root selector (CEO 17:05), and a 5 s committed-row barrier after the
+  measured paint, before the idle/open/page probes (review 21:11). Its self-check covers pending versus real rows.
 
 **Depends:** T06a, T05a (the client id). **Flags:**
 - Data loss: the in-flight text stays on disk until the send settles, as today.
@@ -1231,7 +1232,7 @@ Strings (`rs06`):
     - `queued_item_settles_a_queued_send`.
     - `another_queued_message_does_not_settle_it`.
   - `unsent.test.ts`: `in_flight_text_stays_on_disk_until_settled` (today's behaviour in the new shape).
-- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx src/features/chat/Composer.slash.test.tsx src/features/team/MeetingView.workers.test.tsx`; `node tools/e2e-soak.mjs --self-test`; `npm run check`. The last two UI files guard the approved UUID-only fixture updates; the separate preview observer proof covers the Send selector correction.
+- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx src/features/chat/Composer.slash.test.tsx src/features/team/MeetingView.workers.test.tsx`; `node tools/e2e-soak.mjs --self-test`; `npm run check`. The last two UI files guard the approved UUID-only fixture updates; the separate preview observer proof covers the Send selector correction.
 
 > NOTE (27/11, CEO): the shared deadline proxy intentionally drops late answers. A `sessionSend` table row would also
 > time out quick palette and grid sends, which have no client id and could then be sent twice by the user. T06b keeps
@@ -1274,6 +1275,20 @@ Strings (`rs06`):
 > Each run has 90 composer keys, 30 terminal samples, 30 sends and 36 switches; agent sample counts are
 > 550/510/560/490. Raw data, exits, resource/provenance records, cleanup and judge output are retained under
 > `work/m21u/t06b-abab-*`; details and the three self-reviews are in `work/m21u/t06b-dev.md`.
+
+> NOTE (27/11, review 21:11): both T06b runs had session_open p95 1287.1/1327.0 ms and transcript_page p95
+> 1696.3/1402.3 ms, versus main's 75.5/83.1 and 27.1/36.5 ms. The driver could see the local pending bubble and
+> then read the pre-send waiting_input state, measuring open/page while the core was still accepting the send.
+> A matching real own row outside `[data-pending-send]` must now appear within 5 s before the existing idle wait.
+> This comes after the Send sample; its clock, the app, load, baseline and recorded ABAB PASS stay unchanged.
+> The regression self-check rejects a pending-only row and accepts main's real row (assertion RED, then GREEN).
+> The one official 3-minute proof (21:36-21:40, CEO slot 21:35) used the same 5a969156 executable without rebuild:
+> open p95 65.8 ms and page p95 30.1 ms, both below 200 ms; Send max 4.8 ms. Complete/cleaned, errors 0,
+> failed emits 0; all 7 owned processes stopped and CDP closed. Raw CHECK exit 1 and its six strict-budget
+> failures remain recorded (including 4 IPC answers over 2 s); the earlier ABAB verdict stays PASS.
+> Final self-check and all 18 script tests pass. Artifacts: `work/m21u/t06b-review1-proof*` and
+> `t06b-review1-{final-selftest,scripts}.*`. Per CEO 21:16, the merged-tree CEO gate supplies this fix's full check;
+> no separate full check or further freeze is authorized. Main 95df2c54 integration and 7-file UI check follow.
 
 ### Task M21-T07a (U): The chat stays cheap while streaming and over hours
 
