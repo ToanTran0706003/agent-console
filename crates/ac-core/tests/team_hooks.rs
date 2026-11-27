@@ -441,7 +441,7 @@ fn hook_permission_deny_from_app() {
         .unwrap();
     let reply = rx.recv_timeout(Duration::from_secs(2)).unwrap();
     assert_eq!(reply.status, 200);
-    assert_eq!(reply.body, br#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied by the user in Agent Console"}}}"#);
+    assert_eq!(reply.body, br#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied by the user in Termplex"}}}"#);
     resolved(&core, &sid, 1, false);
     stop_and_assert_one_resolution(&core, &sid, &ids[0]);
 }

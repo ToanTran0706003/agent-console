@@ -17,7 +17,7 @@ test("asks_with_counts_and_defaults_to_stay", async () => {
   const opener = screen.getAllByRole("button")[0]!;
   opener.focus();
   await act(async () => api.emit("app://quit-requested", work));
-  const dialog = screen.getByRole("dialog", { name: "Quit Agent Console?" });
+  const dialog = screen.getByRole("dialog", { name: "Quit Termplex?" });
   const stay = within(dialog).getByRole("button", { name: "Stay" });
   expect(dialog).toHaveAccessibleDescription("1 agent session and 2 terminals are still running. Quitting stops them.");
   expect(within(dialog).getByText("Turn this off in Settings › General")).toBeVisible();
@@ -59,7 +59,7 @@ test("zero_counts_are_dropped", async () => {
 test("uncounted_uses_generic_sentence", async () => {
   const { api } = renderWithApi(<QuitConfirm />);
   await act(async () => { setLanguage("vi"); api.emit("app://quit-requested", { ...work, uncounted: true }); });
-  const dialog = screen.getByRole("dialog", { name: "Thoát Agent Console?" });
+  const dialog = screen.getByRole("dialog", { name: "Thoát Termplex?" });
   expect(dialog).toHaveAccessibleDescription("Một số việc vẫn đang chạy. Thoát sẽ dừng chúng.");
   expect(within(dialog).getByText("Tắt hỏi trong Cài đặt › Chung")).toBeVisible();
   act(() => setLanguage("en"));
@@ -112,7 +112,7 @@ test("failed_quit_keeps_dialog_and_focus", async () => {
   await act(async () => reject(new Error("Quit request failed")));
   expect(dialog).toBeInTheDocument();
   const error = within(dialog).getByRole("alert");
-  expect(error).toHaveTextContent("Could not quit Agent Console.");
+  expect(error).toHaveTextContent("Could not quit Termplex.");
   expect(error).toHaveTextContent("Quit request failed");
   expect(stay).toHaveFocus();
 });
@@ -123,7 +123,7 @@ test("pending_request_at_mount_is_shown", async () => {
   const pending = vi.spyOn(api, "appQuitPending").mockResolvedValue(work);
   renderWithApi(<QuitConfirm />, api);
   await act(async () => setLanguage("en"));
-  expect(screen.getByRole("dialog", { name: "Quit Agent Console?" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Quit Termplex?" })).toBeInTheDocument();
   expect(pending).toHaveBeenCalledTimes(1);
 });
 

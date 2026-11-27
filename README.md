@@ -1,8 +1,8 @@
-# Agent Console
+# Termplex
 
 Ứng dụng desktop Windows để chạy và giám sát nhiều phiên AI coding (Claude Code, Codex) cùng lúc. Mỗi phiên làm trong một git worktree riêng. Bạn thấy ngay phiên nào cần mình, trả lời ngay tại chỗ, và xem lại thay đổi của từng phiên.
 
-> Trạng thái: các milestone M0–M9 đã có code và test; Cài đặt đã đủ các nhóm. Tên sản phẩm "Agent Console" vẫn là tạm.
+> Trạng thái: các milestone M0–M9 đã có code và test; Cài đặt đã đủ các nhóm. Tên sản phẩm là Termplex.
 
 | Tài liệu | Nội dung |
 |---|---|

@@ -186,7 +186,7 @@ test("setup guide is pinned first, remains searchable in both languages, and use
   const nav = screen.getByRole("navigation", { name: "Settings" });
   expect(within(nav).getAllByRole("button")[0]).toHaveAccessibleName("Get started");
   expect(within(nav).getAllByRole("button")[0]?.closest('[role="group"]')).toBeNull();
-  expect(screen.getByText("The steps that make Agent Console useful from day one.")).toBeInTheDocument();
+  expect(screen.getByText("The steps that make Termplex useful from day one.")).toBeInTheDocument();
   for (const language of ["vi", "en"] as const) {
     act(() => setLanguage(language));
     const index = buildSettingsIndex(settingsPanes(settingsRegistry, []), settingsRegistry, t);

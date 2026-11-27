@@ -258,9 +258,9 @@ pub(super) struct HookState {
     permission_wait: Mutex<Option<Duration>>,
 }
 
-const DENIED: &str = "Denied by the user in Agent Console";
+const DENIED: &str = "Denied by the user in Termplex";
 const ALLOW_BODY: &[u8] = br#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#;
-const DENY_BODY: &[u8] = br#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied by the user in Agent Console"}}}"#;
+const DENY_BODY: &[u8] = br#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied by the user in Termplex"}}}"#;
 
 fn deny() -> PermissionDecision {
     PermissionDecision::Deny {

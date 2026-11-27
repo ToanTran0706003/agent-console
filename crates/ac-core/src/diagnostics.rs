@@ -33,17 +33,14 @@ pub fn export(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-    let stage = std::env::temp_dir().join(format!(
-        "agent-console-diagnostics-{}",
-        crate::ids::new_id()
-    ));
+    let stage = std::env::temp_dir().join(format!("termplex-diagnostics-{}", crate::ids::new_id()));
     let result = (|| {
         std::fs::create_dir_all(&stage)?;
         std::fs::write(stage.join("versions.txt"), safe_versions(versions))?;
         std::fs::write(stage.join("build.txt"), build_info())?;
         std::fs::write(
             stage.join("README.txt"),
-            "Agent Console diagnostics\n\nIncluded files:\n\
+            "Termplex diagnostics\n\nIncluded files:\n\
              README.txt - this inventory\n\
              settings.json - allowlisted settings; text values are presence-only\n\
              versions.txt - CLI and WebView version numbers\n\
