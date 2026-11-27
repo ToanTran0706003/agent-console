@@ -27,7 +27,7 @@ export default {
   "settings.g2.effortDescription": "Choose a supported reasoning effort for the selected model.",
   "settings.g2.agentDefault": "Agent default",
   "settings.g2.resume": "Resume running sessions after restart",
-  "settings.g2.resumeDescription": "Resume chat sessions that were running when the app closed.",
+  "settings.g2.resumeDescription": "Resume unfinished sessions when you reopen the app.",
   "settings.g2.idle": "Put idle sessions to sleep after",
   "settings.g2.idleDescription": "Free resources by putting inactive sessions to sleep.",
   "settings.g2.off": "Off",

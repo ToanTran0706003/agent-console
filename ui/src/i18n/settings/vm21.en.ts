@@ -16,7 +16,7 @@ export default {
   "vm21.addDocker": "Add Docker container",
   "vm21.sshAlias": "SSH alias",
   "vm21.runningContainer": "Running container",
-  "vm21.noSsh": "No unconfigured aliases in your SSH config.",
+  "vm21.noSsh": "No SSH aliases left to add.",
   "vm21.noDocker": "No running containers to add.",
   "vm21.selectHost": "Choose a host to add.",
   "vm21.selectOption": "Select…",

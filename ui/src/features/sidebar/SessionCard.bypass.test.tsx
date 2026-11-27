@@ -15,7 +15,7 @@ test.each(["detailed", "compact"] as const)("a session in bypass carries a dange
   setLanguage("en");
   card("bypass", layout);
   const badge = screen.getByLabelText("Permissions are off for this session: the agent never asks");
-  expect(badge).toHaveTextContent("Bypass");
+  expect(badge).toHaveTextContent("No prompts");
   expect(badge).toHaveClass("wbp");
 });
 

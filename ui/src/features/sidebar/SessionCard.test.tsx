@@ -39,7 +39,7 @@ test("compact hides line 2", () => {
 test("working status renders spinner class with a text label", () => {
   renderWithApi(<SessionCard session={mkSession({ state: "working", title: "T" })} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
   expect(document.querySelector(".wst.work")).not.toBeNull();
-  expect(screen.getByRole("button")).toHaveAttribute("aria-label", expect.stringMatching(/Đang làm|Working/));
+  expect(screen.getByRole("button")).toHaveAttribute("aria-label", expect.stringMatching(/Đang chạy|Working/));
 });
 
 test("cardTree nests children after parents and keeps orphans", () => {
@@ -71,12 +71,12 @@ test("cardTree follows grandchildren under their parent and never drops a sessio
 // S-GL-7
 test("every state gets its status look and a state label in the tooltip", () => {
   const looks: [Parameters<typeof mkSession>[0], string, RegExp][] = [
-    [{ state: "needs_permission" }, "attention", /Cần quyền/],
+    [{ state: "needs_permission" }, "attention", /Cần cho phép/],
     [{ state: "waiting_input", unread: true }, "attention", /Chờ bạn/],
     [{ state: "waiting_input" }, "idle", /Chờ bạn/],
     [{ state: "error" }, "fail", /Lỗi/],
     [{ state: "done" }, "done", /Xong/],
-    [{ state: "starting" }, "idle", /Đang khởi động/],
+    [{ state: "starting" }, "idle", /Đang khởi chạy/],
     [{ state: "sleeping" }, "idle", /Đang ngủ/],
     [{ state: "exited" }, "idle", /Đã thoát/],
   ];

@@ -249,3 +249,45 @@ fn no_symbolic_links() {
         "a symbolic link needs Developer Mode or an administrator; use a junction (mklink /J): {made:?}"
     );
 }
+
+// S-VI-8
+#[test]
+fn notice_keys_are_translated() {
+    let literal = regex::Regex::new(r#""(notice\.[a-z0-9_.]+)(?:"|\|)"#).unwrap();
+    let translation =
+        regex::Regex::new(r#"(?m)^\s*"(notice\.[a-z0-9_.]+)":\s*"([^"\r\n]+)""#).unwrap();
+    let keys: BTreeSet<String> = shipped_lines()
+        .iter()
+        .flat_map(|(_, _, line)| {
+            let code = line.split("//").next().unwrap_or("");
+            literal
+                .captures_iter(code)
+                .map(|capture| capture[1].to_owned())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(
+        !keys.is_empty(),
+        "the guard must find the shipped notice keys"
+    );
+    let root = repo().join("ui/src/i18n");
+    let mut missing = Vec::new();
+    for language in ["vi", "en"] {
+        let mut dictionaries = fs::read_to_string(root.join(format!("{language}.ts"))).unwrap();
+        for entry in fs::read_dir(root.join("settings")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.to_string_lossy().ends_with(&format!(".{language}.ts")) {
+                dictionaries.push_str(&fs::read_to_string(path).unwrap());
+            }
+        }
+        let translated: BTreeSet<_> = translation
+            .captures_iter(&dictionaries)
+            .filter(|capture| !capture[2].trim().is_empty() && capture[2] != capture[1])
+            .map(|capture| capture[1].to_owned())
+            .collect();
+        for key in keys.difference(&translated) {
+            missing.push(format!("{language}: {key}"));
+        }
+    }
+    assert!(missing.is_empty(), "untranslated notices: {missing:?}");
+}

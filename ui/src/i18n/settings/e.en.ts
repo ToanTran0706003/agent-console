@@ -7,7 +7,7 @@ export default {
   "settings.e.moveDown": "Move {app} down",
   "settings.e.timeoutDescription": "Minutes an agent waits for you to allow or deny a tool before it is denied.",
   "settings.e.confirmations": "Confirmations",
-  "settings.e.closeRunning": "Stopping a running agent",
+  "settings.e.closeRunning": "Put running agents to sleep",
   "settings.e.closeRunningDescription": "Ask before putting an agent to sleep in the middle of a turn.",
   "settings.e.deleteWorktree": "Deleting a worktree",
   "settings.e.deleteWorktreeDescription": "Ask before a session's worktree folder is deleted. Off deletes at once and keeps the branch.",

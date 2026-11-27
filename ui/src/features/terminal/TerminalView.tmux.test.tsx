@@ -95,7 +95,7 @@ test("Xoá lịch sử cuộn takes two Ctrl K presses, then clears tmux and xte
   fireEvent.focusIn(host);
   fireEvent.keyDown(host, { key: "k", ctrlKey: true });
   expect(clear).not.toHaveBeenCalled();
-  expect(screen.getByRole("status")).toHaveTextContent("Bấm Ctrl K lần nữa để xoá lịch sử cuộn");
+  expect(screen.getByRole("status")).toHaveTextContent("Bấm Ctrl+K lần nữa để xoá lịch sử cuộn");
   fireEvent.keyDown(host, { key: "k", ctrlKey: true });
   await waitFor(() => expect(clear).toHaveBeenCalledWith("t1"));
   expect(term.clear).toHaveBeenCalled();

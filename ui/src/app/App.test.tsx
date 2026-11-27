@@ -20,7 +20,7 @@ test.each(["plus", "option", "empty"] as const)("Add project from %s suspends on
   const { user } = renderWithApi(<App />, api);
   await screen.findByText(APP_NAME);
   act(() => useUi.getState().openCreate({ projectId: "a", agent: "codex" }));
-  let create = await screen.findByRole("dialog", { name: "Tạo worktree" });
+  let create = await screen.findByRole("dialog", { name: "Phiên mới" });
   if (entry !== "empty") await user.selectOptions(within(create).getByLabelText("Dự án"), "b");
   await user.click(within(create).getByRole("tab", { name: "Tên" }));
   await user.type(within(create).getByLabelText(/Tạo từ/), "draft workspace");
@@ -37,7 +37,7 @@ test.each(["plus", "option", "empty"] as const)("Add project from %s suspends on
   await user.keyboard("{Control>}{Enter}{/Control}");
   expect(api.calls.some(c => c.name === "sessionCreate")).toBe(false);
   await user.keyboard("{Escape}");
-  create = await screen.findByRole("dialog", { name: "Tạo worktree" });
+  create = await screen.findByRole("dialog", { name: "Phiên mới" });
   expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
   expect(document.querySelectorAll(".modal-backdrop")).toHaveLength(1);
   expect(create).toContainElement(document.activeElement as HTMLElement);
@@ -67,7 +67,7 @@ test.each(["plus", "option", "empty"] as const)("Add project from %s resumes a s
   const { user } = renderWithApi(<App />, api);
   await screen.findByText(APP_NAME);
   act(() => useUi.getState().openCreate({ projectId: "a", agent: "codex" }));
-  let create = await screen.findByRole("dialog", { name: "Tạo worktree" });
+  let create = await screen.findByRole("dialog", { name: "Phiên mới" });
   await user.click(within(create).getByRole("tab", { name: branchDraft ? "Nhánh" : "Tên" }));
   await user.type(within(create).getByLabelText(/Tạo từ/), branchDraft ? "feature/old-repo" : "retained name");
   await user.click(within(create).getByRole("button", { name: /Nâng cao/ }));
@@ -78,7 +78,7 @@ test.each(["plus", "option", "empty"] as const)("Add project from %s resumes a s
   expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
   await user.click(within(add).getByRole("button", { name: /Duyệt thư mục/ }));
   // FakeApi's folder picker and projectAdd run in memory; no filesystem or service is used.
-  create = await screen.findByRole("dialog", { name: "Tạo worktree" });
+  create = await screen.findByRole("dialog", { name: "Phiên mới" });
   const added = api.calls.find(c => c.name === "projectAdd");
   expect(added).toBeDefined();
   const newProject = api.seed.projects.at(-1)!;
@@ -93,13 +93,13 @@ test.each(["plus", "option", "empty"] as const)("Add project from %s resumes a s
 
 test("closing Create worktree after cancelling Add project returns focus to the original opener", async () => {
   const { user } = renderWithApi(<App />);
-  const opener = await screen.findByRole("button", { name: "Tạo worktree mới cho Project A" });
+  const opener = await screen.findByRole("button", { name: "Tạo phiên mới cho Project A" });
   await user.click(opener);
-  const create = await screen.findByRole("dialog", { name: "Tạo worktree" });
+  const create = await screen.findByRole("dialog", { name: "Phiên mới" });
   await user.click(within(create).getByRole("button", { name: "Thêm dự án" }));
   await screen.findByRole("dialog", { name: "Thêm dự án" });
   await user.keyboard("{Escape}");
-  await screen.findByRole("dialog", { name: "Tạo worktree" });
+  await screen.findByRole("dialog", { name: "Phiên mới" });
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(opener).toHaveFocus();

@@ -58,7 +58,7 @@ test("cancel_calls_db_cancel", async () => {
   expect(screen.getByRole("dialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Huỷ" }));
   await waitFor(() => expect(cancel).toHaveBeenCalledWith(props.tabId));
-  expect(await screen.findByText("Đã huỷ xuất. File đang ghi dở đã được xoá.")).toBeVisible();
+  expect(await screen.findByText("Đã huỷ xuất. Tệp đang ghi dở đã được xoá.")).toBeVisible();
 });
 
 // S-DB-12
@@ -109,5 +109,5 @@ test("cancel_error_retry_retries_cancel", async () => {
   await screen.findByText("cancel transport unavailable");
   await user.click(screen.getByRole("button", { name: "Thử lại" }));
   await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));
-  expect(await screen.findByText("Đã huỷ xuất. File đang ghi dở đã được xoá.")).toBeVisible();
+  expect(await screen.findByText("Đã huỷ xuất. Tệp đang ghi dở đã được xoá.")).toBeVisible();
 });

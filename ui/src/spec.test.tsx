@@ -102,7 +102,7 @@ describe("the window", () => {
     expect(names).toEqual(expect.arrayContaining(["Thu nhỏ", "Phóng to", "Đóng"]));
     expect(names).not.toContain("VI");
     expect(names).not.toContain("EN");
-    expect(names.filter(n => /Giao diện/.test(n ?? ""))).toHaveLength(1);
+    expect(names.filter(n => /Chủ đề/.test(n ?? ""))).toHaveLength(1);
     expect(withoutComments(style("./app/layout.css"))).toMatch(/grid-template-rows:\s*42px/);
   });
 });

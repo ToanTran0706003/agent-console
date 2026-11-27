@@ -38,7 +38,7 @@ test("asks_with_counts_and_defaults_to_stay", async () => {
 test("zero_counts_are_dropped", async () => {
   const { api } = renderWithApi(<QuitConfirm />);
   const cases = [
-    ["vi", 2, 0, "2 phiên agent vẫn đang chạy. Thoát sẽ dừng chúng."],
+    ["vi", 2, 0, "2 phiên vẫn đang chạy. Thoát sẽ dừng chúng."],
     ["vi", 0, 2, "2 terminal vẫn đang chạy. Thoát sẽ dừng chúng."],
     ["en", 1, 0, "1 agent session is still running. Quitting stops it."],
     ["en", 0, 1, "1 terminal is still running. Quitting stops it."],

@@ -97,7 +97,7 @@ test("saved settings apply on start: language, theme and collapsed sidebar", asy
 // S-GL-2, S-SH-1
 test("theme button cycles system, light, dark and saves each choice", async () => {
   const { api, user } = renderWithApi(<App />);
-  const button = await screen.findByRole("button", { name: /^Giao diện:/ });
+  const button = await screen.findByRole("button", { name: /^Chủ đề:/ });
   await user.click(button);
   await user.click(button);
   await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));

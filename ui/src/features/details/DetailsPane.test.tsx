@@ -137,7 +137,7 @@ test("details_shows_fields_and_copies_path", async () => {
   expect(valueOf("Worktree")).toHaveTextContent(session.worktree!.path);
   expect(valueOf("Nhánh")).toHaveTextContent("demo/sua-loi-don-hang");
   expect(valueOf("Nhánh gốc")).toHaveTextContent("main");
-  expect(valueOf("Máy chủ")).toHaveTextContent("Máy này");
+  expect(valueOf("Máy")).toHaveTextContent("Máy này");
   expect(valueOf("Agent")).toHaveTextContent("Claude Code");
   expect(valueOf("Tài khoản")).toHaveTextContent("Mặc định");
   expect(valueOf("Ticket")).toHaveTextContent("Chưa có");
@@ -299,7 +299,7 @@ test("no_worktree_hides_git_fields", async () => {
   api.sessions.find(s => s.id === "s-exit")!.worktree = null;
   await renderDetails("s-exit", api);
   expect(has("Dự án")).toBe(true);
-  expect(has("Máy chủ")).toBe(true);
+  expect(has("Máy")).toBe(true);
   expect(has("Agent")).toBe(true);
   for (const hidden of ["Worktree", "Nhánh", "Nhánh gốc"]) expect(has(hidden), hidden).toBe(false);
   expect(screen.queryByRole("button", { name: "Mở trong VS Code" })).toBeNull();

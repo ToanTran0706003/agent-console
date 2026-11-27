@@ -168,12 +168,25 @@ The app keeps every feature. What changes is how each screen looks, where each c
 
 ### Task M20-T01 (U): One glossary for every string; the missing notice keys
 
+> NOTE (27/11, CEO): six notice keys, not four: + notice.sw_mode_mapped and notice.sw_resume_failed (M15, dormant), placeholder-free like the others.
+
+> NOTE (27/11, CEO 16:03): two narrow test adaptations approved. `AgentModes.test.tsx:59` searches the renamed label `permission mode` instead of `starts in`. `StopLeadDialog.test.tsx:56,269` scopes its two global confirmation queries to the open dialog because the required “Dừng cả nhóm” label also names a toolbar button. Every other interaction/state/API/keyboard assertion stays unchanged; no production or keyword changes.
+
+> NOTE (CEO review r0, 27/11 16:07): Database server keeps “máy chủ” in its six existing keys, with explicit glossary-guard exceptions and the contextual row in `docs/design/GLOSSARY.md`. English panel transparency keeps its meaning; RAM threshold keeps GB; SSH empty copy covers zero configured aliases; backup copy quotes “Missing” and preserves the skipped-worktree reason; the app-data error uses natural English. Appendix B is corrected below.
+
+> NOTE (CEO review r1, 27/11 17:26): The Chat pointer uses “Default permission modes” / “Chế độ quyền mặc định” so the generic “permission mode” search reaches the agents' actual fields first. Keep `AgentModes.test.tsx` unchanged; Appendix B is corrected below.
+
+> NOTE (M20B, 28/11): RED: the UI run had 2 assertion failures in 62 tests (218 glossary violations, including 15 old-tone values on the task base, and the raw base-refresh notice); the Rust guard found six missing keys in each language. Exact GREEN: UI 62/62, Rust source guards 6/6; the later permission-search correction passed 42/42 tests. After integrating M21 through `59b001eb`, full `check.sh` R4 passed: 81 Rust result blocks, 285/285 UI test files, 3487/3487 tests, typecheck, fmt, clippy and traceability. All 310 changed values were read; existing keys, placeholders and M21 test logic are preserved. Rust tray/notification wording was checked; `ui_heartbeat.rs` is not present yet. No runtime, layout, colour or dependency change.
+
+> NOTE (QA, CEO 23:38/23:43/23:45): the CEO ran the FakeApi captures; M20B viewed all 552 originals and eight native-size details. The 124 rail-badge clip reports are accepted. Lazy Database loading, empty-scenario onboarding and ambiguous locators made some captures incomplete; the CEO owns the ten-scene retake on the REVIEW commit, in a separate `T01-r1` folder before merge. Forced colours belongs to T04. Reduced motion, visible focus and synthetic IME checks passed; native Windows IME and screen-reader speech were not tested. The original captures remain unchanged; final QA approval is pending that retake.
+
 **Files:**
 - `ui/src/i18n/vi.ts` and `ui/src/i18n/en.ts`.
 - `ui/src/i18n/settings/*.{vi,en}.ts` and `ui/src/i18n/db/*.{vi,en}.ts`: strings only (the Database strings moved to
   `i18n/db/` with M17; `i18n/index.ts` loads `settings/` and `db/index.ts` loads `db/`).
 - `ui/src/i18n/i18n.test.ts`.
 - `crates/ac-core/tests/source_guards.rs`.
+- `docs/design/GLOSSARY.md`: distinguish the Database server from the app's hosts (CEO review r0).
 - Tests that pin a changed string: update the expected text only.
 
 **Depends:** T00.
@@ -187,9 +200,10 @@ The app keeps every feature. What changes is how each screen looks, where each c
   - `«` or `»`. Use “ ” instead.
   - a key combo written `Ctrl K`. Write `Ctrl+K` instead.
 - **`source_guards.rs::notice_keys_are_translated`** collects every `"notice.…"` literal in the non-test code of `crates/ac-core/src` and `src-tauri/src`. Each key must have a value in vi (`vi.ts` or a `settings/*.vi.ts`) and in en.
-  - Red today on four keys:
+  - Red on six keys (CEO inventory correction, 27/11):
     - `notice.base_refresh_failed` (`sessions/hooks/worktree.rs:82`). It is shown raw by `noticeText()` (`features/chat/group.ts:440`).
     - `notice.aim_invalid_problem`, `notice.aim_invalid_peers` and `notice.aim_invalid_round_limit` (`meeting/model.rs:58,65,68`). These are `CoreError::Invalid` payloads that M12's UI will translate.
+    - `notice.sw_mode_mapped` and `notice.sw_resume_failed` (`sessions/runtime_chat/mod.rs:1929,1958`), from dormant M15. Translate them without a guard exception or a runtime/parser change.
 - **The rule comment at line 4 of `vi.ts`** becomes:
 
   > Address the user as "bạn". Keep in English: agent, commit, push, merge, worktree, repo, model, token, test, build. Translate: branch → nhánh, file → tệp, app → ứng dụng, install → cài.
@@ -198,10 +212,10 @@ The app keeps every feature. What changes is how each screen looks, where each c
 - **Vietnamese written in Rust** (`src-tauri/src/tray.rs`, `notify.rs`, `ui_heartbeat.rs`) is outside the guard: check
   it against the glossary by hand and list what changed in the NOTE.
 
-- [ ] **Failing tests** (`// S-VI-8`):
+- [x] **Failing tests** (`// S-VI-8`):
   - the two guards, red on today's strings, with the counts listed in the NOTE;
   - `notice_base_refresh_failed_reads_as_a_sentence` (`noticeText`).
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/i18n src/features/chat/group`
   - `cargo test -p ac-core --all-features --test source_guards`
   - `npm run check`
@@ -421,6 +435,8 @@ export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?
 ---
 
 ### Task M20-T05 (U): Title bar, status ledger, layout rules
+
+> NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). Two chips still hard-code a space: `App.tsx:279` `Ctrl N` and `TitleBar.tsx:37` `Ctrl K`. Write `Ctrl+N` and `Ctrl+K`.
 
 **Files:**
 - App shell: `ui/src/app/App.tsx` (the grid; M21-T08a's error boundaries stay), `ui/src/app/TitleBar.tsx`,
@@ -807,6 +823,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 ### Task M20-T13 (U): New session dialog, palette, onboarding, confirm dialogs
 
+> NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The create button's chip hard-codes `Ctrl Enter` (`CreateWorktreeDialog.tsx:407`). Write `Ctrl+Enter`.
+
 **Files:**
 - `ui/src/features/create/CreateWorktreeDialog.tsx` and `create.css`.
 - `ui/src/features/palette/Palette.tsx` and `palette.css`.
@@ -845,6 +863,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 ---
 
 ### Task M20-T14 (U): Settings: five groups, rows in the right place
+
+> NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The UI scale hint hard-codes `Ctrl =`, `Ctrl -` and `Ctrl 0` (`panes/appearance/index.tsx:50`). Write `Ctrl+=`, `Ctrl+-` and `Ctrl+0`.
 
 **Files:**
 - Settings shell (`ui/src/features/settings/`): `registry.ts`, `SettingsNav.tsx`, `SettingsPage.tsx`, `filter.ts`, `settings.css`.
@@ -943,6 +963,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 ---
 
 ### Task M20-T16 (U): Settings › Phím tắt as a table
+
+> NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). `settings/shortcuts.ts` stores combos with spaces (`Ctrl Shift G`). The Phím column shows them as `Ctrl+Shift+G`.
 
 **Files:**
 - `ui/src/features/settings/panes/shortcuts/index.tsx`, `actions.ts`, `shortcuts.css` and `shortcuts.test.tsx`.
@@ -1293,7 +1315,7 @@ At 3:1:
 | `create.modeMessages` | Tin nhắn | Chat |
 | `state.working` | Đang làm | Đang chạy |
 | `settings.a.permissions` | Quyền thực thi | Chế độ quyền |
-| `settings.c.startModes` | Chế độ khởi động | Chế độ quyền |
+| `settings.c.startModes` | Chế độ khởi động | Chế độ quyền mặc định; en: Default permission modes (CEO review r1) |
 | `settings.e.closeRunning` | Dừng agent đang chạy | Cho ngủ agent đang chạy |
 | `mode.bypass` | Bỏ qua mọi quyền | Bỏ qua kiểm tra quyền |
 | `mode.bypass.badge` | Bỏ qua quyền | Không hỏi |
@@ -1310,17 +1332,19 @@ At 3:1:
 | `settings.pane.general.description` | Lời nhắc cấp quyền và các tuỳ chọn ứng dụng. | Hỏi cấp quyền, xác nhận và mở thư mục. |
 | `settings.wc.branchNote` | Nhánh đã gộp được xoá cùng worktree. Nhánh chưa gộp được giữ lại. | Nhánh đã merge bị xoá cùng worktree; nhánh chưa merge được giữ. |
 | `settings.g1.branchTemplate` | Mẫu lệnh đặt tên nhánh | Mẫu lời nhắc đặt tên nhánh |
-| `settings.bg.panel` | Khung trong suốt hơn | Độ trong suốt của khung |
+| `settings.bg.panel` | Khung trong suốt hơn | Độ trong suốt của khung; en: Panel transparency (CEO review r0) |
 | `settings.bg.dim` | Độ phủ nền | Làm nhạt ảnh |
-| `vm21.noSsh` | Tệp cấu hình SSH không có bí danh nào chưa được thêm. | Mọi bí danh SSH đều đã được thêm. |
-| `op16.description` | …Bản Thiếu bỏ sót worktree nên không dùng được. | Sao lưu công việc và distro. Bản “Thiếu” không dùng được. |
-| `ub23.ramGb` | RAM tối thiểu (GB) | Ngưỡng cảnh báo RAM |
-| `notice.base_refresh_failed` (new) | – | Không làm mới được nhánh gốc {base}: {detail}. Phiên vẫn chạy trên bản cũ. |
+| `vm21.noSsh` | Tệp cấu hình SSH không có bí danh nào chưa được thêm. | Không còn bí danh SSH nào để thêm. (CEO review r0) |
+| `op16.description` | …Bản Thiếu bỏ sót worktree nên không dùng được. | Sao lưu công việc và distro. Bản “Thiếu” bỏ sót worktree nên không dùng được. (CEO review r0) |
+| `ub23.ramGb` | RAM tối thiểu (GB) | Ngưỡng cảnh báo RAM (GB) (CEO review r0) |
+| `notice.base_refresh_failed` (new) | – | Không cập nhật được nhánh gốc. Phiên này bắt đầu từ bản đang có trên máy. |
 | `notice.aim_invalid_problem` (new) | – | Hãy viết vấn đề cần bàn. |
 | `notice.aim_invalid_peers` (new) | – | Phòng họp cần cả Claude và Codex. |
 | `notice.aim_invalid_round_limit` (new) | – | Số vòng phải từ 1 đến giới hạn trong Cài đặt. |
+| `notice.sw_mode_mapped` (new, dormant M15) | – | Đã điều chỉnh chế độ quyền cho agent mới. |
+| `notice.sw_resume_failed` (new, dormant M15) | – | Không mở lại được cuộc trò chuyện đã lưu. Agent trước đó vẫn được chọn. |
 
-T01 checks the placeholders of the four new notice keys against the Rust payloads (`worktree.rs:82`, `meeting/model.rs`) before writing the text.
+T01 checks the placeholders of the six new notice keys against the Rust payloads (`worktree.rs:82`, `meeting/model.rs`, `runtime_chat/mod.rs`) before writing the text. CEO correction (27/11): the core sends no base or detail for `base_refresh_failed`; naming the branch needs a core change outside this release. The switch-mode payload has two pipe-delimited modes, but `noticeText` only supports `handle`, so both dormant M15 notices are placeholder-free too.
 
 ## Appendix C — Component specs (from the mocks)
 

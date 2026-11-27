@@ -23,7 +23,7 @@ it.each(["vi", "en"] as const)("opens without a project instead of crashing in %
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: t("create.project") })).toBeNull();
   expect(screen.getByText(t("create.noProjects"))).toBeVisible();
-  if (language === "vi") expect(screen.getByText("Hãy thêm một dự án trước khi tạo worktree.")).toBeVisible();
+  if (language === "vi") expect(screen.getByText("Hãy thêm một dự án trước khi tạo phiên.")).toBeVisible();
   expect(screen.getByRole("button", { name: t("create.addProject") })).toHaveTextContent(t("create.addProject"));
   expect(screen.getByRole("button", { name: t("create.submit") })).toBeDisabled();
   expect(screen.getByLabelText(new RegExp(t("create.from")))).toBeVisible();

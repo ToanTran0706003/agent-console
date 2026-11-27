@@ -3,7 +3,7 @@ import { agentError, noticeText } from "./group";
 import { setLanguage, t } from "../../i18n";
 
 test("notice and agent errors split only the first pipe", () => {
-  for (const [lang, expected] of [["vi", "Không khởi động được w3|detail"], ["en", "Could not start w3|detail"]] as const) {
+  for (const [lang, expected] of [["vi", "Không khởi chạy được w3|detail"], ["en", "Could not start w3|detail"]] as const) {
     setLanguage(lang);
     expect(noticeText("notice.team_worker_start_failed|w3|detail", t)).toBe(expected);
     expect(agentError("notice.team_worker_start_failed|w3|detail", t)).toEqual({ title: expected, detail: null });

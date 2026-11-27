@@ -1,5 +1,5 @@
 export default {
-  "ub24.clearArmed": "Bấm Ctrl K lần nữa để xoá lịch sử cuộn",
+  "ub24.clearArmed": "Bấm Ctrl+K lần nữa để xoá lịch sử cuộn",
   "ub24.clear": "Xoá lịch sử cuộn",
   "ub24.clearMenu": "Xoá lịch sử cuộn…",
   "ub24.cancel": "Huỷ",

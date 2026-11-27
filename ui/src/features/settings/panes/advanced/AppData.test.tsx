@@ -45,7 +45,7 @@ it("compact_space_error_translated", async () => {
   const { user } = renderWithApi(<SettingsPage initialSection="advanced" />, api);
   await screen.findByText("175.5 MB");
   await user.click(screen.getByRole("button", { name: "Compact" }));
-  expect(await within(row("Compact database")).findByText(/Not enough free disk space to compact/)).toBeInTheDocument();
+  expect(await within(row("Compact data")).findByText(/Not enough free disk space to compact/)).toBeInTheDocument();
 });
 
 // S-HD-5

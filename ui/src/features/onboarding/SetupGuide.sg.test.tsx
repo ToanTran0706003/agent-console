@@ -272,7 +272,7 @@ test("panels route to existing add-project, notification, setup-script and creat
   expect(useUi.getState().dialog).toEqual({ kind: "addProject" });
   act(() => useUi.getState().closeDialog());
   await user.click(step(6));
-  await user.click(screen.getByRole("button", { name: "Create worktree" }));
+  await user.click(screen.getByRole("button", { name: "New session" }));
   expect(useUi.getState().createDialog.open).toBe(true);
   act(() => useUi.getState().closeCreate());
   await user.click(step(5));

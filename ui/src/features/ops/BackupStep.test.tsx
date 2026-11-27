@@ -52,7 +52,7 @@ it("distro export default off and only for WSL", async () => {
 it("checkboxes explain the work and whole-system tradeoffs", async () => {
   setup();
   const work = await screen.findByRole("checkbox", { name: "Sao lưu công việc trước" });
-  expect(work).toHaveAccessibleDescription("Có thay đổi chưa commit hoặc commit chưa đẩy lên remote. Sao lưu để không mất.");
+  expect(work).toHaveAccessibleDescription("Có thay đổi chưa commit hoặc commit chưa push lên remote. Sao lưu để không mất.");
   expect(screen.getByRole("checkbox", { name: "Xuất toàn bộ distro" })).toHaveAccessibleDescription("Chậm và nặng (có thể vài GB). Dùng khi cần giữ cả hệ thống.");
 });
 

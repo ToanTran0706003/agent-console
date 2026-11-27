@@ -23,8 +23,8 @@ const created = (api: FakeApi) => api.calls.filter(c => c.name === "sessionCreat
 const nameInput = () => screen.getByLabelText(/Tạo từ|Create from/i);
 const submit = (user: User) => user.click(screen.getByRole("button", { name: /^(Tạo|Create)/ }));
 const tab = (user: User, name: string) => user.click(screen.getByRole("tab", { name }));
-const group = () => screen.findByRole("group", { name: /Nhánh cho worktree này|Branch for this worktree/ });
-const noGroup = () => screen.queryByRole("group", { name: /Nhánh cho worktree này|Branch for this worktree/ });
+const group = () => screen.findByRole("group", { name: /Nhánh cho phiên này|Branch for this session/ });
+const noGroup = () => screen.queryByRole("group", { name: /Nhánh cho phiên này|Branch for this session/ });
 
 /** The dialog alone, with the stores `App` would have loaded, open for project `a`, its branches arrived. */
 async function openDialog(api = new FakeApi()) {
@@ -90,7 +90,7 @@ test("an existing branch that another worktree has checked out shows git's reaso
   expect(box).not.toHaveTextContent("C:\\code\\project-a\\.worktrees\\api\\sua-loi-don-hang");
   await user.click(existing);
   expect(box).toHaveTextContent("C:\\code\\project-a\\.worktrees\\api\\sua-loi-don-hang");
-  expect(box).toHaveTextContent(/git không cho/);
+  expect(box).toHaveTextContent(/Nhánh .* đang checkout/);
   expect(existing).toHaveAccessibleDescription(/C:\\code\\project-a\\\.worktrees\\api\\sua-loi-don-hang/);
   const create = screen.getByRole("button", { name: /^Tạo/ });
   expect(create).toBeDisabled();
@@ -200,11 +200,11 @@ test("English: the group, both choices, their help and the name field", async ()
   const { user } = await openDialog();
   await tab(user, "Name");
   await user.type(nameInput(), "Sửa lỗi đơn hàng");
-  const box = await screen.findByRole("group", { name: "Branch for this worktree" });
+  const box = await screen.findByRole("group", { name: "Branch for this session" });
   expect(within(box).getByRole("radio", { name: "New branch" })).toBeChecked();
   expect(box).toHaveTextContent("Create a new local branch");
   expect(box).toHaveTextContent("New commits go on this branch.");
   expect(within(box).getByLabelText("New branch name")).toHaveAttribute("placeholder", "Automatic name");
   await user.click(within(box).getByRole("radio", { name: "Existing branch" }));
-  expect(box).toHaveTextContent(/Git does not allow two worktrees on one branch/);
+  expect(box).toHaveTextContent(/Branch .* is checked out/);
 });

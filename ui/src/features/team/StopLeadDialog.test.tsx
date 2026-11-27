@@ -53,7 +53,7 @@ async function openStop(view: TeamApp, route = "header") {
   }
   return screen.findByRole("dialog", { name: /Dừng luôn \d+ worker\?/ });
 }
-async function confirm(view: TeamApp) { await view.user.click(screen.getByRole("button", { name: "Có" })); }
+async function confirm(view: TeamApp) { await view.user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dừng cả nhóm" })); }
 function expectStopBeforeSleep(api: FakeApi, id = "s-wait") {
   const stop = api.calls.findIndex(c => c.name === "teamStopAll" && c.args[0] === id);
   const sleep = api.calls.findIndex(c => c.name === "sessionSleep" && c.args[0] === id);
@@ -69,8 +69,8 @@ test("stopping_lead_asks_to_stop_workers_default_yes", async () => {
     const view = await teamApp({ workers: ["working", "needs_permission", "done"] });
     const dialog = await openStop(view, route);
     expect(dialog).toHaveAccessibleName("Dừng luôn 2 worker?");
-    expect(dialog).toHaveAccessibleDescription("Các worker đang chạy sẽ dừng cùng phiên chính. Chọn Không để chỉ dừng phiên chính.");
-    expect(within(dialog).getByRole("button", { name: "Có" })).toHaveFocus();
+    expect(dialog).toHaveAccessibleDescription("Các worker đang chạy sẽ dừng cùng phiên chính. Bạn cũng có thể chỉ dừng phiên chính.");
+    expect(within(dialog).getByRole("button", { name: "Dừng cả nhóm" })).toHaveFocus();
     await view.user.keyboard("{Enter}");
     await waitFor(() => expectStopBeforeSleep(view.api));
     expect(screen.queryByRole("dialog")).toBeNull(); view.unmount();
@@ -97,7 +97,7 @@ test("no_dialog_when_no_running_workers", async () => {
 test("stop_dialog_no_stops_the_lead_only", async () => {
   const view = await teamApp();
   const before = ["worker0", "worker1"].map(id => structuredClone(useSessions.getState().byId[id]));
-  await openStop(view); await view.user.click(screen.getByRole("button", { name: "Không" }));
+  await openStop(view); await view.user.click(screen.getByRole("button", { name: "Chỉ dừng phiên chính" }));
   await waitFor(() => expect(calls(view.api, "sessionSleep").map(c => c.args)).toEqual([["s-wait"]]));
   expect(calls(view.api, "teamStopAll")).toEqual([]);
   expect(["worker0", "worker1"].map(id => useSessions.getState().byId[id])).toEqual(before);
@@ -126,11 +126,11 @@ test.each(["Enter", " "])("stop_dialog_default_is_yes_and_held_key_does_not_conf
   const view = await teamApp(); act(() => headerSleep().focus());
   await view.user.keyboard(key === "Enter" ? "{Enter}" : key);
   const dialog = screen.getByRole("dialog", { name: "Dừng luôn 2 worker?" });
-  const yes = within(dialog).getByRole("button", { name: "Có" }); expect(yes).toHaveFocus();
+  const yes = within(dialog).getByRole("button", { name: "Dừng cả nhóm" }); expect(yes).toHaveFocus();
   if (fireEvent.keyDown(yes, { key, repeat: true })) fireEvent.click(yes);
   expect(calls(view.api, "teamStopAll")).toEqual([]); expect(calls(view.api, "sessionSleep")).toEqual([]);
   fireEvent.keyUp(yes, { key });
-  await view.user.tab(); expect(within(dialog).getByRole("button", { name: "Không" })).toHaveFocus();
+  await view.user.tab(); expect(within(dialog).getByRole("button", { name: "Chỉ dừng phiên chính" })).toHaveFocus();
   await view.user.tab(); expect(within(dialog).getByRole("button", { name: "Đóng" })).toHaveFocus();
   await view.user.tab(); expect(yes).toHaveFocus();
   await view.user.tab({ shift: true }); expect(within(dialog).getByRole("button", { name: "Đóng" })).toHaveFocus();
@@ -197,7 +197,7 @@ test("stop_dialog_counts_running_workers_only", async () => {
   expect(dialog).toHaveAccessibleName("Stop 1 worker too?");
   act(() => view.api.emit("session-changed", { ...useSessions.getState().byId["worker2"]!, state: "done" }));
   expect(dialog).toHaveAccessibleName("Stop 0 workers too?");
-  await view.user.click(within(dialog).getByRole("button", { name: "Yes" }));
+  await view.user.click(within(dialog).getByRole("button", { name: "Stop the whole team" }));
   await waitFor(() => expectStopBeforeSleep(view.api));
 });
 
@@ -232,13 +232,13 @@ test("stop_dialog_a11y_and_english", async () => {
   const title = document.getElementById(dialog.getAttribute("aria-labelledby")!)!;
   expect(title).toHaveTextContent("Dừng luôn 2 worker?");
   const description = document.getElementById(dialog.getAttribute("aria-describedby")!)!;
-  expect(description).toHaveTextContent("Các worker đang chạy sẽ dừng cùng phiên chính. Chọn Không để chỉ dừng phiên chính.");
+  expect(description).toHaveTextContent("Các worker đang chạy sẽ dừng cùng phiên chính. Bạn cũng có thể chỉ dừng phiên chính.");
   expect(dialog).toHaveAccessibleDescription(description.textContent!);
-  for (const name of ["Có", "Không", "Đóng"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
+  for (const name of ["Dừng cả nhóm", "Chỉ dừng phiên chính", "Đóng"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
   const ids = [...document.querySelectorAll("[id]")].map(el => el.id); expect(new Set(ids).size).toBe(ids.length);
   act(() => setLanguage("en")); expect(dialog).toHaveAccessibleName("Stop 2 workers too?");
-  expect(dialog).toHaveAccessibleDescription("Running workers stop with the main session. Choose No to stop only the main session.");
-  for (const name of ["Yes", "No", "Close"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
+  expect(dialog).toHaveAccessibleDescription("Running workers stop with the main session. You can also stop only the main session.");
+  for (const name of ["Stop the whole team", "Stop only the main session", "Close"]) expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
   expect(nativeConfirm).not.toHaveBeenCalled();
 });
 
@@ -266,7 +266,7 @@ test("bulk_mixed_busy_session_still_confirms", async () => {
   // confirm both: the lead's workers stop first, then every selected session sleeps
   await view.user.click(bulkSleep());
   await view.user.click(within(await busyConfirm()).getByRole("button", { name: "Dừng và cho ngủ" }));
-  await view.user.click(await screen.findByRole("button", { name: "Có" }));
+  await view.user.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Dừng cả nhóm" }));
   await waitFor(() => expect(calls(view.api, "sessionSleep").map(c => c.args[0]).sort()).toEqual(["plain-busy", "s-wait"]));
   expect(calls(view.api, "teamStopAll").map(c => c.args)).toEqual([["s-wait"]]);
   view.unmount();

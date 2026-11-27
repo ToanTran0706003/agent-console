@@ -1,9 +1,55 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { en, vi as viDict, t, setLanguage, settingsEn, settingsVi, resolveLanguage } from "./index";
+import { en, vi as viDict, t, setLanguage, settingsEn, settingsVi, resolveLanguage, type Key } from "./index";
 import { vi as baseVi } from "./vi";
 
 const allEnglish = import.meta.glob<{ default: Record<string, string> }>("./**/*.en.ts", { eager: true });
 const allVietnamese = import.meta.glob<{ default: Record<string, string> }>("./**/*.vi.ts", { eager: true });
+
+// S-VI-8: include the lazy Database dictionaries, not only the eager settings.
+test("vi_strings_follow_the_glossary", () => {
+  const rules: { pattern: RegExp; use: string; allow?: Key[] }[] = [
+    { pattern: /phiên agent/iu, use: "phiên" },
+    { pattern: /đang làm/iu, use: "Đang chạy" },
+    { pattern: /đang chờ bạn/iu, use: "Cần bạn" },
+    { pattern: /quyền thực thi|chế độ (?:khởi động|khởi chạy)|bắt đầu ở chế độ/iu, use: "Chế độ quyền" },
+    { pattern: /kho (?:mã|git)/iu, use: "repo" },
+    { pattern: /máy chủ(?! SSH)/iu, use: "máy; máy chủ SSH", allow: [
+      "notice.codex_elicitation_declined", "db.query.writeWarning", "db.conn.host", "db.conn.ssl.verify-full",
+      "db.conn.writeConfirm", "db.error.connect", "db.error.server",
+    ] }, // MCP and Database servers are not the app's hosts.
+    { pattern: /(?<![\p{L}\p{N}_])app(?![\p{L}\p{N}_])/iu, use: "ứng dụng" },
+    { pattern: /(?<![\p{L}\p{N}_./-])file(?![\p{L}\p{N}_-]|\.\p{L})/iu, use: "tệp" },
+    { pattern: /mô hình/iu, use: "model" },
+    { pattern: /(?<![\p{L}\p{N}_])branch(?![\p{L}\p{N}_])/iu, use: "nhánh", allow: ["create.branchNamePh", "settings.g1.commit_messageTemplateDescription"] }, // Branch-name examples and template variables stay literal.
+    { pattern: /gộp/iu, use: "merge", allow: ["addProject.groupText", "settings.s.projectLimit"] }, // Grouping is not Git merging.
+    { pattern: /đẩy/iu, use: "push" },
+    { pattern: /(?:đã|đang|chưa|hãy|cần|gỡ|khi|để|trình|terminal|được|danh sách) cài đặt/iu, use: "cài (cài đặt names Settings)", allow: ["settings.bg.error.save", "error.background.save"] }, // Saving settings is not installing a program.
+    { pattern: /yêu cầu đầu tiên/iu, use: "tin nhắn đầu tiên" },
+    { pattern: /khởi động(?! lại)/iu, use: "khởi chạy", allow: [
+      "op14.stopped", "op15.description", "op15.start", "op15.kind.distro_start", "op15.error.distro_not_stopped",
+      "op15.error.distro_start_failed", "op15.starting", "ub21.startWsl", "ub21.startWslAll", "ub21.startWslTeam",
+      "vm09.stoppedDescription", "vm22.startWsl", "error.code.wsl_changes_host_not_running", "error.code.wsl_files_host_not_running",
+    ] }, // Machines boot; programs launch.
+    { pattern: /chạy lại (?:ứng dụng|agent|WSL|máy)/iu, use: "khởi động lại" },
+    { pattern: /ẩn bớt/iu, use: "Thu gọn" },
+    { pattern: /thu gọn cơ sở dữ liệu/iu, use: "Thu gọn dữ liệu" },
+    { pattern: /khôi phục (?:phím|mặc định|cài đặt)/iu, use: "Đặt lại" },
+    { pattern: /(?:[òóỏõọ][ae]|[ùúủũụ]y)(?!\p{L})/iu, use: "huỷ, xoá, tuỳ, khoẻ, thuỷ, khoá" },
+    { pattern: /[«»]/u, use: "“ ”" },
+    { pattern: /Ctrl(?:\s+(?:Shift|Alt))*\s+[A-Z0-9]/iu, use: "Ctrl+K" },
+  ];
+  const tables = { "./vi.ts": baseVi, ...Object.fromEntries(Object.entries(allVietnamese).map(([path, module]) => [path, module.default])) };
+  const violations = Object.entries(tables).flatMap(([path, table]) => Object.entries(table).flatMap(([key, value]) =>
+    rules.filter(rule => !rule.allow?.includes(key) && rule.pattern.test(value.replace(/\{\w+\}/g, "")))
+      .map(rule => `${path}: ${key}: ${value} → ${rule.use}`)));
+  expect(violations).toEqual([]);
+  expect(baseVi["create.title"]).toBe("Phiên mới");
+  expect(baseVi["create.modeMessages"]).toBe("Chat");
+  expect(baseVi["state.starting"]).toBe("Đang khởi chạy");
+  expect(baseVi["state.needs_permission"]).toBe("Cần cho phép");
+  expect(viDict["settings.a.chat"]).toBe("Chat");
+  expect(viDict["settings.a.install"]).toBe("Cài {agent}");
+});
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -64,7 +64,7 @@ test("Tab goes row, then ⋯, then +; Enter opens the menu and Esc closes it wit
   const more = screen.getByRole("button", { name: "Tuỳ chọn cho Project A" });
   expect(more).toHaveFocus();
   await user.tab();
-  expect(screen.getByRole("button", { name: "Tạo worktree mới cho Project A" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Tạo phiên mới cho Project A" })).toHaveFocus();
   more.focus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("menu")).toBeInTheDocument();
@@ -77,11 +77,11 @@ test("Tab goes row, then ⋯, then +; Enter opens the menu and Esc closes it wit
 // S-CW-1
 test("the + opens Create worktree for its project; Add host and Project settings open Settings", async () => {
   const { user } = renderWithApi(<App />);
-  await user.click(await screen.findByRole("button", { name: "Tạo worktree mới cho Project B" }));
+  await user.click(await screen.findByRole("button", { name: "Tạo phiên mới cho Project B" }));
   expect(useUi.getState().createDialog).toEqual({ open: true, projectId: "b" });
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Tuỳ chọn danh sách" }));
-  await user.click(screen.getByRole("menuitem", { name: "Thêm máy chủ" }));
+  await user.click(screen.getByRole("menuitem", { name: "Thêm máy" }));
   expect(useUi.getState()).toMatchObject({ view: "settings", settingsSection: "hosts" });
   await user.click(screen.getByRole("button", { name: "Quay lại ứng dụng" }));
   await user.click(screen.getByRole("button", { name: "Tuỳ chọn cho Project A" }));
@@ -129,9 +129,9 @@ test("the row badge shows the needs-you count, nothing at 0, and the monogram us
   const [first] = defaultSeed().projects;
   const project = { ...first!, name: "đồ án" };
   const { rerender } = renderWithApi(<ProjectRow project={project} needsYou={2} />);
-  expect(screen.getByLabelText("2 đang chờ bạn")).toHaveTextContent("2");
+  expect(screen.getByLabelText("2 cần bạn")).toHaveTextContent("2");
   expect(screen.getByText("ĐÁ")).toBeInTheDocument();
   rerender(<ProjectRow project={{ ...project, name: "###" }} />);
-  expect(screen.queryByLabelText(/đang chờ bạn/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/cần bạn/)).not.toBeInTheDocument();
   expect(screen.getByText("P")).toBeInTheDocument();
 });

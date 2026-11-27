@@ -4,7 +4,7 @@ export default {
   "settings.a.openAsDescription": "Choose how new agents open on this computer.",
   "settings.a.chat": "Chat",
   "settings.a.defaultDescription": "Choose the agent selected for new sessions.",
-  "settings.a.permissions": "Permissions",
+  "settings.a.permissions": "Permission mode",
   "settings.a.claude.permissionDescription": "Choose what new Claude Code sessions may do without asking.",
   "settings.a.codex.permissionDescription": "Choose what new Codex sessions may do without asking.",
   "settings.a.installed": "Installed",

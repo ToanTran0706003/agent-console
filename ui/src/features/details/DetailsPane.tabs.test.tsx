@@ -81,7 +81,7 @@ test("the badge follows the status: a discard lowers it, a clean worktree shows 
   const { user } = await renderPane();
   await waitFor(() => expect(within(tab(/^Thay đổi/)).getByText("3")).toBeInTheDocument());
   await user.click(tab(/^Thay đổi/));
-  await user.click(await screen.findByRole("button", { name: "Bỏ n.txt" }));
+  await user.click(await screen.findByRole("button", { name: "Bỏ thay đổi ở n.txt" }));
   await user.click(screen.getByRole("button", { name: /bấm lần nữa để bỏ n\.txt/i }));
   await waitFor(() => expect(within(tab(/^Thay đổi/)).getByText("2")).toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "Stage b.txt" })); // staging moves a file, it does not add one

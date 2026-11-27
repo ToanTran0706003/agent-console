@@ -67,9 +67,9 @@ test("a failed save of keep awake is flashed and leaves the label as it was", as
 test("session counts: working and needs you, hidden when both are 0", async () => {
   const { api } = renderWithApi(<StatusBar />);
   await act(async () => useSessions.getState().load(api));
-  expect(screen.getByText("2 đang làm · 3 cần bạn")).toBeInTheDocument();
+  expect(screen.getByText("2 đang chạy · 3 cần bạn")).toBeInTheDocument();
   act(() => useSessions.setState({ byId: {} }));
-  expect(screen.queryByText(/đang làm ·/)).toBeNull();
+  expect(screen.queryByText(/đang chạy ·/)).toBeNull();
 });
 
 test("usage_changed_event_updates_chip", async () => {
@@ -287,7 +287,7 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
     await user.click(awake);
   }
   await act(async () => useSessions.getState().load(api));
-  expect(document.querySelector(".sbi.static .cchip-sizer")).toHaveAttribute("data-option", language === "vi" ? "99 đang làm · 99 cần bạn" : "99 working · 99 need you");
+  expect(document.querySelector(".sbi.static .cchip-sizer")).toHaveAttribute("data-option", language === "vi" ? "99 đang chạy · 99 cần bạn" : "99 working · 99 need you");
   expect(document.querySelectorAll(".sbi[title]")).toHaveLength(0);
   expect(document.querySelectorAll(".tooltip-trigger > .sbi")).toHaveLength(5);
   fireEvent.focus(awake);

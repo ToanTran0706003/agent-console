@@ -1,5 +1,5 @@
 export default {
-  "ub20.health": "Sức khỏe Ubuntu",
+  "ub20.health": "Sức khoẻ Ubuntu",
   "ub20.os": "Hệ điều hành",
   "ub20.unknown": "—",
   "ub20.reboot": "Cần khởi động lại",

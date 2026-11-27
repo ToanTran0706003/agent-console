@@ -23,7 +23,7 @@ test("Get started on an empty install opens Add project, and the added project i
 
   expect(api.calls.map(c => c.name)).toContain("pickFolder");
   await waitFor(() => expect(api.seed.projects).toHaveLength(1));
-  const dialog = await screen.findByRole("dialog", { name: "Tạo worktree" });
+  const dialog = await screen.findByRole("dialog", { name: "Phiên mới" });
   expect(within(dialog).getByLabelText("Dự án")).toHaveValue(api.seed.projects[0]!.id);
 });
 

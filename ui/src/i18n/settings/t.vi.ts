@@ -1,9 +1,9 @@
 // --- T terminal, spawn environment, proxy ---
 export default {
-  "settings.t.missingShell": "Chưa cài đặt. Hãy cài {name} để sử dụng.",
+  "settings.t.missingShell": "Chưa cài. Hãy cài {name} để sử dụng.",
   "settings.t.powerShellVersion": "Phiên bản PowerShell",
   "settings.t.powerShellVersionDescription": "Chọn Windows PowerShell hoặc PowerShell 7+ cho terminal mới.",
-  "settings.t.powerShellFallback": "Chế độ tự động hiện dùng Windows PowerShell và sẽ chuyển sang PowerShell 7+ khi được cài đặt.",
+  "settings.t.powerShellFallback": "Chế độ tự động hiện dùng Windows PowerShell và sẽ chuyển sang PowerShell 7+ khi được cài.",
   "settings.t.downloadPowerShell": "Tải PowerShell 7+",
   "settings.t.powerShell7": "PowerShell 7+",
   "settings.t.powerShell": "PowerShell",
@@ -108,9 +108,9 @@ export default {
   "settings.t.codex.args": "Tham số Codex",
   "settings.t.codex.env": "Biến môi trường Codex",
   "settings.t.trust_workspace": "Tin cậy thư mục làm việc",
-  "settings.t.trustHint": "Lưu lựa chọn tin cậy, chưa tự động cấp quyền. Áp dụng từ lần khởi động agent tiếp theo.",
-  "settings.t.argsHint": "Thêm tham số dòng lệnh. Áp dụng từ lần khởi động agent tiếp theo.",
-  "settings.t.envHint": "Mỗi dòng một KEY=VALUE; Shift+Enter để xuống dòng. Áp dụng từ lần khởi động agent tiếp theo.",
+  "settings.t.trustHint": "Lưu lựa chọn tin cậy, chưa tự động cấp quyền. Áp dụng từ lần khởi chạy agent tiếp theo.",
+  "settings.t.argsHint": "Thêm tham số dòng lệnh. Áp dụng từ lần khởi chạy agent tiếp theo.",
+  "settings.t.envHint": "Mỗi dòng một KEY=VALUE; Shift+Enter để xuống dòng. Áp dụng từ lần khởi chạy agent tiếp theo.",
   "settings.t.envInvalid": "Mỗi dòng có nội dung phải theo dạng KEY=VALUE.",
   "settings.t.color.foreground": "Chữ",
   "settings.t.color.background": "Nền",
@@ -167,5 +167,5 @@ export default {
   "settings.t.runningDescription": "Xem các tiến trình terminal đang chạy và dừng khi cần.",
   "settings.t.max_terminalsDescription": "Giới hạn terminal chạy đồng thời. Áp dụng từ lần mở terminal tiếp theo.",
   "settings.t.proxy_urlDescription": "Chuyển kết nối qua proxy. Áp dụng từ lần mở terminal tiếp theo.",
-  "settings.t.proxy_bypassDescription": "Đặt máy chủ bỏ qua proxy. Áp dụng từ lần mở terminal tiếp theo.",
+  "settings.t.proxy_bypassDescription": "Các địa chỉ không đi qua proxy. Áp dụng từ lần mở terminal tiếp theo.",
 };

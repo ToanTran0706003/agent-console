@@ -221,7 +221,7 @@ test("the empty transcript offers a primary action that focuses its composer", a
   await act(() => useTranscript.getState().fetch(api, "s-start"));
   const write = screen.getByRole("button", { name: "Viết tin nhắn" });
   expect(write).toHaveClass("btn-default");
-  expect(screen.getByText("Ctrl N", { selector: ".chat-empty .kbd" })).toBeInTheDocument();
+  expect(screen.getByText("Ctrl+N", { selector: ".chat-empty .kbd" })).toBeInTheDocument();
   await user.click(write);
   expect(screen.getByRole("textbox", { name: /nhắn/i })).toHaveFocus();
 });
@@ -245,7 +245,7 @@ test("header shows title, state label, branch tooltip with base", async () => {
   const s = mkSession({ title: "UAT-95", state: "needs_permission", cwd: "C:\\wt\\u", worktree: mkWorktree({ branch: "fix/total", base_ref: "develop" }) });
   renderWithApi(<ChatHeader session={s} />);
   expect(screen.getByRole("heading", { name: "UAT-95" })).toBeInTheDocument();
-  expect(screen.getByText(/Cần quyền|Needs permission/)).toBeInTheDocument();
+  expect(screen.getByText(/Cần cho phép|Needs permission/)).toBeInTheDocument();
   expect(screen.getByText("fix/total").closest(".brpill")).toHaveAttribute("aria-label", expect.stringContaining("develop"));
 });
 
@@ -255,7 +255,7 @@ test("H1 header state does not acquire the composer's background, hover or point
   document.head.appendChild(stylesheet);
   try {
     renderWithApi(<ChatHeader session={mkSession({ state: "working" })} />);
-    const state = screen.getByText("Đang làm");
+    const state = screen.getByText("Đang chạy");
     expect(state).toHaveClass("ch-state");
     expect(state).not.toHaveClass("cchip");
     expect(getComputedStyle(state).backgroundColor).toBe("rgba(0, 0, 0, 0)");
@@ -364,8 +364,8 @@ test("the header has no tabs and still offers Sleep and Details; a worktree-less
 // S-GL-7
 test("each state shows its label with the status colour", () => {
   const cases = [
-    ["working", "Đang làm", "work"],
-    ["needs_permission", "Cần quyền", "attention"],
+    ["working", "Đang chạy", "work"],
+    ["needs_permission", "Cần cho phép", "attention"],
     ["error", "Lỗi", "fail"],
     ["done", "Xong", "done"],
     ["sleeping", "Đang ngủ", "idle"],

@@ -37,13 +37,13 @@ test("items in order", async () => {
     "Sửa chi tiết…",
     "Ghim",
     "Cần làm",
-    "Đang làm",
+    "Đang chạy",
     "Đang review",
     "Xong",
     "Mở trong VS Code",
     "Sao chép đường dẫn",
     "Sao chép tên nhánh",
-    "Worktree con mới…",
+    "Phiên con mới…",
     "Cho ngủ",
     "Xoá…",
   ]);
@@ -116,7 +116,7 @@ test("mark read/unread calls the right api", async () => {
 test("an unread session offers Mark read, a pinned one Unpin, and the current status is checked", async () => {
   const { api, user } = await open(mkSession({ id: "s1", unread: true, pinned: true, work_status: "in_review" }));
   expect(screen.getByRole("menuitemradio", { name: "Đang review" })).toHaveAttribute("aria-checked", "true");
-  expect(screen.getByRole("menuitemradio", { name: "Đang làm" })).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByRole("menuitemradio", { name: "Đang chạy" })).toHaveAttribute("aria-checked", "false");
   expect(screen.getByRole("menuitem", { name: "Bỏ ghim" })).toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Đánh dấu đã đọc" }));
   expect(api.calls.at(-1)).toMatchObject({ name: "sessionMarkRead", args: ["s1"] });
@@ -164,7 +164,7 @@ test("a failed open in VS Code is flashed", async () => {
 
 test("new child opens create dialog with parent", async () => {
   const { user } = await open();
-  await user.click(screen.getByRole("menuitem", { name: /Worktree con|child worktree/i }));
+  await user.click(screen.getByRole("menuitem", { name: /Phiên con|child session/i }));
   expect(useUi.getState().createDialog).toMatchObject({ open: true, parentId: "s1" });
 });
 
@@ -381,7 +381,7 @@ test("English labels", async () => {
     "Open in VS Code",
     "Copy path",
     "Copy branch name",
-    "New child worktree…",
+    "New child session…",
     "Sleep",
     "Delete…",
   ]);

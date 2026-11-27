@@ -155,11 +155,11 @@ test("worker_rows_collapse_over_three", async () => {
   expect(fold("+2 worker")).toHaveAttribute("aria-expanded", "false");
   await user.click(fold("+2 worker"));
   expect(workerIds()).toEqual(["w1", "w2", "w3", "w4", "w5"]);
-  expect(fold("Ẩn bớt worker")).toHaveAttribute("aria-expanded", "true");
+  expect(fold("Thu gọn worker")).toHaveAttribute("aria-expanded", "true");
   // the opened label is its own: "Thu gọn" is the sidebar's collapse button (`sidebar.collapse`), so each name is one button
-  expect(screen.getAllByRole("button", { name: "Ẩn bớt worker" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Thu gọn worker" })).toHaveLength(1);
   expect(screen.getAllByRole("button", { name: "Thu gọn" })).toHaveLength(1);
-  await user.click(fold("Ẩn bớt worker"));
+  await user.click(fold("Thu gọn worker"));
   expect(workerIds()).toEqual(["w1", "w2", "w3"]);
   expect(fold("+2 worker")).toHaveAttribute("aria-expanded", "false");
 });
@@ -180,11 +180,11 @@ test("worker_rows_collapse_over_three: a closed project draws no worker, keeps i
   const { user } = await renderSidebar(api);
   expect(workerIds()).toHaveLength(3);
   const project = screen.getByRole("button", { name: /^Project A ·/ });
-  expect(project).toHaveAccessibleName(/ · 1 đang chờ bạn$/);
+  expect(project).toHaveAccessibleName(/ · 1 cần bạn$/);
   await user.click(project);
   expect(allIds()).toEqual([]);
   noFold();
-  expect(project).toHaveAccessibleName(/ · 1 đang chờ bạn$/); // the worker that needs you still counts
+  expect(project).toHaveAccessibleName(/ · 1 cần bạn$/); // the worker that needs you still counts
   await user.click(project);
   expect(workerIds()).toHaveLength(3);
   expect(fold("+2 worker")).toBeInTheDocument();
@@ -226,7 +226,7 @@ test("lead_card_hides_zero_counts", async () => {
   expect(countsOf("s-run")).toBe("2 worker"); // two workers that need nobody: no "· 0 cần bạn"
   expect(card("s-run")).toHaveAccessibleName(/ · 2 worker$/);
   // a lead without workers and an ordinary session have no line and keep their old names (U7: no team, no change)
-  for (const [id, name] of [["lead-bare", "Nhóm chưa chia việc · Đang làm"], ["plain", "Phiên thường · Chờ bạn"]] as const) {
+  for (const [id, name] of [["lead-bare", "Nhóm chưa chia việc · Đang chạy"], ["plain", "Phiên thường · Chờ bạn"]] as const) {
     expect(card(id)!.querySelector(".wteam"), id).toBeNull();
     expect(card(id), id).toHaveAccessibleName(name);
   }
@@ -321,7 +321,7 @@ test("fold_row_is_a_named_button_in_the_tab_order", async () => {
   await user.keyboard("{Enter}");
   expect(workerIds()).toHaveLength(5);
   expect(row).toHaveFocus();
-  expect(row).toHaveAccessibleName("Ẩn bớt worker");
+  expect(row).toHaveAccessibleName("Thu gọn worker");
   expect(row).toHaveAttribute("aria-expanded", "true");
   await user.keyboard(" ");
   expect(workerIds()).toHaveLength(3);
@@ -354,7 +354,7 @@ test("child_of_a_folded_worker_folds_with_it", async () => {
   expect(rowsOf()).toEqual(["s-run", "w1", "w2", "w3", "w4", "kid", "fold", "after"]);
   expect(card("kid")).toHaveClass("child");
   expect(depth(card("kid")!)).toBe("2");
-  await user.click(fold("Ẩn bớt worker"));
+  await user.click(fold("Thu gọn worker"));
   expect(rowsOf()).toEqual(["s-run", "w1", "w2", "w3", "fold", "after"]);
 });
 
@@ -410,10 +410,10 @@ test("project_row_and_split_badge_still_count_workers", async () => {
   // workers are sessions: the project row and the Split view badge count the two that need you (the lead itself works)
   expect(screen.getByTestId("splitview-badge").textContent).toBe("2");
   const project = screen.getByRole("button", { name: /^Project A ·/ });
-  expect(project).toHaveAccessibleName(/ · 2 đang chờ bạn$/);
+  expect(project).toHaveAccessibleName(/ · 2 cần bạn$/);
   await user.click(project); // collapsed: nothing is drawn, nothing is forgotten
   expect(card("s-run")).toBeNull();
-  expect(project).toHaveAccessibleName(/ · 2 đang chờ bạn$/);
+  expect(project).toHaveAccessibleName(/ · 2 cần bạn$/);
   expect(screen.getByTestId("splitview-badge").textContent).toBe("2");
 });
 
@@ -427,7 +427,7 @@ test.each([
   ["en", ["working", "working", "working", "working"], "4 workers", "+1 worker", "Show fewer workers"],
   ["vi", ["needs_permission"], "1 worker · 1 cần bạn", null, null],
   ["vi", ["working"], "1 worker", null, null],
-  ["vi", ["working", "working", "working", "working"], "4 worker", "+1 worker", "Ẩn bớt worker"],
+  ["vi", ["working", "working", "working", "working"], "4 worker", "+1 worker", "Thu gọn worker"],
 ] as [language: "vi" | "en", crew: Crew[], counts: string, folded: string | null, opened: string | null][])("english_and_plurals: %s %j", async (language, crew, counts, folded, opened) => {
   setLanguage(language);
   const { api } = teamApi(crew);
@@ -450,7 +450,7 @@ test("english_and_plurals: the copy lives under the agreed keys", () => {
     expect(`${key}.one` in viLocale, `vi has no ${key}.one`).toBe(false);
   }
   // the opened fold row has a label of its own (`sidebar.a2b.showLess` is "Thu gọn", the sidebar's collapse button), with no plural
-  expect(viLocale["team.foldLess"]).toBe("Ẩn bớt worker");
+  expect(viLocale["team.foldLess"]).toBe("Thu gọn worker");
   expect(en["team.foldLess"]).toBe("Show fewer workers");
   expect("team.foldLess.one" in en || "team.foldLess.one" in viLocale).toBe(false);
 });

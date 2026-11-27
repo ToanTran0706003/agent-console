@@ -18,13 +18,13 @@ it("uses the host busy code title and explains the filtered blocking state", asy
     error: '[host_busy] ops_busy:{"working":["busy-session-id","unlisted-session-id"],"opRunning":"distro_export","held":true}' }]);
   const { container, user } = renderWithApi(<JobProgress sessions={[session]} />, api);
   const copy = await screen.findByRole("button", { name: "Sao chép chi tiết" });
-  expect(container.querySelector(".settings-error strong")?.textContent).toBe("Máy chủ đang bận");
-  expect(screen.getByText(/Đang làm: Phiên xuất dữ liệu/)).toBeVisible();
+  expect(container.querySelector(".settings-error strong")?.textContent).toBe("Máy đang bận");
+  expect(screen.getByText(/Đang chạy: Phiên xuất dữ liệu/)).toBeVisible();
   expect(container).toHaveTextContent("Distro này đang có tác vụ chạy.");
   expect(container).toHaveTextContent("Máy đang bận với một thao tác khác.");
   expect(container).not.toHaveTextContent(/busy-session-id|unlisted-session-id|distro_export/);
   await user.click(copy);
-  expect(await navigator.clipboard.readText()).toBe("Máy chủ đang bận\n\n[host_busy] ops_busy");
+  expect(await navigator.clipboard.readText()).toBe("Máy đang bận\n\n[host_busy] ops_busy");
 });
 
 // S-GL-13
@@ -106,7 +106,7 @@ it("failed import says the distro remains registered and results can be dismisse
   vi.spyOn(api, "opsJobs").mockResolvedValue([{ ...job, kind: "distro_import", phase: "failed", error: "import_left_registered" }]);
   renderWithApi(<JobProgress />, api);
   await act(async () => {});
-  expect(screen.getByText(/Nhập chưa xong/)).toHaveTextContent("App sẽ không tự xoá distro");
+  expect(screen.getByText(/Nhập chưa xong/)).toHaveTextContent("Ứng dụng sẽ không tự xoá distro");
   await act(async () => { screen.getByRole("button", { name: /^Ẩn/ }).click(); });
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(screen.queryByText(/Nhập chưa xong/)).toBeNull();
@@ -181,7 +181,7 @@ it("cancelled exports explain removal once without a second op_cancelled error",
   vi.spyOn(api, "opsJobs").mockResolvedValue([{ ...job, phase: "cancelled", error: "op_cancelled" }]);
   const { container } = renderWithApi(<JobProgress />, api);
   await act(async () => {});
-  expect(screen.getByText("Đã huỷ. File xuất dở đã được xoá.")).toBeVisible();
+  expect(screen.getByText("Đã huỷ. Tệp xuất dở đã được xoá.")).toBeVisible();
   expect(container.querySelector(".settings-error")).toBeNull();
 });
 

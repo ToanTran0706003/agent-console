@@ -291,7 +291,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-VI-5 | **ACCEPTED GAP**: Accepted gap: planned in M20-T07, M20-T08, M20-T10, M20-T13 |
 | S-VI-6 | **ACCEPTED GAP**: Accepted gap: planned in M20-T05 |
 | S-VI-7 | **ACCEPTED GAP**: Accepted gap: planned in M20-T02, M20-T10, M20-T11, M20-T20 |
-| S-VI-8 | **ACCEPTED GAP**: Accepted gap: planned in M20-T01, M20-T13 |
+| S-VI-8 | ui/src/features/chat/group.test.ts::notice_base_refresh_failed_reads_as_a_sentence<br>ui/src/i18n/i18n.test.ts::vi_strings_follow_the_glossary<br>crates/ac-core/tests/source_guards.rs::notice_keys_are_translated |
 | S-VI-9 | **ACCEPTED GAP**: Accepted gap: planned in M20-T05, M20-T06, M20-T08, M20-T10, M20-T12, M20-T20 |
 | S-VI-10 | **ACCEPTED GAP**: Accepted gap: planned in M20-T09 |
 | S-VI-11 | **ACCEPTED GAP**: Accepted gap: planned in M20-T12 |
@@ -409,7 +409,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-VI-5: Accepted gap: planned in M20-T07, M20-T08, M20-T10, M20-T13
 - S-VI-6: Accepted gap: planned in M20-T05
 - S-VI-7: Accepted gap: planned in M20-T02, M20-T10, M20-T11, M20-T20
-- S-VI-8: Accepted gap: planned in M20-T01, M20-T13
+- S-VI-8: Accepted gap: planned in M20-T13
 - S-VI-9: Accepted gap: planned in M20-T05, M20-T06, M20-T08, M20-T10, M20-T12, M20-T20
 - S-VI-10: Accepted gap: planned in M20-T09
 - S-VI-11: Accepted gap: planned in M20-T12

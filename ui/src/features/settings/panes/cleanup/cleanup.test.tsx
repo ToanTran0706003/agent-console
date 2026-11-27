@@ -173,7 +173,7 @@ it.each(["en", "vi"] as const)("S-SE-13 removed receipts retain title, project, 
   act(() => setLanguage(language));
   const activity = within(container.querySelector('[data-row="cleanup.activity"]')! as HTMLElement);
   const receipt = within(activity.getByText("Saved receipt title").closest("li")!);
-  for (const text of ["Receipt project", "feature/orders", ...(language === "en" ? ["Merged", "Unchanged", "Inactive", "Freed: 1.5 KB"] : ["Đã gộp", "Không thay đổi", "Không hoạt động", "Đã giải phóng: 1,5 KB"])]) expect(receipt.getByText(text)).toBeVisible();
+  for (const text of ["Receipt project", "feature/orders", ...(language === "en" ? ["Merged", "Unchanged", "Inactive", "Freed: 1.5 KB"] : ["Đã merge", "Không thay đổi", "Không hoạt động", "Đã giải phóng: 1,5 KB"])]) expect(receipt.getByText(text)).toBeVisible();
   const branch = within(activity.getByText("fallback/branch").closest("li")!);
   expect(branch.getByText("Other project")).toBeVisible();
   expect(branch.getByText(language === "en" ? "Freed: 0 B" : "Đã giải phóng: 0 B")).toBeVisible();

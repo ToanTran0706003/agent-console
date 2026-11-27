@@ -6,7 +6,7 @@ export default {
   "error.background.save": "Couldn't save the new background",
   "error.background.unknown": "Couldn't change the background",
   "error.code.io": "Couldn't read or write a file",
-  "error.code.database": "Database operation failed",
+  "error.code.database": "Couldn't read or save the app's data",
   "error.code.git": "Git operation failed",
   "error.code.not_found": "The requested item couldn't be found",
   "error.code.conflict": "This action conflicts with the current state",
@@ -151,7 +151,7 @@ export default {
   "error.code.wsl_files_host_not_running": "Start WSL to view files",
   "error.code.watchdog_local_unsupported": "This action isn't supported on this computer",
   "error.code.watchdog_processes_changed": "The processes changed. Review them and try again.",
-  "error.code.storage_space": "Not enough free disk space to compact. At least the database's size must be free.",
+  "error.code.storage_space": "Not enough free disk space to compact. At least the size of the app's data must be free.",
   "error.code.image_refused": "This image cannot be shown.",
   "error.code.image_missing": "Image no longer available.",
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

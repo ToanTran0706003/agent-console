@@ -297,7 +297,7 @@ test("closes the completion popup when Ctrl+. cancels a running query", async ()
   shortcut(editor, ".");
   expect(completionStatus(view.state)).toBeNull();
   expect(document.querySelector(".cm-tooltip-autocomplete")).not.toBeInTheDocument();
-  expect(await screen.findByText("Đã hủy")).toBeInTheDocument();
+  expect(await screen.findByText("Đã huỷ")).toBeInTheDocument();
   expect(api.calls.some(call => call.name === "dbCancel")).toBe(true);
 });
 
@@ -315,9 +315,9 @@ test("fetches the next page after cancelling a pending split", async () => {
   shortcut(editor, "Enter");
   fireEvent.scroll(grid, { target: { scrollTop: 28 * 998 } });
   expect(api.calls.filter(call => call.name === "dbFetch")).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Huỷ" }));
   pending.resolve(statements);
-  await screen.findByText("Đã hủy");
+  await screen.findByText("Đã huỷ");
   await waitFor(() => expect(grid.getAttribute("aria-rowcount")).toBe("1006"));
   expect(api.calls.filter(call => call.name === "dbFetch")).toHaveLength(1);
 });
@@ -334,7 +334,7 @@ test.each([true, false])("preserves the right focus when a query ends (cancel fo
   const { editor } = await openQuery(api);
   enterSql(editor, "select 42");
   shortcut(editor, "Enter");
-  const cancel = await screen.findByRole("button", { name: "Hủy" });
+  const cancel = await screen.findByRole("button", { name: "Huỷ" });
   const filter = screen.getByRole("searchbox", { name: "Lọc bảng, view…" });
   act(() => (focused ? cancel : filter).focus());
   pending.resolve();
@@ -486,7 +486,7 @@ test("maps a rejection back to the editor and cancels a running query", async ()
   shortcut(editor, "Enter");
   await waitFor(() => expect(api.calls.filter(call => call.name === "dbRun")).toHaveLength(2));
   shortcut(editor, ".");
-  expect(await screen.findByText("Đã hủy")).toBeInTheDocument();
+  expect(await screen.findByText("Đã huỷ")).toBeInTheDocument();
   expect(api.calls.some(call => call.name === "dbCancel")).toBe(true);
 });
 

@@ -28,7 +28,7 @@ it("advanced template stays local until Save; Discard restores it; chips insert 
   expect(toggle).not.toHaveClass("btn");
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const box = screen.getByRole("textbox", { name: "Branch name command template" });
+  const box = screen.getByRole("textbox", { name: "Branch naming prompt template" });
   fireEvent.change(box, { target: { value: "hello world" } });
   (box as HTMLTextAreaElement).setSelectionRange(6, 6);
   await user.click(screen.getAllByRole("button", { name: "Insert {firstPrompt}" })[0]!);
@@ -67,7 +67,7 @@ it("two recipe cards save agent, args and template without overwriting a newer b
 it("save failures retain the template draft and show the backend error", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="git" />);
   await user.click(await screen.findByRole("button", { name: "Advanced", expanded: false }));
-  const box = screen.getByRole("textbox", { name: "Branch name command template" });
+  const box = screen.getByRole("textbox", { name: "Branch naming prompt template" });
   fireEvent.change(box, { target: { value: "keep this draft" } });
   vi.spyOn(api, "settingsSet").mockRejectedValueOnce(new Error("cannot save settings"));
   await user.click(within(box.closest(".settings-disclosure-body") as HTMLElement).getByRole("button", { name: "Save" }));
@@ -90,5 +90,5 @@ it("search finds recipe fields and a deep link reveals the advanced template", a
   await user.type(screen.getByRole("combobox", { name: "Search settings" }), "stagedPatch");
   expect(await screen.findByRole("option", { name: /Commit message.*template/i })).toBeInTheDocument();
   act(() => useUi.getState().openSettingsTarget({ pane: "git", sectionId: "git-auto-rename-branch-name-template" }));
-  expect(await screen.findByRole("textbox", { name: "Branch name command template" })).toBeVisible();
+  expect(await screen.findByRole("textbox", { name: "Branch naming prompt template" })).toBeVisible();
 });

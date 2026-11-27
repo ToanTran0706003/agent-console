@@ -146,8 +146,8 @@ test("seeded_failed_worker_card_is_translated", async () => {
   await act(async () => useUi.getState().openSession("team-lead"));
 
   const failed = within(tile("team-w3"));
-  const row = await failed.findByText(/Worker could not start|Không khởi động được w3/);
-  expect.soft(row).toHaveTextContent("Không khởi động được w3");
+  const row = await failed.findByText(/Worker could not start|Không khởi chạy được w3/);
+  expect.soft(row).toHaveTextContent("Không khởi chạy được w3");
   act(() => setLanguage("en"));
   expect(tile("team-w3")).toHaveTextContent("Could not start w3");
 });
@@ -159,7 +159,7 @@ test("stopped_by_app_close_tile_offers_resume", async () => {
     { id: "worker2", state: "sleeping", transcript: [notice("notice.team_app_closed")] },
     { id: "worker3", state: "sleeping", transcript: [notice("notice.stopped")] },
   ] });
-  expect(await within(tile("worker2")).findByText("Đã dừng vì app tắt")).toBeInTheDocument();
+  expect(await within(tile("worker2")).findByText("Đã dừng vì ứng dụng tắt")).toBeInTheDocument();
   expect(select("worker3")).toHaveAccessibleName(/Đã dừng/);
   expect(within(tile("worker3")).queryByRole("button", { name: /^Chạy tiếp:/ })).toBeNull();
   await user.click(action("worker2", /^Chạy tiếp:/));
@@ -393,7 +393,7 @@ test("header_only_on_the_lead_tile_and_worker_composer_is_private", async () => 
 });
 
 const reasons: Record<QueueReason, string> = {
-  session_limit: "Nhóm đã đủ số worker chạy cùng lúc", global_limit: "App đã đủ số worker chạy cùng lúc",
+  session_limit: "Nhóm đã đủ số worker chạy cùng lúc", global_limit: "Ứng dụng đã đủ số worker chạy cùng lúc",
   terminal_limit: "Đã đủ số terminal tối đa", low_memory: "Máy còn ít RAM trống", low_disk: "Ổ đĩa còn ít dung lượng trống",
   high_cpu: "Máy đang bận CPU", // S-OPS-10
 };

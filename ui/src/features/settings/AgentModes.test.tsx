@@ -11,8 +11,8 @@ const values = (select: HTMLElement) => [...(select as HTMLSelectElement).option
 // S-PM-3
 it("Agents: each agent has the mode its new sessions start in, Ask unless changed, and Codex has no plan mode", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
-  const claude = await screen.findByLabelText("Claude Code starts in");
-  const codex = screen.getByLabelText("Codex starts in");
+  const claude = await screen.findByLabelText("Claude Code permission mode");
+  const codex = screen.getByLabelText("Codex permission mode");
   expect(claude).toHaveValue("ask");
   expect(codex).toHaveValue("ask");
   expect(values(claude)).toEqual(["ask", "accept_edits", "plan", "bypass"]);
@@ -26,7 +26,7 @@ it("Agents: each agent has the mode its new sessions start in, Ask unless change
 // S-PM-2, S-PM-3
 it("Agents: bypass as a default is confirmed in the page and saved only then", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
-  const codex = await screen.findByLabelText("Codex starts in");
+  const codex = await screen.findByLabelText("Codex permission mode");
   await user.selectOptions(codex, "bypass");
   expect(screen.getByRole("alert")).toHaveTextContent("New Codex sessions will edit files and run commands without asking. Confirm?");
   expect(api.calls.some(c => c.name === "settingsSet")).toBe(false);
@@ -37,27 +37,27 @@ it("Agents: bypass as a default is confirmed in the page and saved only then", a
   expect(api.calls.some(c => c.name === "settingsSet")).toBe(false);
 
   await user.selectOptions(codex, "bypass");
-  await user.click(screen.getByRole("button", { name: "Yes, bypass" }));
+  await user.click(screen.getByRole("button", { name: "Yes, bypass permission checks" }));
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ codex_defaults: { permission_mode: "bypass" } }] });
-  expect(await screen.findByLabelText("Codex starts in")).toHaveValue("bypass");
+  expect(await screen.findByLabelText("Codex permission mode")).toHaveValue("bypass");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
 // S-PM-3
 it("Agents: leaving bypass as a default is one step", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
-  const claude = await screen.findByLabelText("Claude Code starts in");
+  const claude = await screen.findByLabelText("Claude Code permission mode");
   await user.selectOptions(claude, "bypass");
-  await user.click(screen.getByRole("button", { name: "Yes, bypass" }));
-  await user.selectOptions(await screen.findByLabelText("Claude Code starts in"), "ask");
+  await user.click(screen.getByRole("button", { name: "Yes, bypass permission checks" }));
+  await user.selectOptions(await screen.findByLabelText("Claude Code permission mode"), "ask");
   expect(api.calls.filter(c => c.name === "settingsSet").at(-1)).toEqual({ name: "settingsSet", args: [{ claude_defaults: { permission_mode: "ask" } }] });
 });
 
 // S-PM-3
 it("the modes of the agents are searchable settings", async () => {
   const { user } = renderWithApi(<SettingsPage />);
-  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "starts in");
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "permission mode");
   await user.keyboard("{Enter}");
-  expect(await screen.findByLabelText("Claude Code starts in")).toBeInTheDocument();
-  expect(screen.getByLabelText("Codex starts in")).toBeInTheDocument();
+  expect(await screen.findByLabelText("Claude Code permission mode")).toBeInTheDocument();
+  expect(screen.getByLabelText("Codex permission mode")).toBeInTheDocument();
 });

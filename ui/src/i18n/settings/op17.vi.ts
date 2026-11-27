@@ -22,5 +22,5 @@ export default {
   "op17.open": "Mở",
   "op17.openPort": "Mở dev server :{port}",
   "op17.ownedBy": "thuộc {title}",
-  "op17.outsideApp": "ngoài app",
+  "op17.outsideApp": "ngoài ứng dụng",
 };

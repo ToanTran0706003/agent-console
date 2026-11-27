@@ -23,7 +23,7 @@ test("closed_by_restart_card_cannot_be_answered", () => {
   expect(pendingRequestId(rows)).toBeUndefined();
   const blocks = groupTranscript(rows);
   expect(blocks).toHaveLength(4);
-  for (const [language, label] of [["vi", "Đã đóng vì app đã tắt"], ["en", "Closed: the app closed"]] as const) {
+  for (const [language, label] of [["vi", "Đã đóng vì ứng dụng đã tắt"], ["en", "Closed: the app closed"]] as const) {
     setLanguage(language);
     const views = blocks.map(block => {
       if (block.kind !== "permission" && block.kind !== "question") throw new Error("Expected a request card");
@@ -42,7 +42,7 @@ test("closed_by_restart_card_cannot_be_answered", () => {
 // S-CH-14
 test("notice_key_translates", () => {
   for (const [language, notice] of [
-    ["vi", "Lượt bị ngắt vì app đã đóng. Gửi tin nhắn để agent làm tiếp."],
+    ["vi", "Lượt bị ngắt vì ứng dụng đã đóng. Gửi tin nhắn để agent làm tiếp."],
     ["en", "Turn interrupted: the app closed. Send a message to continue."],
   ] as const) {
     setLanguage(language);

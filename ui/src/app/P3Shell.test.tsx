@@ -36,11 +36,11 @@ test("P3 a single host keeps the Hosts section; add host remains in the Workspac
   expect(local.closest(".wsh")).toBeNull();
   expect(local.closest(".host-row")).not.toBeNull();
   expect(local).toHaveTextContent(/CPU \d+% · RAM \d+%/);
-  expect(document.querySelector(".nsec")).toHaveTextContent("Máy chủ");
+  expect(document.querySelector(".nsec")).toHaveTextContent("Máy");
   expect(screen.getByRole("button", { name: /^Thông tin máy / })).toBeInTheDocument();
   expect(document.querySelector(".wsh .host-row, .host-chip, .host-filter")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Tuỳ chọn danh sách" }));
-  await user.click(screen.getByRole("menuitem", { name: "Thêm máy chủ" }));
+  await user.click(screen.getByRole("menuitem", { name: "Thêm máy" }));
   expect(useUi.getState().settingsSection).toBe("hosts");
 });
 
@@ -133,7 +133,7 @@ test("P3 redundant branch slugs keep single-line density and selected sessions a
   expect(row).not.toHaveClass("has-meta");
   expect(row.querySelector(".wbr")).toHaveClass("redundant");
   expect(row.querySelector(".wst.work")).not.toBeNull();
-  expect(row).toHaveAccessibleName(/Đang làm/);
+  expect(row).toHaveAccessibleName(/Đang chạy/);
   act(() => useUi.setState({ currentSessionId: session.id }));
   expect(row).toHaveAttribute("aria-current", "true");
   rerender(<SessionCard session={{ ...session, note: "Details" }} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);

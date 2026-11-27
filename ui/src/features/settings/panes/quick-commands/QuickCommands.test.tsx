@@ -403,7 +403,7 @@ it("S-SE-11 running an agent prompt says at once which agent is starting, in bot
   await waitFor(() => expect(api.calls.some(call => call.name === "sessionSend")).toBe(true));
   act(() => { setLanguage("vi"); useUi.setState({ currentSessionId: session.id }); });
   items[0]!.run();
-  expect(useFlash.getState().text).toBe("Đang khởi động Claude Code…");
+  expect(useFlash.getState().text).toBe("Đang khởi chạy Claude Code…");
   await waitFor(() => expect(api.calls.filter(call => call.name === "sessionSend")).toHaveLength(2));
   // nothing to start without a project session: the refusal, not "starting"
   act(() => useUi.setState({ currentSessionId: null }));
