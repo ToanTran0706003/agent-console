@@ -1231,7 +1231,7 @@ Strings (`rs06`):
     - `queued_item_settles_a_queued_send`.
     - `another_queued_message_does_not_settle_it`.
   - `unsent.test.ts`: `in_flight_text_stays_on_disk_until_settled` (today's behaviour in the new shape).
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx src/features/chat/Composer.slash.test.tsx src/features/team/MeetingView.workers.test.tsx`; `node tools/e2e-soak.mjs --self-test`; `npm run check`. The last two UI files guard the approved UUID-only fixture updates; the separate preview observer proof covers the Send selector correction.
+- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx src/features/chat/Composer.slash.test.tsx src/features/team/MeetingView.workers.test.tsx`; `node tools/e2e-soak.mjs --self-test`; `npm run check`. The last two UI files guard the approved UUID-only fixture updates; the separate preview observer proof covers the Send selector correction.
 
 > NOTE (27/11, CEO): the shared deadline proxy intentionally drops late answers. A `sessionSend` table row would also
 > time out quick palette and grid sends, which have no client id and could then be sent twice by the user. T06b keeps
@@ -1245,6 +1245,35 @@ Strings (`rs06`):
 - UX: after Sửa, the focus goes back to the box; "Đang gửi…" is announced once.
 - Verified: Composer trims the submitted body; the core stores that body unchanged. Match a row or new queue item's
   text against `Sending.draft.text.trim()`; keep the original draft for recovery.
+
+> NOTE (27/11, verification): targeted UI tests 155/155; the full integrated check on 5a969156 passed fmt, clippy,
+> 2,543 Rust tests (81 result blocks, 32 ignored), 18 script tests, typecheck and 3,453 UI tests in all 282 tracked files.
+> Forty state captures and four settled-toast retakes were personally checked in light/dark and vi/en. Hardware IME
+> and screen-reader speech were not manually checked. The first retake script selected the wrong toast class; its
+> timeout is retained, and the corrected script passed without a product change.
+>
+> The original 16:56 run and its one authorized 17:24 rerun remain FAIL. Per CEO 17:02 (5), 19:58 and 20:49, four
+> official 3-minute runs followed back to back at 20:51–21:04, using main fff7e3e0 and T06b 5a969156 (identical Rust),
+> the same driver and the unchanged canonical fake and baseline. Every run completed and cleaned up with zero probe
+> errors, zero failed emits and zero surviving owned processes. The unchanged `work/m21r/judge2.js` gives both T06b
+> runs PASS under the 01:10/10:35 limits; the second T06b run is the deciding PASS. Raw CHECK exits remain 1: IPC over
+> 2 s, IPC p95, agent p95, frame median and composer input still miss strict budgets. No strict-budget PASS is claimed.
+
+| Metric (ms except fraction/count) | Main 1 | T06b 1 | Main 2 | T06b 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 1701.4 | 1958.7 | 1514.0 | 2022.6 |
+| sessions_list p95 | 1701.2 | 1971.3 | 1520.9 | 2022.4 |
+| terminal p95 | 29.5 | 42.4 | 27.6 | 26.0 |
+| Send max | 88.3 | 6.2 | 60.6 | 6.9 |
+| agent p95 | 711 | 391 | 385 | 378 |
+| busy frames median | 102.25 | 104.6 | 102.75 | 104.9 |
+| switch max | 187.2 | 202.7 | 184.0 | 185.7 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 17 | 40 | 2 | 46 |
+
+> Each run has 90 composer keys, 30 terminal samples, 30 sends and 36 switches; agent sample counts are
+> 550/510/560/490. Raw data, exits, resource/provenance records, cleanup and judge output are retained under
+> `work/m21u/t06b-abab-*`; details and the three self-reviews are in `work/m21u/t06b-dev.md`.
 
 ### Task M21-T07a (U): The chat stays cheap while streaming and over hours
 
