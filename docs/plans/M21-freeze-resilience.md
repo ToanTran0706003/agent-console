@@ -1667,8 +1667,13 @@ Strings (`rs07`):
 > series was substituted; all authorized diagnosis captures are used.
 > Dossier work/m21u: t07b-diag-{inputs,summary}.json, t07b-matched-{inputs,summary}.json,
 > t07b-diagnosis.md and corresponding raw captures, artifacts and cleanup logs.
-> Morning decides the next aligned frame/busy/delta evidence and official series; any actual
-> fix integrates the then-current main. Verification and ROADMAP stay unchecked; no T08a.
+> CEO 05:23 morning order: (1) harness-only records each frame timestamp, busy state and delta
+> arrivals; (2) ONE same-hour full/reverted pair compares long-frame time per busy minute and
+> frames over 50 ms per busy minute; (3) CEO judges this measure only if it proves the medians
+> compared unequal windows, recording the reason in this NOTE and PERF. Then the official
+> series integrates the main of that moment, including c9420ffa and its separate TerminalView
+> flow-control hunks. Tonight is WIP, STATE and notes only: no further M21U machine job.
+> Verification and ROADMAP stay unchecked; no T08a.
 > NOTE (CEO 28/11 01:57): approved two additional files, `ui/src/features/chat/group.ts` and `ui/src/features/chat/group.incremental.test.ts` (20 files total). GREEN 189/190 exposed a real limitation: task history has no `user_message`, the helper's only checkpoint. Add a checkpoint before `task_started` with the existing no-open-work guard plus empty non-restored open state (including the tool run); leave the Meeting fixture and existing tests unchanged. First observe assertion RED, then prove every split of the 1 000-row task-only fixture and an existing chat fixture equals full grouping, task-only reuse, late-link full fallback and open-work guards. Explain both extra files in the commit. RED awaits its own slot after R's ABAB and before R's gate.
 
 > NOTE (CEO 28/11, 00:22): an approved 18th file is `ui/src/features/chat/Composer.test.tsx`,
