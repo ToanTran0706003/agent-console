@@ -6,6 +6,20 @@ import { groupTranscript, noticeText, toolSummary, type Block } from "./group";
 
 beforeEach(() => setLanguage("en"));
 
+// S-VI-8: the core sends the bare key without base/detail variables.
+test("notice_base_refresh_failed_reads_as_a_sentence", () => {
+  for (const [language, expected] of [
+    ["vi", "Không cập nhật được nhánh gốc. Phiên này bắt đầu từ bản đang có trên máy."],
+    ["en", "Couldn't update the base branch. This session started from the local copy."],
+  ] as const) {
+    setLanguage(language);
+    const text = noticeText("notice.base_refresh_failed", t);
+    expect(text).toBe(expected);
+    expect(text).toMatch(/\.$/);
+    expect(text).not.toContain("{");
+  }
+});
+
 let seq = 0;
 const at = (event: AgentEvent): TranscriptItem => ({ seq: ++seq, at: "2026-11-17T09:00:00Z", event });
 const user = (text: string) => at({ type: "user_message", text, attachments: [], steered: false });

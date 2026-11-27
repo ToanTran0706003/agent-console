@@ -168,6 +168,8 @@ The app keeps every feature. What changes is how each screen looks, where each c
 
 ### Task M20-T01 (U): One glossary for every string; the missing notice keys
 
+> NOTE (27/11, CEO): six notice keys, not four: + notice.sw_mode_mapped and notice.sw_resume_failed (M15, dormant), placeholder-free like the others.
+
 **Files:**
 - `ui/src/i18n/vi.ts` and `ui/src/i18n/en.ts`.
 - `ui/src/i18n/settings/*.{vi,en}.ts` and `ui/src/i18n/db/*.{vi,en}.ts`: strings only (the Database strings moved to
