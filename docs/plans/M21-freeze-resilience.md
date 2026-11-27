@@ -307,7 +307,7 @@ sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem>;
 - Deltas: unchanged 30 ms.
 - Large tool rows get smaller, so they arrive sooner.
 
-- [ ] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
+- [x] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
   - **`bridge.rs`, with a test window that records sends and can refuse them:**
     - `a_burst_of_session_changes_reaches_the_window_merged`: 1 000 `SessionChanged` for 10 ids inside one gap reach the window as ≤ 11 sends, each id's last snapshot. Red today: 1 000 sends.
     - `failed_send_stops_then_one_resync_then_flow`: a window that refuses 3 sends; then no send until one `resync`, exactly one, then the next event. Red: the stub sends on and never resyncs.
@@ -322,7 +322,48 @@ sessionTranscriptItem(id: string, seq: number): Promise<TranscriptItem>;
     - `merged_session_change_never_overtakes_its_row`;
     - `permission_request_is_never_cut_for_the_window`;
     - the two existing `bridge.rs` delta tests.
-- [ ] **Verify:** `cargo test -p agent-console -- bridge::`; `cargo test -p ac-core --all-features --test ipc_heads`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`; freeze soak (3 min).
+- [x] **Verify:** `cargo test -p agent-console -- bridge::`; `cargo test -p ac-core --all-features --test ipc_heads`; `npm --prefix ui test -- src/ipc/fake.resilience.test.ts`; `npm run check`; freeze soak (3 min).
+
+> NOTE (27/11, CEO): red run with the stubs (`ipc_item` a clone, `transcript_item` NotFound, the fake throwing "not
+> built", the bridge sending each event at once): "61440 bytes reach the window" (appended row and both pages), the
+> NotFound, "1000 sends for 1 000 changes of 10 sessions", "b, after the resync: [Send(a, false), Send(b, false)]" (no
+> resync), "the emitting thread waited for the window: 3399 rows in 5.0s", "not built". The five guards were green.
+> Choices: (1) `FLUSH` is 16 ms, not 30: CEO ruling 6 (BOARD 26/11 22:29) after the baseline's agent text p95 of 62-110
+> ms; SPEC S-RS-1 and ARCHITECTURE say 16 ms. (2) A leading-edge event is sent by the thread that emits it, so it adds
+> nothing (a hand-off to the flusher would add a thread wake). Every send happens outside the lock, one sender at a
+> time (`busy`), so the order holds and the core's threads never wait for a slow window. (3) The queue keeps
+> `CoreEvent`s (deltas as `AssistantDelta`) with their merge keys. (4) While events are dropped, new ones queue and
+> merge, bounded by `MAX_PENDING`; an overflow then is the same streak. One `warn` per streak and one `info` when the
+> window takes the resync, counts only. The warning starts with "could not emit", which T10a's soak counts. (5) Heads go out with the appended row, `open`, `transcript_page` and
+> `task_transcript`. Stored rows stay with the internal readers: `transcript_tail` (the split-view peek, team hooks
+> and briefs; no tool input or diff reaches the window through them) and the `queries` functions.
+> (6) `team/mod.rs::chat_stores_a_capped_tool_input` now expects the emitted row to be the head of the stored one.
+> (7) A head of a value S-HD-4 already capped counts the stored marker in its N: the characters "Hiện đầy đủ" adds.
+> Verify (27/11 01:09): the named tests are green (`bridge::` 7/7, `ipc_heads` 4/4, the lib's transcript and capped-input
+> tests 13/13, `fake.resilience.test.ts` 2/2). `npm run check` and the 3-minute freeze soak run before the merge (the
+> machine's 02:30 stop came first); this box and the ROADMAP line are ticked then.
+> 27/11 02:24: `npm run check` green on this branch, before `main` was merged in: 79 Rust test files, UI 279 files
+> and 3380 tests, traceability 302. Next: merge `main` (fdc16273 and later), the soak, then this box.
+> 27/11 freeze soak (3 min, release E2E; judged by the CEO rulings of 01:10, 02:02 and 10:35):
+> - Official runs 08:57 and 09:03: terminal.p95 86.1 and 380.1, send.max 968.8 and 1031.6 (round 0 both times), over
+>   the 01:10 limits (60.2, 103.4); agent.p95 587 and 398, IPC over 2 s 16 and 24, failed emits 0.
+> - A read-only leg probe on T01a (09:58) and on `main` 03887eaa (10:24): `main` was worse on every number
+>   (terminal.p95 104.8 against 85.9, send.max 821.5 against 98.9, agent.p95 807 against 565, IPC over 2 s 104
+>   against 14). Its round-0 send has the same stall: the row reached the page 817 ms after a 29 ms IPC answer. No
+>   long task fell in any slow sample. Every run this morning, `main`'s and T01a's, has a terminal median of 41-51 ms,
+>   against 17-39 ms in every run of the night before.
+> - Same-hour comparison by the 10:35 ruling, official runs (no probe), 10:52-11:05, in the order main, T01a, main,
+>   T01a: terminal.p95 89.7 / 115.2 / 140.7 / 62.3; agent.p95 873 / 599 / 801 / 502; send.max 85.4 / 87.3 / 71.2 /
+>   72.8; IPC over 2 s 72 / 42 / 94 / 6; session_send p95 2453 / 1758 / 2930 / 1196. Failed emits are 0 in all four
+>   runs. `main`'s run 2 is invalid (its windows overran); both T01a runs are valid. Both T01a runs pass the ruling.
+>   Run 2 is also inside every 01:10 limit except terminal.p95 (62.3 against 60.2). That miss is `main`'s own this
+>   morning, as the 01:10 ruling asks to record it. I believe the cause is machine load; it is not proved.
+> - Not in T01a: the window's own backlog under this load. Tauri's emit only posts the script, so a send never fails
+>   while the window is merely slow, and the bridge cannot see that backlog. The follow-up is ruling 10's batched
+>   rows event.
+> - Raw runs: dossier `work/m21r/same-*.json`, `t01a-*.json`, `main-*.json`.
+> - 27/11 11:08: `main` bdd9b113 merged in clean (traceability 303 covered). The merge gate's `npm run check` on the
+>   merged tip is this box's last item; if it fails, these ticks are reverted.
 
 **Review:**
 - A card never arrives before its row.
