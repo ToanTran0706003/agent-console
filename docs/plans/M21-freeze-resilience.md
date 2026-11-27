@@ -19,10 +19,10 @@ the causes found by two read-only audits and proves with a soak that every budge
   re-attaches by itself; a view that cannot attach says so; flow control; scrollback ≤ 100 000 lines.
 - **Chat** (S-RS-6, 7, 8): Stop answers within 1 s and ends a stuck agent; a silent agent is shown with two ways out;
   exits are seen even when a child keeps stdout open.
-- **Interface** (S-RS-12..24): deadlines with Thử lại on the calls that block the next step; the sent message shows at
+- **Interface** (S-RS-12..25): deadlines with Thử lại on the calls that block the next step; the sent message shows at
   once and a send never stays stuck; markdown by block while streaming; no per-keystroke storage writes; errors isolated
   per part; "Tải lại cửa sổ" that keeps sessions; a heartbeat that offers a reload when the window hangs; plain keys
-  typed in a terminal stay in it.
+  and Ctrl+B typed in a terminal stay in it; the user's own tmux runs in a remote terminal as on a plain login.
 - **Speed** (S-RS-11): the freeze soak proves the budgets and "never slower than `main`".
 
 **Done criteria:**
@@ -32,8 +32,9 @@ the causes found by two read-only audits and proves with a soak that every budge
   `failed_send_stops_then_one_resync_then_flow` (T01a), `other_terminals_output_flows_while_a_report_waits_for_the_database`
   (T02a), `write_returns_while_the_pipe_is_blocked` (T03), `a_subscriber_that_fails_is_dropped_and_reported_once` (T04a),
   `stop_answers_while_a_send_waits_for_the_codex_thread` (T05a), `own_message_visible_before_the_core_answers` (T06b),
-  `streaming_reparses_only_the_last_block` (T07a), `plain_keys_typed_in_a_terminal_reach_the_terminal` (T09).
-- `npm run check` is green, and `node scripts/traceability.mjs --check` passes with S-RS-1..24 covered.
+  `streaming_reparses_only_the_last_block` (T07a), `plain_keys_typed_in_a_terminal_reach_the_terminal` (T09),
+  `pane_shell_drops_the_app_tmux_variables` (T09b).
+- `npm run check` is green, and `node scripts/traceability.mjs --check` passes with S-RS-1..25 covered.
 
 **Speed budgets** (PERF.md "M21", added by T00):
 
@@ -64,12 +65,14 @@ the causes found by two read-only audits and proves with a soak that every budge
 2.8.4 already in `src-tauri/Cargo.toml`), React 19 + TS, Vitest, the fake agent `crates/ac-core/src/bin/fake_agent.rs`.
 **No new crate, no new windows-sys feature and no npm package.** ARCHITECTURE §1 is unchanged.
 
-**Spec:** `docs/product/SPEC.md` §27 S-RS-1..24 (added by T00; §26 stays reserved for M20). Amended: S-HD-5 (S-RS-9),
-S-TM-1 (S-RS-5), S-CH-16 (S-RS-17), S-GL-14 (S-RS-18), S-SE-6 (S-RS-23), S-CH-7 (S-RS-24).
+**Spec:** `docs/product/SPEC.md` §27 S-RS-1..24 (added by T00; §26 stays reserved for M20) and S-RS-25 (added 27/11
+for T09b). Amended: S-HD-5 (S-RS-9), S-TM-1 (S-RS-5), S-CH-16 (S-RS-17), S-GL-14 (S-RS-18), S-SE-6 (S-RS-23), S-CH-7
+(S-RS-24), S-UB-12 (S-RS-25).
 
 **Source:** the user, 26/11/2026: the freeze request and "phải nhanh, không chậm rì" (dossier
 `~/.claude/dossiers/agent-console/2026-11-26-chong-do/request.md`); the audit in the same folder (`audit.md`); two
-planner drafts (`plan-rust.md`, `plan-ui.md`), merged here with the CEO rulings below.
+planner drafts (`plan-rust.md`, `plan-ui.md`), merged here with the CEO rulings below. T09b: the user, 27/11/2026
+("dự án mới của tôi có hay dùng tmux", then "cái nào tốt nhất thì làm").
 
 ## CEO rulings (26/11/2026)
 
@@ -92,8 +95,8 @@ These settle the planners' questions (Appendix B); a ruling wins over any task t
    without a way to see the rest.
 10. **Follow-ups, not in M21** (T00 writes them to `docs/ideas/IDEAS.md`): the remote terminal start holding `trackers`
     (`terminal.rs:2748`); the team task paste on the shared tick thread (`terminal.rs:1284`); a dropped agent line over
-    64 MB (`process.rs:16`); `app_first` chords taken from terminal programs (Ctrl+B, Ctrl+K/N/P, Alt+digits); one batched
-    `transcript-appended` event for a burst of rows; WebView2
+    64 MB (`process.rs:16`); `app_first` chords taken from terminal programs (Ctrl+K/N/P, Alt+digits; Ctrl+B
+    moved to T09b on 27/11); one batched `transcript-appended` event for a burst of rows; WebView2
     `ProcessFailed` handling through `webview2-com` if T08b's manual check shows that `reload()` cannot recover a
     looping renderer (a new direct dependency: needs the user's approval).
 11. **A crash during a batched delete** may leave a truncated session the user had asked to delete: accepted, with a
@@ -150,6 +153,7 @@ features). **U** = the UI lane (Codex lead, BOARD prefix `M21U`). **L** = docs a
 | T06a | U | One deadline table; open, cards and reconnect end in an error with Thử lại | T10a | – |
 | T06b | U | Send: own message at once, "Đang gửi…" after 300 ms, uncertain state, idempotent Gửi lại | T06a, T05a | data · money |
 | T09 | U | Plain keys typed in a terminal stay in it; a card takes the cursor only from an idle box | T10a | – |
+| T09b | U | The user's own tmux in a remote terminal: Ctrl+B reaches it, the app's tmux takes no prefix and leaves no `TMUX` in the pane | T09 | – |
 | T07a | U | Markdown by block while streaming; permission input head and its own clock; cap on the open session | T06b | data · security |
 | T07b | U | Debounced drafts; width saved on release; terminal theme only on a real change; ledger throttle; meeting grouping | T06b, T09 | data |
 | T08a | U | Errors isolated per part, reset on switch, "Tải lại cửa sổ", global error handlers | T07b | data (reload) |
@@ -163,7 +167,7 @@ features). **U** = the UI lane (Codex lead, BOARD prefix `M21U`). **L** = docs a
   T05a goes first because T06b needs its client id.
   The chains inside it: terminal T02a → T03 → T04a → T04b (they share `pty.rs` and `terminal.rs`); chat T05a → T05b →
   T05c; T01a → T01b. T04a waits for T06a's `deadline.ts`.
-- **W1, U lane** (serial): T06a → T09 → T06b (after T05a merged, for the client id) → T07a → T07b → T08a → T08b.
+- **W1, U lane** (serial): T06a → T09 → T09b → T06b (after T05a merged, for the client id) → T07a → T07b → T08a → T08b.
 - **W2:** T10b → T11.
 
 **Verification:** the task's named tests, then `npm run check`, then the 3-minute freeze soak when the task touches a
@@ -1421,7 +1425,8 @@ uiPong(seq: number): Promise<void>;  // Api; FakeApi records the call and emits 
 ```ts
 // hotkeys.ts
 export type HotkeyOptions = { /* … */ inTerminal?: boolean };  // a plain key a terminal's own UI handles while the terminal has focus
-// A resolved combo is plain when it has none of mod, ctrl, meta, alt. Inside a terminal, plain combos match only with inTerminal.
+// A keydown is plain when it has none of Ctrl, Alt, Meta (its own modifiers, as merged). Inside a terminal, plain keys run only
+// entries with inTerminal.
 // ChatView.tsx
 const IDLE_MS = 1_500;  // the box is idle after this long without a keydown in it (capture listener on the chat root)
 ```
@@ -1442,6 +1447,103 @@ const IDLE_MS = 1_500;  // the box is idle after this long without a keydown in 
 **Review:**
 - The PR lists every plain-key `useHotkey` and checks each against a terminal target: ChatView a/d, SplitView, NeedsQueue, MeetingView 1–9 and Esc, TeamHeader Esc, Palette, TerminalView Esc.
 - No keyboard trap: Ctrl+Tab still leaves the terminal (S-GL-6).
+
+### Task M21-T09b (U): The user's own tmux runs in a remote terminal as on a plain login
+
+**Where it is today:**
+- `ui/src/app/App.tsx:134` binds `mod+b` to the sidebar. Under the default `app_first` it runs inside a terminal too, so
+  the shell never gets Ctrl+B: tmux's prefix, Claude Code's "background running tasks" key, readline's one character
+  back. T09 gives the terminal plain keys only.
+- The app's own tmux (`sessions/terminal.rs`, `TMUX_NEW_OPTIONS` at :286, started with `-f /dev/null`) keeps tmux's
+  default prefix, C-b. Even under `terminal_first` the first Ctrl+B goes to it:
+  - the user's tmux needs Ctrl+B twice (Claude Code's docs tell tmux users the same);
+  - the user's habit Ctrl+B d, c or % detaches, adds a window to or splits the app's own session instead of theirs.
+- tmux puts `TMUX` and `TMUX_PANE` in every pane it starts (`environ_for_session`, tmux's `environ.c`), and `NATIVE_EXEC`
+  (`terminal.rs:399`) keeps them. A `tmux` typed in the pane without `-L` or `-S` connects to the server named in `TMUX`
+  (`main`, tmux's `tmux.c`), which is the app's:
+  - `tmux` and `tmux attach` are refused as nested (`server_client_check_nested`, tmux's `server-client.c`);
+  - `tmux ls` lists only the app's session.
+
+**Files:**
+- `ui/src/ui/hotkeys.ts`, `ui/src/ui/hotkeys.test.tsx`.
+- `crates/ac-core/src/sessions/terminal.rs`: `TMUX_NEW_OPTIONS`, `NATIVE_EXEC`, the `Attach` arm of `remote_words` and
+  their tests only. The R lane (T02a, T03, T04a, T04b) edits other parts of this file; merge `main` in before the gate.
+- `ui/src/i18n/settings/k.{vi,en}.ts`: the `settings.k.terminalDescription` string only.
+
+**Depends:** T09 (the same lines of `hotkeys.ts` and the same string). **Flags:** –.
+
+**Behaviour:**
+- **Ctrl+B in a terminal:** a keydown that is Ctrl+B (Ctrl and key `b`; no Shift, Alt or Meta) whose target is inside a
+  terminal never runs an app shortcut, under either policy, and reaches xterm untouched. It
+  joins T09's plain keys as a key the terminal owns; `inTerminal: true` still lets a terminal's own UI take it (no entry
+  does today).
+- Outside a terminal Ctrl+B still toggles the sidebar. Inside one, the sidebar stays on its button and in the palette.
+- The rule follows the key, not the action: the sidebar rebound to Ctrl+Shift+B follows the policy, and any action
+  rebound to Ctrl+B stays out of a terminal.
+- **No prefix in the app's tmux:**
+  - `TMUX_NEW_OPTIONS` gains `set-option -g prefix None ;` before `new-session`.
+  - `Attach` runs `set-option -g prefix None ;` before `attach-session`, so a session made by an older build loses its
+    prefix on its next attach.
+  - Copy mode, the wheel and "Xoá lịch sử cuộn" send tmux commands (`copy-mode`, `send-keys -X`, `clear-history`), never
+    the prefix, so they keep working.
+- **No tmux variables in the pane:** `NATIVE_EXEC` begins with `unset TMUX TMUX_PANE;`. A `tmux` typed in the pane then
+  reaches the user's own server and config and is not refused as nested; `tmux ls` and `tmux attach` see the user's
+  sessions. The app names its socket with `-L ac-<session id>` on every call and never reads these variables.
+- **New description wording:** "Phím thường và Ctrl+B (phím của tmux) luôn vào terminal. Chọn bên nhận trước các tổ hợp
+  còn lại có Ctrl, Alt hoặc Win." / "Plain keys and Ctrl+B (tmux's key) always go to the terminal. Choose who gets the
+  other Ctrl, Alt and Win combinations first."
+- **Edges:**
+  - Ctrl+K in a focused tmux terminal stays "Xoá lịch sử cuộn" (TerminalView's priority entry).
+  - A remote Terminal session that runs Claude or Codex starts through the same `NATIVE_EXEC`, so it loses the two
+    variables too, as on a plain login.
+- **Benchmark:**
+  - VS Code's default `commandsToSkipShell` has no sidebar entry, so Ctrl+B in its terminal goes to the shell; its docs
+    show adding `workbench.action.toggleSidebarVisibility` by hand.
+  - Windows Terminal binds no action to Ctrl+B.
+  - Claude Code's docs say "Tmux users must press Ctrl+B twice due to tmux's prefix key"; with no prefix in the app's
+    tmux, once is enough.
+
+**Latency:** the same constant-time check per keydown as T09; four more tmux words on attach, no extra process.
+
+**Interfaces:**
+```ts
+// hotkeys.ts (extends T09)
+// The terminal owns a keydown that is plain (T09) or Ctrl+B: Ctrl and key "b" in either case, without Shift, Alt or Meta.
+// Inside a terminal, terminal-owned keys run only entries with inTerminal.
+```
+```rust
+// sessions/terminal.rs
+const TMUX_NEW_OPTIONS: &[&str] = &[/* … */ "set-option", "-g", "prefix", "None", ";"];
+// remote_words(.., RemoteTerminalAction::Attach, ..) ==
+//   ["-L", "ac-<session id>", "set-option", "-g", "prefix", "None", ";", "attach-session", "-t", "=ac-<id8>"]
+const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; …"#; // the rest unchanged
+```
+
+- [ ] **Failing tests** (`// S-RS-23`, `// S-RS-25`):
+  - `hotkeys.test.tsx`:
+    - `ctrl_b_typed_in_a_terminal_reaches_the_terminal`: "mod+b" registered; focus in a `.term-host` textarea; under both
+      policies the handler does not run and the terminal gets the keydown. Red today under `app_first`.
+    - `the_terminal_keeps_ctrl_b_whatever_action_it_is_bound_to`: another action rebound to "ctrl+b" stays out of a
+      terminal; the sidebar rebound to "ctrl+shift+b" runs there under `app_first`. Red today for the first half.
+  - `terminal.rs`:
+    - `app_tmux_takes_no_prefix_key`: the New words hold `set-option -g prefix None ;` before `new-session`, and the
+      Attach words are exactly the list above. Red today.
+    - `pane_shell_drops_the_app_tmux_variables`: the real `NATIVE_EXEC` under Git for Windows' sh (`run_sh`, as
+      `run_scroll` does), with `TMUX` and `TMUX_PANE` set, starts a Blank session's `/bin/sh` with a `-c` that prints
+      whether each is set; it prints neither. Red today.
+    - `new_session_sets_window_size_status_history` (`terminal.rs:5207`) gains the `prefix` row.
+  - Guard: `Shell.test.tsx:135` "ctrl+b toggles the sidebar and saves it", green before and after.
+- [ ] **Verify:** `npm --prefix ui test -- src/ui/hotkeys.test.tsx src/app/Shell.test.tsx`;
+  `cargo test -p ac-core --all-features -- app_tmux_takes_no_prefix_key pane_shell_drops_the_app_tmux_variables
+  new_session_sets_window_size_status_history scroll_ops_argv_table`; `npm run check`.
+- [ ] **Manual check, by the user** (lane workers never run `wsl` or `ssh`): on a WSL or SSH host with tmux, open a new
+  remote Terminal session and run `tmux`. It starts with the user's config and without "sessions should be nested with
+  care". One Ctrl+B then `c` adds a window to it, Ctrl+B then `d` detaches it, `tmux ls` lists it, and the app's
+  terminal stays attached throughout.
+
+**Review:**
+- Everything that reads the Attach words by position still finds what it expects (`interactive_transport`, tests).
+- Nothing inside the pane reads `TMUX` or `TMUX_PANE`; `scroll_words` and the copy-mode script still pass `-L`.
 
 ### Task M21-T10b (U): Closing soak
 
@@ -1497,7 +1599,7 @@ With M20 (its draft plan, not on `main`):
 | `state/ui.ts` | T07b | T06, T09, T19 |
 | `app/App.tsx` | T08a | T19 |
 | `features/palette/*` | T08a | T13 (`Palette.tsx`) |
-| `i18n/settings/k.{vi,en}.ts` | T09 | T01, T16 |
+| `i18n/settings/k.{vi,en}.ts` | T09, T09b | T01, T16 |
 | new `i18n/settings/rs*.{vi,en}.ts` | T06a–T08a | T01 rewords every fragment (strings only) |
 | `src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts` | T08b | T11 |
 | `features/team/MeetingView.tsx` | T07b | possibly T04 (its component list was cut off in my read; unverified) |
