@@ -323,7 +323,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-RS-23 | ui/src/features/team/MeetingView.terminal.test.tsx::digits_typed_in_a_member_terminal_reach_the_terminal<br>ui/src/ui/hotkeys.test.tsx::plain_keys_typed_in_a_terminal_reach_the_terminal: %s<br>ui/src/ui/hotkeys.test.tsx::in_terminal_option_takes_the_terminals_own_plain_key: %s<br>ui/src/ui/hotkeys.test.tsx::terminal_plain_key_guard_follows_saved_bindings<br>ui/src/ui/hotkeys.test.tsx::rebound_combinations_keep_terminal_policy: %s<br>ui/src/ui/hotkeys.test.tsx::ctrl_b_typed_in_a_terminal_reaches_the_terminal: %s<br>ui/src/ui/hotkeys.test.tsx::the_terminal_keeps_ctrl_b_whatever_action_it_is_bound_to: %s<br>ui/src/ui/hotkeys.test.tsx::in_terminal_option_can_take_its_own_ctrl_b: %s<br>ui/src/ui/hotkeys.test.tsx::ctrl_b_modifier_variants_keep_terminal_policy: %s |
 | S-RS-24 | ui/src/features/chat/ChatView.test.tsx::card_does_not_take_the_cursor_from_a_box_in_use: %s<br>ui/src/features/chat/ChatView.test.tsx::card_does_not_take_the_cursor_during_ime_composition: %s<br>ui/src/features/chat/ChatView.test.tsx::card_takes_the_cursor_from_an_idle_empty_box: %s<br>ui/src/features/chat/ChatView.test.tsx::card_focus_counts_the_last_box_key: %s<br>ui/src/features/chat/ChatView.test.tsx::card_focus_resumes_after_the_box_is_idle<br>ui/src/features/chat/ChatView.test.tsx::card_does_not_take_another_chats_box<br>ui/src/features/chat/ChatView.test.tsx::question_focus_does_not_answer_an_older_permission: %s<br>ui/src/features/chat/ChatView.test.tsx::permission_keys_find_the_permission_beside_a_question_with_the_same_id<br>ui/src/features/chat/ChatView.test.tsx::resolved_question_leaves_the_pending_permission_reachable: %s |
 | S-RS-25 | crates/ac-core/src/sessions/terminal.rs::app_tmux_takes_no_prefix_key<br>crates/ac-core/src/sessions/terminal.rs::pane_shell_drops_the_app_tmux_variables |
-| S-RS-26 | **ACCEPTED GAP**: Accepted gap: planned in M21-T09c |
+| S-RS-26 | crates/ac-core/src/sessions/terminal.rs::blank_pane_starts_the_users_login_shell<br>crates/ac-core/src/sessions/terminal.rs::blank_pane_falls_back_to_sh_without_a_usable_login_shell |
 
 ## Accepted gaps
 
@@ -412,7 +412,6 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-RS-20: Accepted gap: planned in M21-T08a
 - S-RS-21: Accepted gap: planned in M21-T08a
 - S-RS-22: Accepted gap: planned in M21-T08b
-- S-RS-26: Accepted gap: planned in M21-T09c
 - S-VI-1: Accepted gap: planned in M20-T02, M20-T03, M20-T19
 - S-VI-2: Accepted gap: planned in M20-T04
 - S-VI-3: Accepted gap: planned in M20-T02, M20-T03, M20-T07
