@@ -27,7 +27,7 @@ it("renders the Agents groups in order (single-row settings share one untitled g
   await screen.findByLabelText("Default agent");
   expect([...container.querySelectorAll("[data-settings-group-heading]")].map(node => node.textContent)).toEqual([
     // S-SE-12 adds session naming and S-SE-5 new-session defaults through pane contributions.
-    "Permissions", "Installed", "Executable paths", "Keep computer awake", "Session names", "Launch environment", "New sessions",
+    "Permission mode", "Installed", "Executable paths", "Keep computer awake", "Session names", "Launch environment", "New sessions",
   ]);
   for (const entry of pane.entries) {
     expect(entry.descKey, entry.id).toBeTruthy();
@@ -37,7 +37,7 @@ it("renders the Agents groups in order (single-row settings share one untitled g
     expect(row?.querySelector(".settings-description"), entry.id).not.toBeNull();
   }
   expect(screen.getByRole("radiogroup", { name: "Open agents as" })).toBeInTheDocument();
-  expect(screen.getByLabelText("Claude Code starts in")).toHaveClass("select");
+  expect(screen.getByLabelText("Claude Code permission mode")).toHaveClass("select");
 });
 
 // S-SE-4

@@ -158,7 +158,7 @@ it("count_changed shows the new list and sends its new count only after two more
   await user.click(dialog.getByRole("button", { name: /^Dừng/ }));
   await user.click(dialog.getByRole("button", { name: "Bấm lần nữa để dừng" }));
   expect(await dialog.findByText("Phiên vừa mở")).toBeVisible();
-  expect(dialog.getByText(/2 phiên của app/)).toBeVisible();
+  expect(dialog.getByText(/2 phiên của ứng dụng/)).toBeVisible();
   await user.click(dialog.getByRole("button", { name: /^Dừng/ }));
   expect(stop).toHaveBeenCalledTimes(1);
   await user.click(dialog.getByRole("button", { name: "Bấm lần nữa để dừng" }));
@@ -186,7 +186,7 @@ it("imports a picked tar to a new name with the default folder", async () => {
   const dialog = within(screen.getByRole("dialog"));
   await user.type(dialog.getByRole("textbox", { name: "Tên distro mới" }), "Ubuntu-new");
   expect(dialog.getByRole("button", { name: "Nhập" })).toBeDisabled();
-  await user.click(dialog.getByRole("button", { name: "Chọn file .tar…" }));
+  await user.click(dialog.getByRole("button", { name: "Chọn tệp .tar…" }));
   expect(pick).toHaveBeenCalledOnce();
   await user.click(dialog.getByRole("button", { name: "Nhập" }));
   await waitFor(() => expect(imp).toHaveBeenCalledWith("Ubuntu-new", "C:\\exports\\Ubuntu.tar", null));
@@ -279,8 +279,8 @@ it("a non-tar picker result keeps import disabled", async () => {
   await user.click(screen.getByRole("button", { name: "Nhập…" }));
   const dialog = within(screen.getByRole("dialog"));
   await user.type(dialog.getByRole("textbox", { name: "Tên distro mới" }), "New-distro");
-  await user.click(dialog.getByRole("button", { name: "Chọn file .tar…" }));
-  expect(await dialog.findByRole("alert")).toHaveTextContent("Chọn đúng một file .tar");
+  await user.click(dialog.getByRole("button", { name: "Chọn tệp .tar…" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent("Chọn đúng một tệp .tar");
   expect(dialog.getByRole("button", { name: "Nhập" })).toBeDisabled();
 });
 
@@ -319,7 +319,7 @@ it("empty import name has a neutral hint and a single tar hint", async () => {
   expect(input).toHaveAttribute("autocomplete", "off");
   expect(input).toHaveAttribute("spellcheck", "false");
   expect(input).toHaveAccessibleDescription(/Chữ không dấu/);
-  expect(dialog.getAllByText("Chưa chọn file .tar.")).toHaveLength(1);
+  expect(dialog.getAllByText("Chưa chọn tệp .tar.")).toHaveLength(1);
   expect(dialog.getByRole("button", { name: "Nhập" })).toBeDisabled();
 });
 
@@ -331,12 +331,12 @@ it("only known available states have actions and badges stay beside the name", a
   for (const name of ["Installing", "Unknown"]) {
     const row = (await screen.findByText(name)).closest(".settings-field")!;
     expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
-    expect(within(row as HTMLElement).getByRole("status")).toHaveTextContent("Distro đang cài đặt hoặc chưa rõ trạng thái.");
+    expect(within(row as HTMLElement).getByRole("status")).toHaveTextContent("Distro đang cài hoặc chưa rõ trạng thái.");
     expect(row).not.toHaveTextContent("WSL");
   }
   const title = screen.getByText("Ubuntu").parentElement!;
   expect(within(title).getByText("Đang chạy")).toHaveClass("badge-success");
-  expect(within(title).getByText("Máy của app")).toBeVisible();
+  expect(within(title).getByText("Máy của ứng dụng")).toBeVisible();
   expect(within(title).getByText("Mặc định")).toBeVisible();
 });
 
@@ -435,7 +435,7 @@ it("a session-free distro has no disconnect list", async () => {
   await screen.findByText("Ubuntu");
   await user.click(screen.getByRole("button", { name: /^Dừng Ubuntu/ }));
   const dialog = within(screen.getByRole("alertdialog"));
-  expect(await dialog.findByText("App không có phiên nào trong distro này.")).toBeVisible();
+  expect(await dialog.findByText("Ứng dụng không có phiên nào trong distro này.")).toBeVisible();
   expect(dialog.queryByRole("list")).toBeNull();
 });
 
@@ -450,7 +450,7 @@ it("import success focuses the job status when its distro is not listed yet", as
   await user.click(screen.getByRole("button", { name: "Nhập…" }));
   const dialog = within(screen.getByRole("dialog"));
   await user.type(dialog.getByRole("textbox"), "New");
-  await user.click(dialog.getByRole("button", { name: "Chọn file .tar…" }));
+  await user.click(dialog.getByRole("button", { name: "Chọn tệp .tar…" }));
   await user.click(dialog.getByRole("button", { name: "Nhập" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByRole("status")).toHaveFocus();

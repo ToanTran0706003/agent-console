@@ -170,12 +170,17 @@ The app keeps every feature. What changes is how each screen looks, where each c
 
 > NOTE (27/11, CEO): six notice keys, not four: + notice.sw_mode_mapped and notice.sw_resume_failed (M15, dormant), placeholder-free like the others.
 
+> NOTE (27/11, CEO 16:03): two narrow test adaptations approved. `AgentModes.test.tsx:59` searches the renamed label `permission mode` instead of `starts in`. `StopLeadDialog.test.tsx:56,269` scopes its two global confirmation queries to the open dialog because the required “Dừng cả nhóm” label also names a toolbar button. Every other interaction/state/API/keyboard assertion stays unchanged; no production or keyword changes.
+
+> NOTE (CEO review r0, 27/11 16:07): Database server keeps “máy chủ” in its six existing keys, with explicit glossary-guard exceptions and the contextual row in `docs/design/GLOSSARY.md`. English panel transparency keeps its meaning; RAM threshold keeps GB; SSH empty copy covers zero configured aliases; backup copy quotes “Missing” and preserves the skipped-worktree reason; the app-data error uses natural English. Appendix B is corrected below.
+
 **Files:**
 - `ui/src/i18n/vi.ts` and `ui/src/i18n/en.ts`.
 - `ui/src/i18n/settings/*.{vi,en}.ts` and `ui/src/i18n/db/*.{vi,en}.ts`: strings only (the Database strings moved to
   `i18n/db/` with M17; `i18n/index.ts` loads `settings/` and `db/index.ts` loads `db/`).
 - `ui/src/i18n/i18n.test.ts`.
 - `crates/ac-core/tests/source_guards.rs`.
+- `docs/design/GLOSSARY.md`: distinguish the Database server from the app's hosts (CEO review r0).
 - Tests that pin a changed string: update the expected text only.
 
 **Depends:** T00.
@@ -189,9 +194,10 @@ The app keeps every feature. What changes is how each screen looks, where each c
   - `«` or `»`. Use “ ” instead.
   - a key combo written `Ctrl K`. Write `Ctrl+K` instead.
 - **`source_guards.rs::notice_keys_are_translated`** collects every `"notice.…"` literal in the non-test code of `crates/ac-core/src` and `src-tauri/src`. Each key must have a value in vi (`vi.ts` or a `settings/*.vi.ts`) and in en.
-  - Red today on four keys:
+  - Red on six keys (CEO inventory correction, 27/11):
     - `notice.base_refresh_failed` (`sessions/hooks/worktree.rs:82`). It is shown raw by `noticeText()` (`features/chat/group.ts:440`).
     - `notice.aim_invalid_problem`, `notice.aim_invalid_peers` and `notice.aim_invalid_round_limit` (`meeting/model.rs:58,65,68`). These are `CoreError::Invalid` payloads that M12's UI will translate.
+    - `notice.sw_mode_mapped` and `notice.sw_resume_failed` (`sessions/runtime_chat/mod.rs:1929,1958`), from dormant M15. Translate them without a guard exception or a runtime/parser change.
 - **The rule comment at line 4 of `vi.ts`** becomes:
 
   > Address the user as "bạn". Keep in English: agent, commit, push, merge, worktree, repo, model, token, test, build. Translate: branch → nhánh, file → tệp, app → ứng dụng, install → cài.
@@ -1312,17 +1318,19 @@ At 3:1:
 | `settings.pane.general.description` | Lời nhắc cấp quyền và các tuỳ chọn ứng dụng. | Hỏi cấp quyền, xác nhận và mở thư mục. |
 | `settings.wc.branchNote` | Nhánh đã gộp được xoá cùng worktree. Nhánh chưa gộp được giữ lại. | Nhánh đã merge bị xoá cùng worktree; nhánh chưa merge được giữ. |
 | `settings.g1.branchTemplate` | Mẫu lệnh đặt tên nhánh | Mẫu lời nhắc đặt tên nhánh |
-| `settings.bg.panel` | Khung trong suốt hơn | Độ trong suốt của khung |
+| `settings.bg.panel` | Khung trong suốt hơn | Độ trong suốt của khung; en: Panel transparency (CEO review r0) |
 | `settings.bg.dim` | Độ phủ nền | Làm nhạt ảnh |
-| `vm21.noSsh` | Tệp cấu hình SSH không có bí danh nào chưa được thêm. | Mọi bí danh SSH đều đã được thêm. |
-| `op16.description` | …Bản Thiếu bỏ sót worktree nên không dùng được. | Sao lưu công việc và distro. Bản “Thiếu” không dùng được. |
-| `ub23.ramGb` | RAM tối thiểu (GB) | Ngưỡng cảnh báo RAM |
-| `notice.base_refresh_failed` (new) | – | Không làm mới được nhánh gốc {base}: {detail}. Phiên vẫn chạy trên bản cũ. |
+| `vm21.noSsh` | Tệp cấu hình SSH không có bí danh nào chưa được thêm. | Không còn bí danh SSH nào để thêm. (CEO review r0) |
+| `op16.description` | …Bản Thiếu bỏ sót worktree nên không dùng được. | Sao lưu công việc và distro. Bản “Thiếu” bỏ sót worktree nên không dùng được. (CEO review r0) |
+| `ub23.ramGb` | RAM tối thiểu (GB) | Ngưỡng cảnh báo RAM (GB) (CEO review r0) |
+| `notice.base_refresh_failed` (new) | – | Không cập nhật được nhánh gốc. Phiên này bắt đầu từ bản đang có trên máy. |
 | `notice.aim_invalid_problem` (new) | – | Hãy viết vấn đề cần bàn. |
 | `notice.aim_invalid_peers` (new) | – | Phòng họp cần cả Claude và Codex. |
 | `notice.aim_invalid_round_limit` (new) | – | Số vòng phải từ 1 đến giới hạn trong Cài đặt. |
+| `notice.sw_mode_mapped` (new, dormant M15) | – | Đã điều chỉnh chế độ quyền cho agent mới. |
+| `notice.sw_resume_failed` (new, dormant M15) | – | Không mở lại được cuộc trò chuyện đã lưu. Agent trước đó vẫn được chọn. |
 
-T01 checks the placeholders of the four new notice keys against the Rust payloads (`worktree.rs:82`, `meeting/model.rs`) before writing the text.
+T01 checks the placeholders of the six new notice keys against the Rust payloads (`worktree.rs:82`, `meeting/model.rs`, `runtime_chat/mod.rs`) before writing the text. CEO correction (27/11): the core sends no base or detail for `base_refresh_failed`; naming the branch needs a core change outside this release. The switch-mode payload has two pipe-delimited modes, but `noticeText` only supports `handle`, so both dormant M15 notices are placeholder-free too.
 
 ## Appendix C — Component specs (from the mocks)
 

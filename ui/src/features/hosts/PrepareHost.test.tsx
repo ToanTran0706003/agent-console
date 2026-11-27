@@ -58,7 +58,7 @@ it("only fixable missing keys are offered and sent", async () => {
 it("sudo none offers copy commands and no install button", async () => {
   await setup(api => { api.seed.provisionReports!["wsl:Ubuntu"]!.items.find(i => i.key === "sudo")!.detail = "none"; });
   expect(screen.queryByRole("button", { name: "Cài phần còn thiếu" })).toBeNull();
-  expect(screen.getByText("Cài đặt cần quyền sudo. Sao chép lệnh và nhờ người có quyền chạy trên máy này.")).toBeVisible();
+  expect(screen.getByText("Việc cài cần quyền sudo. Sao chép lệnh và nhờ người có quyền chạy trên máy này.")).toBeVisible();
   expect(screen.getByText("sudo apt-get update && sudo apt-get install --no-upgrade tmux")).toBeVisible();
 });
 // S-OPS-1
@@ -75,7 +75,7 @@ it("no password field anywhere and install terminal notice is shown", async () =
   const { user, install } = await setup();
   await installNow(user);
   await waitFor(() => expect(install).toHaveBeenCalledTimes(1));
-  expect(screen.getByText("Gõ mật khẩu sudo vào terminal bên dưới; app không lưu mật khẩu.")).toBeVisible();
+  expect(screen.getByText("Gõ mật khẩu sudo vào terminal bên dưới; ứng dụng không lưu mật khẩu.")).toBeVisible();
   const panel = screen.getByRole("dialog", { name: "Ubuntu" });
   expect(panel.querySelector('input[type="password"], input[name*="password"], input[autocomplete*="password"]')).toBeNull();
   expect(panel.querySelectorAll("input")).toHaveLength(0);
@@ -145,7 +145,7 @@ it("copy-only quick terminal uses the existing panel terminal", async () => {
 // S-OPS-2
 it("stopped WSL does not run a check or start a distro", async () => {
   const { check, install } = await setup(api => { api.seed.monitorSnapshots.find(h => h.host_id === "wsl:Ubuntu")!.state = "stopped"; }, false);
-  expect(await screen.findByText("Khởi động distro trước (Cài đặt › Máy chủ › WSL)")).toBeVisible();
+  expect(await screen.findByText("Khởi động distro trước (Cài đặt › Máy › WSL)")).toBeVisible();
   expect(check).not.toHaveBeenCalled();
   expect(install).not.toHaveBeenCalled();
 });
@@ -188,7 +188,7 @@ it("sudo none says nothing about installing when nothing installable is missing"
     items.find(i => i.key === "sudo")!.detail = "none";
     Object.assign(items.find(i => i.key === "tmux")!, { state: "ready" });
   });
-  expect(screen.queryByText("Cài đặt cần quyền sudo. Sao chép lệnh và nhờ người có quyền chạy trên máy này.")).toBeNull();
+  expect(screen.queryByText("Việc cài cần quyền sudo. Sao chép lệnh và nhờ người có quyền chạy trên máy này.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Cài phần còn thiếu" })).toBeNull();
 });
 // S-OPS-2

@@ -13,14 +13,18 @@ test("vi_strings_follow_the_glossary", () => {
     { pattern: /đang chờ bạn/iu, use: "Cần bạn" },
     { pattern: /quyền thực thi|chế độ (?:khởi động|khởi chạy)|bắt đầu ở chế độ/iu, use: "Chế độ quyền" },
     { pattern: /kho (?:mã|git)/iu, use: "repo" },
-    { pattern: /máy chủ(?! SSH)/iu, use: "máy; máy chủ SSH", allow: ["notice.codex_elicitation_declined"] }, // MCP server is not a host.
+    { pattern: /máy chủ(?! SSH)/iu, use: "máy; máy chủ SSH", allow: [
+      "notice.codex_elicitation_declined", "db.query.writeWarning", "db.conn.host", "db.conn.ssl.verify-full",
+      "db.conn.writeConfirm", "db.error.connect", "db.error.server",
+    ] }, // MCP and Database servers are not the app's hosts.
     { pattern: /(?<![\p{L}\p{N}_])app(?![\p{L}\p{N}_])/iu, use: "ứng dụng" },
     { pattern: /(?<![\p{L}\p{N}_./-])file(?![\p{L}\p{N}_-]|\.\p{L})/iu, use: "tệp" },
     { pattern: /mô hình/iu, use: "model" },
     { pattern: /(?<![\p{L}\p{N}_])branch(?![\p{L}\p{N}_])/iu, use: "nhánh", allow: ["create.branchNamePh", "settings.g1.commit_messageTemplateDescription"] }, // Branch-name examples and template variables stay literal.
     { pattern: /gộp/iu, use: "merge", allow: ["addProject.groupText", "settings.s.projectLimit"] }, // Grouping is not Git merging.
     { pattern: /đẩy/iu, use: "push" },
-    { pattern: /(?:đã|đang|chưa|hãy|cần|gỡ|khi|để|trình|terminal|được|danh sách) cài đặt/iu, use: "cài (cài đặt names Settings)" },
+    { pattern: /(?:đã|đang|chưa|hãy|cần|gỡ|khi|để|trình|terminal|được|danh sách) cài đặt/iu, use: "cài (cài đặt names Settings)", allow: ["settings.bg.error.save", "error.background.save"] }, // Saving settings is not installing a program.
+    { pattern: /yêu cầu đầu tiên/iu, use: "tin nhắn đầu tiên" },
     { pattern: /khởi động(?! lại)/iu, use: "khởi chạy", allow: [
       "op14.stopped", "op15.description", "op15.start", "op15.kind.distro_start", "op15.error.distro_not_stopped",
       "op15.error.distro_start_failed", "op15.starting", "ub21.startWsl", "ub21.startWslAll", "ub21.startWslTeam",

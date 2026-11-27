@@ -253,7 +253,7 @@ it("confirms deletion inside the dialog before reporting the deleted id", async 
   click("Xoá kết nối");
   const confirm = screen.getByRole("alert");
   expect(confirm.querySelector(".db-environment-prod")).toHaveTextContent("PROD");
-  expect(confirm).toHaveTextContent(`Xoá kết nối «${connection!.name}»? Mật khẩu đã lưu và lịch sử truy vấn của nó cũng bị xoá.`);
+  expect(confirm).toHaveTextContent(`Xoá kết nối “${connection!.name}”? Mật khẩu đã lưu và lịch sử truy vấn của nó cũng bị xoá.`);
   expect(remove).not.toHaveBeenCalled();
   fireEvent.click(within(confirm).getByRole("button", { name: "Xoá" }));
   await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(connection!.id));

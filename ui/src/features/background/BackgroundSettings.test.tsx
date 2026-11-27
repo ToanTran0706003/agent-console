@@ -108,7 +108,7 @@ describe("the empty group", () => {
     expect(within(imageRow()).getByRole("img", { name: "Xem trước ảnh nền" })).toBeInTheDocument();
     expect(within(row("fit")).getByText("Vị trí ảnh")).toBeInTheDocument();
     expect(within(row("fit")).getByRole("radio", { name: "Vừa khung" })).toBeInTheDocument();
-    expect(within(row("dim")).getByText("Độ phủ nền")).toBeInTheDocument();
+    expect(within(row("dim")).getByText("Làm nhạt ảnh")).toBeInTheDocument();
     expect(within(row("blur")).getByText("Làm nhoè ảnh")).toBeInTheDocument();
     expect(within(imageRow()).getByRole("button", { name: "Xoá" })).toBeInTheDocument();
     // no key leaks through as text
@@ -440,7 +440,7 @@ describe("Fade", () => {
   it("is a 0 to 80 slider with its value shown, a label and a description", async () => {
     setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     expect(slider).toHaveAttribute("min", "0");
     expect(slider).toHaveAttribute("max", "80");
     expect(slider).toHaveAttribute("step", "1");
@@ -457,7 +457,7 @@ describe("Fade", () => {
   it("previews while it is dragged without saving, and writes the whole block on release", async () => {
     const { api } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     fireEvent.change(slider, { target: { value: "55" } });
     expect(row("dim").querySelector("output")).toHaveTextContent("55%");
     expect(document.documentElement.style.getPropertyValue("--bg-dim")).toBe("55%");
@@ -477,7 +477,7 @@ describe("Fade", () => {
   it.each([["key release", (slider: HTMLElement) => fireEvent.keyUp(slider, { key: "ArrowRight" })], ["blur", (slider: HTMLElement) => fireEvent.blur(slider)]])("also commits on %s", async (_how, release) => {
     const { api } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     fireEvent.change(slider, { target: { value: "41" } });
     release(slider);
     await waitFor(() => expect(api.seed.settings.background.dim).toBe(41));
@@ -488,7 +488,7 @@ describe("Fade", () => {
   it("falls back to the saved value, in the control and in the preview, when the save fails", async () => {
     const { api } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     api.failNext("settingsSet", "disk is full");
     fireEvent.change(slider, { target: { value: "70" } });
     fireEvent.pointerUp(slider);
@@ -501,7 +501,7 @@ describe("Fade", () => {
   it("keeps a drag that is newer than a save when the reply to that save lands in the middle of it", async () => {
     const { api } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     const real = api.settingsSet.bind(api);
     let answer!: () => void;
     const held = new Promise<void>(resolve => { answer = resolve; });
@@ -524,7 +524,7 @@ describe("Fade", () => {
   it("keeps the newest value when two saves are on their way and the first one is answered", async () => {
     const { api } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     const real = api.settingsSet.bind(api);
     const answers: (() => void)[] = [];
     vi.spyOn(api, "settingsSet").mockImplementation(async patch => { await new Promise<void>(resolve => answers.push(resolve)); return real(patch); });
@@ -548,7 +548,7 @@ describe("Fade", () => {
   it("when the save of an older value fails, the drag that came after it stays and can still be saved", async () => {
     const { api } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     let refuse!: () => void;
     const held = new Promise<void>(resolve => { refuse = resolve; });
     vi.spyOn(api, "settingsSet").mockImplementationOnce(async () => { await held; throw new Error("disk is full"); });
@@ -571,7 +571,7 @@ describe("Fade", () => {
   it("when the older of two saves is refused and the newer one is stored, nothing is saved twice", async () => {
     const { api } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     let refuse!: () => void;
     const held = new Promise<void>(resolve => { refuse = resolve; });
     vi.spyOn(api, "settingsSet").mockImplementationOnce(async () => { await held; throw new Error("disk is full"); });
@@ -592,7 +592,7 @@ describe("Fade", () => {
   it("leaves no stale preview behind when it goes away mid-drag", async () => {
     const { rerender } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     fireEvent.change(slider, { target: { value: "62" } });
     expect(document.documentElement.style.getPropertyValue("--bg-dim")).toBe("62%");
     rerender(<BackgroundLayer />);
@@ -603,7 +603,7 @@ describe("Fade", () => {
   it("follows a change of the stored value made elsewhere", async () => {
     const { api } = setup(still);
     await ready();
-    const slider = await dim().findByRole("slider", { name: "Fade" });
+    const slider = await dim().findByRole("slider", { name: "Dim the image" });
     act(() => useSettings.getState().set({ ...api.seed.settings, background: { ...still, dim: 10 } }));
     expect(slider).toHaveValue("10");
     expect(row("dim").querySelector("output")).toHaveTextContent("10%");

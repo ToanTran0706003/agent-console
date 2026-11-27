@@ -15,7 +15,7 @@ export default {
   "db.export.close": "Đóng",
   "db.export.running": "Đang xuất… {elapsed}",
   "db.export.cancel": "Huỷ",
-  "db.export.cancelled": "Đã huỷ xuất. File đang ghi dở đã được xoá.",
+  "db.export.cancelled": "Đã huỷ xuất. Tệp đang ghi dở đã được xoá.",
   "db.export.done": "Đã xuất {rows} dòng ({mb} MB)",
   "db.export.openFolder": "Mở thư mục",
 };

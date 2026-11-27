@@ -20,7 +20,7 @@ export default {
   "settings.bg.fit.contain": "Fit",
   "settings.bg.fit.tile": "Tile",
   "settings.bg.fit.center": "Center",
-  "settings.bg.dim": "Fade",
+  "settings.bg.dim": "Dim the image",
   "settings.bg.panel": "Panel transparency",
   "settings.bg.panelDescription": "Makes the panels behind the text more see-through so more of the picture shows. 0 is the default and the easiest to read.",
   "settings.bg.panelWarning": "Text may be hard to read over very bright or very dark parts of the picture.",

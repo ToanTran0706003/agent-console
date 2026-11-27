@@ -254,10 +254,8 @@ fn no_symbolic_links() {
 #[test]
 fn notice_keys_are_translated() {
     let literal = regex::Regex::new(r#""(notice\.[a-z0-9_.]+)(?:"|\|)"#).unwrap();
-    let translation = regex::Regex::new(
-        r#"(?m)^\s*"(notice\.[a-z0-9_.]+)":\s*"([^"\r\n]+)""#,
-    )
-    .unwrap();
+    let translation =
+        regex::Regex::new(r#"(?m)^\s*"(notice\.[a-z0-9_.]+)":\s*"([^"\r\n]+)""#).unwrap();
     let keys: BTreeSet<String> = shipped_lines()
         .iter()
         .flat_map(|(_, _, line)| {
@@ -268,7 +266,10 @@ fn notice_keys_are_translated() {
                 .collect::<Vec<_>>()
         })
         .collect();
-    assert!(!keys.is_empty(), "the guard must find the shipped notice keys");
+    assert!(
+        !keys.is_empty(),
+        "the guard must find the shipped notice keys"
+    );
     let root = repo().join("ui/src/i18n");
     let mut missing = Vec::new();
     for language in ["vi", "en"] {

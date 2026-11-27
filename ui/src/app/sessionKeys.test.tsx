@@ -351,14 +351,14 @@ test("a bound new Claude session keeps Claude after adding a project from Create
     api.seed.scans[path] = { kind: "repo", path, name: "fresh", repos: [{ name: "fresh", path, default_branch: "main" }] };
   });
   press({ key: "F8", ctrlKey: true, shiftKey: true });
-  const create = within(await screen.findByRole("dialog", { name: "Tạo worktree" }));
+  const create = within(await screen.findByRole("dialog", { name: "Phiên mới" }));
   expect(create.getByRole("combobox", { name: "Agent" })).toHaveValue("claude");
 
   await user.click(create.getByRole("button", { name: "Thêm dự án" }));
   const add = within(await screen.findByRole("dialog", { name: "Thêm dự án" }));
   await user.click(add.getByRole("button", { name: /Duyệt thư mục/ }));
 
-  const reopened = within(await screen.findByRole("dialog", { name: "Tạo worktree" }));
+  const reopened = within(await screen.findByRole("dialog", { name: "Phiên mới" }));
   const project = within(reopened.getByRole("combobox", { name: "Dự án" }));
   expect(await project.findByRole("option", { name: "fresh", selected: true })).toBeInTheDocument();
   expect(reopened.getByRole("combobox", { name: "Agent" })).toHaveValue("claude");

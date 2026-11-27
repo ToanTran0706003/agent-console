@@ -13,7 +13,7 @@ export default {
   "settings.q.saved": "Lệnh đã lưu",
   "settings.q.addTitle": "Thêm lệnh nhanh",
   "settings.q.editTitle": "Sửa lệnh nhanh",
-  "settings.q.formDescription": "Từ bảng lệnh, chạy lệnh trong terminal đang mở hoặc khởi động agent với lời nhắc đã lưu.",
+  "settings.q.formDescription": "Từ bảng lệnh, chạy lệnh trong terminal đang mở hoặc khởi chạy agent với lời nhắc đã lưu.",
   "settings.q.label": "Tên",
   "settings.q.labelDescription": "Tên ngắn hiển thị trong danh sách và bảng lệnh.",
   "settings.q.kind": "Loại",
@@ -61,5 +61,5 @@ export default {
   "settings.q.run": "Chạy lệnh nhanh",
   "settings.q.noTerminal": "Mở một phiên terminal trước khi chạy lệnh nhanh.",
   "settings.q.noProject": "Mở một phiên trong dự án trước khi chạy lời nhắc cho agent.",
-  "settings.q.starting": "Đang khởi động {agent}…",
+  "settings.q.starting": "Đang khởi chạy {agent}…",
 };

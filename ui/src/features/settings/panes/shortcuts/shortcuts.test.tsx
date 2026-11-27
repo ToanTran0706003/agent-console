@@ -527,7 +527,7 @@ it("shows who owns a conflicting chord and blocks saving it", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
   await user.click(await screen.findByRole("button", { name: `Change shortcut for ${PALETTE}` }));
   fireEvent.keyDown(change(), { key: "n", ctrlKey: true });
-  expect(screen.getByRole("alert")).toHaveTextContent("Used by Create worktree");
+  expect(screen.getByRole("alert")).toHaveTextContent("Used by Create new session");
   expect(api.calls.filter(c => c.name === "settingsSet")).toHaveLength(0);
 });
 
@@ -577,7 +577,7 @@ it("filters unassigned rows, searches in both languages and saves terminal polic
   await user.click(screen.getByRole("radio", { name: "All" }));
   await user.type(screen.getByRole("searchbox", { name: "Find shortcuts" }), "bảng lệnh");
   expect(screen.getByText(PALETTE)).toBeInTheDocument();
-  expect(screen.getByText("Create worktree")).not.toBeVisible();
+  expect(screen.getByText("Create new session")).not.toBeVisible();
   await user.click(screen.getByRole("radio", { name: "Terminal first" }));
   await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ shortcuts: { bindings: {}, terminal_policy: "terminal_first" } }] }));
 });
@@ -601,10 +601,10 @@ it("modified/conflict filters reflect persisted bindings and all rows have bilin
   act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { bindings: { palette: ["Ctrl+N"] }, terminal_policy: "app_first" } }));
   await user.click(screen.getByRole("radio", { name: "Modified" }));
   expect(screen.getByText(PALETTE)).toBeInTheDocument();
-  expect(screen.getByText("Create worktree")).not.toBeVisible();
+  expect(screen.getByText("Create new session")).not.toBeVisible();
   await user.click(screen.getByRole("radio", { name: "Conflicts" }));
   expect(screen.getByText(PALETTE)).toBeInTheDocument();
-  expect(screen.getByText("Create worktree")).toBeInTheDocument();
+  expect(screen.getByText("Create new session")).toBeInTheDocument();
   expect(screen.getByText("Toggle sidebar")).not.toBeVisible();
   const entries = settingsRegistry.panes.find(p => p.id === "shortcuts")!.entries;
   expect(entries).toHaveLength(20);

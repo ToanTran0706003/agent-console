@@ -28,7 +28,7 @@ test("sessions_failure_keeps_shell_and_offers_retry", async () => {
   const failure = within(sidebar!).getByRole("alert");
   expect(failure).toHaveTextContent("Không tải được phiên");
   expect(within(failure).getByRole("button", { name: "Thử lại" })).toHaveFocus();
-  expect(within(sidebar!).getByText("Máy chủ")).toBeVisible();
+  expect(within(sidebar!).getByText("Máy")).toBeVisible();
 });
 
 // S-GL-12
@@ -39,10 +39,10 @@ test("hosts_failure_is_local", async () => {
 
   const sidebar = screen.queryByRole("navigation");
   expect(sidebar, "a failed host list should leave the sidebar mounted").toBeInTheDocument();
-  expect(within(sidebar!).getByText("Máy chủ")).toBeVisible();
-  expect(within(sidebar!).getByRole("button", { name: "Tạo worktree mới cho Project A" })).toBeVisible();
+  expect(within(sidebar!).getByText("Máy")).toBeVisible();
+  expect(within(sidebar!).getByRole("button", { name: "Tạo phiên mới cho Project A" })).toBeVisible();
   const failure = within(sidebar!).getByRole("alert");
-  expect(failure).toHaveTextContent("Không tải được máy chủ");
+  expect(failure).toHaveTextContent("Không tải được máy");
   expect(within(failure).getByRole("button", { name: "Thử lại" })).toHaveFocus();
 });
 
@@ -100,7 +100,7 @@ test("settings_failure_offers_restart_and_copy", async () => {
   expect(actions.getAllByRole("heading")).toHaveLength(1);
   expect(actions.getByRole("heading", { name: "Không mở được dữ liệu của ứng dụng" }).querySelector("svg")).toBeInTheDocument();
   expect(actions.getByText("Không đọc hoặc ghi được tệp").tagName).toBe("P");
-  const restart = actions.queryByRole("button", { name: "Khởi động lại app" });
+  const restart = actions.queryByRole("button", { name: "Khởi động lại ứng dụng" });
   expect(restart, "the fatal startup screen should offer to restart the app").toBeInTheDocument();
   expect(screen.queryByRole("navigation")).toBeNull();
   await user.click(actions.getByText("Chi tiết"));
@@ -221,8 +221,8 @@ test("about_explains_a_disabled_data_folder_button", async () => {
 
   const open = screen.getByRole("button", { name: "Mở thư mục dữ liệu" });
   expect(open).toBeDisabled();
-  expect(open).toHaveAccessibleDescription("Chưa đọc được thư mục dữ liệu. Khởi động lại app để thử lại.");
-  expect(screen.getByText("Chưa đọc được thư mục dữ liệu. Khởi động lại app để thử lại.")).toBeVisible();
+  expect(open).toHaveAccessibleDescription("Chưa đọc được thư mục dữ liệu. Khởi động lại ứng dụng để thử lại.");
+  expect(screen.getByText("Chưa đọc được thư mục dữ liệu. Khởi động lại ứng dụng để thử lại.")).toBeVisible();
 });
 
 // S-GL-12
@@ -268,7 +268,7 @@ test("pending_or_failed_sessions_hide_totals_and_empty_lists", async () => {
   expect(project).not.toHaveAccessibleName(/\d+ phiên/);
   expect(sidebar.getByRole("button", { name: /^Máy này ·/ })).not.toHaveAccessibleName(/\d+ phiên/);
   expect(sidebar.queryByText("Chưa có phiên")).toBeNull();
-  expect(sidebar.getByRole("button", { name: "Tạo worktree mới cho Project A" })).toBeVisible();
+  expect(sidebar.getByRole("button", { name: "Tạo phiên mới cho Project A" })).toBeVisible();
   await act(async () => { pending.reject("[io] Could not read saved sessions"); });
   expect(sidebar.queryByText("Chưa có phiên")).toBeNull();
   const session = { ...api.seed.sessions[0]!, state: "needs_permission", unread: true } as const;
@@ -329,7 +329,7 @@ test("shell_only_invites_the_first_project_after_an_empty_success", async () => 
   const { user } = renderWithApi(<App />, api);
   await screen.findByRole("navigation");
   const shell = within(screen.getByTestId("shell-empty"));
-  const hint = "Nhấn Ctrl N để tạo phiên mới";
+  const hint = "Nhấn Ctrl+N để tạo phiên mới";
   expect(shell.queryByRole("heading", { name: "Thêm dự án đầu tiên" })).toBeNull();
   expect.soft(shell.queryByText(hint), "creation hint while loading projects").toBeVisible();
   await act(async () => { pending.reject("[io] Could not read saved projects"); });
@@ -347,7 +347,7 @@ test("shell_offers_a_new_session_with_a_creation_only_hint_after_session_failure
   await act(async () => { renderWithApi(<App />, api); });
   const shell = within(screen.getByTestId("shell-empty"));
   expect(shell.getByRole("button", { name: "Phiên mới" })).toBeVisible();
-  expect(shell.queryByText("Nhấn Ctrl N để tạo phiên mới")).toBeVisible();
+  expect(shell.queryByText("Nhấn Ctrl+N để tạo phiên mới")).toBeVisible();
 });
 
 // S-GL-12
@@ -401,7 +401,7 @@ test("retry_reloads_only_that_store", async () => {
   expect(retry).toHaveFocus();
   await user.click(retry!);
 
-  expect(await screen.findByRole("button", { name: "Tạo worktree mới cho Project A" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Tạo phiên mới cho Project A" })).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
   const loads = ["settingsGet", "appInfo", "projectsList", "sessionsList", "hostsList"];
   expect(api.calls.filter(call => loads.includes(call.name)).map(call => call.name).sort()).toEqual(

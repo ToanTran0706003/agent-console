@@ -82,11 +82,11 @@ test("options menu: group by status shows status headers with counts and persist
   await user.click(options());
   await user.click(screen.getByRole("menuitemradio", { name: /Trạng thái|Status/ }));
   expect(api.calls.some(c => c.name === "settingsSet" && (c.args[0] as { sidebar: { group_by: string } }).sidebar.group_by === "status")).toBe(true);
-  expect(await screen.findByText(/Đang làm|In progress/)).toBeInTheDocument();
+  expect(await screen.findByText(/Đang chạy|In progress/)).toBeInTheDocument();
   // One of six in-progress sessions is in Pinned; five remain in the status group.
   const header = (name: RegExp) => screen.getByText(name).closest(".wgh") as HTMLElement;
   expect(header(/Cần làm|Todo/)).toHaveTextContent("1");
-  expect(header(/Đang làm|In progress/)).toHaveTextContent("5");
+  expect(header(/Đang chạy|In progress/)).toHaveTextContent("5");
   expect(header(/Đang review|In review/)).toHaveTextContent("1");
   expect(screen.queryByText(/^Xong$|^Done$/)).toBeNull();
   expect(api.seed.settings.sidebar.group_by).toBe("status");
@@ -123,9 +123,9 @@ test("clicking a card opens it", async () => {
 test("project_badge_counts_needs_you", async () => {
   await renderSidebar();
   // a: the failed child; b: the permission request and the unread finished turn; c: nothing waits
-  expect(screen.getByLabelText("1 đang chờ bạn").closest(".nprow")).toHaveTextContent("Project A");
-  expect(screen.getByLabelText("2 đang chờ bạn").closest(".nprow")).toHaveTextContent("Project B");
-  expect(within(screen.getByRole("button", { name: /^Project C/ })).queryByLabelText(/đang chờ bạn/)).toBeNull();
+  expect(screen.getByLabelText("1 cần bạn").closest(".nprow")).toHaveTextContent("Project A");
+  expect(screen.getByLabelText("2 cần bạn").closest(".nprow")).toHaveTextContent("Project B");
+  expect(within(screen.getByRole("button", { name: /^Project C/ })).queryByLabelText(/cần bạn/)).toBeNull();
 });
 
 // S-SB-2

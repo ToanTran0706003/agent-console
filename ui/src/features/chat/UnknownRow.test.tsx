@@ -34,7 +34,7 @@ test("shows_muted_line_with_details_and_copy", async () => {
   expect(write).toHaveBeenCalledWith(raw);
 
   act(() => setLanguage("vi"));
-  expect(screen.getByText("Không hiển thị được một mục (do phiên bản app khác ghi)")).toBeInTheDocument();
+  expect(screen.getByText("Không hiển thị được một mục (do phiên bản ứng dụng khác ghi)")).toBeInTheDocument();
   expect(screen.getByText("Chi tiết", { selector: "summary" })).toBeInTheDocument();
 });
 

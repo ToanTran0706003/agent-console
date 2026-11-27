@@ -213,8 +213,8 @@ test("toolSummary joins the parts that are not zero and starts with a capital", 
   expect(toolSummary(block(0, 0, 3, 1), t)).toBe("Used 3 tools, 1 failed");
   expect(toolSummary(block(0, 0, 0, 2), t)).toBe("2 failed");
   setLanguage("vi");
-  expect(toolSummary(block(2, 1, 0, 1), t)).toBe("Đã chạy 2 lệnh, sửa 1 file, 1 lỗi");
-  expect(toolSummary(block(0, 1, 0, 0), t)).toBe("Sửa 1 file");
+  expect(toolSummary(block(2, 1, 0, 1), t)).toBe("Đã chạy 2 lệnh, sửa 1 tệp, 1 lỗi");
+  expect(toolSummary(block(0, 1, 0, 0), t)).toBe("Sửa 1 tệp");
 });
 
 test("a group with nothing to count still has a name", () => {

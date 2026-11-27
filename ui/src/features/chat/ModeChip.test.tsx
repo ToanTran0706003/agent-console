@@ -45,7 +45,7 @@ test("the menu lists the modes Claude can have, the current one checked", async 
   const { user } = await renderChat("s-wait");
   await user.click(chip("Ask before changes"));
   const items = within(menu()).getAllByRole("menuitemradio");
-  expect(items.map(i => i.textContent)).toEqual(["Ask before changes", "Accept edits", "Plan first", "Bypass all permissions"]);
+  expect(items.map(i => i.textContent)).toEqual(["Ask before changes", "Auto-approve file edits", "Plan first", "Bypass permission checks"]);
   expect(items.map(i => i.getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false"]);
 });
 
@@ -56,9 +56,9 @@ test("Codex has no plan mode, and says what accept edits means for it", async ()
   api.seed.sessions.find(s => s.id === "s-wait")!.agent = "codex";
   const { user } = await renderChat("s-wait", api);
   await user.click(chip("Ask before changes"));
-  expect(within(menu()).getAllByRole("menuitemradio").map(i => i.textContent)).toEqual(["Ask before changes", "Accept edits", "Bypass all permissions"]);
-  await user.click(within(menu()).getByRole("menuitemradio", { name: "Accept edits" }));
-  const changed = await screen.findByRole("button", { name: "Permission mode: Accept edits" });
+  expect(within(menu()).getAllByRole("menuitemradio").map(i => i.textContent)).toEqual(["Ask before changes", "Auto-approve file edits", "Bypass permission checks"]);
+  await user.click(within(menu()).getByRole("menuitemradio", { name: "Auto-approve file edits" }));
+  const changed = await screen.findByRole("button", { name: "Permission mode: Auto-approve file edits" });
   act(() => { changed.blur(); changed.focus(); });
   expect(screen.getByRole("tooltip")).toHaveTextContent("project sandbox");
 });
@@ -80,12 +80,12 @@ test("bypass is red and takes two presses in the menu: the first only shows what
   setLanguage("en");
   const { api, user } = await renderChat("s-wait");
   await user.click(chip("Ask before changes"));
-  await user.click(within(menu()).getByRole("menuitemradio", { name: "Bypass all permissions" }));
+  await user.click(within(menu()).getByRole("menuitemradio", { name: "Bypass permission checks" }));
   const warning = within(menu()).getByRole("menuitemradio", { name: "Claude Code will edit files and run commands without asking. Select again to confirm" });
   expect(api.calls.some(c => c.name === "sessionSetPermissionMode")).toBe(false);
   await user.click(warning);
   expect(api.calls.filter(c => c.name === "sessionSetPermissionMode")).toEqual([{ name: "sessionSetPermissionMode", args: ["s-wait", "bypass"] }]);
-  const red = await screen.findByRole("button", { name: "Permission mode: Bypass all permissions" });
+  const red = await screen.findByRole("button", { name: "Permission mode: Bypass permission checks" });
   expect(red).toHaveClass("mode-bypass");
 });
 
@@ -94,7 +94,7 @@ test("leaving the menu after the first press on bypass changes nothing", async (
   setLanguage("en");
   const { api, user } = await renderChat("s-wait");
   await user.click(chip("Ask before changes"));
-  await user.click(within(menu()).getByRole("menuitemradio", { name: "Bypass all permissions" }));
+  await user.click(within(menu()).getByRole("menuitemradio", { name: "Bypass permission checks" }));
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("menu")).toBeNull();
   expect(api.calls.some(c => c.name === "sessionSetPermissionMode")).toBe(false);
@@ -107,7 +107,7 @@ test("going back from bypass is one press: nothing is risked by it", async () =>
   const api = new FakeApi();
   api.seed.sessions.find(s => s.id === "s-wait")!.permission_mode = "bypass";
   const { user } = await renderChat("s-wait", api);
-  await user.click(chip("Bypass all permissions"));
+  await user.click(chip("Bypass permission checks"));
   await user.click(within(menu()).getByRole("menuitemradio", { name: "Ask before changes" }));
   expect(await screen.findByRole("button", { name: "Permission mode: Ask before changes" })).not.toHaveClass("mode-bypass");
 });

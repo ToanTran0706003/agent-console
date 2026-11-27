@@ -5,7 +5,7 @@ export default {
   "settings.c.appearance": "Appearance",
   "settings.c.sending": "Sending",
   "settings.c.transcript": "Transcript",
-  "settings.c.startModes": "Start modes",
+  "settings.c.startModes": "Permission mode",
   "settings.c.startModesDescription": "Permission modes used when new Claude Code and Codex sessions start. Change them in {settings} > {agents}.",
   "settings.c.changeInAgents": "Change in {agents}",
   "settings.c.reset": "Reset",

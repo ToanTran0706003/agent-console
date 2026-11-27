@@ -19,6 +19,7 @@ Approved with identity B on 26/11/2026 (review C1); extended 27/11/2026 (the nam
 | permission mode | Chế độ quyền | Quyền thực thi, Chế độ khởi động, chế độ khởi chạy, bắt đầu ở chế độ |
 | repository | repo | kho mã, kho Git |
 | host | máy; SSH: máy chủ SSH | máy chủ (alone), máy chủ cục bộ |
+| database server (Database feature) | máy chủ | máy |
 | app, file | ứng dụng, tệp | app, file |
 | merge, push, commit | merge, push, commit | gộp, đẩy |
 | model | model | mô hình |

@@ -12,7 +12,7 @@ export default {
   "vm09.receive": "Mạng nhận", "vm09.send": "Mạng gửi", "vm09.rateB": "{value} B/s", "vm09.rateKB": "{value} KB/s", "vm09.rateMB": "{value} MB/s",
   "vm09.uptime": "Thời gian hoạt động", "vm09.duration": "{d} ngày {h} giờ {m} phút",
   "vm09.info": "Thông tin máy", "vm09.os": "Hệ điều hành", "vm09.cores": "Số lõi logic", "vm09.ip": "Địa chỉ IP",
-  "vm09.virtualization": "Ảo hóa", "vm09.wslVersion": "Phiên bản WSL", "vm09.infoFailed": "Không tải được thông tin máy.",
+  "vm09.virtualization": "Ảo hoá", "vm09.wslVersion": "Phiên bản WSL", "vm09.infoFailed": "Không tải được thông tin máy.",
   "vm09.sharedWsl": "VM WSL dùng chung", "vm09.virt.bare_metal": "Máy thật", "vm09.virt.hyper_v": "Hyper-V",
   "vm09.virt.vmware": "VMware", "vm09.virt.virtual_box": "VirtualBox", "vm09.virt.kvm_qemu": "KVM/QEMU",
   "vm09.virt.wsl2": "WSL2", "vm09.virt.container": "Container", "vm09.virt.unknown": "—",

@@ -175,7 +175,7 @@ test("composer contains textarea, attachments and toolbar actions in one surface
   act(() => api.dropFiles(["C:\\w\\a.png"]));
   const compose = container.querySelector(".compose")!;
   expect(compose).toContainElement(box());
-  expect(compose).toContainElement(screen.getByRole("button", { name: "Đính kèm file" }));
+  expect(compose).toContainElement(screen.getByRole("button", { name: "Đính kèm tệp" }));
   expect(compose).toContainElement(screen.getByRole("button", { name: "Gửi" }));
   expect(compose).toContainElement(container.querySelector(".ctools"));
   expect(compose).toContainElement(container.querySelector(".catts"));
@@ -198,7 +198,7 @@ test("send_is_a_button_in_tab_order", async () => {
 test("the box is named after the agent, and a Codex session says so", async () => {
   await renderChat("s-wait");
   expect(box()).toHaveAttribute("placeholder", "Nhắn cho Claude Code…");
-  expect(screen.getByRole("button", { name: "Đính kèm file" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Đính kèm tệp" })).toBeInTheDocument();
 });
 
 // S-CH-4
@@ -391,7 +391,7 @@ test("esc does nothing when a dialog is open or the composer has text", async ()
 test("attachments add, show and remove", async () => {
   const { api, user } = await renderChat("s-wait");
   api.nextPickedFiles = ["C:\\w\\a.png"];
-  await user.click(screen.getByRole("button", { name: "Đính kèm file" }));
+  await user.click(screen.getByRole("button", { name: "Đính kèm tệp" }));
   expect(await screen.findByText("a.png")).toBeInTheDocument();
   act(() => api.dropFiles(["C:\\w\\b.md", "C:\\w\\a.png"])); // a file already attached is not added twice
   expect(screen.getByText("b.md")).toBeInTheDocument();
@@ -407,7 +407,7 @@ test("attachments add, show and remove", async () => {
 test("picking nothing (the dialog was cancelled) attaches nothing", async () => {
   const { api, user } = await renderChat("s-wait");
   api.nextPickedFiles = [];
-  await user.click(screen.getByRole("button", { name: "Đính kèm file" }));
+  await user.click(screen.getByRole("button", { name: "Đính kèm tệp" }));
   expect(document.querySelector(".fchip")).toBeNull();
 });
 

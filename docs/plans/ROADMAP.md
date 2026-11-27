@@ -449,7 +449,7 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 ### M20 — Giao diện mới & chỉn chu toàn app
 Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá C1; ảnh mẫu trong `docs/design/identity/`. Đặc tả SPEC §26 (S-VI-1..14), kiến trúc ARCHITECTURE §22, bảng thuật ngữ `docs/design/GLOSSARY.md`. Nền: T00 → T01 → T01b → T02 → T03; lane A: T04 → T05, T06, T07 → T08 → T13; lane B: T14 → T19; rồi T20, T21.
 - [x] M20-T00 Đặc tả §26, tài liệu thiết kế, bảng thuật ngữ, ảnh mẫu, truy vết
-- [ ] M20-T01 Một bảng thuật ngữ cho mọi chuỗi (test chặn từ sai, dấu kiểu cũ) + 4 khoá notice còn thiếu (test quét mã Rust)
+- [ ] M20-T01 Một bảng thuật ngữ cho mọi chuỗi (test chặn từ sai, dấu kiểu cũ) + 6 khoá notice còn thiếu (test quét mã Rust; gồm 2 khoá M15 không còn dùng)
 - [ ] M20-T01b Tên Termplex ở cửa sổ, thanh tiêu đề, bộ cài, thông báo, Giới thiệu (giữ mã định danh, dữ liệu không đổi)
 - [ ] M20-T02 Token màu sáng/tối, phông mono, độ tương phản
 - [ ] M20-T03 Thành phần cơ bản: nút, nhãn, phím, tab, ô nhập, menu, hộp thoại, toast

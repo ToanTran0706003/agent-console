@@ -209,7 +209,7 @@ test("the list goes when the box loses the cursor and is back when it has it aga
   await user.click(box());
   await user.keyboard("/");
   expect(list()).not.toBeNull();
-  await user.click(screen.getByRole("button", { name: "Đính kèm file" }));
+  await user.click(screen.getByRole("button", { name: "Đính kèm tệp" }));
   expect(list()).toBeNull();
   expect(box()).toHaveValue("/");
   await user.click(box());

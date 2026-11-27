@@ -38,7 +38,7 @@ test("duplicate_name_shows_translated_title_and_detail", async () => {
   api.seed.scans["C:\\elsewhere\\Project B"] = { kind: "no_git", path: "C:\\elsewhere\\Project B", name: "Project B", repos: [] };
   renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
-  await userEvent.click(await screen.findByRole("button", { name: "Mở như thư mục" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Vẫn mở, không dùng Git" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Đã có dự án tên này");
   await userEvent.click(screen.getByText("Chi tiết", { selector: "summary" }));
   expect(screen.getByText('A project named "Project B" already exists')).toBeVisible();
@@ -129,7 +129,7 @@ test("a folder without Git offers Open as Folder and another folder", async () =
   api.nextFolder = "C:\\code\\other";
   await userEvent.click(screen.getByRole("button", { name: "Chọn thư mục khác" }));
   await vi.waitFor(() => expect(api.calls.filter(c => c.name === "projectScanFolder")).toHaveLength(2));
-  await userEvent.click(screen.getByRole("button", { name: "Mở như thư mục" }));
+  await userEvent.click(screen.getByRole("button", { name: "Vẫn mở, không dùng Git" }));
   expect(api.calls).toContainEqual({ name: "projectAdd", args: [{ path: "C:\\code\\other", mode: "folder" }] });
   await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
 });

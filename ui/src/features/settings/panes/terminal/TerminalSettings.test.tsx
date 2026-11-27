@@ -493,7 +493,7 @@ test.each(["en", "vi"] as const)("launch descriptions refer to the next agent st
   const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
   await screen.findByRole("heading", { name: language === "en" ? "Launch environment" : "Môi trường khởi chạy" });
   for (const row of container.querySelectorAll(".terminal-launch [data-settings-row]")) {
-    expect(row.querySelector(".settings-description")).toHaveTextContent(language === "en" ? "Applies from the next agent start" : "Áp dụng từ lần khởi động agent tiếp theo");
+    expect(row.querySelector(".settings-description")).toHaveTextContent(language === "en" ? "Applies from the next agent start" : "Áp dụng từ lần khởi chạy agent tiếp theo");
   }
   for (const editor of container.querySelectorAll(".terminal-launch textarea")) expect(editor).toHaveAttribute("rows", "3");
 });

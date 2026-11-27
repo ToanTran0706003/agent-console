@@ -72,7 +72,7 @@ it("keeps project counts inclusive of pinned sessions and honours per-project fi
     await useSessions.getState().load(api);
     useSettings.getState().set(api.seed.settings);
   });
-  expect(screen.getByRole("button", { name: /^Project A/ })).toHaveAccessibleName(/1 phiên.*1 đang chờ bạn/);
+  expect(screen.getByRole("button", { name: /^Project A/ })).toHaveAccessibleName(/1 phiên.*1 cần bạn/);
   act(() => useSessions.getState().upsert({ ...api.seed.sessions[0]!, state: "done" }));
   expect(screen.queryByRole("region", { name: "Đã ghim" })).toBeNull();
   act(() => useUi.setState({ showDoneProjects: new Set(["a"]) }));

@@ -1,6 +1,6 @@
 export default {
   "op16.title": "Backups",
-  "op16.description": "Saved work and distro exports. A Missing backup skipped a worktree and can't be used.",
+  "op16.description": "Back up work and distros. A “Missing” backup skipped a worktree and can't be used.",
   "op16.loading": "Loading backups…",
   "op16.empty": "No backups yet",
   "op16.backupNow": "Back up now",

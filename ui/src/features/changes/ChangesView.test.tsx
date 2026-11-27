@@ -151,14 +151,14 @@ test("a row in Staged has no Discard; Changes and Untracked rows do", async () =
   const staged = await screen.findByRole("group", { name: /staged|đã stage/i });
   expect(within(staged).queryByRole("button", { name: /^bỏ/i })).toBeNull();
   expect(within(staged).getByRole("button", { name: "Unstage a.txt" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Bỏ b.txt" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Bỏ n.txt" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Bỏ thay đổi ở b.txt" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" })).toBeInTheDocument();
 });
 
 // S-GL-5
 test("discard_needs_two_clicks", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
-  const btn = await screen.findByRole("button", { name: /discard b\.txt|bỏ b\.txt/i });
+  const btn = await screen.findByRole("button", { name: /discard changes in b\.txt|bỏ thay đổi ở b\.txt/i });
   await user.click(btn);
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
   expect(btn).toHaveTextContent("Bấm lần nữa để bỏ");
@@ -173,8 +173,8 @@ test("the discard confirmation goes back after 3 seconds, and only one row asks 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
   });
-  const b = screen.getByRole("button", { name: "Bỏ b.txt" });
-  const n = screen.getByRole("button", { name: "Bỏ n.txt" });
+  const b = screen.getByRole("button", { name: "Bỏ thay đổi ở b.txt" });
+  const n = screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" });
   fireEvent.click(b);
   expect(b).toHaveTextContent("Bấm lần nữa để bỏ");
   fireEvent.click(n);
@@ -340,7 +340,7 @@ test("English labels", async () => {
   expect(screen.getByRole("group", { name: "Changes" })).toBeInTheDocument();
   expect(screen.getByRole("group", { name: "Untracked" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Discard b.txt" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Discard changes in b.txt" })).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Commit message" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Copy git command" })).toBeInTheDocument();
 });

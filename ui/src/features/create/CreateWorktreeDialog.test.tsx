@@ -106,7 +106,7 @@ test("field: Run on → host_id", async () => {
 test("field: Parent → parent_id", async () => {
   const { api, user } = await openDialog();
   await openAdvanced(user);
-  await user.selectOptions(screen.getByLabelText(/Worktree cha|Parent worktree/), "s-a1");
+  await user.selectOptions(screen.getByLabelText(/Phiên cha|Parent session/), "s-a1");
   await submit(user);
   expect(lastCreate(api).parent_id).toBe("s-a1");
 });
@@ -159,7 +159,7 @@ test("Ctrl+N does not open while another overlay is open", async () => {
   const { user } = renderWithApi(<App />);
   useOverlayStore.getState().openOverlay("palette");
   await user.keyboard("{Control>}n{/Control}");
-  expect(screen.queryByRole("dialog", { name: /Tạo worktree|Create worktree/ })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: /Phiên mới|New session/ })).toBeNull();
 });
 
 // Extras beyond the plan.
@@ -169,7 +169,7 @@ test("Ctrl+N opens it for the current session's project, and not again while it 
   await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
   act(() => useUi.setState({ currentSessionId: "s-wait" }));
   await user.keyboard("{Control>}n{/Control}");
-  expect(await screen.findByRole("dialog", { name: /Tạo worktree/ })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: /Phiên mới/ })).toBeInTheDocument();
   expect(useUi.getState().createDialog).toEqual({ open: true, projectId: "b" });
   expect((screen.getByLabelText(/^Dự án/) as HTMLSelectElement).value).toBe("b");
   await user.keyboard("{Control>}n{/Control}");
@@ -258,17 +258,17 @@ test("a single-repo project has no Repo picker; a folder project has no branch c
 test("changing the project resets the parent to none and lists only that project's sessions", async () => {
   const { user } = await openDialog();
   await openAdvanced(user);
-  const parent = screen.getByLabelText(/Worktree cha/) as HTMLSelectElement;
+  const parent = screen.getByLabelText(/Phiên cha/) as HTMLSelectElement;
   expect(within(parent).getAllByRole("option").map(o => o.getAttribute("value"))).toEqual(["", "s-a1", "s-a2", "s-a3", "s-run"]);
   await user.selectOptions(parent, "s-run");
   await user.selectOptions(screen.getByLabelText(/^Dự án/), "b");
-  expect((screen.getByLabelText(/Worktree cha/) as HTMLSelectElement).value).toBe("");
-  expect(within(screen.getByLabelText(/Worktree cha/)).getAllByRole("option").map(o => o.getAttribute("value"))).toEqual(["", "s-wait", "s-perm"]);
+  expect((screen.getByLabelText(/Phiên cha/) as HTMLSelectElement).value).toBe("");
+  expect(within(screen.getByLabelText(/Phiên cha/)).getAllByRole("option").map(o => o.getAttribute("value"))).toEqual(["", "s-wait", "s-perm"]);
 });
 
 test("a prefilled parent opens Advanced with it picked, and a prefilled name fills the input", async () => {
   const { api, user } = await openDialog({ projectId: "a", parentId: "s-a1", name: "STT-7" });
-  expect((screen.getByLabelText(/Worktree cha/) as HTMLSelectElement).value).toBe("s-a1");
+  expect((screen.getByLabelText(/Phiên cha/) as HTMLSelectElement).value).toBe("s-a1");
   expect(nameInput()).toHaveValue("STT-7");
   await submit(user);
   expect(lastCreate(api)).toMatchObject({ parent_id: "s-a1", name: "STT-7" });
@@ -322,11 +322,11 @@ test("the gear closes the dialog and opens Settings on Agents", async () => {
 test("English: the same fields, labelled in English", async () => {
   setLanguage("en");
   const { user } = await openDialog();
-  expect(screen.getByRole("dialog", { name: "Create worktree" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "New session" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Smart" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("tab", { name: "Messages" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Chat" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Advanced/ }));
-  expect(screen.getByLabelText("Parent worktree")).toBeInTheDocument();
+  expect(screen.getByLabelText("Parent session")).toBeInTheDocument();
   expect(screen.getByPlaceholderText("feature/my-branch")).toBeInTheDocument();
 });
 

@@ -392,7 +392,7 @@ describe("what changes is spoken", () => {
     expect(region()).toHaveTextContent(""); // loading the sessions says nothing
     const sleeping = useSessions.getState().byId["s-sleep"]!;
     act(() => api.emit("session-changed", { ...sleeping, state: "needs_permission" }));
-    expect(region()).toHaveTextContent("Dò lỗi bằng terminal: Cần quyền");
+    expect(region()).toHaveTextContent("Dò lỗi bằng terminal: Cần cho phép");
     const starting = useSessions.getState().byId["s-start"]!;
     act(() => api.emit("session-changed", { ...starting, state: "error" }));
     expect(region()).toHaveTextContent("oarfish: Lỗi");
@@ -405,7 +405,7 @@ describe("what changes is spoken", () => {
     expect(region()).toHaveTextContent(""); // not open, and it does not need you
     act(() => useUi.getState().openSession("s-run"));
     act(() => api.emit("session-changed", { ...run, state: "working" }));
-    expect(region()).toHaveTextContent("Tối ưu truy vấn: Đang làm");
+    expect(region()).toHaveTextContent("Tối ưu truy vấn: Đang chạy");
     act(() => api.emit("session-changed", { ...run, state: "waiting_input", unread: false }));
     expect(region()).toHaveTextContent("Tối ưu truy vấn: Chờ bạn");
   });

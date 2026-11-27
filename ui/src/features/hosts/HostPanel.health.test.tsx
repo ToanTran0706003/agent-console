@@ -47,7 +47,7 @@ test.each(["wsl", "ssh"] as const)("every health field and stale age on running 
 // S-UB-6
 test("None health values show dashes rather than zero", async () => {
   await setup({ ...health(), os: null, rebootRequired: null, updates: null, securityUpdates: null, failedUnits: null, disks: [] });
-  const section = screen.getByRole("region", { name: "Sức khỏe Ubuntu" });
+  const section = screen.getByRole("region", { name: "Sức khoẻ Ubuntu" });
   for (const label of ["Hệ điều hành", "Cần khởi động lại", "Dịch vụ lỗi"]) expect(field(label)).toHaveTextContent(/^—$/);
   expect(field("Bản cập nhật").firstChild?.textContent).toBe("—");
   expect(screen.getByText("Ổ đĩa (trống / tổng)").nextElementSibling).toHaveTextContent(/^—$/);
@@ -58,20 +58,20 @@ test("None health values show dashes rather than zero", async () => {
 // S-UB-6
 test("missing health shows unknown", async () => {
   await setup(null);
-  expect(screen.getByRole("region", { name: "Sức khỏe Ubuntu" })).toHaveTextContent("—");
+  expect(screen.getByRole("region", { name: "Sức khoẻ Ubuntu" })).toHaveTextContent("—");
 });
 
 // S-UB-6
 test("stopped hosts hide health", async () => {
   await setup(health(), "stopped");
-  expect(screen.queryByRole("region", { name: "Sức khỏe Ubuntu" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Sức khoẻ Ubuntu" })).toBeNull();
   expect(screen.getByText("Máy này đã dừng, ứng dụng không tự khởi động nó.")).toBeInTheDocument();
 });
 
 // S-UB-6
 test("fresh known zero and false values are not unknown", async () => {
   await setup({ ...health(), readAtMs: Date.now(), rebootRequired: false, rebootPackages: [], updates: 0, securityUpdates: 0, failedUnits: [] });
-  const section = screen.getByRole("region", { name: "Sức khỏe Ubuntu" });
+  const section = screen.getByRole("region", { name: "Sức khoẻ Ubuntu" });
   expect(within(section).getByText("Không")).toBeInTheDocument();
   expect(within(section).getByText("Bảo mật: 0")).toBeInTheDocument();
   expect(within(section).getByText("Khác: 0")).toBeInTheDocument();

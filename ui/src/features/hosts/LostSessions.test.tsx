@@ -300,7 +300,7 @@ test("a coded restore failure keeps the safe recovery reason and the IPC code", 
   restore.mockRejectedValueOnce(new Error("[host_busy] host_maintenance"));
   fireEvent.click(await screen.findByRole("button", { name: "Khởi động WSL Test và khôi phục" }));
   const status = within(await screen.findByRole("status"));
-  expect(status.getByText("Máy chủ đang bận")).toBeVisible();
+  expect(status.getByText("Máy đang bận")).toBeVisible();
   await user.click(status.getByText("Chi tiết", { selector: "summary" }));
   expect(status.getByText("host_maintenance")).toBeVisible();
   await user.click(status.getByRole("button", { name: "Sao chép chi tiết" }));

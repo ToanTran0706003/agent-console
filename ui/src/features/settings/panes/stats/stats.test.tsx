@@ -345,7 +345,7 @@ it("S-SE-14 formats token counts in Vietnamese without showing money", async () 
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
   vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, days: [{ date: "2026-11-18", provider: "claude", model: "sonnet", input: 12345, output: 678, cache_read: 9012, cache_write: 345, reasoning: 0 }] });
   const { container } = renderWithApi(<SettingsPage initialSection="stats" />, api);
-  const table = await screen.findByRole("table", { name: "Token theo mô hình" });
+  const table = await screen.findByRole("table", { name: "Token theo model" });
   expect(within(table).getByRole("cell", { name: "12.345" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Thống kê và sử dụng", level: 2 })).toBeInTheDocument();
   expect(container).not.toHaveTextContent(/Orca|USD|\$/);

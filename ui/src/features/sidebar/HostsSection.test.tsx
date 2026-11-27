@@ -52,7 +52,7 @@ test("one enabled host still shows the Máy chủ section: heading, its row with
     useHosts.setState({ hosts: [LOCAL] });
     await useSessions.getState().load(view.api);
   });
-  expect(screen.getByText("Máy chủ")).toBeInTheDocument();
+  expect(screen.getByText("Máy")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Máy này.*phiên/ })).toHaveTextContent(/CPU \d+% · RAM \d+%/);
   fireEvent.click(screen.getByRole("button", { name: "Thông tin máy này" }));
   expect(screen.getByRole("dialog", { name: "Desktop" })).toBeInTheDocument();
@@ -63,7 +63,7 @@ test("one enabled host still shows the Máy chủ section: heading, its row with
 // S-SB-2
 test("two enabled hosts render both rows, each with its own info button", async () => {
   await setup();
-  expect(screen.getByText("Máy chủ")).toBeInTheDocument();
+  expect(screen.getByText("Máy")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Máy này.*phiên/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ })).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: /^Thông tin máy / })).toHaveLength(2);

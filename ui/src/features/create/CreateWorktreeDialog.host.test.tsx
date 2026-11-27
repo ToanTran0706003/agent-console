@@ -15,7 +15,7 @@ import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
 
 // New control labels assumed by this contract: Đường dẫn repo trên máy chủ / Lưu đường dẫn.
 const hostId = "ssh:build-box";
-const pathLabel = "Đường dẫn repo trên máy chủ";
+const pathLabel = "Đường dẫn repo trên máy";
 const create = () => screen.getByRole("button", { name: /^Tạo/ });
 afterEach(() => vi.restoreAllMocks());
 

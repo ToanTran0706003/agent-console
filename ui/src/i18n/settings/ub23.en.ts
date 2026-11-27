@@ -52,7 +52,7 @@ export default {
   "ub23.rules": "Warning rules",
   "ub23.rulesDescription": "Apply to every WSL and SSH host. Reports only; never stops a process by itself.",
   "ub23.ruleRam": "One process uses a lot of RAM",
-  "ub23.ramGb": "Minimum RAM (GB)",
+  "ub23.ramGb": "RAM warning threshold (GB)",
   "ub23.ruleCpu": "One process uses a lot of CPU for a while",
   "ub23.cpuPct": "Minimum CPU (%)",
   "ub23.cpuSecs": "For (seconds)",

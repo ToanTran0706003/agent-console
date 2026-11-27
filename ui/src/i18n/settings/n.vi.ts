@@ -2,7 +2,7 @@ export default {
   "settings.n.enabled": "Thông báo",
   "settings.n.enabledDescription": "Hiện thông báo Windows từ {app}. Tắt thì mọi loại bên dưới đều im lặng.",
   "settings.n.when": "Khi nào thông báo",
-  "settings.n.permissionDescription": "Agent đang chờ bạn cho phép hoặc từ chối một công cụ.",
+  "settings.n.permissionDescription": "Agent cần bạn cho phép hoặc từ chối một công cụ.",
   "settings.n.doneDescription": "Agent đã xong lượt và đang chờ tin nhắn tiếp theo của bạn.",
   "settings.n.error": "Thông báo khi phiên gặp lỗi",
   "settings.n.errorDescription": "Agent dừng vì một lỗi. Bạn tự dừng, cho ngủ hay xoá phiên thì không báo.",

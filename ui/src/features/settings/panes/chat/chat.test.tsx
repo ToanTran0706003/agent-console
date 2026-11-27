@@ -70,8 +70,8 @@ describe("S-SE-7 Chat settings", () => {
     button.focus();
     await user.keyboard("{Enter}");
     expect(openTarget).toHaveBeenCalledWith({ pane: "agents", sectionId: "agents.claude.mode" });
-    expect(await screen.findByLabelText("Claude Code starts in")).toHaveValue("plan");
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Claude Code starts in")));
+    expect(await screen.findByLabelText("Claude Code permission mode")).toHaveValue("plan");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Claude Code permission mode")));
     openTarget.mockRestore();
     expect(api.calls.filter(call => call.name === "settingsSet")).toHaveLength(0);
   });
@@ -163,7 +163,7 @@ describe("S-SE-7 Chat settings", () => {
 
   it("translates the pane and all switches into Vietnamese", async () => {
     const { container } = renderWithApi(<SettingsPage initialSection="chat" />);
-    await screen.findByRole("heading", { name: "Trò chuyện", level: 2 });
+    await screen.findByRole("heading", { name: "Chat", level: 2 });
     expect(screen.getByRole("switch", { name: "Enter xếp tin nhắn vào hàng chờ" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Đánh dấu tin mới" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Đổi trong Agent" })).toBeInTheDocument();

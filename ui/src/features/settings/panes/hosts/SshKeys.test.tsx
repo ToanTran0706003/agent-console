@@ -69,7 +69,7 @@ it("Cài bằng mật khẩu một lần opens the install terminal under the no
   const key = await screen.findByRole("group", { name: "build-box" });
   expect(within(key).getByRole("textbox", { name: "Đăng nhập (user@host)" })).toHaveValue("demo@10.0.0.5");
   await user.click(within(key).getByRole("button", { name: "Cài bằng mật khẩu một lần" }));
-  expect(await within(key).findByText("Gõ mật khẩu vào terminal; app không lưu mật khẩu")).toBeInTheDocument();
+  expect(await within(key).findByText("Gõ mật khẩu vào terminal; ứng dụng không lưu mật khẩu")).toBeInTheDocument();
   await waitFor(() => expect(open).toHaveBeenCalledWith("demo@10.0.0.5", "build-box", expect.any(Number), expect.any(Number), expect.any(Function)));
 });
 
@@ -79,7 +79,7 @@ it("no password field exists anywhere in the pane", async () => {
   await create(user);
   const key = await screen.findByRole("group", { name: "build-box" });
   await user.click(within(key).getByRole("button", { name: "Cài bằng mật khẩu một lần" }));
-  await screen.findByText("Gõ mật khẩu vào terminal; app không lưu mật khẩu");
+  await screen.findByText("Gõ mật khẩu vào terminal; ứng dụng không lưu mật khẩu");
   expect(container.querySelector('input[type="password"]')).toBeNull();
   expect(container.querySelector('input[autocomplete*="password"]')).toBeNull();
 });

@@ -64,7 +64,7 @@ test("findings show program, pid, user, RAM, CPU, time, rule and owner", async (
   expect(first).toHaveTextContent("RAM 6,8 GB");
   expect(first).toHaveTextContent("CPU 120%");
   expect(first).toHaveTextContent("1:02:05");
-  expect(screen.getByRole("group", { name: "java · pid 777" })).toHaveTextContent("ngoài app");
+  expect(screen.getByRole("group", { name: "java · pid 777" })).toHaveTextContent("ngoài ứng dụng");
 });
 
 // S-UB-10
@@ -143,7 +143,7 @@ test("the rules editor saves the rules and the per-host off list", async () => {
   const save = vi.spyOn(api, "settingsSet");
   renderWithApi(<WatchdogRules />, api);
   await act(async () => { useSettings.getState().set(await api.settingsGet()); useHosts.setState({ hosts: [ssh] }); });
-  fireEvent.change(screen.getByLabelText("RAM tối thiểu (GB)"), { target: { value: "8" } });
+  fireEvent.change(screen.getByLabelText("Ngưỡng cảnh báo RAM (GB)"), { target: { value: "8" } });
   fireEvent.click(screen.getByRole("checkbox", { name: "Nhiều tiến trình biên dịch cùng lúc" }));
   fireEvent.click(screen.getByRole("button", { name: "Lưu luật" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith({ hosts_ops: expect.objectContaining({ watchdog: {

@@ -1,7 +1,7 @@
 // --- SA Settings consistency audit (docs/design/SETTINGS_AUDIT.md) ---
 export default {
   "settings.about.versionDescription": "Bản đang chạy trên máy này.",
-  "settings.about.dataDescription": "Nơi ứng dụng lưu cơ sở dữ liệu và cài đặt.",
+  "settings.about.dataDescription": "Nơi ứng dụng lưu dữ liệu và cài đặt.",
   "settings.about.gitDescription": "Git mà ứng dụng dùng để tạo worktree.",
   "settings.about.webviewDescription": "Thành phần Windows hiển thị giao diện ứng dụng.",
   "settings.about.logsDescription": "Gửi kèm các tệp trong thư mục này khi báo lỗi.",

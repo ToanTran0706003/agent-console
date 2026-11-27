@@ -581,7 +581,7 @@ test("the cursor is not taken back when the user has put it somewhere else meanw
   await user.click(messageBox());
   lateAsk(api);
   await screen.findByRole("group", { name: /cần quyền chạy Bash/ });
-  const attach = screen.getByRole("button", { name: "Đính kèm file" });
+  const attach = screen.getByRole("button", { name: "Đính kèm tệp" });
   await user.click(attach); // the user went to another control
   expect(attach).toHaveFocus();
   await act(() => api.sessionPermission("s-wait", "late-1", { type: "allow" })); // answered some other way
@@ -600,7 +600,7 @@ test("a session opened with a request already waiting does not have its box's cu
 // S-CH-14
 test("a request closed by a restart reads as neither granted nor refused", () => {
   resolvedLine(asked("2026-11-17T09:10:00Z"), { type: "permission_resolved", request_id: "r", decision: { type: "deny", reason: null }, auto: true, app_closed: true });
-  const line = screen.getByText("Đã đóng vì app đã tắt · Bash").closest(".tr-sys");
+  const line = screen.getByText("Đã đóng vì ứng dụng đã tắt · Bash").closest(".tr-sys");
   expect(line).toHaveClass("closed");
   expect(line).not.toHaveClass("ok");
   expect(line).not.toHaveClass("no");
