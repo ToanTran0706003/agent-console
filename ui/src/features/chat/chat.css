@@ -874,3 +874,15 @@
   flex: 1;
 }
 
+/* S-RS-7: a stalled agent's notice and the frozen banner, a muted line in the message box's column, just above it */
+.chat-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  width: calc(100% - 48px);
+  max-width: var(--chat-width, var(--chat-max));
+  margin: 0 auto var(--space-2);
+  color: var(--muted-foreground);
+  font: 400 12px/16px var(--chat-font, var(--font-sans));
+}

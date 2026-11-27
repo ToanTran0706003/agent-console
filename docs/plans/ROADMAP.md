@@ -433,7 +433,7 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [ ] M21-T04b Kiểm soát luồng PTY ↔ xterm; cuộn tối đa 100 000 dòng (R)
 - [x] M21-T05a Dừng trả lời ngay, buộc dừng sau 10 s, Khởi động lại agent; một tin chỉ tới agent một lần (R, tiền)
 - [x] M21-T05b Biết agent thoát trong 3 s; đánh dấu agent im lặng (R)
-- [ ] M21-T05c Thông báo "Agent chưa phản hồi từ HH:mm" và băng "đóng băng" trong chat (R)
+- [x] M21-T05c Thông báo "Agent chưa phản hồi từ HH:mm" và băng "đóng băng" trong chat (R)
 - [x] M21-T06a Hạn chờ cho các lệnh chặn bước kế tiếp, lỗi kèm Thử lại (U)
 - [x] M21-T09 Phím thường gõ trong terminal luôn vào terminal; thẻ chỉ lấy con trỏ khi ô soạn rảnh (U)
 - [x] M21-T09b tmux của bạn chạy trong terminal từ xa như khi đăng nhập thường: Ctrl+B tới được, tmux của app không giữ phím prefix và không để lại biến `TMUX` (U) (kiểm tay của người dùng còn chờ, cùng T09c)

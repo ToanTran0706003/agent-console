@@ -12,6 +12,7 @@ import useChatAppearance from "../settings/panes/chat/effects";
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { pendingRequestId } from "./group";
+import { StallNotice } from "./StallNotice";
 import { ChatEmptyState, Transcript } from "./Transcript";
 import "./chat.css";
 import { ImageViewerDialog } from "./images/ImageViewerDialog";
@@ -113,6 +114,7 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
         ) : session.mode === "chat" ? (
           <div className="chat-body" data-testid="chat-body">
             <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} />
+            <StallNotice session={session} />
             {/* a blank session has no agent: there is nobody to message */}
             {session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /> : null}
           </div>
