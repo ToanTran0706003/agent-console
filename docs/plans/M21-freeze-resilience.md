@@ -1092,6 +1092,13 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 | session_open p95 (info) | 83.5 | 79.0 | 85.7 | 77.8 |
 | transcript_page p95 (info) | 37.4 | 44.3 | 44.1 | 24.1 |
 
+> NOTE (27/11 22:42, CEO): fix after M20B's full check failed at `chat_stall.rs:516` (22:26, 1 failure in the 4 runs of
+> the day). `set_stalled` takes the mark out of memory, lets go of its lock, then reads the session and emits it; the
+> two stall tests read the window's events at once after the core's own state changed, so under a loaded run the emit
+> could come after the read (`:464` the same for the mark). Those reads are now 5 s waits on the same conditions; the
+> product code is unchanged. Shown with a 50 ms sleep put before the emit (never committed): the old tests failed at
+> `:463` and `:516`, as in M20B's log; the fixed tests passed with the sleep and twice without it (`chat_stall` 11/11).
+
 ### Task M21-T05c (R): "Agent không phản hồi" notice and the frozen banner in chat
 
 **Files:** `ui/src/features/chat/ChatView.tsx`, `ui/src/features/chat/StallNotice.tsx` (new), `ui/src/features/chat/StallNotice.test.tsx` (new), `ui/src/i18n/settings/rs05.{vi,en}.ts`.
