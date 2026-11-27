@@ -28,7 +28,7 @@ Chữ H: M15 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 Chữ I: M17 và M18 song song với nhau và với M13–M16, chỉ ở các task đánh dấu ∥ trong plan (không chung file dùng chung: `main.rs`, `ui/src/ipc/*`, `model.rs`, bindings, `App.tsx`; không chờ task đang mở của milestone khác). Task đụng file của M16 (ô soạn tin, transcript, thẻ phiên, mã lỗi) gộp sau task M16 tương ứng.
 Chữ K: M19 làm ngay sau M13 (người dùng duyệt 25/11/2026: ưu tiên app desktop), trước M14; không song song với milestone khác.
 
-M21 (Chống đơ) làm ngay sau khi bỏ M15 (26/11/2026); trong M21, lane R (Rust) và lane U (giao diện) chạy song song. M20 bắt đầu ngay sau M21-T08b của lane U, không chờ lane R; M21-T10b chạy khi lane R xong, xen giữa hai task M20 (người dùng chốt 27/11/2026). Sau M21 và M20 là M22 **Phát hành bản đầu** (người dùng chốt 27/11/2026, chưa lập plan): tên Termplex (đổi trong M20, mã định danh com.agentconsole.app giữ nguyên), bộ cài chưa ký số (không mua gì), GitHub Release trong repo riêng tư hiện tại. Rồi M23 **Terminal cho developer** (người dùng duyệt 27/11/2026, chưa lập plan): copy từ vim/tmux trên máy xa về clipboard Windows (OSC 52); danh sách phiên tmux có sẵn của từng máy, bấm là vào, kèm lệnh chạy khi mở; nhảy giữa các lệnh đã chạy, copy output của một lệnh, đánh dấu lệnh lỗi (OSC 133); gõ cùng lúc vào nhiều terminal.
+M21 (Chống đơ) làm ngay sau khi bỏ M15 (26/11/2026); trong M21, lane R (Rust) và lane U (giao diện) chạy song song. M20 chạy hai lane để phát hành sớm (người dùng chốt 27/11/2026): lane B (Codex M20B) bắt đầu ngay khi M20-T00 merge, trong lúc M21 còn chạy, với phần nền T01 → T01b → T02 → T03 rồi Cài đặt, máy, Cơ sở dữ liệu; lane U của M21 thành lane A sau M21-T08b. Khi một task M21 và một task M20 sửa chung tệp, task M21 đi trước. M21-T10b chạy khi lane R xong, lúc không có task M20 nào đang mở. Sau M21 và M20 là M22 **Phát hành bản đầu** (người dùng chốt 27/11/2026, chưa lập plan): tên Termplex (đổi trong M20, mã định danh com.agentconsole.app giữ nguyên), bộ cài chưa ký số (không mua gì), GitHub Release trong repo riêng tư hiện tại. Rồi M23 **Terminal cho developer** (người dùng duyệt 27/11/2026, chưa lập plan): copy từ vim/tmux trên máy xa về clipboard Windows (OSC 52); danh sách phiên tmux có sẵn của từng máy, bấm là vào, kèm lệnh chạy khi mở; nhảy giữa các lệnh đã chạy, copy output của một lệnh, đánh dấu lệnh lỗi (OSC 133); gõ cùng lúc vào nhiều terminal.
 
 Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M13/M14 trong plan (không chung file, không chờ task M13/M14 nào đang mở). M16 là ưu tiên cao nhất (người dùng duyệt 23/11/2026).
 
@@ -55,6 +55,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M19 | Desktop vững & ảnh trong chat (học từ t3code và Orca, duyệt 25/11/2026): sao lưu file DB trước migration, cam kết không telemetry có test chặn mạng, mọi tiến trình con ẩn cửa sổ (kể cả đường kill) + cấm symlink/junction, dung lượng DB + nút dọn trong Cài đặt; ảnh thu nhỏ trong ô soạn tin và trong chat, ảnh agent đọc hiện dưới dòng công cụ, trình xem ảnh (phóng to, ←/→, sao chép, mở bằng app, hiện trong Explorer), chỉ ảnh trên máy, không tải ảnh từ mạng | M13 | K | [M19-desktop-hardening.md](M19-desktop-hardening.md) |
 | M18 | Trải nghiệm làm việc: tin nhắn đầu tiên khi tạo phiên (gửi tối đa một lần), các bước khi tạo, clone có tiến độ + Huỷ, ↑ lịch sử tin, lệnh / của app cho Codex, ngăn terminal trong phiên chat, thông báo Windows gọn (mỗi phiên 1 toast, nháy taskbar, âm thanh, giờ yên lặng), Ctrl K tìm mờ + lệnh cho phiên đang mở, gợi ý phím theo phím đang gán, thanh trạng thái bấm được + chi phí hôm nay, trưởng nhóm thấy nhánh/commit + `team_diff` + nút gộp, gửi cho worker Terminal, Bảng nhóm, Xem tất cả thay đổi + nhận xét dòng + stage từng đoạn, Ctrl F trong transcript, cài đặt có dấu đã đổi + tìm song ngữ, thẻ phiên có hoạt động cuối | M10, M7, M6 (đã xong); M16 ở các file chung | I | [M18-work-ux.md](M18-work-ux.md) |
 | M21 | **Chống đơ** (người dùng yêu cầu 26/11/2026): không phiên chat hay terminal nào đơ sau nhiều giờ dùng mà không báo và không có lối ra, và không chậm đi so với trước. Sự kiện tới cửa sổ có nhịp, gộp, tự đồng bộ lại khi lỡ; input công cụ lớn chỉ gửi phần đầu + Hiện đầy đủ; phím terminal không chờ DB hay pipe, output tự nối lại, kiểm soát luồng, cuộn tối đa 100 000 dòng; Dừng trả lời trong 1 s, buộc dừng sau 10 s, Khởi động lại agent, báo agent im lặng 5 phút, biết agent thoát trong 3 s; tin gửi hiện ngay, Gửi lại không bao giờ gửi trùng; Thu gọn DB từng bước, xoá phiên dài theo lô; hạn chờ + Thử lại; markdown theo khối khi stream; nháp lưu sau 0,5 s; lỗi giao diện cô lập từng phần, Tải lại cửa sổ giữ phiên, hỏi khi cửa sổ treo 30 s; phím thường và Ctrl+B trong terminal luôn vào terminal, shell và tmux của bạn chạy được trong terminal từ xa; đo trước/sau, không số nào chậm hơn main | M16, M19 (đã xong) | – | [M21-freeze-resilience.md](M21-freeze-resilience.md) |
+| M20 | Giao diện mới & chỉn chu toàn app (nhận diện B "Terminal" duyệt 26/11/2026): màu theo vai trò, ký hiệu trạng thái theo hình, chữ mono cho dữ liệu, dấu "›", dòng máy · thư mục · nhánh dưới mỗi phiên, thanh trạng thái kiểu tmux, 6 điểm bố cục B5, Cài đặt 5 nhóm, bảng thuật ngữ + khoảng 150 chuỗi, màn Cơ sở dữ liệu, chủ đề sáng; tên hiển thị Termplex (người dùng chốt 27/11/2026) | M21 ở các tệp chung (task M21 đi trước) | hai lane A, B | [M20-new-look.md](M20-new-look.md) |
 
 ## TODO theo task
 
@@ -381,7 +382,7 @@ Task xếp theo giá trị ÷ công sức. Song song (∥) với milestone khác
 - [ ] M18-T03 Toast: mỗi phiên một toast (thay toast cũ), ghi dự án + việc cần duyệt, nháy taskbar + số trên biểu tượng, âm thanh, giờ yên lặng (review bảo mật)
 - [ ] M18-T04 UI cài đặt thông báo; nút "Mở phiên" thay cho tự nhảy phiên khi focus
 - [ ] M18-T05 Ctrl K tìm mờ có điểm + tô ký tự khớp
-- [ ] M18-T06 Thanh trạng thái: số đếm bấm được, đếm lỗi riêng
+- [ ] ~~M18-T06 Thanh trạng thái: số đếm bấm được, đếm lỗi riêng~~ Chuyển vào M20-T05 (26/11/2026)
 - [ ] M18-T07 Tạo phiên: hiện từng bước worktree → setup → agent
 - [ ] M18-T08 Ngăn terminal trong phiên chat
 - [ ] M18-T09 Tin nhắn đầu tiên: lưu cùng phiên, gửi một lần khi agent sẵn sàng (mất dữ liệu)
@@ -443,6 +444,32 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [ ] M21-T08b Cửa sổ treo 30 s thì hỏi Tải lại cửa sổ / Chờ thêm (U)
 - [ ] M21-T10b Soak đóng milestone: trước/sau trong PERF (U)
 - [ ] M21-T11 Đóng milestone
+
+### M20 — Giao diện mới & chỉn chu toàn app
+Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá C1; ảnh mẫu trong `docs/design/identity/`. Đặc tả SPEC §26 (S-VI-1..14), kiến trúc ARCHITECTURE §22, bảng thuật ngữ `docs/design/GLOSSARY.md`. Nền: T00 → T01 → T01b → T02 → T03; lane A: T04 → T05, T06, T07 → T08 → T13; lane B: T14 → T19; rồi T20, T21.
+- [x] M20-T00 Đặc tả §26, tài liệu thiết kế, bảng thuật ngữ, ảnh mẫu, truy vết
+- [ ] M20-T01 Một bảng thuật ngữ cho mọi chuỗi (test chặn từ sai, dấu kiểu cũ) + 4 khoá notice còn thiếu (test quét mã Rust)
+- [ ] M20-T01b Tên Termplex ở cửa sổ, thanh tiêu đề, bộ cài, thông báo, Giới thiệu (giữ mã định danh, dữ liệu không đổi)
+- [ ] M20-T02 Token màu sáng/tối, phông mono, độ tương phản
+- [ ] M20-T03 Thành phần cơ bản: nút, nhãn, phím, tab, ô nhập, menu, hộp thoại, toast
+- [ ] M20-T04 Ký hiệu trạng thái theo hình (vòng quay, ◆, ✕, ✓, ○) ở mọi nơi (lane A)
+- [ ] M20-T05 Thanh tiêu đề, thanh trạng thái kiểu tmux (gồm M18-T06: số đếm bấm được), khung Chi tiết nổi khi vùng chính dưới 760px (lane A)
+- [ ] M20-T06 Sidebar: mỗi máy một dòng + thu gọn được, dấu "›" ở phiên đang chọn (lane A)
+- [ ] M20-T07 Transcript: khối lời nhắc "›", dòng công cụ ghi rõ lệnh, dòng tổng kết mỗi lượt, thẻ tệp (lane A)
+- [ ] M20-T08 Ô soạn tin (tối đa 128px, dòng máy · thư mục · nhánh) + thẻ xin quyền (lane A)
+- [ ] M20-T09 Thanh tiêu đề phiên (VS Code, link dev server) + khung Chi tiết mở tab Thay đổi (lane A)
+- [ ] M20-T10 Terminal: một thanh ở trên, dòng máy · thư mục · nhánh ở đáy (lane A)
+- [ ] M20-T11 Link tệp:dòng trong terminal mở VS Code đúng dòng (lane A, review CEO)
+- [ ] M20-T12 Xem song song: ô kiểu tmux, chỉ ô đang chọn có khung trả lời, tự giảm số cột (lane A)
+- [ ] M20-T13 Hộp thoại Phiên mới (hiện nơi phiên sẽ chạy), Ctrl K, hướng dẫn đầu, hộp xác nhận (lane A)
+- [ ] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
+- [ ] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)
+- [ ] M20-T16 Cài đặt › Phím tắt dạng bảng (lane B)
+- [ ] M20-T17 Công cụ quản lý máy (khoá SSH, WSL, sao lưu) chuyển ra khung Máy (lane B)
+- [ ] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B)
+- [ ] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09)
+- [ ] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600 (sau T13 và T19)
+- [ ] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
 
 ## Sau v1 (chưa lập plan)
 

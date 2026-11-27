@@ -414,6 +414,8 @@ Linear and Raycast rank fuzzily with highlight; ours does the same in-house and 
 
 ### Task M18-T06 (U): Status bar: clickable counts, errors apart
 
+> MOVED to M20-T05 (S-UX-9 is built with the status ledger), 26/11/2026.
+
 **Files:** `ui/src/features/statusbar/StatusBar.tsx`, `ui/src/features/statusbar/chips.ts`,
 `ui/src/features/statusbar/StatusBar.counts.test.tsx` (new), `ui/src/i18n/settings/ux06.{vi,en}.ts` (new).
 

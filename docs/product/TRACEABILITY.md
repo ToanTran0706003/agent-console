@@ -284,6 +284,20 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-IMG-2 | ui/src/features/chat/images/TranscriptImages.test.tsx::sent_images_show_tiles<br>ui/src/features/chat/images/TranscriptImages.test.tsx::missing_image_shows_chip_note<br>ui/src/features/chat/images/TranscriptImages.test.tsx::read_tool_shows_image<br>ui/src/features/chat/images/TranscriptImages.test.tsx::failed_read_shows_nothing<br>ui/src/features/chat/images/TranscriptImages.test.tsx::local_markdown_image_shown<br>ui/src/features/chat/images/TranscriptImages.test.tsx::remote_markdown_image_stays_text<br>ui/src/features/chat/images/TranscriptImages.test.tsx::tiles_keep_size_while_loading |
 | S-IMG-3 | ui/src/features/chat/images/ImageTile.test.tsx::cache_evicts_oldest_offscreen<br>ui/src/ipc/fake.chatimage.test.ts::fake shows a known picture and refuses any other path<br>ui/src/ipc/fake.chatimage.test.ts::tauri asks the core with the session and the path<br>crates/ac-core/src/chat_image.rs::worktree_image_allowed<br>crates/ac-core/src/chat_image.rs::pasted_image_allowed<br>crates/ac-core/src/chat_image.rs::transcript_attachment_allowed<br>crates/ac-core/src/chat_image.rs::read_tool_path_allowed<br>crates/ac-core/src/chat_image.rs::other_path_refused<br>crates/ac-core/src/chat_image.rs::svg_refused<br>crates/ac-core/src/chat_image.rs::renamed_text_refused<br>crates/ac-core/src/chat_image.rs::symlink_refused<br>crates/ac-core/src/chat_image.rs::too_large_refused<br>crates/ac-core/src/chat_image.rs::other_sessions_attachment_refused |
 | S-IMG-4 | ui/src/features/chat/images/ImageViewerDialog.test.tsx::counter_reads_position<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::arrows_step_through_session_images<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::escape_closes<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::copy_writes_png<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::open_and_reveal_call_core<br>ui/src/features/chat/images/ImageViewerDialog.test.tsx::pictures follow the transcript and leave out failed reads<br>crates/ac-core/src/chat_image.rs::open_file_refuses_outside_allow_list<br>crates/ac-core/src/open.rs::reveal_argv_selects_file<br>crates/ac-core/src/open.rs::open_file_refuses_programs |
+| S-VI-1 | **ACCEPTED GAP**: Accepted gap: planned in M20-T02, M20-T03, M20-T19 |
+| S-VI-2 | **ACCEPTED GAP**: Accepted gap: planned in M20-T04 |
+| S-VI-3 | **ACCEPTED GAP**: Accepted gap: planned in M20-T02, M20-T03, M20-T07 |
+| S-VI-4 | **ACCEPTED GAP**: Accepted gap: planned in M20-T06, M20-T07, M20-T13 |
+| S-VI-5 | **ACCEPTED GAP**: Accepted gap: planned in M20-T07, M20-T08, M20-T10, M20-T13 |
+| S-VI-6 | **ACCEPTED GAP**: Accepted gap: planned in M20-T05 |
+| S-VI-7 | **ACCEPTED GAP**: Accepted gap: planned in M20-T02, M20-T10, M20-T11, M20-T20 |
+| S-VI-8 | **ACCEPTED GAP**: Accepted gap: planned in M20-T01, M20-T13 |
+| S-VI-9 | **ACCEPTED GAP**: Accepted gap: planned in M20-T05, M20-T06, M20-T08, M20-T10, M20-T12, M20-T20 |
+| S-VI-10 | **ACCEPTED GAP**: Accepted gap: planned in M20-T09 |
+| S-VI-11 | **ACCEPTED GAP**: Accepted gap: planned in M20-T12 |
+| S-VI-12 | **ACCEPTED GAP**: Accepted gap: planned in M20-T14, M20-T15, M20-T16, M20-T17, M20-T18 |
+| S-VI-13 | **ACCEPTED GAP**: Accepted gap: planned in M20-T19 |
+| S-VI-14 | **ACCEPTED GAP**: Accepted gap: planned in M20-T01b |
 | S-RS-1 | src-tauri/src/bridge.rs::a_burst_of_session_changes_reaches_the_window_merged<br>src-tauri/src/bridge.rs::failed_send_stops_then_one_resync_then_flow<br>src-tauri/src/bridge.rs::slow_window_never_holds_more_than_max_pending<br>src-tauri/src/bridge.rs::a_lone_event_after_quiet_goes_at_once<br>src-tauri/src/bridge.rs::merged_session_change_never_overtakes_its_row |
 | S-RS-2 | ui/src/ipc/fake.resilience.test.ts::fake_session_transcript_item: the stored row of a seq<br>ui/src/ipc/fake.resilience.test.ts::tauri asks the core for one stored row<br>crates/ac-core/tests/ipc_heads.rs::appended_tool_input_reaches_the_window_as_a_head<br>crates/ac-core/tests/ipc_heads.rs::pages_carry_heads<br>crates/ac-core/tests/ipc_heads.rs::transcript_item_returns_the_stored_row<br>crates/ac-core/tests/ipc_heads.rs::permission_request_is_never_cut_for_the_window |
 | S-RS-3 | **ACCEPTED GAP**: Accepted gap: planned in M21-T03 |
@@ -400,6 +414,20 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-RS-22: Accepted gap: planned in M21-T08b
 - S-RS-25: Accepted gap: planned in M21-T09b
 - S-RS-26: Accepted gap: planned in M21-T09c
+- S-VI-1: Accepted gap: planned in M20-T02, M20-T03, M20-T19
+- S-VI-2: Accepted gap: planned in M20-T04
+- S-VI-3: Accepted gap: planned in M20-T02, M20-T03, M20-T07
+- S-VI-4: Accepted gap: planned in M20-T06, M20-T07, M20-T13
+- S-VI-5: Accepted gap: planned in M20-T07, M20-T08, M20-T10, M20-T13
+- S-VI-6: Accepted gap: planned in M20-T05
+- S-VI-7: Accepted gap: planned in M20-T02, M20-T10, M20-T11, M20-T20
+- S-VI-8: Accepted gap: planned in M20-T01, M20-T13
+- S-VI-9: Accepted gap: planned in M20-T05, M20-T06, M20-T08, M20-T10, M20-T12, M20-T20
+- S-VI-10: Accepted gap: planned in M20-T09
+- S-VI-11: Accepted gap: planned in M20-T12
+- S-VI-12: Accepted gap: planned in M20-T14, M20-T15, M20-T16, M20-T17, M20-T18
+- S-VI-13: Accepted gap: planned in M20-T19
+- S-VI-14: Accepted gap: planned in M20-T01b
 
 
 ## Checked by hand

@@ -1302,3 +1302,28 @@ Plan: `docs/plans/M19-desktop-hardening.md`. No new dependency, feature, plugin 
   `ChatPictures.tsx`: sent attachments, Read pictures and local Markdown images; `ImageTile.tsx` (56 / 80 px);
   `viewer.ts` (`useImageViewer`) and `ImageViewerDialog.tsx`, which wraps `features/files/ImageView.tsx` (given `url`,
   `inDialog`).
+
+## 22. Identity and layout (S-VI-*, decided 2026-11-26)
+
+Plan: `docs/plans/M20-new-look.md`. Rules `docs/design/DESIGN.md`, values `docs/design/DESIGN_SYSTEM.md`, words
+`docs/design/GLOSSARY.md`, reference images `docs/design/identity/`. No new dependency, plugin or capability; the only new
+files are the JetBrains Mono woff2 subsets and their licence, bundled like Geist.
+
+- **Tokens.** One set in `ui/src/styles/tokens.css`, semantic names only (the plan's Appendix A), dark and light. The
+  legacy names banned in `tokens.test.ts` stay banned. A colour literal lives only in `tokens.css`, the terminal palette
+  (`features/terminal/theme.ts`), the project palette (`features/sidebar/colors.ts`) and the fakes (`ipc/seed.ts`,
+  `ipc/preview.ts`).
+- **New UI pieces.** `ui/src/ui/StateGlyph.tsx` (one shape per `StatusVisual`), `ui/src/ui/PromptLine.tsx` (host ·
+  folder · branch, used by Chat, Terminal and New session), `ui/src/features/chat/TurnReceipt.tsx`,
+  `ui/src/features/details/overlay.ts` (`detailsOverlays(windowWidth, sidebarWidth)`) and
+  `ui/src/features/terminal/links.ts` (the `file:line` link provider).
+- **Model.** `features/chat/group.ts` gains `ReceiptBlock`. `SidebarPrefs` gains `hosts_collapsed` and `CleanupSettings`
+  gains `enabled: Option<bool>`; both use serde defaults, so no migration.
+- **IPC.** One new command, `open_in_editor_at`, for terminal links: the path must resolve inside the session's worktree
+  or be an existing absolute file, and nothing is executed. No new event.
+- **Settings.** `SETTINGS_GROUPS` becomes `["start", "app", "agents", "git", "machines", "about", "repositories"]`. A
+  moved row keeps its stored block and key.
+- **Name.** The displayed name is `APP_NAME` ("Termplex") in `ui/src/app/constants.ts` and `src-tauri/src/notify.rs`,
+  and `productName` in `tauri.conf.json`. The identifier `com.agentconsole.app` and every name on disk stay.
+- **Words.** `i18n.test.ts::vi_strings_follow_the_glossary` and `source_guards.rs::notice_keys_are_translated` keep the
+  wording and the core's notice keys in line with the glossary.
