@@ -1140,7 +1140,8 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
   | `sessionReconnect` | 30 s |
 
   These are starting values: a row is raised to 3 × the p99 T10a measured, or to the core's own wait for that call,
-  when either is longer (ruling 8). `sessionSend` joins in T06b with its UI; T04a adds `ptyOpen`.
+  when either is longer (ruling 8). T06b gives `sessionSend` its own deadline in `send.ts`, keeping its raw answer for
+  late settlement; it never joins this table (CEO, 27/11). T04a adds `ptyOpen`.
 - `withDeadlines(api)` wraps those methods once, in `ipc/index.ts`, for both the real api and the preview fake. A late answer is dropped. The core's work is never cancelled.
 - When a deadline passes, the caller gets `DeadlineError` (`[timeout] <method> did not answer within <n> s`). `describeError` already titles that from `error.code.timeout`. Then:
   - **Transcript:** shows its existing `ErrorState` with Thử lại (open: `Transcript.tsx:373-374`; earlier rows: `:379-380`).
@@ -1183,6 +1184,15 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 
 ### Task M21-T06b (U): The send is seen at once and never stays stuck
 
+> NOTE (27/11, CEO 15:37): full UI verification exposed old four-argument `sessionSend` expectations in
+> `features/team/MeetingView.workers.test.tsx` and `features/chat/Composer.slash.test.tsx`. Only their fifth UUID
+> matchers change; header/privacy, Tab/Enter, alias and Ctrl+Enter assertions stay unchanged. No team production edit.
+>
+> NOTE (27/11, CEO 17:05): the freeze Send observer watched only `.tr-list`, missing a pending queued message in the
+> Composer until another transcript mutation. A headless preview proved the pane saw it at 16.7 ms while the old
+> observer waited until a controlled transcript update at 364.5 ms. Observe their common `.chat-body` instead;
+> the existing message check, load, clocks and T10a baseline stay unchanged. Main's messages remain in `.tr-list`.
+
 **Where it is today:**
 - `Composer.tsx:169-191` moves the text into `sendingBySession` (`unsent.ts:113-120`) and waits for `sessionSend`.
 - The message appears only when the core's `transcript-appended` row arrives.
@@ -1190,13 +1200,18 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 
 **Files:**
 - `ui/src/state/unsent.ts`, `ui/src/state/unsent.test.ts`.
-- `ui/src/ipc/deadline.ts`: the `sessionSend` row.
 - `ui/src/features/chat/send.ts` (new): the send routine shared by the box and the pending row.
 - `ui/src/features/chat/PendingSend.tsx` and `ui/src/features/chat/PendingSend.test.tsx` (new).
 - `ui/src/features/chat/Composer.tsx`, `ui/src/features/chat/Composer.test.tsx`.
+- `ui/src/features/chat/ChatSettings.test.tsx`: only its three `sessionSend` call expectations gain the fifth UUID
+  argument; every Enter/Ctrl/Meta/IME assertion stays (CEO, 27/11).
+- `ui/src/features/chat/Composer.slash.test.tsx` and `ui/src/features/team/MeetingView.workers.test.tsx`: only the
+  `sessionSend` expectations gain the fifth UUID argument (CEO 15:37); full-run failures were solely that new argument.
 - `ui/src/features/chat/Transcript.tsx`: renders `PendingSend` after the blocks, before the agent's draft.
 - `ui/src/state/wire.ts`: settles a send from its row or its queue item. `ui/src/state/wire.test.ts`.
 - `ui/src/i18n/settings/rs06.{vi,en}.ts` (new).
+- `tools/e2e-soak.mjs`: the Send observer's root selector (CEO 17:05), and a 5 s committed-row barrier after the
+  measured paint, before the idle/open/page probes (review 21:11). Its self-check covers pending versus real rows.
 
 **Depends:** T06a, T05a (the client id). **Flags:**
 - Data loss: the in-flight text stays on disk until the send settles, as today.
@@ -1210,14 +1225,16 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 - **The send settles** at the first of these:
   - the answer (`sent` or `queued`);
   - the session's `user_message` row, newer than the press, with the same text;
-  - its queue item with the same text (`queue-changed`).
+  - its new queue item with the same text (`queue-changed`): its id was absent from the previous queue.
 
   Then the pending row goes, the real one stays, and the lock is free.
-- **After `DEADLINE_MS.sessionSend` (30 s):** the row says "Chưa rõ đã gửi được chưa", with Gửi lại and Sửa and a hint that sending again is safe.
+- **After `SEND_DEADLINE_MS` (30 s):** the row says "Chưa rõ đã gửi được chưa", with Gửi lại and Sửa and a hint that sending again is safe.
   - Gửi lại calls `sessionSend` again with the same text and the same client id, with a new deadline. The core
     delivers one client id at most once (T05a), so a message that did get through is never repeated.
   - Sửa puts the text back into the box in front of what was typed meanwhile (the same merge as a failed send today) and frees the lock.
-  - A late answer, row or queue item still settles it.
+  - A late answer, row or queue item still settles it. A late answer acts only while the same client id is still
+    pending; a late error restores and toasts only while that send is pending and no retry call is in flight. After
+    Sửa or a new press it is ignored.
   - Nothing is ever resent without a click.
 - **Any other error** (not a deadline) works as today: the text comes back and the error toasts.
 - **Enter while a send is in flight:** the new text stays in the box and the hint line says "Đang gửi tin trước…", instead of nothing happening.
@@ -1246,8 +1263,10 @@ finishSend(sessionId: string, draft: Unsent, restore?: Unsent): boolean;    // u
 settleFrom(sessionId: string, text: string, seq: number | null): boolean;   // a row (seq) or a queue item (null) with this text ends the send
 // features/chat/send.ts
 export const SENDING_LABEL_AFTER_MS = 300;
+export const SEND_DEADLINE_MS = 30_000;
 export async function deliver(api: Api, sessionId: string): Promise<void>;  // sends with the Sending's clientId; DeadlineError → markUncertain; any other error → restore + flash
-// deadline.ts: DEADLINE_MS.sessionSend = 30_000
+// deliver keeps const answer = api.sessionSend(..., clientId), awaits withDeadline(answer, SEND_DEADLINE_MS, "sessionSend"),
+// and after DeadlineError watches answer itself. No sessionSend row in the shared DEADLINE_MS table.
 // PendingSend.tsx
 export function PendingSend(props: { sessionId: string; placement: "transcript" | "queue" }): JSX.Element | null;
 ```
@@ -1263,13 +1282,14 @@ Strings (`rs06`):
 | `rs.send.edit` | Sửa | Edit |
 | `rs.send.busy` | Đang gửi tin trước… | Still sending the previous message… |
 
-- [ ] **Failing tests** (`// S-RS-13`):
+- [x] **Failing tests** (`// S-RS-13`):
   - `Composer.test.tsx`:
     - `own_message_visible_before_the_core_answers`: `sessionSend` never resolves; right after Enter the transcript holds the text, with no timer advanced. Red today: nothing shows until the row arrives.
     - `second_enter_keeps_text_and_says_why`. Red today: no hint.
   - `PendingSend.test.tsx`:
     - `sending_label_only_after_300ms`: at 299 ms no label; at 300 ms "Đang gửi…".
     - `deadline_turns_into_uncertain_with_send_again_and_edit`.
+    - `late_answer_after_uncertain_settles_the_send`.
     - `edit_returns_text_and_frees_the_lock`.
     - `send_again_calls_once_more_and_never_by_itself`: no call without the click, even after more deadlines.
     - `send_again_reuses_the_client_id`: both calls carry the press's id. Red: the stub sends without one.
@@ -1279,13 +1299,65 @@ Strings (`rs06`):
     - `queued_item_settles_a_queued_send`.
     - `another_queued_message_does_not_settle_it`.
   - `unsent.test.ts`: `in_flight_text_stays_on_disk_until_settled` (today's behaviour in the new shape).
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx src/features/chat/Composer.slash.test.tsx src/features/team/MeetingView.workers.test.tsx`; `node tools/e2e-soak.mjs --self-test`; `npm run check`. The last two UI files guard the approved UUID-only fixture updates; the separate preview observer proof covers the Send selector correction. After review 1, the 7-file check passed again on merged main 95df2c54; the driver fix's full check is assigned to the CEO merge gate (21:16).
+
+> NOTE (27/11, CEO): the shared deadline proxy intentionally drops late answers. A `sessionSend` table row would also
+> time out quick palette and grid sends, which have no client id and could then be sent twice by the user. T06b keeps
+> the raw promise and its 30 s deadline in `deliver`; `deadline.ts`, `deadline.test.ts`, `ipc/index.ts`, FakeApi logging
+> and the quick/grid callers stay unchanged. Accepted gap: quick palette and grid sends still have no deadline.
+> Queue settlement considers only ids absent from the previous queue, without adding a field to `Sending`.
 
 **Review:**
 - Data loss: no path drops the in-flight text before it settles; Sửa merges and never overwrites.
 - Money: one call per user click, and Gửi lại carries the press's client id.
 - UX: after Sửa, the focus goes back to the box; "Đang gửi…" is announced once.
-- The match by text assumes the core stores the trimmed body as sent (unverified). If it does not, the send still settles by the answer.
+- Verified: Composer trims the submitted body; the core stores that body unchanged. Match a row or new queue item's
+  text against `Sending.draft.text.trim()`; keep the original draft for recovery.
+
+> NOTE (27/11, verification): targeted UI tests 155/155; the full integrated check on 5a969156 passed fmt, clippy,
+> 2,543 Rust tests (81 result blocks, 32 ignored), 18 script tests, typecheck and 3,453 UI tests in all 282 tracked files.
+> Forty state captures and four settled-toast retakes were personally checked in light/dark and vi/en. Hardware IME
+> and screen-reader speech were not manually checked. The first retake script selected the wrong toast class; its
+> timeout is retained, and the corrected script passed without a product change.
+>
+> The original 16:56 run and its one authorized 17:24 rerun remain FAIL. Per CEO 17:02 (5), 19:58 and 20:49, four
+> official 3-minute runs followed back to back at 20:51–21:04, using main fff7e3e0 and T06b 5a969156 (identical Rust),
+> the same driver and the unchanged canonical fake and baseline. Every run completed and cleaned up with zero probe
+> errors, zero failed emits and zero surviving owned processes. The unchanged `work/m21r/judge2.js` gives both T06b
+> runs PASS under the 01:10/10:35 limits; the second T06b run is the deciding PASS. Raw CHECK exits remain 1: IPC over
+> 2 s, IPC p95, agent p95, frame median and composer input still miss strict budgets. No strict-budget PASS is claimed.
+
+| Metric (ms except fraction/count) | Main 1 | T06b 1 | Main 2 | T06b 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 1701.4 | 1958.7 | 1514.0 | 2022.6 |
+| sessions_list p95 | 1701.2 | 1971.3 | 1520.9 | 2022.4 |
+| terminal p95 | 29.5 | 42.4 | 27.6 | 26.0 |
+| Send max | 88.3 | 6.2 | 60.6 | 6.9 |
+| agent p95 | 711 | 391 | 385 | 378 |
+| busy frames median | 102.25 | 104.6 | 102.75 | 104.9 |
+| switch max | 187.2 | 202.7 | 184.0 | 185.7 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 17 | 40 | 2 | 46 |
+
+> Each run has 90 composer keys, 30 terminal samples, 30 sends and 36 switches; agent sample counts are
+> 550/510/560/490. Raw data, exits, resource/provenance records, cleanup and judge output are retained under
+> `work/m21u/t06b-abab-*`; details and the three self-reviews are in `work/m21u/t06b-dev.md`.
+
+> NOTE (27/11, review 21:11): both T06b runs had session_open p95 1287.1/1327.0 ms and transcript_page p95
+> 1696.3/1402.3 ms, versus main's 75.5/83.1 and 27.1/36.5 ms. The driver could see the local pending bubble and
+> then read the pre-send waiting_input state, measuring open/page while the core was still accepting the send.
+> A matching real own row outside `[data-pending-send]` must now appear within 5 s before the existing idle wait.
+> This comes after the Send sample; its clock, the app, load, baseline and recorded ABAB PASS stay unchanged.
+> The regression self-check rejects a pending-only row and accepts main's real row (assertion RED, then GREEN).
+> The one official 3-minute proof (21:36-21:40, CEO slot 21:35) used the same 5a969156 executable without rebuild:
+> open p95 65.8 ms and page p95 30.1 ms, both below 200 ms; Send max 4.8 ms. Complete/cleaned, errors 0,
+> failed emits 0; all 7 owned processes stopped and CDP closed. Raw CHECK exit 1 and its six strict-budget
+> failures remain recorded (including 4 IPC answers over 2 s); the earlier ABAB verdict stays PASS.
+> Final self-check and all 18 script tests pass. Artifacts: `work/m21u/t06b-review1-proof*` and
+> `t06b-review1-{final-selftest,scripts}.*`. Per CEO 21:16, the merged-tree CEO gate supplies this fix's full check;
+> no separate full check or further freeze is authorized. Main 95df2c54 was merged as 12cce6b8 without conflicts;
+> both sides' plan/ROADMAP/TRACE were preserved and TRACE regenerated (318 requirements, 0 missing, 95 gaps).
+> All 7 named UI files passed on the merged tree: 155 tests in 34.92 s, no additional fixture edits.
 
 ### Task M21-T07a (U): The chat stays cheap while streaming and over hours
 

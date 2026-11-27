@@ -5,6 +5,61 @@ import { useProjects } from "./projects";
 import { useSessions } from "./sessions";
 import { useTranscript } from "./transcript";
 import { wireStores } from "./wire";
+import { useUnsent } from "./unsent";
+import { useQueue } from "./queue";
+
+// S-RS-13
+test("own_row_settles_a_send_whose_answer_was_lost", () => {
+  const api = new FakeApi();
+  const store = useUnsent.getState();
+  store.reset();
+  const draft = { text: "  own message  ", attachments: [] };
+  store.beginSend("s", draft, false, 10, "transcript");
+  const off = wireStores(api);
+  try {
+    const row = (seq: number, text: string) => api.emit("transcript-appended", { session_id: "s", item: { seq, at: "t", event: { type: "user_message", text, attachments: [], steered: false } } });
+    row(10, "own message");
+    row(9, "own message");
+    row(11, "another message");
+    expect(useUnsent.getState().sendingBySession.s?.draft).toBe(draft);
+    row(12, "own message");
+    expect(useUnsent.getState().sendingBySession.s).toBeUndefined();
+  } finally { off(); }
+});
+
+// S-RS-13
+test("queued_item_settles_a_queued_send", () => {
+  const api = new FakeApi();
+  useUnsent.getState().reset();
+  useQueue.getState().reset();
+  useUnsent.getState().beginSend("s", { text: "queued", attachments: [] }, false, null, "queue");
+  const off = wireStores(api);
+  try {
+    const item = { id: "new", session_id: "s", position: 0, text: "queued", attachments: [] };
+    api.emit("queue-changed", { session_id: "s", items: [item] });
+    expect(useUnsent.getState().sendingBySession.s).toBeUndefined();
+    expect(useQueue.getState().bySession.s).toEqual([item]);
+  } finally { off(); }
+});
+
+// S-RS-13
+test("another_queued_message_does_not_settle_it", () => {
+  const api = new FakeApi();
+  const store = useUnsent.getState();
+  store.reset();
+  useQueue.getState().reset();
+  const old = { id: "old", session_id: "s", position: 0, text: "same", attachments: [] };
+  useQueue.getState().set("s", [old]);
+  const draft = { text: "same", attachments: [] };
+  store.beginSend("s", draft, false, null, "queue");
+  const off = wireStores(api);
+  try {
+    api.emit("queue-changed", { session_id: "s", items: [old, { ...old, id: "different", text: "another" }] });
+    expect(useUnsent.getState().sendingBySession.s?.draft).toBe(draft);
+    api.emit("queue-changed", { session_id: "s", items: [old, { ...old, id: "own-new" }] });
+    expect(useUnsent.getState().sendingBySession.s).toBeUndefined();
+  } finally { off(); }
+});
 
 test("wireStores sends projects-changed to the projects store and session events to the sessions store, until it is undone", () => {
   const api = new FakeApi();

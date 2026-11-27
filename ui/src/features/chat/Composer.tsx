@@ -6,7 +6,7 @@ import { useApi } from "../../ipc/context";
 import { describeError, type DescribedError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useCommands } from "../../state/commands";
-import { useQueue } from "../../state/queue";
+import { useTranscript } from "../../state/transcript";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
@@ -23,6 +23,8 @@ import { ImageTile } from "./images/ImageTile";
 import { useChatImage } from "./images/useChatImage";
 import { useImageViewer } from "./images/viewer";
 import { QueueCards } from "./QueueCards";
+import { PendingSend } from "./PendingSend";
+import { deliver } from "./send";
 import { filterCommands, isExact, slashQuery } from "./slash";
 import { commandRow, ComposerMenu, fileRow } from "./SlashMenu";
 import "./composer.css";
@@ -60,6 +62,8 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
   const session = useSessions(s => s.byId[id]);
   const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
   const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
+  const sending = useUnsent(s => !!s.sendingBySession[id]);
+  const [busyHint, setBusyHint] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const insertedCaret = useRef<number | null>(null);
   const imeActive = useRef(false);
@@ -166,28 +170,18 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
     { allowInInput: true, enabled: stop },
   );
 
-  const submit = async (steer: boolean) => {
+  const submit = (steer: boolean) => {
     const draft = current();
     const body = draft.text.trim();
-    const { beginSend, finishSend } = useUnsent.getState();
-    if ((body === "" && draft.attachments.length === 0) || !beginSend(id, draft)) return;
-    props.onSend?.();
-    try {
-      const outcome = await api.sessionSend(id, body, draft.attachments, steer);
-      if (!finishSend(id, draft)) return;
-      if (outcome.type === "queued") {
-        // the core announces the queue too (`queue-changed`); the answer alone is enough where nothing listens to it
-        const queue = useQueue.getState().bySession[id] ?? [];
-        if (!queue.some(m => m.id === outcome.queued.id)) useQueue.getState().set(id, [...queue, outcome.queued]);
-      }
-    } catch (e) {
-      // nothing was sent: the message comes back, in front of whatever was typed meanwhile
-      const now = current();
-      if (finishSend(id, draft, {
-        text: now.text === "" ? draft.text : `${draft.text}\n${now.text}`,
-        attachments: withFiles(draft.attachments, now.attachments),
-      })) flash(describeError(e));
+    if (body === "" && draft.attachments.length === 0) return;
+    const afterSeq = useTranscript.getState().bySession[id]?.at(-1)?.seq ?? null;
+    if (!useUnsent.getState().beginSend(id, draft, steer, afterSeq, running && !steer ? "queue" : "transcript")) {
+      setBusyHint(true);
+      return;
     }
+    setBusyHint(false);
+    props.onSend?.();
+    void deliver(api, id);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -234,6 +228,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
   const label = props.label ?? t("composer.placeholder", { agent }); // a team worker's box says whose it is (M10-T17)
   return (
     <div className="composer">
+      <PendingSend sessionId={id} placement="queue" />
       <QueueCards sessionId={id} onEdit={edit} />
       <div className="compose">
       {attachments.length > 0 ? (
@@ -301,7 +296,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
           </Tooltip>
         } />
       </div>
-      <HintLine sessionId={id} />
+      {sending && busyHint ? <div className="cstate" role="status" aria-live="polite">{t("rs.send.busy")}</div> : <HintLine sessionId={id} />}
     </div>
   );
 }

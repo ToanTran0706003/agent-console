@@ -438,7 +438,7 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [x] M21-T09 Phím thường gõ trong terminal luôn vào terminal; thẻ chỉ lấy con trỏ khi ô soạn rảnh (U)
 - [x] M21-T09b tmux của bạn chạy trong terminal từ xa như khi đăng nhập thường: Ctrl+B tới được, tmux của app không giữ phím prefix và không để lại biến `TMUX` (U) (kiểm tay của người dùng còn chờ, cùng T09c)
 - [x] M21-T09c Terminal từ xa mở shell đăng nhập của bạn (bash, zsh…) thay cho `/bin/sh`: lịch sử, Tab, alias, PATH (U) (kiểm tay của người dùng còn chờ, cùng T09b)
-- [ ] M21-T06b Tin gửi hiện ngay, "Đang gửi…" sau 300 ms, trạng thái chưa rõ + Gửi lại không trùng (U, tiền)
+- [x] M21-T06b Tin gửi hiện ngay, "Đang gửi…" sau 300 ms, trạng thái chưa rõ + Gửi lại không trùng (U, tiền)
 - [ ] M21-T07a Markdown theo khối khi stream; thẻ xin quyền nhẹ; giới hạn dòng của phiên đang mở (U)
 - [ ] M21-T07b Việc nền: nháp lưu sau 0,5 s, độ rộng thanh bên lưu khi thả, màu terminal chỉ đổi khi cần, sổ ticket, phòng họp (U)
 - [ ] M21-T08a Lỗi giao diện cô lập từng phần; Tải lại cửa sổ giữ phiên; bắt lỗi toàn cục (U)

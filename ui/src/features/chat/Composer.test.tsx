@@ -36,6 +36,42 @@ const lastCall = (api: FakeApi) => api.calls.filter(c => c.name !== "chatImage")
 
 const box = () => screen.getByRole("textbox", { name: /message|nhắn/i }) as HTMLTextAreaElement;
 
+// S-RS-13
+test("own_message_visible_before_the_core_answers", async () => {
+  const { api } = await renderChat("s-wait");
+  vi.spyOn(api, "sessionSend").mockReturnValue(new Promise(() => {}));
+  fireEvent.change(box(), { target: { value: "visible in this press" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(within(screen.getByTestId("transcript")).getByText("visible in this press")).toBeInTheDocument();
+  expect(box()).toHaveValue("");
+});
+
+// S-RS-13
+test("pending_message_hides_empty_transcript_prompt", async () => {
+  const { api } = await renderChat("s-wait");
+  vi.spyOn(api, "sessionSend").mockReturnValue(new Promise(() => {}));
+  act(() => useTranscript.getState().load("s-wait", []));
+  const transcript = screen.getByTestId("transcript");
+  expect(transcript.querySelector(".chat-empty")).not.toBeNull();
+  fireEvent.change(box(), { target: { value: "first message" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(within(transcript).getByText("first message")).toBeInTheDocument();
+  expect(transcript.querySelector(".chat-empty")).toBeNull();
+});
+
+// S-RS-13
+test("second_enter_keeps_text_and_says_why", async () => {
+  const { api } = await renderChat("s-wait");
+  const send = vi.spyOn(api, "sessionSend").mockReturnValue(new Promise(() => {}));
+  fireEvent.change(box(), { target: { value: "first" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  fireEvent.change(box(), { target: { value: "second" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(box()).toHaveValue("second");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Đang gửi tin trước…")).toBeInTheDocument();
+});
+
 const copiedFiles = () => ({
   files: [new File(["content"], "notes.txt")],
   items: [],
@@ -205,7 +241,7 @@ test("the box is named after the agent, and a Codex session says so", async () =
 test("enter sends, shift+enter adds a newline, and the box is empty after", async () => {
   const { api, user } = await renderChat("s-wait");
   await user.type(box(), "a{Shift>}{Enter}{/Shift}b{Enter}");
-  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "a\nb", [], false] });
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "a\nb", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
   expect(box()).toHaveValue("");
 });
 
@@ -213,12 +249,12 @@ test("enter sends, shift+enter adds a newline, and the box is empty after", asyn
 test("enter_queues_when_working and ctrl_enter steers", async () => {
   const { api, user } = await renderChat("s-run");
   await user.type(box(), "later{Enter}");
-  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "later", [], false] });
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "later", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
   expect(await screen.findByText("later")).toBeInTheDocument(); // the queue card
   await user.type(box(), "now{Control>}{Enter}{/Control}");
-  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "now", [], true] });
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "now", [], true, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
   await user.type(box(), "and this{Meta>}{Enter}{/Meta}");
-  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "and this", [], true] });
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-run", "and this", [], true, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
 });
 
 test("the text is trimmed, a message of white space is not sent, and the button says so", async () => {
@@ -227,7 +263,7 @@ test("the text is trimmed, a message of white space is not sent, and the button 
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
   expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
   await user.type(box(), "  spaced out \n{Enter}");
-  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "spaced out", [], false] });
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "spaced out", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
 });
 
 test("an Enter that confirms an IME composition (Telex, VNI) does not send", async () => {
@@ -400,7 +436,7 @@ test("attachments add, show and remove", async () => {
   expect(screen.queryByText("a.png")).toBeNull();
   await user.click(box());
   await user.keyboard("{Enter}"); // the file alone is a message
-  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "", ["C:\\w\\b.md"], false] });
+  expect(api.calls.at(-1)).toEqual({ name: "sessionSend", args: ["s-wait", "", ["C:\\w\\b.md"], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
   expect(screen.queryByText("b.md")).toBeNull(); // the chips clear with the box
 });
 
