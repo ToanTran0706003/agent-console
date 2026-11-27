@@ -242,6 +242,27 @@ fn team_columns(team: &Option<TeamRole>) -> (Option<&str>, Option<&str>) {
     }
 }
 
+/// Transcript rows one delete batch removes; the connection is free between batches (S-RS-9).
+pub(crate) const DELETE_BATCH: usize = 2_000;
+
+/// Deletes the session's transcript before its row goes, so `delete` has little left to cascade: oldest rows first,
+/// one short transaction per batch, the connection free between batches (S-RS-9).
+// ponytail: a crash between batches leaves the session in the list with only its newest rows; the user had asked to
+// delete it, and deleting it again finishes the job.
+pub(crate) fn delete_transcript_in_batches(db: &super::Db, session_id: &str) -> Result<()> {
+    loop {
+        let deleted = db.conn().execute(
+            "DELETE FROM transcript WHERE rowid IN
+               (SELECT rowid FROM transcript WHERE session_id = ?1 ORDER BY seq LIMIT ?2)",
+            params![session_id, DELETE_BATCH as i64],
+        )?;
+        if deleted < DELETE_BATCH {
+            return Ok(());
+        }
+        db.between_steps()?;
+    }
+}
+
 pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {
     let tx = conn.transaction()?;
     if let Some(TeamRole::Worker { lead_id }) = get(&tx, &s.id)?.team {

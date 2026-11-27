@@ -13,6 +13,11 @@ use crate::{CoreError, Result};
 /// The database file inside the data folder.
 pub const DB_FILE: &str = "agent-console.db";
 
+/// Pages one Compact step gives back (2 MiB at 4 KiB pages); the connection is free between steps (S-RS-9). Kept
+/// under SQLite's automatic checkpoint (1000 log pages): a bigger step also writes the log back while it holds the
+/// connection (measured 27/11: 2048 pages held it for 88-112 ms, 512 for at most 14).
+pub const COMPACT_STEP_PAGES: u32 = 512;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct StorageInfo {
@@ -67,8 +72,11 @@ pub(crate) fn info_with(dir: &Path, free_bytes: Option<u64>) -> StorageInfo {
     }
 }
 
-/// Writes the log back into the file and rebuilds it without free pages, holding the one connection (other work
-/// waits). Refused when the drive has less free space than the database, since VACUUM writes a full copy.
+/// Gives back the pages deleted rows left free, then writes the log back into the file (S-HD-5, S-RS-9).
+///
+/// A database made before M21 is converted first by one `VACUUM` that holds the connection (other work waits, as
+/// before). After that the free pages go back `COMPACT_STEP_PAGES` at a time, with the connection free between
+/// steps. Refused when the drive has less free space than the database, since the conversion writes a full copy.
 pub(crate) fn compact_with(db: &Db, dir: &Path, free_bytes: Option<u64>) -> Result<CompactResult> {
     let before = db_bytes(dir);
     if free_bytes.is_some_and(|free| free < before) {
@@ -80,13 +88,43 @@ pub(crate) fn compact_with(db: &Db, dir: &Path, free_bytes: Option<u64>) -> Resu
             ),
         ));
     }
-    db.conn().execute_batch(
-        "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
-    )?;
+    {
+        let conn = db.conn();
+        // 2 = INCREMENTAL
+        if conn.pragma_query_value(None, "auto_vacuum", |r| r.get::<_, i64>(0))? != 2 {
+            conn.execute_batch(
+                "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA auto_vacuum = INCREMENTAL; VACUUM;",
+            )?;
+        }
+    }
+    let mut last = i64::MAX;
+    loop {
+        let conn = db.conn();
+        let free: i64 = conn.pragma_query_value(None, "freelist_count", |r| r.get(0))?;
+        // ends too when a step gave nothing back, so a database the VACUUM could not convert never loops
+        if free == 0 || free >= last {
+            break;
+        }
+        last = free;
+        compact_step(&conn)?;
+        drop(conn);
+        db.between_steps()?;
+    }
+    db.conn()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     Ok(CompactResult {
         before,
         after: db_bytes(dir),
     })
+}
+
+/// Gives back up to `COMPACT_STEP_PAGES` free pages. The pragma returns one row per page it frees, so every row is
+/// read: `execute_batch` steps it once and frees a single page.
+fn compact_step(conn: &rusqlite::Connection) -> Result<()> {
+    let mut step = conn.prepare(&format!("PRAGMA incremental_vacuum({COMPACT_STEP_PAGES})"))?;
+    let mut freed = step.query([])?;
+    while freed.next()?.is_some() {}
+    Ok(())
 }
 
 impl crate::Core {
@@ -115,15 +153,51 @@ mod tests {
     }
 
     fn fill(db: &Db, rows: usize) {
-        let conn = db.conn();
+        put(db, "probe", rows);
+    }
+
+    /// `rows` settings of about 2 KB each, keyed `<prefix>.<n>`, in one transaction.
+    fn put(db: &Db, prefix: &str, rows: usize) {
+        let mut conn = db.conn();
+        let tx = conn.transaction().unwrap();
         let value = format!("\"{}\"", "v".repeat(2000));
         for i in 0..rows {
-            conn.execute(
+            tx.execute(
                 "INSERT INTO settings(key, value_json) VALUES (?1, ?2)",
-                rusqlite::params![format!("probe.{i}"), value],
+                rusqlite::params![format!("{prefix}.{i}"), value],
             )
             .unwrap();
         }
+        tx.commit().unwrap();
+    }
+
+    fn pragma(db: &Db, name: &str) -> i64 {
+        db.conn()
+            .pragma_query_value(None, name, |r| r.get(0))
+            .unwrap()
+    }
+
+    /// The longest time another thread waited for the connection while `work` ran.
+    fn longest_wait(db: &Db, work: impl FnOnce()) -> std::time::Duration {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let prober = {
+            let (db, done) = (db.clone(), done.clone());
+            std::thread::spawn(move || {
+                let mut worst = Duration::ZERO;
+                while !done.load(Ordering::SeqCst) {
+                    let asked = Instant::now();
+                    drop(db.conn());
+                    worst = worst.max(asked.elapsed());
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                worst
+            })
+        };
+        work();
+        done.store(true, Ordering::SeqCst);
+        prober.join().unwrap()
     }
 
     fn count(db: &Db) -> i64 {
@@ -213,5 +287,78 @@ mod tests {
             "{error:?}"
         );
         assert_eq!(count(&db), 20);
+    }
+
+    // S-RS-9
+    #[test]
+    fn second_compact_never_holds_the_connection_long() {
+        let dir = crate::testing::temp_dir();
+        let db = open(dir.path());
+        // 40 MB of deleted rows in front of 10 MB of kept ones, so the steps have pages to move
+        let churn = |round: usize| {
+            put(&db, "probe", 20_000);
+            put(&db, &format!("kept{round}"), 5_000);
+            db.conn()
+                .execute("DELETE FROM settings WHERE key LIKE 'probe.%'", [])
+                .unwrap();
+        };
+        churn(1);
+        compact_with(&db, dir.path(), None).unwrap();
+        churn(2);
+        let worst = longest_wait(&db, || {
+            compact_with(&db, dir.path(), None).unwrap();
+        });
+        assert!(
+            worst <= std::time::Duration::from_millis(50),
+            "another thread waited {worst:?} for the connection"
+        );
+        assert_eq!(
+            pragma(&db, "freelist_count"),
+            0,
+            "every free page given back"
+        );
+    }
+
+    // S-RS-9
+    #[test]
+    fn a_compact_step_gives_back_a_whole_step() {
+        let dir = crate::testing::temp_dir();
+        let db = open(dir.path());
+        put(&db, "probe", 10_000);
+        db.conn()
+            .execute("DELETE FROM settings WHERE key LIKE 'probe.%'", [])
+            .unwrap();
+        let before = pragma(&db, "freelist_count");
+        assert!(
+            before > i64::from(COMPACT_STEP_PAGES),
+            "{before} free pages"
+        );
+        compact_step(&db.conn()).unwrap();
+        assert_eq!(
+            pragma(&db, "freelist_count"),
+            before - i64::from(COMPACT_STEP_PAGES)
+        );
+    }
+
+    // S-RS-9
+    #[test]
+    fn new_database_frees_pages_in_steps() {
+        let dir = crate::testing::temp_dir();
+        let db = open(dir.path());
+        assert_eq!(pragma(&db, "auto_vacuum"), 2, "INCREMENTAL");
+    }
+
+    // S-RS-9: a database made before M21 is converted by its first Compact, which keeps every row.
+    #[test]
+    fn first_compact_converts_an_old_database() {
+        let dir = crate::testing::temp_dir();
+        let path = dir.path().join(DB_FILE);
+        drop(Db::open_at_version(&path, 1));
+        let db = Db::open(&path).unwrap();
+        assert_eq!(pragma(&db, "auto_vacuum"), 0, "made before M21");
+        fill(&db, 200);
+        compact_with(&db, dir.path(), None).unwrap();
+        assert_eq!(pragma(&db, "auto_vacuum"), 2, "INCREMENTAL");
+        assert_eq!(count(&db), 200);
     }
 }
