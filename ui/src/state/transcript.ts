@@ -9,6 +9,22 @@ import { useUi } from "./ui";
 /** The agent's text while it is still being written: what `assistant-delta` brought, under the id of the message. Never persisted. */
 export type Draft = { id: string; text: string };
 const KEEP_TRANSCRIPTS = 3;
+export const OPEN_ITEMS_CAP = 2_000;
+
+function trimItems(items: TranscriptItem[]): TranscriptItem[] {
+  if (items.length <= OPEN_ITEMS_CAP + 200) return items;
+  const open = new Map<string, number>();
+  for (let index = 0; index < items.length; index++) {
+    const event = items[index]!.event;
+    if (event.type === "permission_requested") open.set(`permission:${event.request_id}`, index);
+    else if (event.type === "question_asked") open.set(`question:${event.request_id}`, index);
+    else if (event.type === "permission_resolved") open.delete(`permission:${event.request_id}`);
+    else if (event.type === "question_resolved") open.delete(`question:${event.request_id}`);
+  }
+  let cut = items.length - OPEN_ITEMS_CAP;
+  for (const index of open.values()) cut = Math.min(cut, index);
+  return cut ? items.slice(cut) : items;
+}
 
 type TranscriptState = {
   bySession: Record<string, TranscriptItem[]>;
@@ -18,6 +34,7 @@ type TranscriptState = {
   hasMore: Record<string, boolean>;
   fetchEarlier(api: Api, id: string): Promise<boolean>;
   retain(id: string): () => void;
+  trim(id: string): boolean;
   forget(id: string): void;
   /** Read boundary captured before sessionOpen marks read, retained until the next open; null when nothing was unseen then. */
   lastSeenOnOpen: Record<string, number | null>;
@@ -100,6 +117,15 @@ export const useTranscript = create<TranscriptState>()((set, get) => {
     lineage: {},
     status: {},
     hasMore: {},
+    trim: id => {
+      const items = get().bySession[id];
+      if (!items) return false;
+      const kept = trimItems(items);
+      if (kept === items) return false;
+      cancelEarlier(id);
+      set(s => ({ bySession: { ...s.bySession, [id]: kept }, lineage: { ...s.lineage, [id]: {} }, hasMore: { ...s.hasMore, [id]: true } }));
+      return true;
+    },
     forget: id => {
       recent = recent.filter(other => other !== id);
       held.delete(id);
@@ -224,12 +250,16 @@ export const useTranscript = create<TranscriptState>()((set, get) => {
         }
         const known = items[index]?.seq === item.seq || (s.hasMore[id] && item.seq < (items[0]?.seq ?? -Infinity));
         if (known && !ends) return s;
+        const added = known ? items : index === items.length ? [...items, item] : [...items.slice(0, index), item, ...items.slice(index)];
+        const kept = known || held.has(id) ? added : trimItems(added);
+        const trimmed = kept !== added;
         return {
           bySession: known ? s.bySession : {
             ...s.bySession,
-            [id]: index === items.length ? [...items, item] : [...items.slice(0, index), item, ...items.slice(index)],
+            [id]: kept,
           },
-          lineage: known || (index === items.length && s.lineage[id]) ? s.lineage : { ...s.lineage, [id]: {} },
+          lineage: !trimmed && (known || (index === items.length && s.lineage[id])) ? s.lineage : { ...s.lineage, [id]: {} },
+          hasMore: trimmed ? { ...s.hasMore, [id]: true } : s.hasMore,
           drafts,
         };
       }),

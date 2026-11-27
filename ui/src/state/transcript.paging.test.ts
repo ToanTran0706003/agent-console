@@ -8,6 +8,66 @@ const store = useTranscript.getState;
 const id = "s-run";
 beforeEach(() => store().reset());
 
+// S-RS-16: dropping old rows must preserve paging, lineage, and the live draft.
+test("trim_keeps_the_cap_and_marks_more", () => {
+  store().load(id, Array.from({ length: 2300 }, (_, i) => row(i + 1)));
+  store().delta(id, "draft", "still writing");
+  const lineage = store().lineage[id];
+  expect(store().trim(id)).toBe(true);
+  expect(store().bySession[id]).toHaveLength(2000);
+  expect(store().bySession[id]?.[0]?.seq).toBe(301);
+  expect(store().hasMore[id]).toBe(true);
+  expect(store().lineage[id]).not.toBe(lineage);
+  expect(store().drafts[id]?.text).toBe("still writing");
+  expect(store().trim(id)).toBe(false);
+});
+
+// S-RS-16: permission and question ids have separate resolution namespaces.
+test.each(["permission", "question"] as const)("trim_never_drops_an_open_request: %s", kind => {
+  const rows = Array.from({ length: 2300 }, (_, i) => row(i + 1));
+  const deadline = new Date(Date.now() + 60_000).toISOString();
+  rows[49] = { ...row(50), event: kind === "permission"
+    ? { type: "permission_requested", request_id: "open", tool: "Read", input: {}, reason: null, deadline }
+    : { type: "question_asked", request_id: "open", questions: [], deadline } };
+  const release = store().retain(id);
+  store().load(id, rows);
+  expect(store().trim(id)).toBe(true);
+  expect(store().bySession[id]?.[0]?.seq).toBe(50);
+  expect(store().bySession[id]?.at(-1)?.seq).toBe(2300);
+  store().append(id, { ...row(2301), event: kind === "permission"
+    ? { type: "permission_resolved", request_id: "open", decision: { type: "deny", reason: null }, auto: false, app_closed: false }
+    : { type: "question_resolved", request_id: "open", answers: null, auto: false, app_closed: false } });
+  expect(store().trim(id)).toBe(true);
+  expect(store().bySession[id]).toHaveLength(2000);
+  expect(store().bySession[id]?.[0]?.seq).toBe(302);
+  release();
+});
+
+// S-RS-16: an unmounted session is bounded; a held view decides when its rows can go.
+test("append_trims_a_session_no_view_holds", () => {
+  store().load(id, Array.from({ length: 2200 }, (_, i) => row(i + 1)));
+  store().append(id, row(2201));
+  expect(store().bySession[id]).toHaveLength(2000);
+  expect(store().bySession[id]?.[0]?.seq).toBe(202);
+  expect(store().hasMore[id]).toBe(true);
+  const release = store().retain(id);
+  store().load(id, Array.from({ length: 2300 }, (_, i) => row(i + 1)));
+  store().append(id, row(2301));
+  expect(store().bySession[id]).toHaveLength(2301);
+  release();
+});
+
+// S-RS-16: trimmed rows remain recoverable from the core, without a reopen.
+test("trimmed_rows_can_be_loaded_again", async () => {
+  const api = new FakeApi();
+  api.seed.transcripts[id] = Array.from({ length: 2300 }, (_, i) => row(i + 1));
+  store().load(id, api.seed.transcripts[id]);
+  expect(store().trim(id)).toBe(true);
+  expect(await store().fetchEarlier(api, id)).toBe(true);
+  expect(store().bySession[id]?.[0]?.seq).toBe(101);
+  expect(store().bySession[id]?.at(-1)?.seq).toBe(2300);
+});
+
 // S-CH-17
 test("open_loads_one_page_then_earlier_from_core", async () => {
   const api = new FakeApi();

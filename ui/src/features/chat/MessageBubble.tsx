@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { t, useT } from "../../i18n";
@@ -9,6 +9,11 @@ import { MarkdownPicture, SentAttachment } from "./images/ChatPictures";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
+import { splitMarkdownBlocks } from "./markdownBlocks";
+
+const MarkdownBlock = memo(function MarkdownBlock({ text, shown }: { text: string; shown: Components }) {
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={shown} urlTransform={keepImageSource}>{text}</ReactMarkdown>;
+});
 
 /** The last folder or file name of a path, whichever slash it uses. */
 export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
@@ -84,6 +89,7 @@ function sessionComponents(sessionId: string): Components {
 export function MessageBubble(props: { side: "mine" | "other"; text: string; attachments?: string[]; first: boolean; last: boolean; busy?: boolean; sessionId?: string }) {
   const { side, text, attachments = [], first, last, busy, sessionId } = props;
   const shown = useMemo(() => sessionId ? sessionComponents(sessionId) : components, [sessionId]);
+  const blocks = useMemo(() => busy ? splitMarkdownBlocks(text) : null, [busy, text]);
   return (
     <div className={`tr-row ${side}${first ? " first" : ""}`}>
       <div className="stack">
@@ -93,9 +99,9 @@ export function MessageBubble(props: { side: "mine" | "other"; text: string; att
               text
             ) : (
               <div className="md">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={shown} urlTransform={keepImageSource}>
+                {blocks ? [...blocks.done, blocks.tail].map((block, index) => <MarkdownBlock key={index} text={block} shown={shown} />) : <ReactMarkdown remarkPlugins={[remarkGfm]} components={shown} urlTransform={keepImageSource}>
                   {text}
-                </ReactMarkdown>
+                </ReactMarkdown>}
               </div>
             )}
           </div>
