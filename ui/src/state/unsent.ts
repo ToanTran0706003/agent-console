@@ -122,11 +122,21 @@ export const useUnsent = create<UnsentState>()(persist((set, get) => ({
     const remaining = { ...bySession };
     delete remaining[sessionId];
     set({ bySession: remaining, sendingBySession: { ...sendingBySession,
-      [sessionId]: { draft, steer, afterSeq, expect, startedAt: 0, uncertain: false, clientId: "" } } });
+      [sessionId]: { draft, steer, afterSeq, expect, startedAt: Date.now(), uncertain: false, clientId: crypto.randomUUID() } } });
     return true;
   },
-  markUncertain() {},
-  settleFrom() { return false; },
+  markUncertain(sessionId, draft) {
+    const { sendingBySession } = get();
+    const sending = sendingBySession[sessionId];
+    if (sending?.draft !== draft || sending.uncertain) return;
+    set({ sendingBySession: { ...sendingBySession, [sessionId]: { ...sending, uncertain: true } } });
+  },
+  settleFrom(sessionId, text, seq) {
+    const sending = get().sendingBySession[sessionId];
+    if (!sending || text !== sending.draft.text.trim()) return false;
+    if (seq !== null && sending.afterSeq !== null && seq <= sending.afterSeq) return false;
+    return get().finishSend(sessionId, sending.draft);
+  },
   finishSend(sessionId, draft, restore) {
     const { bySession, sendingBySession } = get();
     if (sendingBySession[sessionId]?.draft !== draft) return false;

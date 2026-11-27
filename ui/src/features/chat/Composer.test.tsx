@@ -47,6 +47,19 @@ test("own_message_visible_before_the_core_answers", async () => {
 });
 
 // S-RS-13
+test("pending_message_hides_empty_transcript_prompt", async () => {
+  const { api } = await renderChat("s-wait");
+  vi.spyOn(api, "sessionSend").mockReturnValue(new Promise(() => {}));
+  act(() => useTranscript.getState().load("s-wait", []));
+  const transcript = screen.getByTestId("transcript");
+  expect(transcript.querySelector(".chat-empty")).not.toBeNull();
+  fireEvent.change(box(), { target: { value: "first message" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(within(transcript).getByText("first message")).toBeInTheDocument();
+  expect(transcript.querySelector(".chat-empty")).toBeNull();
+});
+
+// S-RS-13
 test("second_enter_keeps_text_and_says_why", async () => {
   const { api } = await renderChat("s-wait");
   const send = vi.spyOn(api, "sessionSend").mockReturnValue(new Promise(() => {}));

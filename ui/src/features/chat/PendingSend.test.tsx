@@ -59,7 +59,7 @@ test("deadline_turns_into_uncertain_with_send_again_and_edit", async () => {
   expect(screen.getByText("Chưa rõ đã gửi được chưa")).toBeInTheDocument();
   expect(screen.getByText("Chưa nhận được trả lời. Gửi lại không làm tin bị gửi hai lần.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Gửi lại" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Sửa", exact: true })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Sửa$/ })).toBeInTheDocument();
   expect(send).toHaveBeenCalledTimes(1);
 });
 
@@ -83,7 +83,7 @@ test("edit_returns_text_and_frees_the_lock", async () => {
   fireEvent.keyDown(box(), { key: "Enter" });
   act(() => useUnsent.getState().set("s-wait", { text: "next", attachments: ["old.txt", "new.txt"] }));
   await advance(SEND_DEADLINE_MS);
-  fireEvent.click(screen.getByRole("button", { name: "Sửa", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Sửa$/ }));
   expect(box()).toHaveValue("  original  \nnext");
   expect(box()).toHaveFocus();
   expect(useUnsent.getState().bySession["s-wait"]?.attachments).toEqual(["old.txt", "new.txt"]);
@@ -159,7 +159,7 @@ test.each(["answer", "error"])("late %s after edit cannot change a newer press",
   const { send, resolve, reject } = await renderChat();
   press("old");
   await advance(SEND_DEADLINE_MS);
-  fireEvent.click(screen.getByRole("button", { name: "Sửa", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Sửa$/ }));
   send.mockReturnValueOnce(new Promise(() => {}));
   press("new");
   const newer = pending();

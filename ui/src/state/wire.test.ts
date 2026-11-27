@@ -17,7 +17,7 @@ test("own_row_settles_a_send_whose_answer_was_lost", () => {
   store.beginSend("s", draft, false, 10, "transcript");
   const off = wireStores(api);
   try {
-    const row = (seq: number, text: string) => api.emit("transcript-appended", { session_id: "s", item: { seq, at: "t", event: { type: "user_message", text, attachments: [] } } });
+    const row = (seq: number, text: string) => api.emit("transcript-appended", { session_id: "s", item: { seq, at: "t", event: { type: "user_message", text, attachments: [], steered: false } } });
     row(10, "own message");
     row(9, "own message");
     row(11, "another message");

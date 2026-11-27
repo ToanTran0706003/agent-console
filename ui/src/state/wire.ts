@@ -57,6 +57,7 @@ export function wireStores(api: Api): () => void {
       const ended = pending !== undefined && endsDraft(pending.id, item.event);
       if (ended) deltas.delete(session_id);
       useTranscript.getState().append(session_id, item, ended);
+      if (item.event.type === "user_message") useUnsent.getState().settleFrom(session_id, item.event.text, item.seq);
     }),
     subscribeLedger(api),
     // the agent's text as it is written; the final text arrives as `transcript-appended` and ends the draft
@@ -72,6 +73,11 @@ export function wireStores(api: Api): () => void {
     }),
     // the messages waiting for the turn to end: queued, deleted, sent when the turn ended
     api.on("queue-changed", ({ session_id, items }) => {
+      if (useUnsent.getState().sendingBySession[session_id]) {
+        const previous = useQueue.getState().bySession[session_id] ?? [];
+        const ids = new Set(previous.map(item => item.id));
+        for (const item of items) if (!ids.has(item.id) && useUnsent.getState().settleFrom(session_id, item.text, null)) break;
+      }
       useQueue.getState().set(session_id, items);
     }),
     // the session was deleted: its draft goes (the only way a draft is dropped), and the chat has nothing to show

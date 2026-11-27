@@ -378,7 +378,7 @@ test("header_only_on_the_lead_tile_and_worker_composer_is_private", async () => 
   expect(stage().querySelector(".team-header")).toBeNull();
   const box = screen.getByRole("textbox", { name: "Nhắn riêng cho Worker 1…" });
   await user.type(box, "hello{Enter}");
-  expect(calls(api, "sessionSend").map(c => c.args)).toContainEqual(["worker0", "hello", [], false]);
+  expect(calls(api, "sessionSend").map(c => c.args)).toContainEqual(["worker0", "hello", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)]);
   await user.click(screen.getByRole("button", { name: "Về phiên chính" }));
   expect(useUi.getState().currentSessionId).toBe(lead.id);
   expect(stage().querySelector(".team-header")).not.toBeNull();

@@ -1083,6 +1083,10 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 
 ### Task M21-T06b (U): The send is seen at once and never stays stuck
 
+> NOTE (27/11, CEO 15:37): full UI verification exposed old four-argument `sessionSend` expectations in
+> `features/team/MeetingView.workers.test.tsx` and `features/chat/Composer.slash.test.tsx`. Only their fifth UUID
+> matchers change; header/privacy, Tab/Enter, alias and Ctrl+Enter assertions stay unchanged. No team production edit.
+
 **Where it is today:**
 - `Composer.tsx:169-191` moves the text into `sendingBySession` (`unsent.ts:113-120`) and waits for `sessionSend`.
 - The message appears only when the core's `transcript-appended` row arrives.
@@ -1095,6 +1099,8 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 - `ui/src/features/chat/Composer.tsx`, `ui/src/features/chat/Composer.test.tsx`.
 - `ui/src/features/chat/ChatSettings.test.tsx`: only its three `sessionSend` call expectations gain the fifth UUID
   argument; every Enter/Ctrl/Meta/IME assertion stays (CEO, 27/11).
+- `ui/src/features/chat/Composer.slash.test.tsx` and `ui/src/features/team/MeetingView.workers.test.tsx`: only the
+  `sessionSend` expectations gain the fifth UUID argument (CEO 15:37); full-run failures were solely that new argument.
 - `ui/src/features/chat/Transcript.tsx`: renders `PendingSend` after the blocks, before the agent's draft.
 - `ui/src/state/wire.ts`: settles a send from its row or its queue item. `ui/src/state/wire.test.ts`.
 - `ui/src/i18n/settings/rs06.{vi,en}.ts` (new).
@@ -1168,7 +1174,7 @@ Strings (`rs06`):
 | `rs.send.edit` | Sửa | Edit |
 | `rs.send.busy` | Đang gửi tin trước… | Still sending the previous message… |
 
-- [ ] **Failing tests** (`// S-RS-13`):
+- [x] **Failing tests** (`// S-RS-13`):
   - `Composer.test.tsx`:
     - `own_message_visible_before_the_core_answers`: `sessionSend` never resolves; right after Enter the transcript holds the text, with no timer advanced. Red today: nothing shows until the row arrives.
     - `second_enter_keeps_text_and_says_why`. Red today: no hint.
@@ -1185,7 +1191,7 @@ Strings (`rs06`):
     - `queued_item_settles_a_queued_send`.
     - `another_queued_message_does_not_settle_it`.
   - `unsent.test.ts`: `in_flight_text_stays_on_disk_until_settled` (today's behaviour in the new shape).
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx`; `npm run check`.
+- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx src/features/chat/Composer.slash.test.tsx src/features/team/MeetingView.workers.test.tsx`; `npm run check`. The last two files guard the approved UUID-only fixture updates.
 
 > NOTE (27/11, CEO): the shared deadline proxy intentionally drops late answers. A `sessionSend` table row would also
 > time out quick palette and grid sends, which have no client id and could then be sent twice by the user. T06b keeps
