@@ -8,6 +8,8 @@ export type HotkeyOptions = {
   actionId?: string;
   /** Fire while an input, textarea, select or editable element has focus. Default: no. */
   allowInInput?: boolean;
+  /** A plain key handled by the terminal's own UI while the terminal has focus. */
+  inTerminal?: boolean;
   /** Fire while a dialog, menu or palette is open. Default: no. */
   allowWithOverlay?: boolean;
   /** Try before ordinary entries; newest first among priority entries. Input and overlay rules still apply. */
@@ -94,7 +96,8 @@ function onKeyDown(e: KeyboardEvent) {
   const overlay = anyOpen();
   const typing = e.target instanceof Element && e.target.closest(TYPING) !== null;
   const terminal = e.target instanceof Element && e.target.closest(".term-host, .xterm") !== null;
-  if (terminal && useSettings.getState().settings?.shortcuts.terminal_policy === "terminal_first") return;
+  const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+  if (terminal && !plain && useSettings.getState().settings?.shortcuts.terminal_policy === "terminal_first") return;
   // Priority entries go first; registration order breaks ties within each group.
   const newest = [...entries].reverse();
   const ordered = [...newest.filter(entry => entry.latest.current.opts.priority),
@@ -104,6 +107,7 @@ function onKeyDown(e: KeyboardEvent) {
     if (opts.enabled === false) continue;
     if (overlay && !opts.allowWithOverlay) continue;
     if (typing && !terminal && !opts.allowInInput) continue;
+    if (terminal && plain && !opts.inTerminal) continue;
     if (!matchesHotkey(combo, e, opts.actionId)) continue;
     e.preventDefault();
     if (terminal) e.stopImmediatePropagation();

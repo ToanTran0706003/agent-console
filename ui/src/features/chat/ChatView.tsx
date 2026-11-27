@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import { useSessions } from "../../state/sessions";
 import { useTranscript } from "../../state/transcript";
@@ -18,6 +18,7 @@ import { ImageViewerDialog } from "./images/ImageViewerDialog";
 
 /** After the card takes the cursor, how long an A or D is still taken for a letter of the message the user was about to type (ms). */
 const GRACE_MS = 600;
+const IDLE_MS = 1_500;
 
 /**
  * One session's view: the header, then what the session was created as: a chat session its conversation with the message
@@ -34,15 +35,31 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
   const root = useRef<HTMLElement>(null);
   const [sendCount, setSendCount] = useState(0);
   useChatAppearance(root, session?.id);
-  const pending = pendingRequestId(useTranscript(s => (id ? s.bySession[id] : undefined)));
+  const items = useTranscript(s => (id ? s.bySession[id] : undefined));
+  const pending = pendingRequestId(items);
+  // A/D stay permission-only; focus also follows unanswered question cards.
+  const focusPending = useMemo(() => {
+    const answeredQuestions = new Set<string>();
+    for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
+      const event = items![i]!.event;
+      if (event.type === "question_answered") answeredQuestions.add(event.request_id);
+      else if ((event.type === "permission_requested" && event.request_id === pending)
+        || (event.type === "question_asked" && !answeredQuestions.has(event.request_id))) return event;
+    }
+    return undefined;
+  }, [items, pending]);
+  const focusId = focusPending?.request_id;
+  const focusType = focusPending?.type;
   const armedAt = useRef(0); // the keys answer only from this moment on
   const cameFrom = useRef<HTMLElement | null>(null); // the message box the card took the cursor from
+  const lastBoxKey = useRef<{ box: EventTarget | null; at: number }>({ box: null, at: 0 });
+  const composingBox = useRef<EventTarget | null>(null);
 
   // S-CH-7: A and D work while no input has the cursor, and after Enter the message box keeps it. So a request that arrives
-  // while the cursor sits in the empty box takes it (never from a box with something typed in it, nor from any other
-  // place), and gives it back to the box once the request is answered, unless the user has put it somewhere else.
+  // while the cursor sits in this chat's idle, empty box takes it, and gives it back once the request is answered,
+  // unless the user has put it somewhere else. Recent typing and an open IME composition keep the box's cursor.
   useEffect(() => {
-    if (pending === undefined) {
+    if (focusId === undefined) {
       const box = cameFrom.current;
       cameFrom.current = null;
       if (box?.isConnected && document.activeElement === document.body) box.focus();
@@ -51,13 +68,15 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
     const box = document.activeElement;
     const unsent = id ? useUnsent.getState().bySession[id] : undefined;
     const empty = (unsent?.text.trim() ?? "") === "" && (unsent?.attachments.length ?? 0) === 0;
-    if (!(box instanceof HTMLTextAreaElement) || box.closest(".composer") === null || !empty) return;
-    const card = [...document.querySelectorAll<HTMLElement>("[data-request-id]")].find(e => e.dataset.requestId === pending);
+    if (!(box instanceof HTMLTextAreaElement) || !root.current?.contains(box) || box.closest(".composer") === null || !empty) return;
+    if (composingBox.current === box || (lastBoxKey.current.box === box && performance.now() - lastBoxKey.current.at < IDLE_MS)) return;
+    const selector = focusType === "question_asked" ? ".askcard[data-request-id]" : ".permcard:not(.askcard)[data-request-id]";
+    const card = [...root.current.querySelectorAll<HTMLElement>(selector)].find(e => e.dataset.requestId === focusId);
     if (!card) return;
     cameFrom.current = box;
     armedAt.current = Date.now() + GRACE_MS;
     card.focus();
-  }, [id, pending]);
+  }, [id, focusId, focusType]);
 
   // A allows and D denies the newest request nobody has answered. The keys are idle while typing (a reason, a message), with a
   // dialog open, and while the chat is not on screen (a terminal session's keys are the shell's; a diff has hidden the card).
@@ -65,17 +84,25 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
   const answer = (decision: PermissionDecision) => {
     if (!id || !pending || Date.now() < armedAt.current) return;
     // Keys and clicks use the same card handler and its request-local confirmation state.
-    const card = [...(root.current?.querySelectorAll<HTMLElement>("[data-request-id]") ?? [])].find(e => e.dataset.requestId === pending);
+    const card = [...(root.current?.querySelectorAll<HTMLElement>(".permcard:not(.askcard)[data-request-id]") ?? [])].find(e => e.dataset.requestId === pending);
     card?.querySelector<HTMLButtonElement>(`[data-permission-action="${decision.type}"]`)?.click();
   };
-  const keys = { enabled: pending !== undefined && session?.mode === "chat" && shownViewer === null };
+  const keys = { enabled: pending !== undefined && focusType === "permission_requested" && pending === focusId && session?.mode === "chat" && shownViewer === null };
   useHotkey("a", e => { if (!e.repeat) answer({ type: "allow" }); }, keys);
   useHotkey("d", e => { if (!e.repeat) answer({ type: "deny", reason: null }); }, keys);
 
   if (!session) return <div className="main-empty"><ChatEmptyState /></div>;
 
   return (
-    <section ref={root} className={`chat${session.mode === "chat" && shownViewer === null ? " chat-column" : ""}`} aria-label={session.title}>
+    <section ref={root} className={`chat${session.mode === "chat" && shownViewer === null ? " chat-column" : ""}`} aria-label={session.title}
+      onKeyDownCapture={event => {
+        if (event.target instanceof HTMLTextAreaElement && event.target.closest(".composer")) {
+          lastBoxKey.current.box = event.target;
+          lastBoxKey.current.at = performance.now();
+        }
+      }}
+      onCompositionStartCapture={event => { composingBox.current = event.target; }}
+      onCompositionEndCapture={event => { if (composingBox.current === event.target) composingBox.current = null; }}>
       <ChatHeader session={session} />
       <div className="chat-panel">
         <TerminalSlot sessionId={session.mode === "terminal" && !shownViewer ? session.id : undefined} />
