@@ -177,29 +177,6 @@ mod tests {
             .unwrap()
     }
 
-    /// The longest time another thread waited for the connection while `work` ran.
-    fn longest_wait(db: &Db, work: impl FnOnce()) -> std::time::Duration {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::time::{Duration, Instant};
-        let done = std::sync::Arc::new(AtomicBool::new(false));
-        let prober = {
-            let (db, done) = (db.clone(), done.clone());
-            std::thread::spawn(move || {
-                let mut worst = Duration::ZERO;
-                while !done.load(Ordering::SeqCst) {
-                    let asked = Instant::now();
-                    drop(db.conn());
-                    worst = worst.max(asked.elapsed());
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                worst
-            })
-        };
-        work();
-        done.store(true, Ordering::SeqCst);
-        prober.join().unwrap()
-    }
-
     fn count(db: &Db) -> i64 {
         db.conn()
             .query_row(
@@ -287,36 +264,6 @@ mod tests {
             "{error:?}"
         );
         assert_eq!(count(&db), 20);
-    }
-
-    // S-RS-9
-    #[test]
-    fn second_compact_never_holds_the_connection_long() {
-        let dir = crate::testing::temp_dir();
-        let db = open(dir.path());
-        // 40 MB of deleted rows in front of 10 MB of kept ones, so the steps have pages to move
-        let churn = |round: usize| {
-            put(&db, "probe", 20_000);
-            put(&db, &format!("kept{round}"), 5_000);
-            db.conn()
-                .execute("DELETE FROM settings WHERE key LIKE 'probe.%'", [])
-                .unwrap();
-        };
-        churn(1);
-        compact_with(&db, dir.path(), None).unwrap();
-        churn(2);
-        let worst = longest_wait(&db, || {
-            compact_with(&db, dir.path(), None).unwrap();
-        });
-        assert!(
-            worst <= std::time::Duration::from_millis(50),
-            "another thread waited {worst:?} for the connection"
-        );
-        assert_eq!(
-            pragma(&db, "freelist_count"),
-            0,
-            "every free page given back"
-        );
     }
 
     // S-RS-9

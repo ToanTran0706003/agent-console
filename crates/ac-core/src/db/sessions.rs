@@ -246,14 +246,17 @@ fn team_columns(team: &Option<TeamRole>) -> (Option<&str>, Option<&str>) {
 pub(crate) const DELETE_BATCH: usize = 2_000;
 
 /// Deletes the session's transcript before its row goes, so `delete` has little left to cascade: oldest rows first,
-/// one short transaction per batch, the connection free between batches (S-RS-9).
-// ponytail: a crash between batches leaves the session in the list with only its newest rows; the user had asked to
-// delete it, and deleting it again finishes the job.
+/// one short transaction per batch, the connection free between batches (S-RS-9). The `turn_completed` rows stay:
+/// `delete` counts a removed worker's spend from them in the same transaction as the session row (S-TEAM-15). They
+/// are found by the start of `event_json`, which `append` always writes with serde, the `type` tag first.
+// ponytail: a crash between batches leaves the session in the list with only its newest rows and its turn ends; the
+// user had asked to delete it, and deleting it again finishes the job.
 pub(crate) fn delete_transcript_in_batches(db: &super::Db, session_id: &str) -> Result<()> {
     loop {
         let deleted = db.conn().execute(
-            "DELETE FROM transcript WHERE rowid IN
-               (SELECT rowid FROM transcript WHERE session_id = ?1 ORDER BY seq LIMIT ?2)",
+            r#"DELETE FROM transcript WHERE rowid IN
+               (SELECT rowid FROM transcript WHERE session_id = ?1
+                  AND event_json NOT GLOB '{"type":"turn_completed"*' ORDER BY seq LIMIT ?2)"#,
             params![session_id, DELETE_BATCH as i64],
         )?;
         if deleted < DELETE_BATCH {

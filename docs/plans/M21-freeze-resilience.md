@@ -601,10 +601,18 @@ pub(crate) fn delete_transcript_in_batches(db: &Db, session_id: &str) -> Result<
 > (6) The free-space check stays for every Compact, as `compact_refused_without_space` expects, although only the
 > conversion writes a full copy.
 > (7) The S-HD-5 words in Settings ("other app work waits briefly") stay true and are not changed.
-> Verify results: storage tests 10/10 three times (worst wait 22-26 ms, limit 50); `db_steps` 1/1 three times (worst
-> wait 22-23 ms, limit 100); the lib's `db::`, `storage::` and delete tests 52/52 and `--test sessions`' delete tests 7/7;
-> fmt and clippy (`--workspace --all-targets --all-features -D warnings`) clean; `npm run check` is the merge gate's.
-> T02b has no freeze soak in the plan.
+> (8) Found by the first merge gate (BLOCKED 14:44): `delete` counts a removed worker's spend from its `turn_completed`
+> rows in the same transaction as the session row (S-TEAM-15), and the batches had deleted them first, so
+> `budget_stays_paused_after_worker_removal_and_reopen` counted 60 tokens instead of 100. The batches now keep the
+> `turn_completed` rows for that transaction, found by the start of `event_json` (serde writes the `type` tag first;
+> `append` is the only writer), so no row's JSON is parsed. `db_steps` now makes every 25th row a turn end.
+> (9) `second_compact_never_holds_the_connection_long` lives in `tests/db_steps.rs`, not `storage.rs`: inside the
+> library's 1 700 parallel tests it once measured 85 ms (limit 50) while a step alone holds the connection for at most
+> 14 ms. The two timed tests run there one at a time (a shared lock), the compact one through `Core::storage_compact`.
+> Verify results: `db_steps` 2/2 three times (worst waits 22-26 ms for the compact, limit 50, and 22-23 ms for the
+> delete, limit 100); the whole library suite 1 697/1 697, `--test sessions` 56/56, `--test team_service` 82/82; fmt
+> and clippy (`--workspace --all-targets --all-features -D warnings`) clean; `npm run check` is the merge gate's. T02b
+> has no freeze soak in the plan.
 
 **Review:** the batches delete rows of the session being deleted and nothing else; the first-compact conversion; the S-HD-5 wording.
 
