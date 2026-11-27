@@ -30,7 +30,7 @@ export default {
   "settings.k.disable": "Tắt phím tắt",
   "settings.k.fixedDescription": "Ô soạn tin nhắn xử lý các phím này nên không thể chỉnh sửa.",
   "settings.k.terminalPolicy": "Phím tắt trong terminal",
-  "settings.k.terminalDescription": "Chọn ứng dụng hoặc terminal đang được chọn nhận phím trước khi trùng phím tắt.",
+  "settings.k.terminalDescription": "Phím thường luôn vào terminal. Chọn bên nhận trước các tổ hợp có Ctrl, Alt hoặc Win.",
   "settings.k.appFirst": "Ứng dụng trước",
   "settings.k.terminalFirst": "Terminal trước",
   "settings.k.find": "Tìm phím tắt",
