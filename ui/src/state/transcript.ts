@@ -48,6 +48,11 @@ type TranscriptState = {
   load(id: string, items: TranscriptItem[]): void;
   /** Ask the core for the newest transcript page (this also marks the session read) and load its items. */
   fetch(api: Api, id: string): Promise<void>;
+  /**
+   * S-RS-1: read the newest page again after events were dropped, marking nothing read, and merge it as `fetch` does.
+   * A draft whose final text is in a row the store did not have ends. Nothing happens for a session the store does not hold.
+   */
+  reread(api: Api, id: string): Promise<void>;
   /** Add the item `transcript-appended` announced. A `seq` the session already has is ignored: an event can reach the UI after the open call that already returned its item. */
   append(id: string, item: TranscriptItem, clearDraft?: boolean): void;
   /** Add what `assistant-delta` said to the session's draft; a delta for another message id starts a new draft. */
@@ -189,12 +194,7 @@ export const useTranscript = create<TranscriptState>()((set, get) => {
         if (opening.get(id) !== token || !retained(id)) return;
         cancelEarlier(id);
         set(s => {
-          const current = s.bySession[id];
-          const first = items[0]?.seq ?? Infinity;
-          const overlaps = current && current[0] && current[0].seq <= first && current.some(item => item.seq === first);
-          const older = overlaps ? current.filter(item => item.seq < first) : [];
-          const loaded = mergeSnapshot(current, older.length ? [...older, ...items] : items);
-          const hasMore = overlaps ? has_more && (s.hasMore[id] ?? true) : has_more;
+          const { loaded, hasMore } = mergePage(s.bySession[id], items, has_more, s.hasMore[id]);
           const boundary = seen !== null && loaded.some(item => item.seq > seen) ? seen : null;
           return {
             bySession: { ...s.bySession, [id]: loaded },
@@ -210,6 +210,26 @@ export const useTranscript = create<TranscriptState>()((set, get) => {
       } finally {
         if (opening.get(id) === token) opening.delete(id);
       }
+    },
+    reread: async (api, id) => {
+      const { items, has_more } = await api.sessionTranscriptPage(id, null);
+      set(s => {
+        const current = s.bySession[id];
+        if (!current) return s;
+        const { loaded, hasMore } = mergePage(current, items, has_more, s.hasMore[id]);
+        // Only a row the store did not have can end the draft: the rows it had came as events and did not.
+        const last = current.at(-1)?.seq ?? -Infinity;
+        const draft = s.drafts[id];
+        const ended = draft !== undefined && items.some(item => item.seq > last && endsDraft(draft.id, item.event));
+        const drafts = ended ? { ...s.drafts } : s.drafts;
+        if (ended) delete drafts[id];
+        return {
+          bySession: { ...s.bySession, [id]: loaded },
+          lineage: { ...s.lineage, [id]: {} },
+          hasMore: { ...s.hasMore, [id]: hasMore },
+          drafts,
+        };
+      });
     },
     append: (id, item, clearDraft) =>
       set(s => {
@@ -258,6 +278,20 @@ export const useTranscript = create<TranscriptState>()((set, get) => {
     },
   };
 });
+
+/**
+ * The newest page merged into what the store holds (`fetch`, `reread`): the rows older than the page stay when it overlaps
+ * them, so paging back is not lost, and rows newer than the page stay once.
+ */
+function mergePage(current: TranscriptItem[] | undefined, items: TranscriptItem[], pageHasMore: boolean, hadMore: boolean | undefined) {
+  const first = items[0]?.seq ?? Infinity;
+  const overlaps = current && current[0] && current[0].seq <= first && current.some(item => item.seq === first);
+  const older = overlaps ? current.filter(item => item.seq < first) : [];
+  return {
+    loaded: mergeSnapshot(current, older.length ? [...older, ...items] : items),
+    hasMore: overlaps ? pageHasMore && (hadMore ?? true) : pageHasMore,
+  };
+}
 
 function mergeSnapshot(current: TranscriptItem[] | undefined, items: TranscriptItem[]): TranscriptItem[] {
   const last = items.at(-1)?.seq ?? -Infinity;

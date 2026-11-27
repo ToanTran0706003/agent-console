@@ -40,7 +40,38 @@ export function wireStores(api: Api): () => void {
     const timer = setTimeout(finish, 50);
     scheduled = finish;
   };
+  // S-RS-1: events were dropped on their way here, and the core says so once (`window-resync`). The window reads again
+  // what it shows: the sessions, the open session's newest page (marking nothing read) and its queue. The deltas still
+  // in the frame's buffer are older than that page and go. A resync that comes during a pass makes one more pass after it.
+  let resyncing = false;
+  let again = false;
+  const resync = async () => {
+    if (resyncing) {
+      again = true;
+      return;
+    }
+    resyncing = true;
+    try {
+      do {
+        again = false;
+        const id = useUi.getState().currentSessionId;
+        const buffered = id === null ? undefined : deltas.get(id);
+        const reads: Promise<unknown>[] = [useSessions.getState().load(api)];
+        if (id !== null) {
+          reads.push(useTranscript.getState().reread(api, id).then(() => {
+            if (buffered !== undefined && deltas.get(id) === buffered) deltas.delete(id);
+          }));
+          reads.push(useQueue.getState().load(api, id));
+        }
+        // ponytail: a read that fails leaves what is shown; the next resync or event brings it up to date.
+        await Promise.all(reads.map(read => read.catch(() => undefined)));
+      } while (again);
+    } finally {
+      resyncing = false;
+    }
+  };
   const offs = [
+    api.on("window-resync", () => void resync()),
     api.on("session-removed", ({ id }) => {
       deltas.delete(id);
       useTranscript.getState().forget(id);

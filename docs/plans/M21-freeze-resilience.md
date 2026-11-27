@@ -415,7 +415,7 @@ Strings (`rs01`):
 | `rs.tool.showLess` | Thu gọn | Show less |
 | `rs.tool.loadFailed` | Không tải được: {title} | Couldn't load it: {title} |
 
-- [ ] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
+- [x] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
   - `wire.resync.test.ts`:
     - `resync_reloads_sessions_open_page_and_queue_once`. Red: no listener, 0 calls.
     - `resync_during_a_reload_runs_one_more_pass`.
@@ -425,12 +425,64 @@ Strings (`rs01`):
     - `capped_diff_shows_all_on_request`.
     - `failed_load_shows_inline_retry`.
     - `row_capped_at_storage_keeps_its_head`: the row comes back with the same marker; the button goes away.
-- [ ] **Verify:** `npm --prefix ui test -- src/state/wire.resync.test.ts src/features/chat/ToolRunGroup.showall.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state/wire.resync.test.ts src/features/chat/ToolRunGroup.showall.test.tsx`; `npm run check`.
 
 **Review:**
 - The button never shows for a text that only contains "… [+" in the middle.
 - The full row is read once per click, never on render.
 - Keyboard: focus stays on the button after loading; the longer text is announced politely.
+
+> NOTE (27/11, CEO): red run with `cappedBy` a stub that returns null and no `window-resync` listener. The six
+> `ToolRunGroup.showall` tests failed on the missing button (`cappedBy` on its first 3). The seven `wire.resync` tests
+> failed on their waits: 0 `sessionsList` calls, an empty queue, the draft still there. The fixture-length guard passed.
+> `rows the window already had do not end the draft being written` first failed on its own precondition: s-run's seed
+> has no `turn_completed`. It now delivers one as an event before the draft and fails red on its wait. It also fails
+> when the `seq > last` check in `reread` is taken out (shown). The live-region assertions were added after the first
+> green run, for the third Review line, and were run red before the region existed.
+> Choices:
+> (1) A resync reads the three things at once and waits for all of them. A read that fails leaves what is shown; the next
+> resync or event brings it up to date. A resync during a pass sets one flag, and the pass then runs once more.
+> (2) The page is merged as `fetch` merges it, through one helper both now use (`mergePage`). Rows older than the page
+> stay when it overlaps them, so a reader who paged back keeps them and `hasMore`; rows newer than the page stay once.
+> `reread` marks nothing read, keeps the status and the unread boundary, and does nothing for a session the store does
+> not hold.
+> (3) The deltas in the frame's buffer when the pass began go once the page is in, unless a newer delta came for that
+> session meanwhile. The draft itself ends only on a row the store did not have that ends it (its final text, the end of
+> the turn, an error, the exit): the rows the window had came as events and did not end it.
+> (4) `sessions.load` keeps a list that is on screen while it is read again, and when that read fails (the error still
+> goes to the caller). Before, every reload hid the sidebar, the needs list and Split view behind their loading state for
+> the length of the read. A first load, and a reload after a failed one, show loading and errors as before.
+> (5) Hiện đầy đủ: every string value of a tool's input that ends with the marker gets its own button (a Write's content,
+> an Edit's old and new text), and a diff that ends with it gets one under its head. n is the head's characters (code
+> points, as the core counts them) without the marker, plus N. The stored row is read on the click only and kept in the
+> component; Thu gọn lets it go. A failure says "Không tải được: {title}" beside Thử lại (the shared `error.retry`
+> words). The button keeps the focus in every state, and the text comes into a polite live region that is already
+> there. A row the core cut when it stored it comes back cut: the button goes, the head stays and takes the focus.
+> Extra files: `ui/src/state/transcript.ts` (`reread` and the shared merge), `ui/src/state/sessions.ts` (the list stays
+> on screen), `ui/src/features/chat/chat.css` (`.tg-cut`, `.tg-more`: the button line in the chat's font, the failure in
+> the error colour; the first screenshots showed it in the code font, uncoloured).
+>
+> Freeze soak (10:35 same-hour ABAB, 22:55-23:18): four official 3-minute runs back to back, main 9651b55f (its product
+> the same as T01b's base 4defecea), T01b f6dc2bf0, main, T01b, each a release E2E build in `.target-m21` with its own
+> fake. Every run completed with no probe errors and no failed emits. `judge2.js` gives both T01b runs PASS; the second
+> is the deciding one (02:02). T01b's first run had 4 IPC answers over 2 s (1.3 a minute, inside the 01:10 limit), its
+> second none. Raw CHECK exits are 1 in all four runs, as on main. No `window-resync` came during the soak (no failed
+> emits), so the resync path did not run there; the 36.2 ms transcript_page p95 of T01b's second run is a deadline
+> number (info only) and is believed to be the machine's: T05b's runs this evening spread from 24.1 to 44.3 ms.
+
+| Metric (ms except fraction/count) | Main 1 | T01b 1 | Main 2 | T01b 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 1372.2 | 1374.4 | 1298.4 | 1347.2 |
+| sessions_list p95 | 1375.2 | 1374.2 | 1298.3 | 1346.6 |
+| terminal p95 | 28.8 | 24.8 | 28.8 | 25.7 |
+| Send max | 4.8 | 4.8 | 4.2 | 22.6 |
+| agent p95 | 625 | 433 | 353 | 338 |
+| busy frames median | 46.6 | 44.7 | 38.0 | 46.0 |
+| switch max | 180.4 | 168.9 | 167.4 | 165.3 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 0 | 4 | 0 | 0 |
+| session_open p95 (info) | 83.4 | 76.7 | 61.8 | 66.0 |
+| transcript_page p95 (info) | 21.8 | 25.7 | 20.4 | 36.2 |
 
 ### Task M21-T02a (R): Terminal output and IPC never wait on another session's start, a kill or the database
 
@@ -1091,6 +1143,13 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
 | IPC answers over 2 s | 12 | 6 | 6 | 16 |
 | session_open p95 (info) | 83.5 | 79.0 | 85.7 | 77.8 |
 | transcript_page p95 (info) | 37.4 | 44.3 | 44.1 | 24.1 |
+
+> NOTE (27/11 22:42, CEO): fix after M20B's full check failed at `chat_stall.rs:516` (22:26, 1 failure in the 4 runs of
+> the day). `set_stalled` takes the mark out of memory, lets go of its lock, then reads the session and emits it; the
+> two stall tests read the window's events at once after the core's own state changed, so under a loaded run the emit
+> could come after the read (`:464` the same for the mark). Those reads are now 5 s waits on the same conditions; the
+> product code is unchanged. Shown with a 50 ms sleep put before the emit (never committed): the old tests failed at
+> `:463` and `:516`, as in M20B's log; the fixed tests passed with the sleep and twice without it (`chat_stall` 11/11).
 
 ### Task M21-T05c (R): "Agent không phản hồi" notice and the frozen banner in chat
 
