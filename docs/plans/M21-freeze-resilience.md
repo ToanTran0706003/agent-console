@@ -1425,7 +1425,8 @@ uiPong(seq: number): Promise<void>;  // Api; FakeApi records the call and emits 
 ```ts
 // hotkeys.ts
 export type HotkeyOptions = { /* … */ inTerminal?: boolean };  // a plain key a terminal's own UI handles while the terminal has focus
-// A resolved combo is plain when it has none of mod, ctrl, meta, alt. Inside a terminal, plain combos match only with inTerminal.
+// A keydown is plain when it has none of Ctrl, Alt, Meta (its own modifiers, as merged). Inside a terminal, plain keys run only
+// entries with inTerminal.
 // ChatView.tsx
 const IDLE_MS = 1_500;  // the box is idle after this long without a keydown in it (capture listener on the chat root)
 ```
@@ -1472,8 +1473,8 @@ const IDLE_MS = 1_500;  // the box is idle after this long without a keydown in 
 **Depends:** T09 (the same lines of `hotkeys.ts` and the same string). **Flags:** –.
 
 **Behaviour:**
-- **Ctrl+B in a terminal:** a resolved combo that is Ctrl+B (key `b` with `mod` or `ctrl`; no `shift`, `alt` or `meta`)
-  whose target is inside a terminal never runs an app shortcut, under either policy, and reaches xterm untouched. It
+- **Ctrl+B in a terminal:** a keydown that is Ctrl+B (Ctrl and key `b`; no Shift, Alt or Meta) whose target is inside a
+  terminal never runs an app shortcut, under either policy, and reaches xterm untouched. It
   joins T09's plain keys as a key the terminal owns; `inTerminal: true` still lets a terminal's own UI take it (no entry
   does today).
 - Outside a terminal Ctrl+B still toggles the sidebar. Inside one, the sidebar stays on its button and in the palette.
@@ -1507,8 +1508,8 @@ const IDLE_MS = 1_500;  // the box is idle after this long without a keydown in 
 **Interfaces:**
 ```ts
 // hotkeys.ts (extends T09)
-// A resolved combo the terminal owns: plain (T09), or Ctrl+B: key "b" with mod or ctrl, without shift, alt or meta.
-// Inside a terminal, terminal-owned combos match only with inTerminal.
+// The terminal owns a keydown that is plain (T09) or Ctrl+B: Ctrl and key "b" in either case, without Shift, Alt or Meta.
+// Inside a terminal, terminal-owned keys run only entries with inTerminal.
 ```
 ```rust
 // sessions/terminal.rs
