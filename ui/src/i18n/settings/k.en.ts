@@ -30,7 +30,7 @@ export default {
   "settings.k.disable": "Disable shortcut",
   "settings.k.fixedDescription": "Handled by the message composer; these keys cannot be edited.",
   "settings.k.terminalPolicy": "Shortcuts in terminal",
-  "settings.k.terminalDescription": "Plain keys always go to the terminal. Choose who gets Ctrl, Alt and Win combinations first.",
+  "settings.k.terminalDescription": "Plain keys and Ctrl+B (tmux's key) always go to the terminal. Choose who gets the other Ctrl, Alt and Win combinations first.",
   "settings.k.appFirst": "App first",
   "settings.k.terminalFirst": "Terminal first",
   "settings.k.find": "Find shortcuts",

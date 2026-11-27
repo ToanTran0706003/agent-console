@@ -1605,7 +1605,7 @@ const TMUX_NEW_OPTIONS: &[&str] = &[/* … */ "set-option", "-g", "prefix", "Non
 const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; …"#; // the rest unchanged
 ```
 
-- [ ] **Failing tests** (`// S-RS-23`, `// S-RS-25`):
+- [x] **Failing tests** (`// S-RS-23`, `// S-RS-25`):
   - `hotkeys.test.tsx`:
     - `ctrl_b_typed_in_a_terminal_reaches_the_terminal`: "mod+b" registered; focus in a `.term-host` textarea; under both
       policies the handler does not run and the terminal gets the keydown. Red today under `app_first`.
@@ -1619,13 +1619,15 @@ const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; …"#; // the
       whether each is set; it prints neither. Red today.
     - `new_session_sets_window_size_status_history` (`terminal.rs:5207`) gains the `prefix` row.
   - Guard: `Shell.test.tsx:135` "ctrl+b toggles the sidebar and saves it", green before and after.
-- [ ] **Verify:** `npm --prefix ui test -- src/ui/hotkeys.test.tsx src/app/Shell.test.tsx`;
+- [x] **Verify:** `npm --prefix ui test -- src/ui/hotkeys.test.tsx src/app/Shell.test.tsx`;
   `cargo test -p ac-core --all-features -- app_tmux_takes_no_prefix_key pane_shell_drops_the_app_tmux_variables
   new_session_sets_window_size_status_history scroll_ops_argv_table`; `npm run check`.
 - [ ] **Manual check, by the user** (lane workers never run `wsl` or `ssh`): on a WSL or SSH host with tmux, open a new
   remote Terminal session and run `tmux`. It starts with the user's config and without "sessions should be nested with
   care". One Ctrl+B then `c` adds a window to it, Ctrl+B then `d` detaches it, `tmux ls` lists it, and the app's
   terminal stays attached throughout.
+
+> NOTE (27/11, CEO): pending: the user's check on a real WSL or SSH host, done together with T09c's; lane workers never run wsl or ssh.
 
 **Review:**
 - Everything that reads the Attach words by position still finds what it expects (`interactive_transport`, tests).
