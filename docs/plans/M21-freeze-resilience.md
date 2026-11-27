@@ -886,6 +886,30 @@ ptyDetach(sessionId: string, subscription: number): Promise<void>;
 > `ui/src/features/terminal/TerminalStack.test.tsx` and `TerminalView.gpu.test.tsx` stub `ptyOpen`, whose answer is now
 > a `PtyAttach` (the type check needs it); `docs/architecture/ARCHITECTURE.md` gets the changed IPC (§6.1: `pty_open`
 > returns `PtyAttach`, `pty_detach`; §6.2: `pty-lost`).
+>
+> Freeze soak (same-hour ABAB, 28/11 02:05-02:18): four official 3-minute runs back to back, main a408a0ba, T04a
+> 675ecb72 (branched from that main), main, T04a, each a release E2E build in `.target-m21` with its own fake. Every run
+> completed with no probe errors, no failed emits and no IPC answer over 2 s. `judge2.js` gives both T04a runs PASS; the
+> second is the deciding one. Raw CHECK exits are 1 in all four runs, as on main. The soak never makes a view lose its
+> channel, so it measures T04a on the normal path only; the red runs above prove the loss path. Not proved, believed to
+> be the machine's: terminal p95 in T04a's first run is 25.8 against 18.8 in the main run just before it (main's second
+> is 25.9, T04a's second 24.5); settings_get and sessions_list p95 in T04a's first run are 871 against 832 and 818 (T04a
+> does not touch them); session_open p95 (info) is 84.9 in T04a's second run against 80.9 and 77.3. All are inside the
+> limits.
+
+| Metric (ms except fraction/count) | Main 1 | T04a 1 | Main 2 | T04a 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 832.4 | 871.2 | 817.6 | 811.3 |
+| sessions_list p95 | 832.1 | 870.7 | 817.2 | 824.3 |
+| terminal p95 | 18.8 | 25.8 | 25.9 | 24.5 |
+| Send max | 3.8 | 3.9 | 23.2 | 16.8 |
+| agent p95 | 320 | 281 | 403 | 370 |
+| busy frames median | 30.5 | 37.6 | 44.7 | 40.5 |
+| switch max | 149.0 | 153.1 | 159.0 | 154.7 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 0 | 0 | 0 | 0 |
+| session_open p95 (info) | 80.9 | 77.2 | 77.3 | 84.9 |
+| transcript_page p95 (info) | 39.0 | 39.4 | 35.4 | 30.5 |
 
 ### Task M21-T04b (R): Flow control between the PTY and xterm; scrollback ≤ 100 000
 
