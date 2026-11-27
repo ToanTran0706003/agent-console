@@ -1,0 +1,1496 @@
+# M20 — Giao diện mới & chỉn chu toàn app (New look and whole-app polish) Implementation Plan
+
+This milestone applies the approved identity B "Terminal" to every screen. Its sources:
+- B3 (Chat and Terminal) and B4 (Split view and the light theme), both approved 26/11/2026.
+- The six layout fixes of review B5.
+- The Settings reorganisation and the per-pane fixes of review C1.
+- One glossary for every Vietnamese string.
+- The Database screen.
+
+The app keeps every feature. What changes is how each screen looks, where each control sits and what each thing is called.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development or superpowers:executing-plans.
+> Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:** S-VI-1..14 (SPEC §26, added by T00).
+- Plan written 26/11/2026. The user approved the demo and answered both decisions on 26/11/2026.
+- Position (user orders 27/11/2026: "làm xong chống đơ -> cập nhật giao diện mới rồi release app trước 1 bản",
+  "tranh thủ nhất có thể"):
+  - M21 (Chống đơ), then this milestone, then M22, the first release. M18 and the rest wait until after M22.
+  - Two Codex lanes run it (user approved 27/11/2026). Lane B starts at T01 while M21 still runs; M21's lane U
+    becomes lane A after M21-T08b. See **Lanes and file owners**.
+  - The displayed name becomes **Termplex** in T01b (user 27/11/2026). The identifier `com.agentconsole.app`, and
+    so the data folder, stays.
+- Sources, outside the repo, in `Desktop/agent-console-files/giao-dien-toi/`:
+  - mocks `B3-*.png` and `B4-*.png`;
+  - layout notes `B5-gop-y-*.png`;
+  - the after-plan demo `D1-*.png` … `D8-*.png` (B5 points applied, Settings, Database), approved 26/11/2026;
+  - review `C1-danh-gia-cai-dat-va-toan-app.md`.
+
+**Decisions (answered by the user on 26/11/2026):**
+1. **Mono font: bundle JetBrains Mono**, as the mocks do.
+   - Format: variable woff2, latin + latin-ext + vietnamese subsets, SIL OFL, packaged the way Geist is.
+   - Not chosen: the system stack `"Cascadia Mono", Consolas` with no new file (the look would vary by machine).
+2. **Position: right after M17**, before M15-T03 and M18. Not chosen: after M15. Superseded on 27/11/2026 by the
+   order under **Goal**: M15 was dropped on 26/11/2026 and M17 is closed.
+
+**Done criteria:**
+- **Mocks matched.** Every screen in `docs/design/identity/` matches its mock at 1440×900:
+  - in dark and light, in vi and en;
+  - checked by the CEO side by side, with a NOTE per task.
+- **Contrast.** S-GL-9 holds for every token pair on every surface it is drawn on:
+  - in both themes, with and without a background image;
+  - covered by the `ui/src/a11y.test.tsx` PAIRS (extended by T02).
+- **No raw colour.**
+  - In CSS: no colour outside `tokens.css`. `ui/src/styles/scale.test.ts` already enforces this.
+  - In TS, colours are allowed only in:
+    - the terminal palette (`features/terminal/theme.ts`);
+    - the project palette (`features/sidebar/colors.ts`);
+    - the fakes (`ipc/seed.ts`, `ipc/preview.ts`).
+- **Words.** The glossary guard and the notice-key guard pass (T01). "Orca" appears nowhere in the UI (existing
+  test), and "Agent Console" nowhere a user sees it (T01b).
+- **No new dependency.** No crate, npm package, Tauri plugin or capability is added, and ARCHITECTURE §1 is unchanged. The only new files are the mono font (decision 1).
+- **No setting lost.** Moved settings rows keep their stored block and key, so no stored value is lost (T14 test). No migration is needed.
+- **Layout budgets (S-VI-9).**
+  - Measured by the CEO at 1440×900, 1280×720 and 960×600.
+  - Recorded in each task's NOTE.
+- **Checks.** `npm run check` is green. `node scripts/traceability.mjs --check` passes with S-VI-1..14 covered.
+
+**Architecture:** ARCHITECTURE §22 (added by T00).
+- **Tokens:**
+  - one set in `ui/src/styles/tokens.css` (Appendix A), semantic names only;
+  - the legacy names banned in `tokens.test.ts` stay banned.
+- **New UI pieces:**
+  - `ui/src/ui/StateGlyph.tsx` (T04);
+  - `ui/src/ui/PromptLine.tsx` (T08, reused by T10 and T13);
+  - `ui/src/features/chat/TurnReceipt.tsx` (T07);
+  - `ui/src/features/details/overlay.ts` (T05);
+  - `ui/src/features/terminal/links.ts` (T11).
+- **Model:**
+  - `features/chat/group.ts` gains `ReceiptBlock` (T07).
+  - `SidebarPrefs` (`model.rs:765`) gains `hosts_collapsed` (T06).
+  - `CleanupSettings` (`settings_blocks/cleanup.rs:18`) gains `enabled: Option<bool>` (T18).
+  - Both use serde defaults and need no migration.
+- **IPC:** one new command, `open_in_editor_at` (T11). No new event.
+- **Settings:** `SETTINGS_GROUPS` becomes `["start", "app", "agents", "git", "machines", "about", "repositories"]` (T14).
+
+**Tech stack:**
+- UI: React 19 + TS, CSS custom properties, Vitest + jsdom.
+- Terminal links: the xterm link provider. xterm is already a dependency.
+- Rust: `open.rs` (T11) and two serde fields.
+- Screenshots: Edge headless on the fake-data UI (Vite dev server), each lane in its own port range.
+
+**Spec:** SPEC §26 (new, S-VI-1..14; T00 copies it from Appendix D).
+- Amended: S-GL-7, S-CH-1, S-CH-2, S-CH-8, S-SB-2, S-DT-2, S-SV-3, S-ST-2, S-TM-4, S-SE-1.
+- S-UX-9 moves from M18-T06 to T05.
+- Reused: S-GL-9, S-GL-11, S-GL-13, S-SV-1/2, S-PA (palette), S-OPS dev servers, S-DB-10..17.
+
+**Lanes and file owners** (27/11/2026; replaces "T00 → T21, one at a time"):
+- **Foundation**, in this order: T00 (CEO, docs) → T01 → T01b → T02 → T03. Lane B (Codex "M20B") does T01 to T03.
+- **Lane A** (title bar, status bar, sidebar, chat, terminal, split view, dialogs): T04, then T05, T06 and T07 in
+  any order, then T08 → T09 → T10 → T11 → T12 → T13. M21's lane U (Codex "M21U") takes it after M21-T08b.
+- **Lane B** (Settings, hosts, Database): T14 → T15 → T16 → T17 → T18 → T19. T19 also needs lane A's T05 and T09.
+- **Join:** T20 after T13 and T19, then T21 (CEO).
+- **Taking a task.** A lane takes its next task once the task's **Depends** are merged and no open task, of M20 or
+  M21, has a file in common with it. A lane with nothing ready may take the other lane's next ready task, after a
+  CLAIM line on the BOARD. M21 goes first: when an M21 task and an M20 task change the same file, the M20 task
+  waits or rebases, and it keeps every M21 state, button and test.
+- **M21-T10b** (lane R's closing soak) runs while no M20 task is open; its NOTE names the M20 tasks in the build.
+
+| Shared file | Owner | What other tasks may do |
+|---|---|---|
+| `ui/src/i18n/vi.ts`, `en.ts` | T01 | After T01, new keys go in the task's own `ui/src/i18n/settings/look<nn>.{vi,en}.ts` (T19: `ui/src/i18n/db/look19.{vi,en}.ts`). |
+| Existing fragments (`i18n/settings/*`, `i18n/db/*`) | T01 (wording) | Later tasks add keys in their own fragment; wording found wrong later goes to T21. M21 fragments merged after T01 (`rs0x`, `st08`) follow the glossary, which the guard checks. |
+| `tokens.css` | T02 | After T04 only lane B: T19 removes `--status-success-bg` and `--status-success-border`, T20 changes light values and the scrim. Lane A adds no token: the CEO writes a missing one into Appendix A and the next lane B task adds it. |
+| `primitives.css`, `menu.css`, `modal.css`, `flash.css`, `viewer.css` | T03 | Frozen after T03. |
+| `ui/src/a11y.test.tsx` | T02 | T01b (one line, before T02), T20. |
+| `ui/src/app/App.tsx` | T05 | T19 (after T05), T20. M21-T08a's error boundaries stay. |
+| `ui/src/state/ui.ts` | T06, T09 | T19 (after T09). |
+| `features/terminal/TerminalView.tsx` | T10, T11 | M21-T03, T04a and T04b merge first. |
+| `src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts` | T11 | T01b (one string in `main.rs`); M21-T04a and T04b merge first. |
+| `crates/ac-core/src/model.rs` and bindings | T06 | M21-T05b merges first; T18 regenerates only `CleanupSettings.ts`. |
+| `features/palette/*` | T04, then T13 | – |
+| `features/sidebar/colors.ts` (project palette) | T18 | Lane A only reads it. |
+| `features/terminal/theme.ts` (ANSI palette) | T02 | – |
+| `ROADMAP.md`, `TRACEABILITY.md` | Each task ticks its own lines | M21 writes there too; merge.sh merges 3-way. |
+
+**Every UI task also does the following (not repeated below):**
+1. **Test first.** Write the listed failing tests and see them go red for the stated reason; record the red run in the task's NOTE.
+2. **Screenshots** (the lane takes them with Edge headless; the CEO checks them against the mocks before merge).
+   - The task's screens at 1440×900 and 960×600, in dark and light, in vi and en, next to the matching mock in `docs/design/identity/`.
+   - Saved in `Desktop/agent-console-files/screenshots/<dd-mm>/M20/T<nn>/`.
+   - A tracked file never contains a `C:/Users` path.
+3. **Wording.** Check every new or changed vi string against `docs/design/GLOSSARY.md`. The en text must read as natural English, not as a translation.
+4. **Benchmark.** The result matches or beats the line under the task (quality bar: the market leaders).
+5. **M21 stays.** A restyled component keeps every M21 state, button and test: Thử lại after a deadline, Hiện đầy
+   đủ / Thu gọn, the pending message and Gửi lại, the stall notice, the inline error frames, the terminal notices.
+6. **Colour (S-VI-1).**
+   - No literal colour.
+   - Orange only for "needs you".
+   - Cyan only for the primary action, links, selection and focus.
+   - Red, green and amber only as small state marks, diff lines and danger.
+
+---
+
+### Task M20-T00 (D): Spec, design docs, glossary, reference mocks
+
+**Files:**
+- `docs/product/SPEC.md`: §26 = Appendix D, plus the amendments listed under **Spec**.
+- `docs/architecture/ARCHITECTURE.md`: new §22.
+- `docs/design/DESIGN_SYSTEM.md` and `docs/design/DESIGN.md`.
+- `docs/design/GLOSSARY.md` (new) = Appendix B.
+- `docs/design/identity/` (new): the approved mock images (7 B mocks, 8 D demos) and a `README.md`.
+- `docs/product/TRACEABILITY.md`: accepted gaps "planned in M20-Tnn" for S-VI-1..14.
+- `AGENTS.md`: the visual reference becomes `docs/design/identity/`.
+- `docs/plans/ROADMAP.md`.
+- `docs/plans/M18-work-ux.md`: under T06, the line `> MOVED to M20-T05 (S-UX-9 is built with the status ledger).` and the ROADMAP line for M18-T06 marked the same way.
+
+**Changes to DESIGN_SYSTEM.md:**
+- Title: "Design system — agent-console (identity B "Terminal")".
+- The values come from Appendix A and the mocks, not from Orca.
+- D1: the accent becomes cyan.
+- D2: add the mono font (decision 1).
+- **D3 is superseded.** The user's prompt becomes a full-width block marked "›", not a right-aligned bubble (B3, approved 26/11/2026).
+- §4: section labels become mono 11px uppercase with letter-spacing .08em and room for Vietnamese marks (S-GL-11). This replaces the old rule "sentence case, uppercase hurts diacritics".
+- C10: compare screenshots with `docs/design/identity/`, not with Orca.
+
+**Changes to DESIGN.md:** one page with the colour rules (S-VI-1), the "›" rule (S-VI-4) and the shape rules (S-VI-2).
+
+**Mock images in the repo:**
+- Copy `B3-chat-dang-lam.png`, `B3-chat-can-ban.png`, `B3-terminal.png`, `B4-xem-song-song.png`, `B4-chat-can-ban-sang.png`, `B4-terminal-sang.png` and `B4-xem-song-song-sang.png` from `Desktop/agent-console-files/giao-dien-toi/`.
+- Copy the demo `D1-chat-dang-chay.png` … `D8-csdl-chua-mo-bang.png` (approved 26/11/2026) from the same folder. Where a B mock and a D demo differ, the D demo wins: it has the B5 points applied.
+- The mock HTML sources stay outside the repo, because they load web fonts and contain local paths.
+
+- [x] Everything above is done. `node scripts/traceability.mjs --check` and `npm run check` are green; the portability test confirms that no `C:/Users` path was added.
+
+---
+
+### Task M20-T01 (U): One glossary for every string; the missing notice keys
+
+**Files:**
+- `ui/src/i18n/vi.ts` and `ui/src/i18n/en.ts`.
+- `ui/src/i18n/settings/*.{vi,en}.ts` and `ui/src/i18n/db/*.{vi,en}.ts`: strings only (the Database strings moved to
+  `i18n/db/` with M17; `i18n/index.ts` loads `settings/` and `db/index.ts` loads `db/`).
+- `ui/src/i18n/i18n.test.ts`.
+- `crates/ac-core/tests/source_guards.rs`.
+- Tests that pin a changed string: update the expected text only.
+
+**Depends:** T00.
+
+**Interfaces:**
+- **`i18n.test.ts::vi_strings_follow_the_glossary`** checks every vi value (`vi.ts`, `settings/*.vi.ts` and
+  `db/*.vi.ts`). It fails on:
+  - a banned form from Appendix B. Each entry is `{ pattern, use, allow?: Key[] }`, and the list lives in the test.
+  - an old-style tone mark, matched by `/(?:[òóỏõọ][ae]|[ùúủũụ]y)(?!\p{L})/iu`. For example hủy → huỷ, xóa → xoá, khỏe → khoẻ, Khóa → Khoá. There were 15 hits on 26/11/2026; the NOTE
+    records the count on the task's base.
+  - `«` or `»`. Use “ ” instead.
+  - a key combo written `Ctrl K`. Write `Ctrl+K` instead.
+- **`source_guards.rs::notice_keys_are_translated`** collects every `"notice.…"` literal in the non-test code of `crates/ac-core/src` and `src-tauri/src`. Each key must have a value in vi (`vi.ts` or a `settings/*.vi.ts`) and in en.
+  - Red today on four keys:
+    - `notice.base_refresh_failed` (`sessions/hooks/worktree.rs:82`). It is shown raw by `noticeText()` (`features/chat/group.ts:440`).
+    - `notice.aim_invalid_problem`, `notice.aim_invalid_peers` and `notice.aim_invalid_round_limit` (`meeting/model.rs:58,65,68`). These are `CoreError::Invalid` payloads that M12's UI will translate.
+- **The rule comment at line 4 of `vi.ts`** becomes:
+
+  > Address the user as "bạn". Keep in English: agent, commit, push, merge, worktree, repo, model, token, test, build. Translate: branch → nhánh, file → tệp, app → ứng dụng, install → cài.
+
+- **The renames:** the "Strings to change first" table in Appendix B, plus every hit of the guard. That is about 150 strings (C1).
+- **Vietnamese written in Rust** (`src-tauri/src/tray.rs`, `notify.rs`, `ui_heartbeat.rs`) is outside the guard: check
+  it against the glossary by hand and list what changed in the NOTE.
+
+- [ ] **Failing tests** (`// S-VI-8`):
+  - the two guards, red on today's strings, with the counts listed in the NOTE;
+  - `notice_base_refresh_failed_reads_as_a_sentence` (`noticeText`).
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/i18n src/features/chat/group`
+  - `cargo test -p ac-core --all-features --test source_guards`
+  - `npm run check`
+
+**Benchmark:** GitHub Desktop and VS Code keep one term per concept in each language pack. Here a test keeps the terms consistent.
+
+---
+
+### Task M20-T01b (U+R): The app is called Termplex
+
+**Where it is today:** the window, the title bar, the installer, the notifications, the quit dialog, onboarding,
+Settings › Giới thiệu and the diagnostics file all say "Agent Console", a name the README calls temporary. The user named
+the app **Termplex** on 26/11/2026 and asked on 27/11/2026 for it in the first release. The icon is already in the repo
+(`assets/app-icon.png`, commit 23e9bae0).
+
+**Files:**
+- Name constants: `ui/src/app/constants.ts` (`APP_NAME`); `src-tauri/src/notify.rs` (`APP_NAME` and its test).
+- Config: `src-tauri/tauri.conf.json` (`productName` and the window `title`); `ui/index.html` (`<title>`).
+- Rust strings:
+  - `src-tauri/src/main.rs:304` (the `expect` text);
+  - `crates/ac-core/src/diagnostics.rs` (the file header and the `agent-console-diagnostics-` name prefix);
+  - `crates/ac-core/src/pgclient/connect.rs` (`application_name`);
+  - `crates/ac-core/src/team/hooks.rs` (`DENIED`, `DENY_BODY`).
+- Tests that pin the name, expected text only:
+  - UI: `ui/src/spec.test.tsx`, `ui/src/a11y.test.tsx`, `ui/src/i18n/i18n.test.ts`, `ui/src/app/App.startup.test.tsx`,
+    `ui/src/app/App.a2a.test.tsx`, `ui/src/app/QuitConfirm.test.tsx`;
+  - UI features: `onboarding/OnboardingDialog.test.tsx`, `onboarding/SetupGuide.sg.test.tsx`,
+    `settings/AboutSection.test.tsx`, `settings/AccountsSection.test.tsx`, `accounts/AccountDialogs.test.tsx`,
+    `settings/panes/appearance/Appearance.tray.test.tsx`, `settings/panes/general/general.test.tsx`;
+  - Rust: `crates/ac-core/tests/team_hooks.rs`, `crates/ac-core/tests/pgclient_{export,live,run}.rs`, and the
+    diagnostics test if it pins the header.
+- New guard: `crates/ac-core/tests/source_guards.rs::old_app_name_is_gone`.
+- Docs: `README.md` (title and status line), `AGENTS.md` (first line).
+
+**Depends:** T01 (both change pinned strings and `i18n.test.ts`). **Flags:** the installer's name; M22 checks the built
+installer.
+
+**Behaviour:**
+- Every place a user sees the app's name says **Termplex**:
+  - the window title (taskbar, Alt+Tab) and the title-bar brand;
+  - the installer, the Start menu and Apps & features;
+  - notifications, the quit dialog, onboarding and Settings › Giới thiệu;
+  - the diagnostics file's name and header;
+  - the name PostgreSQL shows for the app's connections (`application_name`).
+  - Agents read "Denied by the user in Termplex".
+- **Unchanged**, because changing them would lose the user's data or break what already works:
+  - the identifier `com.agentconsole.app`, and so the data folder, the settings, the sessions, the single-instance lock
+    and the notification id (`notify.rs` `app_id()` reads the identifier, `:202`);
+  - `agent-console.db`, the backups `agent-console-v…`, the log file names and the credential target
+    `agent-console:db:<id>` (a new target would lose every saved database password);
+  - the SSH key comment `agent-console` (keys already on hosts carry it);
+  - the Codex `clientInfo.name`, the Cargo and npm package names, and so the exe name. Believed, not checked: Tauri 2
+    names the exe after the Cargo package unless `mainBinaryName` is set. M22 checks the built installer.
+- Strings take the name from `APP_NAME`; no translation writes it out.
+- An "Agent Console" install from an earlier build is not upgraded in place: the installer files its folder and its
+  Apps & features entry under the product name, so the user removes the old entry once (M22's release notes say so).
+
+**Interfaces:**
+```ts
+// ui/src/app/constants.ts
+export const APP_NAME = "Termplex";
+```
+```rust
+// src-tauri/src/notify.rs
+pub(crate) const APP_NAME: &str = "Termplex";
+// src-tauri/tauri.conf.json: "productName": "Termplex"; app.windows[0].title "Termplex"; "identifier" unchanged
+```
+
+- [ ] **Failing tests** (`// S-VI-14`):
+  - `source_guards.rs::old_app_name_is_gone`: no "Agent Console" in the non-test code of `crates/ac-core/src`,
+    `src-tauri/src` and `ui/src`, in `src-tauri/tauri.conf.json` or in `ui/index.html`; and `tauri.conf.json` still has
+    `"identifier": "com.agentconsole.app"`. Red today.
+  - `i18n.test.ts`: `t("app.name")` is "Termplex". Red today.
+  - The pinned tests above expect "Termplex".
+- [ ] **Verify:**
+  - `cargo test -p ac-core --all-features --test source_guards --test team_hooks`
+  - `npm --prefix ui test -- src/i18n src/app src/spec.test.tsx src/features/onboarding src/features/settings src/features/accounts`
+  - `npm run check`
+
+**Review:** nothing on the Unchanged list moved: the diff has no `identifier`, `.db`, keyring or `sshkey` line.
+
+**Benchmark:** VS Code and Windows Terminal show one product name in the window, the installer, Start and notifications,
+and keep their app id across renames.
+
+---
+
+### Task M20-T02 (U): Tokens, fonts, contrast
+
+**Files:**
+- `ui/src/styles/tokens.css`, `ui/src/styles/fonts.css` and `ui/src/styles/base.css`.
+- Tests: `ui/src/styles/tokens.test.ts`, `ui/src/a11y.test.tsx` (PAIRS).
+- `ui/src/features/terminal/theme.ts` (ANSI palette).
+- Decision 1: `ui/src/assets/fonts/JetBrainsMono-{latin,latin-ext,vietnamese}.woff2` and `ui/src/assets/fonts/OFL-JetBrainsMono.txt`.
+- Any CSS file that reads a removed or renamed token: rename only.
+
+**Depends:** T01b (both change `a11y.test.tsx`).
+
+**Interfaces:**
+- **Tokens:** Appendix A, token by token, for dark and light.
+  - New tokens: `--chrome`, `--meta-foreground`, `--separator`, `--selection-mark`, `--agent-sleeping`, `--code-surface`, `--need-fill`, `--need-ink`, `--need-surface`, `--need-border`, `--need-border-soft`, `--need-track`, `--kbd-bg` and `--kbd-border`.
+  - `--unread` is removed. Its uses read `--agent-question` instead, because an unseen turn counts as "needs you" (S-GL-7).
+- **Fonts:**
+  - `--font-mono` becomes `"JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace`.
+  - `fonts.css` declares the three subsets with `unicode-range` and `font-display: swap`.
+- **base.css:**
+  - `html { font-variant-ligatures: none }`. Code ligatures are off everywhere, so `--` never turns into a dash.
+  - A `.num { font-variant-numeric: tabular-nums }` utility for counts in Geist.
+- **Contrast:**
+  - `a11y.test.tsx` PAIRS gain every text and mark token on every surface it is drawn on (the "Pairs" list in Appendix A).
+  - A light value may be darkened until its pair passes, but never lightened. Write the final value back into Appendix A.
+- **Terminal:** the palette in Appendix A, the same in both themes (S-VI-7).
+
+- [ ] **Failing tests** (`// S-VI-1`, `// S-VI-3`, `// S-GL-9`):
+  - `tokens.test.ts` expects the Appendix A values (red before the change);
+  - the new `a11y` PAIRS;
+  - `fonts_bundle_mono_with_licence`;
+  - `ligatures_are_off`;
+  - `terminal_palette_matches_appendix_a`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/styles src/a11y.test.tsx src/features/terminal`
+  - `npm run check`
+  - Screenshots of every main screen, because the whole app changes colour here.
+
+**Benchmark:** Ghostty and Warp publish their palette as one table, and VS Code's Dark Modern passes 4.5:1 on its main surfaces. Here the pairs are tested on every surface.
+
+---
+
+### Task M20-T03 (U): Primitives in the new look
+
+**Files:**
+- CSS: `ui/src/ui/primitives.css`, `ui/src/ui/menu.css`, `ui/src/ui/modal.css`, `ui/src/ui/flash.css`, `ui/src/ui/viewer.css`.
+- Components: `ui/src/ui/Tabs.tsx`, `ui/src/ui/Switch.tsx`, `ui/src/ui/ChipLabel.tsx`.
+- Tests: `ui/src/ui/primitives.test.tsx`, `ui/src/ui/audit2.test.tsx`.
+- After this task, only the DB tags (`db.css:29`) still use `--status-success-bg`; T19 removes the tag and the token.
+
+**Depends:** T02.
+
+**Interfaces (Appendix C §1):**
+- **Buttons:** heights stay as in D6 (36 / 32 / 24).
+  - Primary: `--primary` with `--primary-foreground`, weight 600.
+  - Ghost: transparent with a `--input` border.
+  - Danger: `--destructive-text` text with a border. Only the final confirm button is filled.
+- **Badges:**
+  - no fill;
+  - `badge-success`, `badge-warning` and `badge-danger` become a 6px state mark plus `--muted-foreground` text.
+- **`.kbd`:** mono 11px, 18px high, `--kbd-bg`, `--kbd-border`, radius 4.
+- **Tabs:** the selected tab gets `--foreground` text and a 2px `--selection-mark` underline. Tabs are not pills.
+- **Fields:** a `--input` border. On focus, a 1px `--ring` plus a 3px `--ring-halo`.
+- **Menus, popovers, modals and toasts:**
+  - `--popover`, a `--border` line, `--shadow-floating`, radius 8;
+  - a toast shows a state mark, never a coloured fill;
+  - a focused menu item gets the hover fill. "›" is reserved for selection, not focus.
+- **Switch:** the track is `--input` when off and `--primary` when on.
+- **`.section-label` (new):**
+  - mono 11px, line-height 16px, uppercase, letter-spacing .08em, `--meta-foreground`;
+  - `padding-top: 2px`, which is the S-GL-11 room above capitals.
+
+- [ ] **Failing tests** (`// S-VI-1`, `// S-VI-3`):
+  - `badges_have_no_fill`;
+  - `tabs_mark_selected_with_underline`;
+  - `kbd_uses_kbd_tokens`;
+  - `section_label_is_mono_uppercase_with_room`;
+  - `toast_has_no_coloured_fill`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/ui`
+  - `npm run check`
+
+**Benchmark:** Linear and VS Code: badges are text with a small coloured mark, and tabs are underlined.
+
+---
+
+### Task M20-T04 (U): State glyphs everywhere
+
+**Files:**
+- New: `ui/src/ui/StateGlyph.tsx` and `ui/src/ui/StateGlyph.test.tsx`.
+- `ui/src/features/sidebar/cards.css`: the dots and rings at lines 2–7 are removed.
+- The components that draw a state today:
+  - `features/sidebar/SessionCard.tsx`;
+  - `features/chat/ChatHeader.tsx`;
+  - `features/grid/GridPane.tsx`;
+  - `features/palette/Palette.tsx`;
+  - `features/needs/NeedsQueue.tsx`.
+- Their tests.
+
+**Depends:** T03.
+
+**Interfaces:**
+```ts
+// ui/src/ui/StateGlyph.tsx — one look per StatusVisual (features/sidebar/status.ts)
+export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?: string }): JSX.Element;
+// <svg data-visual={visual}>. With a label beside it, the svg is aria-hidden; otherwise role="img" aria-label={label}.
+```
+- **Shapes (Appendix C §2):**
+
+| Visual | Shape | Colour |
+|---|---|---|
+| work | a 270° arc that spins; under `prefers-reduced-motion` it is a still arc | `--agent-working` |
+| attention | a filled diamond ◆ | `--agent-question` |
+| fail | ✕ | `--destructive` |
+| done | ✓ | `--status-success` |
+| idle | a 1.5px ring ○ | `--agent-sleeping` |
+
+- Under forced colours, the shapes stay and use the system colours.
+- The labels stay (S-GL-7): a glyph always comes with text, or with a tooltip where space is short.
+
+- [ ] **Failing tests** (`// S-VI-2`, `// S-GL-7`):
+  - `each_visual_has_its_own_shape`;
+  - `spinner_is_still_under_reduced_motion`;
+  - `glyph_keeps_shape_in_forced_colours`;
+  - `card_header_pane_palette_queue_use_the_glyph`: render each with a session in every state, and check that no dot or ring class is left.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/ui/StateGlyph.test.tsx src/features/sidebar src/features/grid src/features/palette src/features/needs src/features/chat/ChatHeader`
+  - `npm run check`
+
+**Benchmark:** GitHub Actions and Linear give each state its own shape and colour, so states read without colour. Here that is one component.
+
+---
+
+### Task M20-T05 (U): Title bar, status ledger, layout rules
+
+**Files:**
+- App shell: `ui/src/app/App.tsx` (the grid; M21-T08a's error boundaries stay), `ui/src/app/TitleBar.tsx`,
+  `ui/src/app/titlebar.css`, `ui/src/app/layout.css`.
+- Status bar (`ui/src/features/statusbar/`): `StatusBar.tsx`, `MonitorChips.tsx`, `chips.ts`, `statusbar.css`, and `StatusBar.counts.test.tsx` (new, from M18-T06).
+- Needs queue: `ui/src/features/needs/NeedsQueue.tsx`, `ui/src/features/needs/needs.css`.
+- Details: `ui/src/features/details/DetailsPane.tsx` and `ui/src/features/details/overlay.ts` (new).
+- New strings: `ui/src/i18n/settings/look05.{vi,en}.ts`.
+
+**Depends:** T04. **Takes over** M18-T06 (S-UX-9).
+
+**Interfaces:**
+- **Grid:**
+  - rows 40px / 1fr / 24px (the top row was 42px);
+  - columns: sidebar `--sidebar-w` (272, resizable as today; 60 when collapsed) / 1fr / details 340.
+- **Title bar (Appendix C §3):**
+  - Left: the brand, a "›" tile plus `APP_NAME` (Termplex since T01b).
+  - Centre: a 460×28 command box, "Tìm phiên, dự án, cài đặt…" plus `Ctrl+K`, which opens the palette.
+  - Right:
+    - the "◆ n cần bạn" pill, which opens the needs queue; orange glyph, grey text, hidden at 0;
+    - the settings button;
+    - the window controls.
+- **Status ledger (S-VI-6, Appendix C §4):**
+  - One mono line of segments separated by `--border` rules.
+  - Left: one segment per provider (name, a 36×4 usage bar, %). The bar turns `--agent-working` at 80% or more.
+  - Right, in this order:
+    - "Giữ máy thức: Tự động";
+    - "CPU 11% · RAM 12/32 GB";
+    - the S-UX-9 buttons "↻ 3 đang chạy" and "✕ 1 lỗi", each hidden at 0;
+    - last, the one solid block "◆ 2 cần bạn" (`--need-fill` / `--need-ink`). It opens the queue on its first item.
+  - The behaviour and tests of M18-T06 (each count opens its target) come along unchanged.
+  - Room stays for M18-T21's "Hôm nay ≈ 0,84 US$" segment.
+- **`overlay.ts`:**
+  - `export const DETAILS_W = 340, MAIN_MIN = 760;`
+  - `export function detailsOverlays(windowWidth: number, sidebarWidth: number): boolean`, which returns `windowWidth - sidebarWidth - DETAILS_W < MAIN_MIN`.
+  - `DetailsPane.tsx` uses it on resize in place of `DETAILS_OVERLAY` (`DetailsPane.tsx:27`, `(max-width: 1099px)`).
+  - The overlay starts under the 48px session header, so the header's Details toggle (and VS Code, dev-server links) stays visible and closes it. Reference: `docs/design/identity/D4-cua-so-nho.png`.
+
+- [ ] **Failing tests** (`// S-VI-6`, `// S-UX-9`, `// S-VI-9`):
+  - `ledger_segments_in_order_zero_hidden`;
+  - `only_the_need_block_has_a_fill` (`statusbar.css`);
+  - the M18-T06 tests: counts split, each opens its target, focus ring;
+  - `details_overlays_when_main_under_760`, with these cases:
+
+    | Window | Sidebar | Main width | Details |
+    |---|---|---|---|
+    | 1280 | 272 | 668 | overlay |
+    | 1440 | 272 | 828 | docked |
+    | 1280 | 60 (rail) | 880 | docked |
+
+  - `command_box_opens_palette`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/statusbar src/features/details src/features/needs src/app`
+  - `npm run check`
+  - The CEO checks the main column at 1280×720 with the details pane open.
+
+**Benchmark:** the status lines of tmux and Zellij (one line), VS Code's status bar (every item clickable) and Linear's command box. Here every segment leads to where it is answered.
+
+---
+
+### Task M20-T06 (U+R): Sidebar
+
+**Files:**
+- Sidebar (`ui/src/features/sidebar/`): `Sidebar.tsx`, `HostsSection.tsx`, `WorkspacesHeader.tsx`, `ProjectRow.tsx`, `SessionCard.tsx`, `sidebar.css`, `cards.css`.
+- `ui/src/state/ui.ts`.
+- Rust and bindings: `crates/ac-core/src/model.rs` (`SidebarPrefs.hosts_collapsed: bool`, `#[serde(default)]`) and the regenerated `ui/src/bindings/SidebarPrefs.ts`.
+- Their tests.
+- New strings: `ui/src/i18n/settings/look06.{vi,en}.ts`.
+
+**Depends:** T04. If M21-T05b (`Session.stalled_since` in `model.rs`) merges first, rebase and run `export_bindings`
+again.
+
+**Interfaces:**
+- **Rows:**
+  - 28px; section labels use `.section-label`;
+  - the selected session row gets `--sidebar-accent` and a "›" in `--selection-mark` at its left edge (S-VI-4);
+  - each row has a glyph (T04), the title and a mono time.
+- **Hosts (amends S-SB-2):**
+  - One 28px row per host: icon, name, two 24×3 bars (CPU, RAM) in `--meta-foreground`, and the session count.
+  - The numbers are in the tooltip and the aria-label: "CPU 11%, RAM 38%".
+  - The section header collapses the list. The state is remembered in `SidebarPrefs.hosts_collapsed`.
+- **Project monograms:** `--hover-fill` with `--muted-foreground` text, as in the mock. A project colour, when the user has set one (T18), tints only the letter.
+- **Nav items:** "Xem song song" (badge: the need count as "◆ n") and "Cơ sở dữ liệu".
+
+- [ ] **Failing tests** (`// S-VI-4`, `// S-VI-9`, `// S-SB-2`):
+  - `host_row_is_one_line_with_two_bars`;
+  - `host_numbers_in_tooltip_and_label`;
+  - `hosts_section_collapses_and_remembers` (fake API: the prefs are saved);
+  - `selected_session_has_the_mark`;
+  - `monogram_is_neutral_without_colour`;
+  - Rust `sidebar_prefs_default_hosts_expanded` (an old JSON without the field loads).
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/sidebar`
+  - `cargo test -p ac-core --all-features sidebar_prefs`
+  - `cargo test -p ac-core --all-features export_bindings`
+  - `npm run check`
+  - The CEO checks that, with 3 hosts, the session list starts at least 50px higher than before.
+
+**Benchmark:** VS Code's explorer (22px rows, collapsible sections) and Linear's sidebar (selection is a fill plus a mark).
+
+---
+
+### Task M20-T07 (U): Transcript
+
+**Files:**
+- Chat (`ui/src/features/chat/`): `Transcript.tsx`, `MessageBubble.tsx`, `ToolRunGroup.tsx`, `group.ts`, `TurnReceipt.tsx` (new), `TaskCard.tsx`, `UnknownRow.tsx`, `PendingSend.tsx` (M21-T06b: a message being sent uses the same "›" block, dimmed), `chat.css`.
+- Their tests.
+- New strings: `ui/src/i18n/settings/look07.{vi,en}.ts`.
+
+**Depends:** T03, and **M21-T01b** (`ToolRunGroup.tsx`: Hiện đầy đủ, Thu gọn, the load error with Thử lại). Keep
+M21-T07a's `streaming_reparses_only_the_last_block`.
+
+**Interfaces:**
+- **The user's prompt (amends S-CH-2; D3 superseded):**
+  - a full-width block with `--card`, a `--border` line and radius 8;
+  - a "›" caret in `--selection-mark`, text 14/22.
+  - Agent text stays full width, without a bubble.
+- **A collapsed tool group** is one 32px mono row that names what ran:
+  - the first command, as `$ psql -c …` with an ellipsis, or else the first file edited;
+  - then "+2 lệnh" or "+1 tệp" for the rest;
+  - the counts of `toolSummary` stay on the right.
+  - A failed run shows ✕ and its error line, with a 2px `--destructive` rule on the left.
+  - When expanded, each command line is mono 12px on `--code-surface`.
+- **`group.ts`:**
+  - `export type ReceiptBlock = { kind: "receipt"; item: TranscriptItem; commands: number; files: number; added: number; removed: number };`
+  - It is pushed on every `turn_completed`, after the `turn-diff` block.
+  - Its counts are the tool items of that turn.
+- **`TurnReceipt.tsx`:**
+  - Shows "✓ Xong lượt · 1 phút 52 giây · 2 lệnh · 1 tệp +2 −0 · 18.412 token · ≈0,09 US$".
+  - Data: the `TurnCompleted` fields `duration_ms`, `input_tokens` + `output_tokens`, and `cost_usd`.
+  - A missing field drops its part. Codex reports no cost, so its receipt has no money part.
+  - Numbers go through the existing vi/en formatters.
+- **File card (`turn-diff`):**
+  - an A/M/D letter, the path in mono, `+n` in green and `−n` in red;
+  - diff rows on `--diff-add-bg` / `--diff-del-bg` only; no syntax colours (approved 26/11).
+- The answered permission line moved to T08, which owns `PermissionCard.tsx` and `QuestionCard.tsx` (`Answered`).
+
+- [ ] **Failing tests** (`// S-VI-3`, `// S-VI-4`, `// S-CH-2`):
+  - `collapsed_group_names_the_first_command`;
+  - `collapsed_group_names_the_first_file`;
+  - `receipt_after_every_turn`;
+  - `receipt_drops_missing_parts`;
+  - `receipt_formats_vi_numbers`;
+  - `user_prompt_is_a_block_with_the_mark`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/chat`
+  - `npm run check`
+  - The M16 transcript performance tests stay green.
+
+**Benchmark:** Claude Code CLI and Codex CLI print each command, and Cursor collapses its tool calls. Here the collapsed line still names the command, and every turn ends with a receipt.
+
+---
+
+### Task M20-T08 (U): Composer and permission card
+
+**Files:**
+- Chat (`ui/src/features/chat/`): `Composer.tsx`, `ComposerToolbar.tsx`, `ModeChip.tsx`, `AgentControls.tsx`, `HintLine.tsx`, `PermissionCard.tsx`, `QuestionCard.tsx`, `composer.css`, `toolbar.css`, `permission.css`, `question.css`.
+- New: `ui/src/ui/PromptLine.tsx` and `ui/src/ui/PromptLine.test.tsx`.
+- Their tests.
+- New strings: `ui/src/i18n/settings/look08.{vi,en}.ts`.
+
+**Depends:** T07.
+
+**Interfaces:**
+```ts
+// ui/src/ui/PromptLine.tsx — the S-VI-5 line, shared by Chat (T08), Terminal (T10) and New session (T13)
+export function PromptLine(props: { host: string; dir: string; branch: string | null; right?: ReactNode }): JSX.Element;
+// 32px, mono 12px, `--meta-foreground`; dir and branch `--muted-foreground`; parts split by "·" in `--separator`;
+// the full worktree path is the tooltip of `dir`.
+```
+- **Composer (B5-1, Appendix C §6)**, from top to bottom:
+  1. `PromptLine`. Its right side shows the live activity while the agent works ("↻ Bash · 0:42"); otherwise it shows "ngữ cảnh 41%". The separate live line above the composer goes.
+  2. The input row with the "›" caret.
+  3. One toolbar row:
+     - the mode, model and effort chips;
+     - the attach button;
+     - send or stop: 30×30 `--primary`.
+- **Key hints (amends S-CH-8):**
+  - The key-hint line shows only while the input has text.
+  - The state messages ("Trả lời yêu cầu ở trên", the error + "Gửi tin để thử lại") move to the right side of `PromptLine`.
+- **Height budget (S-VI-9):** at rest, with an empty one-line input, the composer is at most 128px tall at 1440×900. Today it is about 190px.
+- **Permission card (Appendix C §7):**
+  - Frame: `--need-surface` with a `--need-border` line.
+  - Header, 42px: "◆ Claude muốn chạy lệnh [Bash] · Tự từ chối sau 9:48".
+  - The command block in mono on `--code-surface`.
+  - The "Lý do" row (exists).
+  - Buttons:
+    - "Cho phép" (primary) with the `A` key;
+    - "Luôn cho phép …", only for the choices the card's `ask.choices` filter keeps today (`allow_always`,
+      `allow_for_session`, `allow_with_execpolicy`);
+    - "Từ chối" on the right with the `D` key.
+  - A 3px `--need-track` bar shows the time left (the countdown exists).
+- **`QuestionCard`** uses the same frame.
+- **An answered permission** (`Answered` in `PermissionCard.tsx` and `QuestionCard.tsx`) is one line:
+  "✓ Bạn đã cho phép · Bash · `cmd`", or "✕ Bạn đã từ chối · …" (moved from T07).
+- **M21 stays:** Thử lại when an answer never returns (M21-T06a), the countdown in its own component (M21-T07a), the
+  pending-send states (M21-T06b) move to the right side of `PromptLine` with their buttons. The stall notice of
+  M21-T05c stays its own block with its two buttons.
+
+- [ ] **Failing tests** (`// S-VI-5`, `// S-VI-9`, `// S-CH-8`):
+  - `prompt_line_shows_host_dir_branch`;
+  - `live_activity_moves_into_the_prompt_line`;
+  - `key_hints_only_while_typing`;
+  - `state_message_in_the_prompt_line`;
+  - `permission_card_keeps_keys_reason_countdown` (existing behaviour, new markup);
+  - `countdown_bar_tracks_time_left`;
+  - `answered_permission_is_one_line`;
+  - M21's `answer_that_never_returns_frees_the_buttons_with_retry` and `countdown_tick_does_not_rerender_the_card`
+    stay green.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/chat src/ui/PromptLine.test.tsx`
+  - `npm run check`
+  - The CEO measures the composer at 1440×900 and at 1280×720.
+
+**Benchmark:** Claude Code CLI (an input box plus one status line), Warp (input with context chips) and Cursor's composer. Here the composer stays at most 128px and shows where the agent works.
+
+---
+
+### Task M20-T09 (U): Session header and Details pane
+
+**Files:**
+- Header: `ui/src/features/chat/ChatHeader.tsx` and the header part of `chat.css`.
+- Details: `ui/src/features/details/DetailsPane.tsx` and `details.css`.
+- `ui/src/state/ui.ts` (the default tab).
+- Their tests.
+- New strings: `ui/src/i18n/settings/look09.{vi,en}.ts`.
+
+**Depends:** T04, T05 and T06.
+
+**Interfaces (amends S-CH-1; Appendix C §8):**
+- **Header**, 48px:
+  - The glyph and the title (14/600).
+  - Mono meta: agent · model.
+  - On the right:
+    - "VS Code": a ghost button with an icon, plus a label at 1280px and wider. It calls `api.openInEditor(worktreePath)` (exists).
+    - The dev-server links of this session, such as ":5173 ↗". They come from `state/devservers.ts` filtered by `sessionId`, with the same URL rule the Details pane uses today, and open through `openDevServer(api, host, port)`
+      (`state/devservers.ts:68`), which forwards the port of an SSH host first. They are hidden when there is none.
+    - The Details toggle.
+- **When the session needs you**, the header's right side shows "◆ Cần bạn · đã chờ 0:12" in `--agent-question-text`. This replaces the terminal band removed in T10.
+- **Details pane (amends S-DT-2):**
+  - It opens on the **Thay đổi** tab. `Ctrl+Shift+G` behaves as today.
+  - Tabs are 48px and underlined (T03).
+  - Each section has a `.section-label` heading and a rule; `dl` uses 88px / 1fr.
+
+- [ ] **Failing tests** (`// S-VI-10`, `// S-DT-2`, `// S-CH-1`):
+  - `header_opens_vs_code`;
+  - `header_lists_this_sessions_dev_servers`;
+  - `no_dev_server_no_link`;
+  - `details_opens_on_changes`;
+  - `need_text_in_header`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/chat/ChatHeader src/features/details`
+  - `npm run check`
+
+**Benchmark:** VS Code's editor title actions, Cursor's "Open in…" and the preview link of Vercel and Netlify. Here both are one click from the session.
+
+---
+
+### Task M20-T10 (U): Terminal view
+
+**Files:**
+- `ui/src/features/terminal/TerminalView.tsx`, `TerminalStack.tsx` and `terminal.css`.
+- Their tests.
+- New strings: `ui/src/i18n/settings/look10.{vi,en}.ts`.
+
+**Depends:** T08 and T09, and **M21-T03** and **M21-T04a** (`TerminalView.tsx`). Their notices ("Terminal chưa
+chạy.", "Không mở được terminal" + Thử lại, the key-send error) stay; `no_band_above_the_terminal` checks a terminal
+with nothing to report.
+
+**Interfaces (B5-2):**
+- **Layout:**
+  - one bar above, the session header (T09);
+  - then the terminal;
+  - then one `PromptLine` below it: host · dir · branch · agent, with "Tìm Ctrl+F" on its right.
+  - The separate "Cần bạn" band goes; its text is in the header now.
+  - The rows this frees go to the terminal: at least two more rows at 1440×900.
+- **xterm:**
+  - the font is `--font-mono`, resolved;
+  - ligatures are off;
+  - `--terminal-bg` / `--terminal-fg` in both themes.
+
+- [ ] **Failing tests** (`// S-VI-5`, `// S-VI-7`, `// S-VI-9`):
+  - `terminal_has_prompt_line_below`;
+  - `no_band_above_the_terminal`;
+  - `terminal_stays_dark_in_light_theme`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/terminal`
+  - `npm run check`
+
+**Benchmark:** tmux keeps its status line at the bottom, and Windows Terminal has one bar. Here the terminal has one header and one line, the same as Chat.
+
+---
+
+### Task M20-T11 (R+U): file:line links in terminal output
+
+**Files:**
+- Rust and Tauri: `crates/ac-core/src/open.rs`, `src-tauri/src/commands/system.rs`, `src-tauri/src/main.rs` (register the command).
+- IPC: `ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`.
+- Terminal: `ui/src/features/terminal/links.ts` (new) and `ui/src/features/terminal/TerminalView.tsx`.
+- Their tests.
+
+**Depends:** T10, and **M21-T04b** (`TerminalView.tsx`, `main.rs`, `ipc/*`).
+
+**Flags:** the app opens a path taken from program output, so the CEO reviews this task. The path must resolve inside the session's worktree, or be an existing absolute file, and nothing is executed.
+
+**Interfaces:**
+```rust
+/// Opens `path` at `line` (1-based) and `column` in VS Code (`code -g <path>:<line>[:<column>]`); same errors as
+/// `open_in_editor` (VsCodeCliMissing, VsCodeOpenFailed, …).
+pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<()>;
+```
+- **IPC:** `openInEditorAt(path: string, line: number, column?: number): Promise<void>`. The FakeApi records the call.
+- **`links.ts`:** `export function fileLinks(text: string): { start: number; end: number; path: string; line: number; column?: number }[]`.
+  - It matches `path:line[:col]` and `path(line,col)`, for relative paths (`src/money.ts:40:17`) and Windows absolute paths.
+  - It never matches inside a URL; http(s) links stay as in S-TM-4.
+  - It never matches a time such as `12:30:45`.
+- **Opening:**
+  - Ctrl+click, as for URLs.
+  - A relative path resolves against the session's worktree.
+  - Only sessions on this computer get links. WSL, SSH and Docker paths are not linked in this task.
+
+- [ ] **Failing tests** (`// S-VI-7`, `// S-TM-4`):
+  - `finds_relative_and_absolute_file_lines` (a table);
+  - `ignores_urls_and_times`;
+  - `relative_path_resolves_in_worktree`;
+  - Rust `goto_args_name_line_and_column` (tests the argument builder; no process starts);
+  - `fake_api_records_open_at`.
+- [ ] **Verify:**
+  - `cargo test -p ac-core --all-features open::`
+  - `npm --prefix ui test -- src/features/terminal src/ipc`
+  - `npm run check`
+
+**Benchmark:** VS Code's integrated terminal and Windows Terminal open `file:line` on Ctrl+click. Here agent output does the same.
+
+---
+
+### Task M20-T12 (U): Split view
+
+**Files:**
+- `ui/src/features/grid/SplitView.tsx`, `GridPane.tsx`, `layout.ts` and `grid.css`.
+- Their tests.
+- New strings: `ui/src/i18n/settings/look12.{vi,en}.ts`.
+
+**Depends:** T04 and T07.
+
+**Interfaces (B4, B5-5, B5-6; Appendix C §9):**
+- **Header:**
+  - "Xem song song" with the count;
+  - the filter pills of S-SV-2; the selected pill gets `--hover-fill` and a 1px `--ring`;
+  - key hints on the right.
+- **Panes (S-VI-11)** are cells divided by 1px `--border` lines, as in tmux.
+  - The selected pane gets `--sidebar-accent`, an inset 1px `--ring` and a "›".
+  - Line 1: the title (13/600) and mono meta (agent icon · project, plus the host when it is not this computer), as in B4.
+  - Line 2: the glyph, the state and a mono time.
+  - Then the block of what it needs:
+    - a command in mono on `--code-surface`;
+    - or an error with a red rule;
+    - or the last message, clamped to 3 lines with S-GL-11 room.
+  - A Terminal pane shows the last 3 terminal lines on `--terminal-bg`.
+  - A finished turn shows the receipt line (T07).
+  - Actions: Cho phép [A] / Từ chối [D].
+- **Reply (amends S-SV-3):**
+  - The selected pane shows the framed input.
+  - The other panes show one dim line, "› Trả lời…". It becomes the input on click or focus.
+  - Enter sends or queues as today.
+- **`layout.ts`:**
+  - `export const GAP = 12;` (the `gap` of `grid.css:17`; `layout.ts` has no such constant today).
+  - `export function gridColumnsFor(n: number, width: number): number` returns `Math.min(gridColumns(n), Math.max(1, Math.floor((width + GAP) / (340 + GAP))))`.
+  - A pane is never narrower than 340px (S-VI-9).
+
+- [ ] **Failing tests** (`// S-VI-11`, `// S-VI-9`, `// S-SV-3`):
+  - `only_selected_pane_frames_the_reply`;
+  - `reply_line_becomes_input_on_focus`;
+  - `columns_never_under_340px` (a table of n × width);
+  - `terminal_pane_shows_last_three_lines`;
+  - `finished_pane_shows_receipt`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/grid`
+  - `npm run check`
+
+**Benchmark:** tmux and Zellij panes, and VS Code editor groups. Here every pane can be answered without heavy frames.
+
+---
+
+### Task M20-T13 (U): New session dialog, palette, onboarding, confirm dialogs
+
+**Files:**
+- `ui/src/features/create/CreateWorktreeDialog.tsx` and `create.css`.
+- `ui/src/features/palette/Palette.tsx` and `palette.css`.
+- `ui/src/features/onboarding/OnboardingDialog.tsx`.
+- `ui/src/features/sidebar/DeleteSessionDialog.tsx` and `SleepConfirm.tsx`.
+- `ui/src/app/QuitConfirm.tsx`.
+- Their tests.
+- New strings: `ui/src/i18n/settings/look13.{vi,en}.ts`.
+
+**Depends:** T04 and T08 (`PromptLine`).
+
+**Interfaces:**
+- **New session** (title "Phiên mới" from T01):
+  - "Dạng phiên" is a segmented control: Chat | Terminal.
+  - Each agent row shows the CLI version.
+  - A `PromptLine` preview at the bottom shows where the session will live, such as "Máy này · agent-console-wt/fix-login · fix/login". It updates as the fields change.
+- **Palette:**
+  - rows 32px;
+  - the selected option gets "›" and a fill;
+  - section labels in mono;
+  - session rows show the `StateGlyph`;
+  - shortcut keys as `.kbd` on the right.
+- **Onboarding and confirm dialogs** use the T03 primitives. A destructive confirm button names the action ("Xoá phiên", "Dừng cả nhóm"), never "Có" / "Không".
+
+- [ ] **Failing tests** (`// S-VI-4`, `// S-VI-5`, `// S-VI-8`):
+  - `create_shows_where_the_session_lives`;
+  - `create_mode_is_chat_or_terminal`;
+  - `palette_marks_selected_option`;
+  - `confirm_buttons_name_the_action`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/create src/features/palette src/features/onboarding src/features/sidebar src/app`
+  - `npm run check`
+
+**Benchmark:** Linear's create dialog states where the new item goes, and Raycast and VS Code set the bar for palettes.
+
+---
+
+### Task M20-T14 (U): Settings: five groups, rows in the right place
+
+**Files:**
+- Settings shell (`ui/src/features/settings/`): `registry.ts`, `SettingsNav.tsx`, `SettingsPage.tsx`, `filter.ts`, `settings.css`.
+- Panes: `ui/src/features/settings/panes/*/index.tsx` (group, order and title only), and the rows that move in `panes/general`, `panes/appearance`, `panes/git` and `panes/projects`.
+- The tests that pin a pane: `panes/appearance/Appearance.test.tsx` and `SettingsPage.test.tsx`.
+- New strings: `ui/src/i18n/settings/look14.{vi,en}.ts`.
+
+**Depends:** T01 and T03. Rebase on M21-T04b if it adds its scrollback row to Settings › Terminal first.
+
+**Interfaces (S-VI-12):**
+- `SETTINGS_GROUPS = ["start", "app", "agents", "git", "machines", "about", "repositories"] as const`. "start" and "about" have no heading.
+- Each pane's group:
+
+| Group | Panes |
+|---|---|
+| start | setup-guide |
+| app | general, appearance, notifications, shortcuts |
+| agents | agents, accounts, chat, terminal, quick-commands |
+| git | git (with the source-control contribution), cleanup |
+| machines | hosts, session-search, stats, advanced |
+| about | about |
+| repositories | projects (one pane per project) |
+
+- **Titles:**
+  - chat "Trò chuyện" → "Chat";
+  - session-search → "Lịch sử và tìm kiếm";
+  - advanced → "Dữ liệu và mạng", and its "Cơ sở dữ liệu" row → "Dữ liệu của ứng dụng";
+  - hosts → "Máy".
+  - No group or section repeats the title of its pane.
+- **Moved rows**, each keeping the same storage block and key:
+  - "Ngôn ngữ" and "Khay hệ thống" → Chung;
+  - "Hiện tệp bị Git bỏ qua" → Git;
+  - "Model soạn sổ công việc" → Dự án.
+- **Shell:**
+  - the selected nav item gets "›" and a fill;
+  - group labels use `.section-label`;
+  - everything else stays as today, restyled by T02 and T03.
+- **Deep links keep their ids:**
+  - New session → agents;
+  - UsagePopover and onboarding → accounts;
+  - WorkspacesHeader → hosts;
+  - chat → `agents.claude.mode`;
+  - setup-guide → notifications / `repo-*`.
+
+- [ ] **Failing tests** (`// S-VI-12`, `// S-SE-1`):
+  - `nav_has_five_groups_in_order`;
+  - `no_heading_repeats_its_pane_title`;
+  - `moved_rows_keep_their_stored_value`;
+  - `search_finds_moved_rows_on_their_new_pane`;
+  - `deep_links_still_open_their_rows`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/settings`
+  - `npm run check`
+
+**Benchmark:** the settings of Linear and Raycast (few groups, short pages) and VS Code's grouped tree.
+
+---
+
+### Task M20-T15 (U): Settings › Agent: one card per CLI
+
+**Files:**
+- `ui/src/features/settings/panes/agents/index.tsx`, `StartModeField.tsx`, `agents.css` and `AgentsSection.test.tsx`.
+- The headings and order of the contributions in `panes/projects/contrib.tsx`, `panes/source-control/contrib.tsx` and `panes/terminal/contrib.tsx`.
+- New strings: `ui/src/i18n/settings/look15.{vi,en}.ts`.
+
+**Depends:** T14.
+
+**Interfaces:**
+- **One card per CLI (Claude Code, Codex):**
+  - The header shows the name, the version and "✓ Đã cài" with "Dò lại", or "Chưa cài" with "Dò lại". This replaces the "Đã cài đặt" group.
+  - Rows, the ones the pane has today, regrouped (no new setting):
+    - "Bắt đầu ở chế độ" (today "Claude Code bắt đầu ở chế độ" / "Codex bắt đầu ở chế độ");
+    - "Đường dẫn" (today "Đường dẫn Claude" / "Đường dẫn Codex");
+    - "Tham số" (today "Tham số Claude" / "Tham số Codex");
+    - "Biến môi trường" (today "Biến môi trường Claude" / "Biến môi trường Codex").
+- **Then one group, "Mọi agent":**
+  - "Mở agent dưới dạng" (Chat / Terminal);
+  - "Agent mặc định";
+  - "Giữ máy tính thức";
+  - the contributions, such as "Tự đặt tên phiên từ tin nhắn đầu".
+- Reference: `docs/design/identity/D5-cai-dat-agent.png`.
+- **No single-row group titled like its row.** "Đặt lại" shows only when the value differs from the default.
+- **Height:** at most 1,400px at 1440 wide. It was 2,043px.
+
+- [ ] **Failing tests** (`// S-VI-12`):
+  - `one_card_per_cli_in_order`;
+  - `reset_hidden_when_default`;
+  - `no_single_row_group_named_like_its_row`;
+  - `deep_link_agents_claude_mode_still_lands`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/settings/panes/agents`
+  - `npm run check`
+
+**Benchmark:** Zed and Cursor give one block per provider.
+
+---
+
+### Task M20-T16 (U): Settings › Phím tắt as a table
+
+**Files:**
+- `ui/src/features/settings/panes/shortcuts/index.tsx`, `actions.ts`, `shortcuts.css` and `shortcuts.test.tsx`.
+- New strings: `ui/src/i18n/settings/look16.{vi,en}.ts`.
+
+**Depends:** T15. The terminal's keys come from M21-T09 and T09b (plain keys and Ctrl+B stay in the terminal); the
+table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
+
+**Interfaces:**
+- **A table:** Lệnh | Phím | actions.
+  - The actions "Sửa", "Về mặc định" and "Bỏ phím" appear on row hover and on focus.
+  - The keyboard reaches all of them.
+- **Alt+1…9 is one row:** "Mở phiên thứ 1–9".
+- **The extra heading goes:** "Phím tắt bàn phím".
+- **The filter box** matches a command or a key.
+- **Height:** at most 1,300px at 1440 wide. It was over 2,400px.
+
+- [ ] **Failing tests** (`// S-VI-12`):
+  - `shortcuts_render_as_table`;
+  - `row_actions_on_hover_and_focus`;
+  - `alt_digits_are_one_row`;
+  - `filter_by_key`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/settings/panes/shortcuts`
+  - `npm run check`
+
+**Benchmark:** VS Code's Keyboard Shortcuts editor: a table, search by key, actions on hover.
+
+---
+
+### Task M20-T17 (U): Host tools out of Settings
+
+**Files:**
+- `ui/src/features/settings/panes/hosts/index.tsx`.
+- Moved, with their tests, from `panes/hosts/` to `ui/src/features/hosts/`: `SshKeys.tsx`, `WslDistros.tsx` and `Backups.tsx`.
+- `ui/src/features/hosts/HostPanel.tsx` and `host-panel.css`.
+- New strings: `ui/src/i18n/settings/look17.{vi,en}.ts`.
+
+**Depends:** T16.
+
+**Interfaces:**
+- **Settings › Máy keeps:**
+  - the host list (enable, add, remove);
+  - the defaults;
+  - the folder field. It saves on blur or Enter when valid, and the "Lưu thư mục" button goes.
+- **One control per state:** "Đã bật" is shown the same way on every row.
+- **HostPanel gains tabs** beside "Tổng quan" and "Đĩa" (`HostPanel.tsx:231`):
+  - "Khoá SSH", on this computer;
+  - "Distro WSL", on this computer when WSL exists;
+  - "Sao lưu", on the hosts where `Backups` applies today.
+- **The components move unchanged**, with the same props and tests. One row in Settings › Máy links to each tab, for example "Quản lý khoá SSH ›".
+
+- [ ] **Failing tests** (`// S-VI-12`):
+  - `settings_hosts_has_no_management_tools`;
+  - `host_panel_has_ssh_wsl_backup_tabs`;
+  - `folder_saves_on_blur_when_valid`;
+  - `settings_link_opens_the_tab`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/hosts src/features/settings/panes/hosts`
+  - `npm run check`
+
+**Benchmark:** Docker Desktop and Portainer put the tools for a machine on that machine's page; settings hold preferences only.
+
+---
+
+### Task M20-T18 (U+R): Settings pane fixes
+
+**Files:**
+- Panes (`ui/src/features/settings/panes/`): `git/index.tsx`, `source-control/*`, `cleanup/index.tsx`, `stats/*`, `projects/*`, `accounts/*`, `about/index.tsx`, `session-search/*`.
+- Projects colours: `ui/src/features/sidebar/colors.ts`.
+- Rust and bindings: `crates/ac-core/src/settings_blocks/cleanup.rs` (`enabled: Option<bool>`) and the regenerated `ui/src/bindings/CleanupSettings.ts`.
+- Their tests.
+- New strings: `ui/src/i18n/settings/look18.{vi,en}.ts`.
+
+**Depends:** T14 and T15 (lane order: after T17).
+
+**Interfaces (review C1):**
+- **Git:**
+  - The command templates save on blur or Enter when valid, so the Save button goes. All settings now share one save model (S-SE-1).
+  - The base branch has one name: "nhánh gốc".
+  - "Tên nhánh" appears once.
+- **Dọn dẹp worktree:**
+  - A master switch, "Tự dọn worktree".
+  - The effective value is `enabled.unwrap_or(merged || unchanged || inactive)`. Today's behaviour is kept, without a migration (`cleanup/index.tsx:37`).
+- **Thống kê:** one period applies to every card and is named in the header. "0 agent · 11 giờ 30 phút" can no longer appear.
+- **Dự án:**
+  - **Palette (`colors.ts`):** "Không màu" (the default) plus six muted colours that avoid the state hues and cyan. A stored colour from the old palette maps to the nearest new colour when drawn, with no migration.
+  - **Cards:** the two untitled cards get headings.
+  - **"Mẫu ticket":** presets "ABC-123" (Jira / Linear) and "#123" (GitHub). A regex is asked for only under "Tuỳ chỉnh".
+  - **"Độ tin cậy: Kế thừa":** says what it inherits.
+- **Tài khoản:** the "Liên kết" chip no longer looks like a button.
+- **Giới thiệu:** a "Sao chép thông tin" button copies the version, OS, CLI versions and the data folder.
+- **Lịch sử và tìm kiếm:** the sentence printed twice is printed once.
+
+- [ ] **Failing tests** (`// S-VI-12`, `// S-SE-1`):
+  - `git_templates_save_on_blur`;
+  - `cleanup_master_switch_keeps_old_behaviour`;
+  - Rust `cleanup_enabled_absent_means_any_rule`;
+  - `stats_cards_share_one_period`;
+  - `project_palette_has_no_state_hue`;
+  - `old_project_colour_maps_to_new`;
+  - `ticket_presets_fill_the_pattern`;
+  - `about_copies_diagnostics`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/settings src/features/sidebar/colors`
+  - `cargo test -p ac-core --all-features cleanup`
+  - `cargo test -p ac-core --all-features export_bindings`
+  - `npm run check`
+
+**Benchmark:** VS Code saves every setting the same way. "Copy diagnostics" in GitHub Desktop and Discord.
+
+---
+
+### Task M20-T19 (U): Database screen
+
+**Files:**
+- Database (`ui/src/features/db/`): `DbView.tsx`, `ConnectionList.tsx`, `DbTree.tsx`, `db.css`, and the highlight colours in `editor/*`.
+- `ui/src/state/ui.ts` (`sidebarIsCollapsed`, line 304) and `ui/src/app/App.tsx`.
+- `ui/src/styles/tokens.css`: remove `--status-success-bg` and `--status-success-border`, which have no user after this task.
+- Their tests.
+- New strings: `ui/src/i18n/db/look19.{vi,en}.ts`.
+
+**Depends:** T03, and lane A's **T05** (`App.tsx`) and **T09** (`state/ui.ts`). M17 is closed: M17-T11 changed
+`DbView.tsx`, `DbQuery.tsx` and `ui/src/features/db/grid/ResultsGrid.tsx`.
+
+**Interfaces (S-VI-13; Appendix C §11):**
+- **One side panel:**
+  - While the database view is open, the app sidebar shows as the 60px rail. `sidebarIsCollapsed` also counts `view === "db"` unless the user pinned the sidebar open.
+  - Leaving the view restores the sidebar.
+  - `Ctrl+B` opens the sidebar over the view.
+- **Connection list:**
+  - rows 28px;
+  - the environment tag is text only: "PROD" in `--destructive-text`, "STAGING" in `--status-warning-text`, no tag for dev;
+  - the coloured dot (`.db-connection-dot`) goes, and so do the tinted tags (`db.css:26-29`).
+- **Tree:**
+  - its header is the open connection's name (it was "Cây cơ sở dữ liệu");
+  - the filter sits right under the header (it sat between the list and the tree, `DbView.tsx:274`).
+- **Tabs:**
+  - the 3px top border in the connection colour goes;
+  - the selected tab is underlined (T03);
+  - a PROD connection's tab shows "PROD" as text.
+- **Empty states with an action:**
+  - With no connection: "Chưa có kết nối" with "Thêm kết nối" (primary).
+  - With nothing open: "Chọn một bảng ở cây bên trái" with "Mở SQL mới".
+- **SQL editor (S-VI-1):**
+  - keywords in `--foreground` at weight 600;
+  - strings and numbers in `--muted-foreground`;
+  - comments in `--meta-foreground`;
+  - no cyan, orange, red or green in code.
+
+- [ ] **Failing tests** (`// S-VI-13`):
+  - `db_view_shows_app_sidebar_as_rail`;
+  - `env_tag_is_text_only`;
+  - `filter_sits_under_tree_header`;
+  - `tree_header_names_the_connection`;
+  - `empty_states_offer_an_action`;
+  - `sql_highlight_uses_grey_tokens`.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/db src/state/ui.test.ts`
+  - `npm run check`
+
+**Benchmark:**
+- DataGrip and TablePlus: one explorer column, red only for production, muted editor themes.
+- Beekeeper Studio: the empty state offers "New connection".
+
+---
+
+### Task M20-T20 (U): Light theme, background image, small windows
+
+**Files:**
+- `ui/src/styles/tokens.css`: light values and the scrim token only.
+- `ui/src/features/background/*` (the scrim) and their tests.
+- `ui/src/a11y.test.tsx`.
+- Any CSS file with a light-only defect found in this pass.
+
+**Depends:** T13 and T19.
+
+**Interfaces:**
+- **Light pass:** every screen of T05–T19 in light at 1440×900, against the B4 light mocks. The terminal stays dark (S-VI-7).
+- **Background image** (ordered 18/11/2026; kept):
+  - A scrim keeps text on every panel at 4.5:1 or better over a white image and over a black image.
+  - The existing `bg-alpha` / `bg-panel` limits stay.
+- **960×600 (S-VI-9):**
+  - nothing scrolls sideways;
+  - the narrow-sidebar rule (`App.tsx:74`, 999px) and the T05 overlay rule agree;
+  - the composer budget still holds.
+
+- [ ] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
+  - `scrim_keeps_text_contrast_on_white_and_black_images`, in both themes;
+  - PAIRS for the light tints over an image.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/background src/a11y.test.tsx`
+  - `npm run check`
+  - The full screenshot set of Appendix E.
+
+**Benchmark:** VS Code Light+ and Linear's light theme keep the same structure as their dark themes.
+
+---
+
+### Task M20-T21: Close the milestone
+
+**Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
+
+- [ ] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
+- [ ] **Traceability:** no accepted gap is left for S-VI-1..14.
+- [ ] **Later UI tasks:** every open M15 and M18 UI task that touches a restyled file gets a NOTE naming the M20 piece it must use (`StateGlyph`, `PromptLine`, `.section-label`, the ledger). That is M18-T01..T05, T07, T08, T10, T11, T13–T16, the M21 lane R UI tasks still open (T04a, T04b, T05c), T21 and T22.
+- [ ] **Score:** the C1 scores (layout, colour, settings layout, wording, consistency) are measured again and written in the NOTE.
+- [ ] **Checks:** `npm run check` and `node scripts/traceability.mjs --check` pass.
+
+---
+
+## Appendix A — Tokens (T02)
+
+Mock name → token. Values come from the approved mock template (`mock3/template.html`). Both themes passed S-GL-9 on every surface with the CEO's `contrast.py`; T02 proves the same in `a11y.test.tsx`.
+
+**Surfaces**
+
+| Token | Role | Dark | Light |
+|---|---|---|---|
+| `--chrome` (new) | title bar, status bar | `#0a0b0d` | `#eef0f3` |
+| `--sidebar` | sidebar, Details pane, settings nav, DB panel | `#0d0e11` | `#f6f7f9` |
+| `--background` | main area | `#101114` | `#ffffff` |
+| `--card` | prompt block, cards | `#16181c` | `#f3f4f6` |
+| `--popover`, `--dialog-surface` | composer, menus, dialogs, buttons | `#16181c` | `#ffffff` |
+| `--code-surface` (new) | tool cards, command blocks, file cards | `#0b0c0f` | `#f7f8fa` |
+| `--hover-fill` (= `--secondary`, `--muted`, `--accent`) | hover, chips, monograms | `#1b1d22` | `#eaedf0` |
+
+**Lines and text**
+
+| Token | Role | Dark | Light |
+|---|---|---|---|
+| `--border` (= `--sidebar-border`, `--menu-border`, `--dialog-border`, `--split-divider`) | lines | `#1f2227` | `#e3e6ea` |
+| `--input` (= `--control-border`, `--chat-composer-border`) | field and button borders, bar tracks | `#2c3038` | `#d0d5db` |
+| `--foreground` (and `--card-foreground`, `--popover-foreground`, `--sidebar-foreground`) | text | `#e6e8eb` | `#0f1115` |
+| `--muted-foreground` | second text, paths, branches | `#a1a7b1` | `#4a515b` |
+| `--meta-foreground` (new) | labels, times, counts, line numbers | `#858c97` | `#646b76` |
+| `--separator` (new) | "·" and rules inside mono lines (decorative) | `#3a3f48` | `#c3c8cf` |
+
+**Action and selection (cyan)**
+
+| Token | Role | Dark | Light |
+|---|---|---|---|
+| `--primary` | primary button, stop button | `#4cc9f0` | `#2bb5e0` |
+| `--primary-foreground` | ink on primary | `#04161d` | `#04161d` |
+| `--link` | links | `#8adcf6` | `#086c8f` |
+| `--selection-mark` (new) | "›", tab underline | `#4cc9f0` | `#086c8f` |
+| `--sidebar-accent` | selected row fill | `rgba(76,201,240,.09)` | `rgba(8,108,143,.07)` |
+| `--ring` | focus ring, selected pane | `#4cc9f0` | `#086c8f` |
+| `--ring-halo` | focus halo | `rgba(76,201,240,.30)` | `rgba(8,108,143,.35)` |
+
+**State**
+
+| Token | Role | Dark | Light |
+|---|---|---|---|
+| `--agent-working` | spinner, high usage bar | `#f2b84b` | `#a16207` |
+| `--agent-question` | needs-you glyph | `#ff8a3d` | `#ea580c` |
+| `--agent-question-text` | needs-you text | `#ff8a3d` | `#c2410c` |
+| `--need-fill` / `--need-ink` (new) | the one solid "◆ n cần bạn" block | `#ff8a3d` / `#1c0e04` | `#fb923c` / `#1c0e04` |
+| `--need-surface` (new) | permission and question cards | `#14110f` | `#fffaf5` |
+| `--need-border` / `--need-border-soft` (new) | card border / header rule | `rgba(255,138,61,.50)` / `.35` | `rgba(234,88,12,.45)` / `.30` |
+| `--need-track` (new) | countdown track | `rgba(255,138,61,.14)` | `rgba(234,88,12,.14)` |
+| `--destructive`, `--destructive-text` | error glyph, danger, error text | `#f45b5b` | `#dc2626` |
+| `--destructive-foreground` | ink on a danger fill | `#1f0606` | `#ffffff` |
+| `--status-success` | done glyph, `+n`, ✓ | `#3fcf8e` | `#14713a` |
+| `--status-warning`, `--status-warning-text` | STAGING tag, warnings | `#f2b84b` | `#a16207` |
+| `--agent-sleeping` (new) | idle ring | `#6c727d` | `#7b828e` |
+| `--diff-add-bg` / `--diff-del-bg` | diff lines | `rgba(63,207,142,.07)` / `rgba(244,91,91,.07)` | `rgba(21,128,61,.08)` / `rgba(220,38,38,.06)` |
+
+**Other**
+
+| Token | Role | Dark | Light |
+|---|---|---|---|
+| `--kbd-bg` / `--kbd-border` (new) | key caps | `rgba(255,255,255,.06)` / `rgba(255,255,255,.12)` | `rgba(15,17,21,.04)` / `rgba(15,17,21,.14)` |
+| `--shadow-floating` | menus, dialogs | `0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.035)` | `0 4px 16px rgba(15,17,21,.06)` |
+| `--terminal-bg` / `--terminal-fg` | terminal, split-pane tails (both themes) | `#0b0c0f` / `#d7dae0` | same as dark |
+
+**Removed tokens**
+- `--unread`: unseen counts as needs you (T02).
+- `--status-success-bg` and `--status-success-border`: there are no tinted fills (removed in T19, with their last user).
+
+**Terminal ANSI palette (both themes)**
+
+| Colour | Normal | Bright |
+|---|---|---|
+| black | `#16181c` | `#6b717c` |
+| red | `#f26d6d` | `#f26d6d` |
+| green | `#4fd08f` | `#4fd08f` |
+| yellow | `#f2c25b` | `#f2c25b` |
+| blue | `#6cb6ff` | `#6cb6ff` |
+| magenta | `#c9a7ff` | `#c9a7ff` |
+| cyan | `#4cc9f0` | `#4cc9f0` |
+| white | `#d7dae0` | `#f3f4f6` |
+
+- Cursor: `#d7dae0`.
+- Selection: `rgba(76,201,240,.25)`.
+
+**Pairs that must pass**
+
+At 4.5:1:
+- `--foreground`, `--muted-foreground`, `--meta-foreground`, `--link`, `--destructive-text`, `--agent-question-text` and `--status-warning-text`;
+- on `--background`, `--sidebar`, `--card`, `--popover`, `--code-surface`, `--hover-fill`, `--sidebar-accent` over `--sidebar`, `--need-surface` and `--chrome`;
+- `--primary-foreground` on `--primary`;
+- `--need-ink` on `--need-fill`.
+
+At 3:1:
+- `--ring`, `--selection-mark` and every glyph colour on the same surfaces.
+
+## Appendix B — Glossary (T01; T00 copies it to `docs/design/GLOSSARY.md`, which is then the source of truth)
+
+| Concept | Use | Do not use |
+|---|---|---|
+| session | phiên | worktree (only for the Git folder), phiên agent |
+| state: working | Đang chạy | Đang làm |
+| state: needs you (umbrella: queue, counts) | Cần bạn | đang chờ bạn |
+| state labels | Đang khởi chạy, Đang chạy, Cần cho phép, Chờ bạn, Lỗi, Xong, Đang ngủ, Đã thoát, Mất kết nối | Đang khởi động (for a session), Cần quyền |
+| permission mode | Chế độ quyền | Quyền thực thi, Chế độ khởi động, chế độ khởi chạy, bắt đầu ở chế độ |
+| repository | repo | kho mã, kho Git |
+| host | máy; SSH: máy chủ SSH | máy chủ (alone), máy chủ cục bộ |
+| app, file | ứng dụng, tệp | app, file |
+| merge, push, commit | merge, push, commit | gộp, đẩy |
+| model | model | mô hình |
+| session kind | Chat, Terminal | Tin nhắn, Trò chuyện (as a kind) |
+| install | cài | cài đặt (reserved for Settings) |
+| launch (a program) | khởi chạy | khởi động (reserved for machines) |
+| conversation | cuộc trò chuyện | – |
+| theme | chủ đề | – |
+| first prompt | tin nhắn đầu tiên | – |
+| the app's own data | dữ liệu của ứng dụng | cơ sở dữ liệu (reserved for the Database feature) |
+| branch | nhánh | branch |
+| ticket, quy tắc | unchanged | – |
+| the app's name | Termplex (from `APP_NAME`, T01b) | Agent Console |
+| restart (a machine, WSL, the app, an agent) | Khởi động lại | Chạy lại |
+| collapse a long block | Thu gọn (its pair: Hiện đầy đủ) | Ẩn bớt |
+| compact the app's data (Settings › Nâng cao) | Thu gọn dữ liệu, as Access's “Thu gọn và Sửa chữa” | Thu gọn cơ sở dữ liệu |
+
+**Format rules**
+- Use new-style tone marks: huỷ, xoá, tuỳ, khoẻ, thuỷ, khoá.
+- Use “ ” quotes.
+- Write key combos as `Ctrl+K` and `Ctrl+Shift+G`.
+- Use 4.000 and 0,09 through the formatters.
+- Use "Đặt lại" for reset; never "Khôi phục".
+
+**Strings to change first** (C1)
+
+| Key | Now | New |
+|---|---|---|
+| `create.title` | Tạo worktree | Phiên mới |
+| `create.modeMessages` | Tin nhắn | Chat |
+| `state.working` | Đang làm | Đang chạy |
+| `settings.a.permissions` | Quyền thực thi | Chế độ quyền |
+| `settings.c.startModes` | Chế độ khởi động | Chế độ quyền |
+| `settings.e.closeRunning` | Dừng agent đang chạy | Cho ngủ agent đang chạy |
+| `mode.bypass` | Bỏ qua mọi quyền | Bỏ qua kiểm tra quyền |
+| `mode.bypass.badge` | Bỏ qua quyền | Không hỏi |
+| `mode.accept_edits` | Tự nhận chỉnh sửa | Tự duyệt sửa tệp |
+| `changes.discardAria` | Bỏ {path} | Bỏ thay đổi ở {path} |
+| `team.stopLead.yes` / `.no` | Có / Không | Dừng cả nhóm / Chỉ dừng phiên chính |
+| `session.deleteBranch` | Cũng xoá nhánh {branch} (chỉ khi đã merge) | Xoá luôn nhánh {branch} nếu đã merge |
+| `create.branchBusy` | git không cho hai worktree dùng chung một nhánh: … | Nhánh {branch} đang checkout ở {path}. Hãy chọn nhánh khác. |
+| `notice.cli_missing` | …Cài đặt rồi chọn đường dẫn trong Cài đặt › Agent. | …Hãy cài, hoặc chọn đường dẫn trong Cài đặt › Agent. |
+| `addProject.asFolder` | Mở như thư mục | Vẫn mở, không dùng Git |
+| `create.noParent` | Không có cha | Không có phiên cha |
+| `settings.g2.resumeDescription` | Tiếp tục các phiên trò chuyện đang chạy khi đóng ứng dụng. | Mở lại ứng dụng thì chạy tiếp phiên còn dở. |
+| `settings.pane.hosts.description` | Máy chủ cục bộ và môi trường đã phát hiện. | Máy này và các máy WSL, SSH, Docker. |
+| `settings.pane.general.description` | Lời nhắc cấp quyền và các tuỳ chọn ứng dụng. | Hỏi cấp quyền, xác nhận và mở thư mục. |
+| `settings.wc.branchNote` | Nhánh đã gộp được xoá cùng worktree. Nhánh chưa gộp được giữ lại. | Nhánh đã merge bị xoá cùng worktree; nhánh chưa merge được giữ. |
+| `settings.g1.branchTemplate` | Mẫu lệnh đặt tên nhánh | Mẫu lời nhắc đặt tên nhánh |
+| `settings.bg.panel` | Khung trong suốt hơn | Độ trong suốt của khung |
+| `settings.bg.dim` | Độ phủ nền | Làm nhạt ảnh |
+| `vm21.noSsh` | Tệp cấu hình SSH không có bí danh nào chưa được thêm. | Mọi bí danh SSH đều đã được thêm. |
+| `op16.description` | …Bản Thiếu bỏ sót worktree nên không dùng được. | Sao lưu công việc và distro. Bản “Thiếu” không dùng được. |
+| `ub23.ramGb` | RAM tối thiểu (GB) | Ngưỡng cảnh báo RAM |
+| `notice.base_refresh_failed` (new) | – | Không làm mới được nhánh gốc {base}: {detail}. Phiên vẫn chạy trên bản cũ. |
+| `notice.aim_invalid_problem` (new) | – | Hãy viết vấn đề cần bàn. |
+| `notice.aim_invalid_peers` (new) | – | Phòng họp cần cả Claude và Codex. |
+| `notice.aim_invalid_round_limit` (new) | – | Số vòng phải từ 1 đến giới hạn trong Cài đặt. |
+
+T01 checks the placeholders of the four new notice keys against the Rust payloads (`worktree.rs:82`, `meeting/model.rs`) before writing the text.
+
+## Appendix C — Component specs (from the mocks)
+
+Mock sizes that the scale (`scale.test.ts`, C3) does not have are rounded:
+- mono 11.5px → 12px;
+- 10.5px → 11px;
+- 13.5px → 13px;
+- 9.5px → 10px.
+
+1. **Primitives.**
+   - Radius 6 for controls, 8 for cards and dialogs.
+   - `.kbd`: mono 11px, 18px high.
+   - `.section-label`: mono 11px/16px, uppercase, .08em, `--meta-foreground`, padding-top 2px.
+2. **Glyphs.** 10px in rows, 12px in headers. The ring stroke is 1.5px. The spinner turns once per second.
+3. **Title bar.**
+   - 40px, `--chrome`, a `--border` line at the bottom.
+   - Brand: an 18px tile with "›" (mono 600, `--selection-mark`) on `--hover-fill`, plus the name at 13/600.
+   - Command box: 460×28, centred, `--popover`, `--input` border, radius 6; placeholder 12.5px `--meta-foreground`; keys on the right.
+4. **Status ledger.**
+   - 24px, `--chrome`, a `--border` line at the top, mono 11px `--muted-foreground`.
+   - Segments: padding 0 8px, a 12px icon.
+   - Usage bar: 36×4, radius 2, track `--input`, fill `--meta-foreground` (`--agent-working` at 80% or more).
+   - Need block: `--need-fill`, `--need-ink`, weight 600, padding 0 12px, an 8px ink diamond.
+5. **Transcript.**
+   - The column is `--chat-max` (46rem).
+   - Prompt block: padding 10px 14px, 14/22.
+   - Tool card: header 32px, mono 12px; `$` and the command in `--foreground`; counts in `--meta-foreground`.
+   - Diff rows: mono 12/20.
+   - Receipt and answered lines: mono 11px, `--meta-foreground`; ✓ in `--status-success`; "·" in `--separator`.
+6. **Composer.**
+   - `--popover`, `--input` border, radius 8.
+   - `PromptLine`: 32px, with a `--border` line at the bottom.
+   - Input row: at least 48px, padding 12px 14px 0.
+   - Toolbar: 40px; chips 24px on `--hover-fill` at 12px; "ngữ cảnh 41%" in mono 12px.
+   - Stop button: 30×30, with a 10px `--primary-foreground` square.
+   - Hint line: 11px, shown only while typing.
+7. **Permission card.**
+   - `--need-surface`, `--need-border`, radius 8.
+   - Header: 42px with a `--need-border-soft` rule; title 13/600; tool tag mono 11px on `--hover-fill`; time on the right in mono 12px.
+   - Command block: margin 12px 14px 0, padding 10px 12px, mono 13/20.
+   - Bottom track: 3px.
+8. **Session header and Details.**
+   - Header: 48px, padding 0 10px 0 20px.
+   - Details: tabs 48px; sections padding 16px 0 14px with a `.section-label` heading and a rule; `dl` 88px / 1fr at 13px.
+9. **Split view.**
+   - Header: 48px; pills 24px.
+   - Pane: padding 12px; the "›" sits at left 9px, top 14px.
+   - Need block: radius 6.
+   - Tail: mono 12/20, 3 lines.
+   - Reply: the selected pane has a 32px framed input; the others have one 12.5px `--meta-foreground` line.
+10. **Settings.** The structure stays: nav 280px, header 48px, content `--settings-max`. The selected nav item gets "›" and `--sidebar-accent`.
+11. **Database.**
+    - Panel: 240–360px (default 280, `state/dbWorkspace.ts:18`).
+    - Rows: 28px.
+    - Environment tag: mono 11px uppercase text.
+    - Tree header: 32px.
+    - Filter: 28px.
+    - Tabs: 32px, underlined.
+
+## Appendix D — SPEC §26 "Identity and layout" (T00 copies this text; SPEC is then the source of truth)
+
+- **S-VI-1** Colour roles.
+  - Orange (`--agent-question`, `--need-*`) means only "needs you".
+  - Cyan (`--primary`, `--link`, `--selection-mark`, `--ring`) means only the primary action, a link, the selection or the focus.
+  - Red, green and amber appear only as small state marks, diff lines, danger controls and warning text.
+  - Everything else is grey.
+  - No segment, chip or tag has a tinted background, except the one solid "◆ n cần bạn" block.
+  - Project colours avoid the state hues and cyan.
+- **S-VI-2** Every session state is drawn by `StateGlyph` with a shape, a colour and a label:
+  - spinner = working;
+  - ◆ = needs you;
+  - ✕ = error;
+  - ✓ = done;
+  - ○ = starting, sleeping, exited, or waiting (seen).
+
+  It is the same everywhere (sidebar, header, split pane, queue, palette, status bar). The shape alone tells the state, so it still reads under forced colours or colour blindness.
+- **S-VI-3** Mono.
+  - Paths, branches, commands, hosts, times, counts, sizes, tokens and money are mono.
+  - Code ligatures are off everywhere.
+  - Section labels are mono 11px uppercase with room above for Vietnamese marks (S-GL-11).
+  - Prose is Geist.
+- **S-VI-4** The "›" marks only these:
+  - the logo;
+  - the selected row (sidebar session, settings nav, palette option, split pane);
+  - the user's prompt in the transcript;
+  - the composer caret.
+- **S-VI-5** Prompt line.
+  - Every session body ends with one mono line "host · folder · branch".
+  - In Chat it is the first line of the composer; in Terminal it is under the terminal.
+  - Its right side shows the live activity, a state message, or the context use.
+  - Every turn ends with a receipt line: duration, commands, files, tokens, and cost when the agent reports it.
+- **S-VI-6** Status ledger.
+  - The status bar is one mono line of segments.
+  - Left: provider usage, then keep-awake.
+  - Right: this computer's CPU and RAM, then the S-UX-9 count buttons, then the solid needs-you block.
+  - A segment with nothing to show is hidden.
+- **S-VI-7** Terminal colours.
+  - The terminal is dark in both themes, with the palette of Appendix A.
+  - `file:line` in the output of a session on this computer is a link that opens VS Code at that line (Ctrl+click).
+- **S-VI-8** Words.
+  - The interface uses the terms in `docs/design/GLOSSARY.md`.
+  - A test fails on:
+    - a banned variant in any Vietnamese string;
+    - an old-style tone mark;
+    - «» quotes;
+    - a key combo not written `Ctrl+K`.
+  - Every key the core sends (`"notice.…"`) exists in vi and in en.
+- **S-VI-9** Layout budgets at 1440×900.
+  - The resting composer is at most 128px tall.
+  - The terminal has exactly one bar above it and one line below it.
+  - Each host is one 28px row, and the Hosts section collapses.
+  - The Details pane opens over the content when the main column would be narrower than 760px.
+  - Split view uses fewer columns rather than make a pane narrower than 340px.
+  - At 960×600 nothing scrolls sideways.
+- **S-VI-10** Session header.
+  - One 48px header for Chat and Terminal: glyph, title, mono meta.
+  - On the right: "VS Code", the session's dev-server links and the Details toggle.
+  - The needs-you text sits in this header, not in a separate band.
+  - The Details pane opens on Thay đổi.
+- **S-VI-11** Split view.
+  - Panes are cells divided by lines.
+  - The selected pane is marked "›" with a cyan ring.
+  - Only the selected pane frames its reply input; the others show one dim "› Trả lời…" line that becomes the input on focus.
+  - A Terminal pane shows its last three lines.
+- **S-VI-12** Settings.
+  - Groups: Bắt đầu · Ứng dụng · Agent · Git & worktree · Máy & dữ liệu · Giới thiệu · Dự án.
+  - No heading repeats its pane title.
+  - Every field saves the same way: on change, or on blur/Enter for text.
+  - Tools for managing a host (SSH key, WSL distros, backups) live in the host's panel.
+  - Agent shows one card per CLI, and Phím tắt is a table.
+- **S-VI-13** Database screen.
+  - While the screen is open, the app sidebar is a rail, so the screen has one side panel.
+  - Environment tags are text only: PROD in red, STAGING in amber, none for dev.
+  - The tree's header names the connection, and the filter sits under it.
+  - Each empty state offers its action.
+  - The SQL editor colours are grey tones only.
+- **S-VI-14** The product name (asked 27/11/2026).
+  - The app is called **Termplex** everywhere a user sees its name: the window title, the title bar, the installer,
+    the Start menu, Apps & features, notifications, dialogs, Settings › Giới thiệu, the diagnostics file and the
+    name PostgreSQL shows for its connections.
+  - The identifier `com.agentconsole.app` is unchanged, so the data folder, settings and sessions carry over.
+
+**Amendments:**
+- S-GL-7: the glyphs of S-VI-2.
+- S-CH-1: the header of S-VI-10.
+- S-CH-2:
+  - the prompt block replaces "user bubbles right";
+  - a collapsed tool line names its first command or file;
+  - TurnCompleted shows the receipt.
+- S-CH-8: key hints only while typing; state messages in the prompt line.
+- S-SB-2: one-line host rows, numbers in the tooltip, collapsible.
+- S-DT-2: the pane opens on Changes.
+- S-SV-3: only the selected pane frames its reply input.
+- S-ST-2: the ledger of S-VI-6.
+- S-TM-4: plus `file:line` links.
+- S-SE-1: the groups of S-VI-12.
+- S-UX-9: implemented by M20-T05.
+
+## Appendix E — Screenshot set (T20, T21)
+
+**Main screens.** Each at 1440×900 and 960×600 (and 1280×720 for T05, T08 and T12), in dark and light, in vi and en:
+1. Chat while working.
+2. Chat with a permission request.
+3. Terminal.
+4. Split view.
+5. Database: empty, with a tree, with a result.
+6. Palette.
+7. New session.
+8. Details: Thay đổi and Chi tiết.
+9. The needs-you queue.
+
+**Settings.** Each pane in the T14 order.
+
+**Background image.** One screen with an image, in each theme.

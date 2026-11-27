@@ -1,4 +1,9 @@
-# Design system — agent-console (Orca-modelled)
+# Design system — Termplex (identity B "Terminal")
+
+> **27/11/2026:** identity B "Terminal" (approved 26/11/2026) replaces the Orca-modelled values below wherever they
+> differ. The values come from Appendix A of `docs/plans/M20-new-look.md` and the images in `identity/`, not from Orca;
+> the rules are in [DESIGN.md](DESIGN.md). D1 and D3 are superseded, D2 gains a mono font, and §4's rule for section
+> labels changed.
 
 Status: proposal, 17/11/2026. Supersedes the Messenger-class direction in `DESIGN.md` (16/11/2026); P1 must mark that file superseded. Evidence for every change: `UI_AUDIT.md` (finding ids P0-xx / P1-xx / P2-xx).
 Source of truth for values: Orca v1.4.259 renderer (`src/renderer/src/assets/main.css`, `components/ui/{button,badge,input,tabs,select,switch,card,dialog,tooltip,menu-item,menu-surface}.tsx`, `sonner.tsx`, `lib/…`). Where a value deviates from Orca for a measured reason, it is marked **[dev]** with the reason.
@@ -9,9 +14,9 @@ Source of truth for values: Orca v1.4.259 renderer (`src/renderer/src/assets/mai
 
 | ID | Decision | Default | Switch cost |
 |---|---|---|---|
-| D1 | Accent | Neutral monochrome primary (Orca): near-black in light, near-white in dark; colour only for state. | Change 4 values to go back to blue: light `--primary:#1f5eff` / `--primary-foreground:#ffffff` (5.12:1), dark `--primary:#4c8dff` / `--primary-foreground:#0a0a0a` (6.19:1), plus `--link`. |
-| D2 | Font | Geist variable, bundled (SIL OFL), 69,560 bytes, Vietnamese verified. | Delete the `@font-face`; the fallback stack keeps `Segoe UI Variable`. |
-| D3 | Chat alignment | **Decided (user): Messenger kept** — one centred 46 rem column, assistant text unboxed on the left, user message a neutral filled bubble on the RIGHT (max 85% of the column). | n/a (implemented in P4) |
+| D1 | Accent | **Superseded 26/11/2026 (identity B): the accent is cyan** (`--primary`, `--link`, `--selection-mark`, `--ring`), only for the primary action, links, the selection and focus (S-VI-1). Was: neutral monochrome primary (Orca): near-black in light, near-white in dark; colour only for state. | Change 4 values to go back to blue: light `--primary:#1f5eff` / `--primary-foreground:#ffffff` (5.12:1), dark `--primary:#4c8dff` / `--primary-foreground:#0a0a0a` (6.19:1), plus `--link`. |
+| D2 | Font | Geist variable, bundled (SIL OFL), 69,560 bytes, Vietnamese verified. **Plus JetBrains Mono** (user 26/11/2026): variable woff2, latin, latin-ext and vietnamese subsets, SIL OFL, bundled the same way, for every mono text (S-VI-3). | Delete the `@font-face`; the fallback stack keeps `Segoe UI Variable`. |
+| D3 | Chat alignment | **Superseded 26/11/2026 (B3):** the user's prompt is a full-width block marked "›", not a right-aligned bubble; agent text stays full width. Was: **Decided (user): Messenger kept** — one centred 46 rem column, assistant text unboxed on the left, user message a neutral filled bubble on the RIGHT (max 85% of the column). | n/a (implemented in P4) |
 | D4 | VI/EN switch in the title bar | Move to Settings > Chung and the palette (needs spec `S-SH-1` amendment, test `spec.test.tsx:73-82`). | Skip; keep it, quieter (ghost xs). |
 | D5 | Resizable sidebar/details | Not in the packages (spec `S-SH-2` fixes 272 / 340 px). Handle spec in section 7.14 if approved. | n/a |
 | D6 | Density | Orca's: forms and dialogs 36 px controls, toolbars 32 px, inline chips 24 px. | One CSS variable block (section 6). |
@@ -31,7 +36,7 @@ The user's verdict on the shipped UI: "values that don't match Orca, not uniform
 | C7 | **One component per pattern.** Every dropdown chip uses the same trigger primitive (P2 `.btn-ghost.btn-xs` + chevron) and the same Menu component (current value checked, optional description line, danger items last and separated). No per-feature re-implementation of a chip, menu, tooltip, badge or dialog. | `consistency`, `system-controls` | review: grep for new `*.css` rules that restyle `.btn`/`.menu` |
 | C8 | **Dangerous = colour + icon + text, same shape.** Bypass/destructive states use `--destructive-text` text and `--destructive` icon (and at most the soft destructive fill), same box as the neutral chip. | `color-not-only`, `destructive-emphasis` | probe C2 |
 | C9 | **States on every interactive element:** hover fill `--hover-fill`, pressed, `:focus-visible` ring (`--ring` + 3 px halo), disabled (.5, no pointer events), selected. 150–200 ms colour transitions only; nothing animates size. | `focus-states`, `state-transition`, `transform-performance` | a11y test + Tab sweep screenshot |
-| C10 | **Every package ships before/after screenshots** of its screens in light and dark at 1440×900 and 960×600 (`docs/design/audit/after-*.png`), and the CEO compares them against Orca before merge. | pre-delivery checklist | CEO review |
+| C10 | **Every package ships before/after screenshots** of its screens in light and dark at 1440×900 and 960×600 (`docs/design/audit/after-*.png`), and the CEO compares them with the matching image in `docs/design/identity/` before merge. | pre-delivery checklist | CEO review |
 
 ### Enforcement: `ui/src/styles/scale.test.ts`
 P1 creates it; each later package adds the CSS files it migrated to its `MIGRATED` list (so unmigrated files do not fail yet; P9 replaces the list with "all files"). For every declaration in a migrated file it fails when: `font-size`/`line-height` not in the §4 scale; `border-radius` not in {0, 4, 6, 8, 10, 12, 14, 9999px, 50%} or a `--radius-*` var; `height`/`min-height` of a control-like selector not in {24, 28, 32, 36}px or a var; any `#hex`/`rgb(`/`hsl(` literal; `z-index` not a `--z-*` var; margin/padding/gap px values not multiples of 2 (and not > 4 unless multiple of 4). Allowed exceptions are listed inline in the test with a reason.
@@ -340,7 +345,7 @@ Body defaults: `font-family: var(--font-sans); font-size: 14px; line-height: 20p
 | Code (chat) | 12 / 18 | 400 | blocks; inline code 12.5 |
 | Mono UI | 12 / 16 | 400 | branch chips, paths, diff |
 
-Rules: weights 400/500/600 only (no 700). Numbers that change (counts, usage %, timers) use `font-variant-numeric: tabular-nums`. Never go under 11 px. Section labels are sentence case (uppercase hurts Vietnamese diacritics); Orca's uppercase `paneLabel` is not copied. Headings in chat markdown: h1 16/24, h2 15/22, h3 14/20, all 600.
+Rules: weights 400/500/600 only (no 700). Numbers that change (counts, usage %, timers) use `font-variant-numeric: tabular-nums`. Never go under 11 px. Section labels (`.section-label`) are mono 11px/16px uppercase, letter-spacing .08em, with 2px of room above for Vietnamese marks (S-GL-11, identity B; this replaces the 18/11 sentence-case rule). Headings in chat markdown: h1 16/24, h2 15/22, h3 14/20, all 600.
 
 ## 5. Radius, spacing, elevation, layering
 

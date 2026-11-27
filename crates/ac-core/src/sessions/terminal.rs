@@ -299,6 +299,11 @@ const TMUX_NEW_OPTIONS: &[&str] = &[
     "window-size",
     "latest",
     ";",
+    "set-option",
+    "-g",
+    "prefix",
+    "None",
+    ";",
 ];
 
 // assumption until M13-T01 (spike S4 BLOCKED: no disposable host)
@@ -396,7 +401,7 @@ fn remote_pty_error(error: CoreError) -> CoreError {
 }
 
 // No login/config files and no Windows interop. Only the fixed selected CLI is resolved on the host.
-const NATIVE_EXEC: &str = r#"tool=$1; shift; case "$tool" in sh) exec /bin/sh "$@";; tmux|claude|codex) ;; *) exit 97;; esac; f=$HOME/.local/bin/$tool; [ -x "$f" ] || f=$(command -v "$tool"); case "$f" in ''|/mnt/*) exit 97;; esac; exec "$f" "$@""#;
+const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" in sh) exec /bin/sh "$@";; tmux|claude|codex) ;; *) exit 97;; esac; f=$HOME/.local/bin/$tool; [ -x "$f" ] || f=$(command -v "$tool"); case "$f" in ''|/mnt/*) exit 97;; esac; exec "$f" "$@""#;
 
 fn remote_words(
     host: &Host,
@@ -461,6 +466,9 @@ fn remote_words(
             }
         }
         _ => {
+            if action == RemoteTerminalAction::Attach {
+                words.extend(["set-option", "-g", "prefix", "None", ";"].map(String::from));
+            }
             words.push(
                 match action {
                     RemoteTerminalAction::Has => "has-session",
@@ -4962,7 +4970,15 @@ mod tests {
         assert_eq!(commands.len(), 2, "exactly has-session then attach-session");
         for (args, verb) in commands.iter().zip(["has-session", "attach-session"]) {
             let text = args.last().unwrap();
-            let expected = format!("'tmux' '-L' 'ac-{}' '{verb}' '-t' '=ac-00000001'", f.id);
+            let prefix = if verb == "attach-session" {
+                "'set-option' '-g' 'prefix' 'None' ';' "
+            } else {
+                ""
+            };
+            let expected = format!(
+                "'tmux' '-L' 'ac-{}' {prefix}'{verb}' '-t' '=ac-00000001'",
+                f.id
+            );
             assert!(
                 text.contains(&expected),
                 "isolated socket, exact target and retry verb"
@@ -5331,12 +5347,68 @@ mod tests {
             ["set-option", "-g", "history-limit", "50000", ";"],
             ["set-option", "-g", "status", "off", ";"],
             ["set-window-option", "-g", "window-size", "latest", ";"],
+            ["set-option", "-g", "prefix", "None", ";"],
         ] {
             assert!(words.windows(5).any(|w| w == option), "missing tmux option");
         }
         let history = words.iter().position(|w| w == "history-limit").unwrap();
         let create = words.iter().position(|w| w == "new-session").unwrap();
         assert!(history < create, "history limit must precede pane creation");
+    }
+
+    // S-RS-25
+    #[test]
+    fn app_tmux_takes_no_prefix_key() {
+        let (host, session) = resume_fixture();
+        let words = remote_words(&host, &session, RemoteTerminalAction::New, None).unwrap();
+        let prefix = words
+            .windows(5)
+            .position(|w| w == ["set-option", "-g", "prefix", "None", ";"]);
+        let create = words.iter().position(|w| w == "new-session").unwrap();
+        assert!(
+            prefix.is_some_and(|index| index < create),
+            "the app must disable its prefix before creating a pane"
+        );
+        assert_eq!(
+            remote_words(&host, &session, RemoteTerminalAction::Attach, None).unwrap(),
+            [
+                "-L",
+                "ac-019a9c20-1234-7000-8000-12345678abcd",
+                "set-option",
+                "-g",
+                "prefix",
+                "None",
+                ";",
+                "attach-session",
+                "-t",
+                "=ac-5678abcd",
+            ]
+        );
+    }
+
+    // S-RS-25
+    #[test]
+    fn pane_shell_drops_the_app_tmux_variables() {
+        let home = crate::testing::temp_dir();
+        let output = crate::hosts::conversation::tests::run_sh(
+            home.path(),
+            r#"sh -c "$T_NATIVE" sh sh -c "$T_CHECK""#,
+            &[
+                ("T_NATIVE", NATIVE_EXEC),
+                (
+                    "T_CHECK",
+                    r#"printf '%s\n' "${TMUX+set}" "${TMUX_PANE+set}""#,
+                ),
+                ("TMUX", "/tmp/ac-test/default,123,0"),
+                ("TMUX_PANE", "%42"),
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "\n\n");
     }
 
     fn resume_fixture() -> (Host, Session) {
@@ -6356,20 +6428,12 @@ echo "$T_ALT $T_MODE"
         ] {
             let (program, args) = remote_terminal_argv(&host, &session, action).unwrap();
             assert!(program == Path::new("wsl.exe"), "WSL transport");
-            assert!(
-                args == os(&[
-                    "-d",
-                    "FixtureDistro",
-                    "--exec",
-                    "tmux",
-                    "-L",
-                    &socket,
-                    verb,
-                    "-t",
-                    target
-                ]),
-                "exact WSL operation and isolated target"
-            );
+            let mut expected = os(&["-d", "FixtureDistro", "--exec", "tmux", "-L", &socket]);
+            if action == RemoteTerminalAction::Attach {
+                expected.extend(os(&["set-option", "-g", "prefix", "None", ";"]));
+            }
+            expected.extend(os(&[verb, "-t", target]));
+            assert!(args == expected, "exact WSL operation and isolated target");
         }
         // New has a guarded cwd, a detached session and only the allowlisted native CLI.
         // Inputs remain positional words; a cwd containing tmux-format/shell syntax
@@ -6446,7 +6510,12 @@ echo "$T_ALT $T_MODE"
                 args[delimiter + 1] == "fixture",
                 "validated alias after delimiter"
             );
-            let command = format!("'tmux' '-L' '{socket}' '{verb}' '-t' '{target}'");
+            let prefix = if action == RemoteTerminalAction::Attach {
+                "'set-option' '-g' 'prefix' 'None' ';' "
+            } else {
+                ""
+            };
+            let command = format!("'tmux' '-L' '{socket}' {prefix}'{verb}' '-t' '{target}'");
             assert!(
                 args[delimiter + 2..] == [OsString::from(command)],
                 "exact SSH operation, no reconnect creation"
