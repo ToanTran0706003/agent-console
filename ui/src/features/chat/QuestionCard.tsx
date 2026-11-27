@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { AskQuestion } from "../../bindings/AskQuestion";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
@@ -8,7 +8,7 @@ import { DeadlineError } from "../../ipc/deadline";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
-import { formatCountdown } from "./PermissionCard";
+import { Countdown } from "./PermissionCard";
 import "./permission.css";
 import "./question.css";
 
@@ -106,8 +106,6 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const restoreFocus = useRef<HTMLButtonElement | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const waiting = resolved === undefined;
 
   useLayoutEffect(() => {
     if (busy) return;
@@ -115,12 +113,6 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
     restoreFocus.current = null;
     if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) button.focus({ preventScroll: true });
   }, [busy]);
-
-  useEffect(() => {
-    if (!waiting) return;
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(tick);
-  }, [waiting]);
 
   if (ask.type !== "question_asked") return null;
   if (resolved) return resolved.event.type === "question_resolved" ? <Answered resolved={resolved.event} /> : null;
@@ -159,9 +151,7 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
         <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={e => send(null, e.currentTarget)}>
           {t("ask.skip")}
         </button>
-        <span className="pcd" role="timer">
-          {t("ask.countdown", { mmss: formatCountdown(Date.parse(ask.deadline) - now) })}
-        </span>
+        <Countdown deadline={ask.deadline} labelKey="ask.countdown" />
       </div>
     </div>
   );
