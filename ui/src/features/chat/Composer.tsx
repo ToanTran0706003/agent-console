@@ -170,7 +170,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
     const draft = current();
     const body = draft.text.trim();
     const { beginSend, finishSend } = useUnsent.getState();
-    if ((body === "" && draft.attachments.length === 0) || !beginSend(id, draft)) return;
+    if ((body === "" && draft.attachments.length === 0) || !beginSend(id, draft, steer, null, "transcript")) return;
     props.onSend?.();
     try {
       const outcome = await api.sessionSend(id, body, draft.attachments, steer);

@@ -1039,7 +1039,8 @@ pub const STALL_CHECK: Duration = Duration::from_secs(30);
   | `sessionReconnect` | 30 s |
 
   These are starting values: a row is raised to 3 × the p99 T10a measured, or to the core's own wait for that call,
-  when either is longer (ruling 8). `sessionSend` joins in T06b with its UI; T04a adds `ptyOpen`.
+  when either is longer (ruling 8). T06b gives `sessionSend` its own deadline in `send.ts`, keeping its raw answer for
+  late settlement; it never joins this table (CEO, 27/11). T04a adds `ptyOpen`.
 - `withDeadlines(api)` wraps those methods once, in `ipc/index.ts`, for both the real api and the preview fake. A late answer is dropped. The core's work is never cancelled.
 - When a deadline passes, the caller gets `DeadlineError` (`[timeout] <method> did not answer within <n> s`). `describeError` already titles that from `error.code.timeout`. Then:
   - **Transcript:** shows its existing `ErrorState` with Thử lại (open: `Transcript.tsx:373-374`; earlier rows: `:379-380`).
@@ -1089,10 +1090,11 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 
 **Files:**
 - `ui/src/state/unsent.ts`, `ui/src/state/unsent.test.ts`.
-- `ui/src/ipc/deadline.ts`: the `sessionSend` row.
 - `ui/src/features/chat/send.ts` (new): the send routine shared by the box and the pending row.
 - `ui/src/features/chat/PendingSend.tsx` and `ui/src/features/chat/PendingSend.test.tsx` (new).
 - `ui/src/features/chat/Composer.tsx`, `ui/src/features/chat/Composer.test.tsx`.
+- `ui/src/features/chat/ChatSettings.test.tsx`: only its three `sessionSend` call expectations gain the fifth UUID
+  argument; every Enter/Ctrl/Meta/IME assertion stays (CEO, 27/11).
 - `ui/src/features/chat/Transcript.tsx`: renders `PendingSend` after the blocks, before the agent's draft.
 - `ui/src/state/wire.ts`: settles a send from its row or its queue item. `ui/src/state/wire.test.ts`.
 - `ui/src/i18n/settings/rs06.{vi,en}.ts` (new).
@@ -1109,14 +1111,16 @@ export function withDeadlines<T extends Api>(api: T, table?: Partial<Record<keyo
 - **The send settles** at the first of these:
   - the answer (`sent` or `queued`);
   - the session's `user_message` row, newer than the press, with the same text;
-  - its queue item with the same text (`queue-changed`).
+  - its new queue item with the same text (`queue-changed`): its id was absent from the previous queue.
 
   Then the pending row goes, the real one stays, and the lock is free.
-- **After `DEADLINE_MS.sessionSend` (30 s):** the row says "Chưa rõ đã gửi được chưa", with Gửi lại and Sửa and a hint that sending again is safe.
+- **After `SEND_DEADLINE_MS` (30 s):** the row says "Chưa rõ đã gửi được chưa", with Gửi lại and Sửa and a hint that sending again is safe.
   - Gửi lại calls `sessionSend` again with the same text and the same client id, with a new deadline. The core
     delivers one client id at most once (T05a), so a message that did get through is never repeated.
   - Sửa puts the text back into the box in front of what was typed meanwhile (the same merge as a failed send today) and frees the lock.
-  - A late answer, row or queue item still settles it.
+  - A late answer, row or queue item still settles it. A late answer acts only while the same client id is still
+    pending; a late error restores and toasts only while that send is pending and no retry call is in flight. After
+    Sửa or a new press it is ignored.
   - Nothing is ever resent without a click.
 - **Any other error** (not a deadline) works as today: the text comes back and the error toasts.
 - **Enter while a send is in flight:** the new text stays in the box and the hint line says "Đang gửi tin trước…", instead of nothing happening.
@@ -1145,8 +1149,10 @@ finishSend(sessionId: string, draft: Unsent, restore?: Unsent): boolean;    // u
 settleFrom(sessionId: string, text: string, seq: number | null): boolean;   // a row (seq) or a queue item (null) with this text ends the send
 // features/chat/send.ts
 export const SENDING_LABEL_AFTER_MS = 300;
+export const SEND_DEADLINE_MS = 30_000;
 export async function deliver(api: Api, sessionId: string): Promise<void>;  // sends with the Sending's clientId; DeadlineError → markUncertain; any other error → restore + flash
-// deadline.ts: DEADLINE_MS.sessionSend = 30_000
+// deliver keeps const answer = api.sessionSend(..., clientId), awaits withDeadline(answer, SEND_DEADLINE_MS, "sessionSend"),
+// and after DeadlineError watches answer itself. No sessionSend row in the shared DEADLINE_MS table.
 // PendingSend.tsx
 export function PendingSend(props: { sessionId: string; placement: "transcript" | "queue" }): JSX.Element | null;
 ```
@@ -1169,6 +1175,7 @@ Strings (`rs06`):
   - `PendingSend.test.tsx`:
     - `sending_label_only_after_300ms`: at 299 ms no label; at 300 ms "Đang gửi…".
     - `deadline_turns_into_uncertain_with_send_again_and_edit`.
+    - `late_answer_after_uncertain_settles_the_send`.
     - `edit_returns_text_and_frees_the_lock`.
     - `send_again_calls_once_more_and_never_by_itself`: no call without the click, even after more deadlines.
     - `send_again_reuses_the_client_id`: both calls carry the press's id. Red: the stub sends without one.
@@ -1178,13 +1185,20 @@ Strings (`rs06`):
     - `queued_item_settles_a_queued_send`.
     - `another_queued_message_does_not_settle_it`.
   - `unsent.test.ts`: `in_flight_text_stays_on_disk_until_settled` (today's behaviour in the new shape).
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx`; `npm run check`.
+- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/wire.test.ts src/features/chat/Composer.test.tsx src/features/chat/PendingSend.test.tsx src/features/chat/ChatSettings.test.tsx`; `npm run check`.
+
+> NOTE (27/11, CEO): the shared deadline proxy intentionally drops late answers. A `sessionSend` table row would also
+> time out quick palette and grid sends, which have no client id and could then be sent twice by the user. T06b keeps
+> the raw promise and its 30 s deadline in `deliver`; `deadline.ts`, `deadline.test.ts`, `ipc/index.ts`, FakeApi logging
+> and the quick/grid callers stay unchanged. Accepted gap: quick palette and grid sends still have no deadline.
+> Queue settlement considers only ids absent from the previous queue, without adding a field to `Sending`.
 
 **Review:**
 - Data loss: no path drops the in-flight text before it settles; Sửa merges and never overwrites.
 - Money: one call per user click, and Gửi lại carries the press's client id.
 - UX: after Sửa, the focus goes back to the box; "Đang gửi…" is announced once.
-- The match by text assumes the core stores the trimmed body as sent (unverified). If it does not, the send still settles by the answer.
+- Verified: Composer trims the submitted body; the core stores that body unchanged. Match a row or new queue item's
+  text against `Sending.draft.text.trim()`; keep the original draft for recovery.
 
 ### Task M21-T07a (U): The chat stays cheap while streaming and over hours
 
