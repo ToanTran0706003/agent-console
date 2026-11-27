@@ -28,7 +28,7 @@ test("fold_matches_composed_decomposed_and_d_bar", () => {
 test("empty_query_shows_recent_projects_actions", () => {
   const g = buildResults("", data(), t);
   expect(g.map(x => x.id)).toEqual(["recent", "projects", "actions", "settings"]);
-  expect(g[0]!.items.map(i => i.id)).toEqual(["s-perm", "s-wait", "s-a2", "s-start", "s-run", "s-a1"]);
+  expect(g[0]!.items.map(i => i.id)).toEqual(["s-perm", "s-wait", "s-a2", "s-start", "s-run", "s-stalled"]);
 });
 
 // S-PA-2

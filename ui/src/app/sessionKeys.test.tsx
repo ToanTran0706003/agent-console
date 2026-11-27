@@ -42,7 +42,7 @@ test("cycles in sidebar order from the composer, wraps both ways, and falls back
   const composer = await screen.findByRole("textbox", { name: /nhắn/i });
   composer.focus();
   press(next);
-  expect(current()).toBe("s-start");
+  expect(current()).toBe("s-stalled");
   expect(screen.getByRole("textbox", { name: /nhắn/i })).toHaveFocus();
   press(previous);
   expect(current()).toBe("s-wait");
@@ -70,7 +70,8 @@ test("suppresses session shortcuts in Settings and while the palette is open", a
 
 // S-GL-4
 test("opens the numbered distinct session using the top row and ignores Alt codes and missing slots", async () => {
-  const { ids, cards } = await ready();
+  // eight distinct sessions, so that slot 9 stays a missing one
+  const { ids, cards } = await ready(api => void api.sessions.splice(api.sessions.findIndex(s => s.id === "s-stalled"), 1));
   expect(cards.length).toBeGreaterThan(ids.length);
   press({ key: "2", code: "Numpad2", altKey: true });
   expect(current()).toBeNull();
@@ -104,7 +105,7 @@ test("keeps focus on the sidebar card when cycling sessions from it", async () =
   sidebarCard.focus();
 
   press(next);
-  expect(current()).toBe("s-start");
+  expect(current()).toBe("s-stalled");
   expect(sidebarCard).toHaveFocus();
 });
 

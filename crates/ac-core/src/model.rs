@@ -516,6 +516,11 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub watchdog_frozen: Option<bool>,
+    /// S-RS-7: a working chat session whose agent has said nothing for `STALL_AFTER`: since when (RFC 3339). Memory
+    /// only; its next output, a stop, a sleep or an exit clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stalled_since: Option<String>,
     /// S-SW-*: the session's switch, limit and scheduled send (ARCHITECTURE §17.3); empty for a session that never
     /// switched.
     #[serde(default)]

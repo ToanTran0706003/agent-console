@@ -1,13 +1,15 @@
 //! M21-T05a: Stop answers at once and ends a turn that does not end (S-RS-6); a send reaches the agent at most once per
-//! client id (S-RS-13). Fake agent only: `AC_FAKE_HANG_AFTER=n` makes it stop writing and reading after n printed lines.
+//! client id (S-RS-13). M21-T05b: a working session whose agent says nothing is marked stalled (S-RS-7). Fake agent only:
+//! `AC_FAKE_HANG_AFTER=n` makes it stop writing and reading after n printed lines.
 #![cfg(windows)]
 
 use std::os::windows::io::OwnedHandle;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ac_core::agents::event::AgentEvent;
-use ac_core::events::RecordingSink;
+use ac_core::events::{CoreEvent, RecordingSink};
 use ac_core::model::{
     AddMode, AddProjectInput, AgentKind, CreateSessionInput, SendOutcome, Session, SessionMode,
     SessionState,
@@ -20,6 +22,7 @@ use serde_json::Value;
 
 struct Rig {
     core: Core,
+    sink: Arc<RecordingSink>,
     session: Session,
     log: PathBuf,
     args: PathBuf,
@@ -59,8 +62,19 @@ fn program(rig_dir: &Path, fixture: &str, hang_after: Option<usize>) -> Vec<(Str
 }
 
 fn rig(agent: AgentKind, fixture: &str, hang_after: Option<usize>) -> Rig {
+    rig_with(agent, fixture, hang_after, &[])
+}
+
+/// `rig` with more of the fake agent's switches (`AC_FAKE_PACE_MS`, ...).
+fn rig_with(
+    agent: AgentKind,
+    fixture: &str,
+    hang_after: Option<usize>,
+    extra: &[(&str, &str)],
+) -> Rig {
     let data = temp_dir();
-    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    let sink = RecordingSink::new();
+    let core = Core::open(data.path(), sink.clone()).unwrap();
     let repo = TestRepo::new();
     let project = core
         .projects
@@ -70,11 +84,14 @@ fn rig(agent: AgentKind, fixture: &str, hang_after: Option<usize>) -> Rig {
         })
         .unwrap()
         .remove(0);
-    core.chat.set_test_program(
-        agent,
-        env!("CARGO_BIN_EXE_fake-agent").into(),
-        program(data.path(), fixture, hang_after),
+    let mut env = program(data.path(), fixture, hang_after);
+    env.extend(
+        extra
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
     );
+    core.chat
+        .set_test_program(agent, env!("CARGO_BIN_EXE_fake-agent").into(), env);
     let session = core
         .sessions
         .create(CreateSessionInput {
@@ -87,6 +104,7 @@ fn rig(agent: AgentKind, fixture: &str, hang_after: Option<usize>) -> Rig {
         .unwrap();
     Rig {
         core,
+        sink,
         session,
         log: data.path().join("stdin.jsonl"),
         args: data.path().join("args.json"),
@@ -389,4 +407,135 @@ fn an_unsent_error_lets_the_same_id_send_again() {
     wait_for("the agent got the turn", Duration::from_secs(10), || {
         input(&t).iter().any(|line| line["method"] == "turn/start")
     });
+}
+
+/// Since when the core says the session's agent has been silent (S-RS-7).
+fn stalled(t: &Rig) -> Option<String> {
+    t.core.sessions.get(&t.session.id).unwrap().stalled_since
+}
+
+/// The `stalled_since` of every session-changed the window got for this session, in order.
+fn stall_marks(t: &Rig) -> Vec<Option<String>> {
+    t.sink
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            CoreEvent::SessionChanged(session) if session.id == t.session.id => {
+                Some(session.stalled_since)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+// S-RS-7
+#[test]
+fn silent_working_session_is_marked_stalled_then_cleared() {
+    // The Claude fake starts the turn (two lines) and then says nothing more.
+    let t = rig(AgentKind::Claude, "claude-interrupt.jsonl", Some(2));
+    t.core
+        .chat
+        .set_stall_timing(Duration::from_millis(300), Duration::from_millis(50));
+    let before = chrono::Utc::now();
+    assert_eq!(
+        t.core
+            .chat
+            .send(&t.session.id, "hello", vec![], false)
+            .unwrap(),
+        SendOutcome::Sent
+    );
+    wait_for("the turn has started", Duration::from_secs(10), || {
+        t.core.sessions.agent_ref(&t.session.id).unwrap().is_some()
+    });
+    wait_for(
+        "the silent turn is marked stalled",
+        Duration::from_secs(5),
+        || stalled(&t).is_some(),
+    );
+    let after = chrono::Utc::now();
+    assert_eq!(state(&t), SessionState::Working);
+    // since the agent's last line: after the message went out (the time is in whole seconds), before the mark was seen
+    let since = chrono::DateTime::parse_from_rfc3339(&stalled(&t).unwrap()).unwrap();
+    assert!(
+        since >= before - chrono::Duration::seconds(1) && since <= after,
+        "{since} is not between {before} and {after}"
+    );
+    assert!(
+        stall_marks(&t).iter().any(Option::is_some),
+        "the window was not told"
+    );
+    // Stop clears it, and the window is told
+    t.core.chat.interrupt(&t.session.id).unwrap();
+    assert_eq!(stalled(&t), None);
+    assert_eq!(stall_marks(&t).last(), Some(&None));
+}
+
+// S-RS-7: the silence of a turn that has just begun counts from its start, not from what the agent said before it, and
+// the agent's next line clears the mark while the turn goes on.
+#[test]
+fn a_stall_counts_from_the_turn_and_output_clears_it() {
+    // The Claude fake waits 3 s before each line it writes. Seams above one second: the session's times are whole
+    // seconds.
+    let t = rig_with(
+        AgentKind::Claude,
+        "claude-interrupt.jsonl",
+        None,
+        &[("AC_FAKE_PACE_MS", "3000")],
+    );
+    t.core
+        .chat
+        .set_stall_timing(Duration::from_millis(2000), Duration::from_millis(50));
+    // nothing from the agent for longer than STALL_AFTER before the message
+    std::thread::sleep(Duration::from_millis(2100));
+    assert_eq!(
+        t.core
+            .chat
+            .send(&t.session.id, "hello", vec![], false)
+            .unwrap(),
+        SendOutcome::Sent
+    );
+    let sent = Instant::now();
+    assert_eq!(state(&t), SessionState::Working);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(stalled(&t), None, "a turn that has just begun is marked");
+    wait_for(
+        "the silent turn is marked stalled",
+        Duration::from_secs(3),
+        || stalled(&t).is_some(),
+    );
+    assert!(
+        sent.elapsed() < Duration::from_millis(3000),
+        "marked only after the agent's first line"
+    );
+    wait_for(
+        "the agent's next line clears it",
+        Duration::from_secs(5),
+        || stalled(&t).is_none(),
+    );
+    assert_eq!(state(&t), SessionState::Working);
+    assert_eq!(stall_marks(&t).last(), Some(&None));
+}
+
+// S-RS-7 guard: a session that waits for the user's answer is never stalled, however long it waits.
+#[test]
+fn session_waiting_for_permission_is_never_stalled() {
+    let t = rig(
+        AgentKind::Claude,
+        "claude-stream-json-permission.jsonl",
+        None,
+    );
+    t.core
+        .chat
+        .set_stall_timing(Duration::from_millis(300), Duration::from_millis(50));
+    t.core
+        .chat
+        .send(&t.session.id, "hello", vec![], false)
+        .unwrap();
+    wait_for("the agent asks", Duration::from_secs(10), || {
+        state(&t) == SessionState::NeedsPermission
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(state(&t), SessionState::NeedsPermission);
+    assert_eq!(stalled(&t), None);
+    assert!(stall_marks(&t).iter().all(Option::is_none));
 }

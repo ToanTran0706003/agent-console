@@ -77,3 +77,14 @@ it("tauri asks the core for one stored row", async () => {
   expect(await new TauriApi().sessionTranscriptItem("s1", 7)).toEqual(row);
   expect(invoke).toHaveBeenCalledExactlyOnceWith("session_transcript_item", { id: "s1", seq: 7 }, undefined);
 });
+
+// S-RS-7
+it("fake_seed_has_a_stalled_session: a working chat whose agent has said nothing since a time", async () => {
+  const api = new FakeApi();
+  const stalled = (await api.sessionsList()).find(s => s.id === "s-stalled");
+  expect(stalled).toMatchObject({ state: "working", mode: "chat" });
+  expect(Number.isNaN(Date.parse(stalled?.stalled_since ?? ""))).toBe(false);
+  // a stop clears it, as in the core
+  await api.sessionStop("s-stalled");
+  expect((await api.sessionsList()).find(s => s.id === "s-stalled")?.stalled_since).toBeUndefined();
+});
