@@ -1,6 +1,7 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import type { AgentEvent } from "../../bindings/AgentEvent";
 import App from "../../app/App";
 import { FakeApi } from "../../ipc/fake";
 import { defaultSeed } from "../../ipc/seed";
@@ -21,6 +22,180 @@ import primitivesCss from "../../ui/primitives.css?raw";
 import tokensCss from "../../styles/tokens.css?raw";
 import composerCss from "./composer.css?raw";
 import permissionCss from "./permission.css?raw";
+
+afterEach(() => vi.restoreAllMocks());
+
+async function arrivingCard(kind: "permission" | "question") {
+  const rendered = await renderChat(<ChatView sessionId="s-wait" />);
+  await act(() => useTranscript.getState().fetch(rendered.api, "s-wait"));
+  const box = screen.getByRole("textbox", { name: /nhắn/i });
+  const arrive = () => {
+    const common = { request_id: "t09-request", deadline: new Date(Date.now() + 600_000).toISOString() };
+    const event: AgentEvent = kind === "permission"
+      ? { type: "permission_requested", ...common, tool: "Bash", input: { command: "git status" }, reason: null }
+      : { type: "question_asked", ...common, questions: [{ header: "Colour", question: "Which colour?", options: [
+        { label: "Red", description: "Red" }, { label: "Blue", description: "Blue" },
+      ], multi_select: false, allow_other: true, secret: false }] };
+    const item = { seq: 100, at: new Date().toISOString(), event };
+    rendered.api.seed.transcripts["s-wait"]!.push(item);
+    act(() => useTranscript.getState().append("s-wait", item));
+    return document.querySelector<HTMLElement>(`${kind === "question" ? ".askcard" : ".permcard:not(.askcard)"}[data-request-id="t09-request"]`)!;
+  };
+  return { ...rendered, box, arrive };
+}
+
+function activityClock() {
+  const wall = Date.now(), monotonic = Math.floor(performance.now());
+  let elapsed = 0;
+  vi.spyOn(Date, "now").mockImplementation(() => wall + elapsed);
+  vi.spyOn(performance, "now").mockImplementation(() => monotonic + elapsed);
+  return (ms: number) => { elapsed += ms; };
+}
+
+// S-RS-24
+test.each(["permission", "question"] as const)("card_does_not_take_the_cursor_from_a_box_in_use: %s", async kind => {
+  const tick = activityClock();
+  const { api, user, box, arrive } = await arrivingCard(kind);
+  await user.type(box, "x{Backspace}");
+  expect(box).toHaveValue("");
+  tick(200);
+  const card = arrive();
+  expect(card).toBeInTheDocument();
+  expect(box).toHaveFocus();
+  tick(700); // past the old A/D grace period
+  await user.keyboard("d");
+  expect(box).toHaveValue("d");
+  expect(api.calls.filter(c => c.name === "sessionPermission" || c.name === "sessionAnswerQuestion")).toHaveLength(0);
+  await user.click(card);
+  expect(card).toHaveFocus();
+});
+
+// S-RS-24, S-GL-10
+test.each(["permission", "question"] as const)("card_does_not_take_the_cursor_during_ime_composition: %s", async kind => {
+  const tick = activityClock();
+  const { box, arrive } = await arrivingCard(kind);
+  box.focus();
+  fireEvent.compositionStart(box);
+  tick(2_000);
+  const card = arrive();
+  expect(box).toHaveFocus();
+  expect(card).not.toHaveFocus();
+  fireEvent.compositionEnd(box, { data: "" });
+  expect(box).toHaveFocus();
+});
+
+// S-RS-24: permission is a green guard; question exposes the missing idle-focus path.
+test.each(["permission", "question"] as const)("card_takes_the_cursor_from_an_idle_empty_box: %s", async kind => {
+  const tick = activityClock();
+  const { box, arrive } = await arrivingCard(kind);
+  box.focus();
+  tick(1_500);
+  expect(arrive()).toHaveFocus();
+});
+
+// S-RS-24: the deadline is based on the latest key, including a send that emptied the box.
+test.each(["delete", "send"] as const)("card_focus_counts_the_last_box_key: %s", async last => {
+  const tick = activityClock();
+  const { user, box, arrive } = await arrivingCard("permission");
+  await user.type(box, last === "send" ? "hello{Enter}" : "x{Backspace}");
+  expect(box).toHaveValue("");
+  tick(1_499);
+  expect(arrive()).not.toHaveFocus();
+  expect(box).toHaveFocus();
+});
+
+// S-RS-24: a used but now idle box can still give the cursor to a new card.
+test("card_focus_resumes_after_the_box_is_idle", async () => {
+  const tick = activityClock();
+  const { user, box, arrive } = await arrivingCard("permission");
+  await user.type(box, "x{Backspace}");
+  tick(1_500);
+  expect(arrive()).toHaveFocus();
+});
+
+// S-RS-24: a card in one pane must not take another pane's active box.
+test("card_does_not_take_another_chats_box", async () => {
+  const { api, user } = await renderChat(<><ChatView sessionId="s-wait" /><ChatView sessionId="s-start" /></>);
+  await act(async () => { await Promise.all(["s-wait", "s-start"].map(id => useTranscript.getState().fetch(api, id))); });
+  const box = screen.getAllByRole("textbox", { name: /nhắn/i })[1]!;
+  await user.type(box, "x{Backspace}");
+  act(() => useTranscript.getState().append("s-wait", { seq: 100, at: new Date().toISOString(), event: {
+    type: "permission_requested", request_id: "other-pane", tool: "Bash", input: { command: "git status" },
+    reason: null, deadline: new Date(Date.now() + 600_000).toISOString(),
+  } }));
+  expect(box).toHaveFocus();
+});
+
+// S-RS-24: focusing a question must not arm A/D for a different, older permission.
+test.each(["older-permission", "t09-request"])("question_focus_does_not_answer_an_older_permission: %s", async requestId => {
+  const tick = activityClock();
+  const { api, user, box, arrive } = await arrivingCard("question");
+  const older = { seq: 90, at: new Date().toISOString(), event: {
+    type: "permission_requested" as const, request_id: requestId, tool: "Bash", input: { command: "git status" },
+    reason: null, deadline: new Date(Date.now() + 600_000).toISOString(),
+  } };
+  api.seed.transcripts["s-wait"]!.push(older);
+  act(() => useTranscript.getState().append("s-wait", older));
+  box.focus();
+  tick(1_500);
+  const card = arrive();
+  expect(card).toHaveClass("askcard");
+  expect(card).toHaveFocus();
+  card.focus();
+  tick(700);
+  await user.keyboard("d");
+  expect(api.calls.filter(c => c.name === "sessionPermission")).toHaveLength(0);
+});
+
+// S-RS-24: request kind is part of the identity, for focus and for permission keys.
+test("permission_keys_find_the_permission_beside_a_question_with_the_same_id", async () => {
+  const tick = activityClock();
+  const { api, user, box, arrive } = await arrivingCard("question");
+  arrive();
+  box.focus();
+  const permission = { seq: 101, at: new Date().toISOString(), event: {
+    type: "permission_requested" as const, request_id: "t09-request", tool: "Bash", input: { command: "git status" },
+    reason: null, deadline: new Date(Date.now() + 600_000).toISOString(),
+  } };
+  api.seed.transcripts["s-wait"]!.push(permission);
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  tick(1_500);
+  act(() => useTranscript.getState().append("s-wait", permission));
+  expect(document.querySelector('.permcard:not(.askcard)[data-request-id="t09-request"]')).toHaveFocus();
+  tick(700);
+  await user.keyboard("d");
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-wait", "t09-request", { type: "deny", reason: null });
+});
+
+// S-RS-24: a resolved question no longer owns focus or disables an older permission's keys.
+test.each(["recent", "idle"])("resolved_question_leaves_the_pending_permission_reachable: %s", async state => {
+  const tick = activityClock();
+  const { api, user, box, arrive } = await arrivingCard("question");
+  const older = { seq: 90, at: new Date().toISOString(), event: {
+    type: "permission_requested" as const, request_id: "still-pending", tool: "Bash", input: { command: "git status" },
+    reason: null, deadline: new Date(Date.now() + 600_000).toISOString(),
+  } };
+  api.seed.transcripts["s-wait"]!.push(older);
+  act(() => useTranscript.getState().append("s-wait", older));
+  box.focus();
+  tick(1_500);
+  expect(arrive()).toHaveFocus();
+  await user.type(box, "x{Backspace}");
+  expect(box).toHaveValue("");
+  tick(state === "idle" ? 1_500 : 200);
+  const resolved = { seq: 101, at: new Date().toISOString(), event: {
+    type: "question_resolved" as const, request_id: "t09-request", answers: null, auto: false, app_closed: false,
+  } };
+  api.seed.transcripts["s-wait"]!.push(resolved);
+  act(() => useTranscript.getState().append("s-wait", resolved));
+  const permission = document.querySelector<HTMLElement>('.permcard:not(.askcard)[data-request-id="still-pending"]')!;
+  expect(state === "idle" ? permission : box).toHaveFocus();
+  await user.click(permission);
+  tick(700);
+  const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
+  await user.keyboard("a");
+  expect(answer).toHaveBeenCalledExactlyOnceWith("s-wait", "still-pending", { type: "allow" });
+});
 
 // S-CH-1, S-CH-2: P4 column, Messenger D3 override and compact header.
 test("P4 chat keeps a shared centred column and quiet assistant output", () => {

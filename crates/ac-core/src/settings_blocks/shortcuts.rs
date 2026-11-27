@@ -34,6 +34,8 @@ pub const SHORTCUT_ACTIONS: &[&str] = &[
     "settings.search",
 ];
 
+// Priority for Ctrl, Alt or Meta combinations only. Plain keys stay in the terminal,
+// except an explicitly opted-in key belonging to the terminal's own UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

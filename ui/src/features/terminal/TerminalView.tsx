@@ -583,7 +583,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   }, [clearArmed]);
   useHotkey("mod+k", () => pressClear(), { priority: true, allowInInput: true, enabled: tmux && focused && !hidden });
   // Esc only takes the arming back while it is armed; otherwise it stays the shell's key.
-  useHotkey("escape", () => { setClearArmed(false); attached.current?.term.focus(); }, { priority: true, allowInInput: true, enabled: clearArmed && !hidden });
+  useHotkey("escape", () => { setClearArmed(false); attached.current?.term.focus(); }, { priority: true, allowInInput: true, inTerminal: true, enabled: clearArmed && !hidden });
 
   function closeFind() {
     setFindOpen(false);
