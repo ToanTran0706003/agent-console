@@ -461,6 +461,28 @@ Strings (`rs01`):
 > Extra files: `ui/src/state/transcript.ts` (`reread` and the shared merge), `ui/src/state/sessions.ts` (the list stays
 > on screen), `ui/src/features/chat/chat.css` (`.tg-cut`, `.tg-more`: the button line in the chat's font, the failure in
 > the error colour; the first screenshots showed it in the code font, uncoloured).
+>
+> Freeze soak (10:35 same-hour ABAB, 22:55-23:18): four official 3-minute runs back to back, main 9651b55f (its product
+> the same as T01b's base 4defecea), T01b f6dc2bf0, main, T01b, each a release E2E build in `.target-m21` with its own
+> fake. Every run completed with no probe errors and no failed emits. `judge2.js` gives both T01b runs PASS; the second
+> is the deciding one (02:02). T01b's first run had 4 IPC answers over 2 s (1.3 a minute, inside the 01:10 limit), its
+> second none. Raw CHECK exits are 1 in all four runs, as on main. No `window-resync` came during the soak (no failed
+> emits), so the resync path did not run there; the 36.2 ms transcript_page p95 of T01b's second run is a deadline
+> number (info only) and is believed to be the machine's: T05b's runs this evening spread from 24.1 to 44.3 ms.
+
+| Metric (ms except fraction/count) | Main 1 | T01b 1 | Main 2 | T01b 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 1372.2 | 1374.4 | 1298.4 | 1347.2 |
+| sessions_list p95 | 1375.2 | 1374.2 | 1298.3 | 1346.6 |
+| terminal p95 | 28.8 | 24.8 | 28.8 | 25.7 |
+| Send max | 4.8 | 4.8 | 4.2 | 22.6 |
+| agent p95 | 625 | 433 | 353 | 338 |
+| busy frames median | 46.6 | 44.7 | 38.0 | 46.0 |
+| switch max | 180.4 | 168.9 | 167.4 | 165.3 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 0 | 4 | 0 | 0 |
+| session_open p95 (info) | 83.4 | 76.7 | 61.8 | 66.0 |
+| transcript_page p95 (info) | 21.8 | 25.7 | 20.4 | 36.2 |
 
 ### Task M21-T02a (R): Terminal output and IPC never wait on another session's start, a kill or the database
 
