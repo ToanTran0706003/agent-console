@@ -1640,6 +1640,35 @@ Strings (`rs07`):
 > unrelated, any needed fix, one fresh ABAB and CEO full gate. Earlier test/build evidence stays valid;
 > the verification checkbox is open for this performance HOLD.
 
+> NOTE (CEO 28/11 05:04, M21U evidence 05:21): T07b remains HOLD; no gate tonight.
+> Approved original-f066 diagnosis changed only ledger coalescing in an unmergeable auxiliary
+> source. Same-script release builds, then full/reverted/full/reverted exactly once:
+> frames median 104.6/50.85/104.8/69.45 ms; p95 113.8/111.9/113.5/111.8;
+> turns 1844/1524/1855/1521; agent p95 202/344/236/286 ms; IPC over 2 s 0/4/0/0.
+> This implicates ledger coalescing in the observed metric shift, without proving the mechanism.
+> Keep S-RS-18; restoring unbounded reads is not an acceptable fix.
+>
+> Existing raw frame intervals lack timestamps or aligned busy/delta counts, so equal-load
+> bucketing cannot be reconstructed. CEO therefore approved ONE additional harness-only
+> matched-workload pair, completed 05:12-05:21 on the same frozen exes, with no rebuild:
+> full capped at 1520 automatic turns/180 s, reverted unpaced; initial sends and manual probes
+> unchanged. Pacer assertion RED then deterministic clock, burst, serialization, scheduler and
+> original driver self-checks PASS. Actual turns 1495/1526 (2.03% apart, within the predeclared
+> 5%), sends 1494/1439 (3.82%); frames median 106.5/71.8 ms, p95 114.3/111.8;
+> agent p95 189/395 ms, IPC over 2 s 0/0. Aggregate turns match; 30-second rates still differ.
+> Total turns alone do not explain the worse median. Intervals over 100 ms are 708/718,
+> but intervals below 25 ms are 20/517 (total frame samples 821/1623). Conditional busy
+> sampling and a scheduling effect remain hypotheses, not proof of harmlessness.
+>
+> All six diagnosis captures completed and cleaned, with errors/failed emits zero, all eight
+> gated numbers finite, the same 573 fixture sessions, and each seven-process app tree stopped
+> with zero survivors and CDP closed. Frozen inputs, source trees and immutable exe hashes
+> matched after every series. Raw strict CHECK exits 1 remain recorded. No retry or official
+> series was substituted; all authorized diagnosis captures are used.
+> Dossier work/m21u: t07b-diag-{inputs,summary}.json, t07b-matched-{inputs,summary}.json,
+> t07b-diagnosis.md and corresponding raw captures, artifacts and cleanup logs.
+> Morning decides the next aligned frame/busy/delta evidence and official series; any actual
+> fix integrates the then-current main. Verification and ROADMAP stay unchecked; no T08a.
 > NOTE (CEO 28/11 01:57): approved two additional files, `ui/src/features/chat/group.ts` and `ui/src/features/chat/group.incremental.test.ts` (20 files total). GREEN 189/190 exposed a real limitation: task history has no `user_message`, the helper's only checkpoint. Add a checkpoint before `task_started` with the existing no-open-work guard plus empty non-restored open state (including the tool run); leave the Meeting fixture and existing tests unchanged. First observe assertion RED, then prove every split of the 1 000-row task-only fixture and an existing chat fixture equals full grouping, task-only reuse, late-link full fallback and open-work guards. Explain both extra files in the commit. RED awaits its own slot after R's ABAB and before R's gate.
 
 > NOTE (CEO 28/11, 00:22): an approved 18th file is `ui/src/features/chat/Composer.test.tsx`,
