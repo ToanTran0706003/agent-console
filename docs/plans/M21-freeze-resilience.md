@@ -1715,18 +1715,20 @@ const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" 
 // remote_words(.., RemoteTerminalAction::New, ..) for AgentKind::Blank ends with ["sh", "-c", NATIVE_EXEC, "sh", "shell"]
 ```
 
-- [ ] **Failing tests** (`// S-RS-26`), under Git for Windows' sh (`run_sh`; a fake `getent` first on PATH, as
+- [x] **Failing tests** (`// S-RS-26`), under Git for Windows' sh (`run_sh`; a fake `getent` first on PATH, as
   `finder_result` does):
   - `blank_pane_starts_the_users_login_shell`: the fake `getent` names a fake shell that prints its arguments; the
     `shell` tool runs it with `-l`. Red today: `shell` exits 97.
   - `blank_pane_falls_back_to_sh_without_a_usable_login_shell`: `getent` gives `/usr/sbin/nologin` and `SHELL` is unset;
     `/bin/sh -l` runs a command fed on stdin. Red today.
   - The New-words test (`terminal.rs:6297`, "fixed native executable") expects `shell` for Blank.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- blank_pane_starts_the_users_login_shell
+- [x] **Verify:** `cargo test -p ac-core --all-features -- blank_pane_starts_the_users_login_shell
   blank_pane_falls_back_to_sh_without_a_usable_login_shell pane_shell_drops_the_app_tmux_variables`; `npm run check`.
 - [ ] **Manual check, by the user**, with T09b's: Terminal nhanh on a WSL or SSH host shows the user's own prompt;
   ↑ brings back the last command, Tab completes a file name, an alias from `~/.bashrc` works, and `echo $0` prints the
   user's shell (for example `/bin/bash`).
+
+> NOTE (27/11, CEO's combined-check ruling for T09b): pending: the user's check on a real WSL or SSH host, done together with T09b's; lane workers never run wsl or ssh. Automated verification is complete; this manual check remains unchecked.
 
 **Review:**
 - `shell` is the only new arm, and `-l` is its only argument.

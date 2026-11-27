@@ -400,8 +400,8 @@ fn remote_pty_error(error: CoreError) -> CoreError {
     }
 }
 
-// No login/config files and no Windows interop. Only the fixed selected CLI is resolved on the host.
-const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" in sh) exec /bin/sh "$@";; tmux|claude|codex) ;; *) exit 97;; esac; f=$HOME/.local/bin/$tool; [ -x "$f" ] || f=$(command -v "$tool"); case "$f" in ''|/mnt/*) exit 97;; esac; exec "$f" "$@""#;
+// Only Blank panes load a login shell; other tools keep the fixed native executable guard.
+const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" in shell) s=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7); [ -x "$s" ] || s=$SHELL; case "${s##*/}" in ''|nologin|false) s=/bin/sh;; esac; [ -x "$s" ] || s=/bin/sh; exec "$s" -l;; tmux|claude|codex) ;; *) exit 97;; esac; f=$HOME/.local/bin/$tool; [ -x "$f" ] || f=$(command -v "$tool"); case "$f" in ''|/mnt/*) exit 97;; esac; exec "$f" "$@""#;
 
 fn remote_words(
     host: &Host,
@@ -446,7 +446,7 @@ fn remote_words(
                     NATIVE_EXEC,
                     "sh",
                     match session.agent {
-                        AgentKind::Blank => "sh",
+                        AgentKind::Blank => "shell",
                         AgentKind::Claude => "claude",
                         AgentKind::Codex => "codex",
                     },
@@ -5390,10 +5390,22 @@ mod tests {
     #[test]
     fn pane_shell_drops_the_app_tmux_variables() {
         let home = crate::testing::temp_dir();
+        let bin = home.path().join("fake-bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("getent"),
+            "#!/bin/sh\nprintf 'fixture:x:1:1:fixture:/:/bin/sh\\n'\n",
+        )
+        .unwrap();
+        let bin_text = bin.to_string_lossy();
         let output = crate::hosts::conversation::tests::run_sh(
             home.path(),
-            r#"sh -c "$T_NATIVE" sh sh -c "$T_CHECK""#,
+            r#"bin="$(cygpath -u "$T_BIN" 2>/dev/null || printf '%s' "$T_BIN")"
+PATH="$bin:$PATH"
+unset SHELL
+printf '%s\n' "$T_CHECK" | sh -c "$T_NATIVE" sh shell"#,
             &[
+                ("T_BIN", &bin_text),
                 ("T_NATIVE", NATIVE_EXEC),
                 (
                     "T_CHECK",
@@ -5409,6 +5421,102 @@ mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(String::from_utf8(output.stdout).unwrap(), "\n\n");
+    }
+
+    // S-RS-26
+    #[test]
+    fn blank_pane_starts_the_users_login_shell() {
+        let home = crate::testing::temp_dir();
+        let bin = home.path().join("fake-bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("getent"),
+            "#!/bin/sh\nprintf 'fixture:x:1:1:fixture:/:%s\\n' \"$T_LOGIN\"\n",
+        )
+        .unwrap();
+        for (file, source) in [("login shell", "database"), ("fallback shell", "fallback")] {
+            std::fs::write(
+                bin.join(file),
+                format!("#!/bin/sh\nprintf '{source}'\nprintf ':%s' \"$@\"\nprintf '\\n'\n"),
+            )
+            .unwrap();
+        }
+        let bin_text = bin.to_string_lossy();
+        for (source, expected) in [("database", "database:-l\n"), ("missing", "fallback:-l\n")] {
+            let output = crate::hosts::conversation::tests::run_sh(
+                home.path(),
+                r#"bin="$(cygpath -u "$T_BIN" 2>/dev/null || printf '%s' "$T_BIN")"
+PATH="$bin:$PATH"
+export SHELL="$bin/fallback shell"
+if [ "$T_SOURCE" = database ]; then T_LOGIN="$bin/login shell"; else T_LOGIN="$bin/missing shell"; fi
+export T_LOGIN
+sh -c "$T_NATIVE" sh shell"#,
+                &[
+                    ("T_BIN", &bin_text),
+                    ("T_NATIVE", NATIVE_EXEC),
+                    ("T_SOURCE", source),
+                ],
+            );
+            assert!(
+                output.status.success(),
+                "{source}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                expected,
+                "{source}"
+            );
+        }
+        let old_tool = crate::hosts::conversation::tests::run_sh(
+            home.path(),
+            r#"sh -c "$T_NATIVE" sh sh"#,
+            &[("T_NATIVE", NATIVE_EXEC)],
+        );
+        assert_eq!(old_tool.status.code(), Some(97), "sh is no longer a tool");
+    }
+
+    // S-RS-26
+    #[test]
+    fn blank_pane_falls_back_to_sh_without_a_usable_login_shell() {
+        let home = crate::testing::temp_dir();
+        let bin = home.path().join("fake-bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("getent"),
+            "#!/bin/sh\nprintf 'fixture:x:1:1:fixture:/:%s\\n' \"$T_LOGIN\"\n",
+        )
+        .unwrap();
+        let bin_text = bin.to_string_lossy();
+        for login in [
+            "/usr/sbin/nologin",
+            "/bin/false",
+            "",
+            "/missing/login shell",
+        ] {
+            let output = crate::hosts::conversation::tests::run_sh(
+                home.path(),
+                r#"bin="$(cygpath -u "$T_BIN" 2>/dev/null || printf '%s' "$T_BIN")"
+PATH="$bin:$PATH"
+unset SHELL
+printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
+                &[
+                    ("T_BIN", &bin_text),
+                    ("T_NATIVE", NATIVE_EXEC),
+                    ("T_LOGIN", login),
+                ],
+            );
+            assert!(
+                output.status.success(),
+                "{login:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                "fallback\n",
+                "{login:?}"
+            );
+        }
     }
 
     fn resume_fixture() -> (Host, Session) {
@@ -6478,7 +6586,7 @@ echo "$T_ALT $T_MODE"
                 "tmux inherits the guarded cwd without format expansion"
             );
             let executable = match agent {
-                AgentKind::Blank => "sh",
+                AgentKind::Blank => "shell",
                 AgentKind::Claude => "claude",
                 AgentKind::Codex => "codex",
             };
