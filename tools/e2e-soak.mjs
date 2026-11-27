@@ -331,7 +331,7 @@ async function freeze() {
           await new Promise((resolve, reject) => {
             let start;
             const observer = new MutationObserver(() => { if ([...document.querySelectorAll('.tr-row.mine')].some(e => e.textContent.includes(text))) { clearTimeout(timer); observer.disconnect(); m.send.push(performance.now() - start); resolve(); } });
-            observer.observe(document.querySelector('.tr-list'), { subtree: true, childList: true, characterData: true });
+            observer.observe(document.querySelector('.chat-body'), { subtree: true, childList: true, characterData: true });
             const timer = setTimeout(() => { observer.disconnect(); reject(Error('sent message missing after 5s')); }, 5000);
             start = performance.now(); document.querySelector('.composer button.send').click();
           });
