@@ -511,8 +511,12 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     };
     el.addEventListener("wheel", wheel, { capture: true, passive: false });
     const themeObserver = new MutationObserver(() => {
-      term.options.theme = terminalTheme(current.current);
-      term.options.minimumContrastRatio = minimumContrast(current.current);
+      const theme = terminalTheme(current.current);
+      const applied = term.options.theme;
+      if (Object.keys({ ...applied, ...theme }).some(key =>
+        theme[key as keyof typeof theme] !== applied?.[key as keyof typeof theme])) term.options.theme = theme;
+      const contrast = minimumContrast(current.current);
+      if (term.options.minimumContrastRatio !== contrast) term.options.minimumContrastRatio = contrast;
       refreshFindTheme();
     });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });

@@ -6,7 +6,7 @@ import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
-import { useUnsent } from "../../state/unsent";
+import { flushDrafts, useUnsent } from "../../state/unsent";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
@@ -303,8 +303,10 @@ test("pending_send_survives_reload_until_acknowledged", async () => {
   expect(box()).toHaveValue("");
   expect(await reloadedText()).toBe("sending");
   fireEvent.change(box(), { target: { value: "sending again" } });
+  flushDrafts(); // A real reload flushes typed drafts on pagehide; Send above must persist without this.
   expect(await reloadedText()).toBe("sending\nsending again");
   await act(async () => finish());
+  flushDrafts();
   expect(await reloadedText()).toBe("sending again");
   expect(box()).toHaveValue("sending again");
 });

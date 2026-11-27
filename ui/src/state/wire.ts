@@ -6,7 +6,7 @@ import { useSettings } from "./settings";
 import { subscribeTeam } from "./team";
 import { endsDraft, useTranscript, type Draft } from "./transcript";
 import { useUi } from "./ui";
-import { useUnsent } from "./unsent";
+import { flushDrafts, useUnsent } from "./unsent";
 import { subscribeUsage } from "./usage";
 import { subscribeLedger } from "./ledger";
 import { useLedgerEdits } from "./ledgerEdits";
@@ -91,6 +91,7 @@ export function wireStores(api: Api): () => void {
       if (item.event.type === "user_message") useUnsent.getState().settleFrom(session_id, item.event.text, item.seq);
     }),
     subscribeLedger(api),
+    api.on("app://quit-requested", flushDrafts),
     // the agent's text as it is written; the final text arrives as `transcript-appended` and ends the draft
     api.on("assistant-delta", ({ session_id, id, delta }) => {
       const pending = deltas.get(session_id);
@@ -127,7 +128,12 @@ export function wireStores(api: Api): () => void {
       useCommands.getState().set(session_id, commands);
     }),
   ];
+  const hidden = () => { if (document.visibilityState === "hidden") flushDrafts(); };
+  document.addEventListener("visibilitychange", hidden);
+  window.addEventListener("pagehide", flushDrafts);
   return () => {
+    document.removeEventListener("visibilitychange", hidden);
+    window.removeEventListener("pagehide", flushDrafts);
     for (const off of offs) off();
     scheduled?.();
   };

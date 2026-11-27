@@ -1633,6 +1633,13 @@ Strings (`rs07`):
 
 ### Task M21-T07b (U): Background work that grows with use
 
+> NOTE (CEO 28/11 01:57): approved two additional files, `ui/src/features/chat/group.ts` and `ui/src/features/chat/group.incremental.test.ts` (20 files total). GREEN 189/190 exposed a real limitation: task history has no `user_message`, the helper's only checkpoint. Add a checkpoint before `task_started` with the existing no-open-work guard plus empty non-restored open state (including the tool run); leave the Meeting fixture and existing tests unchanged. First observe assertion RED, then prove every split of the 1 000-row task-only fixture and an existing chat fixture equals full grouping, task-only reuse, late-link full fallback and open-work guards. Explain both extra files in the commit. RED awaits its own slot after R's ABAB and before R's gate.
+
+> NOTE (CEO 28/11, 00:22): an approved 18th file is `ui/src/features/chat/Composer.test.tsx`,
+> test-only. Keep the first reload immediately after Enter without a flush: in-flight text must be saved
+> at the press (S-RS-13). Add `flushDrafts()` only before synthetic reloads following further typing,
+> to model the real reload lifecycle flush. Preserve every text assertion and explain this in the commit.
+
 **Where it is today:**
 - **Drafts:** `useUnsent` persists through zustand `persist` on every `set`. Each keystroke runs `partialize` → `textOnly` over every draft (up to 200 000 characters each), then `JSON.stringify` and a synchronous `localStorage.setItem` (`unsent.ts:33-44`, `:72-80`, `:149`).
 - **Sidebar width:** `setSidebarWidth` writes `localStorage` on every pointermove (`ui.ts:223-232`, called from `SidebarResizeHandle.tsx:29-32`).
@@ -1690,7 +1697,7 @@ type FlashOptions = { /* … */ key?: string };  // same key on screen → repla
 // MeetingView.tsx: tasks = groupIncremental(cache, taskItems, false, null, lineage).blocks.filter(kind === "task")
 ```
 
-- [ ] **Failing tests** (`// S-RS-17`, `// S-RS-18`):
+- [x] **Failing tests** (`// S-RS-17`, `// S-RS-18`):
   - `unsent.test.ts`:
     - `keystrokes_write_storage_once_after_a_pause`: 50 sets, 10 ms apart, give 0 writes and 0 draft stringify; 500 ms later, 1 write. Red today: 50 writes.
     - `opening_another_session_writes_at_once`.
@@ -1706,10 +1713,30 @@ type FlashOptions = { /* … */ key?: string };  // same key on screen → repla
     - `failing_reads_show_one_toast`. Red today: 20 toasts.
   - `flash.test.tsx`: `same_key_replaces_instead_of_stacking`.
   - `MeetingView.test.tsx`: `lead_append_reuses_earlier_task_blocks`: 1 000 history rows plus one appended row; the earlier task blocks are the same objects. Red today.
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
+
+> Verified (28/11, M21U): assertion RED before each implementation stage; final GREEN 13 files /
+> 232 tests and UI-only check.sh 288 files / 3 530 tests pass, with typecheck, 18 script tests
+> and traceability. HEAD's 288 test files match the gate. The task-only checkpoint has reuse,
+> zero old-prefix reads, full parity at all 1 001 splits, unchanged chat parity, late-link fallback
+> and six open-work guards. Composer's first reload after Enter still has no synthetic flush.
+> Main f0669ae7 and task 7397b0f1 app-only E2E releases use the same frozen build script,
+> flags and configuration; their immutable exe copies and unchanged fake are SHA-checked.
+> Official 03:18-03:33 ABAB main/task/main/task: all four complete and cleaned, errors 0,
+> failed emits 0; each owned 7-process tree ends with 0 survivors and CDP closed. Seven runs
+> (three baseline, four current) have all eight finite gated numbers. Provided judge2 PASS/PASS;
+> second task decides. Task 2: settings p95 897.4 ms, sessions p95 963.0 ms, terminal p95 24.4 ms,
+> Send max 5.3 ms, agent p95 231 ms, frame median 104.9 ms, switch max 158.7 ms, composer fraction 1.
+> Frame median and Send max exceed 110% of same-hour main but pass the approved baseline-OR-main
+> rule. All four raw CHECK exits 1 and their strict budget misses remain recorded; main1 has four
+> IPCs over 2 s, the other three have zero. This is a comparative PASS, not an absolute-budget PASS.
+> Remote reconnect and interactive permission/question deadlines remain unmeasured with the fake;
+> physical IME, screen-reader speech and a forced-exit WebView2 lifecycle are manual gaps.
+> No visible markup/style/wording change requires screenshots. Raw rows, provenance hashes, logs,
+> judge output and cleanup are in dossier work/m21u/t07b-dev.md and t07b-abab-*.json.
 
 **Review:**
-- Data loss: every flush point is wired, and the worst case is 0.5 s of typing on a kill.
+- Data loss: every flush point is wired. The 500 ms is after the last edit; a forced kill before a successful save or lifecycle flush can lose unsaved text since the previous save, and continuous typing can extend that window.
 - No storage write left on any per-keystroke or per-pixel path.
 
 ### Task M21-T08a (U): One broken part never takes the window down

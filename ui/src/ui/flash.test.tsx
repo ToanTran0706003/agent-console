@@ -1,8 +1,45 @@
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
-import { Flash, flash } from "./flash";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { resetters } from "../state/registry";
+import { Flash, flash, useFlash } from "./flash";
 
 afterEach(() => vi.useRealTimers());
+beforeEach(() => { for (const reset of resetters) reset(); });
+
+// S-RS-18
+test("same_key_replaces_instead_of_stacking", () => {
+  vi.useFakeTimers();
+  render(<Flash />);
+  act(() => { flash("unrelated"); flash("old error", { key: "ledger-badges" }); });
+  const id = useFlash.getState().messages[1]!.id;
+  act(() => vi.advanceTimersByTime(4000));
+  act(() => flash("new error", { key: "ledger-badges" }));
+  expect(useFlash.getState().messages.map(m => m.text)).toEqual(["unrelated", "new error"]);
+  expect(useFlash.getState().messages[1]!.id).toBe(id);
+  act(() => vi.advanceTimersByTime(1000));
+  expect(screen.getByRole("status")).toHaveTextContent("new error");
+  act(() => vi.advanceTimersByTime(3999));
+  expect(screen.getByRole("status")).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+// S-RS-18
+test("keyed_replacement_clears_old_timer_and_action", () => {
+  vi.useFakeTimers();
+  render(<Flash />);
+  act(() => flash("retry", { key: "same", action: { label: "Retry", onClick: vi.fn() } }));
+  act(() => vi.advanceTimersByTime(1000));
+  act(() => flash("blocked", { key: "same", kind: "error", persistent: true }));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(useFlash.getState().messages).toHaveLength(1);
+  expect(screen.getByRole("alert")).toHaveTextContent("blocked");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  act(() => flash("recovered", { key: "same" }));
+  act(() => vi.advanceTimersByTime(5000));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(useFlash.getState().messages).toHaveLength(0);
+});
 
 test("shows the latest message politely and hides it after 5 seconds", () => {
   vi.useFakeTimers();

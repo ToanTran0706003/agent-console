@@ -37,7 +37,8 @@ const fit = vi.hoisted(() => ({ fit: vi.fn() }));
 vi.mock("@xterm/xterm", () => ({
   // `strings` is static on the real class: the component names the input through it before `open`
   Terminal: Object.assign(
-    vi.fn(function () {
+    vi.fn(function (options: object) {
+      Object.assign(term.options, options);
       return term;
     }),
     { strings: { promptLabel: "Terminal input", tooMuchOutput: "Too much output to announce" } },
@@ -78,6 +79,32 @@ beforeEach(() => {
 
 const terminalSession = (partial: Partial<Session> = {}) => mkSession({ id: "s1", mode: "terminal", ...partial });
 const exitItem = (seq: number, code: number | null): TranscriptItem => ({ seq, at: "t", event: { type: "exited", code } });
+
+// S-RS-18: the existing xterm mock exposes its writable options, as the GPU mock does.
+test("root_style_change_without_colour_change_keeps_the_theme", async () => {
+  renderWithApi(<TerminalView session={terminalSession()} />);
+  await waitFor(() => expect(term.onData).toHaveBeenCalled());
+  const recolour = vi.fn();
+  const theme = (term.options as { theme: unknown }).theme;
+  Object.defineProperty(term.options, "theme", { configurable: true, set: recolour, get: () => theme });
+  document.documentElement.style.setProperty("--sidebar-w", "333px");
+  await act(async () => {});
+  expect(recolour).not.toHaveBeenCalled();
+  document.documentElement.style.removeProperty("--sidebar-w");
+});
+
+// S-RS-18
+test("theme_switch_still_recolours", async () => {
+  renderWithApi(<TerminalView session={terminalSession()} />);
+  await waitFor(() => expect(term.onData).toHaveBeenCalled());
+  const recolour = vi.fn();
+  const theme = (term.options as { theme: unknown }).theme;
+  Object.defineProperty(term.options, "theme", { configurable: true, set: recolour, get: () => theme });
+  document.documentElement.style.setProperty("--terminal-bg", "#123456");
+  await act(async () => {});
+  expect(recolour).toHaveBeenCalledWith(expect.objectContaining({ background: "#123456" }));
+  document.documentElement.style.removeProperty("--terminal-bg");
+});
 /** The handler the component gave `attachCustomKeyEventHandler`. */
 const keyHandler = () => term.attachCustomKeyEventHandler.mock.calls[0]![0] as (e: object) => boolean;
 

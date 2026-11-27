@@ -12,7 +12,11 @@ export function SidebarResizeHandle() {
   const width = useUi(s => s.sidebarWidth);
   const setWidth = useUi(s => s.setSidebarWidth);
   const drag = useRef<{ pointer: number; x: number; width: number } | undefined>(undefined);
-  const end = (event: PointerEvent) => { if (drag.current?.pointer === event.pointerId) drag.current = undefined; };
+  const end = (event: PointerEvent) => {
+    if (drag.current?.pointer !== event.pointerId) return;
+    drag.current = undefined;
+    setWidth(useUi.getState().sidebarWidth);
+  };
   return <div className="sidebar-resize" role="separator" tabIndex={0} aria-label={t("sidebar.resize")}
     aria-orientation="vertical" aria-valuemin={SIDEBAR_WIDTH.min} aria-valuemax={SIDEBAR_WIDTH.max} aria-valuenow={width}
     onKeyDown={event => {
@@ -28,7 +32,7 @@ export function SidebarResizeHandle() {
     }}
     onPointerMove={event => {
       const start = drag.current;
-      if (start?.pointer === event.pointerId) setWidth(start.width + event.clientX - start.x);
+      if (start?.pointer === event.pointerId) setWidth(start.width + event.clientX - start.x, false);
     }}
     onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
     onDoubleClick={() => setWidth(SIDEBAR_WIDTH.default)} />;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -11,7 +11,7 @@ import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { ChatView } from "../chat/ChatView";
-import { groupTranscript } from "../chat/group";
+import { groupIncremental, type GroupCache } from "../chat/group";
 import { TaskCard } from "../chat/TaskCard";
 import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { usePeeks } from "../grid/SplitView";
@@ -22,6 +22,10 @@ import { WorkerActions } from "./TeamTile";
 import "./team.css";
 
 const EMPTY_ITEMS: TranscriptItem[] = [];
+type TaskRows = {
+  id: string; history: TranscriptItem[]; live: TranscriptItem[]; sourceLineage: object | undefined;
+  items: TranscriptItem[]; lineage: object;
+};
 
 function BackShortcut({ onBack }: { onBack(): void }) {
   useHotkey("escape", e => {
@@ -39,6 +43,7 @@ export function MeetingView({ leadId }: { leadId: string }) {
   const currentId = useUi(s => s.currentSessionId);
   const language = useUi(s => s.language);
   const items = useTranscript(s => s.bySession[leadId]) ?? EMPTY_ITEMS;
+  const sourceLineage = useTranscript(s => s.lineage[leadId]);
   const [history, setHistory] = useState<{ id: string; items: TranscriptItem[] }>();
   useEffect(() => {
     let active = true;
@@ -48,12 +53,30 @@ export function MeetingView({ leadId }: { leadId: string }) {
     );
     return () => { active = false; };
   }, [api, leadId]);
-  const taskItems = useMemo(() => {
-    if (history?.id !== leadId || !history.items.length) return items;
-    const bySeq = new Map(history.items.map(item => [item.seq, item]));
-    for (const item of items) bySeq.set(item.seq, item);
-    return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
-  }, [items, history, leadId]);
+  const merged = useRef<TaskRows | null>(null);
+  const taskRows = useMemo<TaskRows>(() => {
+    const fromHistory = history?.id === leadId ? history.items : EMPTY_ITEMS;
+    const before = merged.current;
+    // Store lineage certifies that the live prefix has not been trimmed, replaced or prepended.
+    if (before?.id === leadId && before.history === fromHistory && sourceLineage !== undefined && before.sourceLineage === sourceLineage) {
+      if (before.live === items) return before;
+      if (items.length > before.live.length) {
+        const suffix = items.slice(before.live.length);
+        if (suffix[0]!.seq > (before.items.at(-1)?.seq ?? -Infinity)) {
+          return { ...before, live: items, items: [...before.items, ...suffix] };
+        }
+      }
+    }
+    let rows = items;
+    if (fromHistory.length) {
+      const bySeq = new Map(fromHistory.map(item => [item.seq, item]));
+      for (const item of items) bySeq.set(item.seq, item);
+      rows = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+    }
+    return { id: leadId, history: fromHistory, live: items, sourceLineage, items: rows, lineage: {} };
+  }, [items, history, leadId, sourceLineage]);
+  useLayoutEffect(() => { merged.current = taskRows; }, [taskRows]);
+  const taskItems = taskRows.items;
   const view = useTeam(s => s.byLead[leadId]) ?? null;
   const lead = sessions[leadId];
   const [subagent, setSubagent] = useState<{ key: string; from: string | null } | null>(null);
@@ -87,7 +110,10 @@ export function MeetingView({ leadId }: { leadId: string }) {
     void api.teamView(leadId).then(read => { if (useTeam.getState().byLead[leadId] === before) useTeam.getState().set(read); }, e => flash(describeError(e)));
   }, [api, leadId]);
   const members = useMemo(() => lead ? buildMembers(lead, Object.values(sessions), taskItems, view) : [], [lead, sessions, taskItems, view, language]);
-  const tasks = useMemo(() => groupTranscript(taskItems).filter(b => b.kind === "task"), [taskItems]);
+  const cache = useRef<GroupCache | null>(null);
+  const group = useMemo(() => groupIncremental(cache.current, taskItems, false, null, taskRows.lineage), [taskItems, taskRows.lineage]);
+  useLayoutEffect(() => { cache.current = group; }, [group]);
+  const tasks = useMemo(() => group.blocks.filter(b => b.kind === "task"), [group]);
   const selected = (subagent?.from === currentId ? members.find(m => m.key === subagent.key) : undefined)
     ?? members.find(m => m.sessionId === currentId) ?? members[0];
   const strip = members.filter(m => m !== selected);

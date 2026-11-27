@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist, type PersistStorage } from "zustand/middleware";
+import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { resetters } from "./registry";
 
 /** What the user has typed for a session and not sent yet: the text and the files that go with it. */
@@ -24,7 +24,27 @@ type UnsentState = {
 };
 
 const MAX_DRAFT_LENGTH = 200_000;
+export const DRAFT_SAVE_MS = 500;
 type StoredDrafts = { bySession: Record<string, Pick<Unsent, "text">> };
+type PendingDrafts = Pick<UnsentState, "bySession" | "sendingBySession">;
+let pending: { name: string; value: StorageValue<PendingDrafts> } | undefined;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function flushDrafts(): void {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  const next = pending;
+  pending = undefined;
+  if (!next) return;
+  try {
+    const bySession = textOnly(next.value.state);
+    // No drafts, no key: sent or explicitly removed text must not return after a reload.
+    if (Object.keys(bySession).length === 0) localStorage.removeItem(next.name);
+    else localStorage.setItem(next.name, JSON.stringify({ version: next.value.version, state: { bySession } }));
+  } catch {
+    // Storage may be unavailable or full. The draft is still available in memory.
+  }
+}
 
 function cap(text: string): string {
   let end = Math.min(text.length, MAX_DRAFT_LENGTH);
@@ -36,7 +56,7 @@ function cap(text: string): string {
   return text.slice(0, end);
 }
 
-function textOnly({ bySession, sendingBySession }: UnsentState): StoredDrafts["bySession"] {
+function textOnly({ bySession, sendingBySession }: PendingDrafts): StoredDrafts["bySession"] {
   const ids = new Set([...Object.keys(bySession), ...Object.keys(sendingBySession)]);
   const drafts: StoredDrafts["bySession"] = Object.create(null);
   for (const id of ids) {
@@ -57,7 +77,7 @@ function hasOnly<K extends string>(value: unknown, key: K): value is Record<K, u
   return isObject(value) && Object.keys(value).length === 1 && Object.hasOwn(value, key);
 }
 
-const storage: PersistStorage<StoredDrafts> = {
+const storage: PersistStorage<PendingDrafts> = {
   getItem(name) {
     try {
       const raw = localStorage.getItem(name);
@@ -70,21 +90,25 @@ const storage: PersistStorage<StoredDrafts> = {
         if (!hasOnly(draft, "text") || typeof draft.text !== "string") return null;
         if (draft.text) bySession[id] = { text: draft.text };
       }
-      return { version: 1, state: { bySession } };
+      return { version: 1, state: {
+        bySession: Object.fromEntries(Object.entries(bySession).map(([id, draft]) => [id, { ...draft, attachments: [] }])),
+        sendingBySession: {},
+      } };
     } catch {
       return null;
     }
   },
   setItem(name, value) {
-    try {
-      // No drafts, no key: nothing typed is kept on disk once it is sent or cleared.
-      if (Object.keys(value.state.bySession).length === 0) localStorage.removeItem(name);
-      else localStorage.setItem(name, JSON.stringify(value));
-    } catch {
-      // Storage may be unavailable or full. The draft is still available in memory.
-    }
+    pending = { name, value };
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushDrafts, DRAFT_SAVE_MS);
   },
   removeItem(name) {
+    if (pending?.name === name) {
+      pending = undefined;
+      clearTimeout(saveTimer);
+      saveTimer = undefined;
+    }
     try {
       localStorage.removeItem(name);
     } catch {
@@ -123,6 +147,7 @@ export const useUnsent = create<UnsentState>()(persist((set, get) => ({
     delete remaining[sessionId];
     set({ bySession: remaining, sendingBySession: { ...sendingBySession,
       [sessionId]: { draft, steer, afterSeq, expect, startedAt: Date.now(), uncertain: false, clientId: crypto.randomUUID() } } });
+    flushDrafts(); // A crash immediately after Send must preserve the submitted text.
     return true;
   },
   markUncertain(sessionId, draft) {
@@ -145,6 +170,7 @@ export const useUnsent = create<UnsentState>()(persist((set, get) => ({
     set(restore
       ? { bySession: { ...bySession, [sessionId]: restore }, sendingBySession: remaining }
       : { sendingBySession: remaining });
+    flushDrafts();
     return true;
   },
   remove(sessionId) {
@@ -158,14 +184,15 @@ export const useUnsent = create<UnsentState>()(persist((set, get) => ({
     const keptSending = sending.filter(([id]) => keep(id));
     if (keptDrafts.length !== drafts.length || keptSending.length !== sending.length) {
       set({ bySession: Object.fromEntries(keptDrafts), sendingBySession: Object.fromEntries(keptSending) });
+      flushDrafts();
     }
   },
-  reset: () => set({ bySession: {}, sendingBySession: {} }),
+  reset: () => { set({ bySession: {}, sendingBySession: {} }); flushDrafts(); },
 }), {
   name: "ac.unsent.v1",
   version: 1,
   storage,
-  partialize: s => ({ bySession: textOnly(s) }),
+  partialize: s => ({ bySession: s.bySession, sendingBySession: s.sendingBySession }),
   merge: (stored, current) => {
     const bySession = (stored as StoredDrafts | undefined)?.bySession;
     if (!bySession) return current;
