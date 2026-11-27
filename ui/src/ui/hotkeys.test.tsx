@@ -191,7 +191,7 @@ test.each(["app_first", "terminal_first"] as const)("plain_keys_typed_in_a_termi
   expect(terminal).toHaveBeenCalledTimes(5);
 });
 
-// S-RS-23: the exception applies to plain keys under either policy, never to chords under terminal_first.
+// S-RS-23: the terminal's own plain key works under either policy; ordinary chords retain their policy.
 test.each(["app_first", "terminal_first"] as const)("in_terminal_option_takes_the_terminals_own_plain_key: %s", policy => {
   const own = vi.fn(), chord = vi.fn(), terminal = vi.fn();
   function Keys() {
@@ -243,6 +243,97 @@ test.each(["app_first", "terminal_first"] as const)("rebound_combinations_keep_t
   fireEvent.keyDown(getByLabelText("terminal"), { key: "y", ctrlKey: true });
   expect(shortcut).toHaveBeenCalledTimes(policy === "app_first" ? 1 : 0);
   expect(terminal).toHaveBeenCalledTimes(policy === "terminal_first" ? 1 : 0);
+});
+
+// S-RS-23
+test.each(["app_first", "terminal_first"] as const)("ctrl_b_typed_in_a_terminal_reaches_the_terminal: %s", policy => {
+  const shortcut = vi.fn(), terminal = vi.fn();
+  function Keys() {
+    useHotkey("mod+b", shortcut);
+    return <div className="term-host" onKeyDown={terminal}><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<Keys />);
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: { bindings: {}, terminal_policy: policy } }));
+  const field = getByLabelText("terminal");
+  field.focus();
+  for (const host of ["term-host", "xterm"]) {
+    field.parentElement!.className = host;
+    for (const key of ["b", "B"]) {
+      const event = createEvent.keyDown(field, { key, ctrlKey: true, cancelable: true });
+      fireEvent(field, event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+  }
+  expect(shortcut).not.toHaveBeenCalled();
+  expect(terminal).toHaveBeenCalledTimes(4);
+});
+
+// S-RS-23
+test.each(["app_first", "terminal_first"] as const)("the_terminal_keeps_ctrl_b_whatever_action_it_is_bound_to: %s", policy => {
+  const sidebar = vi.fn(), other = vi.fn(), terminal = vi.fn();
+  function Keys() {
+    useHotkey("mod+b", sidebar, { actionId: "sidebar" });
+    useHotkey("mod+k", other, { actionId: "palette" });
+    return <div className="term-host" onKeyDown={terminal}><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<Keys />);
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: {
+    bindings: { sidebar: ["Ctrl+Shift+B"], palette: ["Ctrl+B"] }, terminal_policy: policy,
+  } }));
+  const field = getByLabelText("terminal");
+  const event = createEvent.keyDown(field, { key: "b", ctrlKey: true, cancelable: true });
+  fireEvent(field, event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(other).not.toHaveBeenCalled();
+  expect(terminal).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(field, { key: "B", ctrlKey: true, shiftKey: true });
+  expect(sidebar).toHaveBeenCalledTimes(policy === "app_first" ? 1 : 0);
+  expect(terminal).toHaveBeenCalledTimes(policy === "terminal_first" ? 2 : 1);
+  fireEvent.keyDown(document.body, { key: "b", ctrlKey: true });
+  expect(other).toHaveBeenCalledTimes(1);
+});
+
+// S-RS-23: only a terminal-owned UI entry may opt in to its reserved Ctrl+B.
+test.each(["app_first", "terminal_first"] as const)("in_terminal_option_can_take_its_own_ctrl_b: %s", policy => {
+  const own = vi.fn(), terminal = vi.fn();
+  function Keys() {
+    useHotkey("mod+b", own, { inTerminal: true });
+    return <div className="xterm" onKeyDown={terminal}><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<Keys />);
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: { bindings: {}, terminal_policy: policy } }));
+  const field = getByLabelText("terminal");
+  const ime = createEvent.keyDown(field, { key: "b", ctrlKey: true, isComposing: true, cancelable: true });
+  fireEvent(field, ime);
+  expect(own).not.toHaveBeenCalled();
+  expect(ime.defaultPrevented).toBe(false);
+  expect(terminal).toHaveBeenCalledTimes(1);
+  const event = createEvent.keyDown(field, { key: "b", ctrlKey: true, cancelable: true });
+  fireEvent(field, event);
+  expect(own).toHaveBeenCalledTimes(1);
+  expect(event.defaultPrevented).toBe(true);
+  expect(terminal).toHaveBeenCalledTimes(1);
+});
+
+// S-RS-23: Shift, Alt and Meta variants are not the reserved Ctrl+B keydown.
+test.each(["app_first", "terminal_first"] as const)("ctrl_b_modifier_variants_keep_terminal_policy: %s", policy => {
+  const shortcut = vi.fn(), terminal = vi.fn();
+  function Keys() {
+    useHotkey("ctrl+shift+b", shortcut);
+    useHotkey("ctrl+alt+b", shortcut);
+    useHotkey("meta+b", shortcut);
+    useHotkey("ctrl+meta+b", shortcut);
+    return <div className="term-host" onKeyDown={terminal}><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<Keys />);
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: { bindings: {}, terminal_policy: policy } }));
+  const field = getByLabelText("terminal");
+  for (const modifiers of [{ ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true },
+    { metaKey: true }, { ctrlKey: true, metaKey: true }]) {
+    fireEvent.keyDown(field, { key: "b", ...modifiers });
+  }
+  expect(shortcut).toHaveBeenCalledTimes(policy === "app_first" ? 4 : 0);
+  expect(terminal).toHaveBeenCalledTimes(policy === "terminal_first" ? 4 : 0);
 });
 
 // S-SE-6

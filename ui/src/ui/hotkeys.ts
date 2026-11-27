@@ -8,7 +8,7 @@ export type HotkeyOptions = {
   actionId?: string;
   /** Fire while an input, textarea, select or editable element has focus. Default: no. */
   allowInInput?: boolean;
-  /** A plain key handled by the terminal's own UI while the terminal has focus. */
+  /** A plain key or Ctrl+B handled by the terminal's own UI while the terminal has focus. */
   inTerminal?: boolean;
   /** Fire while a dialog, menu or palette is open. Default: no. */
   allowWithOverlay?: boolean;
@@ -97,7 +97,8 @@ function onKeyDown(e: KeyboardEvent) {
   const typing = e.target instanceof Element && e.target.closest(TYPING) !== null;
   const terminal = e.target instanceof Element && e.target.closest(".term-host, .xterm") !== null;
   const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
-  if (terminal && !plain && useSettings.getState().settings?.shortcuts.terminal_policy === "terminal_first") return;
+  const terminalOwned = plain || (e.ctrlKey && e.key.toLowerCase() === "b" && !e.shiftKey && !e.altKey && !e.metaKey);
+  if (terminal && !terminalOwned && useSettings.getState().settings?.shortcuts.terminal_policy === "terminal_first") return;
   // Priority entries go first; registration order breaks ties within each group.
   const newest = [...entries].reverse();
   const ordered = [...newest.filter(entry => entry.latest.current.opts.priority),
@@ -107,7 +108,7 @@ function onKeyDown(e: KeyboardEvent) {
     if (opts.enabled === false) continue;
     if (overlay && !opts.allowWithOverlay) continue;
     if (typing && !terminal && !opts.allowInInput) continue;
-    if (terminal && plain && !opts.inTerminal) continue;
+    if (terminal && terminalOwned && !opts.inTerminal) continue;
     if (!matchesHotkey(combo, e, opts.actionId)) continue;
     e.preventDefault();
     if (terminal) e.stopImmediatePropagation();
