@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use ts_rs::TS;
 
@@ -19,6 +19,14 @@ pub const INPUT_QUEUE: usize = 256;
 pub const INPUT_STALL: Duration = Duration::from_secs(5);
 /// How long a gated write waits for its turn and its write, as `agents/process.rs` does.
 pub const WRITE_WAIT: Duration = Duration::from_secs(30);
+
+// S-RS-5, in UTF-16 code units (a JS string's length; Rust counts them with `encode_utf16().count()`):
+/// A paced view owing this many units makes the forwarder stop taking reads, so the reader and then the program wait.
+pub const FLOW_HIGH: usize = 512 * 1024;
+/// Once held, reading resumes when the view owes less than this.
+pub const FLOW_LOW: usize = 128 * 1024;
+/// A held view that acknowledges nothing for this long is lost (T04a's path), and the program runs on, backlog only.
+pub const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
 const OUTPUT_INTERVAL: Duration = Duration::from_millis(16);
 const OUTPUT_CAP: usize = 64 * 1024;
@@ -84,11 +92,14 @@ impl OutputBatch {
     }
 }
 
-fn forward_output(entry: &Entry, reads: mpsc::Receiver<(Instant, String)>) {
+/// `ack_timeout`: how long a paced view may owe FLOW_HIGH units without a word (ACK_TIMEOUT; shorter in tests).
+fn forward_output(entry: &Entry, reads: mpsc::Receiver<(Instant, String)>, ack_timeout: Duration) {
     use mpsc::RecvTimeoutError::{Disconnected, Timeout};
 
     let mut batch = OutputBatch::default();
     loop {
+        // S-RS-5: no more reads while the view owes too much; the 16-read channel then holds the reader back
+        entry.wait_for_room(ack_timeout);
         let read = match batch.deadline {
             Some(deadline) => {
                 reads.recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -164,6 +175,30 @@ struct Subscription {
     id: u32,
     on_data: Subscriber,
     on_lost: Option<OnLost>,
+    /// Some for a paced view (S-RS-5): one that acknowledges what it parsed.
+    flow: Option<Flow>,
+}
+
+/// What a paced view was given and has not acknowledged, in UTF-16 units, and since when it has owed without a word.
+#[derive(Default)]
+struct Flow {
+    owed: usize,
+    since: Option<Instant>,
+}
+
+impl Flow {
+    fn given(&mut self, units: usize) {
+        if units > 0 && self.owed == 0 {
+            self.since = Some(Instant::now());
+        }
+        self.owed += units;
+    }
+
+    fn acked(&mut self, units: usize) {
+        self.owed = self.owed.saturating_sub(units);
+        // ponytail: any acknowledgement restarts the clock, not each chunk's own; a view that answers is not stuck
+        self.since = (self.owed > 0).then(Instant::now);
+    }
 }
 
 pub struct PtyHooks {
@@ -390,6 +425,8 @@ struct Entry {
     job: Mutex<crate::proc::JobGuard>,
     backlog: Mutex<Backlog>,
     subscriber: Mutex<Option<Subscription>>,
+    /// Wakes a forwarder held for a paced view (S-RS-5): an acknowledgement, or the view replaced or gone.
+    room: Condvar,
     alive: AtomicBool,
 }
 
@@ -407,8 +444,20 @@ impl Entry {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         drop(backlog);
-        let delivered = match subscriber.as_ref() {
-            Some(subscription) => (subscription.on_data)(data),
+        let delivered = match subscriber.as_mut() {
+            Some(subscription) => {
+                let units = subscription
+                    .flow
+                    .is_some()
+                    .then(|| data.encode_utf16().count());
+                let delivered = (subscription.on_data)(data);
+                if let (true, Some(units), Some(flow)) =
+                    (delivered, units, subscription.flow.as_mut())
+                {
+                    flow.given(units);
+                }
+                delivered
+            }
             None => true,
         };
         if delivered {
@@ -421,6 +470,51 @@ impl Entry {
         drop(subscriber);
         if let Some(on_lost) = on_lost {
             on_lost();
+        }
+    }
+
+    /// S-RS-5: holds the forwarder, and so the reader and then the program, while a paced view owes FLOW_HIGH units,
+    /// until it owes less than FLOW_LOW. A held view that acknowledges nothing for `ack_timeout` is lost (T04a's path)
+    /// and the output goes on, backlog only. A newer view, or none, ends the hold. Output nobody paces is never held.
+    /// ponytail: a terminal killed while held ends once its view answers or after `ack_timeout` (the reader drains first).
+    fn wait_for_room(&self, ack_timeout: Duration) {
+        let mut subscriber = self
+            .subscriber
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut held = None;
+        loop {
+            let Some(subscription) = subscriber.as_ref() else {
+                return;
+            };
+            let Some(flow) = subscription.flow.as_ref() else {
+                return;
+            };
+            let limit = if held == Some(subscription.id) {
+                FLOW_LOW
+            } else {
+                FLOW_HIGH
+            };
+            if flow.owed < limit {
+                return;
+            }
+            held = Some(subscription.id);
+            let waited = flow.since.map_or(Duration::ZERO, |since| since.elapsed());
+            if waited >= ack_timeout {
+                let on_lost = subscriber
+                    .take()
+                    .and_then(|subscription| subscription.on_lost);
+                drop(subscriber);
+                if let Some(on_lost) = on_lost {
+                    on_lost();
+                }
+                return;
+            }
+            subscriber = self
+                .room
+                .wait_timeout(subscriber, ack_timeout - waited)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
     }
 
@@ -655,6 +749,7 @@ impl PtyManager {
             job: Mutex::new(job),
             backlog: Mutex::new(Backlog::new(BACKLOG_CAP)),
             subscriber: Mutex::new(None),
+            room: Condvar::new(),
             alive: AtomicBool::new(true),
         });
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
@@ -714,7 +809,8 @@ impl PtyManager {
                 // direct publish did before batching; the subscriber is a non-blocking Tauri channel send.
                 let (send, reads) = mpsc::sync_channel(16);
                 let output_entry = &entry;
-                let forwarder = scope.spawn(move || forward_output(output_entry, reads));
+                let forwarder =
+                    scope.spawn(move || forward_output(output_entry, reads, ACK_TIMEOUT));
                 let mut utf8 = Utf8Stream::default();
                 let mut buffer = [0; 8 * 1024];
                 let mut first_read = cfg!(windows);
@@ -763,25 +859,48 @@ impl PtyManager {
                 id: self.next_subscription.fetch_add(1, Ordering::Relaxed),
                 on_data: steady(on_data),
                 on_lost: None,
+                flow: None,
             },
         )
     }
 
-    /// The view before it goes without a word: a newer view of the same terminal replaces it.
-    fn replace_subscription(&self, key: &str, subscription: Subscription) -> Result<String> {
+    /// The view before it goes without a word: a newer view of the same terminal replaces it. A paced view owes the
+    /// backlog it is about to get.
+    fn replace_subscription(&self, key: &str, mut subscription: Subscription) -> Result<String> {
         let entry = self.entry(key)?;
         let backlog = entry.backlog.lock().unwrap_or_else(PoisonError::into_inner);
+        let snapshot = backlog.snapshot();
+        if let Some(flow) = subscription.flow.as_mut() {
+            flow.given(snapshot.encode_utf16().count());
+        }
         *entry
             .subscriber
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(subscription);
-        Ok(backlog.snapshot())
+        entry.room.notify_all();
+        Ok(snapshot)
     }
 
     /// Gives `on_data` the backlog and then the live output, in that order, with no gap and no repeat: output that
     /// arrives while the backlog is being handed over waits for it. Returns the number of the view's subscription, which
     /// replaces any before it.
     pub fn watch(&self, key: &str, on_data: Subscriber, on_lost: OnLost) -> Result<u32> {
+        self.watch_with(key, on_data, on_lost, None)
+    }
+
+    /// As `watch`, for a view that acknowledges with `ack` what it has parsed (S-RS-5): while it owes FLOW_HIGH units the
+    /// program waits, and one silent for ACK_TIMEOUT is lost. Quick terminals and logins do not ack, so they `watch`.
+    pub fn watch_paced(&self, key: &str, on_data: Subscriber, on_lost: OnLost) -> Result<u32> {
+        self.watch_with(key, on_data, on_lost, Some(Flow::default()))
+    }
+
+    fn watch_with(
+        &self,
+        key: &str,
+        on_data: Subscriber,
+        on_lost: OnLost,
+        flow: Option<Flow>,
+    ) -> Result<u32> {
         let id = self.next_subscription.fetch_add(1, Ordering::Relaxed);
         let sink = Arc::new(Mutex::new(on_data));
         let backlog_turn = sink.lock().unwrap_or_else(PoisonError::into_inner);
@@ -794,6 +913,7 @@ impl PtyManager {
                     (live.lock().unwrap_or_else(PoisonError::into_inner))(data)
                 }),
                 on_lost: Some(on_lost),
+                flow,
             },
         )?;
         if !backlog.is_empty() && !backlog_turn(backlog) {
@@ -806,6 +926,27 @@ impl PtyManager {
             }
         }
         Ok(id)
+    }
+
+    /// The view `subscription` parsed `units` more of its output (S-RS-5): a forwarder held for it goes on once it owes
+    /// less than FLOW_LOW. Another view's number, a view that does not pace, or a terminal already gone: nothing to do.
+    pub fn ack(&self, key: &str, subscription: u32, units: u32) -> Result<()> {
+        let Ok(entry) = self.entry(key) else {
+            return Ok(());
+        };
+        let mut subscriber = entry
+            .subscriber
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(flow) = subscriber
+            .as_mut()
+            .filter(|view| view.id == subscription)
+            .and_then(|view| view.flow.as_mut())
+        {
+            flow.acked(units as usize);
+            entry.room.notify_all();
+        }
+        Ok(())
     }
 
     /// Ends the view's subscription `subscription` only: a newer view that replaced it stays (S-RS-4). A terminal
@@ -827,6 +968,8 @@ impl PtyManager {
             .as_ref()
             .is_some_and(|subscription| subscription.id == id)
         {
+            // a forwarder held for this view goes on
+            entry.room.notify_all();
             subscriber.take()
         } else {
             None
@@ -1725,6 +1868,224 @@ mod tests {
             .chain((0..200).map(|at| format!("<live{at}>")))
             .collect();
         assert_eq!(&seen[start..], expected);
+    }
+
+    /// S-RS-5: the forwarder of an ended terminal's entry, fed by the test as the reader would feed it, and a producer
+    /// that sends `chunks` chunks of 16 Ki units, then `end`. The count is how many chunks it has handed over.
+    #[cfg(windows)]
+    fn fed_forwarder(
+        entry: &Arc<Entry>,
+        ack_timeout: Duration,
+        chunks: usize,
+        end: &'static str,
+    ) -> (
+        std::thread::JoinHandle<()>,
+        std::thread::JoinHandle<()>,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let (send, reads) = mpsc::sync_channel(16);
+        let forwarding = entry.clone();
+        let forwarder = std::thread::spawn(move || forward_output(&forwarding, reads, ack_timeout));
+        let handed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = handed.clone();
+        let producer = std::thread::spawn(move || {
+            for _ in 0..chunks {
+                send.send((Instant::now(), "x".repeat(16 * 1024))).unwrap();
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+            send.send((Instant::now(), end.to_owned())).unwrap();
+        });
+        (forwarder, producer, handed)
+    }
+
+    /// What `read` gives once it has not changed for 300 ms (at most 10 s).
+    #[cfg(windows)]
+    fn settled(read: impl Fn() -> usize) -> usize {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut last = read();
+        let mut since = Instant::now();
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+            let now = read();
+            if now != last {
+                (last, since) = (now, Instant::now());
+            } else if since.elapsed() >= Duration::from_millis(300) {
+                break;
+            }
+        }
+        last
+    }
+
+    // S-RS-5
+    #[cfg(windows)]
+    #[test]
+    fn reads_stop_at_high_and_resume_below_low() {
+        let (manager, entry) = ended_pty("flow");
+        let (kept, view) = keeper();
+        let id = manager.watch_paced("flow", view, Box::new(|| {})).unwrap();
+        // the view owes the backlog it was given (the ended shell's start); what the producer sends is ASCII, a unit a byte
+        let (base_bytes, base) = {
+            let kept = kept.lock().unwrap();
+            (kept.len(), kept.encode_utf16().count())
+        };
+        let given = || base + kept.lock().unwrap().len() - base_bytes;
+        let (forwarder, producer, handed) = fed_forwarder(&entry, ACK_TIMEOUT, 128, "<end>");
+        let held = settled(given);
+        // a turn of the forwarder can publish twice (a batch that fell due, then a full one) before it looks again
+        assert!(
+            (FLOW_HIGH..FLOW_HIGH + 2 * OUTPUT_CAP).contains(&held),
+            "reads did not stop at FLOW_HIGH: the view was given {held} units"
+        );
+        assert!(
+            handed.load(Ordering::SeqCst) < 128,
+            "the reader was never held"
+        );
+        // owing FLOW_LOW exactly is not below it: still held
+        manager
+            .ack("flow", id, u32::try_from(held - FLOW_LOW).unwrap())
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            given(),
+            held,
+            "reads resumed before the view owed less than FLOW_LOW"
+        );
+        manager.ack("flow", id, 1).unwrap();
+        let resumed = settled(given);
+        assert!(resumed > held, "reads did not resume below FLOW_LOW");
+        // a view that keeps acknowledging gets it all, in order
+        let mut acked = held - FLOW_LOW + 1;
+        let total = base + 128 * 16 * 1024 + "<end>".len();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while given() < total && Instant::now() < deadline {
+            let now = given();
+            manager
+                .ack("flow", id, u32::try_from(now - acked).unwrap())
+                .unwrap();
+            acked = now;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(given(), total);
+        assert!(kept.lock().unwrap().ends_with("x<end>"));
+        producer.join().unwrap();
+        forwarder.join().unwrap();
+    }
+
+    // S-RS-5: the seam is the forwarder's timeout (200 ms here, ACK_TIMEOUT in the app)
+    #[cfg(windows)]
+    #[test]
+    fn unacknowledged_output_for_5s_loses_the_subscription() {
+        let (manager, entry) = ended_pty("stuck");
+        let (kept, view) = keeper();
+        let lost = Arc::new(AtomicU32::new(0));
+        let reported = lost.clone();
+        manager
+            .watch_paced(
+                "stuck",
+                view,
+                Box::new(move || {
+                    reported.fetch_add(1, Ordering::SeqCst);
+                }),
+            )
+            .unwrap();
+        let started = Instant::now();
+        let (forwarder, producer, _) =
+            fed_forwarder(&entry, Duration::from_millis(200), 128, "<end>");
+        // the view acknowledges nothing: held for the timeout, then the program runs on
+        producer.join().unwrap();
+        forwarder.join().unwrap();
+        assert_eq!(
+            lost.load(Ordering::SeqCst),
+            1,
+            "a view that acknowledged nothing for the timeout was not lost once"
+        );
+        assert!(started.elapsed() >= Duration::from_millis(200));
+        let given = kept.lock().unwrap().len();
+        assert!(
+            given < FLOW_HIGH + 2 * OUTPUT_CAP,
+            "the lost view was given {given} units"
+        );
+        let backlog = manager.subscribe("stuck", Box::new(|_| {})).unwrap();
+        assert!(
+            backlog.ends_with("x<end>"),
+            "the output after the loss did not reach the backlog"
+        );
+    }
+
+    // S-RS-5: the guard. Output nobody watches, or that goes to a view that does not pace (a quick terminal, a login),
+    // is never held.
+    #[cfg(windows)]
+    #[test]
+    fn no_subscriber_never_pauses() {
+        let (manager, entry) = ended_pty("alone");
+        let (kept, steady_view) = keeper();
+        let id = manager
+            .watch("alone", steady_view, Box::new(|| {}))
+            .unwrap();
+        // the backlog it was given: the ended shell's start
+        let base = kept.lock().unwrap().len();
+        for (round, end) in ["<steady>", "<nobody>"].into_iter().enumerate() {
+            let started = Instant::now();
+            let (forwarder, producer, _) = fed_forwarder(&entry, Duration::from_secs(30), 128, end);
+            producer.join().unwrap();
+            forwarder.join().unwrap();
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "round {round}: the output was held"
+            );
+            if round == 0 {
+                assert_eq!(
+                    kept.lock().unwrap().len(),
+                    base + 128 * 16 * 1024 + end.len()
+                );
+                manager.detach("alone", id).unwrap();
+            }
+        }
+        let backlog = manager.subscribe("alone", Box::new(|_| {})).unwrap();
+        assert!(backlog.ends_with("x<nobody>"));
+    }
+
+    // S-RS-5: the guard. A view owing less than FLOW_HIGH gets a typed key's echo at once.
+    #[cfg(windows)]
+    #[test]
+    fn typing_echo_is_never_held() {
+        let (manager, entry) = ended_pty("echo");
+        let (events, seen) = mpsc::channel::<String>();
+        let id = manager
+            .watch_paced(
+                "echo",
+                Box::new(move |data| events.send(data).is_ok()),
+                Box::new(|| {}),
+            )
+            .unwrap();
+        let (send, reads) = mpsc::sync_channel(16);
+        let forwarding = entry.clone();
+        let forwarder = std::thread::spawn(move || forward_output(&forwarding, reads, ACK_TIMEOUT));
+        // the view owes the backlog it was given (the ended shell's start), then one unit short of FLOW_HIGH
+        let base: usize = seen
+            .try_iter()
+            .map(|data| data.encode_utf16().count())
+            .sum();
+        send.send((Instant::now(), "x".repeat(FLOW_HIGH - 1 - base)))
+            .unwrap();
+        let mut owed = base;
+        while owed < FLOW_HIGH - 1 {
+            owed += seen.recv_timeout(Duration::from_secs(10)).unwrap().len();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        let typed = Instant::now();
+        send.send((Instant::now(), "a".into())).unwrap();
+        assert_eq!(
+            seen.recv_timeout(Duration::from_secs(2)).as_deref(),
+            Ok("a"),
+            "the echo was held"
+        );
+        assert!(typed.elapsed() < Duration::from_millis(500));
+        manager
+            .ack("echo", id, u32::try_from(FLOW_HIGH).unwrap())
+            .unwrap();
+        drop(send);
+        forwarder.join().unwrap();
     }
 
     #[test]

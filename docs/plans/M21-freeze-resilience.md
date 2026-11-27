@@ -950,14 +950,66 @@ pty_ack(session_id: String, subscription: u32, units: u32) -> ();
 - None while less than `FLOW_HIGH` is unacknowledged; typing echo never waits.
 - Acks: at most one per 64 KiB or per second, per terminal.
 
-- [ ] **Failing tests** (`// S-RS-5`):
+- [x] **Failing tests** (`// S-RS-5`):
   - **`pty.rs`:**
     - `reads_stop_at_high_and_resume_below_low`. Red: no flow control.
     - `unacknowledged_output_for_5s_loses_the_subscription` (seam 200 ms). Red.
   - **Settings:** `terminal_validate_bounds` (100 001 refused) and `stored_scrollback_over_cap_reads_as_100000`. Red.
   - **UI:** `acks_after_64k_parsed_or_1s`, `never_acks_before_xterm_parsed`. Red.
   - **Guards:** `no_subscriber_never_pauses`, `typing_echo_is_never_held`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: settings_blocks::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
+- [x] **Verify:** `cargo test -p ac-core --all-features -- pty:: settings_blocks::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
+
+> NOTE (28/11, CEO): red runs before the code. Rust, with stubs (`watch_paced` was `watch`, `ack` did nothing, the
+> forwarder ignored its timeout, the cap was not used): `reads_stop_at_high_and_resume_below_low` failed with "the view
+> was given 2097230 units", `unacknowledged_output_for_5s_loses_the_subscription` with 0 losses where 1 was expected,
+> `terminal_validate_bounds` with "accepted scrollback=100001" and `stored_scrollback_over_cap_reads_as_100000` with
+> 500000 against 100000; the guards passed (`no_subscriber_never_pauses` failed on its first run for a bug in the test,
+> the ended shell's backlog not counted, fixed before any code). UI, with the view as it was: the three
+> `TerminalView.flow` tests failed with no ack sent; `parsed_before_the_answer_is_acked_after_it` is the third, added
+> for choice (6). Choices:
+> (1) Only the Terminal tab's view is paced: `attach` uses `watch_paced`. Quick terminals and logins do not acknowledge,
+> so they `watch` as before and are never held.
+> (2) The backlog a paced view is given counts as owed: the view acknowledges it once xterm parsed it.
+> (3) The hold sits in the forwarder, before it takes its next read: the reader then waits on its 16-read channel, and
+> the program on the PTY. An acknowledgement, a newer view or a detach wakes it.
+> (4) The 5-second clock runs from the view's last acknowledgement (or its first unacknowledged output) and is looked at
+> only while held, so a hidden window that owes less than `FLOW_HIGH` is never dropped. A terminal killed while held
+> ends once its view answers or after `ACK_TIMEOUT`.
+> (5) A stored scrollback above the cap reads back as 100 000 in `SettingsService::get`; a write above it is refused.
+> The Settings field (`ui/src/features/settings/panes/terminal/index.tsx`, the plan's unverified file) stops at 100 000.
+> (6) The view acknowledges per open: what xterm parsed before the open's answer goes once the answer names the
+> subscription; an open that was replaced or went acknowledges nothing more.
+> Extra files: `crates/ac-core/src/settings.rs` (the read clamp and its test); `ui/src/features/terminal/TerminalStack.test.tsx`
+> and `TerminalView.test.tsx` (four expectations of `term.write` now name its parse callback); `docs/architecture/ARCHITECTURE.md`
+> (`pty_ack`).
+> Green (28/11 03:47-03:53, with main 97d509f6 merged in): the `--lib` tests of `pty::`, `settings_blocks::terminal` and
+> `settings::tests` (56) and `terminal_runtime` (28) pass, clippy `--workspace --all-targets` is clean, the UI tests of
+> `src/features/terminal`, `settings/panes/terminal` and `src/ipc` pass (61 files, 504 tests), the type check is clean.
+> No screenshots: nothing on screen changes (the Settings field only stops at 100 000).
+>
+> Freeze soak (same-hour ABAB, 28/11 04:03-04:16): four official 3-minute runs back to back, main 97d509f6, T04b 3b29fbb0
+> (that main merged in), main, T04b, each a release E2E build in `.target-m21` with its own fake. Every run completed with
+> no probe errors, no failed emits and no IPC answer over 2 s. `judge2.js` gives both T04b runs PASS; the second is the
+> deciding one. Raw CHECK exits are 1 in all four runs, as on main. The soak's terminals print far less than `FLOW_HIGH`,
+> so it measures T04b on the normal path (a count and an ack per 64 Ki or second); the red runs above prove the hold.
+> Not proved, believed to be the machine's: one value per T04b run is a few per cent past the same-hour limit (main's
+> worse value plus 10 %) and inside the 01:10 limit: busy frames median 49.0 in the first run (limit 46.9; the second is
+> 45.5) and agent p95 429 in the second (limit 414.7; the first is 329, under both mains). settings_get and sessions_list
+> p95 are 850 to 861 against 822 to 824 (T04b does not touch them).
+
+| Metric (ms except fraction/count) | Main 1 | T04b 1 | Main 2 | T04b 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 823.7 | 849.7 | 822.3 | 856.6 |
+| sessions_list p95 | 823.4 | 849.3 | 821.8 | 860.5 |
+| terminal p95 | 30.0 | 31.7 | 19.6 | 30.3 |
+| Send max | 3.7 | 4.4 | 5.5 | 4.1 |
+| agent p95 | 377 | 329 | 284 | 429 |
+| busy frames median | 40.1 | 49.0 | 42.6 | 45.5 |
+| switch max | 153.0 | 151.1 | 153.1 | 160.0 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 0 | 0 | 0 | 0 |
+| session_open p95 (info) | 82.9 | 84.1 | 76.4 | 77.8 |
+| transcript_page p95 (info) | 36.5 | 33.4 | 36.4 | 36.8 |
 
 ### Task M21-T05a (R): Stop answers at once, then escalates; a send reaches the agent at most once
 

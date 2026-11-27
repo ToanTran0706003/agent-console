@@ -506,6 +506,10 @@ export class TauriApi implements Api {
     return invoke<void>("pty_detach", { sessionId, subscription });
   }
 
+  ptyAck(sessionId: string, subscription: number, units: number): Promise<void> {
+    return invoke<void>("pty_ack", { sessionId, subscription, units });
+  }
+
   ptyWrite(sessionId: string, data: string): Promise<void> {
     return invoke<void>("pty_write", { sessionId, data });
   }

@@ -86,7 +86,13 @@ impl SettingsService {
                 tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: cannot decode stored value");
             }
         }
-        serde_json::from_value(Value::Object(map)).map_err(invalid)
+        let mut settings: Settings = serde_json::from_value(Value::Object(map)).map_err(invalid)?;
+        // S-RS-5: a scrollback stored before the cap reads as the cap, so the block stays valid to write back
+        settings.terminal.scrollback = settings
+            .terminal
+            .scrollback
+            .min(crate::settings_blocks::terminal::SCROLLBACK_MAX);
+        Ok(settings)
     }
 
     /// Applies the patch, stores the settings it names (and only those), emits `SettingsChanged`.
@@ -1068,6 +1074,23 @@ mod tests {
         assert_eq!(s.theme, Theme::System);
         assert_eq!(s.language, Language::En);
         assert_eq!(s.keep_awake, Settings::default().keep_awake);
+    }
+
+    // S-RS-5: a scrollback stored before the cap reads as the cap, and the rest of the block stays as stored, so the
+    // block can be written back.
+    #[test]
+    fn stored_scrollback_over_cap_reads_as_100000() {
+        let (svc, db, _) = service();
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json) VALUES ('terminal', '{\"scrollback\":500000,\"font_size\":15}')",
+                [],
+            )
+            .unwrap();
+        let terminal = svc.get().unwrap().terminal;
+        assert_eq!(terminal.scrollback, 100_000);
+        assert_eq!(terminal.font_size, 15);
+        terminal.validate().unwrap();
     }
 
     // S-SE-13: a cleanup rule write keeps a valid review only when it cannot make more worktrees match.
