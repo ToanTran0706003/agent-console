@@ -6,6 +6,7 @@ import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { AvailableShells } from "../bindings/AvailableShells";
+import type { PtyAttach } from "../bindings/PtyAttach";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
@@ -87,6 +88,8 @@ export type EventPayload = {
   "lost-changed": null;
   /** S-RS-1: events were dropped on their way to the window; it reads again what it shows. */
   "window-resync": null;
+  /** S-RS-4: a terminal view missed a chunk of its output, so its subscription ended; the view opens again. */
+  "pty-lost": { subscription: number };
   /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
   "window-visible": boolean;
   "settings-changed": Settings;
@@ -299,8 +302,12 @@ export interface Api {
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs
    * (a terminal session after its exit, a chat session's shell on first use), so calling it again is also "Restart".
    * `onData` gets the output so far, then everything the PTY prints, until the next `ptyOpen` of the session replaces it.
+   * The answer names the view's subscription (S-RS-4): `pty-lost` names it when the view missed a chunk, and
+   * `ptyDetach` ends it. `subscription: null`: there is nothing to attach to (an owned remote session not running).
    */
-  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart?: boolean): Promise<void>;
+  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart?: boolean): Promise<PtyAttach>;
+  /** S-RS-4: the view went; its subscription ends, never a newer view's of the same session. */
+  ptyDetach(sessionId: string, subscription: number): Promise<void>;
   /** Keystrokes and pastes. Rejects when the PTY has exited. */
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;

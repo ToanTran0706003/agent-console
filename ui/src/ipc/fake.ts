@@ -8,6 +8,7 @@ import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { AvailableShells } from "../bindings/AvailableShells";
 import type { BackgroundError } from "../bindings/BackgroundError";
 import { BACKGROUND_CHECKER, BACKGROUND_GRADIENT, BACKGROUND_ANIMATED } from "../test/backgroundFixtures";
+import type { PtyAttach } from "../bindings/PtyAttach";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
@@ -897,6 +898,9 @@ export class FakeApi implements Api {
   private failures = new Map<string, string>();
   /** Where each running pty's output goes: what its last `ptyOpen` was given. A pty that exited has none. */
   private ptys = new Map<string, (data: string) => void>();
+  /** S-RS-4: the subscription each pty's output goes to (its last `ptyOpen`), by session. */
+  private ptySubscriptions = new Map<string, number>();
+  private nextPtySubscription = 1;
   private ptyInfos = new Map<string, PtyInfo>();
   knownCommands = new Set(["code", "cursor"]);
   private nextProjectId = 1;
@@ -2097,7 +2101,7 @@ export class FakeApi implements Api {
   }
 
   /** A shell that greets and echoes what is typed (a carriage return starts a new prompt line). Any session id works. */
-  async ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart = false): Promise<void> {
+  async ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart = false): Promise<PtyAttach> {
     this.log("ptyOpen", sessionId, cols, rows, onData);
     const session = this.seed.sessions.find(s => s.id === sessionId);
     if (session && this.isRemoteTerminal(session) && restart) {
@@ -2107,15 +2111,39 @@ export class FakeApi implements Api {
       this.startRemotePty(session);
       this.moveTo(sessionId, "waiting_input");
     }
-    if (session && this.isRemoteTerminal(session) && !this.ptys.has(sessionId)) return;
-    if (session?.mode === "terminal" && session.state === "disconnected") return;
+    // S-RS-4: viewing an owned remote session that is not running starts nothing: there is nothing to attach to
+    if (session && this.isRemoteTerminal(session) && !this.ptys.has(sessionId)) return { subscription: null };
+    if (session?.mode === "terminal" && session.state === "disconnected") return { subscription: null };
     if (!this.ptys.has(sessionId)) {
       const limit = this.seed.settings.terminal.max_terminals;
       if (this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
       this.ptyInfos.set(sessionId, { id: sessionId, pid: null, started_at: new Date().toISOString(), title: this.seed.sessions.find(s => s.id === sessionId)?.title ?? null });
     }
     this.ptys.set(sessionId, onData);
+    const subscription = this.nextPtySubscription++;
+    this.ptySubscriptions.set(sessionId, subscription);
     onData("fake shell\r\n> ");
+    return { subscription };
+  }
+
+  async ptyDetach(sessionId: string, subscription: number): Promise<void> {
+    this.log("ptyDetach", sessionId, subscription);
+    this.dropPtySubscription(sessionId, subscription);
+  }
+
+  /** Test helper (S-RS-4): the view of `sessionId` missed a chunk, so its subscription ends and the window hears `pty-lost`. */
+  losePty(sessionId: string): void {
+    const subscription = this.ptySubscriptions.get(sessionId);
+    if (subscription === undefined) return;
+    this.dropPtySubscription(sessionId, subscription);
+    this.emit("pty-lost", { subscription });
+  }
+
+  /** Only that view's: a newer view's stays. The pty runs on, its output going nowhere until the next open. */
+  private dropPtySubscription(sessionId: string, subscription: number): void {
+    if (this.ptySubscriptions.get(sessionId) !== subscription) return;
+    this.ptySubscriptions.delete(sessionId);
+    if (this.ptys.has(sessionId)) this.ptys.set(sessionId, () => {});
   }
 
   async ptyWrite(sessionId: string, data: string): Promise<void> {

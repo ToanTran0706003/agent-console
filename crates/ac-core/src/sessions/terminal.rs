@@ -10,7 +10,7 @@ use crate::agents::event::AgentEvent;
 use crate::model::{
     Account, AgentKind, Host, HostKind, Provider, Session, SessionMode, SessionState, TeamRole,
 };
-use crate::pty::{PtyHooks, PtyManager, PtySpec};
+use crate::pty::{OnLost, PtyAttach, PtyHooks, PtyManager, PtySpec, Subscriber};
 use crate::recovery::wsl_ready;
 use crate::settings::SettingsService;
 use crate::team::{launch::TerminalTeamArgs, TeamService};
@@ -3039,7 +3039,10 @@ impl TerminalRuntime {
                 .map_err(remote_pty_error)?;
             quick.insert(id.clone(), host.id.clone());
         }
-        if let Err(error) = self.pty.watch(&id, on_data) {
+        if let Err(error) = self
+            .pty
+            .watch(&id, crate::pty::steady(on_data), Box::new(|| {}))
+        {
             self.quick.lock().unwrap().remove(&id);
             let _ = self.pty.forget(&id);
             return Err(error);
@@ -3165,7 +3168,11 @@ impl TerminalRuntime {
             // The host hold belongs to this PTY. Input takes a permit keyed by the ephemeral id, like key install.
             quick.insert(id.clone(), id.clone());
         }
-        if self.pty.watch(&id, on_data).is_err() {
+        if self
+            .pty
+            .watch(&id, crate::pty::steady(on_data), Box::new(|| {}))
+            .is_err()
+        {
             self.quick.lock().unwrap().remove(&id);
             let _ = self.pty.forget(&id);
             drop(keep.lock().unwrap_or_else(PoisonError::into_inner).take());
@@ -3234,7 +3241,11 @@ impl TerminalRuntime {
             // The install target is not a managed host, so no maintenance hold applies: key the permit by this id.
             quick.insert(id.clone(), id.clone());
         }
-        if self.pty.watch(&id, on_data).is_err() {
+        if self
+            .pty
+            .watch(&id, crate::pty::steady(on_data), Box::new(|| {}))
+            .is_err()
+        {
             self.quick.lock().unwrap().remove(&id);
             let _ = self.pty.forget(&id);
             return Err(remote_refused());
@@ -3318,14 +3329,16 @@ impl TerminalRuntime {
 
     /// What `pty_open` does: start the session's PTY when none is running (a terminal session after its exit, or
     /// a chat session's shell on first use), fit it to the view, then give `on_data` the backlog followed by the
-    /// live output, in that order.
+    /// live output, in that order. The view's subscription comes back; `on_lost` runs once if the view misses a chunk
+    /// (S-RS-4). An owned remote session that is not running starts nothing here: there is nothing to attach to.
     pub fn attach(
         &self,
         session: &Session,
         cols: u16,
         rows: u16,
-        on_data: Box<dyn Fn(String) + Send>,
-    ) -> Result<()> {
+        on_data: Subscriber,
+        on_lost: OnLost,
+    ) -> Result<PtyAttach> {
         let key = terminal_key(session);
         let hosts = self.maintenance_hosts(session)?;
         self.routes.lock().unwrap().insert(
@@ -3338,7 +3351,8 @@ impl TerminalRuntime {
         if !self.pty.is_alive(&key) {
             // Viewing any owned remote session is offline. Only explicit create/wake/reconnect may spawn.
             if self.remote_context(session)?.is_some() {
-                return Ok(());
+                // S-RS-4: nothing to attach to, and the view says so (before, the screen stayed blank)
+                return Ok(PtyAttach { subscription: None });
             }
             let started = match session.mode {
                 SessionMode::Terminal => self.start(session),
@@ -3352,7 +3366,24 @@ impl TerminalRuntime {
             }
         }
         self.pty.resize(&key, cols, rows)?;
-        self.pty.watch(&key, on_data)
+        Ok(PtyAttach {
+            subscription: Some(self.pty.watch(&key, on_data, on_lost)?),
+        })
+    }
+
+    /// Ends one view's subscription to the session's terminal (S-RS-4), through the route `attach` recorded: no
+    /// database. A newer view's subscription stays; a session with no route has nothing to end.
+    pub fn detach(&self, session_id: &str, subscription: u32) -> Result<()> {
+        let key = self
+            .routes
+            .lock()
+            .unwrap()
+            .get(session_id)
+            .map(|route| route.key.clone());
+        match key {
+            Some(key) => self.pty.detach(&key, subscription),
+            None => Ok(()),
+        }
     }
 
     /// Sleep for a terminal session, whose process is its PTY: the state goes to Sleeping first, so the exit the kill
@@ -6863,6 +6894,51 @@ echo "$T_ALT $T_MODE"
         assert!(free, "the PTY spawn held the trackers lock");
     }
 
+    // S-RS-4: viewing an owned remote session whose terminal is not running starts nothing, and the view is told that
+    // there is nothing to attach to, instead of a subscription no output will ever come through.
+    #[test]
+    fn remote_session_not_running_attaches_nothing() {
+        use crate::model::{Host, HostKind};
+        struct Remote(Host);
+        impl RuntimeReporter for Remote {
+            fn remote_terminal(&self, _: &Session) -> Result<Option<RemoteTerminalContext>> {
+                Ok(Some(RemoteTerminalContext {
+                    host: self.0.clone(),
+                    repo: "/srv/repo".into(),
+                }))
+            }
+            fn report(&self, _: &str, _: StateInput<'_>) {}
+            fn bell(&self, _: &str) {}
+            fn exited(&self, _: &str, _: Option<i32>) {}
+        }
+        let data = crate::testing::temp_dir();
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(super::super::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let runtime = TerminalRuntime::new(core.pty.clone(), core.settings.clone());
+        let host = Host {
+            id: "fixture".into(),
+            kind: HostKind::Wsl,
+            name: "Fixture".into(),
+            distro: Some("FixtureDistro".into()),
+            enabled: true,
+            target: Some("fixture".into()),
+            work_root: Some("/srv/work".into()),
+        };
+        let remote = Arc::new(Remote(host.clone()));
+        runtime.set_reporter(remote.clone());
+        let mut session = mk_session("remote-view", SessionMode::Terminal);
+        session.host_id = host.id;
+        let attached = runtime
+            .attach(&session, 80, 24, Box::new(|_| true), Box::new(|| {}))
+            .unwrap();
+        assert_eq!(attached, PtyAttach { subscription: None });
+        assert!(!core.pty.is_alive(&terminal_key(&session)));
+    }
+
     // S-RS-3
     #[cfg(windows)]
     #[test]
@@ -6889,7 +6965,7 @@ echo "$T_ALT $T_MODE"
             })
             .unwrap();
         core.terminal
-            .attach(&session, 80, 24, Box::new(|_| {}))
+            .attach(&session, 80, 24, Box::new(|_| true), Box::new(|| {}))
             .unwrap();
         let db = core.db.clone();
         let (held_tx, held_rx) = mpsc::channel();

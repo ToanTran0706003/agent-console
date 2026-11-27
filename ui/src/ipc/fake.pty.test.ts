@@ -137,3 +137,31 @@ test("a fake terminal without a seeded session can still be listed and killed", 
   await api.ptyKill("standalone");
   expect(await api.ptyList()).toEqual([]);
 });
+
+// S-RS-4
+test("fake_pty_detach_and_lost", async () => {
+  const api = new FakeApi(defaultSeed());
+  const id = api.sessions[0]!.id;
+  const older: string[] = [];
+  const newer: string[] = [];
+  const first = await api.ptyOpen(id, 80, 24, d => older.push(d));
+  const second = await api.ptyOpen(id, 80, 24, d => newer.push(d));
+  expect(first.subscription).not.toBeNull();
+  expect(second.subscription).not.toBe(first.subscription);
+  // the older view's detach comes after the newer view's open: the newer view keeps the output
+  await api.ptyDetach(id, first.subscription!);
+  await api.ptyWrite(id, "<a>\r");
+  expect(newer.join("")).toContain("<a>");
+  const lost: number[] = [];
+  api.on("pty-lost", ({ subscription }) => lost.push(subscription));
+  api.losePty(id);
+  expect(lost).toEqual([second.subscription]);
+  // the view that lost it gets nothing more; the pty runs on for the next open
+  await api.ptyWrite(id, "<b>\r");
+  expect(newer.join("")).not.toContain("<b>");
+  const again: string[] = [];
+  await api.ptyOpen(id, 80, 24, d => again.push(d));
+  await api.ptyWrite(id, "<c>\r");
+  expect(again.join("")).toContain("<c>");
+  expect(api.calls.filter(c => c.name === "ptyDetach").map(c => c.args)).toEqual([[id, first.subscription]]);
+});

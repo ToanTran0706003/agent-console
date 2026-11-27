@@ -1,7 +1,9 @@
+use std::sync::{Arc, Mutex, PoisonError};
+
 use ac_core::model::PtyChunk;
-use ac_core::pty::PtyInfo;
+use ac_core::pty::{PtyAttach, PtyInfo};
 use tauri::ipc::Channel;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use super::{blocking, ipc_error};
 use crate::state;
@@ -47,7 +49,9 @@ pub async fn pty_kill_all(app: AppHandle) -> Result<u32, String> {
 }
 
 /// Attaches the Terminal tab to the session's PTY, starting it when none runs (this is also "Restart"). The
-/// backlog and then the live output arrive through `on_data`; a send that fails means the UI is gone and is ignored.
+/// backlog and then the live output arrive through `on_data`. A send that fails leaves the view out of step for good
+/// (the channel delivers in order): its subscription goes, and the window hears `pty-lost` with its number, once, so
+/// the view opens again (S-RS-4).
 #[tauri::command]
 pub async fn pty_open(
     app: AppHandle,
@@ -56,24 +60,66 @@ pub async fn pty_open(
     rows: u16,
     on_data: Channel<PtyChunk>,
     restart: Option<bool>,
-) -> Result<(), String> {
+) -> Result<PtyAttach, String> {
     let core = state::core(&app)?;
+    // The subscription's number, and whether it was lost before `attach` gave it (the backlog's own send can fail).
+    let lost = Arc::new(Mutex::new((None::<u32>, false)));
+    let (told, window) = (lost.clone(), app.clone());
     // spawning the shell or agent stays off the async workers
     blocking(move || {
         let session = core.sessions.get(&session_id)?;
         if restart == Some(true) {
             core.terminal.restart_remote(&session)?;
         }
-        core.terminal.attach(
+        let attached = core.terminal.attach(
             &session,
             cols,
             rows,
-            Box::new(move |data| {
-                let _ = on_data.send(PtyChunk { data });
+            Box::new(move |data| on_data.send(PtyChunk { data }).is_ok()),
+            Box::new(move || {
+                let mut lost = told.lock().unwrap_or_else(PoisonError::into_inner);
+                match lost.0 {
+                    Some(subscription) => pty_lost(&window, subscription),
+                    None => lost.1 = true,
+                }
             }),
-        )
+        )?;
+        if let Some(subscription) = attached.subscription {
+            let mut lost = lost.lock().unwrap_or_else(PoisonError::into_inner);
+            lost.0 = Some(subscription);
+            if lost.1 {
+                pty_lost(&app, subscription);
+            }
+        }
+        Ok(attached)
     })
     .await
+}
+
+fn pty_lost(app: &AppHandle, subscription: u32) {
+    if let Err(error) = app.emit(
+        "pty-lost",
+        serde_json::json!({ "subscription": subscription }),
+    ) {
+        // ponytail: not retried. A window that refuses an event has a full queue, so the bridge's events fail too and
+        // its `window-resync` opens every mounted terminal again (S-RS-1); a refusal of this one alone leaves the view
+        // out of step until that or its next mount. Retry here if that is ever seen.
+        tracing::warn!(%error, subscription, "could not emit pty-lost");
+    }
+}
+
+/// The view went (S-RS-4): its subscription ends, never a newer view's of the same session. Through the input route
+/// `pty_open` recorded: no database.
+#[tauri::command]
+pub async fn pty_detach(
+    app: AppHandle,
+    session_id: String,
+    subscription: u32,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    core.terminal
+        .detach(&session_id, subscription)
+        .map_err(|error| ipc_error(&error))
 }
 
 /// A key never takes a blocking thread: `pty_write` only queues it for the PTY's writer thread (S-RS-3).

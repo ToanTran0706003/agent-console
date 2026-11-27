@@ -34,6 +34,7 @@ import type { Project } from "../bindings/Project";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
 import type { PtyChunk } from "../bindings/PtyChunk";
+import type { PtyAttach } from "../bindings/PtyAttach";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -495,10 +496,14 @@ export class TauriApi implements Api {
     return invoke<AvailableShells>("terminal_available_shells");
   }
 
-  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart = false): Promise<void> {
+  ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart = false): Promise<PtyAttach> {
     const channel = new Channel<PtyChunk>();
     channel.onmessage = chunk => onData(chunk.data);
-    return invoke<void>("pty_open", { sessionId, cols, rows, onData: channel, restart });
+    return invoke<PtyAttach>("pty_open", { sessionId, cols, rows, onData: channel, restart });
+  }
+
+  ptyDetach(sessionId: string, subscription: number): Promise<void> {
+    return invoke<void>("pty_detach", { sessionId, subscription });
   }
 
   ptyWrite(sessionId: string, data: string): Promise<void> {

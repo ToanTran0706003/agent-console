@@ -1437,11 +1437,12 @@ impl Screens {
                         if pty
                             .watch(
                                 &session.id,
-                                Box::new(move |data| {
+                                ac_core::pty::steady(Box::new(move |data| {
                                     feed.lock()
                                         .unwrap_or_else(PoisonError::into_inner)
                                         .feed(&data)
-                                }),
+                                })),
+                                Box::new(|| {}),
                             )
                             .is_ok()
                         {

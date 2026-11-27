@@ -157,9 +157,10 @@ function holdOpen(api: FakeApi) {
   const ptyOpen = api.ptyOpen.bind(api);
   const ptyResize = api.ptyResize.bind(api);
   vi.spyOn(api, "ptyOpen").mockImplementation(async (id, cols, rows, onData) => {
-    await ptyOpen(id, cols, rows, onData);
+    const attached = await ptyOpen(id, cols, rows, onData);
     await gate;
     core.size = [cols, rows];
+    return attached;
   });
   vi.spyOn(api, "ptyResize").mockImplementation(async (id, cols, rows) => {
     await ptyResize(id, cols, rows);

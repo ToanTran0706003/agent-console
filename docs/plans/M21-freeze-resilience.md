@@ -843,7 +843,7 @@ ptyDetach(sessionId: string, subscription: number): Promise<void>;
 
 **Latency:** none on the normal path. Dead views stop costing window messages.
 
-- [ ] **Failing tests** (`// S-RS-4`):
+- [x] **Failing tests** (`// S-RS-4`):
   - **`pty.rs`:**
     - `detach_drops_only_its_own_subscription`. Red: the stub detach does nothing, so data still reaches subscription 2.
     - `a_subscriber_that_fails_is_dropped_and_reported_once`: false on the 3rd chunk; no 4th call; `on_lost` once; the backlog has everything. Red: the bool is ignored.
@@ -856,9 +856,36 @@ ptyDetach(sessionId: string, subscription: number): Promise<void>;
     - `not_running_shows_inline_state`;
     - `fake.pty.test.ts`: `fake_pty_detach_and_lost`.
   - **Guard:** `reattach_replays_the_backlog_without_gap_or_repeat`.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: sessions::terminal`; `npm --prefix ui test -- src/features/terminal src/ipc/fake.pty.test.ts`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- pty:: sessions::terminal`; `npm --prefix ui test -- src/features/terminal src/ipc/fake.pty.test.ts`; `npm run check`.
 
 **Review:** an older view's unmount never detaches a newer one; `on_lost` runs at most once.
+
+> NOTE (28/11, CEO): red runs before the code. Rust, with stubs (`detach` did nothing, `publish` ignored the answer, and
+> the remote branch of `attach` claimed `Some(0)`): `detach_drops_only_its_own_subscription` failed with "a detached view
+> still gets the output", `a_subscriber_that_fails_is_dropped_and_reported_once` with 5 chunks given where 3 were
+> expected, and `remote_session_not_running_attaches_nothing` with `Some(0)` against `None`; the guard passed. UI, with
+> the view as it was before T04a and a fake whose `losePty` did nothing: the five view tests and
+> `fake_pty_detach_and_lost` failed on their assertions. Two tests were added after the first draft and failed red on it:
+> `window_resync_leaves_a_stopped_terminal_alone` (two opens: `attach` starts a PTY that is not running, so a resync
+> would wake a sleeping session or restart one that exited) and `not_running_gives_way_to_the_reconnect_card` (both bars
+> showed). Choices:
+> (1) The view opens again on `pty-lost` for its own subscription and on `window-resync` only while its session runs
+> (`starting`, `waiting_input`, `working`, `needs_permission`); a stopped session keeps its exit banner and its Restart.
+> (2) The loss of an open's own backlog can reach the window before the open's answer: the view keeps the numbers it
+> heard of until its open answers, and opens again if its own is among them.
+> (3) An answer that comes for a view that went, or that a newer open of the same view replaced, ends its subscription.
+> The core ends only that number, so an older view's detach never ends a newer view's.
+> (4) The inline bars are the terminal's `.term-exit` line in a polite live region: "Terminal chưa chạy." with Thử lại
+> (not shown under the exit banner or the reconnect card, which say it already), and "Không mở được terminal: {title}"
+> with Thử lại, in the error colour, beside the toast (the terminal-limit wording stays). Thử lại opens again and gives
+> the keys back to the terminal.
+> (5) `pty-lost` is emitted by the command itself, as the Interfaces say, not paced through the bridge: it is rare, and a
+> window that refuses it refuses the bridge's events too, whose `window-resync` opens every running terminal again.
+> Extra files: `crates/ac-core/src/login.rs`, `crates/ac-core/tests/terminal_runtime.rs` and
+> `crates/ac-core/tests/live_team.rs` call `watch` or `attach`, whose signatures this task changes;
+> `ui/src/features/terminal/TerminalStack.test.tsx` and `TerminalView.gpu.test.tsx` stub `ptyOpen`, whose answer is now
+> a `PtyAttach` (the type check needs it); `docs/architecture/ARCHITECTURE.md` gets the changed IPC (§6.1: `pty_open`
+> returns `PtyAttach`, `pty_detach`; §6.2: `pty-lost`).
 
 ### Task M21-T04b (R): Flow control between the PTY and xterm; scrollback ≤ 100 000
 
