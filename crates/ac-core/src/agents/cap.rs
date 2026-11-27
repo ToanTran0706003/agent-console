@@ -4,11 +4,17 @@
 use serde_json::Value;
 
 use super::event::AgentEvent;
+use crate::model::TranscriptItem;
 
 /// Bytes kept of each JSON string inside a tool's input.
 pub const MAX_STORED_VALUE: usize = 64 * 1024;
 /// Bytes kept of a file change's diff.
 pub const MAX_STORED_DIFF: usize = 512 * 1024;
+/// Bytes of each string of a `ToolStarted` input that go to the window (S-RS-2); the stored row keeps up to
+/// `MAX_STORED_VALUE`, and `transcript_item` reads it.
+pub const IPC_VALUE_HEAD: usize = 8 * 1024;
+/// Bytes of a `FileChanged` diff that go to the window (S-RS-2); the stored row keeps up to `MAX_STORED_DIFF`.
+pub const IPC_DIFF_HEAD: usize = 32 * 1024;
 
 /// `s` cut to at most `max` bytes at a character boundary, then `… [+N]` with N the characters left out.
 pub fn cap_text(s: &str, max: usize) -> String {
@@ -37,13 +43,27 @@ pub fn cap_json(v: &Value, max: usize) -> Value {
     }
 }
 
+/// The row as the window gets it (S-RS-2): a tool's input and a file change's diff cut to their heads, the rest
+/// unchanged. `PermissionRequested` is never cut: the user approves what the card shows.
+pub fn ipc_item(item: &TranscriptItem) -> TranscriptItem {
+    TranscriptItem {
+        seq: item.seq,
+        at: item.at.clone(),
+        event: cap_to(item.event.clone(), IPC_VALUE_HEAD, IPC_DIFF_HEAD),
+    }
+}
+
 /// The event as it is stored and shown: a tool's input and a file change's diff are capped, the rest is unchanged.
 pub fn cap_event(event: AgentEvent) -> AgentEvent {
+    cap_to(event, MAX_STORED_VALUE, MAX_STORED_DIFF)
+}
+
+fn cap_to(event: AgentEvent, value_max: usize, diff_max: usize) -> AgentEvent {
     match event {
         AgentEvent::ToolStarted { id, name, input } => AgentEvent::ToolStarted {
             id,
             name,
-            input: cap_json(&input, MAX_STORED_VALUE),
+            input: cap_json(&input, value_max),
         },
         AgentEvent::FileChanged {
             id,
@@ -54,7 +74,7 @@ pub fn cap_event(event: AgentEvent) -> AgentEvent {
             id,
             path,
             kind,
-            diff: diff.map(|diff| cap_text(&diff, MAX_STORED_DIFF)),
+            diff: diff.map(|diff| cap_text(&diff, diff_max)),
         },
         other => other,
     }

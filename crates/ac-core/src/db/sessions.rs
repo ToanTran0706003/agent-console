@@ -588,6 +588,22 @@ fn read_transcript_page(
     Ok(TranscriptPage { items, has_more })
 }
 
+/// One row as stored (S-RS-2).
+pub(crate) fn transcript_item(conn: &Connection, id: &str, seq: i64) -> Result<TranscriptItem> {
+    conn.query_row(
+        "SELECT at, CAST(event_json AS BLOB) FROM transcript WHERE session_id = ?1 AND seq = ?2",
+        params![id, seq],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)),
+    )
+    .optional()?
+    .map(|(at, json)| TranscriptItem {
+        seq,
+        at,
+        event: AgentEvent::decode_stored(&json),
+    })
+    .ok_or_else(|| CoreError::NotFound(format!("transcript row {seq} of session {id}")))
+}
+
 pub(crate) fn mark_read(conn: &Connection, id: &str, unread: bool) -> Result<()> {
     let changed = conn.execute(
         "UPDATE sessions SET seen_seq = last_seq - ?2, \

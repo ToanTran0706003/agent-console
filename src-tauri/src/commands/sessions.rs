@@ -108,6 +108,17 @@ pub async fn session_transcript_page(
     .await
 }
 
+/// One transcript row as stored (S-RS-2): the window got a head of its large values.
+#[tauri::command]
+pub async fn session_transcript_item(
+    app: AppHandle,
+    id: String,
+    seq: i64,
+) -> Result<TranscriptItem, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.transcript_item(&id, seq)).await
+}
+
 #[tauri::command]
 pub async fn session_task_transcript(
     app: AppHandle,

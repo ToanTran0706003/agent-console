@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::agents::cap::ipc_item;
 use crate::agents::event::AgentEvent;
 use crate::db::{sessions as queries, Db};
 use crate::events::{CoreEvent, EventSink};
@@ -31,6 +32,14 @@ use crate::{CoreError, Result};
 
 use runtime::{RuntimeReporter, SessionRuntime};
 use state::{next_state, StateInput};
+
+/// A page as the window gets it (S-RS-2): heads of large tool inputs and diffs; `transcript_item` reads a stored row.
+fn heads(mut page: TranscriptPage) -> TranscriptPage {
+    for item in &mut page.items {
+        *item = ipc_item(item);
+    }
+    page
+}
 
 type DeleteCheck<'a> = dyn Fn(&Session) -> Result<()> + 'a;
 type ActivityClock = Arc<dyn Fn() -> Instant + Send + Sync>;
@@ -1551,14 +1560,24 @@ impl SessionService {
     ) -> Result<TranscriptPage> {
         let conn = self.db.conn();
         queries::get(&conn, id)?;
-        queries::transcript_page(&conn, id, before_seq, limit)
+        queries::transcript_page(&conn, id, before_seq, limit).map(heads)
     }
 
     /// Read task history for the team without changing focus or unread state.
     pub fn task_transcript(&self, id: &str) -> Result<Vec<TranscriptItem>> {
         let conn = self.db.conn();
         queries::get(&conn, id)?;
-        queries::task_transcript(&conn, id)
+        Ok(queries::task_transcript(&conn, id)?
+            .iter()
+            .map(ipc_item)
+            .collect())
+    }
+
+    /// One row as stored (S-RS-2): what "Hiện đầy đủ" shows of a row the window got as a head.
+    pub fn transcript_item(&self, id: &str, seq: i64) -> Result<TranscriptItem> {
+        let conn = self.db.conn();
+        queries::get(&conn, id)?;
+        queries::transcript_item(&conn, id, seq)
     }
 
     pub fn open(&self, id: &str, limit: u32) -> Result<TranscriptPage> {
@@ -1572,7 +1591,7 @@ impl SessionService {
             (page, queries::get(&conn, id)?)
         };
         self.sink.emit(CoreEvent::SessionChanged(session));
-        Ok(page)
+        Ok(heads(page))
     }
 
     pub fn set_focused(&self, id: Option<String>) {
@@ -1724,7 +1743,7 @@ impl SessionService {
         }
         self.sink.emit(CoreEvent::TranscriptAppended {
             session_id: id.into(),
-            item: item.clone(),
+            item: ipc_item(&item),
         });
         self.sink.emit_session_changed(session, false);
         Ok(item)

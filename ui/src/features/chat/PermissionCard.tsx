@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
+import { DeadlineError } from "../../ipc/deadline";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -78,6 +79,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const restoreFocus = useRef<HTMLButtonElement | null>(null);
   const [risk, setRisk] = useState<{ key: string; risky: boolean }>();
   const [armed, setArmed] = useState<{ key: string; type: PermissionDecision["type"]; until: number }>();
   const [now, setNow] = useState(() => Date.now());
@@ -88,6 +90,13 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
   // Until a peek matches this request, require two presses as for a risky request. A missing/stale peek cannot bypass confirmation.
   const risky = risk?.key === key ? risk.risky : true;
   const armedType = armed?.key === key ? armed.type : undefined;
+
+  useLayoutEffect(() => {
+    if (busy) return;
+    const button = restoreFocus.current;
+    restoreFocus.current = null;
+    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) button.focus({ preventScroll: true });
+  }, [busy]);
 
   useEffect(() => {
     if (!waiting || requestId === undefined) return;
@@ -124,9 +133,9 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
 
   const plan = planOf(ask.tool, ask.input);
   const agentName = t(`agent.${agent ?? "claude"}`);
-  const answer = (decision: PermissionDecision) => {
+  const answer = (decision: PermissionDecision, button: HTMLButtonElement, confirmed = false) => {
     if (sending.current) return;
-    if (decision.type !== "deny" && risky && (armed?.key !== key || armed.type !== decision.type || Date.now() >= armed.until)) {
+    if (!confirmed && decision.type !== "deny" && risky && (armed?.key !== key || armed.type !== decision.type || Date.now() >= armed.until)) {
       setArmed({ key, type: decision.type, until: Date.now() + 5000 });
       return;
     }
@@ -135,7 +144,12 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
     setBusy(true);
     api
       .sessionPermission(sessionId, ask.request_id, decision)
-      .catch(e => flash(describeError(e)))
+      .catch(e => {
+        if (e instanceof DeadlineError) restoreFocus.current = button;
+        flash(describeError(e), e instanceof DeadlineError ? {
+          action: { label: t("error.retry"), onClick: () => answer(decision, button, true) },
+        } : undefined);
+      })
       .finally(() => { sending.current = false; setBusy(false); });
   };
   return (
@@ -154,14 +168,14 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
         if (composing(e)) return;
         if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement && e.target.dataset.permissionAction !== "deny") e.preventDefault();
       }}>
-        <button type="button" data-permission-action="allow" className={`btn btn-sm perm-allow ${armedType === "allow" ? "btn-outline perm-armed" : "btn-default"}`} disabled={busy} onClick={() => answer({ type: "allow" })}>
+        <button type="button" data-permission-action="allow" className={`btn btn-sm perm-allow ${armedType === "allow" ? "btn-outline perm-armed" : "btn-default"}`} disabled={busy} onClick={e => answer({ type: "allow" }, e.currentTarget)}>
           <span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === "allow" ? t("perm.allowAgain") : plan !== null ? t("plan.approve") : t("perm.allow")}</span></span>
           <kbd className="kbd">A</kbd>
         </button>
         {(ask.choices ?? []).filter(d => d.type === "allow_always" || d.type === "allow_for_session" || d.type === "allow_with_execpolicy").map(d => (
-          <button key={d.type} type="button" className={`btn btn-sm ${armedType === d.type ? "btn-outline perm-armed" : "btn-ghost"}`} disabled={busy} onClick={() => answer(d)}><span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === d.type ? t("perm.allowAgain") : t(`perm.${d.type}`)}</span><span aria-hidden="true" className="perm-sizer">{t(`perm.${d.type}`)}</span></span></button>
+          <button key={d.type} type="button" className={`btn btn-sm ${armedType === d.type ? "btn-outline perm-armed" : "btn-ghost"}`} disabled={busy} onClick={e => answer(d, e.currentTarget)}><span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === d.type ? t("perm.allowAgain") : t(`perm.${d.type}`)}</span><span aria-hidden="true" className="perm-sizer">{t(`perm.${d.type}`)}</span></span></button>
         ))}
-        <button type="button" data-permission-action="deny" className="btn btn-outline btn-sm" disabled={busy} onClick={() => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() })}>
+        <button type="button" data-permission-action="deny" className="btn btn-outline btn-sm" disabled={busy} onClick={e => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() }, e.currentTarget)}>
           {plan !== null ? t("plan.revise") : t("perm.deny")}
           <kbd className="kbd">D</kbd>
         </button>
