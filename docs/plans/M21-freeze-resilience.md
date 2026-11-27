@@ -1435,9 +1435,9 @@ const IDLE_MS = 1_500;  // the box is idle after this long without a keydown in 
     - `card_does_not_take_the_cursor_from_a_box_in_use`: type "x", delete it; a card arrives 200 ms later; the box keeps the cursor; a typed "d" lands in the box and `sessionPermission` is not called. Red today.
     - `card_does_not_take_the_cursor_during_ime_composition`. Red today.
     - `card_takes_the_cursor_from_an_idle_empty_box`: a guard, green before and after.
-- [ ] **Verify:** `npm --prefix ui test -- src/ui/hotkeys.test.tsx src/features/chat/ChatView.test.tsx src/features/team src/features/terminal`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/ui/hotkeys.test.tsx src/features/chat/ChatView.test.tsx src/features/team src/features/terminal`; `npm run check`.
 
-> Validation note (CEO ruling, 27/11 09:50): the task suite passes (13 files, 270 tests), with 28 headless screenshots inspected. The branch gate passed scripts, traceability, format and Clippy, then the Rust test linker failed with 0xc0000142 during disk pressure. Do not repeat that branch gate; the full Rust/UI merge gate is required before ticking Verify and the ROADMAP task.
+> Validation note (CEO ruling, 27/11 09:50): the task suite passes (13 files, 270 tests), with 28 headless screenshots inspected. The branch gate passed scripts, traceability, format and Clippy, then the Rust test linker failed with 0xc0000142 during disk pressure. Do not repeat that branch gate. Per CEO review 27/11 09:57, Verify and ROADMAP are ticked for integration; the full Rust and UI suites are supplied by the CEO merge gate. If it fails, revert these ticks; the task is not complete until that gate passes and it is merged.
 
 **Review:**
 - The PR lists every plain-key `useHotkey` and checks each against a terminal target: ChatView a/d, SplitView, NeedsQueue, MeetingView 1–9 and Esc, TeamHeader Esc, Palette, TerminalView Esc.
