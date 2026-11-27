@@ -1420,6 +1420,15 @@ Strings (`rs06`):
 
 ### Task M21-T07a (U): The chat stays cheap while streaming and over hours
 
+> BLOCKED (27/11, M21U, markdown contract only): the unconditional stable-prefix interface and the
+> definition fallback conflict: `A\n\nB` finishes `A\n\n`, but appending `\n\n[ref]: https://example.com`
+> must return no finished blocks. Requested CEO clarification: stability applies until a reference/footnote
+> definition appears, then whole-document rendering is the explicit exception. Other T07a slices can proceed.
+>
+> RULING (CEO 'Bàn giao 19-11', 22:05): Behaviour wins. Stability applies to a longer text with the same prefix
+> and no definition line. A reference/footnote definition first appearing is the one exception: return no done
+> blocks and the whole text as tail, and stay unsplit as it grows. Keep all named tests and add a late definition.
+
 **Where it is today:**
 - The streaming draft is parsed as markdown whole on every frame (`Transcript.tsx:399` → `MessageBubble.tsx:96`): O(length) per frame, O(n²) per reply.
 - `PermissionCard.tsx` pretty-prints the whole tool input on every render (`inputText` :21-24, rendered :151). It re-renders every second for its clock (:116-120), each time running `JSON.stringify` for its key (:87) and its input.
@@ -1487,7 +1496,7 @@ Strings (`rs07`):
 | `rs.perm.showAll` | Hiện đầy đủ ({n} ký tự) | Show all ({n} characters) |
 | `rs.perm.showLess` | Thu gọn | Show less |
 
-- [ ] **Failing tests** (`// S-RS-14`, `// S-RS-15`, `// S-RS-16`):
+- [x] **Failing tests** (`// S-RS-14`, `// S-RS-15`, `// S-RS-16`):
   - `markdownBlocks.test.ts`:
     - `split_table`: paragraphs; a fence with blank lines; a `~~~` fence; an unclosed fence stays in the tail; a loose list stays one block; a quote with a blank line; an indented continuation; a heading.
     - `definitions_turn_the_split_off`.
@@ -1505,7 +1514,25 @@ Strings (`rs07`):
     - `append_trims_a_session_no_view_holds`.
     - Red with the stub `trim = () => false`.
   - `Transcript.test.tsx`: `following_reader_is_trimmed_reader_scrolled_up_is_not`.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/chat src/state/transcript.paging.test.ts`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/features/chat src/state/transcript.paging.test.ts`; `npm run check`.
+
+> Verified (27–28/11, M21U): assertion RED before implementation; final integrated task Verify
+> 33 files / 402 tests and approved UI-only gate 285 files / 3 485 tests pass, with typecheck,
+> 18 script tests and traceability. HEAD's 285 test files match the gate. Windows partial-CRLF
+> regression has RED/GREEN proof plus 5 878 stable/lossless prefixes. React Profiler, 20 KB / 20 frames:
+> total 786.3 → 127.1 ms, max commit 61.2 → 14.5 ms; finished-paragraph parse count 19 → 1.
+> These are test-renderer times; an overlapped capture was excluded and replaced once after lane R's END.
+> All 16 fresh final-tree screenshots personally viewed (plus 16 originals retained); draft/final child
+> content and geometry match in light/dark × vi/en, with no page errors or global overflow.
+> App-only E2E release build passes on 4e2c0377 (main 99a87a2f integrated); canonical fake unchanged.
+> Official 23:57–00:11 ABAB main/task/main/task: all four complete, cleaned, errors 0, failed emits 0;
+> unchanged judge2 PASS/PASS, second task decides. Task 2: Send max 4.5 ms, terminal p95 30.0 ms,
+> agent p95 419 ms, frame median 41.1 ms, switch max 161.1 ms, IPC over 2 s 0. Raw CHECK exits 1
+> and all five strict budget misses per run remain recorded; this is the CEO's comparative gate,
+> not an absolute-latency PASS. Remote reconnect and interactive permission/question deadlines are
+> unmeasured in the fake recording; hardware IME and screen-reader speech remain manual gaps.
+> Raw logs, hashes, all four metric rows, judge output and process cleanup are in work/m21u/t07a-dev.md
+> and t07a-abab-*.json in the dossier. Own processes and locks 0; no main write or push.
 
 **Review:**
 - Security: the head never hides a command; the risky flag still comes from the core's full input.

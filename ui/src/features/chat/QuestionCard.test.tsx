@@ -17,6 +17,21 @@ import { ChatView } from "./ChatView";
 import { QuestionCard } from "./QuestionCard";
 
 let off: (() => void) | undefined;
+
+// S-RS-15: only the timer may read new state on a tick, not the question/option tree.
+test("countdown_tick_does_not_rerender_the_questions", async () => {
+  setLanguage("en");
+  vi.useFakeTimers();
+  const read = vi.fn(() => "A question that stays put");
+  const question: AskQuestion = { header: "", get question() { return read(); }, options: [], multi_select: false, allow_other: true, secret: false };
+  const request = { seq: 4, at: "t", event: { type: "question_asked" as const, request_id: "q-tick", questions: [question], deadline: new Date(Date.now() + 60_000).toISOString() } };
+  renderWithApi(<QuestionCard sessionId="s-perm" request={request} />, new FakeApi());
+  await act(async () => {});
+  read.mockClear();
+  for (let i = 0; i < 5; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(read).not.toHaveBeenCalled();
+  expect(screen.getByRole("timer")).toHaveTextContent("0:55");
+});
 afterEach(() => {
   off?.();
   off = undefined;

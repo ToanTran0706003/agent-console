@@ -9,13 +9,44 @@ import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { Transcript } from "./Transcript";
 
-const markdown = vi.hoisted(() => ({ renders: 0 }));
+const markdown = vi.hoisted(() => ({ renders: 0, texts: [] as string[] }));
 vi.mock("react-markdown", async importOriginal => {
   const mod = await importOriginal<typeof import("react-markdown")>();
   return { ...mod, default: (props: Parameters<typeof mod.default>[0]) => {
     markdown.renders++;
+    markdown.texts.push(String(props.children));
     return <mod.default {...props} />;
   } };
+});
+
+// S-RS-14: 20 KB over 20 frames; a finished paragraph must never be parsed again.
+test("streaming_reparses_only_the_last_block", async () => {
+  const api = new FakeApi();
+  api.seed.transcripts["s-run"] = [];
+  const durations: number[] = [];
+  renderWithApi(<Profiler id="stream20k" onRender={(_id, _phase, duration) => durations.push(duration)}><Transcript sessionId="s-run" /></Profiler>, api);
+  await act(() => useTranscript.getState().fetch(api, "s-run"));
+  vi.useFakeTimers();
+  const off = wireStores(api);
+  const paragraphs = Array.from({ length: 10 }, (_, i) => (`Paragraph ${i}: ` + "**bold** and words ".repeat(120)).slice(0, 2046));
+  const frameParses: number[] = [];
+  markdown.texts = [];
+  durations.length = 0;
+  try {
+    for (const paragraph of paragraphs) {
+      const middle = Math.floor(paragraph.length / 2);
+      for (const delta of [paragraph.slice(0, middle), paragraph.slice(middle) + "\n\n"]) {
+        const before = markdown.renders;
+        act(() => api.emit("assistant-delta", { session_id: "s-run", id: "stream20k", delta }));
+        act(() => vi.advanceTimersToNextFrame());
+        frameParses.push(markdown.renders - before);
+      }
+    }
+    console.info("M21-T07a profiler", JSON.stringify({ bytes: paragraphs.join("\n\n").length + 2, frames: 20,
+      commits: durations.length, total_ms: durations.reduce((a, b) => a + b, 0), max_ms: Math.max(...durations), durations_ms: durations }));
+    expect(frameParses).toEqual(Array(20).fill(1));
+    for (const paragraph of paragraphs) expect(markdown.texts.filter(text => text.includes(paragraph)), paragraph.slice(0, 20)).toHaveLength(1);
+  } finally { off(); vi.useRealTimers(); }
 });
 
 // S-GL-14

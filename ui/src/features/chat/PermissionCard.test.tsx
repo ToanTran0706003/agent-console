@@ -19,6 +19,59 @@ import { formatCountdown, PermissionCard } from "./PermissionCard";
 
 let off: (() => void) | undefined;
 
+// S-RS-15: a large Write is bounded until the user explicitly expands it.
+test("big_input_shows_its_head_and_all_on_request", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  const request: TranscriptItem = { seq: 4, at: "t", event: { type: "permission_requested", request_id: "req-1",
+    tool: "Write", input: { content: "x".repeat(200_000) }, reason: null, deadline: new Date(Date.now() + 60_000).toISOString() } };
+  const { container } = renderWithApi(<PermissionCard sessionId="s-perm" request={request} />, api);
+  await act(async () => {});
+  const full = '{\n  "content": "' + "x".repeat(200_000) + '"\n}';
+  expect(container.querySelector("pre")?.textContent).toBe('{\n  "content": "' + "x".repeat(3984));
+  const expand = screen.getByRole("button", { name: "Show all (200,019 characters)" });
+  fireEvent.click(expand);
+  expect(container.querySelector("pre")?.textContent).toBe(full);
+  fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(container.querySelector("pre")?.textContent).toHaveLength(4000);
+});
+
+// S-RS-15: cutting between a surrogate pair must not corrupt the input head.
+test("input_head_keeps_a_whole_unicode_character", () => {
+  setLanguage("en");
+  const request: TranscriptItem = { seq: 4, at: "t", event: { type: "permission_requested", request_id: "req-1",
+    tool: "Write", input: { content: "x".repeat(3983) + "🙂" + "y".repeat(100) }, reason: null, deadline: new Date(Date.now() + 60_000).toISOString() } };
+  const { container } = renderWithApi(<PermissionCard sessionId="s-perm" request={request} />, new FakeApi());
+  expect(container.querySelector("pre")?.textContent).toBe('{\n  "content": "' + "x".repeat(3983) + "🙂");
+});
+
+// S-RS-15, S-CH-11: command and plan safety override the display cap.
+test.each(["Bash", "ExitPlanMode"])("shell_command_is_never_cut: %s", tool => {
+  const text = "safe-looking start\n" + "x".repeat(10_000) + "\nimportant ending";
+  const request: TranscriptItem = { seq: 4, at: "t", event: { type: "permission_requested", request_id: "req-1", tool,
+    input: tool === "Bash" ? { command: text } : { plan: text }, reason: null, deadline: new Date(Date.now() + 60_000).toISOString() } };
+  const { container } = renderWithApi(<PermissionCard sessionId="s-perm" request={request} />, new FakeApi());
+  expect(container.querySelector("pre")?.textContent).toBe(text);
+  expect(screen.queryByRole("button", { name: /Show all|Hiện đầy đủ/ })).toBeNull();
+});
+
+// S-RS-15: clock ticks must not rebuild the card or serialise its input/key.
+test("countdown_tick_does_not_rerender_the_card", async () => {
+  setLanguage("en");
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const request: TranscriptItem = { seq: 4, at: "t", event: { type: "permission_requested", request_id: "req-1", tool: "Write",
+    input: { content: "hello" }, reason: null, deadline: new Date(Date.now() + 60_000).toISOString() } };
+  renderWithApi(<PermissionCard sessionId="s-perm" request={request} />, api);
+  await act(async () => {});
+  const stringify = vi.spyOn(JSON, "stringify");
+  try {
+    for (let i = 0; i < 5; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(stringify).not.toHaveBeenCalled();
+    expect(screen.getByRole("timer")).toHaveTextContent("0:55");
+  } finally { stringify.mockRestore(); }
+});
+
 // S-RS-12, S-GL-8
 test("answer_that_never_returns_frees_the_buttons_with_retry", async () => {
   setLanguage("vi");

@@ -72,6 +72,42 @@ function geometry(list: HTMLElement, scrollHeight = 2000) {
   return size;
 }
 
+// S-RS-16: the view trims only when following; scrolling up preserves the loaded rows.
+test("following_reader_is_trimmed_reader_scrolled_up_is_not", () => {
+  show([]);
+  const list = screen.getByTestId("transcript-list");
+  geometry(list);
+  list.scrollTop = 1500;
+  fireEvent.scroll(list);
+  const rows = Array.from({ length: 2300 }, (_, i): TranscriptItem => ({ seq: i + 1, at: "t", event: { type: "notice", text: `row ${i + 1}` } }));
+  act(() => useTranscript.getState().load("s-run", rows));
+  expect(useTranscript.getState().bySession["s-run"]).toHaveLength(2000);
+  expect(useTranscript.getState().bySession["s-run"]?.[0]?.seq).toBe(301);
+  list.scrollTop = 0;
+  fireEvent.scroll(list);
+  act(() => {
+    for (let seq = 2301; seq <= 2601; seq++) useTranscript.getState().append("s-run", { seq, at: "t", event: { type: "notice", text: `row ${seq}` } });
+  });
+  expect(useTranscript.getState().bySession["s-run"]).toHaveLength(2301);
+  expect(useTranscript.getState().bySession["s-run"]?.[0]?.seq).toBe(301);
+  expect(list.scrollTop).toBe(0);
+});
+
+// S-RS-16: asking for earlier rows keeps that history even after returning to the end.
+test("a_reader_who_asked_for_earlier_rows_is_not_trimmed", () => {
+  show(Array.from({ length: 2200 }, (_, i): TranscriptItem => ({ seq: i + 1, at: "t", event: { type: "notice", text: `row ${i + 1}` } })));
+  const list = screen.getByTestId("transcript-list");
+  geometry(list);
+  fireEvent.click(screen.getByRole("button", { name: /^Show \d+ earlier messages$/ }));
+  list.scrollTop = 1500;
+  fireEvent.scroll(list);
+  act(() => {
+    for (let seq = 2201; seq <= 2301; seq++) useTranscript.getState().append("s-run", { seq, at: "t", event: { type: "notice", text: `row ${seq}` } });
+  });
+  expect(useTranscript.getState().bySession["s-run"]).toHaveLength(2301);
+  expect(useTranscript.getState().bySession["s-run"]?.[0]?.seq).toBe(1);
+});
+
 // S-CH-2
 test("renders markdown, notice keys and streaming draft", async () => {
   const api = new FakeApi();

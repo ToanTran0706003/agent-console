@@ -190,6 +190,8 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     if (active === list.ownerDocument.body || (active && list.contains(active))) button.focus({ preventScroll: true });
   }, [openFailed, props.sessionId]);
   const following = useRef(true);
+  const askedEarlier = useRef(false);
+  useLayoutEffect(() => { askedEarlier.current = false; }, [props.sessionId]);
   const [behind, setBehind] = useState<number | null>(null);
   const previousItems = useRef(items);
   const sent = useRef(props.sendCount);
@@ -281,6 +283,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
       releaseAnchor();
       following.current = true;
     }
+    if (following.current && !askedEarlier.current && useTranscript.getState().trim(props.sessionId)) return;
     const saved = anchor.current;
     if (saved && !saved.applied && (prepended || start < saved.start)) {
       if (prepended && blocks.length > limit) setLimit(blocks.length);
@@ -328,7 +331,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
       }
       if (added || behind === null) setBehind(n => (n ?? 0) + added);
     }
-  }, [items, blocks, draft?.text, props.sendCount, chat.scroll_on_send, start, prepended, limit, taskKeys]);
+  }, [items, blocks, draft?.text, props.sessionId, props.sendCount, chat.scroll_on_send, start, prepended, limit, taskKeys]);
 
   const onScroll = () => {
     const list = listRef.current;
@@ -356,6 +359,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const earlier = (retry = false) => {
     const list = listRef.current;
     if (!list || loadingEarlier || (start === 0 && before === undefined)) return;
+    askedEarlier.current = true;
     const button = retry ? retryButton.current : earlierButton.current;
     releaseAnchor();
     const saved = { top: list.scrollTop, height: list.scrollHeight, start, first,
