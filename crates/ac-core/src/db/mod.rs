@@ -43,6 +43,11 @@ impl Db {
 
     /// `path` is the database file, `None` in memory: only a file is backed up before a schema change (S-HD-1).
     fn init(mut conn: Connection, path: Option<&Path>) -> Result<Db> {
+        // S-RS-9: a new database gives free pages back in steps. Set before WAL, which writes the file's header; after
+        // that only a VACUUM can change it (the first Compact of an older database does).
+        if conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 0 {
+            conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;")?;
+        }
         conn.execute_batch(
             "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
         )?;
@@ -63,6 +68,19 @@ impl Db {
     /// The connection. Keep the guard short-lived: every service shares it.
     pub fn conn(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs between two steps of long work (S-RS-9): lets a waiting thread take the connection, then writes the
+    /// step's log back into the file in a hold of its own, so SQLite's automatic checkpoint never runs inside a step.
+    /// The pauses are there because std's `Mutex` is not fair: a loop that locks again at once could keep the
+    /// connection for the whole run.
+    pub(crate) fn between_steps(&self) -> Result<()> {
+        let pause = std::time::Duration::from_millis(1);
+        std::thread::sleep(pause);
+        self.conn()
+            .execute_batch("PRAGMA wal_checkpoint(PASSIVE);")?;
+        std::thread::sleep(pause);
+        Ok(())
     }
 
     /// Serialize host updates with launch registration. Acquire before any connection guard.

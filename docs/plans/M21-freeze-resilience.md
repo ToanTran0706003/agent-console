@@ -549,7 +549,7 @@ Not in this task: the remote start `start_remote_with_io` (`terminal.rs:2748`) a
 **Interfaces:**
 ```rust
 // storage.rs
-pub const COMPACT_STEP_PAGES: u32 = 2_048;  // 8 MiB at 4 KiB pages
+pub const COMPACT_STEP_PAGES: u32 = 512;  // 2 MiB at 4 KiB pages (planned as 2 048; see the NOTE below)
 pub(crate) fn compact_with(db: &Db, dir: &Path, free_bytes: Option<u64>) -> Result<CompactResult>;
 //   auto_vacuum NONE (a database made before M21):
 //     PRAGMA auto_vacuum = INCREMENTAL; VACUUM;  — once, holding the connection as today
@@ -570,7 +570,7 @@ pub(crate) fn delete_transcript_in_batches(db: &Db, session_id: &str) -> Result<
 
 **Latency:** none on the normal path. Compact and delete stop other work for at most one step.
 
-- [ ] **Failing tests** (`// S-RS-9`):
+- [x] **Failing tests** (`// S-RS-9`):
   - `second_compact_never_holds_the_connection_long` (`storage.rs`):
     - setup: 40 MB of deleted rows; a first compact; refill and delete again.
     - assertion: during the second compact, the longest wait of another thread for `db.conn()` is ≤ 50 ms.
@@ -578,7 +578,41 @@ pub(crate) fn delete_transcript_in_batches(db: &Db, session_id: &str) -> Result<
   - `new_database_frees_pages_in_steps`: `PRAGMA auto_vacuum` reads 2. Red: 0.
   - `deleting_a_long_session_lets_other_work_run` (`tests/db_steps.rs`): 50 000 rows; the longest `db.conn()` wait is ≤ 100 ms; afterwards no transcript row and no search row is left. Red: one transaction.
   - **Guards:** `compact_keeps_every_row`, `compact_shrinks_after_delete`, `compact_refused_without_space`, and the S-HD-1 backup tests.
-- [ ] **Verify:** `cargo test -p ac-core --all-features -- storage::`; `cargo test -p ac-core --all-features --test db_steps`; `npm run check`.
+- [x] **Verify:** `cargo test -p ac-core --all-features -- storage::`; `cargo test -p ac-core --all-features --test db_steps`; `npm run check`.
+
+> NOTE (27/11, CEO): red run with the interfaces as stubs (`delete_transcript_in_batches` doing nothing, `init` and
+> `compact_with` as on `main`): `new_database_frees_pages_in_steps` and the extra `first_compact_converts_an_old_database`
+> failed on `auto_vacuum` (0, expected 2), `second_compact_never_holds_the_connection_long` on its wait (257.6 ms) and
+> `deleting_a_long_session_lets_other_work_run` on its wait (586.4 ms); the guards passed. Choices:
+> (1) `COMPACT_STEP_PAGES` is 512, not 2 048. Measured here (SQLite 3.50.4, WAL, 40 MB deleted in front of 10 MB kept),
+> a 2 048-page step held the connection for 88-112 ms: a step that writes more than SQLite's automatic checkpoint
+> (1 000 log pages) also writes the log back while it holds the connection. A 512-page step held it for at most 14 ms.
+> (2) Between two steps or two batches, `Db::between_steps` pauses 1 ms, writes the log back with
+> `wal_checkpoint(PASSIVE)` in a hold of its own, and pauses again. The pauses are there because std's `Mutex` is not
+> fair: a loop that locks again at once could keep the connection from a waiting thread. With the checkpoint, the
+> delete's worst wait fell from 42-61 ms to 22-23 ms.
+> (3) `PRAGMA incremental_vacuum(N)` returns one row per page it frees, and rusqlite's `execute_batch` steps a statement
+> once, so a step freed a single page (the compact test took 35 s). `compact_step` reads every row; the extra test
+> `a_compact_step_gives_back_a_whole_step` pins it.
+> (4) The plan's unverified point: `auto_vacuum = INCREMENTAL` comes before `journal_mode = WAL`, because WAL writes the
+> file's header and after that only a `VACUUM` changes it. `VACUUM` does convert a WAL database
+> (`first_compact_converts_an_old_database`), so the conversion needs no switch to `journal_mode = DELETE`.
+> (5) The loop also ends when a step gives nothing back, so a database the `VACUUM` could not convert never loops.
+> (6) The free-space check stays for every Compact, as `compact_refused_without_space` expects, although only the
+> conversion writes a full copy.
+> (7) The S-HD-5 words in Settings ("other app work waits briefly") stay true and are not changed.
+> (8) Found by the first merge gate (BLOCKED 14:44): `delete` counts a removed worker's spend from its `turn_completed`
+> rows in the same transaction as the session row (S-TEAM-15), and the batches had deleted them first, so
+> `budget_stays_paused_after_worker_removal_and_reopen` counted 60 tokens instead of 100. The batches now keep the
+> `turn_completed` rows for that transaction, found by the start of `event_json` (serde writes the `type` tag first;
+> `append` is the only writer), so no row's JSON is parsed. `db_steps` now makes every 25th row a turn end.
+> (9) `second_compact_never_holds_the_connection_long` lives in `tests/db_steps.rs`, not `storage.rs`: inside the
+> library's 1 700 parallel tests it once measured 85 ms (limit 50) while a step alone holds the connection for at most
+> 14 ms. The two timed tests run there one at a time (a shared lock), the compact one through `Core::storage_compact`.
+> Verify results: `db_steps` 2/2 three times (worst waits 22-26 ms for the compact, limit 50, and 22-23 ms for the
+> delete, limit 100); the whole library suite 1 697/1 697, `--test sessions` 56/56, `--test team_service` 82/82; fmt
+> and clippy (`--workspace --all-targets --all-features -D warnings`) clean; `npm run check` is the merge gate's. T02b
+> has no freeze soak in the plan.
 
 **Review:** the batches delete rows of the session being deleted and nothing else; the first-compact conversion; the S-HD-5 wording.
 
