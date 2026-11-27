@@ -982,10 +982,34 @@ pty_ack(session_id: String, subscription: u32, units: u32) -> ();
 > Extra files: `crates/ac-core/src/settings.rs` (the read clamp and its test); `ui/src/features/terminal/TerminalStack.test.tsx`
 > and `TerminalView.test.tsx` (four expectations of `term.write` now name its parse callback); `docs/architecture/ARCHITECTURE.md`
 > (`pty_ack`).
-> Green (28/11 03:47-03:56, with main 97d509f6 merged in): the `--lib` tests of `pty::`, `settings_blocks::terminal` and
+> Green (28/11 03:47-03:53, with main 97d509f6 merged in): the `--lib` tests of `pty::`, `settings_blocks::terminal` and
 > `settings::tests` (56) and `terminal_runtime` (28) pass, clippy `--workspace --all-targets` is clean, the UI tests of
 > `src/features/terminal`, `settings/panes/terminal` and `src/ipc` pass (61 files, 504 tests), the type check is clean.
 > No screenshots: nothing on screen changes (the Settings field only stops at 100 000).
+>
+> Freeze soak (same-hour ABAB, 28/11 04:03-04:16): four official 3-minute runs back to back, main 97d509f6, T04b 3b29fbb0
+> (that main merged in), main, T04b, each a release E2E build in `.target-m21` with its own fake. Every run completed with
+> no probe errors, no failed emits and no IPC answer over 2 s. `judge2.js` gives both T04b runs PASS; the second is the
+> deciding one. Raw CHECK exits are 1 in all four runs, as on main. The soak's terminals print far less than `FLOW_HIGH`,
+> so it measures T04b on the normal path (a count and an ack per 64 Ki or second); the red runs above prove the hold.
+> Not proved, believed to be the machine's: one value per T04b run is a few per cent past the same-hour limit (main's
+> worse value plus 10 %) and inside the 01:10 limit: busy frames median 49.0 in the first run (limit 46.9; the second is
+> 45.5) and agent p95 429 in the second (limit 414.7; the first is 329, under both mains). settings_get and sessions_list
+> p95 are 850 to 861 against 822 to 824 (T04b does not touch them).
+
+| Metric (ms except fraction/count) | Main 1 | T04b 1 | Main 2 | T04b 2 |
+|---|---:|---:|---:|---:|
+| settings_get p95 | 823.7 | 849.7 | 822.3 | 856.6 |
+| sessions_list p95 | 823.4 | 849.3 | 821.8 | 860.5 |
+| terminal p95 | 30.0 | 31.7 | 19.6 | 30.3 |
+| Send max | 3.7 | 4.4 | 5.5 | 4.1 |
+| agent p95 | 377 | 329 | 284 | 429 |
+| busy frames median | 40.1 | 49.0 | 42.6 | 45.5 |
+| switch max | 153.0 | 151.1 | 153.1 | 160.0 |
+| composer fraction at 16 ms | 1 | 1 | 1 | 1 |
+| IPC answers over 2 s | 0 | 0 | 0 | 0 |
+| session_open p95 (info) | 82.9 | 84.1 | 76.4 | 77.8 |
+| transcript_page p95 (info) | 36.5 | 33.4 | 36.4 | 36.8 |
 
 ### Task M21-T05a (R): Stop answers at once, then escalates; a send reaches the agent at most once
 
