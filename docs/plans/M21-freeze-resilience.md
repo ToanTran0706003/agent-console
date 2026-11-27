@@ -19,10 +19,10 @@ the causes found by two read-only audits and proves with a soak that every budge
   re-attaches by itself; a view that cannot attach says so; flow control; scrollback ≤ 100 000 lines.
 - **Chat** (S-RS-6, 7, 8): Stop answers within 1 s and ends a stuck agent; a silent agent is shown with two ways out;
   exits are seen even when a child keeps stdout open.
-- **Interface** (S-RS-12..25): deadlines with Thử lại on the calls that block the next step; the sent message shows at
+- **Interface** (S-RS-12..26): deadlines with Thử lại on the calls that block the next step; the sent message shows at
   once and a send never stays stuck; markdown by block while streaming; no per-keystroke storage writes; errors isolated
   per part; "Tải lại cửa sổ" that keeps sessions; a heartbeat that offers a reload when the window hangs; plain keys
-  and Ctrl+B typed in a terminal stay in it; the user's own tmux runs in a remote terminal as on a plain login.
+  and Ctrl+B typed in a terminal stay in it; the user's own shell and tmux run in a remote terminal as on a plain login.
 - **Speed** (S-RS-11): the freeze soak proves the budgets and "never slower than `main`".
 
 **Done criteria:**
@@ -33,8 +33,8 @@ the causes found by two read-only audits and proves with a soak that every budge
   (T02a), `write_returns_while_the_pipe_is_blocked` (T03), `a_subscriber_that_fails_is_dropped_and_reported_once` (T04a),
   `stop_answers_while_a_send_waits_for_the_codex_thread` (T05a), `own_message_visible_before_the_core_answers` (T06b),
   `streaming_reparses_only_the_last_block` (T07a), `plain_keys_typed_in_a_terminal_reach_the_terminal` (T09),
-  `pane_shell_drops_the_app_tmux_variables` (T09b).
-- `npm run check` is green, and `node scripts/traceability.mjs --check` passes with S-RS-1..25 covered.
+  `pane_shell_drops_the_app_tmux_variables` (T09b), `blank_pane_starts_the_users_login_shell` (T09c).
+- `npm run check` is green, and `node scripts/traceability.mjs --check` passes with S-RS-1..26 covered.
 
 **Speed budgets** (PERF.md "M21", added by T00):
 
@@ -65,14 +65,15 @@ the causes found by two read-only audits and proves with a soak that every budge
 2.8.4 already in `src-tauri/Cargo.toml`), React 19 + TS, Vitest, the fake agent `crates/ac-core/src/bin/fake_agent.rs`.
 **No new crate, no new windows-sys feature and no npm package.** ARCHITECTURE §1 is unchanged.
 
-**Spec:** `docs/product/SPEC.md` §27 S-RS-1..24 (added by T00; §26 stays reserved for M20) and S-RS-25 (added 27/11
-for T09b). Amended: S-HD-5 (S-RS-9), S-TM-1 (S-RS-5), S-CH-16 (S-RS-17), S-GL-14 (S-RS-18), S-SE-6 (S-RS-23), S-CH-7
-(S-RS-24), S-UB-12 (S-RS-25).
+**Spec:** `docs/product/SPEC.md` §27 S-RS-1..24 (added by T00; §26 stays reserved for M20) and S-RS-25, S-RS-26 (added
+27/11 for T09b, T09c). Amended: S-HD-5 (S-RS-9), S-TM-1 (S-RS-5), S-CH-16 (S-RS-17), S-GL-14 (S-RS-18), S-SE-6
+(S-RS-23), S-CH-7 (S-RS-24), S-UB-12 (S-RS-25), S-VM-10 and S-VM-13 (S-RS-26).
 
 **Source:** the user, 26/11/2026: the freeze request and "phải nhanh, không chậm rì" (dossier
 `~/.claude/dossiers/agent-console/2026-11-26-chong-do/request.md`); the audit in the same folder (`audit.md`); two
 planner drafts (`plan-rust.md`, `plan-ui.md`), merged here with the CEO rulings below. T09b: the user, 27/11/2026
-("dự án mới của tôi có hay dùng tmux", then "cái nào tốt nhất thì làm").
+("dự án mới của tôi có hay dùng tmux", then "cái nào tốt nhất thì làm"). T09c: the user, 27/11/2026, on the
+proposals for tmux and Ubuntu users ("cái nào tốt cho developer thì làm").
 
 ## CEO rulings (26/11/2026)
 
@@ -154,6 +155,7 @@ features). **U** = the UI lane (Codex lead, BOARD prefix `M21U`). **L** = docs a
 | T06b | U | Send: own message at once, "Đang gửi…" after 300 ms, uncertain state, idempotent Gửi lại | T06a, T05a | data · money |
 | T09 | U | Plain keys typed in a terminal stay in it; a card takes the cursor only from an idle box | T10a | – |
 | T09b | U | The user's own tmux in a remote terminal: Ctrl+B reaches it, the app's tmux takes no prefix and leaves no `TMUX` in the pane | T09 | – |
+| T09c | U | A Blank remote terminal starts the user's login shell, not `/bin/sh` | T09b | – |
 | T07a | U | Markdown by block while streaming; permission input head and its own clock; cap on the open session | T06b | data · security |
 | T07b | U | Debounced drafts; width saved on release; terminal theme only on a real change; ledger throttle; meeting grouping | T06b, T09 | data |
 | T08a | U | Errors isolated per part, reset on switch, "Tải lại cửa sổ", global error handlers | T07b | data (reload) |
@@ -167,7 +169,7 @@ features). **U** = the UI lane (Codex lead, BOARD prefix `M21U`). **L** = docs a
   T05a goes first because T06b needs its client id.
   The chains inside it: terminal T02a → T03 → T04a → T04b (they share `pty.rs` and `terminal.rs`); chat T05a → T05b →
   T05c; T01a → T01b. T04a waits for T06a's `deadline.ts`.
-- **W1, U lane** (serial): T06a → T09 → T09b → T06b (after T05a merged, for the client id) → T07a → T07b → T08a → T08b.
+- **W1, U lane** (serial): T06a → T09 → T09b → T09c → T06b (after T05a merged, for the client id) → T07a → T07b → T08a → T08b.
 - **W2:** T10b → T11.
 
 **Verification:** the task's named tests, then `npm run check`, then the 3-minute freeze soak when the task touches a
@@ -1628,6 +1630,66 @@ const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; …"#; // the
 **Review:**
 - Everything that reads the Attach words by position still finds what it expects (`interactive_transport`, tests).
 - Nothing inside the pane reads `TMUX` or `TMUX_PANE`; `scroll_words` and the copy-mode script still pass `-L`.
+
+### Task M21-T09c (U): A remote terminal starts the user's own login shell
+
+**Where it is today:**
+- A Blank Terminal session on a remote host, and so **Terminal nhanh** (S-VM-13), runs `sh -c NATIVE_EXEC sh sh`
+  (`sessions/terminal.rs:444`), and `NATIVE_EXEC`'s `sh)` arm (`:399`) runs `exec /bin/sh` with no login or config
+  files.
+- On Ubuntu `/bin/sh` is dash: ↑ does not bring back the last command, Tab completes nothing, and none of the user's
+  aliases, prompt or PATH (nvm, pyenv, `~/.local/bin`) is there. The user has to type `bash` first in every terminal.
+
+**Files:**
+- `crates/ac-core/src/sessions/terminal.rs`: `NATIVE_EXEC`, the Blank word of the New arm of `remote_words`, and their
+  tests only (the same lines as T09b).
+
+**Depends:** T09b (the same `NATIVE_EXEC`). **Flags:** –.
+
+**Behaviour:**
+- `NATIVE_EXEC`'s `sh)` arm becomes `shell)`, and a Blank pane passes `shell`. It finds the login shell like `ssh`:
+  1. the user's entry in the host's user database (`getent passwd "$(id -u)"`, field 7);
+  2. if that is not an executable file, `$SHELL`;
+  3. if the result is empty, `nologin` or `false`, or still not executable, `/bin/sh`.
+  It then runs `exec "$s" -l`. Nothing else passes `sh` as the tool word (checked on 5a60b7ad), so `sh` now exits 97
+  like any other unknown tool.
+- A login shell reads the user's profile, as over `ssh`: history, Tab completion, aliases, prompt and PATH all work.
+  It starts in the session's work folder; a profile that runs `cd` moves it.
+- Claude and Codex panes, the copy-mode script and every other app command are unchanged: they never use the `shell`
+  arm.
+- **Edges:**
+  - A profile that starts tmux by itself (`[ -z "$TMUX" ] && exec tmux`) now does so, into the user's own server
+    (T09b removed `TMUX`).
+  - zsh's first-run wizard and any message a profile prints show in the terminal, as over `ssh`.
+  - A slow profile only delays that terminal's first prompt.
+- **Benchmark:** `ssh` and `wsl.exe` start the user's own shell from the user database; VS Code's remote terminal and
+  Windows Terminal's WSL profile load the user's shell and its config too.
+
+**Latency:** none on keys or output; the profile runs once, when the pane starts.
+
+**Interfaces:**
+```rust
+// sessions/terminal.rs (after T09b)
+const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" in shell) s=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7); [ -x "$s" ] || s=$SHELL; case "${s##*/}" in ''|nologin|false) s=/bin/sh;; esac; [ -x "$s" ] || s=/bin/sh; exec "$s" -l;; tmux|claude|codex) ;; *) exit 97;; esac; …"#;  // the rest unchanged
+// remote_words(.., RemoteTerminalAction::New, ..) for AgentKind::Blank ends with ["sh", "-c", NATIVE_EXEC, "sh", "shell"]
+```
+
+- [ ] **Failing tests** (`// S-RS-26`), under Git for Windows' sh (`run_sh`; a fake `getent` first on PATH, as
+  `finder_result` does):
+  - `blank_pane_starts_the_users_login_shell`: the fake `getent` names a fake shell that prints its arguments; the
+    `shell` tool runs it with `-l`. Red today: `shell` exits 97.
+  - `blank_pane_falls_back_to_sh_without_a_usable_login_shell`: `getent` gives `/usr/sbin/nologin` and `SHELL` is unset;
+    `/bin/sh -l` runs a command fed on stdin. Red today.
+  - The New-words test (`terminal.rs:6297`, "fixed native executable") expects `shell` for Blank.
+- [ ] **Verify:** `cargo test -p ac-core --all-features -- blank_pane_starts_the_users_login_shell
+  blank_pane_falls_back_to_sh_without_a_usable_login_shell pane_shell_drops_the_app_tmux_variables`; `npm run check`.
+- [ ] **Manual check, by the user**, with T09b's: Terminal nhanh on a WSL or SSH host shows the user's own prompt;
+  ↑ brings back the last command, Tab completes a file name, an alias from `~/.bashrc` works, and `echo $0` prints the
+  user's shell (for example `/bin/bash`).
+
+**Review:**
+- `shell` is the only new arm, and `-l` is its only argument.
+- No word from the session, the host or the settings reaches the shell's name.
 
 ### Task M21-T10b (U): Closing soak
 

@@ -647,3 +647,7 @@ item that changes an earlier one names it. §26 is kept for M20, whose plan is n
   no `TMUX` or `TMUX_PANE` in its pane, so a `tmux` typed in a remote terminal runs the user's own sessions with their
   own config, as on a plain login: it is not refused as nested, and one Ctrl+B reaches it. Copy mode, the wheel and
   **Xoá lịch sử cuộn** keep working.
+- **S-RS-26** The user's own shell (amends S-VM-10 and S-VM-13; asked 27/11/2026). A Blank Terminal session on a remote
+  host, and so **Terminal nhanh**, starts the user's login shell from the host's user database (bash, zsh, …) in the
+  session's work folder, as `ssh` does, so their history, Tab completion, aliases and PATH work. Without a usable one
+  (none, `nologin`, `false`) it starts `/bin/sh`. Claude and Codex sessions and the app's own commands are unchanged.
