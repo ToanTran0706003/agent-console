@@ -415,7 +415,7 @@ Strings (`rs01`):
 | `rs.tool.showLess` | Thu gọn | Show less |
 | `rs.tool.loadFailed` | Không tải được: {title} | Couldn't load it: {title} |
 
-- [ ] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
+- [x] **Failing tests** (`// S-RS-1`, `// S-RS-2`):
   - `wire.resync.test.ts`:
     - `resync_reloads_sessions_open_page_and_queue_once`. Red: no listener, 0 calls.
     - `resync_during_a_reload_runs_one_more_pass`.
@@ -425,12 +425,42 @@ Strings (`rs01`):
     - `capped_diff_shows_all_on_request`.
     - `failed_load_shows_inline_retry`.
     - `row_capped_at_storage_keeps_its_head`: the row comes back with the same marker; the button goes away.
-- [ ] **Verify:** `npm --prefix ui test -- src/state/wire.resync.test.ts src/features/chat/ToolRunGroup.showall.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state/wire.resync.test.ts src/features/chat/ToolRunGroup.showall.test.tsx`; `npm run check`.
 
 **Review:**
 - The button never shows for a text that only contains "… [+" in the middle.
 - The full row is read once per click, never on render.
 - Keyboard: focus stays on the button after loading; the longer text is announced politely.
+
+> NOTE (27/11, CEO): red run with `cappedBy` a stub that returns null and no `window-resync` listener. The six
+> `ToolRunGroup.showall` tests failed on the missing button (`cappedBy` on its first 3). The seven `wire.resync` tests
+> failed on their waits: 0 `sessionsList` calls, an empty queue, the draft still there. The fixture-length guard passed.
+> `rows the window already had do not end the draft being written` first failed on its own precondition: s-run's seed
+> has no `turn_completed`. It now delivers one as an event before the draft and fails red on its wait. It also fails
+> when the `seq > last` check in `reread` is taken out (shown). The live-region assertions were added after the first
+> green run, for the third Review line, and were run red before the region existed.
+> Choices:
+> (1) A resync reads the three things at once and waits for all of them. A read that fails leaves what is shown; the next
+> resync or event brings it up to date. A resync during a pass sets one flag, and the pass then runs once more.
+> (2) The page is merged as `fetch` merges it, through one helper both now use (`mergePage`). Rows older than the page
+> stay when it overlaps them, so a reader who paged back keeps them and `hasMore`; rows newer than the page stay once.
+> `reread` marks nothing read, keeps the status and the unread boundary, and does nothing for a session the store does
+> not hold.
+> (3) The deltas in the frame's buffer when the pass began go once the page is in, unless a newer delta came for that
+> session meanwhile. The draft itself ends only on a row the store did not have that ends it (its final text, the end of
+> the turn, an error, the exit): the rows the window had came as events and did not end it.
+> (4) `sessions.load` keeps a list that is on screen while it is read again, and when that read fails (the error still
+> goes to the caller). Before, every reload hid the sidebar, the needs list and Split view behind their loading state for
+> the length of the read. A first load, and a reload after a failed one, show loading and errors as before.
+> (5) Hiện đầy đủ: every string value of a tool's input that ends with the marker gets its own button (a Write's content,
+> an Edit's old and new text), and a diff that ends with it gets one under its head. n is the head's characters (code
+> points, as the core counts them) without the marker, plus N. The stored row is read on the click only and kept in the
+> component; Thu gọn lets it go. A failure says "Không tải được: {title}" beside Thử lại (the shared `error.retry`
+> words). The button keeps the focus in every state, and the text comes into a polite live region that is already
+> there. A row the core cut when it stored it comes back cut: the button goes, the head stays and takes the focus.
+> Extra files: `ui/src/state/transcript.ts` (`reread` and the shared merge), `ui/src/state/sessions.ts` (the list stays
+> on screen), `ui/src/features/chat/chat.css` (`.tg-cut`, `.tg-more`: the button line in the chat's font, the failure in
+> the error colour; the first screenshots showed it in the code font, uncoloured).
 
 ### Task M21-T02a (R): Terminal output and IPC never wait on another session's start, a kill or the database
 
