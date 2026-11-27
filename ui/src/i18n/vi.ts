@@ -613,7 +613,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "notice.mode.ask": "Chế độ quyền: hỏi trước khi thay đổi",
   "notice.mode.accept_edits": "Chế độ quyền: tự duyệt sửa tệp",
   "notice.mode.plan": "Chế độ quyền: lập kế hoạch trước",
-  "notice.mode.bypass": "Chế độ quyền: bỏ qua kiểm tra quyền. Agent không còn hỏi nữa",
+  "notice.mode.bypass": "Chế độ quyền: bỏ qua kiểm tra quyền, agent không còn hỏi nữa",
   "notice.permission_mode_refused": "Agent không nhận chế độ quyền đó, nên vẫn giữ như cũ",
 
   // the Details pane's tabs and the viewer that takes the main area (S-DT-2, S-DT-3)

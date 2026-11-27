@@ -174,6 +174,12 @@ The app keeps every feature. What changes is how each screen looks, where each c
 
 > NOTE (CEO review r0, 27/11 16:07): Database server keeps “máy chủ” in its six existing keys, with explicit glossary-guard exceptions and the contextual row in `docs/design/GLOSSARY.md`. English panel transparency keeps its meaning; RAM threshold keeps GB; SSH empty copy covers zero configured aliases; backup copy quotes “Missing” and preserves the skipped-worktree reason; the app-data error uses natural English. Appendix B is corrected below.
 
+> NOTE (CEO review r1, 27/11 17:26): The Chat pointer uses “Default permission modes” / “Chế độ quyền mặc định” so the generic “permission mode” search reaches the agents' actual fields first. Keep `AgentModes.test.tsx` unchanged; Appendix B is corrected below.
+
+> NOTE (M20B, 28/11): RED: the UI run had 2 assertion failures in 62 tests (218 glossary violations, including 15 old-tone values on the task base, and the raw base-refresh notice); the Rust guard found six missing keys in each language. Exact GREEN: UI 62/62, Rust source guards 6/6; the later permission-search correction passed 42/42 tests. After integrating M21 through `59b001eb`, full `check.sh` R4 passed: 81 Rust result blocks, 285/285 UI test files, 3487/3487 tests, typecheck, fmt, clippy and traceability. All 310 changed values were read; existing keys, placeholders and M21 test logic are preserved. Rust tray/notification wording was checked; `ui_heartbeat.rs` is not present yet. No runtime, layout, colour or dependency change.
+
+> NOTE (QA, CEO 23:38/23:43/23:45): the CEO ran the FakeApi captures; M20B viewed all 552 originals and eight native-size details. The 124 rail-badge clip reports are accepted. Lazy Database loading, empty-scenario onboarding and ambiguous locators made some captures incomplete; the CEO owns the ten-scene retake on the REVIEW commit, in a separate `T01-r1` folder before merge. Forced colours belongs to T04. Reduced motion, visible focus and synthetic IME checks passed; native Windows IME and screen-reader speech were not tested. The original captures remain unchanged; final QA approval is pending that retake.
+
 **Files:**
 - `ui/src/i18n/vi.ts` and `ui/src/i18n/en.ts`.
 - `ui/src/i18n/settings/*.{vi,en}.ts` and `ui/src/i18n/db/*.{vi,en}.ts`: strings only (the Database strings moved to
@@ -206,10 +212,10 @@ The app keeps every feature. What changes is how each screen looks, where each c
 - **Vietnamese written in Rust** (`src-tauri/src/tray.rs`, `notify.rs`, `ui_heartbeat.rs`) is outside the guard: check
   it against the glossary by hand and list what changed in the NOTE.
 
-- [ ] **Failing tests** (`// S-VI-8`):
+- [x] **Failing tests** (`// S-VI-8`):
   - the two guards, red on today's strings, with the counts listed in the NOTE;
   - `notice_base_refresh_failed_reads_as_a_sentence` (`noticeText`).
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/i18n src/features/chat/group`
   - `cargo test -p ac-core --all-features --test source_guards`
   - `npm run check`
@@ -1301,7 +1307,7 @@ At 3:1:
 | `create.modeMessages` | Tin nhắn | Chat |
 | `state.working` | Đang làm | Đang chạy |
 | `settings.a.permissions` | Quyền thực thi | Chế độ quyền |
-| `settings.c.startModes` | Chế độ khởi động | Chế độ quyền |
+| `settings.c.startModes` | Chế độ khởi động | Chế độ quyền mặc định; en: Default permission modes (CEO review r1) |
 | `settings.e.closeRunning` | Dừng agent đang chạy | Cho ngủ agent đang chạy |
 | `mode.bypass` | Bỏ qua mọi quyền | Bỏ qua kiểm tra quyền |
 | `mode.bypass.badge` | Bỏ qua quyền | Không hỏi |

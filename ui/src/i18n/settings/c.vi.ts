@@ -5,7 +5,7 @@ export default {
   "settings.c.appearance": "Giao diện",
   "settings.c.sending": "Gửi tin nhắn",
   "settings.c.transcript": "Nội dung trò chuyện",
-  "settings.c.startModes": "Chế độ quyền",
+  "settings.c.startModes": "Chế độ quyền mặc định",
   "settings.c.startModesDescription": "Chế độ quyền khi khởi chạy phiên Claude Code và Codex mới. Đổi trong {settings} > {agents}.",
   "settings.c.changeInAgents": "Đổi trong {agents}",
   "settings.c.reset": "Đặt lại",

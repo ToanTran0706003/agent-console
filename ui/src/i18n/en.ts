@@ -631,7 +631,7 @@ export const en = {
   "notice.mode.ask": "Permission mode: ask before changes",
   "notice.mode.accept_edits": "Permission mode: auto-approve file edits",
   "notice.mode.plan": "Permission mode: plan first",
-  "notice.mode.bypass": "Permission mode: bypass permission checks. The agent no longer asks",
+  "notice.mode.bypass": "Permission mode: bypass permission checks; the agent no longer asks",
   "notice.permission_mode_refused": "The agent did not accept that permission mode, so it stays as it was",
 
   // the Details pane's tabs and the viewer that takes the main area (S-DT-2, S-DT-3)
