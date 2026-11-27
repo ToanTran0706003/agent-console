@@ -136,6 +136,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   tmuxRef.current = tmux;
   const [focused, setFocused] = useState(false);
   const [clearArmed, setClearArmed] = useState(false);
+  /** Why the last key write failed (S-RS-3), until a write succeeds; worded at render, in the current language. */
+  const [inputError, setInputError] = useState<{ error: unknown } | null>(null);
   const t = useT();
   const api = useApi();
   const [block] = useSettingsBlock("terminal");
@@ -240,13 +242,33 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     // wheel goes to the program. ponytail: learnt from the scroll reply only; a key resets it, so the next wheel asks again.
     let inCopy = false;
     let alternate = false;
-    // A write or resize to a PTY that has exited rejects: the banner already says so.
+    // S-RS-3: one ptyWrite at a time. Keys typed while one is in flight wait, and go together and in order when it
+    // settles; leaving copy mode goes first in the same chain. A failed write is said in place until one succeeds, except
+    // a write to a PTY that has exited: the banner already says so.
+    let writing = false;
+    let waiting = "";
+    const send = (data: string) => {
+      writing = true;
+      const leave = inCopy ? api.sessionScroll(id, "exit", 1).catch(() => {}) : null;
+      inCopy = false;
+      void (leave ? leave.then(() => api.ptyWrite(id, data)) : api.ptyWrite(id, data))
+        .then(
+          () => { if (live) setInputError(null); },
+          error => { if (live && describeError(error).code !== "pty_exited") setInputError({ error }); },
+        )
+        .finally(() => {
+          writing = false;
+          if (!live || !waiting) return;
+          const next = waiting;
+          waiting = "";
+          send(next);
+        });
+    };
     const write = (data: string) => {
       if (terminalInputBlocked(session.host_id)) return;
       alternate = false;
-      if (!inCopy) { void api.ptyWrite(id, data).catch(() => {}); return; }
-      inCopy = false;
-      void api.sessionScroll(id, "exit", 1).catch(() => {}).then(() => api.ptyWrite(id, data)).catch(() => {});
+      if (writing) waiting += data;
+      else send(data);
     };
     const open = (restart = false) => {
       const generation = attachGeneration.current;
@@ -658,6 +680,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setClearArmed(false); attached.current?.term.focus(); }}>{t("ub24.cancel")}</button>
       </div> : null}
       {session.watchdog_frozen ? <div className="term-exit" role="status">{t("ub23.frozenBanner")}</div> : null}
+      {inputError ? <div className="term-exit bad" role="status">{t("rs03.inputFailed", { title: describeError(inputError.error).title })}</div> : null}
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
           <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(exit.code) })}</span>

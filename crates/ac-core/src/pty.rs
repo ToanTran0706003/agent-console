@@ -1,4 +1,5 @@
 use crate::error::ErrorCode;
+use crate::hosts::maintenance::OperationPermit;
 use crate::{CoreError, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,13 @@ use std::time::{Duration, Instant};
 use ts_rs::TS;
 
 pub const BACKLOG_CAP: usize = 256 * 1024;
+
+/// Keystroke writes a PTY's writer thread keeps waiting behind the one in flight (S-RS-3).
+pub const INPUT_QUEUE: usize = 256;
+/// A write in flight for this long means the program is not reading its input: new keys are refused at once.
+pub const INPUT_STALL: Duration = Duration::from_secs(5);
+/// How long a gated write waits for its turn and its write, as `agents/process.rs` does.
+pub const WRITE_WAIT: Duration = Duration::from_secs(30);
 
 const OUTPUT_INTERVAL: Duration = Duration::from_millis(16);
 const OUTPUT_CAP: usize = 64 * 1024;
@@ -227,10 +235,129 @@ impl Backlog {
     }
 }
 
+/// What a PTY's writer thread is given (S-RS-3).
+enum InputJob {
+    /// Keys and pastes. The keys queued behind it are joined into the same write; the permits go after the write.
+    Keys {
+        data: String,
+        permits: Vec<OperationPermit>,
+    },
+    /// A gated write (a team task): written at most once, and never after its caller gave up (`taken`, as the agents'
+    /// `LineWriter` does).
+    Gated {
+        data: String,
+        taken: Arc<AtomicBool>,
+        reply: mpsc::Sender<Result<()>>,
+    },
+}
+
+/// The way to a PTY's writer thread. The thread ends when this is dropped (the PTY exited, was killed or forgotten) and
+/// its queue is empty, or after a write failed; it then drops the PTY's input.
+struct Input {
+    jobs: mpsc::SyncSender<InputJob>,
+    /// When the write in flight started; `None` while the thread waits for work.
+    busy: Arc<Mutex<Option<Instant>>>,
+    /// The thread's last write failed, so it ended.
+    failed: Arc<AtomicBool>,
+}
+
+impl Input {
+    /// `keep` lives as long as the thread (a test keeps the program's own input open with it).
+    fn spawn(sink: Box<dyn Write + Send>, keep: impl Send + 'static) -> Self {
+        let (jobs, queue) = mpsc::sync_channel(INPUT_QUEUE);
+        let busy = Arc::new(Mutex::new(None));
+        let failed = Arc::new(AtomicBool::new(false));
+        let (writing, failing) = (busy.clone(), failed.clone());
+        std::thread::spawn(move || {
+            let _keep = keep;
+            if let Err(error) = write_input(sink, &queue, &writing) {
+                failing.store(true, Ordering::Release);
+                // never the keys themselves (S-UB-14)
+                tracing::debug!(%error, "terminal input write failed");
+            }
+        });
+        Self { jobs, busy, failed }
+    }
+}
+
+/// The writer thread: one write at a time, with the keys queued behind it joined into the next one. Returns when the
+/// queue is closed and empty, or with the error of a failed write.
+fn write_input(
+    mut sink: Box<dyn Write + Send>,
+    queue: &mpsc::Receiver<InputJob>,
+    busy: &Mutex<Option<Instant>>,
+) -> std::io::Result<()> {
+    let mut write = |data: &str, sent: &mut usize| {
+        *busy.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        let result = crate::proc::write_counted(&mut sink, data.as_bytes(), sent)
+            .and_then(|()| sink.flush());
+        *busy.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        result
+    };
+    let mut next = None;
+    while let Some(job) = next.take().or_else(|| queue.recv().ok()) {
+        match job {
+            InputJob::Keys { mut data, permits } => {
+                let mut held = vec![permits];
+                while let Ok(job) = queue.try_recv() {
+                    match job {
+                        InputJob::Keys {
+                            data: more,
+                            permits,
+                        } => {
+                            data.push_str(&more);
+                            held.push(permits);
+                        }
+                        gated => {
+                            next = Some(gated);
+                            break;
+                        }
+                    }
+                }
+                write(&data, &mut 0)?;
+                drop(held);
+            }
+            InputJob::Gated { data, taken, reply } => {
+                if taken.swap(true, Ordering::AcqRel) {
+                    // its caller gave up: nothing of it is written
+                    continue;
+                }
+                let mut sent = 0;
+                let result = write(&data, &mut sent);
+                let _ = reply.send(result.as_ref().map(|_| ()).map_err(|e| match sent {
+                    0 => CoreError::Process(format!("{}: {e}", crate::agents::UNSENT)),
+                    _ => CoreError::Process(format!("terminal input write was cut short: {e}")),
+                }));
+                result?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn stalled(key: &str) -> CoreError {
+    CoreError::coded(
+        ErrorCode::PtyInputStalled,
+        format!("PTY input stalled: {key}"),
+    )
+}
+
+fn input_failed(key: &str) -> CoreError {
+    CoreError::coded(
+        ErrorCode::PtyInputFailed,
+        format!("PTY input failed: {key}"),
+    )
+}
+
+fn exited(key: &str) -> CoreError {
+    CoreError::coded(ErrorCode::PtyExited, format!("PTY exited: {key}"))
+}
+
 struct Entry {
     info: PtyInfo,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    /// Taken (so the writer thread ends) when the program exits.
+    writer: Mutex<Option<Input>>,
     killer: Mutex<Box<dyn Child + Send + Sync>>,
     /// Kill-on-close job of the program's tree: closing it (kill, forget, app exit or crash) ends what the program
     /// left behind too.
@@ -350,6 +477,11 @@ pub struct PtyManager {
     pub(crate) before_spawn: Mutex<Option<SpawnHook>>,
     #[cfg(test)]
     pub(crate) before_kill: Mutex<Option<SpawnHook>>,
+    /// Test seams: this manager's [`INPUT_STALL`] and [`WRITE_WAIT`].
+    #[cfg(test)]
+    pub(crate) input_stall: Mutex<Duration>,
+    #[cfg(test)]
+    pub(crate) write_wait: Mutex<Duration>,
 }
 
 #[cfg(test)]
@@ -364,6 +496,10 @@ impl PtyManager {
             before_spawn: Mutex::new(None),
             #[cfg(test)]
             before_kill: Mutex::new(None),
+            #[cfg(test)]
+            input_stall: Mutex::new(INPUT_STALL),
+            #[cfg(test)]
+            write_wait: Mutex::new(WRITE_WAIT),
         })
     }
 
@@ -375,6 +511,10 @@ impl PtyManager {
             before_spawn: Mutex::new(None),
             #[cfg(test)]
             before_kill: Mutex::new(None),
+            #[cfg(test)]
+            input_stall: Mutex::new(INPUT_STALL),
+            #[cfg(test)]
+            write_wait: Mutex::new(WRITE_WAIT),
         })
     }
 
@@ -467,7 +607,7 @@ impl PtyManager {
                 title: Some(spec.program),
             },
             master: Mutex::new(Some(pair.master)),
-            writer: Mutex::new(Some(writer)),
+            writer: Mutex::new(Some(Input::spawn(writer, ()))),
             killer: Mutex::new(child),
             job: Mutex::new(job),
             backlog: Mutex::new(Backlog::new(BACKLOG_CAP)),
@@ -598,38 +738,128 @@ impl PtyManager {
         Ok(())
     }
 
+    /// Keys and pastes (S-RS-3): handed to the PTY's writer thread, never waiting for the pipe. Keys refused here never
+    /// reach the terminal: [pty_exited] / [pty_not_found]; [pty_input_stalled] while the write in flight is older than
+    /// [`INPUT_STALL`] or the queue is full; [pty_input_failed] after the thread's last write failed.
     pub fn write(&self, key: &str, data: &str) -> Result<()> {
-        self.write_gated(key, data, &mut || Ok(()))
+        self.write_keys(key, data, Vec::new())
+    }
+
+    /// [`Self::write`] with the host permits the write needs: they are let go after the write itself, as before S-RS-3.
+    pub(crate) fn write_keys(
+        &self,
+        key: &str,
+        data: &str,
+        permits: Vec<OperationPermit>,
+    ) -> Result<()> {
+        let entry = self.entry(key)?;
+        let input = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let input = input
+            .as_ref()
+            .filter(|_| entry.alive.load(Ordering::Acquire))
+            .ok_or_else(|| exited(key))?;
+        if input.failed.load(Ordering::Acquire) {
+            return Err(input_failed(key));
+        }
+        let stall = self.input_stall();
+        if input
+            .busy
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some_and(|since| since.elapsed() >= stall)
+        {
+            return Err(stalled(key));
+        }
+        input
+            .jobs
+            .try_send(InputJob::Keys {
+                data: data.to_owned(),
+                permits,
+            })
+            .map_err(|error| match error {
+                mpsc::TrySendError::Full(_) => stalled(key),
+                mpsc::TrySendError::Disconnected(_) => input_failed(key),
+            })
     }
 
     /// Refusals before the gate (no writer, the program ended) have not handed any bytes off. After the gate, an `Err`
-    /// that `agents::is_unsent` knows put no byte in the terminal; any other may follow a partial write.
+    /// that `agents::is_unsent` knows put no byte in the terminal; any other may follow a partial write. The write
+    /// waits its turn behind the keys before it, at most [`WRITE_WAIT`]; one its caller gave up on is never written.
     pub(crate) fn write_gated(
         &self,
         key: &str,
         data: &str,
         gate: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
-        let entry = self.entry(key)?;
-        let mut writer = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
-        let writer = writer
-            .as_mut()
-            .filter(|_| entry.alive.load(Ordering::Acquire))
-            .ok_or_else(|| CoreError::coded(ErrorCode::PtyExited, format!("PTY exited: {key}")))?;
+        let jobs = {
+            let entry = self.entry(key)?;
+            let input = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
+            input
+                .as_ref()
+                .filter(|_| entry.alive.load(Ordering::Acquire))
+                .ok_or_else(|| exited(key))?
+                .jobs
+                .clone()
+        };
         gate()?;
-        let mut sent = 0;
-        crate::proc::write_counted(writer, data.as_bytes(), &mut sent)
-            .and_then(|()| writer.flush())
-            .map_err(|e| match sent {
-                0 => CoreError::Process(format!("{}: {e}", crate::agents::UNSENT)),
-                _ => e.into(),
-            })
+        let (reply, answer) = mpsc::channel();
+        let taken = Arc::new(AtomicBool::new(false));
+        let queued = jobs.try_send(InputJob::Gated {
+            data: data.to_owned(),
+            taken: taken.clone(),
+            reply,
+        });
+        // the thread may end once the PTY's own sender is gone
+        drop(jobs);
+        if queued.is_err() {
+            return Err(CoreError::Process(format!(
+                "{}: the terminal is not taking input",
+                crate::agents::UNSENT
+            )));
+        }
+        match answer.recv_timeout(self.write_wait()) {
+            Ok(result) => result,
+            // nobody took it, so nobody will write it
+            Err(_) if !taken.swap(true, Ordering::AcqRel) => {
+                Err(CoreError::Process(crate::agents::UNSENT.into()))
+            }
+            Err(_) => Err(CoreError::Process(
+                "terminal input write did not finish".into(),
+            )),
+        }
     }
 
+    #[cfg(test)]
+    fn input_stall(&self) -> Duration {
+        *self.input_stall.lock().unwrap()
+    }
+    #[cfg(not(test))]
+    fn input_stall(&self) -> Duration {
+        INPUT_STALL
+    }
+    #[cfg(test)]
+    fn write_wait(&self) -> Duration {
+        *self.write_wait.lock().unwrap()
+    }
+    #[cfg(not(test))]
+    fn write_wait(&self) -> Duration {
+        WRITE_WAIT
+    }
+
+    /// Stops the PTY's writer thread: the next write fails at once (S-UB-14).
     #[cfg(test)]
     pub(crate) fn close_writer_for_test(&self, key: &str) -> Result<()> {
         self.entry(key)?.writer.lock().unwrap().take();
         Ok(())
+    }
+
+    /// The PTY's keys go to `sink` from now on; the program's own input stays open, unused, while this writer lives.
+    #[cfg(test)]
+    pub(crate) fn writer_for_test(&self, key: &str, sink: Box<dyn Write + Send>) {
+        let entry = self.entry(key).unwrap();
+        let mut input = entry.writer.lock().unwrap();
+        let own = input.take();
+        *input = Some(Input::spawn(sink, own));
     }
 
     pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
@@ -1305,5 +1535,236 @@ mod tests {
         let mut b = Backlog::new(0);
         b.push("ữ🙂");
         assert_eq!(b.snapshot(), "");
+    }
+
+    /// A PTY input pipe for the input tests: it keeps every write call apart, tells `entered` when its first call
+    /// starts, and holds that call until `release` sends or goes away.
+    struct GatedSink {
+        entered: Option<mpsc::Sender<()>>,
+        release: Option<mpsc::Receiver<()>>,
+        writes: Arc<Mutex<Vec<String>>>,
+    }
+    impl Write for GatedSink {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if let Some(entered) = self.entered.take() {
+                let _ = entered.send(());
+            }
+            if let Some(release) = self.release.take() {
+                let _ = release.recv();
+            }
+            self.writes
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(buf).into_owned());
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct GatedPty {
+        manager: Arc<PtyManager>,
+        entered: mpsc::Receiver<()>,
+        release: mpsc::Sender<()>,
+        writes: Arc<Mutex<Vec<String>>>,
+    }
+
+    /// A live `cmd.exe` PTY whose input goes to a [`GatedSink`] instead of the program.
+    #[cfg(windows)]
+    fn gated_pty(key: &str) -> GatedPty {
+        let manager = PtyManager::new();
+        manager
+            .open(
+                key,
+                PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: std::env::temp_dir(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                PtyHooks::none(),
+            )
+            .unwrap();
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        manager.writer_for_test(
+            key,
+            Box::new(GatedSink {
+                entered: Some(entered_tx),
+                release: Some(release_rx),
+                writes: writes.clone(),
+            }),
+        );
+        GatedPty {
+            manager,
+            entered,
+            release,
+            writes,
+        }
+    }
+
+    /// The sink's write calls once what it was given ends with `last` (or after 5 s).
+    fn written_until(writes: &Mutex<Vec<String>>, last: &str) -> Vec<String> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let calls = writes.lock().unwrap().clone();
+            if calls.concat().ends_with(last) || Instant::now() >= deadline {
+                return calls;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    // S-RS-3
+    #[cfg(windows)]
+    #[test]
+    fn write_returns_while_the_pipe_is_blocked() {
+        let pty = gated_pty("blocked");
+        let writing = pty.manager.clone();
+        let (done_tx, done) = mpsc::channel();
+        let keys = std::thread::spawn(move || {
+            let started = Instant::now();
+            let sent = (0..100)
+                .filter(|_| writing.write("blocked", "k").is_ok())
+                .count();
+            let _ = done_tx.send((started.elapsed(), sent));
+        });
+        let answer = done.recv_timeout(Duration::from_secs(2));
+        let _ = pty.release.send(());
+        keys.join().unwrap();
+        pty.manager.kill_all();
+        let (took, sent) = answer.expect("a key waited for the blocked pipe");
+        assert!(
+            took < Duration::from_millis(50),
+            "100 keys took {took:?} behind a blocked pipe"
+        );
+        assert_eq!(sent, 100);
+    }
+
+    // S-RS-3
+    #[cfg(windows)]
+    #[test]
+    fn keys_queued_during_a_write_go_out_as_one_write_in_order() {
+        let pty = gated_pty("join");
+        let writing = pty.manager.clone();
+        let first = std::thread::spawn(move || writing.write("join", "a"));
+        pty.entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        let writing = pty.manager.clone();
+        let (queued_tx, queued) = mpsc::channel();
+        let rest = std::thread::spawn(move || {
+            let result = writing
+                .write("join", "b")
+                .and_then(|()| writing.write("join", "c"));
+            let _ = queued_tx.send(());
+            result
+        });
+        // b and c wait while a is in the pipe
+        let _ = queued.recv_timeout(Duration::from_secs(1));
+        pty.release.send(()).unwrap();
+        first.join().unwrap().unwrap();
+        rest.join().unwrap().unwrap();
+        let calls = written_until(&pty.writes, "c");
+        pty.manager.kill_all();
+        assert_eq!(
+            calls,
+            ["a", "bc"],
+            "keys typed during a write must go out, in order, as the next write"
+        );
+    }
+
+    // S-RS-3
+    #[cfg(windows)]
+    #[test]
+    fn stalled_input_is_refused_fast() {
+        let pty = gated_pty("stall");
+        *pty.manager.input_stall.lock().unwrap() = Duration::from_millis(100);
+        let writing = pty.manager.clone();
+        let first = std::thread::spawn(move || writing.write("stall", "a"));
+        pty.entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+        let writing = pty.manager.clone();
+        let (answer_tx, answer) = mpsc::channel();
+        let late = std::thread::spawn(move || {
+            let started = Instant::now();
+            let result = writing.write("stall", "b");
+            let _ = answer_tx.send((result, started.elapsed()));
+        });
+        let answer = answer.recv_timeout(Duration::from_secs(1));
+        let _ = pty.release.send(());
+        first.join().unwrap().unwrap();
+        late.join().unwrap();
+        pty.manager.kill_all();
+        let (result, took) = answer.expect("a key behind a stalled write waited for it");
+        assert!(
+            matches!(
+                result,
+                Err(CoreError::Coded {
+                    code: ErrorCode::PtyInputStalled,
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+        assert!(
+            took < Duration::from_millis(10),
+            "the refusal took {took:?}"
+        );
+    }
+
+    // S-RS-3, S-UB-5: the writer is busy with keys; a gated write's caller gives up (unsent), and the writer, once
+    // free, never writes it.
+    #[cfg(windows)]
+    #[test]
+    fn a_gated_write_its_caller_gave_up_is_never_written() {
+        let pty = gated_pty("gave-up");
+        *pty.manager.write_wait.lock().unwrap() = Duration::from_millis(100);
+        let writing = pty.manager.clone();
+        let first = std::thread::spawn(move || writing.write("gave-up", "a"));
+        pty.entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        let writing = pty.manager.clone();
+        let (answer_tx, answer) = mpsc::channel();
+        let gated = std::thread::spawn(move || {
+            let _ = answer_tx.send(writing.write_gated("gave-up", "b", &mut || Ok(())));
+        });
+        let answer = answer.recv_timeout(Duration::from_secs(1));
+        pty.release.send(()).unwrap();
+        first.join().unwrap().unwrap();
+        gated.join().unwrap();
+        pty.manager.write("gave-up", "c").unwrap();
+        let calls = written_until(&pty.writes, "c");
+        pty.manager.kill_all();
+        assert_eq!(
+            calls.concat(),
+            "ac",
+            "the writer wrote a gated write whose caller was told it was not sent"
+        );
+        assert!(
+            matches!(&answer, Ok(Err(error)) if crate::agents::is_unsent(error)),
+            "{answer:?}"
+        );
+    }
+
+    // S-RS-3: keys are joined only while a write is in flight; an idle key goes at once, alone.
+    #[cfg(windows)]
+    #[test]
+    fn first_key_after_idle_is_written_at_once() {
+        let pty = gated_pty("idle");
+        pty.release.send(()).unwrap();
+        for (key, calls) in [("a", vec!["a"]), ("b", vec!["a", "b"])] {
+            let started = Instant::now();
+            pty.manager.write("idle", key).unwrap();
+            let seen = written_until(&pty.writes, key);
+            let took = started.elapsed();
+            assert_eq!(seen, calls);
+            assert!(
+                took < Duration::from_millis(50),
+                "an idle key took {took:?} to reach the pipe"
+            );
+        }
+        pty.manager.kill_all();
     }
 }

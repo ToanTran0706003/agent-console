@@ -643,7 +643,7 @@ let core = state::core(&app)?; core.pty_write(&session_id, &data).map_err(|error
 - Keys are joined only while a write is in flight.
 - Proof: `write_returns_while_the_pipe_is_blocked`, plus the soak's key → echo p95 ≤ 50 ms and ≤ baseline.
 
-- [ ] **Failing tests** (`// S-RS-3`):
+- [x] **Failing tests** (`// S-RS-3`):
   - **`pty.rs`, with a gated sink like `GatedSink` in `agents/process.rs`:**
     - `write_returns_while_the_pipe_is_blocked`: 100 writes return in < 50 ms in total. Red: the first write blocks.
     - `keys_queued_during_a_write_go_out_as_one_write_in_order`: the sink sees `["a", "bc"]`. Red: three calls, each blocking.
@@ -657,6 +657,32 @@ let core = state::core(&app)?; core.pty_write(&session_id, &data).map_err(|error
     - `copy_mode_exit_happens_before_the_keys`.
   - **Guards:** `first_key_after_idle_is_written_at_once`, `password_never_logged` and `password_never_logged_ipc_pass_through` (with the new body).
 - [ ] **Verify:** `cargo test -p ac-core --all-features -- pty:: sessions::terminal`; `npm --prefix ui test -- src/features/terminal`; `npm run check`; freeze soak (3 min).
+
+> NOTE (27/11, CEO): red run on the old write path, with only the seams added (`writer_for_test` put a gated sink in
+> place of the writer and kept the program's own input open; `input_stall`, `write_wait`; the three codes). The five
+> new tests failed on their assertions: "a key waited for the blocked pipe: Timeout"; the sink saw `["a", "b", "c"]`;
+> "a key behind a stalled write waited for it: Timeout"; the gated write's caller got no answer and the sink saw
+> `"abc"`; "a keystroke waited 5.01s for the database". The guard `first_key_after_idle_is_written_at_once` passed.
+> UI: three calls `["a", "b", "c"]`; the failed write showed nothing; after a copy-mode exit `b` went before `a`
+> (`["scroll exit", "write b"]`). `key_with_nothing_in_flight_is_sent_at_once` passed, as it does on `main`.
+> Choices:
+> 1. The permits travel in the `Keys` job. `pub fn write(key, data)` stays as planned and passes none; the
+>    crate-private `write_keys(key, data, permits)` takes them (`Core::pty_write`, `TerminalRuntime::write`,
+>    `quick_write`).
+> 2. `write_gated` takes a clone of the queue's sender, runs the gate, then queues. A full queue or an ended thread is
+>    unsent. A gated write cut short reads "terminal input write was cut short" (an I/O error before); `is_unsent` is
+>    false for it, as before.
+> 3. `attach` sets the route before it starts anything. A key during a start, or to an offline remote view, gets
+>    `[pty_not_found]`, not `[pty_not_attached]`.
+> 4. The UI shows no line for `[pty_exited]`: the exit banner says it (the existing test "a write or a resize to a pty
+>    that has exited is not an error to show"; guard `a_write_to_an_exited_pty_adds_no_line`). The reason is worded
+>    when the line renders, so it follows a language change.
+> 5. Titles: vi "Terminal đang không nhận phím", "Đầu vào của terminal đã đóng", "Terminal chưa được mở"; en "The
+>    terminal isn't taking input", "The terminal's input has closed", "The terminal isn't open".
+> 6. Outside the file list: the three titles live in `ui/src/i18n/settings/st08.{vi,en}.ts`, whose type needs every
+>    `error.code.*` (only the status line is in `rs03`); `ui/src/ipc/errorText.ts` and `errorText.test.ts` (the title
+>    map and the code list that `error_codes_have_vi_and_en` reads); the generated `ErrorCode.ts`; TRACEABILITY
+>    (S-RS-3 covered).
 
 **Review:**
 - No typed text in any log.
