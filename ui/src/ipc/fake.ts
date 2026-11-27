@@ -2436,6 +2436,8 @@ export class FakeApi implements Api {
   private moveTo(id: string, state: Session["state"]): Session {
     const session = this.sessionById(id);
     session.state = state;
+    // as in the core: the stall mark (S-RS-7) belongs to a working session only
+    if (state !== "working") delete session.stalled_since;
     session.updated_at = new Date().toISOString();
     this.emit("session-changed", structuredClone(session));
     return structuredClone(session);

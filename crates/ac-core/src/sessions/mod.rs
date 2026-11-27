@@ -62,6 +62,9 @@ struct SessionEvents {
     team_signal: OnceLock<Arc<crate::team::wait::TeamSignal>>,
     // ponytail: the frozen flag is kept in memory and resets when the app restarts.
     watchdog_frozen: Mutex<HashMap<String, (String, HashSet<u32>)>>,
+    /// S-RS-7: since when the agent of each stalled working chat has said nothing (RFC 3339). Memory only, like the
+    /// frozen flag: the app's next start starts every agent again.
+    stalled: Mutex<HashMap<String, String>>,
 }
 
 impl SessionEvents {
@@ -107,6 +110,10 @@ impl SessionEvents {
             .last
             .remove(id);
         self.watchdog_frozen.lock().unwrap().remove(id);
+        self.stalled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
 
     fn set_watchdog_flag(&self, session: &mut Session) {
@@ -115,6 +122,14 @@ impl SessionEvents {
             frozen.remove(&session.id);
         }
         session.watchdog_frozen = frozen.contains_key(&session.id).then_some(true);
+        drop(frozen);
+        // The stall mark, in memory too, belongs to a working session only (S-RS-7): a stop, a sleep, an exit, a
+        // question or the end of the turn clears it with the announcement of that change.
+        let mut stalled = self.stalled.lock().unwrap_or_else(PoisonError::into_inner);
+        if session.state != SessionState::Working {
+            stalled.remove(&session.id);
+        }
+        session.stalled_since = stalled.get(&session.id).cloned();
     }
 }
 
@@ -360,6 +375,7 @@ impl SessionService {
                 inner: sink,
                 team_signal: OnceLock::new(),
                 watchdog_frozen: Mutex::default(),
+                stalled: Mutex::default(),
                 activity: Mutex::new(ActivityEmissions {
                     clock: Arc::new(Instant::now),
                     last: HashMap::new(),
@@ -735,6 +751,7 @@ impl SessionService {
             team_limits: Some(Default::default()),
             reconnect: None,
             watchdog_frozen: None,
+            stalled_since: None,
             switch: Default::default(),
             team,
             id: new_id(),
@@ -992,6 +1009,28 @@ impl SessionService {
         session.reconnect = self.runtime.reconnect_plan(id);
         self.sink.set_watchdog_flag(&mut session);
         Ok(session)
+    }
+
+    /// S-RS-7: marks the working chat session `id` stalled, its agent silent since `since` (RFC 3339), or clears the
+    /// mark (`None`); the window hears of a change. A mark already there keeps its time.
+    pub(crate) fn set_stalled(&self, id: &str, since: Option<String>) {
+        let changed = {
+            let mut stalled = self
+                .sink
+                .stalled
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            match since {
+                Some(_) if stalled.contains_key(id) => false,
+                Some(since) => stalled.insert(id.to_owned(), since).is_none(),
+                None => stalled.remove(id).is_some(),
+            }
+        };
+        if changed {
+            if let Ok(session) = self.get(id) {
+                self.sink.emit(CoreEvent::SessionChanged(session));
+            }
+        }
     }
 
     pub(crate) fn watchdog_frozen_changed(&self, host: &str, id: &str, pids: &[u32], frozen: bool) {
