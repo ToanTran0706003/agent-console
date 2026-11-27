@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use ts_rs::TS;
@@ -128,6 +128,14 @@ pub struct PtyInfo {
     pub title: Option<String>,
 }
 
+/// What `pty_open` gives the view (S-RS-4): the number of its subscription to the terminal's output, which
+/// `pty_detach` and the `pty-lost` event name. None: there is nothing to attach to, and no output will come.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PtyAttach {
+    pub subscription: Option<u32>,
+}
+
 pub struct PtySpec {
     pub program: String,
     pub args: Vec<String>,
@@ -138,7 +146,25 @@ pub struct PtySpec {
 }
 
 type BytesHook = Box<dyn Fn(&[u8]) + Send>;
-type Subscriber = Box<dyn Fn(String) + Send>;
+/// A view's output callback: false when the view did not get the chunk (its channel failed), so it is out of step.
+pub type Subscriber = Box<dyn Fn(String) -> bool + Send>;
+/// Runs once when a view's subscription is dropped because it missed a chunk.
+pub type OnLost = Box<dyn FnOnce() + Send>;
+
+/// `on_data` as a view that never reports a loss (quick terminals, logins and tests).
+pub fn steady(on_data: Box<dyn Fn(String) + Send>) -> Subscriber {
+    Box::new(move |data| {
+        on_data(data);
+        true
+    })
+}
+
+/// The one view a terminal's output goes to.
+struct Subscription {
+    id: u32,
+    on_data: Subscriber,
+    on_lost: Option<OnLost>,
+}
 
 pub struct PtyHooks {
     pub on_bytes: BytesHook,
@@ -363,7 +389,7 @@ struct Entry {
     /// left behind too.
     job: Mutex<crate::proc::JobGuard>,
     backlog: Mutex<Backlog>,
-    subscriber: Mutex<Option<Subscriber>>,
+    subscriber: Mutex<Option<Subscription>>,
     alive: AtomicBool,
 }
 
@@ -376,13 +402,25 @@ impl Entry {
         // with respect to publishing, so attachment neither loses nor repeats bytes.
         let mut backlog = self.backlog.lock().unwrap_or_else(PoisonError::into_inner);
         backlog.push(&data);
-        let subscriber = self
+        let mut subscriber = self
             .subscriber
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         drop(backlog);
-        if let Some(subscriber) = subscriber.as_ref() {
-            subscriber(data);
+        let delivered = match subscriber.as_ref() {
+            Some(subscription) => (subscription.on_data)(data),
+            None => true,
+        };
+        if delivered {
+            return;
+        }
+        // S-RS-4: a view that missed a chunk is dropped at once (the backlog has the chunk) and told once, off the lock
+        let on_lost = subscriber
+            .take()
+            .and_then(|subscription| subscription.on_lost);
+        drop(subscriber);
+        if let Some(on_lost) = on_lost {
+            on_lost();
         }
     }
 
@@ -473,6 +511,9 @@ impl Drop for Reservation<'_> {
 pub struct PtyManager {
     entries: Mutex<HashMap<String, Slot>>,
     settings: Option<Arc<crate::settings::SettingsService>>,
+    /// The number the next view's subscription gets: unique for the app's life, so an old view's detach or loss never
+    /// names a newer view.
+    next_subscription: AtomicU32,
     #[cfg(test)]
     pub(crate) before_spawn: Mutex<Option<SpawnHook>>,
     #[cfg(test)]
@@ -492,6 +533,7 @@ impl PtyManager {
         Arc::new(Self {
             entries: Mutex::new(HashMap::new()),
             settings: None,
+            next_subscription: AtomicU32::new(1),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
             #[cfg(test)]
@@ -507,6 +549,7 @@ impl PtyManager {
         Arc::new(Self {
             entries: Mutex::new(HashMap::new()),
             settings: Some(settings),
+            next_subscription: AtomicU32::new(1),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
             #[cfg(test)]
@@ -712,30 +755,82 @@ impl PtyManager {
         Ok(())
     }
 
+    /// Makes `on_data` the terminal's one view, which never reports a loss, and returns the backlog.
     pub fn subscribe(&self, key: &str, on_data: Box<dyn Fn(String) + Send>) -> Result<String> {
+        self.replace_subscription(
+            key,
+            Subscription {
+                id: self.next_subscription.fetch_add(1, Ordering::Relaxed),
+                on_data: steady(on_data),
+                on_lost: None,
+            },
+        )
+    }
+
+    /// The view before it goes without a word: a newer view of the same terminal replaces it.
+    fn replace_subscription(&self, key: &str, subscription: Subscription) -> Result<String> {
         let entry = self.entry(key)?;
         let backlog = entry.backlog.lock().unwrap_or_else(PoisonError::into_inner);
         *entry
             .subscriber
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(on_data);
+            .unwrap_or_else(PoisonError::into_inner) = Some(subscription);
         Ok(backlog.snapshot())
     }
 
     /// Gives `on_data` the backlog and then the live output, in that order, with no gap and no repeat: output that
-    /// arrives while the backlog is being handed over waits for it.
-    pub fn watch(&self, key: &str, on_data: Box<dyn Fn(String) + Send>) -> Result<()> {
+    /// arrives while the backlog is being handed over waits for it. Returns the number of the view's subscription, which
+    /// replaces any before it.
+    pub fn watch(&self, key: &str, on_data: Subscriber, on_lost: OnLost) -> Result<u32> {
+        let id = self.next_subscription.fetch_add(1, Ordering::Relaxed);
         let sink = Arc::new(Mutex::new(on_data));
         let backlog_turn = sink.lock().unwrap_or_else(PoisonError::into_inner);
         let live = sink.clone();
-        let backlog = self.subscribe(
+        let backlog = self.replace_subscription(
             key,
-            Box::new(move |data| (live.lock().unwrap_or_else(PoisonError::into_inner))(data)),
+            Subscription {
+                id,
+                on_data: Box::new(move |data| {
+                    (live.lock().unwrap_or_else(PoisonError::into_inner))(data)
+                }),
+                on_lost: Some(on_lost),
+            },
         )?;
-        if !backlog.is_empty() {
-            backlog_turn(backlog);
+        if !backlog.is_empty() && !backlog_turn(backlog) {
+            // The view missed the backlog: as a missed chunk, once. Live output waiting for this turn holds the
+            // subscriber lock, so the turn ends first; that output may find the loss first.
+            drop(backlog_turn);
+            let lost = self.take_subscription(key, id);
+            if let Some(on_lost) = lost.and_then(|subscription| subscription.on_lost) {
+                on_lost();
+            }
         }
+        Ok(id)
+    }
+
+    /// Ends the view's subscription `subscription` only: a newer view that replaced it stays (S-RS-4). A terminal
+    /// already gone has nothing to end.
+    pub fn detach(&self, key: &str, subscription: u32) -> Result<()> {
+        // it ends without a word, dropped once the slot's lock is let go
+        drop(self.take_subscription(key, subscription));
         Ok(())
+    }
+
+    /// Takes subscription `id` out of the terminal's view slot if it is still there: a newer one stays.
+    fn take_subscription(&self, key: &str, id: u32) -> Option<Subscription> {
+        let entry = self.entry(key).ok()?;
+        let mut subscriber = entry
+            .subscriber
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if subscriber
+            .as_ref()
+            .is_some_and(|subscription| subscription.id == id)
+        {
+            subscriber.take()
+        } else {
+            None
+        }
     }
 
     /// Keys and pastes (S-RS-3): handed to the PTY's writer thread, never waiting for the pipe. Keys refused here never
@@ -1485,6 +1580,151 @@ mod tests {
         }));
         manager.kill_all();
         assert!(result.is_ok(), "subscriber panic poisoned PTY operations");
+    }
+
+    /// A terminal whose program has ended, so the chunks a test publishes are its only output from then on.
+    #[cfg(windows)]
+    fn ended_pty(key: &str) -> (Arc<PtyManager>, Arc<Entry>) {
+        let manager = PtyManager::new();
+        let (exited, ended) = mpsc::channel();
+        manager
+            .open(
+                key,
+                PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/C".into(), "exit 0".into()],
+                    cwd: std::env::temp_dir(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                PtyHooks {
+                    on_bytes: Box::new(|_| {}),
+                    on_exit: Box::new(move |_| {
+                        let _ = exited.send(());
+                    }),
+                },
+            )
+            .unwrap();
+        ended.recv_timeout(Duration::from_secs(10)).unwrap();
+        let entry = manager.entry(key).unwrap();
+        (manager, entry)
+    }
+
+    /// A view that keeps all it is given.
+    #[cfg(windows)]
+    fn keeper() -> (Arc<Mutex<String>>, Subscriber) {
+        let kept = Arc::new(Mutex::new(String::new()));
+        let sink = kept.clone();
+        (
+            kept,
+            Box::new(move |data| {
+                sink.lock().unwrap().push_str(&data);
+                true
+            }),
+        )
+    }
+
+    // S-RS-4
+    #[cfg(windows)]
+    #[test]
+    fn detach_drops_only_its_own_subscription() {
+        let (manager, entry) = ended_pty("detach");
+        let (older, first_view) = keeper();
+        let (newer, second_view) = keeper();
+        let first = manager
+            .watch("detach", first_view, Box::new(|| {}))
+            .unwrap();
+        let second = manager
+            .watch("detach", second_view, Box::new(|| {}))
+            .unwrap();
+        assert_ne!(first, second);
+        // the older view's unmount comes after the newer view's open: the newer view keeps the output
+        manager.detach("detach", first).unwrap();
+        entry.publish("<kept>".into());
+        assert!(newer.lock().unwrap().ends_with("<kept>"));
+        assert!(!older.lock().unwrap().contains("<kept>"));
+        manager.detach("detach", second).unwrap();
+        entry.publish("<after>".into());
+        assert!(
+            !newer.lock().unwrap().contains("<after>"),
+            "a detached view still gets the output"
+        );
+        // nothing is lost for the next view: the backlog has it
+        let backlog = manager.subscribe("detach", Box::new(|_| {})).unwrap();
+        assert!(backlog.ends_with("<kept><after>"));
+        // a terminal already gone has nothing to end
+        manager.forget("detach").unwrap();
+        manager.detach("detach", second).unwrap();
+    }
+
+    // S-RS-4
+    #[cfg(windows)]
+    #[test]
+    fn a_subscriber_that_fails_is_dropped_and_reported_once() {
+        let (manager, entry) = ended_pty("lost");
+        let calls = Arc::new(AtomicU32::new(0));
+        let lost = Arc::new(AtomicU32::new(0));
+        let (counted, reported) = (calls.clone(), lost.clone());
+        manager
+            .watch(
+                "lost",
+                // the view's channel fails on its third chunk (the backlog's turn, if any, is one)
+                Box::new(move |_| counted.fetch_add(1, Ordering::SeqCst) + 1 != 3),
+                Box::new(move || {
+                    reported.fetch_add(1, Ordering::SeqCst);
+                }),
+            )
+            .unwrap();
+        for chunk in ["<1>", "<2>", "<3>", "<4>"] {
+            entry.publish(chunk.into());
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            3,
+            "a view that missed a chunk was given more"
+        );
+        assert_eq!(lost.load(Ordering::SeqCst), 1);
+        let backlog = manager.subscribe("lost", Box::new(|_| {})).unwrap();
+        assert!(
+            backlog.ends_with("<1><2><3><4>"),
+            "the backlog lost what the view missed"
+        );
+    }
+
+    // S-RS-4: the guard. A view that opens again while the output goes on gets the backlog and then the live output,
+    // with no chunk missing and none twice.
+    #[cfg(windows)]
+    #[test]
+    fn reattach_replays_the_backlog_without_gap_or_repeat() {
+        let (manager, entry) = ended_pty("reattach");
+        let (_, first_view) = keeper();
+        let first = manager
+            .watch("reattach", first_view, Box::new(|| {}))
+            .unwrap();
+        entry.publish("<one>".into());
+        manager.detach("reattach", first).unwrap();
+        // nobody watches: only the backlog keeps this
+        entry.publish("<two>".into());
+        let (again, second_view) = keeper();
+        let publisher = {
+            let entry = entry.clone();
+            std::thread::spawn(move || {
+                for at in 0..200 {
+                    entry.publish(format!("<live{at}>"));
+                }
+            })
+        };
+        manager
+            .watch("reattach", second_view, Box::new(|| {}))
+            .unwrap();
+        publisher.join().unwrap();
+        let seen = again.lock().unwrap().clone();
+        let start = seen.find("<one>").expect("the backlog was replayed");
+        let expected: String = std::iter::once("<one><two>".to_owned())
+            .chain((0..200).map(|at| format!("<live{at}>")))
+            .collect();
+        assert_eq!(&seen[start..], expected);
     }
 
     #[test]

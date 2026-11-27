@@ -244,6 +244,7 @@ fn main() {
             commands::sessions::session_permission,
             commands::sessions::session_peek,
             commands::pty::pty_open,
+            commands::pty::pty_detach,
             commands::pty::pty_write,
             commands::pty::pty_resize,
             commands::pty::pty_list,

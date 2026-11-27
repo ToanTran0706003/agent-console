@@ -399,7 +399,8 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_stop` | `id` | `()` | M4 |
 | `session_permission` | `id, request_id, decision: PermissionDecision` | `()` | M4 |
 | `session_sleep` / `session_wake` | `id` | `Session` | M4 |
-| `pty_open` | `session_id, cols, rows, on_data: Channel<PtyChunk>` | `()` | M3 |
+| `pty_open` | `session_id, cols, rows, on_data: Channel<PtyChunk>, restart: Option<bool>` | `PtyAttach { subscription: Option<u32> }` (`None`: an owned remote session that is not running; nothing to attach to) | M3, M21-T04a |
+| `pty_detach` | `session_id, subscription: u32` | `()`: ends that subscription only, never a newer view's; through the input route, no database | M21-T04a |
 | `pty_write` | `session_id, data: String` | `()` | M3 |
 | `pty_resize` | `session_id, cols, rows` | `()` | M3 |
 | `git_status` | `session_id` | `GitStatus` | M6 |
@@ -427,6 +428,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |
 | `login-ended` | `{ login_id, code: Option<i32> }` | a sign-in terminal ended (`code` is `None` when it was cancelled) |
+| `pty-lost` | `{ subscription: u32 }` | a chunk of a terminal's output did not reach the view (its channel send failed): that subscription ended, once; the view opens again (S-RS-4) |
 | `window-visible` | `bool` | Main window visibility changes: false on minimise or successful tray hide, true on restore or tray show (including a second launch); deduplicated across resize, focus and tray hooks (S-BG-8). |
 
 PTY output does **not** go through events; it uses the `Channel<PtyChunk>` given to `pty_open` (`PtyChunk { data: String }`, UTF-8 lossy).

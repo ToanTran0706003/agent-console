@@ -780,7 +780,8 @@ impl LoginService {
                 }),
             },
         )?;
-        self.pty.watch(&key(&id), on_data)?;
+        self.pty
+            .watch(&key(&id), crate::pty::steady(on_data), Box::new(|| {}))?;
         drop(attaching);
         Ok(id)
     }

@@ -109,6 +109,8 @@ test.each(["before", "after"] as const)("local_terminal_spawn_replays_backlog_on
     } else {
       onData("AB");
     }
+    // as the core answers: the number of this view's subscription (S-RS-4)
+    return { subscription: subscribers.length };
   });
 
   await show(id);
@@ -158,6 +160,7 @@ test("overlapping_opens_leave_the_newest_subscriber_live", async () => {
       await first;
     }
     subscriber = onData;
+    return { subscription: calls };
   });
 
   await show(id);

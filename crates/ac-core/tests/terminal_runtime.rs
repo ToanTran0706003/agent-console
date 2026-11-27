@@ -803,7 +803,7 @@ fn open_shell_keeps_chat_state_and_transcript() {
     assert!(t.core.sessions.open(&s.id, 0).unwrap().items.is_empty());
 }
 
-type OnData = Box<dyn Fn(String) + Send>;
+type OnData = Box<dyn Fn(String) -> bool + Send>;
 
 /// What `attach` hands the UI: everything lands in the returned string.
 fn collector() -> (Arc<Mutex<String>>, OnData) {
@@ -811,7 +811,10 @@ fn collector() -> (Arc<Mutex<String>>, OnData) {
     let sink = out.clone();
     (
         out,
-        Box::new(move |data| sink.lock().unwrap().push_str(&data)),
+        Box::new(move |data| {
+            sink.lock().unwrap().push_str(&data);
+            true
+        }),
     )
 }
 
@@ -823,7 +826,10 @@ fn chat_session_terminal_tab_is_a_shell_and_keeps_state() {
     let before = t.core.sessions.get(&s.id).unwrap();
     let events = t.sink.events().len();
     let (out, on_data) = collector();
-    t.core.terminal.attach(&s, 80, 24, on_data).unwrap();
+    t.core
+        .terminal
+        .attach(&s, 80, 24, on_data, Box::new(|| {}))
+        .unwrap();
     assert!(t.core.pty.is_alive(&format!("{}:shell", s.id)));
     // the output differs from the typed text, so it only shows when the shell ran the command
     t.core
@@ -854,7 +860,13 @@ fn attach_after_exit_restarts() {
     let (out, on_data) = collector();
     t.core
         .terminal
-        .attach(&t.core.sessions.get(&s.id).unwrap(), 100, 30, on_data)
+        .attach(
+            &t.core.sessions.get(&s.id).unwrap(),
+            100,
+            30,
+            on_data,
+            Box::new(|| {}),
+        )
         .unwrap();
     assert!(t.core.pty.is_alive(&s.id));
     t.core
@@ -886,7 +898,10 @@ fn attach_replays_the_backlog_to_a_later_viewer() {
             .contains("backlog-ok")
     });
     let (out, on_data) = collector();
-    t.core.terminal.attach(&s, 80, 24, on_data).unwrap();
+    t.core
+        .terminal
+        .attach(&s, 80, 24, on_data, Box::new(|| {}))
+        .unwrap();
     // delivered inside `attach`, before it returns; live output follows it
     assert!(out.lock().unwrap().contains("backlog-ok"));
     t.core
@@ -906,7 +921,10 @@ fn the_startup_cursor_query_is_answered_by_the_core_and_never_shown_to_a_viewer(
         t.core.sessions.get(&s.id).unwrap().state == SessionState::WaitingInput
     });
     let (out, on_data) = collector();
-    t.core.terminal.attach(&s, 80, 24, on_data).unwrap();
+    t.core
+        .terminal
+        .attach(&s, 80, 24, on_data, Box::new(|| {}))
+        .unwrap();
     let shown = out.lock().unwrap().clone();
     // ConPTY opens with ESC[6n; the core has replied already, so a viewer that saw it would reply a second time
     assert!(
@@ -934,9 +952,12 @@ fn a_viewer_that_answers_every_query_does_not_make_the_shell_eat_its_first_key()
         if let Some(pty) = pty.upgrade().filter(|_| data.contains("\u{1b}[6n")) {
             pty.write(&key, "\u{1b}[1;1R").unwrap();
         }
-        collect(data);
+        collect(data)
     });
-    t.core.terminal.attach(&s, 80, 24, viewer).unwrap();
+    t.core
+        .terminal
+        .attach(&s, 80, 24, viewer, Box::new(|| {}))
+        .unwrap();
     std::thread::sleep(Duration::from_millis(500));
     t.core
         .terminal
@@ -966,7 +987,7 @@ fn write_and_resize_use_the_sessions_own_key() {
     assert!(t.core.terminal.resize(&chat, 90, 25).is_err());
     t.core
         .terminal
-        .attach(&chat, 80, 24, Box::new(|_| {}))
+        .attach(&chat, 80, 24, Box::new(|_| true), Box::new(|| {}))
         .unwrap();
     t.core.terminal.write(&chat, "").unwrap();
     t.core.terminal.resize(&chat, 90, 25).unwrap();

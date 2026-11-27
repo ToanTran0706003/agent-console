@@ -107,6 +107,11 @@ function isFindShortcut(e: KeyboardEvent) {
 const MOUSE_MODES = new Set([1000, 1002, 1003, 1005, 1006, 1015]);
 const CLEAR_ARM_MS = 4000;
 
+/** The session's PTY runs or is starting: an open attaches to it, where in any other state it would start one. */
+function runs(state: Session["state"]) {
+  return state === "starting" || state === "waiting_input" || state === "working" || state === "needs_permission";
+}
+
 /** S-UB-13: the countdown to the next automatic reconnect, with Thử ngay and Dừng tự nối. */
 function ReconnectCard({ session }: { session: Session }) {
   const t = useT();
@@ -155,6 +160,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     term: Terminal;
     fit(): void;
     open(restart?: boolean): Promise<void>;
+    reopen(): void;
     find(query: string, previous?: boolean, incremental?: boolean): void;
     clearFind(): void;
     refreshFindTheme(): void;
@@ -166,6 +172,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   const [attention, setAttention] = useState(false);
   // the exit the user restarted over: a later exit is another item, so the banner can come back
   const [restartedOver, setRestartedOver] = useState<number | null>(null);
+  // S-RS-4: why the view shows no terminal: nothing to attach to, or the words of an open that failed or timed out
+  const [openProblem, setOpenProblem] = useState<"not_running" | { title: string } | null>(null);
   const exit = lastExit(useTranscript(s => s.bySession[id]));
   const previousState = useRef(session.state);
   const attachGeneration = useRef(0);
@@ -234,10 +242,14 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     let resizeTimer: number | undefined;
     let lastOpen: { generation: number; result: Promise<void> } | undefined;
     // The core keeps one data subscriber per PTY and sets it when an open ends, so opens of this view run one after another:
-    // a slower older open ending last would leave the old callback, whose data the token check drops.
-    // ponytail: an open the core never answers would hold back later opens of this view; add a timeout if that is ever seen.
+    // a slower older open ending last would leave the old callback, whose data the token check drops. An open the core
+    // never answers gives up after its deadline (S-RS-4), so it holds the next one back for that long at most.
     let openChain: Promise<unknown> = Promise.resolve();
     let firstSuccessfulOpen = Infinity;
+    // S-RS-4: the subscription this view's last open got, and the ones the window heard `pty-lost` for that this view did
+    // not know yet: the loss of an open's own backlog can come before the open's answer.
+    let subscription: number | null = null;
+    const lostBefore = new Set<number>();
     // What the last tmux scroll reported (S-UB-12): copy mode is left before a key goes in; on the alternate screen the
     // wheel goes to the program. ponytail: learnt from the scroll reply only; a key resets it, so the next wheel asks again.
     let inCopy = false;
@@ -298,23 +310,44 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
           }, restart);
         })
         .then(
-          () => {
+          attach => {
             firstSuccessfulOpen = Math.min(firstSuccessfulOpen, token);
             // The core gives the pty the size it was opened with when the open ends, and a resize sent before then finds no pty:
             // a fit that changed the grid meanwhile (a renderer swap, a resized window) is told again now, once.
             if (live && (term.cols !== cols || term.rows !== rows)) void api.ptyResize(id, term.cols, term.rows).catch(() => {});
+            const got = attach?.subscription ?? null;
+            // S-RS-4: an answer for a view that went, or that a newer open of this view replaced, ends its subscription
+            // (the core ends it only if no newer view's replaced it)
+            if (!live || token !== openToken.current) {
+              if (got !== null && got !== subscription) void api.ptyDetach(id, got).catch(() => {});
+              return;
+            }
+            subscription = got;
+            setOpenProblem(attach && got === null ? "not_running" : null);
+            const lostAlready = got !== null && lostBefore.has(got);
+            lostBefore.clear();
+            if (lostAlready) reopen();
           },
           e => {
             if (lastOpen?.result === result) lastOpen = undefined;
             // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
             const error = describeError(e);
             const limit = /^Too many terminals open \(limit (\d+)\)/.exec(error.detail)?.[1];
-            flash(limit ? { ...error, title: translate.current("terminal.tooMany", { n: limit }) } : error);
+            const said = limit ? { ...error, title: translate.current("terminal.tooMany", { n: limit }) } : error;
+            flash(said);
+            // S-RS-4: and in place, with a way to try again, as the toast goes after a few seconds
+            if (live && token === openToken.current) setOpenProblem({ title: said.title });
           },
         );
       lastOpen = { generation, result };
       openChain = result.catch(() => {});
       return result;
+    };
+    /** A new open of this view, not the one before it shared. */
+    const reopen = () => {
+      if (!live) return;
+      attachGeneration.current++;
+      void open();
     };
     const refit = () => {
       if (isHidden.current) return;
@@ -369,7 +402,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
         if (live && latest === request) unavailable(mode);
       }
     };
-    attached.current = { term, open, find, clearFind, refreshFindTheme, setGpu, fit: refit };
+    attached.current = { term, open, reopen, find, clearFind, refreshFindTheme, setGpu, fit: refit };
     void setGpu(current.current.gpu);
     const contrastChanged = () => void setGpu(current.current.gpu);
     contrast.addEventListener("change", contrastChanged);
@@ -427,6 +460,16 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     const offCompletion = api.on("transcript-appended", ({ session_id, item }) => {
       if (session_id === id && item.event.type === "turn_completed" && current.current.attention_highlight && !pane.current?.contains(document.activeElement)) setAttention(true);
     });
+    // S-RS-4: the view opens again when it missed output: the core ended its subscription after a chunk did not reach it,
+    // or events were dropped on their way to the window (S-RS-1). The backlog then replaces the screen. Only while the
+    // session runs (`previousState` holds the state last rendered): an open starts a PTY that is not running, so a resync
+    // must not wake a sleeping session or restart one that exited, whose banner has Restart for that.
+    const reopenRunning = () => { if (runs(previousState.current)) reopen(); };
+    const offLost = api.on("pty-lost", ({ subscription: lost }) => {
+      if (lost === subscription) reopenRunning();
+      else lostBefore.add(lost);
+    });
+    const offResync = api.on("window-resync", reopenRunning);
     const paste = (e: MouseEvent) => {
       if (isHidden.current) return;
       if (e.type === "contextmenu" && e.ctrlKey) return;
@@ -523,9 +566,13 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     if (!isHidden.current) term.focus();
 
     return () => {
-      // ponytail: The PTY channel cannot be detached here. Follow-up: cancellable attach per view.
       live = false;
       attached.current = null;
+      offLost();
+      offResync();
+      // S-RS-4: the view went, and so does its subscription: dead views stop costing window messages. An open still on
+      // its way ends its own when it answers.
+      if (subscription !== null) void api.ptyDetach(id, subscription).catch(() => {});
       window.clearTimeout(resizeTimer);
       observer.disconnect();
       themeObserver.disconnect();
@@ -559,7 +606,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     if (before === session.state) return;
     previousState.current = session.state;
     const starting = session.state === "starting" || session.state === "waiting_input";
-    const running = starting || session.state === "working" || session.state === "needs_permission";
+    const running = runs(session.state);
     const replaced = before === "sleeping" || before === "exited" || before === "disconnected" || (before === "error" && starting);
     if (running && replaced) {
       // Sleep can be reported while the old PTY still accepts attaches. Wake needs a fresh subscription.
@@ -634,6 +681,18 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
 
   const showExit = session.mode === "terminal" && (session.state === "exited" || session.state === "error") && exit !== null && exit.seq !== restartedOver;
 
+  // S-RS-4: the exit banner says it already, with its own Restart, when the program that ran there ended; so does the
+  // reconnect card while it counts down to its next try
+  const reconnecting = session.state === "disconnected" && !!session.reconnect;
+  const shownProblem = openProblem === "not_running" && (showExit || reconnecting) ? null : openProblem;
+
+  function retryOpen() {
+    setOpenProblem(null);
+    attached.current?.reopen();
+    // the click left the focus on the button, which has gone
+    attached.current?.term.focus();
+  }
+
   function restart() {
     if (!exit) return;
     setRestartedOver(exit.seq);
@@ -681,6 +740,12 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       </div> : null}
       {session.watchdog_frozen ? <div className="term-exit" role="status">{t("ub23.frozenBanner")}</div> : null}
       {inputError ? <div className="term-exit bad" role="status">{t("rs03.inputFailed", { title: describeError(inputError.error).title })}</div> : null}
+      {shownProblem !== null ? (
+        <div className={`term-exit${shownProblem === "not_running" ? "" : " bad"}`} role="status">
+          <span>{shownProblem === "not_running" ? t("rs04.notRunning") : t("rs04.openFailed", { title: shownProblem.title })}</span>
+          <button type="button" className="btn btn-default btn-sm" onClick={retryOpen}>{t("error.retry")}</button>
+        </div>
+      ) : null}
       {showExit ? (
         <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
           <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(exit.code) })}</span>

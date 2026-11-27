@@ -3,6 +3,8 @@ import type { Api } from "./api";
 export const DEADLINE_MS = {
   sessionOpen: 10_000, sessionTranscriptPage: 10_000, sessionPermission: 10_000,
   sessionAnswerQuestion: 10_000,
+  // S-RS-4: a terminal open the core never answers no longer holds the view back
+  ptyOpen: 10_000,
   // Ruling 8: reconnect can wait 60 seconds for an old terminal tracker.
   sessionReconnect: 60_000,
 } as const satisfies Partial<Record<keyof Api, number>>;
