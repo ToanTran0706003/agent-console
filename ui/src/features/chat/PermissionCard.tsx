@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
@@ -16,6 +16,19 @@ import "./permission.css";
 export function formatCountdown(msLeft: number): string {
   const seconds = Math.max(0, Math.ceil(msLeft / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export const PERM_INPUT_HEAD = 4_000;
+
+export function Countdown({ deadline, labelKey }: { deadline: string; labelKey: "perm.countdown" | "ask.countdown" }): JSX.Element {
+  const t = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  return <span className="pcd" role="timer">{t(labelKey, { mmss: formatCountdown(Date.parse(deadline) - now) })}</span>;
 }
 
 /** What the tool was asked to do, as the card shows it: a shell command as it is, any other input as indented JSON. */
@@ -82,11 +95,20 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
   const restoreFocus = useRef<HTMLButtonElement | null>(null);
   const [risk, setRisk] = useState<{ key: string; risky: boolean }>();
   const [armed, setArmed] = useState<{ key: string; type: PermissionDecision["type"]; until: number }>();
-  const [now, setNow] = useState(() => Date.now());
+  const [expanded, setExpanded] = useState<string>();
   const ask = request.event;
   const waiting = resolved === undefined;
   const requestId = ask.type === "permission_requested" ? ask.request_id : undefined;
-  const key = JSON.stringify([sessionId, requestId]);
+  const key = useMemo(() => JSON.stringify([sessionId, requestId]), [sessionId, requestId]);
+  const shownInput = useMemo(() => {
+    if (ask.type !== "permission_requested") return { full: "", head: "", count: 0 };
+    const plan = planOf(ask.tool, ask.input);
+    const full = plan ?? inputText(ask.input);
+    const command = typeof ask.input === "object" && ask.input !== null && typeof (ask.input as { command?: unknown }).command === "string";
+    if (plan !== null || command) return { full, head: full, count: 0 };
+    const characters = Array.from(full);
+    return { full, head: characters.slice(0, PERM_INPUT_HEAD).join(""), count: characters.length };
+  }, [ask]);
   // Until a peek matches this request, require two presses as for a risky request. A missing/stale peek cannot bypass confirmation.
   const risky = risk?.key === key ? risk.risky : true;
   const armedType = armed?.key === key ? armed.type : undefined;
@@ -122,12 +144,6 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
     return () => { clearTimeout(timer); window.removeEventListener("blur", disarm); };
   }, [armed]);
 
-  useEffect(() => {
-    if (!waiting) return;
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(tick);
-  }, [waiting]);
-
   if (ask.type !== "permission_requested") return null;
   if (resolved) return resolved.event.type === "permission_resolved" ? <Answered request={ask} asked={request.at} resolved={resolved.event} /> : null;
 
@@ -162,7 +178,9 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
         <b>{plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}</b>
       </div>
       {risk?.key === key && risk.risky && <p className="perm-risk"><Icon name="alert" size={14} />{t("perm.risky")}</p>}
-      <pre className={plan !== null ? "plan" : undefined}>{plan ?? inputText(ask.input)}</pre>
+      <pre className={plan !== null ? "plan" : undefined}>{expanded === key ? shownInput.full : shownInput.head}</pre>
+      {shownInput.count > PERM_INPUT_HEAD && <button type="button" className="btn btn-ghost btn-sm" aria-expanded={expanded === key}
+        onClick={() => setExpanded(expanded === key ? undefined : key)}>{expanded === key ? t("rs.perm.showLess") : t("rs.perm.showAll", { n: shownInput.count })}</button>}
       <input className="input input-compact preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => setReason(e.target.value)} />
       <div className="acts" onKeyDown={e => {
         if (composing(e)) return;
@@ -179,9 +197,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
           {plan !== null ? t("plan.revise") : t("perm.deny")}
           <kbd className="kbd">D</kbd>
         </button>
-        <span className="pcd" role="timer">
-          {t("perm.countdown", { mmss: formatCountdown(Date.parse(ask.deadline) - now) })}
-        </span>
+        <Countdown deadline={ask.deadline} labelKey="perm.countdown" />
       </div>
       <span className="sr-only" aria-live="polite">{armedType ? t("perm.allowAgain") : ""}</span>
     </div>

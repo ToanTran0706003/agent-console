@@ -1361,6 +1361,15 @@ Strings (`rs06`):
 
 ### Task M21-T07a (U): The chat stays cheap while streaming and over hours
 
+> BLOCKED (27/11, M21U, markdown contract only): the unconditional stable-prefix interface and the
+> definition fallback conflict: `A\n\nB` finishes `A\n\n`, but appending `\n\n[ref]: https://example.com`
+> must return no finished blocks. Requested CEO clarification: stability applies until a reference/footnote
+> definition appears, then whole-document rendering is the explicit exception. Other T07a slices can proceed.
+>
+> RULING (CEO 'Bàn giao 19-11', 22:05): Behaviour wins. Stability applies to a longer text with the same prefix
+> and no definition line. A reference/footnote definition first appearing is the one exception: return no done
+> blocks and the whole text as tail, and stay unsplit as it grows. Keep all named tests and add a late definition.
+
 **Where it is today:**
 - The streaming draft is parsed as markdown whole on every frame (`Transcript.tsx:399` → `MessageBubble.tsx:96`): O(length) per frame, O(n²) per reply.
 - `PermissionCard.tsx` pretty-prints the whole tool input on every render (`inputText` :21-24, rendered :151). It re-renders every second for its clock (:116-120), each time running `JSON.stringify` for its key (:87) and its input.
@@ -1428,7 +1437,7 @@ Strings (`rs07`):
 | `rs.perm.showAll` | Hiện đầy đủ ({n} ký tự) | Show all ({n} characters) |
 | `rs.perm.showLess` | Thu gọn | Show less |
 
-- [ ] **Failing tests** (`// S-RS-14`, `// S-RS-15`, `// S-RS-16`):
+- [x] **Failing tests** (`// S-RS-14`, `// S-RS-15`, `// S-RS-16`):
   - `markdownBlocks.test.ts`:
     - `split_table`: paragraphs; a fence with blank lines; a `~~~` fence; an unclosed fence stays in the tail; a loose list stays one block; a quote with a blank line; an indented continuation; a heading.
     - `definitions_turn_the_split_off`.
@@ -1447,6 +1456,13 @@ Strings (`rs07`):
     - Red with the stub `trim = () => false`.
   - `Transcript.test.tsx`: `following_reader_is_trimmed_reader_scrolled_up_is_not`.
 - [ ] **Verify:** `npm --prefix ui test -- src/features/chat src/state/transcript.paging.test.ts`; `npm run check`.
+
+> UI checkpoint (27/11, M21U): assertion RED before implementation; seven files / 129 tests green;
+> task Verify 32 files / 395 tests green; approved UI-only gate 283 files / 3 471 tests, typecheck,
+> 18 script tests and traceability pass. React Profiler, 20 KB / 20 frames: total 786.3 → 121.6 ms,
+> max commit 61.2 → 18.9 ms; finished-paragraph parse count 19 → 1. All 16 screenshots viewed,
+> draft/final child geometry within 1 px in light/dark × vi/en. Release build and ABAB remain pending
+> under the CEO's machine order; Verify and the ROADMAP task stay unchecked until that evidence lands.
 
 **Review:**
 - Security: the head never hides a command; the risky flag still comes from the core's full input.
