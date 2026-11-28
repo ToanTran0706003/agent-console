@@ -148,7 +148,7 @@ export function TerminalPane() {
         <span className="select-wrap"><select id={row("scrollback_preset")} className="select" value={showCustomScrollback ? "custom" : String(s.scrollback)} onChange={e => { setCustomScrollback(e.target.value === "custom"); if (e.target.value !== "custom") void change("scrollback", Number(e.target.value)); }}>
           {[5000, 10000, 25000, 50000].map(n => <option key={n} value={n}>{t("settings.t.lines", { count: n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") })}</option>)}<option value="custom">{label("custom")}</option>
         </select></span>
-        {showCustomScrollback && <><NumberInput key={revision} id={row("scrollback")} label={label("scrollback")} value={s.scrollback} min={0} max={1000000} step={1} onChange={v => void change("scrollback", v)} /><span className="settings-description">{label("linesUnit")}</span></>}
+        {showCustomScrollback && <><NumberInput key={revision} id={row("scrollback")} label={label("scrollback")} value={s.scrollback} min={0} max={100000} step={1} onChange={v => void change("scrollback", v)} /><span className="settings-description">{label("linesUnit")}</span></>}
         </div>
       </SettingsRow>{numeric("scrolling")}{switches("scrolling")}
     </SettingsGroup>

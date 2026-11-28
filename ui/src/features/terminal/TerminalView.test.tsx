@@ -121,7 +121,7 @@ test("explicit wake rewatches the mounted terminal without opening on sleep", as
   await waitFor(() => expect(view.api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(2));
   const opens = view.api.calls.filter(c => c.name === "ptyOpen");
   act(() => (opens[1]!.args[3] as (data: string) => void)("after wake"));
-  expect(term.write).toHaveBeenCalledWith("after wake");
+  expect(term.write).toHaveBeenCalledWith("after wake", expect.any(Function));
   view.rerender(<TerminalView session={remoteSession()} />);
   expect(view.api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(2);
 });
@@ -131,7 +131,7 @@ test("mount opens pty with fitted size and writes output", async () => {
   const { api } = renderWithApi(<TerminalView session={terminalSession()} />);
   // 120 × 30 is what fit() made of the 80 × 24 the terminal started with: the pty is opened after the fit
   await waitFor(() => expect(api.calls.find(c => c.name === "ptyOpen")?.args.slice(0, 3)).toEqual(["s1", 120, 30]));
-  await waitFor(() => expect(term.write).toHaveBeenCalledWith(expect.stringContaining("fake shell")));
+  await waitFor(() => expect(term.write).toHaveBeenCalledWith(expect.stringContaining("fake shell"), expect.any(Function)));
   expect(term.open).toHaveBeenCalled();
   // focused, so typing works without a click
   expect(term.focus).toHaveBeenCalled();

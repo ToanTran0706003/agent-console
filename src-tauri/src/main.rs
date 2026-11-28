@@ -245,6 +245,7 @@ fn main() {
             commands::sessions::session_peek,
             commands::pty::pty_open,
             commands::pty::pty_detach,
+            commands::pty::pty_ack,
             commands::pty::pty_write,
             commands::pty::pty_resize,
             commands::pty::pty_list,
@@ -302,7 +303,7 @@ fn main() {
             commands::agent_switch::session_switch_agent
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Agent Console")
+        .expect("error while building Termplex")
         .run(|app, event| {
             // Let OS session-end requests proceed without a confirmation.
             if matches!(

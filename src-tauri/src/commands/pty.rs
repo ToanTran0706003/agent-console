@@ -122,6 +122,21 @@ pub async fn pty_detach(
         .map_err(|error| ipc_error(&error))
 }
 
+/// xterm parsed `units` more of the view's output (S-RS-5): a program held for the view goes on once it owes less than
+/// FLOW_LOW. Through the input route `pty_open` recorded: no database.
+#[tauri::command]
+pub async fn pty_ack(
+    app: AppHandle,
+    session_id: String,
+    subscription: u32,
+    units: u32,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    core.terminal
+        .ack(&session_id, subscription, units)
+        .map_err(|error| ipc_error(&error))
+}
+
 /// A key never takes a blocking thread: `pty_write` only queues it for the PTY's writer thread (S-RS-3).
 #[tauri::command]
 pub async fn pty_write(app: AppHandle, session_id: String, data: String) -> Result<(), String> {

@@ -4,7 +4,7 @@ Read this whole file before the first command.
 
 ## What this repo is
 
-Agent Console: a Windows desktop app (Tauri 2: Rust backend + React/TypeScript UI) that runs and supervises many Claude Code / Codex sessions, each in its own git worktree.
+Termplex: a Windows desktop app (Tauri 2: Rust backend + React/TypeScript UI) that runs and supervises many Claude Code / Codex sessions, each in its own git worktree.
 
 - Product spec: `docs/product/SPEC.md` (requirement ids `S-…`)
 - Architecture and binding names/types/IPC: `docs/architecture/ARCHITECTURE.md`

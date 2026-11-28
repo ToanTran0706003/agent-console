@@ -83,7 +83,7 @@ test("app_info_success_shows_the_about_version_line", async () => {
   await act(async () => useUi.getState().openSettings("about"));
   expect(screen.queryByText("Tên ứng dụng và phiên bản")).toBeNull();
   await act(async () => { pending.resolve(api.seed.appInfo); });
-  expect(screen.getByText(`Agent Console ${api.seed.appInfo.version}`)).toBeVisible();
+  expect(screen.getByText(`Termplex ${api.seed.appInfo.version}`)).toBeVisible();
 });
 
 // S-GL-12

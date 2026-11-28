@@ -192,7 +192,7 @@ test("sleeping_local_terminal_reattaches_while_hidden", async () => {
   write.mockClear();
   await act(async () => { await api.ptyWrite(id, "output from the new PTY"); });
   await show(id);
-  expect(write.mock.calls).toEqual([["output from the new PTY"]]);
+  expect(write.mock.calls).toEqual([["output from the new PTY", expect.any(Function)]]);
   expect(write.mock.contexts).toEqual([first]);
   expect(opens()).toHaveLength(2);
 });
@@ -220,7 +220,7 @@ test("terminal_opened_during_sleep_reattaches_on_wake_while_hidden", async () =>
 
   write.mockClear();
   await act(async () => { await api.ptyWrite(id, "output after Wake"); });
-  expect(write.mock.calls).toEqual([["output after Wake"]]);
+  expect(write.mock.calls).toEqual([["output after Wake", expect.any(Function)]]);
   expect(write.mock.contexts).toEqual([terminal]);
   await show(id);
   expect(opens()).toHaveLength(3);

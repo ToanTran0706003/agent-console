@@ -19,7 +19,7 @@ const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 describe("the interface sources", () => {
   it("S-GL-3 write the product name once, as APP_NAME", () => {
     const files = Object.entries(sources)
-      .filter(([, text]) => text.includes("Agent Console"))
+      .filter(([, text]) => text.includes("Termplex"))
       .map(([file]) => file);
     expect(files).toEqual(["./app/constants.ts"]);
   });
@@ -96,7 +96,7 @@ describe("the window", () => {
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
     const bar = screen.getByRole("banner");
     expect(bar).toHaveAttribute("data-tauri-drag-region");
-    expect(bar).toHaveTextContent("Agent Console");
+    expect(bar).toHaveTextContent("Termplex");
     expect(bar.querySelector(".gsearch kbd")).toHaveTextContent("Ctrl K");
     const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual(expect.arrayContaining(["Thu nhỏ", "Phóng to", "Đóng"]));

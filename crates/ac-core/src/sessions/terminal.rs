@@ -3367,8 +3367,24 @@ impl TerminalRuntime {
         }
         self.pty.resize(&key, cols, rows)?;
         Ok(PtyAttach {
-            subscription: Some(self.pty.watch(&key, on_data, on_lost)?),
+            // S-RS-5: the view acknowledges what xterm parsed (`ack`), so a program faster than the window waits
+            subscription: Some(self.pty.watch_paced(&key, on_data, on_lost)?),
         })
+    }
+
+    /// The view parsed `units` more of its subscription's output (S-RS-5), through the route `attach` recorded: no
+    /// database. A session with no route has nothing to acknowledge.
+    pub fn ack(&self, session_id: &str, subscription: u32, units: u32) -> Result<()> {
+        let key = self
+            .routes
+            .lock()
+            .unwrap()
+            .get(session_id)
+            .map(|route| route.key.clone());
+        match key {
+            Some(key) => self.pty.ack(&key, subscription, units),
+            None => Ok(()),
+        }
     }
 
     /// Ends one view's subscription to the session's terminal (S-RS-4), through the route `attach` recorded: no

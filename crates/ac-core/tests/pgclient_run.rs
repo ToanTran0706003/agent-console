@@ -39,7 +39,7 @@ async fn setup(
 }
 
 async fn backend_counts(admin: &Client) -> (i64, i64) {
-    let row = admin.query_one("SELECT count(*), count(*) FILTER (WHERE state LIKE 'idle in transaction%') FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = current_database()", &[]).await.unwrap();
+    let row = admin.query_one("SELECT count(*), count(*) FILTER (WHERE state LIKE 'idle in transaction%') FROM pg_stat_activity WHERE application_name = 'Termplex' AND datname = current_database()", &[]).await.unwrap();
     (row.get(0), row.get(1))
 }
 
@@ -345,7 +345,7 @@ async fn wait_for_sleep(admin: &Client) {
 }
 
 async fn query_is_sleeping(admin: &Client) -> bool {
-    admin.query_one("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'Agent Console' AND datname = current_database() AND state = 'active' AND wait_event = 'PgSleep')", &[]).await.unwrap().get(0)
+    admin.query_one("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'Termplex' AND datname = current_database() AND state = 'active' AND wait_event = 'PgSleep')", &[]).await.unwrap().get(0)
 }
 
 // S-DB-3

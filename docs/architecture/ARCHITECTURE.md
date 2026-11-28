@@ -401,6 +401,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_sleep` / `session_wake` | `id` | `Session` | M4 |
 | `pty_open` | `session_id, cols, rows, on_data: Channel<PtyChunk>, restart: Option<bool>` | `PtyAttach { subscription: Option<u32> }` (`None`: an owned remote session that is not running; nothing to attach to) | M3, M21-T04a |
 | `pty_detach` | `session_id, subscription: u32` | `()`: ends that subscription only, never a newer view's; through the input route, no database | M21-T04a |
+| `pty_ack` | `session_id, subscription: u32, units: u32` | `()`: xterm parsed `units` more UTF-16 units of that subscription's output; a view owing `FLOW_HIGH` (512 Ki) holds the program until it owes less than `FLOW_LOW` (128 Ki), one silent for `ACK_TIMEOUT` (5 s) is lost (`pty-lost`); through the input route, no database | M21-T04b |
 | `pty_write` | `session_id, data: String` | `()` | M3 |
 | `pty_resize` | `session_id, cols, rows` | `()` | M3 |
 | `git_status` | `session_id` | `GitStatus` | M6 |
