@@ -1685,6 +1685,20 @@ Strings (`rs07`):
 
 ### Task M21-T07b (U): Background work that grows with use
 
+> NOTE (CEO 28/11 10:56/11:18, DAY-2811): step (3) did not justify re-grading;
+> the legacy judge stands and the earlier no-extra-frame-work belief was withdrawn.
+> One authorized profiling capture is used: its manual probes overran the 95% window,
+> so it is profiling evidence only, not a valid performance comparison or PASS.
+> Clock-aligned first-60-second CPU samples put 8.611 s in react-markdown. Approved option A
+> adds exactly `MessageBubble.tsx` and `Transcript.perf.test.tsx`: reuse the existing memoized
+> markdown block for sealed messages, prove unchanged text skips parsing after regroup,
+> and preserve updates on changed text/session context (S-RS-14). Keep S-RS-18 unchanged.
+> Assertion RED proved one extra parse of unchanged sealed text after regroup; GREEN passes
+> text/context updates and existing streaming/history/focus/image/SQL guards (43 tests, 6 files).
+> Fresh UI check passes: 289 files / 3 535 tests, typecheck, 18 script tests and 318 requirements.
+> Same-script current-main ABAB and lane R's gate remain required; this hypothesis does not
+> yet prove the performance gap is closed. Verification and ROADMAP stay unchecked.
+
 > HOLD (CEO 28/11 03:36): comparative judge2 PASS alone does not clear this task. Both task
 > busy-frame medians (104.6/104.9 ms) are worse than same-hour main (69.25/51.0 ms).
 > Diagnose the cause with source/raw-data inspection first, then only the granted bounded ablation

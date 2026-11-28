@@ -99,9 +99,7 @@ export function MessageBubble(props: { side: "mine" | "other"; text: string; att
               text
             ) : (
               <div className="md">
-                {blocks ? [...blocks.done, blocks.tail].map((block, index) => <MarkdownBlock key={index} text={block} shown={shown} />) : <ReactMarkdown remarkPlugins={[remarkGfm]} components={shown} urlTransform={keepImageSource}>
-                  {text}
-                </ReactMarkdown>}
+                {blocks ? [...blocks.done, blocks.tail].map((block, index) => <MarkdownBlock key={index} text={block} shown={shown} />) : <MarkdownBlock text={text} shown={shown} />}
               </div>
             )}
           </div>
