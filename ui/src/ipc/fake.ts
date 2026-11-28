@@ -948,6 +948,10 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.appInfo);
   }
 
+  async uiPong(seq: number): Promise<void> {
+    this.log("uiPong", seq);
+  }
+
   async appRestart(): Promise<void> {
     this.log("appRestart");
   }

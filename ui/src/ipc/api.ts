@@ -92,6 +92,7 @@ export type EventPayload = {
   "pty-lost": { subscription: number };
   /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
   "window-visible": boolean;
+  "ui-ping": number;
   "settings-changed": Settings;
   "projects-changed": Project[];
   "session-changed": Session;
@@ -160,6 +161,7 @@ export interface Api {
   teamStopAll(leadId: string): Promise<number>;
   teamWorkerRetry(workerId: string, agent: AgentKind | null): Promise<Session>;
   appInfo(): Promise<AppInfo>;
+  uiPong(seq: number): Promise<void>;
   appRestart(): Promise<void>;
   appQuit(force: boolean): Promise<void>;
   appQuitPending(): Promise<RunningWork | null>;

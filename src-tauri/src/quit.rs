@@ -55,6 +55,10 @@ pub(crate) struct QuitGate {
 }
 
 impl QuitGate {
+    pub(crate) fn is_quitting(&self) -> bool {
+        !matches!(self.phase, QuitPhase::Idle)
+    }
+
     fn request(&mut self, force: bool) -> QuitRequest {
         if matches!(self.phase, QuitPhase::Exiting) {
             QuitRequest::Ignore
@@ -264,6 +268,32 @@ fn shutdown_and_exit(app: &AppHandle) {
 #[cfg(test)]
 mod quit_tests {
     use super::*;
+
+    // S-RS-22
+    #[test]
+    fn ui_heartbeat_is_suppressed_in_each_quit_phase() {
+        let mut gate = QuitGate::default();
+        assert!(!gate.is_quitting());
+        assert_eq!(gate.request(false), QuitRequest::Prepare(1));
+        assert!(gate.is_quitting(), "Preparing");
+        let work = RunningWork {
+            sessions: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            gate.finish_preparing(1, Ok(true), work.clone()),
+            QuitAction::Ask(work)
+        );
+        assert!(gate.is_quitting(), "Ready");
+        gate.finish_publishing(1, true);
+        assert!(gate.is_quitting(), "Published");
+        gate.cancel();
+        assert!(!gate.is_quitting(), "cancel returns to Idle");
+        assert_eq!(gate.request(true), QuitRequest::Exit);
+        assert!(gate.is_quitting(), "Exiting");
+        gate.cancel();
+        assert!(gate.is_quitting(), "cancel cannot undo Exiting");
+    }
 
     fn prepare_ask(gate: &mut QuitGate, work: RunningWork) -> u64 {
         let QuitRequest::Prepare(generation) = gate.request(false) else {

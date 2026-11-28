@@ -10,6 +10,7 @@ mod notify;
 mod quit;
 mod state;
 mod tray;
+mod ui_heartbeat;
 mod window_visible;
 
 use std::sync::{Arc, Mutex};
@@ -33,6 +34,7 @@ fn main() {
         .manage(notifier.clone())
         .manage(Mutex::new(quit::QuitGate::default()))
         .manage(window_visible::WindowVisible::default())
+        .manage(ui_heartbeat::UiHeartbeat::default())
         .register_asynchronous_uri_scheme_protocol("acbg", background_scheme::handle)
         .on_window_event(|window, event| {
             if window.label() != "main" {
@@ -73,6 +75,7 @@ fn main() {
             app.manage(logging::init_logging(&data_dir));
             if let Some(window) = app.get_webview_window("main") {
                 notifier.set_focused(window.is_focused().unwrap_or(true), Instant::now());
+                window_visible::sync(&window.as_ref().window());
             }
             match open_core(app.handle(), notifier.clone()) {
                 Ok(core) => {
@@ -90,6 +93,7 @@ fn main() {
                     app.manage(error);
                 }
             }
+            ui_heartbeat::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -111,6 +115,7 @@ fn main() {
             commands::auth::login_close,
             commands::auth::session_set_account,
             commands::app::app_info,
+            commands::app::ui_pong,
             commands::app::app_restart,
             commands::app::app_quit,
             commands::app::app_quit_pending,

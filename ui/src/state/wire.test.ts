@@ -8,6 +8,34 @@ import { wireStores } from "./wire";
 import { useUnsent } from "./unsent";
 import { useQueue } from "./queue";
 
+// S-RS-22
+test("ui_ping_is_answered_at_once", () => {
+  const api = new FakeApi();
+  const off = wireStores(api);
+  try {
+    api.emit("ui-ping", 7);
+    expect(api.calls.at(-1)).toEqual({ name: "uiPong", args: [7] });
+    off();
+    const calls = api.calls.length;
+    api.emit("ui-ping", 8);
+    expect(api.calls).toHaveLength(calls);
+  } finally { off(); }
+});
+
+// S-RS-22
+test("ui_pong_rejection_does_not_stop_following_pings", async () => {
+  const api = new FakeApi();
+  const pong = vi.spyOn(api, "uiPong").mockRejectedValueOnce(new Error("gone")).mockResolvedValue(undefined);
+  const off = wireStores(api);
+  try {
+    api.emit("ui-ping", 1);
+    await Promise.resolve();
+    api.emit("ui-ping", 2);
+    await Promise.resolve();
+    expect(pong.mock.calls).toEqual([[1], [2]]);
+  } finally { off(); }
+});
+
 // S-RS-13
 test("own_row_settles_a_send_whose_answer_was_lost", () => {
   const api = new FakeApi();

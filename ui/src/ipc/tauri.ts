@@ -190,6 +190,10 @@ export class TauriApi implements Api {
     return invoke<AppInfo>("app_info");
   }
 
+  uiPong(seq: number): Promise<void> {
+    return invoke("ui_pong", { seq });
+  }
+
   appRestart(): Promise<void> {
     return invoke("app_restart");
   }
