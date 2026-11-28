@@ -409,13 +409,13 @@ and keep their app id across renames.
   - mono 11px, line-height 16px, uppercase, letter-spacing .08em, `--meta-foreground`;
   - `padding-top: 2px`, which is the S-GL-11 room above capitals.
 
-- [ ] **Failing tests** (`// S-VI-1`, `// S-VI-3`):
+- [x] **Failing tests** (`// S-VI-1`, `// S-VI-3`):
   - `badges_have_no_fill`;
   - `tabs_mark_selected_with_underline`;
   - `kbd_uses_kbd_tokens`;
   - `section_label_is_mono_uppercase_with_room`;
   - `toast_has_no_coloured_fill`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/ui`
   - `npm run check`
 
