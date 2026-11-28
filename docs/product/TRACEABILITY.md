@@ -406,7 +406,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-VI-9: Accepted gap: planned in M20-T05, M20-T06, M20-T08, M20-T10, M20-T12, M20-T20
 - S-VI-10: Accepted gap: planned in M20-T09
 - S-VI-11: Accepted gap: planned in M20-T12
-- S-VI-12: Accepted gap: planned in M20-T14, M20-T15, M20-T16, M20-T17, M20-T18
+- S-VI-12: Accepted gap: planned in M20-T15, M20-T16, M20-T17, M20-T18
 - S-VI-13: Accepted gap: planned in M20-T19
 
 

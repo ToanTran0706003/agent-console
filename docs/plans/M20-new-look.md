@@ -963,13 +963,13 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
   - chat → `agents.claude.mode`;
   - setup-guide → notifications / `repo-*`.
 
-- [ ] **Failing tests** (`// S-VI-12`, `// S-SE-1`):
+- [x] **Failing tests** (`// S-VI-12`, `// S-SE-1`):
   - `nav_has_five_groups_in_order`;
   - `no_heading_repeats_its_pane_title`;
   - `moved_rows_keep_their_stored_value`;
   - `search_finds_moved_rows_on_their_new_pane`;
   - `deep_links_still_open_their_rows`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/settings`
   - `npm run check`
 
