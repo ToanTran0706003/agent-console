@@ -3,7 +3,7 @@ import { useRef } from "react";
 export function Segmented<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: readonly { value: T; label: string; disabled?: boolean }[]; onChange: (value: T) => void; disabled?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const tabValue = options.find(option => option.value === value && !option.disabled)?.value ?? options.find(option => !option.disabled)?.value;
-  return <div ref={root} className="tabs settings-segmented" role="radiogroup" aria-label={label} onKeyDown={e => {
+  return <div ref={root} className="settings-segmented" role="radiogroup" aria-label={label} onKeyDown={e => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || disabled) return;
     const enabled = options.filter(o => !o.disabled);
     if (!enabled.length) return;

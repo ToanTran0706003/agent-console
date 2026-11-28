@@ -93,10 +93,10 @@
 .settings-disclosure-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .settings-disclosure-toggle:disabled { opacity: 1; cursor: default; }
 .settings-disclosure-body { padding-left: 20px; }
-.settings-segmented { display: inline-flex; }
-.settings-segmented > button { flex: 1; }
-.settings-segment-selected { background: var(--background); box-shadow: var(--shadow-sm); }
-.settings-segment-selected:hover, .settings-segment-selected:active { background: var(--background); }
+.settings-segmented { display: inline-flex; border: 1px solid var(--input); border-radius: 6px; }
+.settings-segmented > button { flex: 1; border-color: transparent; color: var(--muted-foreground); font-weight: 500; }
+.settings-segmented > .settings-segment-selected { border-color: var(--control-border); background: var(--accent); color: var(--foreground); }
+.settings-segmented > .settings-segment-selected:hover, .settings-segmented > .settings-segment-selected:active { background: var(--accent); }
 @media (max-width: 1000px) {
   .settings-column { padding-inline: 24px; }
   .settings-control { width: 240px; }

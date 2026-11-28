@@ -5,6 +5,7 @@ import flashCss from "./flash.css?raw";
 import menuCss from "./menu.css?raw";
 import primitives from "./primitives.css?raw";
 import modalCss from "./modal.css?raw";
+import { contrast, themeTokens } from "../test/colour";
 
 // UI_AUDIT_2 A3: opening a dialog put focus (and its "Close" tooltip) on the X instead of the first field
 test("a dialog opens with focus on its first control, not on the close button", () => {
@@ -33,4 +34,21 @@ test("floating_surfaces_and_menu_focus_are_neutral", () => {
   }
   expect(menuCss).toMatch(/\.menu-item:hover, \.menu-item:focus-visible\s*\{[^}]*background:\s*var\(--hover-fill\)/);
   expect(menuCss).not.toMatch(/content:\s*["']›["']/);
+});
+
+// S-VI-1, S-GL-9: final destructive confirmation reacts without losing readable text (CEO R6).
+test.each(["light", "dark"] as const)("%s: filled_confirms_have_readable_hover_and_active_steps", theme => {
+  const vars = themeTokens(theme);
+  for (const [sheet, selector] of [[primitives, ".modal-footer .btn-destructive"], [menuCss, ".menu-item.confirm"]] as const) {
+    const fills = ["var(--destructive)"];
+    for (const state of ["hover", "active"]) {
+      const rule = sheet.split(`${selector}:${state} {`)[1]?.split("}")[0];
+      expect(rule, `${selector}:${state}`).toBeDefined();
+      const fill = rule?.match(/background:\s*([^;]+);/)?.[1];
+      expect(fill).toBeDefined();
+      fills.push(fill!);
+    }
+    expect(new Set(fills).size).toBe(3);
+    for (const fill of fills) expect(contrast("--destructive-foreground", fill, vars), `${selector}/${fill}`).toBeGreaterThanOrEqual(4.5);
+  }
 });

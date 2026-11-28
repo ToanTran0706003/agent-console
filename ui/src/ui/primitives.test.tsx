@@ -9,11 +9,14 @@ import css from "./primitives.css?raw";
 import { Switch } from "./Switch";
 import { Tabs } from "./Tabs";
 import { contrast, themeTokens } from "../test/colour";
+import { Segmented } from "../features/settings/primitives/Segmented";
+import settingsCss from "../features/settings/settings.css?raw";
+import addProjectCss from "../features/projects/addProject.css?raw";
 
 let stylesheet: HTMLStyleElement;
 beforeEach(() => {
   stylesheet = document.createElement("style");
-  stylesheet.textContent = tokens + base.replace(/@import[^;]+;/g, "") + css;
+  stylesheet.textContent = tokens + base.replace(/@import[^;]+;/g, "") + css + settingsCss + addProjectCss;
   document.head.appendChild(stylesheet);
 });
 afterEach(() => {
@@ -65,7 +68,78 @@ test.each(["light", "dark"])("%s: badges_have_no_fill", theme => {
     const selector = new RegExp(`\\.badge-${variant}::before\\s*\\{([^}]+)\\}`);
     expect(css.match(selector)?.[1]).toMatch(/border-color:\s*var\(--(?:status-success|status-warning|destructive)\)/);
   }
-  expect(css).toMatch(/\.badge:is\([^}]+\)::before\s*\{[^}]*width:\s*6px;[^}]*height:\s*6px;[^}]*border:\s*3px solid/);
+  expect(css).toMatch(/\.badge:is\([^}]+\)::before\s*\{[^}]*width:\s*6px;[^}]*height:\s*6px/);
+});
+
+// S-VI-1: a more specific shorthand must not reset the variant's state colour (CEO R1).
+test("status_marks_do_not_reset_the_variant_colour", () => {
+  const mark = css.match(/\.badge:is\([^}]+\)::before\s*\{([^}]+)\}/)?.[1];
+  expect(mark).toBeDefined();
+  expect(mark).not.toMatch(/\bborder(?:-color)?:/);
+  expect(mark).toMatch(/border-width:\s*3px/);
+  expect(mark).toMatch(/border-style:\s*solid/);
+});
+
+// S-VI-1: icon actions stay unboxed; text ghost actions keep the input edge (CEO R2/R3).
+test.each(["light", "dark"])("%s: ghost_icon_actions_are_unboxed_but_text_actions_keep_the_input_edge", theme => {
+  document.documentElement.dataset.theme = theme;
+  render(<><span data-testid="input-edge" style={{ border: "1px solid var(--input)" }} />
+    {["btn-icon", "btn-icon-xs", "btn-icon-sm", "btn-icon-lg"].map(size => <button key={size} className={`btn btn-ghost ${size}`}>{size}</button>)}
+    <button className="btn btn-ghost">Text action</button>
+  </>);
+  for (const size of ["btn-icon", "btn-icon-xs", "btn-icon-sm", "btn-icon-lg"]) {
+    expect(getComputedStyle(screen.getByRole("button", { name: size })).borderTopColor).toBe("rgba(0, 0, 0, 0)");
+  }
+  expect(getComputedStyle(screen.getByRole("button", { name: "Text action" })).borderTopColor).toBe(getComputedStyle(screen.getByTestId("input-edge")).borderTopColor);
+});
+
+test.each(["light", "dark"])("%s: only_primary_buttons_use_weight_600", theme => {
+  document.documentElement.dataset.theme = theme;
+  render(<>{["", "btn-default", "btn-primary", "btn-ghost", "btn-outline", "btn-secondary", "btn-destructive", "btn-link"].map(variant => <button key={variant} className={`btn ${variant}`}>{variant || "primary"}</button>)}</>);
+  for (const name of ["primary", "btn-default", "btn-primary", "btn-ghost", "btn-outline", "btn-secondary", "btn-destructive", "btn-link"]) {
+    expect(getComputedStyle(screen.getByRole("button", { name })).fontWeight, name).toBe(["primary", "btn-default", "btn-primary"].includes(name) ? "600" : "500");
+  }
+});
+
+// S-GL-11: the primary label may grow beyond the old fixed width (CEO R4).
+test("add_project_submit_can_grow_for_the_full_vietnamese_label", () => {
+  render(<button className="btn btn-default ap-submit">Vẫn mở, không dùng Git</button>);
+  const style = getComputedStyle(screen.getByRole("button"));
+  expect(style.minWidth).toBe("152px");
+  expect(style.width).not.toBe("152px");
+});
+
+// S-VI-1, S-GL-9: a segmented control is independent of underlined tabs (CEO R5).
+test.each(["light", "dark"] as const)("%s: settings_segments_keep_a_visible_selected_edge", theme => {
+  document.documentElement.dataset.theme = theme;
+  render(<><Segmented label="Theme" value="system" options={[{ value: "system", label: "Theo hệ thống" }, { value: "light", label: "Sáng" }]} onChange={() => {}} />
+    <span data-testid="segment-colours" style={{ background: "var(--accent)", color: "var(--foreground)", border: "1px solid var(--input)" }} />
+    <span data-testid="muted" style={{ color: "var(--muted-foreground)" }} /></>);
+  const group = screen.getByRole("radiogroup");
+  expect(group).not.toHaveClass("tabs");
+  const reference = getComputedStyle(screen.getByTestId("segment-colours"));
+  expect(getComputedStyle(group).borderTopColor).toBe(reference.borderTopColor);
+  expect(getComputedStyle(group).borderRadius).toBe("6px");
+  const selected = getComputedStyle(screen.getByRole("radio", { checked: true }));
+  expect(selected.backgroundColor).toBe(reference.backgroundColor);
+  expect(selected.color).toBe(reference.color);
+  const vars = themeTokens(theme);
+  for (const surface of ["--card", "--background"]) expect(contrast(selected.borderTopColor.replace(/,/g, ""), surface, vars)).toBeGreaterThanOrEqual(3);
+  const other = getComputedStyle(screen.getByRole("radio", { checked: false }));
+  expect(other.borderTopColor).toBe("rgba(0, 0, 0, 0)");
+  expect(other.color).toBe(getComputedStyle(screen.getByTestId("muted")).color);
+  expect(other.fontWeight).toBe("500");
+});
+
+// S-GL-9: later primitive rules must preserve system-colour state cues (CEO R7).
+test("forced_colours_follow_the_switch_rules_and_keep_state_cues", () => {
+  const start = css.lastIndexOf("@media (forced-colors: active)");
+  expect(start).toBeGreaterThan(css.lastIndexOf('.switch-compact[aria-checked="true"]'));
+  const forced = css.slice(start);
+  expect(forced).toMatch(/\.switch-thumb\s*\{[^}]*background:\s*CanvasText/);
+  expect(forced).toMatch(/\.switch\[aria-checked="true"\]\s*\{[^}]*border-color:\s*Highlight;[^}]*background:\s*Highlight/);
+  expect(forced).toMatch(/\.switch\[aria-checked="true"\] \.switch-thumb\s*\{[^}]*background:\s*HighlightText/);
+  expect(forced).toMatch(/\.checkbox:indeterminate::after\s*\{[^}]*(?:background:\s*CanvasText|border[^:]*:[^;]*CanvasText)/);
 });
 
 // S-VI-1: selection is an underline, and keyboard activation keeps one tab stop.

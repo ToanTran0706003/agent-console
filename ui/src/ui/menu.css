@@ -36,7 +36,9 @@
 .menu-item .ck { display: inline-grid; place-items: center; flex: none; width: 15px; }
 .menu-item kbd { margin-left: auto; }
 .menu-item.danger, .menu-item.danger .i { color: var(--destructive-text); }
-.menu-item.confirm, .menu-item.confirm:hover, .menu-item.confirm:focus-visible { background: var(--destructive); color: var(--destructive-foreground); }
+.menu-item.confirm { background: var(--destructive); color: var(--destructive-foreground); }
+.menu-item.confirm:hover { background: color-mix(in srgb, var(--destructive) 90%, var(--popover)); }
+.menu-item.confirm:active { background: color-mix(in srgb, var(--destructive) 85%, var(--popover)); }
 .menu-item.confirm .i { color: inherit; }
 .menu-item.confirm .menu-label { white-space: normal; }
 .menu-item:has(small), .menu-item.confirm { height: auto; }

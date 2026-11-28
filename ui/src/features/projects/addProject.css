@@ -16,7 +16,7 @@
 .ap-help { color: var(--muted-foreground); font-size: 12.5px; line-height: 18px; }
 .ap-err { margin-top: var(--space-2); white-space: pre-wrap; }
 .ap-foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
-.ap-submit { width: 152px; }
+.ap-submit { min-width: 152px; }
 .ap-link { margin-right: auto; }
 .ap-group-footer { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
 .ap-group-choice { display: flex; justify-content: flex-end; gap: var(--space-2); }

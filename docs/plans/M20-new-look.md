@@ -371,6 +371,10 @@ and keep their app id across renames.
 
 ### Task M20-T03 (U): Primitives in the new look
 
+> NOTE (CEO 13:31, 28/11/2026): `ui/src/windows.test.ts:35` is an expected-token-only exception: the selected segment hover/press assertion now pins `--accent`, as R5 requires, instead of the old `--background`. The observed UI check had 3560 passing tests and only this assertion failing. Keep the selector, the hover/press check and all forced-colors/Windows assertions unchanged.
+
+> NOTE (CEO visual QA 13:01/13:06, 28/11/2026): icon-only ghost buttons keep a transparent border; text ghost buttons keep `--input`. Non-primary buttons use weight 500. Approved extra paths: `ui/src/features/projects/addProject.css` changes `.ap-submit` from width to min-width to fit the Vietnamese primary label; `ui/src/features/settings/settings.css` and the class name only in `primitives/Segmented.tsx` separate segmented controls from underlined tabs, with an accent selection and a 3:1 control edge. Keep forced-colors switch and indeterminate state cues after the themed primitive rules; `base.css` stays unchanged.
+
 > NOTE (CEO 12:39, 28/11/2026): `ui/src/ui/Modal.test.tsx:93,95` is an expected-string-only exception: pin the approved modal radius to `8px` and shadow to `--shadow-floating`. The old radius-lg/shadow-dialog pins failed the first named verification (10 files, 100 tests, 2 fail / 98 pass; the other failure was a new test's computed-unit assertion, corrected separately). Keep all focus, IME, Esc, backdrop and z-order assertions unchanged. The token definitions stay; T03 does not edit tokens.css.
 
 > NOTE (CEO visual QA 11:07, 28/11/2026; T03 work only): the light checked checkbox and on switch currently have --primary as their only state edge (primitives.css:141,160), 2.39:1 on white. T03 must provide a 3:1 state edge. The general .chip-count fill (primitives.css:184) must be neutral: cyan is reserved for primary action, links, selection and focus; only the needs-you count may keep --primary. T06 applies the same rule to Split view counts and rail badges. No primitive code is changed in T02 for these findings.
@@ -575,6 +579,8 @@ again.
 
 ### Task M20-T07 (U): Transcript
 
+> NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (code block Copy and Open in Database). T03 does not add a variant.
+
 **Files:**
 - Chat (`ui/src/features/chat/`): `Transcript.tsx`, `MessageBubble.tsx`, `ToolRunGroup.tsx`, `group.ts`, `TurnReceipt.tsx` (new), `TaskCard.tsx`, `UnknownRow.tsx`, `PendingSend.tsx` (M21-T06b: a message being sent uses the same "›" block, dimmed), `chat.css`.
 - Their tests.
@@ -690,6 +696,8 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
 ---
 
 ### Task M20-T09 (U): Session header and Details pane
+
+> NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (Sleep and Details in the session header). T03 does not add a variant.
 
 **Files:**
 - Header: `ui/src/features/chat/ChatHeader.tsx` and the header part of `chat.css`.
@@ -859,6 +867,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 ### Task M20-T13 (U): New session dialog, palette, onboarding, confirm dialogs
 
+> NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (dialog Back). T03 does not add a variant.
+
 > NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The create button's chip hard-codes `Ctrl Enter` (`CreateWorktreeDialog.tsx:407`). Write `Ctrl+Enter`.
 
 **Files:**
@@ -899,6 +909,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 ---
 
 ### Task M20-T14 (U): Settings: five groups, rows in the right place
+
+> NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (Back to app). T03 does not add a variant.
 
 > NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The UI scale hint hard-codes `Ctrl =`, `Ctrl -` and `Ctrl 0` (`panes/appearance/index.tsx:50`). Write `Ctrl+=`, `Ctrl+-` and `Ctrl+0`.
 
