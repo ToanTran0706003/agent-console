@@ -71,6 +71,7 @@ export function wireStores(api: Api): () => void {
     }
   };
   const offs = [
+    api.on("ui-ping", seq => void api.uiPong(seq).catch(() => {})),
     api.on("window-resync", () => void resync()),
     api.on("session-removed", ({ id }) => {
       deltas.delete(id);

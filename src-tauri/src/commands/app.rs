@@ -1,8 +1,14 @@
 use ac_core::model::{AppInfo, Settings, SettingsPatch};
 use ac_core::RunningWork;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::{quit, state};
+
+#[tauri::command]
+pub async fn ui_pong(app: AppHandle, seq: u32) {
+    app.state::<crate::ui_heartbeat::UiHeartbeat>()
+        .pong(seq, std::time::Instant::now());
+}
 
 #[tauri::command]
 pub async fn app_restart(app: AppHandle) {

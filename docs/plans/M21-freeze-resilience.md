@@ -2012,16 +2012,23 @@ uiPong(seq: number): Promise<void>;  // Api; FakeApi records the call and emits 
 // wire.ts: api.on("ui-ping", seq => void api.uiPong(seq).catch(() => {}))
 ```
 
-- [ ] **Failing tests** (`// S-RS-22`):
+> NOTE (R, 28/11 12:50): extra path `src-tauri/src/quit.rs` is approved only for the read-only `QuitGate::is_quitting(&self) -> bool` getter (`!matches!(self.phase, QuitPhase::Idle)`) and its pure all-phase test. Read it through the existing `gate(app)` lock. Preparing, Ready, Published and Exiting all suppress the hung-window dialog; cancel returns to Idle unless already Exiting. No guard or IPC change.
+
+> NOTE (R, 28/11 12:58): `window_visible.rs` also records the actual last visible transition. `pub fn visible_since(app: &AppHandle) -> Option<Instant>` returns None while hidden/minimised. The heartbeat requires this timestamp to be at least HANG_AFTER old, so hiding and restoring between two ticks restarts the full 30 s. Keep the planned `is_visible`; add no second listener or timer. Test an intervening hide/restore and hidden suppression.
+
+> NOTE (R, 28/11 13:39): T08b also tests the exact vi/en dialog title, body and both buttons (`dialog_words_match_plan_in_vi_and_en`). Native-dialog screenshots belong to T11's visual audit, which records that the dialog follows the Windows theme; never change OS settings for this task. T08b needs the named Verify, full check and the user's answer to the 13:33 HUMAN-NEEDED: an observed Reload result, or explicit acceptance of "not done, automated tests only". The manual checkbox stays unchecked without the user's observed result. Per R/Phong 13:33, do not open the test window before that answer; once authorised, keep it open at most 10 minutes and clean up owned processes.
+
+- [x] **Failing tests** (`// S-RS-22`):
   - `cargo test -p agent-console -- ui_heartbeat`:
     - `hang_rule_table`. Rows: visible 31 s with no pong → ask; pong 4 s ago → no; hidden → no; visible only 10 s → no; a dialog already open → no; tick gap 20 s after a sleep → no.
     - `pong_restarts_the_clock`.
     - `wait_restarts_the_clock_and_asks_again_later`.
+    - `dialog_words_match_plan_in_vi_and_en`: the exact title, body and both custom button labels (R 28/11 13:39).
     - Red with `hung` returning false.
   - `wire.test.ts`: `ui_ping_is_answered_at_once`. Red today: nobody listens.
   - `fake.heartbeat.test.ts`: `fake_ui_pong_records_the_call`.
 - [ ] **Manual check** (dev build, reported in the PR): run `while (true) {}` in devtools. The dialog should show within about 35 s. Tải lại cửa sổ should bring the window back with sessions still running. Record whether WebView2's reload recovered the looping renderer (Appendix B, U6).
-- [ ] **Verify:** `cargo test -p agent-console -- ui_heartbeat`; `npm --prefix ui test -- src/state/wire.test.ts src/ipc/fake.heartbeat.test.ts`; `npm run check`.
+- [x] **Verify:** `cargo test -p agent-console -- ui_heartbeat`; `npm --prefix ui test -- src/state/wire.test.ts src/ipc/fake.heartbeat.test.ts`; `npm run check`.
 
 **Review:**
 - No thread outlives the window.
