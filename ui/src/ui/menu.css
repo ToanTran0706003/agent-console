@@ -18,7 +18,7 @@
   /* §7.5 specifies 5px vertical padding, expressed using the spacing token. */
   padding: calc(var(--space-2h) / 2) var(--space-2h);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   background: transparent;
   color: var(--foreground);
   font: 400 13px/16px var(--font-sans);
@@ -27,7 +27,7 @@
   transition: color var(--dur-base), background-color var(--dur-base), box-shadow var(--dur-base);
 }
 .menu-item .i { width: 15px; height: 15px; color: var(--muted-foreground); stroke-width: 1.5; }
-.menu-item:hover, .menu-item:focus-visible { background: var(--focus-fill-menu); }
+.menu-item:hover, .menu-item:focus-visible { background: var(--hover-fill); }
 .menu-item:active { background: var(--active-fill); }
 .menu-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 .menu-item:disabled { opacity: .4; pointer-events: none; cursor: default; }
@@ -35,10 +35,9 @@
 .menu-label small { display: block; color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
 .menu-item .ck { display: inline-grid; place-items: center; flex: none; width: 15px; }
 .menu-item kbd { margin-left: auto; }
-.menu-item.danger, .menu-item.danger .i { color: color-mix(in srgb, var(--destructive) 78%, black); }
-.menu-item.danger:hover, .menu-item.danger:focus-visible, .menu-item.confirm { background: color-mix(in srgb, var(--destructive) 10%, transparent); }
-[data-theme="dark"] .menu-item.danger, [data-theme="dark"] .menu-item.danger .i { color: var(--destructive); }
-[data-theme="dark"] .menu-item.danger:hover, [data-theme="dark"] .menu-item.danger:focus-visible, [data-theme="dark"] .menu-item.confirm { background: color-mix(in srgb, var(--destructive) 20%, transparent); }
+.menu-item.danger, .menu-item.danger .i { color: var(--destructive-text); }
+.menu-item.confirm, .menu-item.confirm:hover, .menu-item.confirm:focus-visible { background: var(--destructive); color: var(--destructive-foreground); }
+.menu-item.confirm .i { color: inherit; }
 .menu-item.confirm .menu-label { white-space: normal; }
 .menu-item:has(small), .menu-item.confirm { height: auto; }
 /* a border, not a 1px fill: high contrast paints a fill as the canvas, so the line was gone, and keeps a border (UI_AUDIT_4) */

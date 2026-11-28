@@ -371,6 +371,8 @@ and keep their app id across renames.
 
 ### Task M20-T03 (U): Primitives in the new look
 
+> NOTE (CEO 12:39, 28/11/2026): `ui/src/ui/Modal.test.tsx:93,95` is an expected-string-only exception: pin the approved modal radius to `8px` and shadow to `--shadow-floating`. The old radius-lg/shadow-dialog pins failed the first named verification (10 files, 100 tests, 2 fail / 98 pass; the other failure was a new test's computed-unit assertion, corrected separately). Keep all focus, IME, Esc, backdrop and z-order assertions unchanged. The token definitions stay; T03 does not edit tokens.css.
+
 > NOTE (CEO visual QA 11:07, 28/11/2026; T03 work only): the light checked checkbox and on switch currently have --primary as their only state edge (primitives.css:141,160), 2.39:1 on white. T03 must provide a 3:1 state edge. The general .chip-count fill (primitives.css:184) must be neutral: cyan is reserved for primary action, links, selection and focus; only the needs-you count may keep --primary. T06 applies the same rule to Split view counts and rail badges. No primitive code is changed in T02 for these findings.
 
 > NOTE (CEO 03:51, 28/11/2026): use --control-border for the off switch track; --input is decorative and is not a sufficient visible control edge. T02 separates the tokens and preserves its existing 3:1 check.
