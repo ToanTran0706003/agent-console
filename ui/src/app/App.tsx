@@ -187,22 +187,22 @@ function AppBody() {
       <BackgroundLayer />
       <SettingsEffects />
       {(view !== "settings" || settingsFailed) && <TitleBar />}
-      {(view !== "settings" || settingsFailed) && <Sidebar />}
+      {(view !== "settings" || settingsFailed) && <ErrorBoundary fallback="inline" fallbackClassName="sidebar"><Sidebar /></ErrorBoundary>}
       {(view !== "settings" || settingsFailed) && !collapsed && <SidebarResizeHandle />}
       <main className={view === "settings" && !settingsFailed ? "settings-window" : "main"}>
-        <ErrorBoundary key="chat" showFallback={view === "chat"}>
-          <TerminalStackScope>
+        <TerminalStackScope>
+          <ErrorBoundary key="chat" resetKey={currentSessionId} showFallback={view === "chat"}>
             {view === "chat" && (openSession ? teamLead ? <MeetingView key={teamLead.id} leadId={teamLead.id} /> : <ChatView /> : <ShellEmpty />)}
-          </TerminalStackScope>
-        </ErrorBoundary>
+          </ErrorBoundary>
+        </TerminalStackScope>
         {view === "grid" && <ErrorBoundary key="grid"><SplitView /></ErrorBoundary>}
         {dbOpened && <div hidden={view !== "db"} inert={view !== "db"} style={view === "db" ? { display: "contents" } : undefined}>
           <ErrorBoundary key="db" showFallback={view === "db"}><Suspense fallback={<DbSkeleton />}><DbView visible={view === "db"} /></Suspense></ErrorBoundary>
         </div>}
         {view === "settings" && <ErrorBoundary key="settings" onError={() => setSettingsFailed(true)}><SettingsPage /></ErrorBoundary>}
       </main>
-      {showDetails && <DetailsPane sessionId={openSession.id} />}
-      {(view !== "settings" || settingsFailed) && <StatusBar />}
+      {showDetails && <ErrorBoundary fallback="inline" fallbackClassName="details" resetKey={openSession.id}><DetailsPane sessionId={openSession.id} /></ErrorBoundary>}
+      {(view !== "settings" || settingsFailed) && <ErrorBoundary fallback="inline" fallbackClassName="statusbar"><StatusBar /></ErrorBoundary>}
       <Announcer />
       <Palette />
       <CreateWorktreeDialog />

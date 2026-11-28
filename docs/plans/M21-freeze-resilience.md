@@ -1921,6 +1921,14 @@ export const UI_ERROR_TOAST_EVERY_MS = 10_000;
 export function installGlobalErrorHandlers(target?: Window): () => void;
 ```
 
+> NOTE (R, 28/11 12:09): `fallback` also accepts `"row"`. It uses the compact inline layout with `t("rs.crash.row")`; `"inline"` uses `t("rs.crash.part")`. BlockView boundaries pass `fallback="row"`; the boundary owns the words, with no translated-title prop. Static palette actions live in `Palette.tsx`.
+
+> NOTE (R, 28/11 12:28): `fallbackClassName?: string` applies only to the fallback root. App passes `sidebar`, `details` and `statusbar` to retain each shell grid cell without wrapping healthy children. The failed status bar remains one 24 px line: ellipsized text, small Copy details / Try again buttons that never wrap. Prove each failed shell part in light/dark × vi/en screenshots.
+
+> NOTE (R, 28/11 12:35): two extra paths are approved: `ui/src/ui/ErrorState.tsx` only forwards an optional `className` to its root; `ui/src/app/layout.css` holds one commented block of error-only shell rules for M20-T05 to preserve. Do not change `primitives.css`, owned by M20-T03. Keep TerminalStackScope outside the chat boundary so a crashed chat never disposes healthy terminal hosts.
+
+> NOTE (R, 28/11 12:54): while a failed sidebar occupies the collapsed rail, use the normal sidebar width so both recovery controls fit. Keep the user's collapsed state unchanged: the healthy rail, including after a successful retry, stays 60 px.
+
 Strings (`rs08`):
 
 | Key | vi | en |
@@ -1931,7 +1939,7 @@ Strings (`rs08`):
 | `rs.reload.hint` | Các phiên vẫn chạy. | Your sessions keep running. |
 | `rs.uiError` | Cửa sổ gặp lỗi | Something went wrong in the window |
 
-- [ ] **Failing tests** (`// S-RS-19`, `// S-RS-20`, `// S-RS-21`):
+- [x] **Failing tests** (`// S-RS-19`, `// S-RS-20`, `// S-RS-21`):
   - `ErrorBoundary.test.tsx`:
     - `row_failure_stays_in_its_row`. Red today: the whole chat column shows the page panel.
     - `chat_failure_clears_when_another_session_opens`. Red today: the panel stays.
@@ -1944,7 +1952,7 @@ Strings (`rs08`):
     - `resize_observer_noise_is_ignored`.
     - `rejections_toast_at_most_once_per_10s`.
   - `Palette.test.tsx`: `palette_offers_reload_window`.
-- [ ] **Verify:** `npm --prefix ui test -- src/app src/features/chat src/features/terminal/TerminalStack.test.tsx src/features/palette`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/app src/features/chat src/features/terminal/TerminalStack.test.tsx src/features/palette`; `npm run check`.
 
 **Review:**
 - No boundary remounts healthy children; the terminal stack survives a session switch.

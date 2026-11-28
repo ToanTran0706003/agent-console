@@ -12,6 +12,7 @@ type ErrorDisplayProps = {
 };
 
 type ErrorStateProps = ErrorDisplayProps & {
+  className?: string;
   onRetry?: () => void;
   size?: "inline" | "page";
   retryLabel?: string;
@@ -106,13 +107,13 @@ function SidebarErrorContent({ error, retrying, onRetry, inDialog }: {
   </section>;
 }
 
-export function ErrorState({ error, title, onRetry, size = "inline", retryLabel, retrying, retryRef }: ErrorStateProps) {
+export function ErrorState({ error, title, onRetry, size = "inline", retryLabel, retrying, retryRef, className }: ErrorStateProps) {
   const t = useT();
   const Heading = size === "page" ? "h1" : "h3";
   const shown = withErrorTitle(error, title);
 
   return (
-    <section className={`error-state error-state-${size}`} role="alert">
+    <section className={`error-state error-state-${size}${className ? ` ${className}` : ""}`} role="alert">
       <Heading className="error-state-title"><Icon name="alert" /><span>{shown.title}</span></Heading>
       <ErrorDetails detail={shown.detail} />
       <div className="error-state-actions">

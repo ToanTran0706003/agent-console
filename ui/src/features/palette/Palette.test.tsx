@@ -7,6 +7,22 @@ import { renderWithApi } from "../../test/render";
 import { anyOpen } from "../../ui/overlay";
 import { Palette } from "./Palette";
 
+// S-RS-20
+test("palette_offers_reload_window", async () => {
+  setLanguage("en");
+  const reload = vi.fn();
+  vi.stubGlobal("location", { reload });
+  try {
+    const { user } = renderWithApi(<Palette />);
+    act(() => useUi.getState().setPaletteOpen(true));
+    await user.type(screen.getByRole("combobox"), "Reload window");
+    expect(screen.getByRole("option", { name: /^Reload window ·/ })).toHaveTextContent("Your sessions keep running.");
+    await user.keyboard("{Enter}");
+    expect(reload).toHaveBeenCalledOnce();
+    expect(useUi.getState().paletteOpen).toBe(false);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 // S-SE-14: no-match copy must describe conversation search in each language.
 test.each([
   ["en", "No conversation matches."],

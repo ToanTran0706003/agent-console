@@ -10,6 +10,21 @@ import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 
 const ids = ["term-a", "term-b", "term-c", "term-d"];
+const failure = vi.hoisted(() => ({ id: "", chat: false }));
+vi.mock("../chat/ChatView", async importOriginal => {
+  const actual = await importOriginal<typeof import("../chat/ChatView")>();
+  return { ...actual, ChatView: (props: Parameters<typeof actual.ChatView>[0]) => {
+    if (failure.chat && useUi.getState().currentSessionId === "s-run") throw new Error("Chat column failed");
+    return <actual.ChatView {...props} />;
+  } };
+});
+vi.mock("./TerminalView", async importOriginal => {
+  const actual = await importOriginal<typeof import("./TerminalView")>();
+  return { ...actual, TerminalView: (props: Parameters<typeof actual.TerminalView>[0]) => {
+    if (props.session.id === failure.id) throw new Error("Terminal render failed");
+    return <actual.TerminalView {...props} />;
+  } };
+});
 
 async function renderTerminals(firstState: SessionState = "waiting_input") {
   const api = new FakeApi();
@@ -45,7 +60,44 @@ async function renderTerminals(firstState: SessionState = "waiting_input") {
   return { api, show, open, dispose, focus, keys, fit, resize, container: view.container };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); failure.id = ""; failure.chat = false; });
+
+// S-RS-19: a page-level chat failure must not dispose the separately kept terminal stack.
+test("chat_crash_then_session_change_keeps_terminal_hosts", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { show, open, api } = await renderTerminals();
+  await show(ids[0]!);
+  const host = open.mock.calls[0]![0]!;
+  failure.chat = true;
+  await act(async () => useUi.getState().openSession("s-run"));
+  expect(await screen.findByText(/Chat column failed/)).toBeInTheDocument();
+  expect(host).toBeInTheDocument();
+  failure.chat = false;
+  await act(async () => useUi.getState().openSession("s-wait"));
+  expect(await screen.findByTestId("chat-body")).toBeVisible();
+  await show(ids[0]!);
+  expect(screen.getByTestId("terminal-slot")).toContainElement(host);
+  expect(api.calls.filter(c => c.name === "ptyOpen" && c.args[0] === ids[0])).toHaveLength(1);
+});
+
+// S-RS-19
+test("terminal_failure_keeps_other_terminals_and_the_chat", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { show, open, api } = await renderTerminals();
+  await show(ids[0]!);
+  const healthyHost = open.mock.calls[0]![0]!;
+  await show(ids[1]!);
+  failure.id = ids[1]!;
+  await show(ids[0]!);
+  expect(healthyHost).toBeInTheDocument();
+  await act(async () => useUi.getState().openSession(ids[1]!));
+  expect(await screen.findByText("Không hiển thị được phần này.")).toBeInTheDocument();
+  await act(async () => useUi.getState().openSession("s-run"));
+  expect(await screen.findByTestId("chat-body")).toBeVisible();
+  await show(ids[0]!);
+  expect(screen.getByTestId("terminal-slot")).toContainElement(healthyHost);
+  expect(api.calls.filter(c => c.name === "ptyOpen" && c.args[0] === ids[0])).toHaveLength(1);
+});
 
 // S-TM-5
 test("switching_back_keeps_scrollback", async () => {

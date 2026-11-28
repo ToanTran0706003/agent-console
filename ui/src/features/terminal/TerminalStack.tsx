@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { Session } from "../../bindings/Session";
 import { useSessions } from "../../state/sessions";
 import { TerminalView } from "./TerminalView";
+import { ErrorBoundary } from "../../app/ErrorBoundary";
 
 export const KEEP_TERMINALS = 3;
 
@@ -29,7 +30,7 @@ export function TerminalStack({ sessionId }: { sessionId?: string }) {
     return (
       <div key={session.id} className={hidden ? undefined : "chat-slot"} data-testid={hidden ? undefined : "terminal-slot"}
         hidden={hidden} inert={hidden} aria-hidden={hidden || undefined}>
-        <TerminalView session={session} hidden={hidden} />
+        <ErrorBoundary fallback="inline"><TerminalView session={session} hidden={hidden} /></ErrorBoundary>
       </div>
     );
   });

@@ -6,7 +6,49 @@ import { FakeApi } from "../ipc/fake";
 import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 
-afterEach(() => vi.restoreAllMocks());
+const failures = vi.hoisted(() => ({ sidebar: false, details: false, status: false }));
+vi.mock("../features/sidebar/Sidebar", async importOriginal => {
+  const actual = await importOriginal<typeof import("../features/sidebar/Sidebar")>();
+  return { ...actual, Sidebar: () => {
+    if (failures.sidebar) throw new Error("Sidebar render failed");
+    return <actual.Sidebar />;
+  } };
+});
+vi.mock("../features/details/DetailsPane", async importOriginal => {
+  const actual = await importOriginal<typeof import("../features/details/DetailsPane")>();
+  return { ...actual, DetailsPane: (props: Parameters<typeof actual.DetailsPane>[0]) => {
+    if (failures.details) throw new Error("Details render failed");
+    return <actual.DetailsPane {...props} />;
+  } };
+});
+vi.mock("../features/statusbar/StatusBar", async importOriginal => {
+  const actual = await importOriginal<typeof import("../features/statusbar/StatusBar")>();
+  return { ...actual, StatusBar: () => {
+    if (failures.status) throw new Error("Status render failed");
+    return <actual.StatusBar />;
+  } };
+});
+afterEach(() => { vi.restoreAllMocks(); failures.sidebar = failures.details = failures.status = false; });
+
+// S-RS-19
+test.each(["details", "sidebar", "status"] as const)("%s_failure_keeps_the_chat", async part => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const api = new FakeApi();
+  api.seed.settings.language = "en";
+  const { rerender, user } = renderWithApi(<App />, api);
+  await screen.findByTestId("shell-empty");
+  act(() => useUi.setState({ currentSessionId: "s-run", detailsOpen: true }));
+  const chat = await screen.findByTestId("chat-body");
+  failures[part] = true;
+  rerender(<App />);
+  expect(chat).toBeVisible();
+  expect(screen.getByRole("heading", { name: "This part couldn't be shown." })).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveClass(part === "status" ? "statusbar" : part);
+  failures[part] = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(chat).toBeVisible();
+  expect(screen.queryByText("This part couldn't be shown.")).not.toBeInTheDocument();
+});
 
 // S-SE-8
 test.each([["vi-VN", "Xem song song", "vi"], ["en-US", "Split view", "en"]] as const)("System renders the app in %s at startup", async (locale, text, language) => {
