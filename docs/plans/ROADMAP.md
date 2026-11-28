@@ -443,7 +443,7 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [x] M21-T07b Việc nền: nháp lưu sau 0,5 s, độ rộng thanh bên lưu khi thả, màu terminal chỉ đổi khi cần, sổ ticket, phòng họp (U)
 - [x] M21-T08a Lỗi giao diện cô lập từng phần; Tải lại cửa sổ giữ phiên; bắt lỗi toàn cục (U)
 - [x] M21-T08b Cửa sổ treo 30 s thì hỏi Tải lại cửa sổ / Chờ thêm (U)
-- [ ] M21-T10b Soak đóng milestone: trước/sau trong PERF (U)
+- [ ] M21-T10b Soak đóng milestone: trước/sau trong PERF (U) — measured; decision pending (user, HUMAN-NEEDED 16:19); evidence may merge per R 28/11 16:39, strict closure remains open.
 - [ ] M21-T11 Đóng milestone
 
 ### M20 — Giao diện mới & chỉn chu toàn app

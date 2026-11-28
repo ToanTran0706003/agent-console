@@ -665,3 +665,131 @@ keydown-to-rAF p95 was14.8/16.3/15.0ms (Light/Heavy1/Heavy2), retained only as a
 
 
 Fresh branch full gate (26/11 19:36, integrated main `1b85307e`): `leads/check.sh` through `rust_slot.sh` exited 0; 77 Rust summaries / 2483 passed / 0 failed / 32 configured ignored, 277 UI files / 3373 tests passed (211.65 s), fmt, clippy, typecheck, 18 script tests, traceability and the run-specific temporary-directory guard passed. Log: dossier `work/m17/t12-full-check.log`; C: 17.872 -> 17.964 GiB. CEO review/its final gate/merge remain pending. This check does not change the accepted memory-budget failure above.
+
+## M21-T10b closing measurements (28/11/2026)
+
+### Final build and unchanged method
+
+The isolated release build contains main `3a8f1c72f89319fd007856ca839637bac87bb29f`, after T08b's
+product and tracking gates. It uses embedded assets, `com.agentconsole.e2e`, GPU off, four Cargo jobs,
+incremental off and release debug info off. The machine was reserved exclusively for T10b.
+The app inherited only Windows/System32 and Git's cmd directory in PATH; both configured agent paths
+were the canonical fake-agent. No real Claude/Codex CLI, SSH or WSL was used.
+
+Provenance (SHA-256):
+
+| Input | SHA-256 |
+|---|---|
+| Release app | `4837C0FEB76A8A020C75BC9D4A6F2ED7F6972CF5E97E5467E5E63CFFAA0EEA5F` |
+| Unchanged `tools/e2e-soak.mjs` | `D645E101EAF1037AE95ABD168E00FD0C3E816C482733C9E0D198F3C4C12CD298` |
+| Original three-run `baseline.json` | `2162C300B1D0FD5C6F1724DCEC8E29E8EB088915AEF567784777772B53A31E93` |
+| Canonical fake-agent | `F15E81FEB1AB588FA0DED48EF6E52A2260FC4FB90381FFA662050E618341170D` |
+
+Raw evidence is in dossier `work/m21u/t10b-{freeze,soak}.{json,log}`, their `-provenance.json`,
+`-identity.json` and `-cleanup.json`, and `t10b-build-artifacts.json`.
+Baseline files were not rebuilt, re-recorded or changed.
+
+### Freeze: 60 minutes
+
+`MODE=freeze MINUTES=60 CHECK=1`, ten chats streaming continuously, three flooding terminals,
+twenty tool calls per turn, fake pace 0. Collection lasted **3600.762 s** and completed with three
+non-overlapping probe windows, 300 typed keys, no probe errors, no failed emit and no measured IPC
+answer over 2 s. Cleanup returned the profile from 573 to 573 records; seven owned processes were
+stopped, none survived, and CDP9333 closed.
+
+The unchanged strict judge exited **1: five budget gaps**. The selected baseline comparisons pass;
+this does **not** make the absolute budgets pass. Lane R independently confirmed the strict result
+on 28/11 at 16:19. The five gaps are **measured; decision pending (user)**. No acceptance or budget
+change is inferred from that review or from T08b's separate manual-check decision.
+
+| Gated statistic | Budget | Worst of three 10-min baselines | T10b 60 min | Absolute budget |
+|---|---:|---:|---:|---|
+| settings_get p95, ms | 100 | 2626.6 | 554.4 | Miss |
+| sessions_list p95, ms | 100 | 2638.0 | 615.0 | Miss |
+| Terminal p95, ms | 50 | 54.7 | 33.7 | Pass |
+| Send max, ms | 100 | 94.0 | 5.0 | Pass |
+| Agent text p95, ms | 50 | 623.0 | 94.0 | Miss |
+| Streaming frame median, ms | 17 | 106.8 | 104.4 | Miss |
+| Switch max, ms | 300 | 199.9 | 160.1 | Pass |
+| Composer keys at/over 16 ms | under 5% | 300/300 (100%) | 300/300 (100%) | Miss |
+| Composer p95, ms | 16 | 56 | 48 | Same composer gap |
+| IPC answers over 2 s | 0 | 285–374 per run | 0 | Pass |
+
+The gated comparison uses the budget's named statistic, rather than every descriptive sample
+summary (lane R ruling, 28/11 16:23). Composer fraction equals its baseline; the other selected
+latencies are lower. Raw maxima remain visible below: **tail, 60 min vs 10 min runs** — frame max
+286.8 ms versus worst baseline 167.8 ms; composer max 72 ms versus worst baseline 64 ms. They are
+descriptive tails, not additional closure gaps under that ruling.
+
+| Final freeze series | n | Median ms | p95 ms | Max ms |
+|---|---:|---:|---:|---:|
+| settings_get | 12868 | 190.3 | 554.4 | 1767.4 |
+| sessions_list | 12868 | 220.2 | 615.0 | 1767.0 |
+| Terminal | 30 | 14.9 | 33.7 | 43.4 |
+| Send | 30 | 3.5 | 5.0 | 5.0 |
+| Agent text | 20915 | 65.0 | 94.0 | 636.0 |
+| Streaming frames | 25708 | 104.4 | 110.9 | 286.8 |
+| Switch | 36 | 99.5 | 157.9 | 160.1 |
+
+Composer Event Timing saw 601 entries, excluded one unrelated keydown, and mapped all 300 typed
+keys to entries at or above 16 ms. Median/p95/max were 40/48/72 ms, with 8 ms granularity; no
+below-threshold durations were invented. Deadline samples: session_open 30 (p99 74 ms),
+session_transcript_page 30 (p99 48.9 ms), session_send 41974 (p99 403.6 ms, max 1828.1 ms).
+Reconnect, permission and answer-question timings were not measured by this local, noninteractive
+fake workload.
+
+### Soak: 20 minutes
+
+`MODE=soak MINUTES=20 SESSIONS=10 DELTAS=60 PACE_MS=30 TOASTS=0`, using the same immutable
+release app and canonical fake. The loop ran inside the page with CDP detached. It completed
+**5056 turns / 5066 sends / 0 failed sends**, with `done=true`, 41 process samples through 1200 s
+and 40 page samples through 1170 s. All samples contained ten fake agents and six WebView processes.
+The app initially showed session 0; no real CLI or interactive permission workload was used.
+
+| Minute | App WS MiB | App private MiB | App handles | App threads | WebView WS MiB | WebView private MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| 0 | 48.7 | 21.0 | 545 | 87 | 618.6 | 496.6 |
+| 2 | 52.4 | 25.5 | 579 | 86 | 673.9 | 507.2 |
+| 4 | 53.5 | 26.4 | 585 | 85 | 672.9 | 554.5 |
+| 8 | 55.4 | 28.6 | 585 | 85 | 704.6 | 573.1 |
+| 12 | 55.8 | 28.3 | 585 | 86 | 716.2 | 594.2 |
+| 16 | 54.6 | 27.5 | 585 | 85 | 721.1 | 601.1 |
+| 20 | 55.3 | 28.2 | 585 | 85 | 730.2 | 605.0 |
+
+| Page sample minute | Completed turns | JS heap MiB | DOM nodes |
+|---|---:|---:|---:|
+| 0 | 0 | 24.2 | 465 |
+| 2 | 501 | 17.0 | 1001 |
+| 4 | 1004 | 33.7 | 1509 |
+| 8 | 2017 | 42.4 | 1509 |
+| 12 | 3031 | 32.8 | 1498 |
+| 16 | 4043 | 34.3 | 1498 |
+| 19.5 | 4930 | 38.9 | 1498 |
+
+App working set/private bytes peaked at 56.7/29.3 MiB; handles peaked at 591 and ended at 585.
+WebView working set/private bytes peaked at 739.2/620.0 MiB and ended 111.6/108.4 MiB above their
+initial values. JS heap ranged from 17.0 to 47.9 MiB; DOM peaked at 1509 nodes. App resources level
+off after warm-up, while WebView memory still ends above its start: this 20-minute observation does
+not establish a long-term memory bound or close the earlier accepted native-memory gap. Renderer
+subdivision remains unmeasured because process command lines are private.
+
+The unchanged legacy soak retains its ten fake transcript records as fixture evidence (prefix
+`soak-mx079zgf`); their IDs are recorded in `t10b-soak-created-records.json`. It is not a second
+freeze baseline. The owned process-tree cleanup stopped 27 processes, with zero survivors and
+CDP9333 closed; the canonical fake and baseline stayed unchanged.
+
+### Full check and closure status
+
+The reserved full check (`leads/check.sh` through `rust_slot.sh`) exited **0** on 28/11 at 16:54:
+81 Rust result blocks, 2569 passed / 0 failed / 32 configured ignored; 291 UI files / 3579 tests
+passed in 191.98 s; 18 script tests, version checks, fmt, clippy, typecheck, all 318 traceability
+requirements and the normal test-temporary-directory guard passed. Cargo and Vitest were capped
+at four workers, incremental was off, `AC_LIVE=0`, and `CHECK_OWN_SWEEP_ONLY=1` prevented foreign
+target sweeps. The existing PDB sidecar was adapted solely to the lane's `u/debug` target; it ended
+with the check lock. Baseline inputs were unchanged. No owned process, CDP listener or machine lock
+remained. Evidence: `work/m21u/t10b-check.log` and `t10b-check-summary.json`.
+
+Lane R's 28/11 16:39 ruling allows this measurement report to merge once its evidence and full
+check are reviewed. The strict freeze checkbox and ROADMAP's T10b line remain unticked with
+"measured; decision pending (user, HUMAN-NEEDED 16:19)". Only the user's answer can accept the five
+gaps; that decision gates T11's closure, and performance fixes take priority if the user requests them.

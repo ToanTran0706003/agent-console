@@ -2265,9 +2265,11 @@ const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" 
 
 ### Task M21-T10b (U): Closing soak
 
-- [ ] `MODE=freeze MINUTES=60` and `MODE=soak MINUTES=20` on the M21 build. Every number is ≤ its budget and ≤ the worst baseline run, and no answer takes over 2 s.
-- [ ] PERF.md table with before and after.
-- [ ] `npm run check`.
+- [ ] `MODE=freeze MINUTES=60` and `MODE=soak MINUTES=20` on the M21 build. Every number is ≤ its budget and ≤ the worst baseline run, and no answer takes over 2 s. — measured; decision pending (user, HUMAN-NEEDED 16:19).
+- [x] PERF.md table with before and after.
+- [x] `npm run check` (28/11: 2569 Rust passed, 32 configured ignored; 291 UI files / 3579 tests; 18 script tests; fmt, clippy, typecheck, traceability and temporary-directory guard passed).
+
+> NOTE (R, 28/11 16:39): the 60-minute freeze and 20-minute soak are complete on main `3a8f1c72`. The freeze is valid with no probe error, failed emit or IPC answer over 2 s, but misses five absolute budgets (IPC reads, agent text, streaming frames and composer; both IPC read series are separate gaps). Its selected worst-baseline comparisons pass. PERF records all five gaps as measured; decision pending (user, HUMAN-NEEDED 16:19), plus the descriptive frame/composer maxima (R 16:23: tails, 60 min vs 10 min runs). Evidence may merge after review and a passing full check; the strict box above and ROADMAP's T10b line stay open. The user's answer gates T11's closure. After T10b MERGED, M20 reopens; any user-requested M21 fixes take machine priority. This is no budget waiver.
 
 ### Task M21-T11 (L): Close the milestone
 
