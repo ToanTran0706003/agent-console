@@ -15,11 +15,11 @@
   max-width: calc(100% - 2rem);
   max-height: calc(100vh - 2rem);
   padding: var(--space-6);
-  border: 1px solid var(--dialog-border);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--popover); /* opaque: the 96% --dialog-surface let the window behind tint the form unevenly */
   color: var(--foreground);
-  box-shadow: var(--shadow-dialog);
+  box-shadow: var(--shadow-floating);
   outline: none;
   animation: modal-pop var(--dur-enter) var(--ease-out);
 }

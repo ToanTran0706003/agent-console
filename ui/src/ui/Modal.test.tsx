@@ -90,9 +90,9 @@ test("P7 overlay surfaces use the ordered z tokens and dialog geometry", () => {
   const layers = ["dialog", "popover", "menu", "tooltip", "toast"].map(name => Number(tokens.match(new RegExp(`--z-${name}:\\s*(\\d+)`))?.[1]));
   expect(layers).toEqual([50, 60, 70, 90, 100]);
   expect(modalCss).toContain("padding: var(--space-6)");
-  expect(modalCss).toContain("border-radius: var(--radius-lg)");
+  expect(modalCss).toContain("border-radius: 8px");
   expect(modalCss).toContain("background: var(--overlay)");
-  expect(modalCss).toContain("box-shadow: var(--shadow-dialog)");
+  expect(modalCss).toContain("box-shadow: var(--shadow-floating)");
 });
 
 test("P7 close uses the 24px ghost primitive and a 16px icon without a native tooltip", () => {
