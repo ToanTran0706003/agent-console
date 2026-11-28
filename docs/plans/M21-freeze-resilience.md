@@ -2280,6 +2280,20 @@ const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" 
 - [ ] IDEAS holds the follow-ups of ruling 10; ROADMAP and this plan are ticked; SPEC §27 gets its status line.
 - [ ] **Verify:** `node scripts/traceability.mjs --check`; `npm run check`.
 
+> NOTE (CEO 'Phong cách', 28/11/2026 17:14): visual audit on main `2d9dc79e` in the M20-T02/T03 look, light and dark,
+> vi and en: 200 screenshots in `Desktop/agent-console-files/screenshots/28-11/M21/T11/`. The lane R scenes (T01b, T03,
+> T04a, T05c) come from a new script; M21U's T06a, T06b, T07a and T08a scripts ran again unchanged apart from port and
+> folder. No page error, no horizontal overflow, no clipped button, and the Vietnamese wording follows the glossary.
+> Two notes, neither blocks the close:
+> - a chat with no transcript keeps its empty state (Chưa có tin nhắn) above a pending first message; M20-T07 owns
+>   `Transcript.tsx` and has a NOTE;
+> - English strings mix "could not", "is not" and "did not" (rs03, rs04, rs05) with "couldn't" and "isn't" (rs01, rs08,
+>   the error titles); IDEAS has it.
+>
+> The T08b dialog has no screenshot: Windows draws its native message box in the system theme, which the app cannot
+> style. Its vi and en words are pinned by the `ui_heartbeat` test (ruling 13:39). In the T06a shots the toast looks
+> see-through because the capture caught its fade-in; it is not a product state.
+
 ## Appendix A: shared files
 
 Written by the two planners on 904e7b02, before M15 was dropped (its column cells are gone) and before the order with M20

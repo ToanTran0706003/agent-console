@@ -592,6 +592,8 @@ again.
 
 > NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (code block Copy and Open in Database). T03 does not add a variant.
 
+> NOTE (CEO 'Phong cách', M21-T11 audit, 28/11/2026): `Transcript.tsx:141` keeps the empty state (Chưa có tin nhắn, with Viết tin nhắn and Tạo phiên mới) while the session's first message is pending or uncertain (M21-T06b's `PendingSend`), so the chat says it has no messages under the one the user just sent. Hide the empty state while a send is pending, with a test.
+
 **Files:**
 - Chat (`ui/src/features/chat/`): `Transcript.tsx`, `MessageBubble.tsx`, `ToolRunGroup.tsx`, `group.ts`, `TurnReceipt.tsx` (new), `TaskCard.tsx`, `UnknownRow.tsx`, `PendingSend.tsx` (M21-T06b: a message being sent uses the same "›" block, dimmed), `chat.css`.
 - Their tests.

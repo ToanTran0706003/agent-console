@@ -49,6 +49,9 @@ shares its data folder with the "Agent Console" beta and with a development buil
 
 ### Task M22-T01 (CEO): The release commit
 
+> NOTE (CEO 'Phong cách', 28/11/2026, from M21-T08b): the smoke checklist in `docs/RELEASE.md` names the real-window
+> reload check and says that the CEO runs it on the smoke build in T03. The user does not have to make the window hang.
+
 **Files:**
 - versions: `package.json`, `package-lock.json` (root entries only), `Cargo.toml` (`[workspace.package] version`, which
   `crates/ac-core` reads), `src-tauri/Cargo.toml` (`[package] version`), `Cargo.lock` (the two workspace entries),
@@ -86,6 +89,11 @@ shares its data folder with the "Agent Console" beta and with a development buil
 ### Task M22-T03 (CEO): Check the release build on its own data
 
 **Depends:** T02.
+
+> NOTE (CEO 'Phong cách', 28/11/2026, M21-T08b's manual box, user order 28/11 14:55): on the smoke build, freeze the
+> window on purpose (for example an endless loop sent through CDP) and wait for the hung-window dialog. Click Tải lại cửa
+> sổ, then check that the window comes back and that every session is still running. Record the result in this task's
+> NOTE and in the S-RS-22 line of TRACEABILITY.
 
 The CEO never runs the real installer: it would use the user's `com.agentconsole.app` data.
 
