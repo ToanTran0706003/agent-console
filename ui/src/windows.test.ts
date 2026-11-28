@@ -32,7 +32,7 @@ test("shortcut policy wraps below its label before squeezing option padding", ()
 // S-SE-6
 test("selected settings segments retain their fill on hover and press", () => {
   const state = rules.find(r => r.selector.includes(".settings-segment-selected:hover") && r.selector.includes(".settings-segment-selected:active"));
-  expect(state?.body ?? "").toMatch(/background:\s*var\(--background\)/);
+  expect(state?.body ?? "").toMatch(/background:\s*var\(--accent\)/);
 });
 
 // S-GL-11

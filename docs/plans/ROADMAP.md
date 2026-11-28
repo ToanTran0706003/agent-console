@@ -452,7 +452,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T01 Một bảng thuật ngữ cho mọi chuỗi (test chặn từ sai, dấu kiểu cũ) + 6 khoá notice còn thiếu (test quét mã Rust; gồm 2 khoá M15 không còn dùng)
 - [x] M20-T01b Tên Termplex ở cửa sổ, thanh tiêu đề, bộ cài, thông báo, Giới thiệu (giữ mã định danh, dữ liệu không đổi)
 - [x] M20-T02 Token màu sáng/tối, phông mono, độ tương phản
-- [ ] M20-T03 Thành phần cơ bản: nút, nhãn, phím, tab, ô nhập, menu, hộp thoại, toast
+- [x] M20-T03 Thành phần cơ bản: nút, nhãn, phím, tab, ô nhập, menu, hộp thoại, toast
 - [ ] M20-T04 Ký hiệu trạng thái theo hình (vòng quay, ◆, ✕, ✓, ○) ở mọi nơi (lane A)
 - [ ] M20-T05 Thanh tiêu đề, thanh trạng thái kiểu tmux (gồm M18-T06: số đếm bấm được), khung Chi tiết nổi khi vùng chính dưới 760px (lane A)
 - [ ] M20-T06 Sidebar: mỗi máy một dòng + thu gọn được, dấu "›" ở phiên đang chọn (lane A)

@@ -41,14 +41,15 @@
   height: var(--h-md);
   padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   background: var(--primary);
   color: var(--primary-foreground);
-  font: 500 14px/20px var(--font-sans);
+  font: 600 14px/20px var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
 }
 .btn-default { background: var(--primary); color: var(--primary-foreground); }
+.btn-outline, .btn-ghost, .btn-secondary, .btn-destructive, .btn-link { font-weight: 500; }
 .btn:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); }
 .btn:active { background: color-mix(in srgb, var(--primary) 80%, transparent); }
 .btn:has(.i) { padding-inline: var(--space-3); }
@@ -74,16 +75,20 @@
 .btn-outline { border-color: var(--border); background: var(--background); color: var(--foreground); box-shadow: var(--shadow-xs); }
 .btn-outline:hover { border-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent); background: var(--accent); }
 .btn-outline:active { background: var(--active-fill); }
-.btn-ghost { background: transparent; color: var(--foreground); }
+.btn-ghost { border-color: var(--input); background: transparent; color: var(--foreground); }
 .btn-ghost:hover { background: var(--hover-fill); }
 .btn-ghost:active { background: var(--active-fill); }
+.btn-ghost:is(.btn-icon, .btn-icon-xs, .btn-icon-sm, .btn-icon-lg) { border-color: transparent; }
 .btn-secondary { background: var(--secondary); color: var(--secondary-foreground); }
 .btn-secondary:hover { background: color-mix(in srgb, var(--secondary) 80%, var(--foreground) 20%); }
 .btn-secondary:active { background: var(--active-fill); }
-/* Use section 3's measured foreground pair; white/60% destructive fails in dark. */
-.btn-destructive { background: var(--destructive); color: var(--destructive-foreground); }
-.btn-destructive:hover { background: color-mix(in srgb, var(--destructive) 90%, transparent); }
-.btn-destructive:active { background: color-mix(in srgb, var(--destructive) 80%, transparent); }
+.btn-destructive { border-color: var(--destructive-text); background: transparent; color: var(--destructive-text); }
+.btn-destructive:hover { background: var(--hover-fill); }
+.btn-destructive:active { background: var(--active-fill); }
+/* The modal footer is the final confirmation; ordinary destructive actions stay outlined. */
+.modal-footer .btn-destructive { background: var(--destructive); color: var(--destructive-foreground); }
+.modal-footer .btn-destructive:hover { background: color-mix(in srgb, var(--destructive) 90%, var(--popover)); }
+.modal-footer .btn-destructive:active { background: color-mix(in srgb, var(--destructive) 85%, var(--popover)); }
 .btn-link, .btn-link:hover, .btn-link:active { background: transparent; color: var(--link); }
 .btn-link:hover { text-decoration: underline; text-underline-offset: 4px; }
 
@@ -93,7 +98,7 @@
   height: var(--h-md);
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--input);
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   background-color: transparent;
   color: var(--foreground);
   box-shadow: var(--shadow-xs);
@@ -138,7 +143,7 @@
   color: var(--primary-foreground);
   cursor: pointer;
 }
-.checkbox:checked, .checkbox:indeterminate { border-color: var(--primary); background: var(--primary); }
+.checkbox:checked, .checkbox:indeterminate { border-color: var(--selection-mark); background: var(--primary); }
 .checkbox:checked::after { content: ""; width: 8px; height: 4px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 .checkbox:indeterminate::after { content: ""; width: 8px; height: 2px; background: currentColor; }
 .switch {
@@ -151,14 +156,14 @@
   padding: 1px;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-full);
-  background: var(--input);
+  background: var(--control-border);
   cursor: pointer;
 }
 /* The 18px visual track retains a 24px pointer target. */
 .switch::before { content: ""; position: absolute; inset: -4px 0; }
 .switch-thumb { width: 14px; height: 14px; flex: none; border-radius: var(--radius-full); background: var(--background); transition: transform var(--dur-base) var(--ease-standard); }
-.switch[aria-checked="true"] { border-color: var(--primary); background: var(--primary); }
-.switch[aria-checked="true"] .switch-thumb { transform: translateX(14px); }
+.switch[aria-checked="true"] { border-color: var(--selection-mark); background: var(--primary); }
+.switch[aria-checked="true"] .switch-thumb { transform: translateX(14px); background: var(--primary-foreground); }
 .switch-compact { width: 28px; height: 16px; }
 .switch-compact .switch-thumb { width: 12px; height: 12px; }
 .switch-compact[aria-checked="true"] .switch-thumb { transform: translateX(12px); }
@@ -170,37 +175,42 @@
   padding: 2px var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: transparent;
+  color: var(--muted-foreground);
   font: 500 12px/16px var(--font-sans);
   white-space: nowrap;
 }
-.badge-secondary { background: var(--secondary); color: var(--secondary-foreground); }
-.badge-outline { border-color: var(--border); background: transparent; color: var(--foreground); }
-.badge-destructive { background: var(--destructive); color: var(--destructive-foreground); }
-.badge-success { border-color: var(--status-success-border); background: var(--status-success-bg); color: var(--status-success); }
-.badge-warning { border-color: color-mix(in srgb, var(--status-warning) 25%, transparent); background: color-mix(in srgb, var(--status-warning) 10%, transparent); color: var(--status-warning-text); }
-.badge-host { height: 16px; padding: 0 var(--space-1h); border-color: var(--border); border-radius: 4px; background: var(--accent); color: var(--muted-foreground); font-size: 10px; line-height: 14px; }
-.chip-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 var(--space-1); border-radius: var(--radius-full); background: var(--primary); color: var(--primary-foreground); font: 500 11px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
-.kbd { display: inline-flex; align-items: center; justify-content: center; height: 20px; min-width: 20px; padding: 0 var(--space-1h); border: 1px solid var(--border); border-radius: 4px; background: var(--muted); color: var(--muted-foreground); font: 500 11px/16px var(--font-mono); white-space: nowrap; }
+.badge-outline { border-color: var(--border); }
+.badge:is(.badge-success, .badge-warning, .badge-danger, .badge-destructive)::before { content: ""; flex: none; width: 6px; height: 6px; border-width: 3px; border-style: solid; border-radius: var(--radius-full); }
+.badge-success::before { border-color: var(--status-success); }
+.badge-warning::before { border-color: var(--status-warning); }
+.badge-danger::before { border-color: var(--destructive); }
+.badge-destructive::before { border-color: var(--destructive); }
+/* Existing callers already have decorative state icons; the shared mark replaces them. */
+.badge:is(.badge-success, .badge-warning, .badge-danger, .badge-destructive) > .i { display: none; }
+.badge-host { height: 16px; padding: 0 var(--space-1h); border-color: var(--border); border-radius: 4px; font-size: 10px; line-height: 14px; }
+.chip-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 var(--space-1); border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); font: 500 11px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
+.chip-count.ncount { background: var(--primary); color: var(--primary-foreground); }
+.kbd { display: inline-flex; align-items: center; justify-content: center; height: 18px; min-width: 18px; padding: 0 var(--space-1h); border: 1px solid var(--kbd-border); border-radius: 4px; background: var(--kbd-bg); color: var(--muted-foreground); font: 500 11px/16px var(--font-mono); white-space: nowrap; }
+.section-label { padding-top: 2px; color: var(--meta-foreground); font: 500 11px/16px var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
 
-.tabs { display: inline-flex; align-items: stretch; height: var(--h-md); padding: 3px; border-radius: var(--radius-lg); background: var(--muted); }
-.tabs [role="tab"], .tab-line [role="tab"] { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1h); padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: color-mix(in srgb, var(--foreground) 60%, transparent); font: 500 14px/20px var(--font-sans); cursor: pointer; }
+.tabs { display: inline-flex; align-items: stretch; height: var(--h-md); padding: 0; border-bottom: 1px solid var(--border); background: transparent; }
+.tabs [role="tab"], .tab-line [role="tab"] { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1h); padding: 0 var(--space-2); border: 1px solid transparent; border-radius: 0; background: transparent; color: var(--muted-foreground); font: 500 14px/20px var(--font-sans); cursor: pointer; }
 .tabs [role="tab"]:hover, .tab-line [role="tab"]:hover { color: var(--foreground); }
-.tabs [role="tab"][aria-selected="true"] { background: var(--background); color: var(--foreground); box-shadow: var(--shadow-sm); }
+.tabs [role="tab"][aria-selected="true"] { color: var(--foreground); box-shadow: none; }
 .tabs-sm { height: var(--h-field-compact); }
 .tabs-sm [role="tab"] { font-size: 12px; line-height: 16px; }
 .tab-line { display: flex; gap: var(--space-1); height: var(--h-field-compact); border-bottom: 1px solid var(--border); }
 .tab-line [role="tab"] { position: relative; border-radius: 0; font-size: 12px; line-height: 16px; }
 .tab-line [role="tab"][aria-selected="true"] { color: var(--foreground); }
-.tab-line [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--foreground); }
-.card-group { padding: 0 var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--card) 50%, transparent); box-shadow: var(--shadow-xs); }
+.tabs [role="tab"][aria-selected="true"]::after, .tab-line [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--selection-mark); }
+.card-group { padding: 0 var(--space-5); border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--card) 50%, transparent); box-shadow: var(--shadow-xs); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: 14px 0; border-bottom: 1px solid var(--border); }
 .row:last-child { border-bottom: 0; }
 .row:is(button, a, [role="button"]):hover { background: var(--hover-fill); }
 .row:is(button, a, [role="button"]):active { background: var(--active-fill); }
 .row:is([aria-selected="true"], [aria-current="true"], [aria-pressed="true"]) { background: var(--accent); font-weight: 600; }
-.menu-surface { z-index: var(--z-menu); min-width: 176px; padding: var(--space-1h); border: 1px solid var(--menu-border); border-radius: var(--radius-menu); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-menu); }
+.menu-surface { z-index: var(--z-menu); min-width: 176px; padding: var(--space-1h); border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-floating); }
 .menu-surface .i, .row > .i { color: var(--muted-foreground); stroke-width: 1.5; }
 
 /* Keep this after variants so hover/selected shadows cannot hide keyboard focus. */
@@ -223,9 +233,16 @@
 [data-theme="dark"] .btn-outline:hover { border-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent); background: var(--accent); }
 [data-theme="dark"] .btn-outline:active { background: var(--active-fill); }
 [data-theme="dark"] :is(.input-compact, .select-compact) { background-color: color-mix(in srgb, var(--input) 50%, transparent); }
-[data-theme="dark"] .tabs [role="tab"][aria-selected="true"] { border-color: var(--input); background: color-mix(in srgb, var(--input) 30%, transparent); }
 [data-theme="dark"] :is(.input, .textarea, .select, .checkbox, .switch)[aria-invalid="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 40%, transparent); }
 [data-theme="dark"] .btn-outline:focus-visible, [data-theme="dark"] .tabs [role="tab"]:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-halo); }
+
+/* base.css loads first; keep the system-colour state cues after the themed primitives. */
+@media (forced-colors: active) {
+  .switch-thumb { background: CanvasText; }
+  .switch[aria-checked="true"] { border-color: Highlight; background: Highlight; }
+  .switch[aria-checked="true"] .switch-thumb { background: HighlightText; }
+  .checkbox:indeterminate::after { height: 0; border-top: 2px solid CanvasText; background: transparent; }
+}
 
 /* Machine diagnostics stay readable and selectable, apart from translated UI prose. */
 .raw-detail {
