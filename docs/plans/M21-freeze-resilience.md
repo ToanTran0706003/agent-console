@@ -2018,6 +2018,8 @@ uiPong(seq: number): Promise<void>;  // Api; FakeApi records the call and emits 
 
 > NOTE (R, 28/11 13:39): T08b also tests the exact vi/en dialog title, body and both buttons (`dialog_words_match_plan_in_vi_and_en`). Native-dialog screenshots belong to T11's visual audit, which records that the dialog follows the Windows theme; never change OS settings for this task. T08b needs the named Verify, full check and the user's answer to the 13:33 HUMAN-NEEDED: an observed Reload result, or explicit acceptance of "not done, automated tests only". The manual checkbox stays unchecked without the user's observed result. Per R/Phong 13:33, do not open the test window before that answer; once authorised, keep it open at most 10 minutes and clean up owned processes.
 
+> NOTE (USER ORDER via CEO 'Phong cách', 28/11 14:55): the user delegated the choice; the CEO chose automated evidence only for T08b. The real-window freeze, native Reload click and confirmation that sessions keep running move to M22-T03 on the isolated `com.agentconsole.smoke` release build; M22-T01 adds the check to RELEASE.md. The CEO records the M22 plan NOTE in T11. No private dev rebuild or manual app launch is required in T08b. Actual WebView2 recovery remains unverified until that smoke check.
+
 - [x] **Failing tests** (`// S-RS-22`):
   - `cargo test -p agent-console -- ui_heartbeat`:
     - `hang_rule_table`. Rows: visible 31 s with no pong → ask; pong 4 s ago → no; hidden → no; visible only 10 s → no; a dialog already open → no; tick gap 20 s after a sleep → no.
@@ -2027,7 +2029,7 @@ uiPong(seq: number): Promise<void>;  // Api; FakeApi records the call and emits 
     - Red with `hung` returning false.
   - `wire.test.ts`: `ui_ping_is_answered_at_once`. Red today: nobody listens.
   - `fake.heartbeat.test.ts`: `fake_ui_pong_records_the_call`.
-- [ ] **Manual check** (dev build, reported in the PR): run `while (true) {}` in devtools. The dialog should show within about 35 s. Tải lại cửa sổ should bring the window back with sessions still running. Record whether WebView2's reload recovered the looping renderer (Appendix B, U6).
+- [ ] **Manual check:** not done, automated tests only (user order 28/11 14:55); the real-window click is checked in M22-T03.
 - [x] **Verify:** `cargo test -p agent-console -- ui_heartbeat`; `npm --prefix ui test -- src/state/wire.test.ts src/ipc/fake.heartbeat.test.ts`; `npm run check`.
 
 **Review:**

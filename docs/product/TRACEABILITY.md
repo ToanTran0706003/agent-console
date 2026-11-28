@@ -394,7 +394,7 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-UX-14: Accepted gap: planned in M18-T11
 - S-RS-10: Accepted gap: one part is still open, the rest is covered. A local terminal's output, its spawn, a kill and the database no longer hold up other terminals (M21-T02a). The remote start still holds `trackers` across its WSL list read and its spawn (`start_remote_with_io`), a follow-up outside M21 (ruling 10, docs/ideas/IDEAS.md).
 - S-RS-11: Accepted gap: M21-T10b must still prove speed budgets; T10a records the pre-M21 baseline
-- S-RS-22: Accepted gap: planned in M21-T08b
+- S-RS-22: Accepted gap: M21-T08b has automated heartbeat and wording tests; real-window Reload recovery and session survival remain manually unverified, deferred to M22-T03 by user order 28/11 14:55 (M22-T01 smoke checklist).
 - S-VI-1: Accepted gap: planned in M20-T19
 - S-VI-2: Accepted gap: planned in M20-T04
 - S-VI-3: Accepted gap: planned in M20-T07
