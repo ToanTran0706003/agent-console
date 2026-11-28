@@ -1696,8 +1696,17 @@ Strings (`rs07`):
 > Assertion RED proved one extra parse of unchanged sealed text after regroup; GREEN passes
 > text/context updates and existing streaming/history/focus/image/SQL guards (43 tests, 6 files).
 > Fresh UI check passes: 289 files / 3 535 tests, typecheck, 18 script tests and 318 requirements.
-> Same-script current-main ABAB and lane R's gate remain required; this hypothesis does not
-> yet prove the performance gap is closed. Verification and ROADMAP stay unchecked.
+> CEO 12:04 independently re-ran the unchanged judge and CLEARED HOLD: current-main c9420ffa
+> versus task d9ca0ed4, same-script builds and four valid 3-minute ABAB captures, no retries.
+> Main/task/main/task busy-frame medians: 48.1 / 47.7 / 68.8 / 47.45 ms; both task verdicts PASS.
+> All four complete and cleaned, errors/failed emits/IPC over 2 s zero; all 32 gated numbers finite.
+> Each owned seven-process tree stopped, no survivors/CDP listener; input/exe/source hashes verified.
+> Terminal p95 in task 1 (38.8 ms) exceeds same-hour main's 27.7 ms limit but meets the approved
+> baseline-OR-main rule (baseline limit 60.2 ms); task 2 is 23.2 ms. Raw strict CHECK exit 1 in all
+> four runs remains recorded: comparative PASS, not an absolute-budget PASS. Remote interactive
+> deadlines and physical IME/speech/forced-WebView exit remain manual gaps. Evidence:
+> dossier work/m21u/t07b-day-summary.json and t07b-day-judge-{task1,task2}.log.
+> Final checkboxes/traceability approved at 12:04; lane R's merge gate is still pending.
 
 > HOLD (CEO 28/11 03:36): comparative judge2 PASS alone does not clear this task. Both task
 > busy-frame medians (104.6/104.9 ms) are worse than same-hour main (69.25/51.0 ms).
@@ -1838,9 +1847,9 @@ type FlashOptions = { /* … */ key?: string };  // same key on screen → repla
     - `failing_reads_show_one_toast`. Red today: 20 toasts.
   - `flash.test.tsx`: `same_key_replaces_instead_of_stacking`.
   - `MeetingView.test.tsx`: `lead_append_reuses_earlier_task_blocks`: 1 000 history rows plus one appended row; the earlier task blocks are the same objects. Red today.
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
 
-> Verified (28/11, M21U): assertion RED before each implementation stage; final GREEN 13 files /
+> Earlier verification (28/11 before the performance HOLD, M21U): assertion RED before each implementation stage; GREEN 13 files /
 > 232 tests and UI-only check.sh 288 files / 3 530 tests pass, with typecheck, 18 script tests
 > and traceability. HEAD's 288 test files match the gate. The task-only checkpoint has reuse,
 > zero old-prefix reads, full parity at all 1 001 splits, unchanged chat parity, late-link fallback
