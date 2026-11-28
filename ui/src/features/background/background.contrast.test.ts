@@ -3,10 +3,10 @@ import tokens from "../../styles/tokens.css?raw";
 import { colour, contrast, luminance, over, themeTokens, type Rgba } from "../../test/colour";
 
 const plates = { canvas: "background", card: "card", shell: "sidebar" } as const;
-const common = ["foreground", "muted-foreground", "destructive-text"];
+const common = ["foreground", "muted-foreground", "meta-foreground", "destructive-text"];
 // The surface-specific pairs match a11y.test.tsx: working text is canvas/card only.
 const text = [...common, "agent-question-text", "status-warning-text", "agent-working", "status-success", "link"];
-const marks = ["ring", "agent-question", "destructive", "agent-working", "status-success"];
+const marks = ["ring", "agent-question", "destructive", "agent-working", "status-success", "status-warning", "agent-sleeping", "selection-mark"];
 const ratio = (fg: Rgba, bg: Rgba) => {
   const values = [luminance(over(fg, bg)), luminance(bg)].sort((a, b) => b - a);
   return (values[0]! + 0.05) / (values[1]! + 0.05);

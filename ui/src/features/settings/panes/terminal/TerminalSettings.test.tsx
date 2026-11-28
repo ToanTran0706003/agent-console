@@ -370,7 +370,7 @@ test("custom scrollback, shell and colours retain the rest of the block", async 
   await waitFor(() => expect(api.seed.settings.terminal.shell).toEqual({ kind: "custom", path: "C:\\shell.exe" }));
   await user.click(screen.getByRole("button", { name: "Colour overrides" }));
   const colour = screen.getByLabelText("Red", { selector: "input:not([type=color])" });
-  expect(colour).toHaveValue("#cc0000");
+  expect(colour).toHaveValue("#f26d6d");
   await user.clear(colour);
   await user.type(colour, "#112233{Enter}");
   await waitFor(() => expect(api.seed.settings.terminal.color_overrides.red).toBe("#112233"));

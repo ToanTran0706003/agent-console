@@ -89,7 +89,7 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   /* lines and rings */
   --border: #e5e5e5;
   --input: #e5e5e5;
-  --control-border: #8c8c8c;      /* [dev] checkbox, switch-off, radio edge: 3.36:1 on white */
+  --control-border: #838383;      /* M20-T02: checkbox, switch-off, radio edge; at least 3.23:1 on the new light surfaces */
   --ring: #808080;                /* [dev] Orca #a1a1a1 is 2.58:1; this is 3.95:1 on white, 3.28:1 on a selected shell row (UI_AUDIT_3) */
   --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
   --split-divider: #868690;       /* Orca; 3.6:1 on white */
@@ -157,7 +157,7 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --active-fill: rgb(255 255 255 / 0.14);                    /* Orca white/14 */
   --border: rgb(255 255 255 / 0.07);
   --input: rgb(255 255 255 / 0.15);
-  --control-border: #737373;      /* 3.78:1 on card, 3.03:1 on sidebar */
+  --control-border: #737373;      /* M20-T02: at least 3.56:1 on the new dark surfaces; separate from decorative --input */
   --ring: #949494;                /* [dev] #737373 was 2.19:1 on --accent and 2.59:1 on --sidebar-accent; this is 3.42:1 and 4.04:1 */
   --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
   --split-divider: #71717a;
@@ -304,7 +304,7 @@ Thresholds: text 4.5, UI/icon/ring 3. "dec." = decorative edge, not required.
 | `--unread` (dot) on `--card` | 3.68 | n/a |
 | `--ring` on `--background` / `--card` | 3.95 / 3.95 | 6.53 / 5.91 |
 | `--ring` on `--sidebar-accent` / `--accent` (selected or hovered row) | 3.28 / 3.62 | 4.04 / 3.42 |
-| `--control-border` on `--background` / `--sidebar` | 3.36 / 3.08 | 4.18 / 3.03 |
+| `--control-border` on `--background` / `--sidebar` (M20-T02 palette) | 3.79 / 3.54 | 3.98 / 4.07 |
 | `--border` / `--input` on `--card` | 1.26 / 1.26 dec. | 1.20 / 1.57 dec. |
 | Region separation `--sidebar` vs `--background` | 1.09 + 1 px border | 1.38 + 1 px border |
 | Selected/hover row fill (`--sidebar-accent` vs `--sidebar`) | 1.10 | 1.17 |

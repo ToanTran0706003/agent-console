@@ -1,7 +1,7 @@
 /* @scale-checked */
 .setup-progress-ring { display: block; width: 16px; height: 16px; flex: none; }
 .setup-progress-track { stroke: var(--border); }
-.setup-progress-value { stroke: var(--primary); }
+.setup-progress-value { stroke: var(--selection-mark); }
 .setup-guide-entry { display: flex; align-items: center; gap: var(--space-1); width: 100%; }
 .setup-guide-entry > .nv { flex: 1; min-width: 0; }
 .setup-guide-entry-collapsed { justify-content: center; }
@@ -34,7 +34,7 @@
 .setup-guide-agent-option .setup-guide-agent-status > button { padding-inline: 0; }
 /* Outrank shared primitives even when base.css is loaded after the pane. */
 .setup-guide-agents .setup-guide-agent-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; width: 100%; min-width: 0; min-height: 44px; height: auto; padding: var(--space-3); gap: var(--space-2); white-space: normal; text-align: left; }
-.setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked="true"] { border-color: var(--primary); }
+.setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked="true"] { border-color: var(--selection-mark); }
 .setup-guide-agents .setup-guide-agent-tile:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .setup-guide-agent-name { font-weight: 600; }
 .setup-guide-agent-tile > .badge { max-width: 100%; white-space: normal; text-align: left; }

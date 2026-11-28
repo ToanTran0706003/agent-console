@@ -325,23 +325,39 @@ it("focus ring is visible", () => {
 
 // --- UI_AUDIT_3 (docs/design/UI_AUDIT_3.md) ------------------------------------------------------------------------------
 
-// S-GL-9
+const sheets = import.meta.glob("./**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+// S-GL-9, S-VI-1, S-VI-3
 describe("colour contrast, computed from tokens.css", () => {
+  const drawnToken = (file: string, selector: string, property: string) => {
+    const body = [...sheets[file]!.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .find(([, rule]) => rule!.trim() === selector)?.[2] ?? "";
+    return new RegExp(`(?:^|;)\\s*${property}:\\s*var\\((--[\\w-]+)\\)`).exec(body)?.[1] ?? `missing ${file}: ${selector} ${property}`;
+  };
   /** Every surface text and marks are drawn on: panes, shell, menus, selected rows (sidebar-accent, accent) and hovered rows. */
-  const SURFACES = ["--background", "--card", "--popover", "--sidebar", "--sidebar-accent", "--accent", "--muted", "--secondary", "--hover-fill"];
+  const SURFACES = ["--background", "--card", "--popover", "--sidebar", "--sidebar-accent", "--accent", "--muted", "--secondary", "--hover-fill", "--chrome", "--code-surface", "--need-surface"];
   /** What is drawn, the surfaces it is drawn on, and the minimum: text 4.5:1 (WCAG 1.4.3); the focus ring and status marks 3:1 (1.4.11). */
   const PAIRS: [string, string[], number][] = [
+    // S-VI-1, S-GL-9: measure the ink actually used by feature rules, rather than assuming primary is text-safe.
+    [drawnToken("./features/sidebar/cards.css", ".wdev", "color"), ["--sidebar", "--sidebar-accent"], 4.5],
+    [drawnToken("./features/sidebar/cards.css", ".wfrozen", "color"), ["--sidebar", "--sidebar-accent"], 4.5],
+    [drawnToken("./features/hosts/host-panel.css", ".host-panel svg", "color"), ["--popover"], 3],
+    [drawnToken("./features/hosts/host-panel.css", ".host-core-bar > span", "background"), ["--popover", "--hover-fill"], 3],
+    [drawnToken("./features/settings/panes/setup-guide/setup-guide.css", ".setup-progress-value", "stroke"), ["--sidebar", "--background"], 3],
+    [drawnToken("./features/settings/panes/setup-guide/setup-guide.css", '.setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked="true"]', "border-color"), ["--background", "--card"], 3],
     ["--foreground", SURFACES, 4.5],
     ["--muted-foreground", SURFACES, 4.5],
+    ["--meta-foreground", SURFACES, 4.5],
     // error text, also on the error banners' own tint (.fl-error, .term-exit.bad, .settings-confirm)
     ["--destructive-text", [...SURFACES, "color-mix(in srgb, var(--destructive) 14%, var(--card))"], 4.5],
-    ["--agent-question-text", ["--background", "--card", "--popover", "--muted", "--accent", "--hover-fill"], 4.5],
-    ["--status-warning-text", ["--background", "--card", "--popover", "--accent", "--hover-fill"], 4.5],
+    ["--agent-question-text", SURFACES, 4.5],
+    ["--status-warning-text", SURFACES, 4.5],
     ["--agent-working", ["--background", "--card"], 4.5],
     ["--status-success", ["--background", "--card", "--hover-fill"], 4.5],
     // links (.md a, .btn-link), and the R of a renamed file on hovered and selected rows of Changes and Files
-    ["--link", ["--background", "--card", "--popover", "--hover-fill", "--accent"], 4.5],
+    ["--link", SURFACES, 4.5],
     ["--primary-foreground", ["--primary"], 4.5],
+    ["--need-ink", ["--need-fill"], 4.5],
     ["--accent-foreground", ["--accent"], 4.5],
     ["--destructive-foreground", ["--destructive"], 4.5],
     ["--ring", SURFACES, 3],
@@ -349,14 +365,18 @@ describe("colour contrast, computed from tokens.css", () => {
     ["--destructive", SURFACES, 3],
     ["--agent-working", SURFACES, 3],
     ["--status-success", SURFACES, 3],
+    ["--status-warning", SURFACES, 3],
+    ["--agent-sleeping", SURFACES, 3],
+    ["--selection-mark", SURFACES, 3],
   ];
   // Accepted, DESIGN_SYSTEM.md §2: --border and --input are decorative (a field is known by its label and fill), and the
   // --status-warning dot and bar always sit next to the percentage they mark.
   it.each(["light", "dark"] as const)("%s", theme => {
     const vars = themeTokens(theme);
+    for (const token of [...SURFACES, ...PAIRS.map(([fg]) => fg)]) expect(vars[token.slice(2)], token).toBeDefined();
     const low = PAIRS.flatMap(([fg, surfaces, min]) =>
       surfaces
-        .map(bg => [bg, contrast(fg, bg, vars)] as const)
+        .map(bg => [bg, contrast(fg, bg, bg === "--sidebar-accent" ? { ...vars, card: vars.sidebar! } : vars)] as const)
         .filter(([, ratio]) => ratio < min)
         .map(([bg, ratio]) => `${fg} on ${bg}: ${ratio.toFixed(2)}:1, needs ${min}:1`),
     );
@@ -364,7 +384,6 @@ describe("colour contrast, computed from tokens.css", () => {
   });
 });
 
-const sheets = import.meta.glob("./**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 // S-GL-9
 it("error text is drawn in --destructive-text: --destructive itself is under 4.5:1 on hovered, selected and tinted rows", () => {
   const drawn = Object.entries(sheets).flatMap(([file, css]) =>
