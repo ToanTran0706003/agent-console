@@ -14,6 +14,7 @@ import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { composing } from "../../ui/hotkeys";
 import { Tooltip } from "../../ui/Tooltip";
+import { StateGlyph } from "../../ui/StateGlyph";
 import { stateKey, statusVisual, teamLine } from "./status";
 import { useLimitChips } from "../hosts/Watchdog";
 import "./cards.css";
@@ -146,7 +147,7 @@ function SessionCardImpl(props: {
       }}
     >
       {props.onToggleSelection && <span className="session-selection-check" aria-hidden="true">{props.selected && <Icon name="check" size={12} />}</span>}
-      <span className={`wst ${statusVisual(s)}`} aria-hidden="true" />
+      <StateGlyph visual={statusVisual(s)} />
       <span className="wtx">
         <span className="w1">
           {s.unread ? <span className="srx">{t("sidebar.unread")}</span> : null}

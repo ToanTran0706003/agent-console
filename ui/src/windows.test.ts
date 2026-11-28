@@ -101,7 +101,7 @@ test("high contrast: a project's tile on the current Settings row takes the row'
 // S-GL-11
 test("high contrast: every dot or bar drawn in a status colour keeps that colour", () => {
   const marks = forced.match(/:is\(([^)]*)\) \{ forced-color-adjust: none; \}/)?.[1]?.split(",").map(s => s.trim()) ?? [];
-  expect(marks).toEqual(expect.arrayContaining([".wst", ".usage-dot", ".fl-dot", ".gf .d", ".palette-status"]));
+  expect(marks).toEqual(expect.arrayContaining([".usage-dot", ".fl-dot", ".gf .d"]));
   // a status or agent colour as a fill (not the -bg or -border tint of a badge with text in it)
   const painted = rules.filter(r => /background(?:-color)?:\s*var\(--(?:status|agent)-(?![a-z-]*-(?:bg|border)\))[a-z-]+\)/.test(r.body));
   expect(painted.length).toBeGreaterThan(5);

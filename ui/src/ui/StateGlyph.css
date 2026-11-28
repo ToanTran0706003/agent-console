@@ -1,0 +1,14 @@
+/* @scale-checked */
+.state-glyph { display: inline-block; flex: none; align-self: center; vertical-align: middle; }
+.state-glyph[data-visual="work"] { color: var(--agent-working); animation: state-glyph-spin 1s linear infinite; }
+.state-glyph[data-visual="attention"] { color: var(--agent-question); }
+.state-glyph[data-visual="fail"] { color: var(--destructive); }
+.state-glyph[data-visual="done"] { color: var(--status-success); }
+.state-glyph[data-visual="idle"] { color: var(--agent-sleeping); }
+@keyframes state-glyph-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .state-glyph[data-visual="work"] { animation: none; }
+}
+@media (forced-colors: active) {
+  .state-glyph[data-visual] { color: CanvasText; forced-color-adjust: auto; }
+}

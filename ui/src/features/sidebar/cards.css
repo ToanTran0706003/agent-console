@@ -1,12 +1,4 @@
 /* @scale-checked */
-.wst { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
-.wst.work { border: 2px solid color-mix(in srgb, var(--agent-working) 30%, transparent); border-top-color: var(--agent-working); animation: wspin 900ms linear infinite; }
-.wst.attention { background: var(--agent-question); }
-.wst.fail { background: var(--destructive); }
-.wst.done { background: var(--status-success); }
-.wst.idle { border: 1.5px solid var(--muted-foreground); }
-@keyframes wspin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .wst.work { animation: none; border-color: var(--agent-working); } }
 .ns {
   display: flex;
   align-items: center;

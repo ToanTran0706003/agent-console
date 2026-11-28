@@ -8,6 +8,7 @@ import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { StateGlyph } from "../../ui/StateGlyph";
 import { agentError } from "../chat/group";
 import { stateKey, statusVisual, teamLine, type TeamCounts } from "../sidebar/status";
 import { composing } from "../../ui/hotkeys";
@@ -110,7 +111,7 @@ export function GridPane(props: {
           <button type="button" className="btn btn-ghost btn-xs gp-title" onClick={onOpen}><span>{s.title}</span></button>
         </Tooltip>
         <span className={`gp-chip ${visual}`}>
-          <span className={`wst ${visual}`} aria-hidden="true" />
+          <StateGlyph visual={visual} size={12} />
           {t(stateKey(s.state))}
         </span>
         {counts ? <span className="gp-team">{counts}</span> : null}

@@ -12,6 +12,7 @@ import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { sidebarIsCollapsed, useUi, type Viewer } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
+import { StateGlyph } from "../../ui/StateGlyph";
 import { Modal } from "../../ui/Modal";
 import "../../ui/primitives.css";
 import { useHotkey } from "../../ui/hotkeys";
@@ -211,10 +212,10 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
                 const i = next++;
                 const session = byId.get(item.id);
                 return (
-                  <div key={item.id} id={`${id}-option-${i}`} role="option" aria-selected={i === index} aria-label={[item.title, item.sub, item.badge].filter(Boolean).join(" · ")}
+                  <div key={item.id} id={`${id}-option-${i}`} role="option" aria-selected={i === index} aria-label={[item.title, item.sub, item.badge].filter(Boolean).join(" · ")} title={item.status ? item.badge : undefined}
                     className="palette-row" ref={i === index ? row : undefined}
                     onMouseEnter={() => setSelected(i)} onMouseMove={() => setSelected(i)} onMouseDown={e => e.preventDefault()} onClick={() => run(item)}>
-                    {item.status ? <span aria-hidden="true" className={`palette-status ${session?.visual ?? "idle"}`} /> : <Icon name={item.icon ?? "search"} />}
+                    {item.status ? <StateGlyph visual={session?.visual ?? "idle"} /> : <Icon name={item.icon ?? "search"} />}
                     <span className="palette-text"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
                     {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "sessions" || group.id === "recent" || group.id === "session-contents" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : t("palette.action")}</span>}
                   </div>

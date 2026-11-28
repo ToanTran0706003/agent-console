@@ -374,7 +374,7 @@ test("each state shows its label with the status colour", () => {
     const { unmount } = renderWithApi(<ChatHeader session={mkSession({ state })} />);
     const chip = screen.getByText(label).closest(".ch-state");
     expect(chip, state).not.toBeNull();
-    expect(chip?.querySelector(`.wst.${look}`), state).not.toBeNull();
+    expect(chip?.querySelector(`svg[data-visual="${look}"]`), state).not.toBeNull();
     unmount();
   }
 });

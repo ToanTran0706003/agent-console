@@ -12,9 +12,11 @@ import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
+import { StateGlyph } from "../../ui/StateGlyph";
 import { Menu } from "../../ui/Menu";
 import { usePeeks } from "../grid/SplitView";
 import { needsCount, needsQueue, type NeedItem } from "./needs";
+import { statusVisual } from "../sidebar/status";
 import "./needs.css";
 
 /** How long the Allow of an edit worker stays armed (ms): the second press has to come within this. */
@@ -157,7 +159,7 @@ function NeedsPopover({ byId, requests, anchor, onClose }: { byId: Record<string
             data-session-id={item.kind === "spawn" ? undefined : item.sessionId} data-request-id={item.kind === "spawn" ? item.requestId : undefined} className="needs-row"
             onFocusCapture={() => { if (currentKey !== key) focusFromRow.current = true; select(i); }}>
             <div id={`${rowId}-${i}-from`} className="needs-from" title={from}>{from}</div>
-            <div id={`${rowId}-${i}-detail`} className={`needs-detail${item.kind === "permission" ? " needs-tool" : ""}${spawn ? " needs-spawn" : ""}`} title={detail}><span className="needs-summary">{detail}</span>{item.risky && <span className="needs-risk"><Icon name="alert" size={12} /> {t("needs.risky")}</span>}</div>
+            <div id={`${rowId}-${i}-detail`} className={`needs-detail${item.kind === "permission" ? " needs-tool" : ""}${spawn ? " needs-spawn" : ""}`} title={detail}><StateGlyph visual={spawn ? "attention" : statusVisual(session)} /><span className="needs-summary">{detail}</span>{item.risky && <span className="needs-risk"><Icon name="alert" size={12} /> {t("needs.risky")}</span>}</div>
             <div className="needs-actions">
               {item.kind === "permission" && <>
                 <button type="button" className="btn btn-default btn-xs" onClick={() => answer(item, "allow")}>{t(item.risky ? "needs.openToAllow" : "needs.allow")}</button>
