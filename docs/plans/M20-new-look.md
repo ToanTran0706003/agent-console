@@ -354,13 +354,13 @@ and keep their app id across renames.
   - A light value may be darkened until its pair passes, but never lightened. Write the final value back into Appendix A.
 - **Terminal:** the palette in Appendix A, the same in both themes (S-VI-7).
 
-- [ ] **Failing tests** (`// S-VI-1`, `// S-VI-3`, `// S-GL-9`):
+- [x] **Failing tests** (`// S-VI-1`, `// S-VI-3`, `// S-GL-9`):
   - `tokens.test.ts` expects the Appendix A values (red before the change);
   - the new `a11y` PAIRS;
   - `fonts_bundle_mono_with_licence`;
   - `ligatures_are_off`;
   - `terminal_palette_matches_appendix_a`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/styles src/a11y.test.tsx src/features/terminal`
   - `npm run check`
   - Screenshots of every main screen, because the whole app changes colour here.
