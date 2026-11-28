@@ -7,11 +7,11 @@
 .host-panel dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin: 0; }
 .host-panel dt { color: var(--muted-foreground); }
 .host-panel dd { margin: 0; overflow-wrap: anywhere; }
-.host-panel svg { width: 100%; color: var(--primary); }
+.host-panel svg { width: 100%; color: var(--selection-mark); }
 .host-core-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .host-core-grid > div { display: grid; grid-template-columns: 6ch 1fr 4ch; align-items: center; gap: 8px; }
 .host-core-bar { height: 8px; border-radius: 4px; background: var(--hover-fill); overflow: hidden; }
-.host-core-bar > span { display: block; height: 100%; background: var(--primary); }
+.host-core-bar > span { display: block; height: 100%; background: var(--selection-mark); }
 .host-sessions { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .host-sessions li { display: grid; grid-template-columns: minmax(0, 1fr) 24ch; gap: 8px; }
 .host-sessions li > .tooltip-trigger { min-width: 0; }

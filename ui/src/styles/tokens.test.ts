@@ -66,6 +66,16 @@ describe("P1 design-system palette and compatibility", () => {
     for (const [file, text] of Object.entries(sources)) expect(used.test(text), file).toBe(false);
   });
 
+  // S-VI-1, S-GL-9: primary is an action fill; feature text and marks need link or selection-mark.
+  test("feature CSS never uses the primary fill as ink or a state edge", () => {
+    const sources = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
+    const ink = /(?:^|[;{}])\s*(color|stroke|fill|border-color|outline(?:-[\w]+)?)\s*:\s*([^;{}]*var\(\s*--primary\s*(?:,|\))[^;{}]*)/g;
+    const violations = Object.entries(sources).filter(([file]) => file !== "../ui/primitives.css").flatMap(([file, css]) =>
+      [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(ink)].map(([, property, value]) => `${file}: ${property}: ${value!.trim()}`),
+    );
+    expect(violations).toEqual([]);
+  });
+
   test("body, placeholders, selection and global focus use accessible semantic colours", () => {
     expect(base).toMatch(/font:\s*14px\/20px var\(--font-sans\)/);
     expect(base).toMatch(/letter-spacing:\s*0\.01em/);

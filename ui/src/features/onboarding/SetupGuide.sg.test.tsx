@@ -98,7 +98,7 @@ test("agent tile layout overrides shared button sizing and preserves padded rows
   expect(tile).toContain("white-space: normal");
   expect(rule(".setup-guide-agents")).toContain("align-items: stretch");
   expect(rule(".setup-guide-agent-option")).toContain("grid-template-rows: subgrid");
-  expect(rule(".setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked=\"true\"]")).toContain("border-color: var(--primary)");
+  expect(rule(".setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked=\"true\"]")).toContain("border-color: var(--selection-mark)");
   expect(rule(".setup-guide-agents .setup-guide-agent-tile:focus-visible")).toContain("outline: 2px solid var(--ring)");
   expect(guideCss).toMatch(/@media \(forced-colors: active\)[\s\S]*border-color: CanvasText;[\s\S]*border-color: Highlight;/);
 });

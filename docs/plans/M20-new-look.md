@@ -306,6 +306,10 @@ and keep their app id across renames.
 
 ### Task M20-T02 (U): Tokens, fonts, contrast
 
+> NOTE (CEO visual QA 11:07, 28/11/2026): 616 screenshots have no scene failure or new clipping, but the light primary fill #2bb5e0 is only 2.03:1 as text on the selected sidebar row. Fix the six existing primary-as-ink rules in `features/sidebar/cards.css`, `features/hosts/host-panel.css` and `features/settings/panes/setup-guide/setup-guide.css`: text uses --link, marks use --selection-mark. These named feature CSS files are an explicit exception to T02's file list. Extend the actual drawn-colour PAIRS and forbid primary ink/edges outside ui/primitives.css; see RED before the fix, then GREEN and the UI-only check. CEO re-shoots the changed scenes and Vietnamese mono text before the merge gate. T02 remains open until that review.
+
+> NOTE (CEO 11:25, 28/11/2026): `ui/src/features/onboarding/SetupGuide.sg.test.tsx:101` is an expected-string-only exception: pin the approved checked-tile border to --selection-mark instead of --primary, leaving all layout, focus and forced-colors assertions unchanged. The first post-QA full UI run found exactly this old pin (288 files, 3509 tests, 1 fail / 3508 pass); focused GREEN then passes all 3 files / 73 tests (5.96s). The contrast RED before CSS changes failed both files by assertion (2 fail / 51 pass), and its two-file GREEN passed all 53 tests.
+
 > NOTE (CEO 03:51, 28/11/2026): the original input/control-border alias was wrong (only 1.34:1 on card). Keep input decorative and control-border separate at dark #737373/light #838383; retain the existing 3:1 test. Update DESIGN_SYSTEM values/contrast and T03's off-switch note. Extra TerminalSettings.test.tsx:373 expected ANSI red may change from #cc0000 to #f26d6d ONLY AFTER open M21-T04b MERGED and latest main integrated; no REVIEW until the whole tree is green.
 
 
@@ -366,6 +370,8 @@ and keep their app id across renames.
 ---
 
 ### Task M20-T03 (U): Primitives in the new look
+
+> NOTE (CEO visual QA 11:07, 28/11/2026; T03 work only): the light checked checkbox and on switch currently have --primary as their only state edge (primitives.css:141,160), 2.39:1 on white. T03 must provide a 3:1 state edge. The general .chip-count fill (primitives.css:184) must be neutral: cyan is reserved for primary action, links, selection and focus; only the needs-you count may keep --primary. T06 applies the same rule to Split view counts and rail badges. No primitive code is changed in T02 for these findings.
 
 > NOTE (CEO 03:51, 28/11/2026): use --control-border for the off switch track; --input is decorative and is not a sufficient visible control edge. T02 separates the tokens and preserves its existing 3:1 check.
 
@@ -522,6 +528,8 @@ export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?
 ---
 
 ### Task M20-T06 (U+R): Sidebar
+
+> NOTE (CEO visual QA 11:07, 28/11/2026): coordinate with T03's neutral .chip-count: Split view and rail counts must not turn cyan merely because --primary changed. Under S-VI-1 only the needs-you count may retain --primary; other counts stay neutral. This is deferred T06 work, not an extra T02 implementation.
 
 **Files:**
 - Sidebar (`ui/src/features/sidebar/`): `Sidebar.tsx`, `HostsSection.tsx`, `WorkspacesHeader.tsx`, `ProjectRow.tsx`, `SessionCard.tsx`, `sidebar.css`, `cards.css`.
@@ -720,6 +728,8 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
 ---
 
 ### Task M20-T10 (U): Terminal view
+
+> NOTE (CEO visual QA 11:07, 28/11/2026): the terminal default is still Cascadia Mono, Consolas, monospace in `crates/ac-core/src/settings_blocks/terminal.rs:90` and `ui/src/ipc/seed.ts:42`, so T02's bundled JetBrains Mono does not reach xterm by default. T10 decides the default in both Rust and seed, accounting for stored user values; no Rust, stored setting or terminal font-default change belongs in T02.
 
 **Files:**
 - `ui/src/features/terminal/TerminalView.tsx`, `TerminalStack.tsx` and `terminal.css`.

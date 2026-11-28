@@ -325,12 +325,26 @@ it("focus ring is visible", () => {
 
 // --- UI_AUDIT_3 (docs/design/UI_AUDIT_3.md) ------------------------------------------------------------------------------
 
+const sheets = import.meta.glob("./**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
 // S-GL-9, S-VI-1, S-VI-3
 describe("colour contrast, computed from tokens.css", () => {
+  const drawnToken = (file: string, selector: string, property: string) => {
+    const body = [...sheets[file]!.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .find(([, rule]) => rule!.trim() === selector)?.[2] ?? "";
+    return new RegExp(`(?:^|;)\\s*${property}:\\s*var\\((--[\\w-]+)\\)`).exec(body)?.[1] ?? `missing ${file}: ${selector} ${property}`;
+  };
   /** Every surface text and marks are drawn on: panes, shell, menus, selected rows (sidebar-accent, accent) and hovered rows. */
   const SURFACES = ["--background", "--card", "--popover", "--sidebar", "--sidebar-accent", "--accent", "--muted", "--secondary", "--hover-fill", "--chrome", "--code-surface", "--need-surface"];
   /** What is drawn, the surfaces it is drawn on, and the minimum: text 4.5:1 (WCAG 1.4.3); the focus ring and status marks 3:1 (1.4.11). */
   const PAIRS: [string, string[], number][] = [
+    // S-VI-1, S-GL-9: measure the ink actually used by feature rules, rather than assuming primary is text-safe.
+    [drawnToken("./features/sidebar/cards.css", ".wdev", "color"), ["--sidebar", "--sidebar-accent"], 4.5],
+    [drawnToken("./features/sidebar/cards.css", ".wfrozen", "color"), ["--sidebar", "--sidebar-accent"], 4.5],
+    [drawnToken("./features/hosts/host-panel.css", ".host-panel svg", "color"), ["--popover"], 3],
+    [drawnToken("./features/hosts/host-panel.css", ".host-core-bar > span", "background"), ["--popover", "--hover-fill"], 3],
+    [drawnToken("./features/settings/panes/setup-guide/setup-guide.css", ".setup-progress-value", "stroke"), ["--sidebar", "--background"], 3],
+    [drawnToken("./features/settings/panes/setup-guide/setup-guide.css", '.setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked="true"]', "border-color"), ["--background", "--card"], 3],
     ["--foreground", SURFACES, 4.5],
     ["--muted-foreground", SURFACES, 4.5],
     ["--meta-foreground", SURFACES, 4.5],
@@ -370,7 +384,6 @@ describe("colour contrast, computed from tokens.css", () => {
   });
 });
 
-const sheets = import.meta.glob("./**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 // S-GL-9
 it("error text is drawn in --destructive-text: --destructive itself is under 4.5:1 on hovered, selected and tinted rows", () => {
   const drawn = Object.entries(sheets).flatMap(([file, css]) =>
