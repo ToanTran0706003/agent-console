@@ -1,5 +1,6 @@
 import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { reloadWindow } from "../../app/reload";
 import { shallow } from "zustand/shallow";
 import type { FileMatches } from "../../bindings/FileMatches";
 import type { Session } from "../../bindings/Session";
@@ -130,6 +131,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
       ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
     }, "Ctrl+B"),
     action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
+    { ...action("reload-window", t("rs.reload"), "refresh", () => reloadWindow()), sub: t("rs.reload.hint") },
   ];
   const groups: Group[] = filesMode ? [] : buildResults(query, {
     sessions, projects, actions,

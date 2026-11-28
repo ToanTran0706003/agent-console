@@ -1,4 +1,5 @@
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { ErrorBoundary } from "../../app/ErrorBoundary";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -407,13 +408,15 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
             <Fragment key={rowKey(block)}>
               {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
               <div className="tr-anchor" data-transcript-row={rowKey(block)} tabIndex={-1}>
-                <BlockView sessionId={props.sessionId} block={block} listRef={listRef} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+                <ErrorBoundary fallback="row">
+                  <BlockView sessionId={props.sessionId} block={block} listRef={listRef} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+                </ErrorBoundary>
               </div>
             </Fragment>
           );
         })}
-        <PendingSend sessionId={props.sessionId} placement="transcript" />
-        {draft ? <MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /> : null}
+        <ErrorBoundary fallback="inline"><PendingSend sessionId={props.sessionId} placement="transcript" /></ErrorBoundary>
+        {draft ? <ErrorBoundary fallback="inline" resetKey={draft.id}><MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /></ErrorBoundary> : null}
       </div>
       <div className="sr-only" role="status">{draft ? <span key={draft.id}>{t("transcript.writing")}</span> : null}</div>
       {behind !== null ? (

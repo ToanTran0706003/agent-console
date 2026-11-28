@@ -64,3 +64,14 @@
 }
 .i { flex: none; }
 .startup-failure-description { margin: 0; color: var(--muted-foreground); }
+
+/* M21-T08a: error-only shell cells; preserve these when updating the shell in M20-T05. */
+.app.sidebar-collapsed:has(> .error-state.sidebar) { --railw: var(--sidebar-w, 272px); }
+.error-state.details { padding: var(--space-2); }
+.error-state.statusbar { flex-direction: row; gap: var(--space-2); padding-block: 0; overflow: hidden; }
+.error-state.statusbar > .error-state-title { flex: 1; min-width: 0; margin: 0; font-size: 11px; line-height: 16px; overflow-x: clip; }
+.error-state.statusbar > .error-state-title > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.error-state.statusbar > .error-state-diagnostics { display: none; }
+.error-state.statusbar > .error-state-actions { flex: none; flex-wrap: nowrap; gap: var(--space-1); }
+.error-state.statusbar .btn { height: 20px; min-height: 20px; padding: 0 4px; border-color: transparent; background: transparent; font-size: 11px; white-space: nowrap; }
+.error-state.statusbar .btn:focus-visible { outline-offset: -2px; }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ErrorBoundary } from "../../app/ErrorBoundary";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import { useSessions } from "../../state/sessions";
 import { useTranscript } from "../../state/transcript";
@@ -104,7 +105,7 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
       }}
       onCompositionStartCapture={event => { composingBox.current = event.target; }}
       onCompositionEndCapture={event => { if (composingBox.current === event.target) composingBox.current = null; }}>
-      <ChatHeader session={session} />
+      <ErrorBoundary fallback="inline" resetKey={session.id}><ChatHeader session={session} /></ErrorBoundary>
       <div className="chat-panel">
         <TerminalSlot sessionId={session.mode === "terminal" && !shownViewer ? session.id : undefined} />
         {shownViewer?.kind === "diff" ? (
@@ -116,7 +117,7 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
             <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} />
             <StallNotice session={session} />
             {/* a blank session has no agent: there is nobody to message */}
-            {session.agent !== "blank" ? <Composer key={`composer-${session.id}`} sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /> : null}
+            {session.agent !== "blank" ? <ErrorBoundary key={`composer-${session.id}`} fallback="inline"><Composer sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /></ErrorBoundary> : null}
           </div>
         ) : null}
       </div>
