@@ -13,6 +13,7 @@ import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
 import { useTranscript } from "./transcript";
+import { flushDrafts } from "./unsent";
 
 export type View = "chat" | "grid" | "db" | "settings";
 export type SettingsSection = string;
@@ -78,7 +79,7 @@ type UiState = UiData & {
   /** Collapse or expand the sidebar and save the choice in `settings.sidebar.collapsed`. */
   setSidebarCollapsed(collapsed: boolean): void;
   /** Resize the open sidebar: clamped to 220-480 px, saved in the page's storage (not in the settings) and written to `--sidebar-w`. */
-  setSidebarWidth(width: number): void;
+  setSidebarWidth(width: number, persist?: boolean): void;
   setHostFilter(hostId: string | null): void;
   /** Change the theme and save it. */
   setTheme(theme: Theme): void;
@@ -182,6 +183,7 @@ export const useUi = create<UiState>()((set, get) => ({
       .catch(e => console.error("could not tell the core which chat is on screen", e));
   },
   openSession: id => {
+    if (id !== get().currentSessionId) flushDrafts();
     const reveal = (s: Session) => ({ openProjects: new Set(get().openProjects).add(s.project_id) });
     const known = useSessions.getState().byId[id];
     set({ currentSessionId: id, selectionAnchor: id, view: "chat", viewer: null, ...(known ? reveal(known) : {}) });
@@ -220,10 +222,11 @@ export const useUi = create<UiState>()((set, get) => ({
       .then(s => api.settingsSet({ sidebar: { ...s.sidebar, collapsed } }))
       .catch(e => console.error("could not save the sidebar state", e));
   },
-  setSidebarWidth: width => {
+  setSidebarWidth: (width, persist = true) => {
     if (!Number.isFinite(width)) return;
     const sidebarWidth = clampSidebarWidth(width);
     set({ sidebarWidth });
+    if (!persist) return;
     try {
       localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
     } catch {

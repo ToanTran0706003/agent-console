@@ -10,6 +10,7 @@ import { useTranscript } from "../../state/transcript";
 import { renderWithApi } from "../../test/render";
 import { TeamTile } from "./TeamTile";
 import { setLanguage } from "../../i18n";
+import * as grouping from "../chat/group";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -22,7 +23,7 @@ test("tile_footer_shows_24_hour_local_time_in_both_languages", () => {
   }
 });
 
-async function ready({ team = true, workers = 2, tasks = true, onWorker = false, liveLead = false, oldRunningTask = false } = {}) {
+async function ready({ team = true, workers = 2, tasks = true, onWorker = false, liveLead = false, oldRunningTask = false, historyRows = undefined as TranscriptItem[] | undefined } = {}) {
   const seed = defaultSeed();
   const lead = seed.sessions.find(s => s.id === "s-wait")!;
   lead.team = team ? { role: "lead" } : null;
@@ -30,9 +31,9 @@ async function ready({ team = true, workers = 2, tasks = true, onWorker = false,
   const items: TranscriptItem[] = [{ seq: 1, at: "2026-11-19T10:00:00Z", event: { type: "task_started", id: "sub", description: "Inspect all files", agent_type: "Explore", background: true } },
     ...Array.from({ length: 5 }, (_, i): TranscriptItem => ({ seq: i + 2, at: `2026-11-19T10:00:0${i + 1}Z`, event: { type: "task_step", task_id: "sub", id: `step${i}`, tool: "Read", text: `file${i}.ts`, ok: true } })),
     { seq: 7, at: "2026-11-19T10:00:06Z", event: { type: "task_finished", id: "sub", status: "completed", summary: "All inspected" } }];
-  seed.transcripts[lead.id] = oldRunningTask ? [...items.slice(0, -1), ...Array.from({ length: 205 }, (_, i): TranscriptItem => ({
+  seed.transcripts[lead.id] = historyRows ?? (oldRunningTask ? [...items.slice(0, -1), ...Array.from({ length: 205 }, (_, i): TranscriptItem => ({
     seq: i + 7, at: "2026-11-19T10:01:00Z", event: { type: "notice", text: String(i) },
-  }))] : tasks ? items : [];
+  }))] : tasks ? items : []);
   for (let i = 0; i < workers; i++) {
     const id = `worker${i}`;
     seed.sessions.push({ ...lead, id, title: `Worker ${i}`, team: { role: "worker", lead_id: lead.id }, state: i === 1 ? "needs_permission" : "working", created_at: `2026-11-19T09:00:0${i}Z` });
@@ -59,6 +60,33 @@ async function ready({ team = true, workers = 2, tasks = true, onWorker = false,
 }
 
 const strip = () => document.querySelector<HTMLElement>(".team-strip")!;
+
+// S-RS-18
+test("lead_append_reuses_earlier_task_blocks", async () => {
+  const whole = vi.spyOn(grouping, "groupTranscript");
+  const incremental = vi.spyOn(grouping, "groupIncremental");
+  const rows: TranscriptItem[] = Array.from({ length: 1000 }, (_, i) => ({
+    seq: i + 1, at: "2026-11-19T10:00:00Z", event: i % 20 === 0
+      ? { type: "task_started", id: `old-task-${Math.floor(i / 20)}`, description: `Earlier task ${Math.floor(i / 20)}`, agent_type: "Explore", background: true }
+      : i % 20 === 19 ? { type: "task_finished", id: `old-task-${Math.floor(i / 20)}`, status: "completed", summary: "Done" }
+      : { type: "task_step", task_id: `old-task-${Math.floor(i / 20)}`, id: `step-${i}`, tool: "Read", text: `file-${i}`, ok: true },
+  }));
+  const lastTask = (length: number) => {
+    const inc = incremental.mock.calls.map(call => call[1].length).lastIndexOf(length);
+    if (inc >= 0) return incremental.mock.results[inc]!.value.blocks.find((b: grouping.Block) => b.kind === "task" && b.id === "old-task-0");
+    const full = whole.mock.calls.map(call => call[0].length).lastIndexOf(length);
+    return full >= 0 ? whole.mock.results[full]!.value.find((b: grouping.Block) => b.kind === "task" && b.id === "old-task-0") : undefined;
+  };
+  const { lead, api } = await ready({ workers: 0, historyRows: rows });
+  await waitFor(() => expect(useTranscript.getState().status[lead.id]?.kind).toBe("loaded"));
+  await waitFor(() => expect(lastTask(1000)).toBeDefined());
+  const earlier = lastTask(1000);
+  act(() => api.emit("transcript-appended", { session_id: lead.id, item: {
+    seq: 1001, at: "2026-11-19T10:01:00Z", event: { type: "notice", text: "Only this row is new" },
+  } }));
+  await waitFor(() => expect(lastTask(1001)).toBeDefined());
+  expect(lastTask(1001)).toBe(earlier);
+});
 
 // S-TEAM-3
 test("running_subagent_keeps_its_start_and_steps_outside_the_latest_page", async () => {

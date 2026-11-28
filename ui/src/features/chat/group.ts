@@ -236,13 +236,16 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
       crossedReadBoundary = true;
     }
     const e = item.event;
+    // Keep chat's user-message checkpoint; task-only history needs a boundary without an unrestorable tool run.
+    if (incremental && (e.type === "user_message" || (e.type === "task_started" &&
+        items[cut]!.event.type !== "user_message" && run === null && !startedIn.size)) &&
+        !asked.size && !questions.size && !running.size && !pendingTools.size) {
+      cut = index;
+      checkpoint = { blockCount: blocks.length, launch, crossedReadBoundary, changes: new Map(changes) };
+      originalTasks.clear();
+    }
     switch (e.type) {
       case "user_message":
-        if (incremental && !asked.size && !questions.size && !running.size && !pendingTools.size) {
-          cut = index;
-          checkpoint = { blockCount: blocks.length, launch, crossedReadBoundary, changes: new Map(changes) };
-          originalTasks.clear();
-        }
         push({ kind: "user", item });
         break;
       case "assistant_text":

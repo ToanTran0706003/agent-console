@@ -10,6 +10,7 @@ import { CopyErrorDetails, ErrorDetails } from "./ErrorState";
 import "./flash.css";
 
 type FlashOptions = {
+  key?: string;
   kind?: "info" | "success" | "warning" | "error";
   body?: string;
   persistent?: boolean;
@@ -38,8 +39,15 @@ function startTimer(message: Message) {
 export function flash(value: string | DescribedError, options: FlashOptions = {}): void {
   const text = typeof value === "string" ? value : value.title;
   const diagnostics = typeof value === "string" ? {} : { detail: value.detail, code: value.code };
-  const message = { ...options, id: ++nextId, text, ...diagnostics };
-  useFlash.setState(state => ({ text, messages: [...state.messages, message] }));
+  const previous = options.key === undefined ? undefined : useFlash.getState().messages.find(m => m.key === options.key);
+  const message = { ...options, id: previous?.id ?? ++nextId, text, ...diagnostics };
+  if (previous) {
+    clearTimeout(timers.get(previous.id));
+    timers.delete(previous.id);
+  }
+  useFlash.setState(state => ({ text, messages: previous
+    ? state.messages.map(m => m.id === previous.id ? message : m)
+    : [...state.messages, message] }));
   if (!options.persistent) startTimer(message);
 }
 

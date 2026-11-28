@@ -5,6 +5,8 @@ import { describeError } from "../ipc/errorText";
 import { flash } from "../ui/flash";
 import { resetters } from "./registry";
 
+export const LEDGER_REFRESH_MS = 500;
+
 type LedgerState = {
   badges: Record<string, LedgerBadge>;
   load(api: Api): Promise<void>;
@@ -30,18 +32,28 @@ resetters.push(() => useLedger.setState({ badges: {}, reviewSessionId: null }));
 export function subscribeLedger(api: Api): () => void {
   let live = true;
   let generation = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let trailing = false;
   const refresh = () => {
     const request = ++generation;
     void api.ledgerBadges().then(badges => {
       if (live && request === generation) useLedger.setState({ badges: Object.fromEntries(badges.map(b => [b.session_id, b])) });
-    }, error => { if (live && request === generation) flash(describeError(error)); });
+    }, error => { if (live && request === generation) flash(describeError(error), { key: "ledger-badges" }); });
+  };
+  const sessionChanged = () => {
+    if (timer !== undefined) { trailing = true; return; }
+    refresh();
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (trailing) { trailing = false; refresh(); }
+    }, LEDGER_REFRESH_MS);
   };
   const offs = [
     api.on("ledger-changed", badge => {
       ++generation; // An older full snapshot must not overwrite this newer event.
       useLedger.setState(s => ({ badges: { ...s.badges, [badge.session_id]: badge } }));
     }),
-    api.on("session-changed", refresh),
+    api.on("session-changed", sessionChanged),
     api.on("projects-changed", refresh),
     api.on("session-removed", ({ id }) => {
       ++generation;
@@ -52,5 +64,5 @@ export function subscribeLedger(api: Api): () => void {
     }),
   ];
   refresh();
-  return () => { live = false; for (const off of offs) off(); };
+  return () => { live = false; clearTimeout(timer); for (const off of offs) off(); };
 }

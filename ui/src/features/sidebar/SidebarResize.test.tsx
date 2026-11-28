@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../app/App";
 import layout from "../../app/layout.css?raw";
 import { FakeApi } from "../../ipc/fake";
@@ -28,8 +28,39 @@ function drag(handle: HTMLElement, from: number, ...to: number[]) {
   fireEvent.pointerUp(handle, { pointerId: 1 });
 }
 
+// S-RS-18
+it("drag_saves_width_once_on_release", async () => {
+  const { handle } = await ready();
+  const writes = vi.spyOn(Storage.prototype, "setItem");
+  const saved = () => writes.mock.calls.filter(([key]) => key === KEY);
+  try {
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 272 });
+    for (let i = 1; i <= 20; i++) fireEvent.pointerMove(handle, { pointerId: 1, clientX: 272 + i });
+    expect(handle).toHaveAttribute("aria-valuenow", "292");
+    expect(saved()).toHaveLength(0);
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(saved()).toEqual([[KEY, "292"]]);
+    fireEvent.lostPointerCapture(handle, { pointerId: 1 });
+    expect(saved()).toHaveLength(1);
+  } finally { writes.mockRestore(); }
+});
+
 // S-SB-12
 describe("the sidebar's drag handle", () => {
+  // S-RS-18: capture loss and cancellation are also the end of a drag.
+  it.each(["pointerCancel", "lostPointerCapture"] as const)("saves once on %s", async end => {
+    const { handle } = await ready();
+    const writes = vi.spyOn(Storage.prototype, "setItem");
+    try {
+      fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 272 });
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 300 });
+      expect(writes.mock.calls.filter(([key]) => key === KEY)).toHaveLength(0);
+      fireEvent[end](handle, { pointerId: 1 });
+      fireEvent.pointerUp(handle, { pointerId: 1 });
+      expect(writes.mock.calls.filter(([key]) => key === KEY)).toEqual([[KEY, "300"]]);
+    } finally { writes.mockRestore(); }
+  });
+
   it("is a vertical separator on the sidebar's edge that says its width and its limits", async () => {
     const { handle } = await ready();
     expect(handle).toHaveAttribute("aria-orientation", "vertical");

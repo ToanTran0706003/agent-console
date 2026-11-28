@@ -1685,6 +1685,95 @@ Strings (`rs07`):
 
 ### Task M21-T07b (U): Background work that grows with use
 
+> NOTE (CEO 28/11 10:56/11:18, DAY-2811): step (3) did not justify re-grading;
+> the legacy judge stands and the earlier no-extra-frame-work belief was withdrawn.
+> One authorized profiling capture is used: its manual probes overran the 95% window,
+> so it is profiling evidence only, not a valid performance comparison or PASS.
+> Clock-aligned first-60-second CPU samples put 8.611 s in react-markdown. Approved option A
+> adds exactly `MessageBubble.tsx` and `Transcript.perf.test.tsx`: reuse the existing memoized
+> markdown block for sealed messages, prove unchanged text skips parsing after regroup,
+> and preserve updates on changed text/session context (S-RS-14). Keep S-RS-18 unchanged.
+> Assertion RED proved one extra parse of unchanged sealed text after regroup; GREEN passes
+> text/context updates and existing streaming/history/focus/image/SQL guards (43 tests, 6 files).
+> Fresh UI check passes: 289 files / 3 535 tests, typecheck, 18 script tests and 318 requirements.
+> CEO 12:04 independently re-ran the unchanged judge and CLEARED HOLD: current-main c9420ffa
+> versus task d9ca0ed4, same-script builds and four valid 3-minute ABAB captures, no retries.
+> Main/task/main/task busy-frame medians: 48.1 / 47.7 / 68.8 / 47.45 ms; both task verdicts PASS.
+> All four complete and cleaned, errors/failed emits/IPC over 2 s zero; all 32 gated numbers finite.
+> Each owned seven-process tree stopped, no survivors/CDP listener; input/exe/source hashes verified.
+> Terminal p95 in task 1 (38.8 ms) exceeds same-hour main's 27.7 ms limit but meets the approved
+> baseline-OR-main rule (baseline limit 60.2 ms); task 2 is 23.2 ms. Raw strict CHECK exit 1 in all
+> four runs remains recorded: comparative PASS, not an absolute-budget PASS. Remote interactive
+> deadlines and physical IME/speech/forced-WebView exit remain manual gaps. Evidence:
+> dossier work/m21u/t07b-day-summary.json and t07b-day-judge-{task1,task2}.log.
+> Final checkboxes/traceability approved at 12:04; lane R's merge gate is still pending.
+
+> HOLD (CEO 28/11 03:36): comparative judge2 PASS alone does not clear this task. Both task
+> busy-frame medians (104.6/104.9 ms) are worse than same-hour main (69.25/51.0 ms).
+> Diagnose the cause with source/raw-data inspection first, then only the granted bounded ablation
+> pairs after lane R's T04b gate (or an earlier explicit slot). No merge until cause or proof it is
+> unrelated, any needed fix, one fresh ABAB and CEO full gate. Earlier test/build evidence stays valid;
+> the verification checkbox is open for this performance HOLD.
+
+> NOTE (CEO 28/11 05:04, M21U evidence 05:21): T07b remains HOLD; no gate tonight.
+> Approved original-f066 diagnosis changed only ledger coalescing in an unmergeable auxiliary
+> source. Same-script release builds, then full/reverted/full/reverted exactly once:
+> frames median 104.6/50.85/104.8/69.45 ms; p95 113.8/111.9/113.5/111.8;
+> turns 1844/1524/1855/1521; agent p95 202/344/236/286 ms; IPC over 2 s 0/4/0/0.
+> This implicates ledger coalescing in the observed metric shift, without proving the mechanism.
+> Keep S-RS-18; restoring unbounded reads is not an acceptable fix.
+>
+> Existing raw frame intervals lack timestamps or aligned busy/delta counts, so equal-load
+> bucketing cannot be reconstructed. CEO therefore approved ONE additional harness-only
+> matched-workload pair, completed 05:12-05:21 on the same frozen exes, with no rebuild:
+> full capped at 1520 automatic turns/180 s, reverted unpaced; initial sends and manual probes
+> unchanged. Pacer assertion RED then deterministic clock, burst, serialization, scheduler and
+> original driver self-checks PASS. Actual turns 1495/1526 (2.03% apart, within the predeclared
+> 5%), sends 1494/1439 (3.82%); frames median 106.5/71.8 ms, p95 114.3/111.8;
+> agent p95 189/395 ms, IPC over 2 s 0/0. Aggregate turns match; 30-second rates still differ.
+> Total turns alone do not explain the worse median. Intervals over 100 ms are 708/718,
+> but intervals below 25 ms are 20/517 (total frame samples 821/1623). Conditional busy
+> sampling and a scheduling effect remain hypotheses, not proof of harmlessness.
+>
+> All six diagnosis captures completed and cleaned, with errors/failed emits zero, all eight
+> gated numbers finite, the same 573 fixture sessions, and each seven-process app tree stopped
+> with zero survivors and CDP closed. Frozen inputs, source trees and immutable exe hashes
+> matched after every series. Raw strict CHECK exits 1 remain recorded. No retry or official
+> series was substituted; all authorized diagnosis captures are used.
+> Dossier work/m21u: t07b-diag-{inputs,summary}.json, t07b-matched-{inputs,summary}.json,
+> t07b-diagnosis.md and corresponding raw captures, artifacts and cleanup logs.
+> CEO 05:23 morning order: (1) harness-only records each frame timestamp, busy state and delta
+> arrivals; (2) ONE same-hour full/reverted pair compares long-frame time per busy minute and
+> frames over 50 ms per busy minute; (3) CEO judges this measure only if it proves the medians
+> compared unequal windows, recording the reason in this NOTE and PERF. Then the official
+> series integrates the main of that moment, including c9420ffa and its separate TerminalView
+> flow-control hunks. Tonight is WIP, STATE and notes only: no further M21U machine job.
+> Verification and ROADMAP stay unchecked; no T08a.
+> NOTE (CEO 05:30 amendment; M21U 05:44): steps (1)/(2) above were explicitly permitted
+> tonight and completed in ONE same-hour full/reverted pair, no product change or rebuild.
+> External harness recorded every rAF timestamp/busy flag and actual assistant-delta arrival
+> timestamps/character counts, no contents. Assertion RED then summary/instrumentation/original
+> driver self-checks PASS. Full/reverted: 3498/3863 frame samples, 1886/1559 delta arrivals.
+> Long (>50 ms) full-interval time per busy minute: 56.160/50.778 s (+10.60%);
+> count per busy minute: 542.901/503.666 (+7.79%). Busy time uses the left rAF sample:
+> 120.243/117.935 s; both/either-endpoint bounds 104.839-132.147/105.544-125.145 s.
+> Legacy busy median 104.7/56.25 ms; unconditional median 29.9/25.1, p95 111.7/110.
+> Delta load remains unequal (10.440/8.648 arrivals/s; turns 1837/1564). Timing may be
+> perturbed by instrumentation; sub-frame busy duration is unknown and only one pair exists.
+> Both runs completed/cleaned, errors/failed emits/IPC over 2 s zero, all 16 gated numbers
+> finite, cohort 573, each seven-process tree stopped with zero survivors/CDP closed.
+> Inputs/exes/sources verified unchanged. Dossier work/m21u/t07b-frame-summary.json contains
+> all requested measures and one-second load bins; raw captures retain complete timestamps.
+> This completes steps (1)/(2) ONLY. HOLD, CEO step (3), any plan/PERF grading explanation
+> and the official series remain for morning. No gate, fix, completion or harmlessness claim.
+> Eight authorized diagnostic captures are now used; none repeated. Keep WIP/evidence.
+> NOTE (CEO 28/11 01:57): approved two additional files, `ui/src/features/chat/group.ts` and `ui/src/features/chat/group.incremental.test.ts` (20 files total). GREEN 189/190 exposed a real limitation: task history has no `user_message`, the helper's only checkpoint. Add a checkpoint before `task_started` with the existing no-open-work guard plus empty non-restored open state (including the tool run); leave the Meeting fixture and existing tests unchanged. First observe assertion RED, then prove every split of the 1 000-row task-only fixture and an existing chat fixture equals full grouping, task-only reuse, late-link full fallback and open-work guards. Explain both extra files in the commit. RED awaits its own slot after R's ABAB and before R's gate.
+
+> NOTE (CEO 28/11, 00:22): an approved 18th file is `ui/src/features/chat/Composer.test.tsx`,
+> test-only. Keep the first reload immediately after Enter without a flush: in-flight text must be saved
+> at the press (S-RS-13). Add `flushDrafts()` only before synthetic reloads following further typing,
+> to model the real reload lifecycle flush. Preserve every text assertion and explain this in the commit.
+
 **Where it is today:**
 - **Drafts:** `useUnsent` persists through zustand `persist` on every `set`. Each keystroke runs `partialize` → `textOnly` over every draft (up to 200 000 characters each), then `JSON.stringify` and a synchronous `localStorage.setItem` (`unsent.ts:33-44`, `:72-80`, `:149`).
 - **Sidebar width:** `setSidebarWidth` writes `localStorage` on every pointermove (`ui.ts:223-232`, called from `SidebarResizeHandle.tsx:29-32`).
@@ -1742,7 +1831,7 @@ type FlashOptions = { /* … */ key?: string };  // same key on screen → repla
 // MeetingView.tsx: tasks = groupIncremental(cache, taskItems, false, null, lineage).blocks.filter(kind === "task")
 ```
 
-- [ ] **Failing tests** (`// S-RS-17`, `// S-RS-18`):
+- [x] **Failing tests** (`// S-RS-17`, `// S-RS-18`):
   - `unsent.test.ts`:
     - `keystrokes_write_storage_once_after_a_pause`: 50 sets, 10 ms apart, give 0 writes and 0 draft stringify; 500 ms later, 1 write. Red today: 50 writes.
     - `opening_another_session_writes_at_once`.
@@ -1758,10 +1847,30 @@ type FlashOptions = { /* … */ key?: string };  // same key on screen → repla
     - `failing_reads_show_one_toast`. Red today: 20 toasts.
   - `flash.test.tsx`: `same_key_replaces_instead_of_stacking`.
   - `MeetingView.test.tsx`: `lead_append_reuses_earlier_task_blocks`: 1 000 history rows plus one appended row; the earlier task blocks are the same objects. Red today.
-- [ ] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
+- [x] **Verify:** `npm --prefix ui test -- src/state/unsent.test.ts src/state/ledger.test.ts src/ui/flash.test.tsx src/features/sidebar/SidebarResize.test.tsx src/features/terminal/TerminalView.test.tsx src/features/team/MeetingView.test.tsx`; `npm run check`.
+
+> Earlier verification (28/11 before the performance HOLD, M21U): assertion RED before each implementation stage; GREEN 13 files /
+> 232 tests and UI-only check.sh 288 files / 3 530 tests pass, with typecheck, 18 script tests
+> and traceability. HEAD's 288 test files match the gate. The task-only checkpoint has reuse,
+> zero old-prefix reads, full parity at all 1 001 splits, unchanged chat parity, late-link fallback
+> and six open-work guards. Composer's first reload after Enter still has no synthetic flush.
+> Main f0669ae7 and task 7397b0f1 app-only E2E releases use the same frozen build script,
+> flags and configuration; their immutable exe copies and unchanged fake are SHA-checked.
+> Official 03:18-03:33 ABAB main/task/main/task: all four complete and cleaned, errors 0,
+> failed emits 0; each owned 7-process tree ends with 0 survivors and CDP closed. Seven runs
+> (three baseline, four current) have all eight finite gated numbers. Provided judge2 PASS/PASS;
+> second task decides. Task 2: settings p95 897.4 ms, sessions p95 963.0 ms, terminal p95 24.4 ms,
+> Send max 5.3 ms, agent p95 231 ms, frame median 104.9 ms, switch max 158.7 ms, composer fraction 1.
+> Frame median and Send max exceed 110% of same-hour main but pass the approved baseline-OR-main
+> rule. All four raw CHECK exits 1 and their strict budget misses remain recorded; main1 has four
+> IPCs over 2 s, the other three have zero. This is a comparative PASS, not an absolute-budget PASS.
+> Remote reconnect and interactive permission/question deadlines remain unmeasured with the fake;
+> physical IME, screen-reader speech and a forced-exit WebView2 lifecycle are manual gaps.
+> No visible markup/style/wording change requires screenshots. Raw rows, provenance hashes, logs,
+> judge output and cleanup are in dossier work/m21u/t07b-dev.md and t07b-abab-*.json.
 
 **Review:**
-- Data loss: every flush point is wired, and the worst case is 0.5 s of typing on a kill.
+- Data loss: every flush point is wired. The 500 ms is after the last edit; a forced kill before a successful save or lifecycle flush can lose unsaved text since the previous save, and continuous typing can extend that window.
 - No storage write left on any per-keystroke or per-pixel path.
 
 ### Task M21-T08a (U): One broken part never takes the window down

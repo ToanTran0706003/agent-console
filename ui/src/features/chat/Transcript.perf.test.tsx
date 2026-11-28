@@ -8,6 +8,7 @@ import { useTranscript } from "../../state/transcript";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { Transcript } from "./Transcript";
+import { MessageBubble } from "./MessageBubble";
 
 const markdown = vi.hoisted(() => ({ renders: 0, texts: [] as string[] }));
 vi.mock("react-markdown", async importOriginal => {
@@ -17,6 +18,32 @@ vi.mock("react-markdown", async importOriginal => {
     markdown.texts.push(String(props.children));
     return <mod.default {...props} />;
   } };
+});
+
+// S-RS-14: reloading history regroups rows without changing their sealed markdown.
+test("regrouping_does_not_reparse_unchanged_sealed_messages", () => {
+  const item = { seq: 1, at: "t", event: { type: "assistant_text", id: "sealed", text: "A **finished** answer" } } as const;
+  renderWithApi(<Transcript sessionId="s-run" />);
+  act(() => useTranscript.getState().load("s-run", [item]));
+  const row = screen.getByText("finished").closest(".tr-row");
+  markdown.renders = 0;
+  act(() => useTranscript.getState().load("s-run", [{ ...item, event: { ...item.event } }]));
+  expect(row, "regroup keeps the sealed message mounted").toBeInTheDocument();
+  expect(markdown.renders, "unchanged sealed text after a full regroup").toBe(0);
+
+  act(() => useTranscript.getState().load("s-run", [{ ...item, event: { ...item.event, text: "An **updated** answer" } }]));
+  expect(markdown.renders, "changed sealed text must be parsed").toBe(1);
+  expect(screen.getByText("updated")).toBeVisible();
+});
+
+// S-RS-14, S-IMG-2: a cached parse must still follow the session's components.
+test("sealed_markdown_reparses_when_session_context_changes", () => {
+  const props = { side: "other", text: "A **finished** answer", first: true, last: true } as const;
+  const { rerender } = renderWithApi(<MessageBubble {...props} sessionId="s-run" />);
+  markdown.renders = 0;
+  rerender(<MessageBubble {...props} sessionId="s-other" />);
+  expect(markdown.renders, "session-bound renderers must refresh").toBe(1);
+  expect(screen.getByText("finished")).toBeVisible();
 });
 
 // S-RS-14: 20 KB over 20 frames; a finished paragraph must never be parsed again.

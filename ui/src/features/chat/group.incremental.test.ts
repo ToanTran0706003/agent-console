@@ -117,3 +117,87 @@ test("a_finished_task_step_crossing_cut_only_updates_its_card", () => {
   expect(updated.blocks[5000]).toBe(result.blocks[5000]);
   expect(updated.blocks).toEqual(groupTranscript(later));
 });
+
+const taskStart = (id: string): AgentEvent => ({ type: "task_started", id, description: id, agent_type: "Explore", background: true });
+const taskFinish = (id: string): AgentEvent => ({ type: "task_finished", id, status: "completed", summary: "Done" });
+// Match the real task endpoint: 50 completed tasks, 18 steps each, and no user-message markers.
+const taskOnlyRows = () => rows(...Array.from({ length: 1000 }, (_, i): AgentEvent => i % 20 === 0
+  ? taskStart(`old-task-${Math.floor(i / 20)}`)
+  : i % 20 === 19 ? taskFinish(`old-task-${Math.floor(i / 20)}`)
+  : { type: "task_step", task_id: `old-task-${Math.floor(i / 20)}`, id: `step-${i}`, tool: "Read", text: `file-${i}`, ok: true }));
+
+// S-RS-18
+test("task_only_history_reuses_closed_tasks_without_reading_the_old_prefix", () => {
+  const items = taskOnlyRows();
+  const firstEvent = items[0]!.event;
+  const read = vi.fn(() => firstEvent);
+  Object.defineProperty(items[0], "event", { get: read });
+  const lineage = {};
+  const before = groupIncremental(null, items, false, null, lineage);
+  read.mockClear();
+  const nextItems = [...items, { seq: 1001, at: "t", event: { type: "notice", text: "Only this row is new" } as const }];
+  const next = groupIncremental(before, nextItems, false, null, lineage);
+  expect(next.blocks[0]).toBe(before.blocks[0]);
+  expect(read).not.toHaveBeenCalled();
+  expect(next.blocks).toEqual(groupTranscript(nextItems));
+});
+
+// S-RS-18: the new task boundary must also preserve the existing chat path at every split.
+test("task_only_and_existing_chat_equal_full_grouping_for_every_split", () => {
+  const chat = Object.values(new FakeApi().seed.transcripts).find(items => items.some(item => item.event.type === "user_message"));
+  expect(chat).toBeDefined();
+  for (const items of [taskOnlyRows(), chat!]) {
+    const lineage = {};
+    for (let split = 0; split <= items.length; split++) {
+      const before = groupIncremental(null, items.slice(0, split), false, null, lineage);
+      expect(groupIncremental(before, items, false, null, lineage).blocks, `length=${items.length}, split=${split}`)
+        .toEqual(groupTranscript(items));
+    }
+  }
+}, 30_000);
+
+// S-RS-18: a late lifecycle row can change an already-completed card before the checkpoint.
+test.each<AgentEvent>([
+  { type: "task_progress", id: "old-task-0", description: "Late progress" },
+  { type: "task_finished", id: "old-task-0", status: "failed", summary: "Late result" },
+  taskStart("old-task-0"),
+])("late_task_link_regroups_the_prefix ($type)", event => {
+  const items = taskOnlyRows();
+  const firstEvent = items[0]!.event;
+  const read = vi.fn(() => firstEvent);
+  Object.defineProperty(items[0], "event", { get: read });
+  const lineage = {};
+  const before = groupIncremental(null, items, false, null, lineage);
+  const original = structuredClone(before.blocks);
+  read.mockClear();
+  const nextItems = [...items, { seq: 1001, at: "t", event }];
+  const next = groupIncremental(before, nextItems, false, null, lineage);
+  expect(read).toHaveBeenCalled();
+  expect(next.blocks[0]).not.toBe(before.blocks[0]);
+  expect(next.blocks).toEqual(groupTranscript(nextItems));
+  expect(before.blocks).toEqual(original);
+});
+
+// S-RS-18: closed ordinary tools still leave a run that a later tool can extend.
+test.each<{ name: string; open: AgentEvent[]; end: AgentEvent }>([
+  { name: "permission", open: [{ type: "permission_requested", request_id: "p", tool: "Read", input: {}, reason: null, deadline: "t" }],
+    end: { type: "permission_resolved", request_id: "p", decision: { type: "allow" }, auto: false, app_closed: false } },
+  { name: "question", open: [{ type: "question_asked", request_id: "q", questions: [], deadline: "t" }],
+    end: { type: "question_resolved", request_id: "q", answers: [], auto: false, app_closed: false } },
+  { name: "running task", open: [taskStart("held")], end: taskFinish("held") },
+  { name: "pending tool", open: [{ type: "tool_started", id: "read", name: "Read", input: null }],
+    end: { type: "tool_finished", id: "read", ok: true, output_preview: "done" } },
+  { name: "open tool run", open: [{ type: "tool_started", id: "read", name: "Read", input: null },
+    { type: "tool_finished", id: "read", ok: true, output_preview: "done" }],
+    end: { type: "tool_started", id: "next-read", name: "Read", input: null } },
+  { name: "tool owner after a notice", open: [{ type: "tool_started", id: "read", name: "Read", input: null },
+    { type: "tool_finished", id: "read", ok: true, output_preview: "done" }, { type: "notice", text: "Between runs" }],
+    end: { type: "file_changed", id: "read:1", path: "a.ts", kind: "edit", diff: null } },
+])("task_boundary_does_not_cut_open_work ($name)", ({ open, end }) => {
+  const items = rows(...open, taskStart("new"), taskFinish("new"));
+  const lineage = {};
+  const before = groupIncremental(null, items, false, null, lineage);
+  expect(before.cut).toBe(0);
+  const nextItems = [...items, { seq: items.length + 1, at: "t", event: end }];
+  expect(groupIncremental(before, nextItems, false, null, lineage).blocks).toEqual(groupTranscript(nextItems));
+});
