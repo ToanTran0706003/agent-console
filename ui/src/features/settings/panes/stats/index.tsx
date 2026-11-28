@@ -128,7 +128,7 @@ export function StatsPane() {
   </div>;
 }
 
-export const pane = { id: "stats", group: "advanced", icon: "activity", order: -1, titleKey: "settings.s.stats", descKey: "settings.s.statsDescription",
+export const pane = { id: "stats", group: "machines", icon: "activity", order: 2, titleKey: "settings.s.stats", descKey: "settings.s.statsDescription",
   entries: [
     { id: "usage.claude_enabled", titleKey: "settings.s.claude", descKey: "settings.s.privacy", keywords: ["tokens", "analytics", "thống kê"] },
     { id: "usage.codex_enabled", titleKey: "settings.s.codex", descKey: "settings.s.privacy", keywords: ["tokens", "analytics", "thống kê"] },

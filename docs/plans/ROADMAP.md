@@ -463,7 +463,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [ ] M20-T11 Link tệp:dòng trong terminal mở VS Code đúng dòng (lane A, review CEO)
 - [ ] M20-T12 Xem song song: ô kiểu tmux, chỉ ô đang chọn có khung trả lời, tự giảm số cột (lane A)
 - [ ] M20-T13 Hộp thoại Phiên mới (hiện nơi phiên sẽ chạy), Ctrl K, hướng dẫn đầu, hộp xác nhận (lane A)
-- [ ] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
+- [x] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
 - [ ] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)
 - [ ] M20-T16 Cài đặt › Phím tắt dạng bảng (lane B)
 - [ ] M20-T17 Công cụ quản lý máy (khoá SSH, WSL, sao lưu) chuyển ra khung Máy (lane B)

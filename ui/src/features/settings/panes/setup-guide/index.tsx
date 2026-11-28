@@ -113,7 +113,7 @@ export function SetupGuidePane() {
 }
 
 export const pane = {
-  id: "setup-guide", group: "setup", icon: "check", order: -1,
+  id: "setup-guide", group: "start", icon: "check", order: 0,
   titleKey: "sg.title", descKey: "sg.description",
   keywords: ["bắt đầu", "hướng dẫn", "get started", "setup guide", "onboarding"],
   entries: [{ id: "setup-guide", titleKey: "sg.title", descKey: "sg.description" }],

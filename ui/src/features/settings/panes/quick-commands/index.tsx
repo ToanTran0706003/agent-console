@@ -196,7 +196,7 @@ export function QuickCommandsSection(_props: PreferenceProps) {
 }
 
 export const pane = {
-  id: "quick-commands", group: "workflows", icon: "play", order: 2,
+  id: "quick-commands", group: "agents", icon: "play", order: 4,
   titleKey: "settings.q.title", descKey: "settings.q.description",
   entries: [
     { id: "quick-search", titleKey: "settings.q.search", descKey: "settings.q.searchDescription", keywords: ["search", "command", "tìm", "lệnh"] },

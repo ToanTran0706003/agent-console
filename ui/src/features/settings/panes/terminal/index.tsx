@@ -218,4 +218,4 @@ export function TerminalPane() {
   </div>;
 }
 
-export const pane = { id: "terminal", group: "workflows", icon: "terminal", order: 7, titleKey: "settings.t.pane", descKey: "settings.t.description", entries: terminalEntries, Component: TerminalPane } satisfies SettingsPane;
+export const pane = { id: "terminal", group: "agents", icon: "terminal", order: 3, titleKey: "settings.t.pane", descKey: "settings.t.description", entries: terminalEntries, Component: TerminalPane } satisfies SettingsPane;

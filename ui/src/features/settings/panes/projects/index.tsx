@@ -17,6 +17,8 @@ import { Tooltip } from "../../../../ui/Tooltip";
 import { TextControl, type SectionProps } from "../../controls";
 import { IconRow, WorkflowFields } from "./workflow";
 import { entry } from "./contrib";
+import { useSourceControlWriter } from "../source-control/contrib";
+import { TextRow } from "../terminal/fields";
 import "./projects.css";
 
 export function ProjectsSection({ visible, projectId }: SectionProps) {
@@ -40,6 +42,7 @@ export function ProjectsSection({ visible, projectId }: SectionProps) {
 function ProjectFields({ project: p, template, visible }: SectionProps & { project: Project; template: string | null }) {
   const api = useApi();
   const t = useT();
+  const ledgerModel = useSourceControlWriter();
   const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const queue = useRef(Promise.resolve());
   const [customPrefix, setCustomPrefix] = useState(typeof p.config.branch_prefix === "object");
@@ -84,6 +87,8 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
     </SettingsGroup>
     <WorkflowFields project={p} errors={errors} save={workflow} />
     <SettingsGroup>
+    {visible("source_control.ledger_model") && <TextRow id="source_control.ledger_model" label={t("settings.g1.ledgerModel")} description={t("settings.look14.ledgerModelDescription")}
+      value={ledgerModel.block.ledger_model} disabled={ledgerModel.saving} error={ledgerModel.error} onCommit={ledger_model => ledgerModel.write({ ledger_model })} />}
     {visible("projects.ledger") && <Field id="projects.ledger" label={t("settings.projects.ledger")} description={t("settings.g2.ledgerDescription")} error={errors["projects.ledger"]}><Switch id="projects.ledger" checked={ledger !== null} disabled={template === null} onCheckedChange={checked => void config("projects.ledger", { ledger: checked ? { path: "docs/LEDGER.md", template: template! } : null })} /></Field>}
     {ledger && <>
       {visible("projects.path") && <Field id="projects.path" label={t("settings.projects.path")} description={t("settings.g2.ledgerPathDescription")} error={errors["projects.path"]}><TextControl id="projects.path" value={ledger.path} placeholder={t("settings.projects.pathPlaceholder")} save={path => config("projects.path", { ledger: { ...(useProjects.getState().projects.find(project => project.id === p.id)?.config.ledger ?? ledger), path } })} /></Field>}
@@ -97,6 +102,7 @@ export const pane = {
   id: "projects", group: "repositories", icon: "folder", order: 0,
   titleKey: "settings.section.projects", descKey: "settings.pane.projects.description",
   entries: [
+    { id: "source_control.ledger_model", titleKey: "settings.g1.ledgerModel", descKey: "settings.look14.ledgerModelDescription", keywords: ["ledger", "sổ công việc", "sổ ticket", "haiku", "Claude Code"] },
     { id: "projects.name", titleKey: "settings.projects.name", descKey: "settings.g2.nameDescription", keywords: ["name", "tên dự án"] },
     { id: "projects.color", titleKey: "settings.projects.color", descKey: "settings.g2.colorDescription", keywords: ["color", "màu sắc"] },
     { id: "projects.prefix", titleKey: "settings.projects.prefix", descKey: "settings.g2.projectPrefixDescription", keywords: ["branch prefix", "tiền tố nhánh"] },

@@ -13,7 +13,7 @@ export function SettingsNav({ section, onSelect, panes, noProjects = false }: { 
       const items = panes.filter(pane => pane.group === group && pane.id !== "setup-guide");
       const empty = noProjects && group === "repositories" && !items.length;
       return items.length || empty ? <div className="settings-nav-group" key={group} role="group" aria-label={t(`settings.group.${group}`)}>
-        <p className="settings-nav-heading">{t(`settings.group.${group}`)}</p>
+        {group !== "start" && group !== "about" && <p className="settings-nav-heading section-label">{t(`settings.group.${group}`)}</p>}
         {empty && <p className="settings-description settings-nav-empty">{t("settings.nav.noProjects")}</p>}
         {items.map(pane => <button key={pane.id} className="settings-nav-item" type="button" aria-label={pane.title ?? t(pane.titleKey)} aria-current={section === pane.id ? "page" : undefined} onClick={() => onSelect(pane.id)}>
           {/* a project is its sidebar tile: same class, same colour (`--project-color`), first letter only */}

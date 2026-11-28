@@ -87,8 +87,8 @@ export function ChatSection({ settings, visible }: PreferenceProps) {
 }
 
 export const pane = {
-  id: "chat", group: "interface", icon: "chat", order: 1,
-  titleKey: "settings.c.title", descKey: "settings.c.description",
+  id: "chat", group: "agents", icon: "chat", order: 2,
+  titleKey: "settings.look14.chat", descKey: "settings.c.description",
   entries: [
     { id: "chat.contrast", titleKey: "settings.c.contrast", descKey: "settings.c.contrastDescription", keywords: ["contrast", "brightness", "tương phản"] },
     { id: "chat.font", titleKey: "settings.c.font", descKey: "settings.c.fontDescription", keywords: ["font family", "phông chữ"] },

@@ -80,7 +80,7 @@ export function SessionSearchPane() {
   </SettingsGroup>;
 }
 
-export const pane = { id: "session-search", group: "workflows", icon: "search", order: 6, titleKey: "settings.s.search", descKey: "settings.s.searchDescription",
+export const pane = { id: "session-search", group: "machines", icon: "search", order: 1, titleKey: "settings.look14.history", descKey: "settings.s.searchDescription",
   entries: [
     { id: "usage.session_search", titleKey: "settings.s.searchSwitch", descKey: "settings.s.searchPrivacy", keywords: ["index", "transcript", "tìm kiếm", "hội thoại"] },
     { id: "usage.open_search", titleKey: "settings.s.openPalette", descKey: "settings.s.searchDescription" },

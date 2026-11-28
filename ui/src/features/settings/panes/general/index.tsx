@@ -2,6 +2,7 @@ import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useId, useRef, useState } from "react";
 import { APP_NAME } from "../../../../app/constants";
 import type { GeneralSettings } from "../../../../bindings/GeneralSettings";
+import type { Language } from "../../../../bindings/Language";
 import type { OpenIn } from "../../../../bindings/OpenIn";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
@@ -91,6 +92,8 @@ function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: 
 export function GeneralSection({ settings: s, save, errors, visible }: PreferenceProps) {
   const t = useT();
   const [general, setGeneral] = useSettingsBlock("general");
+  const [appearance, setAppearance] = useSettingsBlock("appearance");
+  const [trayError, setTrayError] = useState<string | DescribedError>("");
   const [blockError, setBlockError] = useState<string | DescribedError>("");
   const [drafts, setDrafts] = useState<OpenIn[]>([]);
   const nextCustomId = useRef(general.open_in.reduce((next, app) => {
@@ -98,6 +101,14 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
     return match ? Math.max(next, Number(match[1]) + 1) : next;
   }, 1));
   const pending = useRef(Promise.resolve());
+  const saveTray = (minimize_to_tray_on_close: boolean) => {
+    pending.current = pending.current.then(async () => {
+      try {
+        await setAppearance({ ...(useSettings.getState().settings?.appearance ?? appearance), minimize_to_tray_on_close });
+        setTrayError("");
+      } catch (error) { setTrayError(describeError(error)); }
+    });
+  };
   const [minutes, setMinutes] = useState(String(s.permission_timeout_secs / 60));
   const [invalid, setInvalid] = useState(false);
   useEffect(() => setMinutes(String(s.permission_timeout_secs / 60)), [s.permission_timeout_secs]);
@@ -128,6 +139,12 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
   };
   return <>
     <SettingsGroup>
+      {visible("general.language") && <SettingsRow id="general.language" label={t("settings.language")} description={t("settings.languageDescription")} error={errors["general.language"]}>
+        <select id="general.language" className="select" value={s.language} onChange={e => void save("general.language", { language: e.target.value as Language })}>
+          <option value="system">{t("settings.language.system")}</option>
+          <option value="en">{t("settings.language.en")}</option><option value="vi">{t("settings.language.vi")}</option>
+        </select>
+      </SettingsRow>}
       {visible("general.timeout") && <SettingsRow id="general.timeout" label={t("settings.timeout")} description={t("settings.e.timeoutDescription")} error={invalid ? t("settings.timeout.range") : errors["general.timeout"]}>
         <input id="general.timeout" type="number" className="settings-number has-unit" min={1} max={120} step={1} value={minutes} onChange={e => {
           setMinutes(e.target.value);
@@ -179,17 +196,24 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
         {blockError && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={blockError} /></div>}
       </div>
     </SettingsGroup>}
+    <SettingsGroup title={t("settings.u.window")}>
+      {visible("appearance.tray") && <SettingsRow id="appearance.tray" label={t("settings.u.tray")} description={t("settings.u.trayDescription")} error={trayError}>
+        <Switch id="appearance.tray" aria-label={t("settings.u.tray")} checked={appearance.minimize_to_tray_on_close} onCheckedChange={saveTray} />
+      </SettingsRow>}
+    </SettingsGroup>
   </>;
 }
 
 export const pane = {
-  id: "general", group: "setup", icon: "sliders", order: 0,
+  id: "general", group: "app", icon: "sliders", order: 0,
   titleKey: "settings.section.general", descKey: "settings.pane.general.description",
   entries: [
+    { id: "general.language", titleKey: "settings.language", descKey: "settings.languageDescription", keywords: ["language", "ngôn ngữ", "English", "Tiếng Việt", "system", "hệ thống"] },
     { id: "general.timeout", titleKey: "settings.timeout", descKey: "settings.e.timeoutDescription", keywords: ["permission", "timeout", "cấp quyền", "thời gian chờ"] },
     { id: "general.confirm_close_running", titleKey: "settings.e.closeRunning", descKey: "settings.e.closeRunningDescription", keywords: ["confirm", "stop", "sleep", "xác nhận", "dừng", "cho ngủ"] },
     { id: "general.confirm_delete_worktree", titleKey: "settings.e.deleteWorktree", descKey: "settings.e.deleteWorktreeDescription", keywords: ["confirm", "delete", "xác nhận", "xoá"] },
     { id: "general.open_in", titleKey: "settings.e.openIn", descKey: "settings.e.openInDescription", keywords: ["open in", "editor", "vs code", "cursor", "zed", "mở trong", "trình soạn thảo"] },
+    { id: "appearance.tray", titleKey: "settings.u.tray", descKey: "settings.u.trayDescription", keywords: ["tray", "khay", "close", "đóng", "minimize", "thu nhỏ", "background", "chạy nền"] },
   ],
   Component: GeneralSection,
 } satisfies SettingsPane;

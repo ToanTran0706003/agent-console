@@ -4,13 +4,144 @@ import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import { SettingsPage } from "./SettingsPage";
-import { paneEntries, settingsRegistry, settingsPanes } from "./registry";
+import { paneEntries, SETTINGS_GROUPS, settingsRegistry, settingsPanes } from "./registry";
+import { buildSettingsIndex, searchSettings } from "./filter";
+import { useUi } from "../../state/ui";
 import { useProjects } from "../../state/projects";
 import { PROJECT_COLORS } from "../sidebar/colors";
 import { ProjectRow } from "../sidebar/ProjectRow";
 import sidebarCss from "../sidebar/sidebar.css?raw";
 import tokens from "../../styles/tokens.css?raw";
 import { SHORTCUTS } from "./shortcuts";
+
+// S-VI-12, S-SE-1
+it.each([
+  { language: "en", pane: "general", description: "Language, permission prompts, confirmations and opening folders." },
+  { language: "vi", pane: "general", description: "Ngôn ngữ, hỏi cấp quyền, xác nhận và mở thư mục." },
+  { language: "en", pane: "appearance", description: "Theme, interface scale and layout." },
+  { language: "vi", pane: "appearance", description: "Chủ đề, tỉ lệ và bố cục giao diện." },
+] as const)("pane description matches its rows: $pane/$language", async ({ language, pane, description }) => {
+  setLanguage(language);
+  renderWithApi(<SettingsPage initialSection={pane} />);
+  expect(await screen.findByText(description)).toBeInTheDocument();
+});
+
+// S-VI-12, S-SE-1
+it("nav_has_five_groups_in_order", async () => {
+  const { container } = renderWithApi(<SettingsPage />, apiWithProjects(["Alpha", "Beta"]));
+  await screen.findByRole("button", { name: "Alpha" });
+  expect(SETTINGS_GROUPS).toEqual(["start", "app", "agents", "git", "machines", "about", "repositories"]);
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  const headings = [...nav.querySelectorAll(".settings-nav-heading")];
+  expect(headings.map(node => node.textContent)).toEqual(["app", "agents", "git", "machines", "repositories"].map(group => t(`settings.group.${group}`)));
+  for (const heading of headings) expect(heading).toHaveClass("section-label");
+  const paneOrder = ["setup-guide", "general", "appearance", "notifications", "shortcuts", "agents", "accounts", "chat", "terminal", "quick-commands", "git", "cleanup", "hosts", "session-search", "stats", "advanced", "about"];
+  expect(within(nav).getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual([
+    ...paneOrder.map(id => t(settingsRegistry.panes.find(pane => pane.id === id)!.titleKey)), "Alpha", "Beta",
+  ]);
+  const selected = within(nav).getByRole("button", { name: "General" });
+  expect(selected).toHaveAttribute("aria-current", "page");
+  expect(container.querySelectorAll('.settings-nav-item[aria-current="page"]')).toHaveLength(1);
+});
+
+// S-VI-12, S-SE-1
+it("no_heading_repeats_its_pane_title", async () => {
+  const { container } = renderWithApi(<SettingsPage />);
+  await screen.findByLabelText("Permission timeout");
+  const repeated: string[] = [];
+  for (const pane of settingsPanes(settingsRegistry, useProjects.getState().projects)) {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: pane.title ?? t(pane.titleKey) })); });
+    const title = container.querySelector(".settings-pane-heading h2")!.textContent;
+    for (const heading of container.querySelectorAll(".settings-group-heading h3")) {
+      if (heading.textContent === title) repeated.push(`${pane.id}: ${title}`);
+    }
+  }
+  expect(repeated).toEqual([]);
+});
+
+// S-VI-12, S-SE-1
+it("moved_rows_keep_their_stored_value", async () => {
+  const api = apiWithProjects(["Alpha", "Beta"]);
+  api.seed.settings.language = "system";
+  api.seed.settings.appearance = { ...api.seed.settings.appearance, minimize_to_tray_on_close: true, show_git_ignored: false, app_font_family: "Consolas" };
+  api.seed.settings.source_control.ledger_model = "haiku";
+  const appearance = { ...api.seed.settings.appearance }, sourceControl = structuredClone(api.seed.settings.source_control);
+  const projects = structuredClone(api.seed.projects);
+  const { user } = renderWithApi(<SettingsPage initialSection="general" />, api);
+  const language = await screen.findByLabelText("Language");
+  expect(language).toHaveValue("system");
+  await user.selectOptions(language, "en");
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
+  const tray = screen.getByRole("switch", { name: "Minimize to tray on close" });
+  expect(tray).toHaveAttribute("aria-checked", "true");
+  api.failNext("settingsSet", "Cannot save tray");
+  await user.click(tray);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save tray");
+  expect(tray).toHaveAttribute("aria-checked", "true");
+  expect(api.seed.settings.appearance).toEqual(appearance);
+  await user.click(tray);
+  await waitFor(() => expect(api.seed.settings.appearance).toEqual({ ...appearance, minimize_to_tray_on_close: false }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Git" }));
+  const ignored = await screen.findByRole("switch", { name: "Show Git-ignored files" });
+  expect(ignored).toHaveAttribute("aria-checked", "false");
+  await user.click(ignored);
+  await waitFor(() => expect(api.seed.settings.appearance).toEqual({ ...appearance, minimize_to_tray_on_close: false, show_git_ignored: true }));
+  await user.click(screen.getByRole("button", { name: "Alpha" }));
+  const model = await screen.findByRole("textbox", { name: "Model for ledger drafts" });
+  expect(model).toHaveValue("haiku");
+  expect(model).toHaveAccessibleDescription(/Applies to every project\./);
+  api.failNext("settingsSet", "Cannot save ledger model");
+  await user.clear(model);
+  await user.type(model, "sonnet");
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save ledger model");
+  expect(api.seed.settings.source_control).toEqual(sourceControl);
+  await user.clear(model);
+  await user.type(model, "sonnet");
+  await user.tab();
+  await waitFor(() => expect(api.seed.settings.source_control).toEqual({ ...sourceControl, ledger_model: "sonnet" }));
+  await user.click(screen.getByRole("button", { name: "Beta" }));
+  expect(await screen.findByRole("textbox", { name: "Model for ledger drafts" })).toHaveValue("sonnet");
+  expect(api.seed.projects).toEqual(projects);
+  expect(api.calls.some(call => call.name === "projectUpdate")).toBe(false);
+});
+
+// S-VI-12, S-SE-1
+it("search_finds_moved_rows_on_their_new_pane", () => {
+  const api = apiWithProjects(["Alpha", "Beta"]);
+  const panes = settingsPanes(settingsRegistry, api.seed.projects);
+  for (const language of ["en", "vi"] as const) {
+    setLanguage(language);
+    const index = buildSettingsIndex(panes, settingsRegistry, t);
+    for (const [query, id, destinations] of [
+      [t("settings.language"), "general.language", ["general"]],
+      [t("settings.u.tray"), "appearance.tray", ["general"]],
+      [t("settings.u.gitIgnored"), "appearance.gitIgnored", ["git"]],
+      [t("settings.g1.ledgerModel"), "source_control.ledger_model", ["repo-p0", "repo-p1"]],
+    ] as const) {
+      expect(searchSettings(query, index).filter(hit => hit.sectionId === id).map(hit => hit.pane), `${language}: ${id}`).toEqual([...destinations]);
+    }
+  }
+});
+
+// S-VI-12, S-SE-1
+it("deep_links_still_open_their_rows", async () => {
+  const api = apiWithProjects(["Alpha", "Beta"]);
+  const { container } = renderWithApi(<SettingsPage />, api);
+  await screen.findByRole("button", { name: "Beta" });
+  for (const id of ["agents", "accounts", "hosts", "setup-guide", "notifications", "repo-p1"]) {
+    await act(async () => { useUi.getState().openSettings(id); });
+    const pane = settingsPanes(settingsRegistry, api.seed.projects).find(pane => pane.id === id)!;
+    expect(screen.getByRole("button", { name: pane.title ?? t(pane.titleKey) })).toHaveAttribute("aria-current", "page");
+  }
+  for (const target of [{ pane: "agents", sectionId: "agents.claude.mode" }, { pane: "repo-p1", sectionId: "projects.setup" }]) {
+    await act(async () => { useUi.getState().openSettingsTarget(target); });
+    const row = container.querySelector(`[data-settings-section="${target.sectionId}"]`)!;
+    await waitFor(() => expect(row).toHaveClass("settings-target-highlight"));
+    expect(row.contains(document.activeElement)).toBe(true);
+  }
+});
 
 beforeEach(() => setLanguage("en"));
 // S-SE-1
@@ -33,12 +164,14 @@ it("ledger_model_setting_saves_and_is_searchable", async () => {
   const { api, user, unmount } = renderWithApi(<SettingsPage />);
   const label = "Model for ledger drafts";
   fireEvent.change(screen.getByRole("combobox", { name: "Search settings" }), { target: { value: label } });
-  const result = screen.queryByRole("option", { name: new RegExp(label) });
+  const results = await screen.findAllByRole("option", { name: new RegExp(label) });
+  expect(results).toHaveLength(api.seed.projects.length);
+  const result = results[0];
   expect(result, "Search must find the ledger model setting in English").toBeInTheDocument();
   await user.click(result!);
   const input = await screen.findByRole("textbox", { name: label });
   expect(input).toHaveValue("haiku");
-  expect(input).toHaveAccessibleDescription("A low-cost model works for ledger drafts. Leave blank to use Claude Code’s default model.");
+  expect(input).toHaveAccessibleDescription("A low-cost model works for ledger drafts. Leave blank to use Claude Code’s default model. Applies to every project.");
   await waitFor(() => expect(input).toHaveFocus());
   await user.clear(input);
   await user.type(input, "sonnet");
@@ -52,12 +185,14 @@ it("ledger_model_setting_saves_and_is_searchable", async () => {
   const search = screen.getByRole("combobox", { name: "Tìm cài đặt" });
   for (const keyword of ["ticket", "sổ công việc"]) {
     fireEvent.change(search, { target: { value: keyword } });
-    expect(await screen.findByRole("option", { name: new RegExp(viLabel) })).toBeInTheDocument();
+    const results = await screen.findAllByRole("option", { name: new RegExp(viLabel) });
+    expect(results).toHaveLength(api.seed.projects.length);
+    for (const result of results) expect(result).toBeInTheDocument();
   }
-  await viView.user.click(await screen.findByRole("option", { name: new RegExp(viLabel) }));
+  await viView.user.click((await screen.findAllByRole("option", { name: new RegExp(viLabel) }))[0]!);
   const viInput = await screen.findByRole("textbox", { name: viLabel });
   expect(viInput).toHaveValue("sonnet");
-  expect(viInput).toHaveAccessibleDescription("Bạn có thể dùng model chi phí thấp. Để trống để dùng model mặc định của Claude Code.");
+  expect(viInput).toHaveAccessibleDescription("Bạn có thể dùng model chi phí thấp. Để trống để dùng model mặc định của Claude Code. Áp dụng cho mọi dự án.");
   await viView.user.clear(viInput);
   await viView.user.keyboard("{Enter}");
   await waitFor(() => expect(api.seed.settings.source_control.ledger_model).toBe(""));
@@ -93,8 +228,8 @@ it("the two notification toggles save their own setting", async () => {
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ notify_turn_done: false }] });
 });
 // S-GL-1: "Switch in the title bar and in Settings"
-it("the language chosen in Appearance switches the interface and is saved", async () => {
-  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
+it("the language chosen in General switches the interface and is saved", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
   await user.selectOptions(await screen.findByLabelText("Language"), "vi");
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "vi" }] });
   expect(await screen.findByLabelText("Ngôn ngữ")).toBeInTheDocument();

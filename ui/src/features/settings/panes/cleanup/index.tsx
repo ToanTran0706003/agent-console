@@ -179,7 +179,7 @@ export function CleanupSection({ visible }: PreferenceProps) {
 }
 
 export const pane = {
-  id: "cleanup", group: "setup", icon: "trash", order: 1,
+  id: "cleanup", group: "git", icon: "trash", order: 1,
   titleKey: "settings.wc.title", descKey: "settings.wc.description",
   entries: [
     { id: "cleanup.status", titleKey: "settings.wc.review", descKey: "settings.wc.description", keywords: ["cleanup", "clean up now", "dọn dẹp", "xem lại", "worktree"] },

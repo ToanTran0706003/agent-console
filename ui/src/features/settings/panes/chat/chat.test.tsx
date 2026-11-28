@@ -92,13 +92,13 @@ describe("S-SE-7 Chat settings", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
-  it("registers after Appearance with bilingual keywords and a description on every row", async () => {
+  it("registers after Accounts with bilingual keywords and a description on every row", async () => {
     setLanguage("en");
     const pane = settingsRegistry.panes.find(p => p.id === "chat");
     expect(pane).toBeDefined();
-    expect(pane?.group).toBe("interface");
-    const interfaces = settingsRegistry.panes.filter(p => p.group === "interface");
-    expect(interfaces[interfaces.findIndex(p => p.id === "appearance") + 1]?.id).toBe("chat");
+    expect(pane?.group).toBe("agents");
+    const agents = settingsRegistry.panes.filter(p => p.group === "agents");
+    expect(agents[agents.findIndex(p => p.id === "accounts") + 1]?.id).toBe("chat");
     const { container } = renderWithApi(<SettingsPage initialSection="chat" />);
     await screen.findByRole("spinbutton", { name: "Text size" });
     expect(container.querySelectorAll("[data-settings-group-card]")).toHaveLength(4);

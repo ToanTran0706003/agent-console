@@ -114,7 +114,7 @@ export function AgentsSection(props: PreferenceProps) {
 }
 
 export const pane = {
-  id: "agents", group: "capabilities", icon: "bot", order: 0,
+  id: "agents", group: "agents", icon: "bot", order: 0,
   titleKey: "settings.section.agents", descKey: "settings.pane.agents.description",
   entries: [
     { id: "agents.mode", titleKey: "settings.a.openAs", descKey: "settings.a.openAsDescription", keywords: ["chat", "terminal", "open agents as", "trò chuyện", "mở agent"] },

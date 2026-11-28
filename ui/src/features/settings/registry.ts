@@ -4,7 +4,7 @@ import type { Project } from "../../bindings/Project";
 import type { IconName } from "../../ui/Icon";
 import type { PreferenceProps } from "./controls";
 
-export const SETTINGS_GROUPS = ["capabilities", "setup", "workflows", "interface", "remote", "security", "advanced", "experimental", "repositories"] as const;
+export const SETTINGS_GROUPS = ["start", "app", "agents", "git", "machines", "about", "repositories"] as const;
 export type SettingsGroupId = typeof SETTINGS_GROUPS[number];
 export type SettingsEntry = { id: string; titleKey: Key; descKey?: Key; descParams?: (translate: typeof t) => Record<string, string | number>; keywords?: string[] };
 export type SettingsPane = {

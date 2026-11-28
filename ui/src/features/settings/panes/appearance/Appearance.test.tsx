@@ -8,6 +8,8 @@ import { SettingsPage } from "../../SettingsPage";
 import { SettingsEffects } from "../../SettingsEffects";
 import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "./index";
+import { pane as generalPane } from "../general";
+import { pane as gitPane } from "../git";
 import settingsCss from "../../settings.css?raw";
 
 afterEach(() => vi.restoreAllMocks());
@@ -16,8 +18,9 @@ afterEach(() => vi.restoreAllMocks());
 it.each(["en", "vi"] as const)("offers System first, saves it and resolves its display language from Windows (%s)", async language => {
   vi.spyOn(navigator, "language", "get").mockReturnValue("vi-VN");
   setLanguage(language);
-  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  const { api, user } = renderWithApi(<SettingsPage initialSection="general" />);
   const select = await screen.findByLabelText(t("settings.language"));
+  expect(select.tagName).toBe("SELECT");
   const options = within(select).getAllByRole("option");
   expect(options.map(option => option.getAttribute("value"))).toEqual(["system", "en", "vi"]);
   expect(options[0]).toHaveTextContent(language === "en" ? "System (follows Windows)" : "Hệ thống (theo Windows)");
@@ -26,7 +29,7 @@ it.each(["en", "vi"] as const)("offers System first, saves it and resolves its d
   expect(api.seed.settings.language).toBe("system");
   expect(await screen.findByLabelText("Ngôn ngữ")).toHaveValue("system");
   for (const query of ["system", "hệ thống"]) {
-    const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
+    const index = buildSettingsIndex([generalPane], { panes: [generalPane], contributions: [] }, t);
     expect(searchSettings(query, index).some(hit => hit.sectionId === "general.language")).toBe(true);
   }
 });
@@ -34,8 +37,8 @@ it.each(["en", "vi"] as const)("offers System first, saves it and resolves its d
 // S-SE-8
 it("shows the Git-ignored files switch and saves it while preserving other appearance preferences", async () => {
   setLanguage("en");
-  const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
-  await screen.findByLabelText("Interface scale");
+  const { api, user } = renderWithApi(<SettingsPage initialSection="git" />);
+  await screen.findByRole("switch", { name: "Show Git-ignored files" });
   const toggle = screen.queryByRole("switch", { name: "Show Git-ignored files" });
   expect(toggle).toBeInTheDocument();
   expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -47,7 +50,7 @@ it("shows the Git-ignored files switch and saves it while preserving other appea
 });
 
 // S-SE-8
-// S-BG-3: the Background group is the second group, right after theme, language, scale and font; empty, it is one row
+// S-BG-3: the Background group follows theme, scale and font; empty, it is one row
 it("orders appearance rows by frequency and describes every row, including the conditional TTL", async () => {
   setLanguage("en");
   const api = new FakeApi();
@@ -56,13 +59,12 @@ it("orders appearance rows by frequency and describes every row, including the c
   await screen.findByLabelText("Interface scale");
   const rows = [...container.querySelectorAll("[data-settings-row]")];
   expect(rows.map(row => row.getAttribute("data-row"))).toEqual([
-    "general.theme", "general.language", "general.scale", "appearance.font", "background.image",
-    "appearance.cardLayout", "appearance.pinned", "appearance.gitIgnored", "statusbar.usage", "statusbar.claude", "statusbar.codex",
-    "statusbar.monitor", "appearance.cache", "appearance.ttl", "appearance.tray",
+    "general.theme", "general.scale", "appearance.font", "background.image",
+    "appearance.cardLayout", "appearance.pinned", "statusbar.usage", "statusbar.claude", "statusbar.codex",
+    "statusbar.monitor", "appearance.cache", "appearance.ttl",
   ]);
   for (const row of rows) expect(row.querySelector(".settings-description")?.textContent).toBeTruthy();
   expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
-  expect(screen.getByLabelText("Language").tagName).toBe("SELECT");
   expect(screen.getByLabelText("Interface font")).toHaveClass("input");
 });
 
@@ -125,8 +127,8 @@ it("preserves two edits to the same block while the first save is still pending"
 // S-BG-3: seven search entries for the Background group, with bilingual keywords
 it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual keywords for every row in %s", language => {
   setLanguage(language);
-  expect(pane.entries).toHaveLength(21);
-  expect(pane.entries.slice(14).map(entry => entry.id)).toEqual(["background.image", "background.fit", "background.dim", "background.panel", "background.blur", "background.paused", "background.pauseInactive"]);
+  expect(pane.entries).toHaveLength(18);
+  expect(pane.entries.slice(11).map(entry => entry.id)).toEqual(["background.image", "background.fit", "background.dim", "background.panel", "background.blur", "background.paused", "background.pauseInactive"]);
   const index = buildSettingsIndex([pane], { panes: [pane], contributions: [] }, t);
   for (const entry of pane.entries) {
     expect(t(entry.titleKey)).not.toBe(entry.titleKey);
@@ -134,9 +136,11 @@ it.each(["en", "vi"] as const)("indexes distinct appearance titles and bilingual
     expect(entry.descKey && t(entry.descKey)).toBeTruthy();
     expect(entry.keywords?.length).toBeGreaterThanOrEqual(2);
   }
-  for (const query of ["font", "phông", "pinned", "ghim", "cache", "bộ nhớ", "remaining", "còn lại", "gitignore", "bỏ qua"]) {
+  for (const query of ["font", "phông", "pinned", "ghim", "cache", "bộ nhớ", "remaining", "còn lại"]) {
     expect(searchSettings(query, index).length, query).toBeGreaterThan(0);
   }
+  const gitIndex = buildSettingsIndex([gitPane], { panes: [gitPane], contributions: [] }, t);
+  for (const query of ["gitignore", "bỏ qua"]) expect(searchSettings(query, gitIndex).some(hit => hit.sectionId === "appearance.gitIgnored"), query).toBe(true);
   // every Background row is found by its English and its Vietnamese words (S-BG-3)
   for (const [query, id] of [
     ["wallpaper", "background.image"], ["ảnh nền", "background.image"], ["gif", "background.image"],
@@ -173,7 +177,7 @@ it("associates scale shortcuts and save errors with the select and keeps the ale
   setLanguage("en");
   const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
   const scale = await screen.findByLabelText("Interface scale");
-  expect(scale).toHaveAccessibleDescription(`${t("settings.uiScaleDescription")} Ctrl = larger / Ctrl - smaller / Ctrl 0 reset`);
+  expect(scale).toHaveAccessibleDescription(`${t("settings.uiScaleDescription")} Ctrl+= larger / Ctrl+- smaller / Ctrl+0 reset`);
   api.failNext("settingsSet", "Cannot save scale");
   await user.selectOptions(scale, "110");
   const error = await screen.findByRole("alert");
@@ -189,7 +193,7 @@ it.each(["en", "vi"] as const)("shows scale shortcuts in the description with lo
   const { container } = renderWithApi(<SettingsPage initialSection="appearance" />);
   await screen.findByLabelText(t("settings.uiScale"));
   const description = container.querySelector('[data-row="general.scale"] .settings-label')!;
-  expect([...description.querySelectorAll("kbd.kbd")].map(kbd => kbd.textContent)).toEqual(["Ctrl =", "Ctrl -", "Ctrl 0"]);
+  expect([...description.querySelectorAll("kbd.kbd")].map(kbd => kbd.textContent)).toEqual(["Ctrl+=", "Ctrl+-", "Ctrl+0"]);
   for (const word of language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"]) expect(description).toHaveTextContent(word);
 });
 
@@ -254,6 +258,7 @@ it("keeps theme, language and scale as their existing top-level settings", async
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ theme: "dark" }] });
   fireEvent.change(screen.getByLabelText("Interface scale"), { target: { value: "125" } });
   await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ ui_scale: 125 }] }));
+  await user.click(screen.getByRole("button", { name: "General" }));
   await user.selectOptions(screen.getByLabelText("Language"), "vi");
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "vi" }] });
   expect(screen.getByLabelText("Ngôn ngữ")).toHaveValue("vi");

@@ -164,7 +164,7 @@ it("S-SE-11 the registered palette source scopes items and writes to the focused
 // S-SE-11
 it("S-SE-11 controls retain fixed widths, use shared primitives, and every search entry has a description", async () => {
   const { container, user } = await open();
-  expect(pane.group).toBe("workflows");
+  expect(pane.group).toBe("agents");
   expect(css.startsWith("/* @scale-checked */")).toBe(true);
   // the control column width is the row primitive's (280, 240 under 1000 px): the pane does not set its own
   expect(css).not.toMatch(/\.quick-commands \.settings-control/);

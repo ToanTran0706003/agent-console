@@ -113,7 +113,7 @@ it("S-SE-2 Escape clears search first and then closes, including with a focused 
   const { user } = renderWithApi(<SettingsPage />);
   await screen.findByLabelText("Permission timeout");
   act(() => useUi.setState({ view: "settings" }));
-  const search = screen.getByRole("combobox");
+  const search = screen.getByRole("combobox", { name: "Search settings" });
   await user.type(search, "theme");
   await user.tab();
   expect(screen.getByRole("button", { name: "Clear search" })).toHaveFocus();
@@ -359,7 +359,7 @@ it("S-SE-2 fake seeds and replaces settings blocks without retaining old fields"
 function injectedRegistry() {
   return createSettingsRegistry({
     "./panes/foo/index.tsx": { pane: {
-      id: "foo", group: "interface", icon: "sun", titleKey: "settings.section.appearance", descKey: "settings.pane.appearance.description",
+      id: "foo", group: "app", icon: "sun", titleKey: "settings.section.appearance", descKey: "settings.pane.appearance.description",
       entries: [{ id: "font", titleKey: "settings.uiScale", keywords: ["font", "phông chữ"] }],
       Component: () => <Disclosure title="Advanced"><SearchableSetting id="font" title="Interface scale"><p>Font setting</p></SearchableSetting></Disclosure>,
     } },

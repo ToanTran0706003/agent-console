@@ -60,7 +60,7 @@ export function NotificationsSection({ settings: s, save, errors, visible }: Pre
 }
 
 export const pane = {
-  id: "notifications", group: "interface", icon: "bell", order: 3,
+  id: "notifications", group: "app", icon: "bell", order: 2,
   titleKey: "settings.section.notifications", descKey: "settings.pane.notifications.description",
   entries: [
     { id: "notify.enabled", titleKey: "settings.n.enabled", descKey: "settings.n.enabledDescription", keywords: ["notifications", "toast", "thông báo", "bật tắt"] },
