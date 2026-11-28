@@ -425,6 +425,12 @@ and keep their app id across renames.
 
 ### Task M20-T04 (U): State glyphs everywhere
 
+> NOTE (CEO Phong cách 14:27, 28/11/2026): approved extra paths: shared `ui/StateGlyph.css` uses currentColor and never opts out of forced-colour remapping; any system-ink rule follows the normal token rules. `features/palette/palette.css` only loses its obsolete status/spinner rules. `styles/base.css` and `windows.test.ts` only drop `.wst` and `.palette-status` from the forced-colour opt-out list, retaining every other marker. `app/P3Shell.test.tsx` and `features/chat/ChatView.test.tsx` only replace the old status selectors with `svg[data-visual]`, retaining labels and cases; both join Verify.
+
+> NOTE (CEO Phong cách 14:33, 28/11/2026): `needs.ts` stays unchanged (filter, order, count). Queue session rows use statusVisual(session), hence attention/fail only; spawn rows use attention independently of their lead's state. Queue glyphs are aria-hidden beside the request text. The integration case supplies five sessions (one per visual) plus a spawn request with a working lead: exactly three rows, attention/fail/attention, no separate working-lead row, and trigger count equal to row count. The component and the other four consumers cover all five visuals. No state mapping, IPC, dependency or unrelated health-marker changes.
+
+> NOTE (CEO Phong cách 17:19, 28/11/2026): approved extra `ui/src/a11y.test.tsx:391-392`: recognise only the exact trimmed `.state-glyph[data-visual="fail"]` selector as an SVG mark in the existing error-text scan, alongside icons. PAIRS still checks --destructive at 3:1 on every surface; all text thresholds, tokens and compound/descendant-selector checks remain. The first UI check was genuinely red on this one assertion (292 files, 3624 pass / 1 fail); the glyph renders geometry only, never text. Palette options also retain their translated accessible state name and expose that same label as a hover title (S-GL-7).
+
 **Files:**
 - New: `ui/src/ui/StateGlyph.tsx` and `ui/src/ui/StateGlyph.test.tsx`.
 - `ui/src/features/sidebar/cards.css`: the dots and rings at lines 2–7 are removed.
@@ -457,14 +463,16 @@ export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?
 - Under forced colours, the shapes stay and use the system colours.
 - The labels stay (S-GL-7): a glyph always comes with text, or with a tooltip where space is short.
 
-- [ ] **Failing tests** (`// S-VI-2`, `// S-GL-7`):
+- [x] **Failing tests** (`// S-VI-2`, `// S-GL-7`):
   - `each_visual_has_its_own_shape`;
   - `spinner_is_still_under_reduced_motion`;
   - `glyph_keeps_shape_in_forced_colours`;
   - `card_header_pane_palette_queue_use_the_glyph`: render each with a session in every state, and check that no dot or ring class is left.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/ui/StateGlyph.test.tsx src/features/sidebar src/features/grid src/features/palette src/features/needs src/features/chat/ChatHeader`
   - `npm run check`
+
+> NOTE (M21U, 28/11/2026): actual RED was 45 assertion failures against an empty SVG/CSS stub and the five unchanged consumers; the palette hover-title requirement then failed 10 assertions before implementation. Expanded named GREEN passed 40 files / 544 tests. Corrected UI-only `check.sh` passed 18 script tests, typecheck, all 318 requirements covered or accepted, and all 292 UI test files / 3625 tests (179.72s). Rust is unchanged and skipped by the allowed UI-only gate. Visually reviewed 104 scene images plus 16 settled palette images, 1440x900 and 960x600, light/dark, vi/en, including forced colours and reduced motion. All five keyboard-selected forced-colour glyphs use the row's system ink with automatic remapping; the working arc stops under reduced motion. No page error, horizontal overflow or obsolete status marker. Existing labels, status/unread mapping and queue eligibility/order/count remain. No dependency, timer, subscription, IPC or new user-visible string.
 
 **Benchmark:** GitHub Actions and Linear give each state its own shape and colour, so states read without colour. Here that is one component.
 

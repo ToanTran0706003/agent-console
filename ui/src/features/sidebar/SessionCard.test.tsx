@@ -38,7 +38,7 @@ test("compact hides line 2", () => {
 // S-GL-7
 test("working status renders spinner class with a text label", () => {
   renderWithApi(<SessionCard session={mkSession({ state: "working", title: "T" })} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
-  expect(document.querySelector(".wst.work")).not.toBeNull();
+  expect(document.querySelector('svg[data-visual="work"]')).not.toBeNull();
   expect(screen.getByRole("button")).toHaveAttribute("aria-label", expect.stringMatching(/Đang chạy|Working/));
 });
 
@@ -82,7 +82,7 @@ test("every state gets its status look and a state label in the tooltip", () => 
   ];
   for (const [partial, look, label] of looks) {
     const { unmount } = renderWithApi(<SessionCard session={mkSession(partial)} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
-    expect(document.querySelector(`.wst.${look}`), JSON.stringify(partial)).not.toBeNull();
+    expect(document.querySelector(`svg[data-visual="${look}"]`), JSON.stringify(partial)).not.toBeNull();
     expect(screen.getByRole("button")).toHaveAttribute("aria-label", expect.stringMatching(label));
     unmount();
   }

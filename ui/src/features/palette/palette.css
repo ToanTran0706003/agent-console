@@ -19,9 +19,3 @@
 .palette-file-limit { padding-top: var(--space-1); font-variant-numeric: tabular-nums; }
 .palette-keys { display: flex; align-items: center; gap: var(--space-4); height: 28px; }
 .palette-keys > span { display: inline-flex; align-items: center; gap: var(--space-1); }
-.palette-status { width: 16px; height: 16px; flex: none; border: 2px solid var(--muted-foreground); border-radius: 50%; }
-.palette-status.work { border-color: var(--agent-working); border-top-color: transparent; animation: palette-spin 1s linear infinite; }
-.palette-status.attention { border-color: var(--agent-question); background: var(--agent-question); }
-.palette-status.fail { border-color: var(--destructive); background: var(--destructive); }
-.palette-status.done { border-color: var(--status-success); background: var(--status-success); }
-@keyframes palette-spin { to { transform: rotate(360deg); } }

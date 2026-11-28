@@ -15,6 +15,7 @@ import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { stateKey, statusVisual } from "../sidebar/status";
+import { StateGlyph } from "../../ui/StateGlyph";
 import "./chat.css";
 
 /** The last folder of a path, for a session that has no branch to show. */
@@ -69,7 +70,7 @@ export function ChatHeader(props: { session: Session }) {
             {s.title}
           </h1></Tooltip>
           <span className={`ch-state ${statusVisual(s)}`}>
-            <span className={`wst ${statusVisual(s)}`} aria-hidden="true" />
+            <StateGlyph visual={statusVisual(s)} size={12} />
             {t(stateKey(s.state))}
           </span>
         </div>

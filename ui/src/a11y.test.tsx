@@ -388,8 +388,8 @@ describe("colour contrast, computed from tokens.css", () => {
 it("error text is drawn in --destructive-text: --destructive itself is under 4.5:1 on hovered, selected and tinted rows", () => {
   const drawn = Object.entries(sheets).flatMap(([file, css]) =>
     [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      // icons are marks (3:1 is enough); the menu's danger item mixes its own colour
-      .filter(([, selector, body]) => /(?:^|[;\s])color:\s*var\(--destructive\)/.test(body!) && !selector!.split(",").every(s => /\.i\s*$/.test(s.trim()) || s.includes(".menu-item.danger")))
+      // icons and state glyphs are marks (3:1 is enough; PAIRS checks --destructive at 3:1); the menu's danger item mixes its own colour
+      .filter(([, selector, body]) => /(?:^|[;\s])color:\s*var\(--destructive\)/.test(body!) && !selector!.split(",").every(s => /\.i\s*$/.test(s.trim()) || s.trim() === '.state-glyph[data-visual="fail"]' || s.includes(".menu-item.danger")))
       .map(([, selector]) => `${file}: ${selector!.trim()}`),
   );
   expect(drawn).toEqual([]);

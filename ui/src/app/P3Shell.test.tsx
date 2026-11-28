@@ -132,7 +132,7 @@ test("P3 redundant branch slugs keep single-line density and selected sessions a
   const row = screen.getByRole("button");
   expect(row).not.toHaveClass("has-meta");
   expect(row.querySelector(".wbr")).toHaveClass("redundant");
-  expect(row.querySelector(".wst.work")).not.toBeNull();
+  expect(row.querySelector('svg[data-visual="work"]')).not.toBeNull();
   expect(row).toHaveAccessibleName(/Đang chạy/);
   act(() => useUi.setState({ currentSessionId: session.id }));
   expect(row).toHaveAttribute("aria-current", "true");
