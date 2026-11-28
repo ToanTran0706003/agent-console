@@ -15,6 +15,18 @@ import tokens from "../../styles/tokens.css?raw";
 import { SHORTCUTS } from "./shortcuts";
 
 // S-VI-12, S-SE-1
+it.each([
+  { language: "en", pane: "general", description: "Language, permission prompts, confirmations and opening folders." },
+  { language: "vi", pane: "general", description: "Ngôn ngữ, hỏi cấp quyền, xác nhận và mở thư mục." },
+  { language: "en", pane: "appearance", description: "Theme, interface scale and layout." },
+  { language: "vi", pane: "appearance", description: "Chủ đề, tỉ lệ và bố cục giao diện." },
+] as const)("pane description matches its rows: $pane/$language", async ({ language, pane, description }) => {
+  setLanguage(language);
+  renderWithApi(<SettingsPage initialSection={pane} />);
+  expect(await screen.findByText(description)).toBeInTheDocument();
+});
+
+// S-VI-12, S-SE-1
 it("nav_has_five_groups_in_order", async () => {
   const { container } = renderWithApi(<SettingsPage />, apiWithProjects(["Alpha", "Beta"]));
   await screen.findByRole("button", { name: "Alpha" });
