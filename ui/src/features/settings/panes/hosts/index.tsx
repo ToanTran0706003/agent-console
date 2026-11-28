@@ -119,7 +119,7 @@ export function HostsSection({ visible }: SectionProps) {
     setTarget("");
   });
 
-  return <><SettingsGroup title={t("settings.hosts.list")} action={visible("hosts.detect") &&
+  return <><SettingsGroup action={visible("hosts.detect") &&
     <button type="button" className="btn btn-outline btn-sm" data-row="hosts.detect"
       data-settings-section="hosts.detect" data-settings-search-title={t("settings.a.detect")} disabled={busy}
       onClick={() => run(async () => useHosts.setState({ hosts: await api.hostsDetect() }))}>
@@ -158,7 +158,7 @@ export function HostsSection({ visible }: SectionProps) {
 }
 
 export const pane = {
-  id: "hosts", group: "advanced", icon: "server", order: 0,
+  id: "hosts", group: "machines", icon: "server", order: 0,
   titleKey: "settings.section.hosts", descKey: "settings.pane.hosts.description",
   entries: [
     { id: "hosts.ssh-keys", titleKey: "ub25.title", descKey: "ub25.description", keywords: ["SSH", "key", "khoá", "ed25519", "authorized_keys", "ssh-keygen"] },

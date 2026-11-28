@@ -50,7 +50,7 @@ export function AboutSection({ visible }: SectionProps) {
 }
 
 export const pane = {
-  id: "about", group: "advanced", icon: "info", order: 1,
+  id: "about", group: "about", icon: "info", order: 0,
   titleKey: "settings.section.about", descKey: "settings.pane.about.description",
   entries: [
     { id: "about.version", titleKey: "settings.about.version", descKey: "settings.about.versionDescription" },

@@ -254,7 +254,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
 }
 
 export const pane = {
-  id: "shortcuts", group: "interface", icon: "keyboard", order: 4,
+  id: "shortcuts", group: "app", icon: "keyboard", order: 3,
   titleKey: "settings.section.shortcuts", descKey: "settings.pane.shortcuts.description",
   entries: [
     { id: "terminal-shortcut-policy", titleKey: "settings.k.terminalPolicy", keywords: ["terminal shortcuts policy", "ưu tiên phím tắt", "app first terminal first"] },

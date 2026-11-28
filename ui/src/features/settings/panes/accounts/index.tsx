@@ -156,7 +156,7 @@ export function AccountsSection({ visible }: SectionProps & { searching?: boolea
 }
 
 export const pane = {
-  id: "accounts", group: "capabilities", icon: "users", order: 1,
+  id: "accounts", group: "agents", icon: "users", order: 1,
   titleKey: "settings.section.accounts", descKey: "settings.pane.accounts.description",
   entries: [
     { id: "accounts.import", titleKey: "accounts.import.label", descKey: "accounts.import.description", keywords: ["import", "login"] },

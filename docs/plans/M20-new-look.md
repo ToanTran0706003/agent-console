@@ -910,6 +910,10 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 ### Task M20-T14 (U): Settings: five groups, rows in the right place
 
+> NOTE (CEO scope approvals, 28/11/2026 14:29 and 17:20): three extra paths are required by the row moves and group ids: `panes/source-control/contrib.tsx` removes the ledger-model row/search entry and exports its unchanged global writer for Projects; `panes/appearance/Appearance.tray.test.tsx` keeps its existing assertions and row id, rendering/searching General; `W0.test.tsx` changes only the injected pane's group token from `interface` to `app`. The model remains global `source_control.ledger_model`, says it applies to every project in both languages, and is tested by writing on one project and reading on another. No project-config reinterpretation or deep-link id change.
+
+> NOTE (CEO scope approval, 28/11/2026 17:30): the T14 Interfaces group table and moved-Language row also require three test updates: `W0.test.tsx:116` selects the search combobox by its accessible name, keeping every Escape/focus assertion; `panes/chat/chat.test.tsx:95-101` expects Agents after Accounts rather than Interface after Appearance and renames the test to match, keeping every bilingual/row assertion; `panes/quick-commands/QuickCommands.test.tsx:167` changes only the expected group from `workflows` to `agents`. No product, style or threshold changes in these files.
+
 > NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (Back to app). T03 does not add a variant.
 
 > NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The UI scale hint hard-codes `Ctrl =`, `Ctrl -` and `Ctrl 0` (`panes/appearance/index.tsx:50`). Write `Ctrl+=`, `Ctrl+-` and `Ctrl+0`.

@@ -20,7 +20,7 @@ export function AdvancedPane() {
   </SettingsGroup></div></>;
 }
 
-export const pane = { id: "advanced", group: "advanced", icon: "sliders", titleKey: "settings.t.advanced", descKey: "settings.t.advancedDescription",
+export const pane = { id: "advanced", group: "machines", icon: "sliders", order: 3, titleKey: "settings.look14.dataNetwork", descKey: "settings.t.advancedDescription",
   entries: [
     { id: "app-data.db", titleKey: "hd05.db", descKey: "hd05.dbDescription", keywords: ["storage", "disk", "size", "dung lượng", "folder"] },
     { id: "app-data.backups", titleKey: "hd05.backups", descKey: "hd05.backupsDescription", keywords: ["backup", "sao lưu"] },
