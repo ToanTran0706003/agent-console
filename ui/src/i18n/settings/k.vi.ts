@@ -1,6 +1,5 @@
 // --- K shortcuts ---
 export default {
-  "settings.k.file.heading": "Phím tắt bàn phím",
   "settings.k.file.description": "Bạn cũng có thể sửa trực tiếp tệp phím tắt rồi tải lại tại đây.",
   "settings.k.file.open": "Mở",
   "settings.k.file.reveal": "Hiện trong thư mục",

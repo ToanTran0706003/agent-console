@@ -1,6 +1,5 @@
 // --- K shortcuts ---
 export default {
-  "settings.k.file.heading": "Keyboard shortcuts",
   "settings.k.file.description": "You can also edit the keybindings file directly, then reload it here.",
   "settings.k.file.open": "Open",
   "settings.k.file.reveal": "Reveal",

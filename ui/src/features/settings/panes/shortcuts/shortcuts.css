@@ -1,47 +1,64 @@
 /* @scale-checked */
 .shortcuts-pane { min-width: 0; }
+.shortcuts-pane .settings-group { margin-bottom: var(--space-4); }
 .shortcuts-pane .settings-field { flex-wrap: wrap; }
 .shortcuts-pane .settings-label { flex-basis: 240px; }
 .shortcuts-pane .settings-control { max-width: 100%; justify-content: flex-start; }
 .shortcuts-pane .settings-control > .settings-segmented { flex: none; width: max-content; }
 .shortcuts-pane .settings-segmented > button { flex: 1 0 auto; }
-.shortcuts-file { margin-bottom: var(--space-6); min-width: 0; }
-.shortcuts-file-path { font-family: var(--font-mono); overflow-wrap: anywhere; user-select: text; min-height: 1lh; }
+.shortcuts-file { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; margin-bottom: var(--space-4); min-width: 0; }
+.shortcuts-file > .settings-description:first-child, .shortcuts-file > [role], .shortcuts-file > .shortcuts-error { grid-column: 1 / -1; margin: 0; }
+.shortcuts-file > [role="status"]:empty { display: none; }
+.shortcuts-file-path { font-family: var(--font-mono); font-size: 12px; line-height: 16px; user-select: text; min-width: 0; min-height: 1lh; margin: 0; }
+.shortcuts-file-path > span { display: inline-block; min-width: 0; max-width: 100%; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .shortcuts-file-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.shortcuts-filters { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-6); }
-.shortcuts-search { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
+.shortcuts-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
+.shortcuts-filters > label { flex-basis: 100%; }
+.shortcuts-search { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 160px; }
 .shortcuts-search > .input { flex: 1; min-width: 0; }
 .shortcuts-count { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.shortcuts-binding { display: flex; align-items: center; position: relative; width: 160px; }
-.shortcuts-binding .shortcuts-combo-trigger { width: 160px; padding: 0; }
-.shortcuts-binding .shortcuts-combo { width: 160px; height: var(--h-xs); padding-right: var(--space-6); }
+.shortcuts-binding { display: flex; align-items: center; position: relative; min-width: 0; max-width: 160px; }
+.shortcuts-binding .shortcuts-combo-trigger { max-width: 160px; padding: 0; }
+.shortcuts-binding .shortcuts-combo { padding-right: var(--space-6); }
+.shortcuts-binding:not(:has(.shortcuts-remove)) .shortcuts-combo { padding-right: var(--space-2); }
 .shortcuts-binding > .tooltip-trigger:has(> .shortcuts-remove) { position: absolute; right: 0; }
 .shortcuts-combo-trigger:hover .shortcuts-combo, .shortcuts-combo-trigger:active .shortcuts-combo, .shortcuts-remove:hover, .shortcuts-remove:active { background: var(--active-fill); }
 .shortcuts-combo-trigger:active:not(:focus-visible) .shortcuts-combo, .shortcuts-remove:active:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--muted-foreground); }
 .shortcuts-disable.btn .i { width: 16px; height: 16px; }
-.shortcuts-badge-slot { display: inline-flex; min-width: 72px; min-height: 20px; vertical-align: middle; }
-.shortcuts-controls { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-1); width: 320px; }
-.shortcuts-combos { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-1); width: 160px; font-variant-numeric: tabular-nums; }
-.shortcuts-combo-trigger { width: 160px; }
-.shortcuts-combo { width: 160px; height: var(--h-xs); min-width: 0; }
+.shortcuts-combos { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; font-variant-numeric: tabular-nums; }
+.shortcuts-combo { width: auto; max-width: 160px; height: var(--h-xs); min-width: 0; }
+.shortcuts-number-range { white-space: nowrap; }
 .shortcuts-combo-text { display: block; width: 100%; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.shortcuts-unassigned { width: 160px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; text-align: center; }
-.shortcuts-change { width: 96px; }
-.shortcuts-ellipsis { overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.shortcuts-unassigned, .shortcuts-fixed { color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.shortcuts-fixed { font-weight: 400; white-space: nowrap; }
+.shortcuts-row-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); opacity: 0; pointer-events: none; }
+.shortcuts-remove, .shortcuts-enable { opacity: 0; pointer-events: none; }
+.shortcuts-pane tr:hover .shortcuts-row-actions, .shortcuts-pane tr:focus-within .shortcuts-row-actions,
+.shortcuts-pane tr:hover .shortcuts-remove, .shortcuts-pane tr:focus-within .shortcuts-remove,
+.shortcuts-pane tr:hover .shortcuts-enable, .shortcuts-pane tr:focus-within .shortcuts-enable { opacity: 1; pointer-events: auto; }
+.shortcuts-pane tr[data-row]:hover, .shortcuts-pane tr[data-row]:focus-within { background: var(--hover-fill); }
+.shortcuts-row-actions:has([aria-pressed="true"]) { opacity: 1; pointer-events: auto; }
+.shortcuts-change { width: 24px; }
 .shortcuts-reset-slot { display: inline-flex; flex: none; width: 24px; }
 .shortcuts-label { display: block; min-width: 0; overflow-wrap: anywhere; }
 .shortcuts-error { display: flex; align-items: flex-start; gap: var(--space-1); text-align: left; }
 .shortcuts-error > .i { flex: none; }
-.shortcuts-agent-row > div:last-child { flex: none; width: 320px; }
-.shortcuts-agent-row[hidden] { display: none; }
 .shortcuts-pane .settings-shortcuts { table-layout: fixed; }
-.shortcuts-pane .settings-shortcuts td { width: 320px; }
-.shortcuts-pane .settings-shortcuts th { padding-right: var(--space-2); }
+.shortcuts-pane .settings-shortcuts th, .shortcuts-pane .settings-shortcuts td { padding: var(--space-1) var(--space-2); vertical-align: middle; text-align: left; font-size: 13px; line-height: 20px; }
+.shortcuts-pane .settings-shortcuts th:first-child { width: 38%; padding-left: 0; }
+.shortcuts-pane .settings-shortcuts td { width: auto; }
+.shortcuts-pane .settings-shortcuts tr > :last-child { width: 120px; padding-right: 0; }
+.shortcuts-pane .settings-shortcuts thead th { font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+.shortcuts-pane .settings-shortcuts thead th:last-child { text-align: right; }
+.shortcuts-pane .settings-shortcuts .shortcuts-group th { padding-top: var(--space-4); padding-bottom: var(--space-1); }
+.shortcuts-pane .settings-shortcuts tr[data-row] > * { border-top: 0; }
+.shortcuts-pane .settings-shortcuts tr[data-row]:not([hidden]) ~ tr[data-row] > * { border-top: 1px solid var(--border); }
+.shortcuts-group h3 { margin: 0; }
+.shortcuts-pane .settings-shortcuts [hidden] { display: none; }
+@media (hover: none) {
+  .shortcuts-row-actions, .shortcuts-remove, .shortcuts-enable { opacity: 1; pointer-events: auto; }
+}
 @media (max-width: 1100px) {
-  .shortcuts-pane .settings-shortcuts tr { display: flex; flex-direction: column; padding-block: var(--space-3); border-top: 0; }
-  .shortcuts-pane .settings-shortcuts tr:not([hidden]) ~ tr { border-top: 1px solid var(--border); }
-  .shortcuts-pane .settings-shortcuts tr[hidden] { display: none; }
-  .shortcuts-pane .settings-shortcuts th, .shortcuts-pane .settings-shortcuts td { padding: 0; border: 0; }
-  .shortcuts-pane .settings-shortcuts td { width: 100%; margin-top: var(--space-2); }
-  .shortcuts-agent-row { flex-direction: column; align-items: flex-start; }
+  .shortcuts-file { grid-template-columns: minmax(0, 1fr); }
+  .shortcuts-file-actions { grid-column: 1; }
 }
