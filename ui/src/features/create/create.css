@@ -33,7 +33,8 @@
 .cw-opt-sub label { font-size: 13px; line-height: 18px; font-weight: 500; }
 .cw-foot { display: flex; flex: 1; flex-direction: column; align-items: flex-end; gap: var(--space-2); min-width: 0; }
 .cw-foot > .tooltip-trigger, .cw-preview { width: 100%; min-width: 0; }
-.cw-preview { border-block: 1px solid var(--border); }
+.cw-preview { border-block-start: 1px solid var(--border); }
+.cw-preview:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .cw-submit { width: 224px; font-variant-numeric: tabular-nums; }
 /* S-OPS-9: each host's load under Run on, one suggested; the selected host's row is marked.
    Two lines (name with Gợi ý or why, then the numbers) so CPU, RAM and disk all stay readable beside Dùng máy này. */

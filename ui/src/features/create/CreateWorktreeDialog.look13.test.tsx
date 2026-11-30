@@ -78,12 +78,23 @@ test("folder preview uses its exact folder without an unknown leaf", async () =>
   api.seed.projects[0]!.kind = "folder";
   api.seed.projects[0]!.root_path = "C:\\notes";
   api.seed.projects[0]!.repos = [];
-  await open(api);
+  const { user } = await open(api);
   const preview = document.querySelector(".cw-preview .prompt-line")!;
   expect(preview).not.toBeNull();
   expect(preview).toHaveTextContent("This computer · C:\\notes");
   expect(preview).not.toHaveTextContent("…");
   expect(preview.querySelector(".prompt-dir")).toHaveAttribute("title", "C:\\notes");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Run on" }), "wsl:Ubuntu");
+  expect(document.querySelector(".cw-preview")).toBeNull();
+  expect(screen.getByRole("button", { name: /Create/ })).toBeDisabled();
+});
+
+// S-VI-5: a removed host cannot be presented as this computer with a local worktree path.
+test("preview does not invent a location for a removed host", async () => {
+  await open();
+  act(() => useUi.setState({ hostFilter: "removed-host" }));
+  expect(screen.getByRole("combobox", { name: "Run on" })).toHaveValue("removed-host");
+  expect(document.querySelector(".cw-preview")).toBeNull();
 });
 
 // S-VI-8
