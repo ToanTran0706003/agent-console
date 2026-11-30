@@ -20,7 +20,7 @@ const value = (label = "Tài nguyên") => screen.getByText(label, { selector: "d
 
 async function open(api: FakeApi) {
   const view = renderWithApi(<DetailsPane sessionId="s-run" />, api);
-  await act(async () => { await useSessions.getState().load(api); });
+  await act(async () => { await useSessions.getState().load(api); useUi.getState().setDetailsTab("details"); });
   return view;
 }
 
@@ -128,7 +128,7 @@ test("Details shares one five-second poll with other consumers and stops after t
   const poll = vi.spyOn(api, "monitorSessions");
   const snapshots = vi.spyOn(api, "monitorSnapshot");
   const view = renderWithApi(<><Consumer /><DetailsPane sessionId="s-run" /></>, api);
-  await act(async () => { await useSessions.getState().load(api); });
+  await act(async () => { await useSessions.getState().load(api); useUi.getState().setDetailsTab("details"); });
   expect(poll).toHaveBeenCalledTimes(1);
   // Loading the local session adds the first usage consumer and polls immediately.
   const initialSnapshots = snapshots.mock.calls.length;
@@ -149,7 +149,7 @@ test("chip alone never requests session usage; a later Details consumer requests
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
   expect(poll).not.toHaveBeenCalled();
   view.rerender(<><StatusBar /><DetailsPane sessionId="s-run" /></>);
-  await act(async () => { await useSessions.getState().load(api); });
+  await act(async () => { await useSessions.getState().load(api); useUi.getState().setDetailsTab("details"); });
   expect(poll).toHaveBeenCalledTimes(1);
   act(() => useUi.getState().setDetailsTab("changes"));
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });

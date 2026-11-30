@@ -734,6 +734,8 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
 
 ### Task M20-T09 (U): Session header and Details pane
 
+> WIP (30/11/2026): header editor/dev-server actions reuse the existing API and SSH-forward helper; the initial Details tab is Changes, with explicit tab choices preserved. CEO BOARD 16:52 approved a child-only wait clock from `Session.updated_at`, matching the needs queue; metadata edits can restart it, so an exact `needs_since` remains a later model change. RED: 12 expected failures and one negative baseline PASS (7.93s); new tests 13 PASS, focused header/Details/state/ChatView 143 PASS (17.76s). Typecheck and CSS/i18n guards pass (69 tests). `ChatView.test.tsx` is an extra integration-test path for the new always-present agent/model metadata and the host/folder/branch/base tooltip; behavioral assertions remain. Full UI, screenshots at all required sizes/themes/languages, visual review and closure are pending; no checkboxes are closed. The 17:05 heavy-job cutoff applies.
+
 > NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (Sleep and Details in the session header). T03 does not add a variant.
 
 **Files:**

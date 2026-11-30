@@ -61,8 +61,8 @@ test("setSidebarCollapsed saves collapsed without losing the other sidebar optio
 });
 
 // S-DT-2
-test("the Details pane opens on a tab of its own choosing, and the tab is kept while the pane is closed", () => {
-  expect(useUi.getState()).toMatchObject({ detailsOpen: false, detailsTab: "details" });
+test("the Details pane defaults to Changes, and the chosen tab is kept while the pane is closed", () => {
+  expect(useUi.getState()).toMatchObject({ detailsOpen: false, detailsTab: "changes" });
   useUi.getState().openDetails("changes");
   expect(useUi.getState()).toMatchObject({ detailsOpen: true, detailsTab: "changes" });
   useUi.getState().setDetailsOpen(false);
