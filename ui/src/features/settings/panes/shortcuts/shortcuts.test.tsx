@@ -32,7 +32,10 @@ it.each(["en", "vi"] as const)("shortcuts_render_as_table (%s)", async language 
   );
   expect(table.querySelectorAll("tr[data-row]")).toHaveLength(shortcutActions.length);
   for (const action of shortcutActions) expect(table.querySelectorAll(`[data-row="${action.rowId}"]`)).toHaveLength(1);
-  expect(screen.queryByRole("heading", { name: t("settings.k.file.heading"), level: 3 })).toBeNull();
+  expect(screen.queryByRole("heading", { name: language === "en" ? "Keyboard shortcuts" : "Phím tắt bàn phím", level: 3 })).toBeNull();
+  for (const cell of within(table).getAllByRole("columnheader")) expect(cell.querySelector(".section-label")).not.toBeNull();
+  expect(within(table).getAllByRole("columnheader")[2]!.querySelector(".sr-only")).not.toBeNull();
+  for (const heading of within(table).getAllByRole("heading", { level: 3 })) expect(heading).toHaveClass("section-label");
   expect(within(table).getByText("Ctrl+Shift+G")).toBeVisible();
 });
 
@@ -53,6 +56,18 @@ it.each(["en", "vi"] as const)("row_actions_on_hover_and_focus (%s)", async lang
   expect(css).toMatch(/tr:focus-within[^{}]*\.shortcuts-row-actions[^{}]*\{[^}]*opacity:\s*1/);
   const reset = within(actions as HTMLElement).getByRole("button", { name: t("settings.k.resetFor", { action: label }) });
   const clear = within(actions as HTMLElement).getByRole("button", { name: t("settings.k.disableFor", { action: label }) });
+  const add = within(actions as HTMLElement).getByRole("button", { name: t("settings.k.addBinding", { action: label }) });
+  const remove = within(row as HTMLElement).getByRole("button", { name: t("settings.k.removeBinding", { action: label, combo: "Ctrl+Alt+K" }) });
+  expect(add).toHaveClass("btn-icon-xs");
+  expect(add).toHaveTextContent("");
+  expect(getComputedStyle(remove).opacity).toBe("0");
+  expect(css).toMatch(/tr:hover[^{}]*\.shortcuts-remove[^{}]*\{[^}]*opacity:\s*1/);
+  expect(css).toMatch(/tr:focus-within[^{}]*\.shortcuts-remove[^{}]*\{[^}]*opacity:\s*1/);
+  act(() => remove.focus());
+  await user.tab();
+  expect(add).toHaveFocus();
+  await user.tab();
+  expect(edit).toHaveFocus();
   expect(actions).toContainElement(edit);
   edit.focus();
   await user.tab();
@@ -69,7 +84,7 @@ it.each(["en", "vi"] as const)("alt_digits_are_one_row (%s)", async language => 
   setLanguage(language);
   const { container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
   const action = shortcutActions.find(action => action.id === "session-number")!;
-  await screen.findByRole("button", { name: t("settings.k.changeFor", { action: t(action.labelKey) }) });
+  fireEvent.click(await screen.findByRole("button", { name: t("settings.k.changeFor", { action: t(action.labelKey) }) }));
   const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
   expect(row.tagName).toBe("TR");
   expect(container.querySelectorAll(`[data-row="${action.rowId}"]`)).toHaveLength(1);
@@ -78,6 +93,72 @@ it.each(["en", "vi"] as const)("alt_digits_are_one_row (%s)", async language => 
     expect(within(row as HTMLElement).getByRole("button", { name: t("settings.k.editBinding", { action: t(action.labelKey), combo: `Alt+${digit}` }) })).toBeEnabled();
   }
   if (language === "vi") expect(row).toHaveTextContent("Mở phiên thứ 1–9");
+});
+
+// S-VI-12
+it.each(["en", "vi"] as const)("alt_digits_compact_at_rest (%s)", async language => {
+  setLanguage(language);
+  const api = new FakeApi();
+  api.seed.settings.shortcuts.bindings["session-number"] = Array.from({ length: 9 }, (_, index) => `alt+${index + 1}`);
+  const { user, container } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
+  const action = shortcutActions.find(action => action.id === "session-number")!;
+  const edit = await screen.findByRole("button", { name: t("settings.k.changeFor", { action: t(action.labelKey) }) });
+  const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
+  const compact = () => {
+    expect(row.querySelectorAll("kbd")).toHaveLength(1);
+    expect(row.querySelector("kbd")).toHaveTextContent("Alt+1 … Alt+9");
+    expect(row.querySelectorAll(".shortcuts-combo-trigger")).toHaveLength(0);
+  };
+  compact();
+  await user.click(edit);
+  expect(row.querySelectorAll(".shortcuts-combo-trigger")).toHaveLength(9);
+  expect(edit).toHaveAttribute("aria-expanded", "true");
+  expect(edit).toHaveAttribute("aria-pressed", "false");
+  await user.keyboard("{Escape}");
+  compact();
+  expect(container.querySelector(".shortcuts-pane")).toBeVisible();
+  await user.click(edit);
+  await user.click(screen.getByRole("searchbox", { name: t("settings.k.find") }));
+  compact();
+  await user.click(edit);
+  await user.click(within(row as HTMLElement).getByRole("button", { name: t("settings.k.editBinding", { action: t(action.labelKey), combo: "alt+5" }) }));
+  await user.keyboard("{Escape}");
+  compact();
+  await user.click(edit);
+  await user.click(within(row as HTMLElement).getByRole("button", { name: t("settings.k.editBinding", { action: t(action.labelKey), combo: "alt+5" }) }));
+  await user.click(screen.getByRole("searchbox", { name: t("settings.k.find") }));
+  compact();
+  expect(api.calls.filter(call => call.name === "settingsSet")).toHaveLength(0);
+});
+
+// S-VI-12, S-SE-6
+it.each(["en", "vi"] as const)("alt_digit_slot_edits_alone (%s)", async language => {
+  setLanguage(language);
+  const api = new FakeApi();
+  api.seed.settings.shortcuts.bindings.palette = ["Ctrl+Alt+K"];
+  api.seed.settings.shortcuts.terminal_policy = "terminal_first";
+  const { user, container } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
+  const action = shortcutActions.find(action => action.id === "session-number")!;
+  const label = t(action.labelKey);
+  await user.click(await screen.findByRole("button", { name: t("settings.k.changeFor", { action: label }) }));
+  const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
+  const slot = within(row as HTMLElement).getByRole("button", { name: t("settings.k.editBinding", { action: label, combo: "Alt+5" }) });
+  await user.click(slot);
+  expect(slot).toHaveFocus();
+  api.failNext("settingsSet", "slot save refused");
+  fireEvent.keyDown(window, { key: "F5", ctrlKey: true, shiftKey: true });
+  expect(await screen.findByRole("alert")).toHaveTextContent("slot save refused");
+  expect(row).toBeInTheDocument();
+  expect(useSettings.getState().settings?.shortcuts.bindings["session-number"]).toBeUndefined();
+  expect(row.querySelectorAll(".shortcuts-combo-trigger")).toHaveLength(9);
+  fireEvent.keyDown(window, { key: "F5", ctrlKey: true, shiftKey: true });
+  const expected = action.defaults.map((combo, index) => index === 4 ? "Ctrl+Shift+F5" : combo);
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts).toEqual({ terminal_policy: "terminal_first", bindings: { palette: ["Ctrl+Alt+K"], "session-number": expected } }));
+  await user.click(screen.getByRole("searchbox", { name: t("settings.k.find") }));
+  expect(row.querySelectorAll(".shortcuts-combo-trigger")).toHaveLength(9);
+  for (const combo of expected) expect(within(row as HTMLElement).getByRole("button", { name: t("settings.k.editBinding", { action: label, combo }) })).toBeEnabled();
+  expect(row.querySelector("th")).not.toHaveTextContent(t("settings.k.modified"));
+  expect(row.querySelector("td")).toHaveTextContent(t("settings.k.modified"));
 });
 
 // S-VI-12
@@ -129,8 +210,13 @@ it.each([
 it.each(["C:\\Users\\you\\keybindings.json", "C:/Users/you/keybindings.json"])("shows the file path and opens and reveals %s", async path => {
   const api = new FakeApi();
   vi.spyOn(api, "keybindingsPath").mockResolvedValue(path);
-  const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
-  expect(await screen.findByText(path)).not.toHaveAttribute("title");
+  const { user, container } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
+  await waitFor(() => expect(container.querySelector(".shortcuts-file-path")).toHaveTextContent(path));
+  const displayedPath = container.querySelector(".shortcuts-file-path")!;
+  expect(displayedPath).not.toHaveAttribute("title");
+  expect(displayedPath.querySelectorAll("wbr")).toHaveLength(3);
+  for (const boundary of displayedPath.querySelectorAll("wbr")) expect(boundary.previousSibling?.textContent).toMatch(/[\\/]$/);
+  expect(displayedPath.lastElementChild).toHaveTextContent("keybindings.json");
   expect(screen.queryByRole("heading", { name: "Keyboard shortcuts", level: 3 })).toBeNull();
   expect(screen.getByRole("heading", { name: "Shortcuts", level: 2 })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Global", level: 3 })).toBeVisible();
@@ -201,7 +287,7 @@ it.each(["Open", "Reveal"])("%s failures are inline alerts", async name => {
   const api = new FakeApi();
   api.failNext(name === "Open" ? "openInEditor" : "openFolder", "file action failed");
   const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
-  await screen.findByText(await api.keybindingsPath());
+  await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
   await user.click(screen.getByRole("button", { name }));
   expect(await screen.findByRole("alert")).toHaveTextContent("file action failed");
 });
@@ -284,6 +370,9 @@ it("uses the same fixed chip box and visible hover and pressed states for both c
   expect(css).toMatch(/\.shortcuts-remove:hover[^{}]*\{[^}]*background:\s*var\(--active-fill\)/);
   expect(css).toMatch(/\.shortcuts-combo-trigger:active:not\(:focus-visible\)[^{}]*\{[^}]*box-shadow:\s*inset/);
   expect(css).toMatch(/\.shortcuts-remove:active:not\(:focus-visible\)[^{}]*\{[^}]*box-shadow:\s*inset/);
+  expect(css).toMatch(/tr\[data-row\]:hover[^{}]*tr\[data-row\]:focus-within[^{}]*\{[^}]*background:\s*var\(--hover-fill\)/);
+  expect(css).toMatch(/\.shortcuts-file-path > span\s*\{[^}]*white-space:\s*nowrap/);
+  expect(css).toMatch(/\.shortcuts-number-range\s*\{[^}]*white-space:\s*nowrap/);
 });
 
 // S-SE-6: computed dimensions complement the source checks, without a browser layout engine.
@@ -323,6 +412,7 @@ it("uses a recognisable 16px ban glyph for Disable and consistent Vietnamese del
 it("keeps every slot binding trigger in flow and positions only Remove controls absolutely", async () => {
   const { container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
   await screen.findByText("Ctrl+K");
+  fireEvent.click(screen.getByRole("button", { name: "Change shortcut for Open session 1–9" }));
   const rules = [...container.querySelector("style")!.sheet!.cssRules] as CSSStyleRule[];
   const absoluteRules = rules.filter(rule => rule.style?.position === "absolute");
   expect(absoluteRules).not.toHaveLength(0);
@@ -385,14 +475,15 @@ it("C10 distinguishes chip Remove from row Disable with separate glyphs and tool
 });
 
 // S-SE-6
-it("C10 renders Add and Enable as small outlined actions", async () => {
+it("renders Add as a row icon and Enable as a small outlined action", async () => {
   const { user } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
   const add = await screen.findByRole("button", { name: `Add binding for ${PALETTE}` });
-  expect(add).toHaveClass("btn", "btn-outline", "btn-xs");
+  expect(add).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
+  expect(add.closest(".shortcuts-row-actions")).not.toBeNull();
   await user.click(screen.getByRole("button", { name: `Disable ${PALETTE}` }));
   const enable = await screen.findByRole("button", { name: `Enable with default keys for ${PALETTE}` });
   expect(enable).toHaveClass("btn", "btn-outline", "btn-xs");
-  expect(screen.getByRole("button", { name: `Add binding for ${PALETTE}` })).toHaveClass("btn-xs");
+  expect(screen.getByRole("button", { name: `Add binding for ${PALETTE}` })).toHaveClass("btn-icon-xs");
 });
 
 // S-SE-6
@@ -574,6 +665,7 @@ it("explains why send and steer are display-only in both languages", async () =>
     for (const id of ["send", "steer"]) {
       const row = document.querySelector(`[data-row="${shortcutActions.find(action => action.id === id)!.rowId}"]`)!;
       const hint = row.querySelector<HTMLElement>(".shortcuts-fixed")!;
+      expect(hint.closest("td")).not.toBeNull();
       expect(hint).toHaveTextContent(language === "en" ? "Fixed" : "Cố định");
       act(() => hint.focus());
       expect(await screen.findByRole("tooltip")).toHaveTextContent(language === "en" ? "Handled by the message composer; these keys cannot be edited." : "Ô soạn tin nhắn xử lý các phím này nên không thể chỉnh sửa.");
