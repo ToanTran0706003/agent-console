@@ -1346,7 +1346,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T23 (U+R): Font picker with Vietnamese first
 
-> BLOCKED (30/11 21:44): the exact Vietnamese `look23.bundled` string “Đi kèm app” below fails the existing `vi_strings_follow_the_glossary` rule. CEO decision requested: use “Đi kèm ứng dụng”, keeping that guard unchanged. Full check 1 otherwise passed 298/299 UI files (3735 tests); no overall PASS claimed.
+> NOTE (copy, 30/11): `look23.bundled` uses “Đi kèm ứng dụng”. CEO's 30/11 09:46 ruling establishes that words come from GLOSSARY.md (AGENTS.md, SPEC S-VI-8); its app → ứng dụng rule takes precedence over the old table wording. The existing glossary guard stays unchanged. Full check 1 exposed this one assertion failure before the correction; fresh validation follows.
 
 > NOTE (CEO QA boundary, 30/11 21:17): no native app is opened, because tauri dev would use the user's real data. Real Windows GDI is verified by the native cargo fonts test; browser QA is run by the CEO in Edge. The in-app Lucida Console / Ẫỗữặ fallback check is an accepted gap for the user at the next build. This does not claim native IME or screen-reader testing.
 > NOTE (T23 reach, 30/11): the conditional atlas refresh needs test-only `clearTextureAtlas` mocks in `ui/src/test/setup.ts`, `features/terminal/TerminalView.{input,tmux,flow,recover,find,gpu}.test.tsx` and `features/team/MeetingView.terminal.test.tsx` (eight files; original assertions retained). `TerminalSettings.test.tsx` verifies only the removed attention row. The Appearance input fixture clears the new visible Geist default before typing; its existing save assertions remain. FontPicker additionally tests keyboard visibility and committing a draft after focus passes through Show all.
@@ -1649,7 +1649,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 | `settings.look23.full` | Đủ dấu tiếng Việt | Full Vietnamese |
 | `settings.look23.missing` | Thiếu dấu tiếng Việt | Missing Vietnamese marks |
 | `settings.look23.showAll` | Hiện mọi phông | Show all fonts |
-| `settings.look23.bundled` | Đi kèm app | Bundled |
+| `settings.look23.bundled` | Đi kèm ứng dụng | Bundled |
 | `settings.look23.preview` | Xem trước | Preview |
 | `settings.look23.sampleMarks` | Ẫ ỗ ữ ặ · tiếng Việt đủ dấu | Ẫ ỗ ữ ặ · Vietnamese marks |
 | `settings.look23.sampleCode` | 0O 1lI {} [] => != | 0O 1lI {} [] => != |
