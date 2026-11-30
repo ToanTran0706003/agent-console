@@ -375,18 +375,67 @@ test("env_ipc_refusal_retains_draft_and_retry_saves", async () => {
   const saved = structuredClone(api.seed.settings.agents_launch);
   const card = await screen.findByRole("region", { name: "Claude Code" });
   const env = within(card).getByLabelText("Environment variables");
-  api.failNext("settingsSet", "Env save refused");
+  let refuse!: (reason: Error) => void;
+  const save = vitest.spyOn(api, "settingsSet").mockReturnValueOnce(new Promise((_, reject) => { refuse = reject; }));
   await user.type(env, "TOKEN=a=b{Shift>}{Enter}{/Shift}EMPTY={Enter}");
+  try {
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(env).not.toBeDisabled();
+    expect(env).toHaveAttribute("readonly");
+    expect(env).toHaveAttribute("aria-busy", "true");
+    expect(env).toHaveFocus();
+    await user.keyboard("x{Enter}");
+    expect(env).toHaveValue("TOKEN=a=b\nEMPTY=");
+    expect(save).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { refuse(new Error("Env save refused")); });
+  }
   expect(await within(card).findByRole("alert")).toHaveTextContent("Env save refused");
   expect(env).toHaveValue("TOKEN=a=b\nEMPTY=");
   expect(api.seed.settings.agents_launch).toEqual(saved);
   await waitFor(() => expect(env).toBeEnabled());
+  expect(env).not.toHaveAttribute("readonly");
+  expect(env).toHaveAttribute("aria-busy", "false");
+  expect(env).toHaveFocus();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(api.seed.settings.agents_launch).toEqual({
     ...saved, claude: { ...saved.claude, env: [["TOKEN", "a=b"], ["EMPTY", ""]] },
   }));
   await waitFor(() => expect(within(card).queryByRole("alert")).toBeNull());
   expect(env).toHaveValue("TOKEN=a=b\nEMPTY=");
+});
+
+// S-SE-3
+test("proxy pending save keeps focus and retries the refused draft with Enter", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="advanced" />);
+  const saved = structuredClone(api.seed.settings.network);
+  const proxy = await screen.findByLabelText("Proxy URL");
+  let refuse!: (reason: Error) => void;
+  const save = vitest.spyOn(api, "settingsSet").mockReturnValueOnce(new Promise((_, reject) => { refuse = reject; }));
+  await user.type(proxy, "socks5://localhost:1080{Enter}");
+  try {
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(proxy).not.toBeDisabled();
+    expect(proxy).toHaveAttribute("readonly");
+    expect(proxy).toHaveAttribute("aria-busy", "true");
+    expect(proxy).toHaveFocus();
+    await user.keyboard("x{Enter}");
+    expect(proxy).toHaveValue("socks5://localhost:1080");
+    expect(save).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { refuse(new Error("Proxy save refused")); });
+  }
+  expect(await screen.findByRole("alert")).toHaveTextContent("Proxy save refused");
+  expect(proxy).toHaveValue("socks5://localhost:1080");
+  expect(api.seed.settings.network).toEqual(saved);
+  expect(proxy).not.toHaveAttribute("readonly");
+  expect(proxy).toHaveAttribute("aria-busy", "false");
+  expect(proxy).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.seed.settings.network).toEqual({ ...saved, proxy_url: "socks5://localhost:1080" }));
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[1]).toEqual([{ network: { ...saved, proxy_url: "socks5://localhost:1080" } }]);
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
 // S-SE-3
