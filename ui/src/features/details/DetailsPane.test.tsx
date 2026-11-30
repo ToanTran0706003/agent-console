@@ -22,10 +22,7 @@ const NOT_FOUND = "VS Code's `code` command was not found. In VS Code run: Shell
 afterEach(() => vi.unstubAllGlobals());
 
 async function openDetails(overlay: boolean, sessionId = SID) {
-  const matchMedia = window.matchMedia.bind(window);
-  vi.stubGlobal("matchMedia", (query: string) =>
-    query === "(max-width: 1099px)" ? { ...matchMedia(query), matches: overlay } : matchMedia(query),
-  );
+  vi.stubGlobal("innerWidth", overlay ? 1280 : 1440);
   const { api, user } = renderWithApi(<App />);
   await screen.findByText("Xem song song");
   await act(async () => useUi.getState().openSession(sessionId));
@@ -34,6 +31,26 @@ async function openDetails(overlay: boolean, sessionId = SID) {
   const pane = screen.getByRole("complementary", { name: "Chi tiết phiên" });
   return { api, user, toggle, pane };
 }
+
+// S-VI-9: layout and dismissal follow the current window/sidebar dimensions, not a stale breakpoint.
+test("Details overlay follows resize, sidebar resizing and collapse without losing the open pane", async () => {
+  const { user, pane, toggle } = await openDetails(true);
+  const shell = document.querySelector(".app")!;
+  expect(shell).toHaveClass("details-overlay");
+  act(() => useUi.getState().setSidebarCollapsed(true));
+  expect(shell).not.toHaveClass("details-overlay");
+  await user.keyboard("{Escape}");
+  expect(pane).toBeInTheDocument();
+  act(() => useUi.getState().setSidebarCollapsed(false));
+  expect(shell).toHaveClass("details-overlay");
+  act(() => { vi.stubGlobal("innerWidth", 1440); fireEvent(window, new Event("resize")); });
+  expect(shell).not.toHaveClass("details-overlay");
+  act(() => useUi.getState().setSidebarWidth(480, false));
+  expect(shell).toHaveClass("details-overlay");
+  await user.keyboard("{Escape}");
+  expect(pane).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
+});
 
 // S-DT-1
 test("Escape closes the narrow Details pane before stopping a running agent", async () => {

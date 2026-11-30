@@ -82,18 +82,18 @@ test("P3 narrow windows collapse automatically, explicit expansion stays pinned 
 test("P3 empty main offers the same create action as Ctrl N", async () => {
   const { user } = renderWithApi(<App />);
   const empty = await screen.findByTestId("shell-empty");
-  expect(empty.querySelector("kbd")).toHaveTextContent("Ctrl N");
+  expect(empty.querySelector("kbd")).toHaveTextContent("Ctrl+N");
   await user.click(within(empty).getByRole("button", { name: "Phiên mới" }));
   expect(useUi.getState().createDialog.open).toBe(true);
 });
 
 // S-SH-2: fixed shell geometry, density and value-stable counts.
 test("P3 CSS fixes row density, count width, centred search and responsive Details overlay", () => {
-  expect(titlebar).toMatch(/grid-template-columns:\s*1fr minmax\(0,\s*480px\) 1fr/);
+  expect(titlebar).toMatch(/grid-template-columns:\s*1fr minmax\(0,\s*460px\) 1fr/);
   expect(sidebar).toMatch(/\.nv\s*\{[^}]*height:\s*32px/);
   expect(sidebar).toMatch(/\.ncount\s*\{[^}]*width:\s*32px/);
   expect(sidebar).toContain("mask-image:");
-  expect(layout).toContain("@media (max-width: 1099px)");
+  expect(layout).toContain(".app.details-open.details-overlay");
   expect(layout).toMatch(/\.details\s*\{[^}]*position:\s*absolute/);
   expect(layout).toContain("z-index: var(--z-popover)");
   expect(cards).toMatch(/\.ns\s*\{[^}]*height:\s*28px/);

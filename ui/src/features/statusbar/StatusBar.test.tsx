@@ -36,13 +36,13 @@ test("the bar is the page's contentinfo and shows no counts while no session is 
 test("keep awake cycles auto, on, off, auto and saves each step", async () => {
   const { api, user } = renderWithApi(<StatusBar />);
   const awake = () => screen.getByRole("button", { name: /thức/i });
-  expect(awake()).toHaveTextContent(/^Tự động$/);
+  expect(awake()).toHaveTextContent(/^Giữ máy thức: Tự động$/);
   await user.click(awake());
-  await waitFor(() => expect(awake()).toHaveTextContent(/^Bật$/));
+  await waitFor(() => expect(awake()).toHaveTextContent(/^Giữ máy thức: Bật$/));
   await user.click(awake());
-  await waitFor(() => expect(awake()).toHaveTextContent(/^Tắt$/));
+  await waitFor(() => expect(awake()).toHaveTextContent(/^Giữ máy thức: Tắt$/));
   await user.click(awake());
-  await waitFor(() => expect(awake()).toHaveTextContent(/^Tự động$/));
+  await waitFor(() => expect(awake()).toHaveTextContent(/^Giữ máy thức: Tự động$/));
   expect(api.calls.filter(c => c.name === "settingsSet").map(c => c.args[0])).toEqual([{ keep_awake: "on" }, { keep_awake: "off" }, { keep_awake: "auto" }]);
 });
 
@@ -51,9 +51,9 @@ test("the keep-awake button shows what the settings say, and follows a change fr
   api.seed.settings.keep_awake = "off";
   renderWithApi(<StatusBar />, api);
   await act(async () => useSettings.getState().set(await api.settingsGet()));
-  expect(screen.getByRole("button", { name: /thức/i })).toHaveTextContent(/^Tắt$/);
+  expect(screen.getByRole("button", { name: /thức/i })).toHaveTextContent(/^Giữ máy thức: Tắt$/);
   act(() => useSettings.getState().set({ ...api.seed.settings, keep_awake: "on" }));
-  expect(screen.getByRole("button", { name: /thức/i })).toHaveTextContent(/^Bật$/);
+  expect(screen.getByRole("button", { name: /thức/i })).toHaveTextContent(/^Giữ máy thức: Bật$/);
 });
 
 test("a failed save of keep awake is flashed and leaves the label as it was", async () => {
@@ -61,15 +61,17 @@ test("a failed save of keep awake is flashed and leaves the label as it was", as
   api.failNext("settingsSet", "database is locked");
   await user.click(screen.getByRole("button", { name: /thức/i }));
   await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "database is locked" }));
-  expect(screen.getByRole("button", { name: /thức/i })).toHaveTextContent(/^Tự động$/);
+  expect(screen.getByRole("button", { name: /thức/i })).toHaveTextContent(/^Giữ máy thức: Tự động$/);
 });
 
 test("session counts: working and needs you, hidden when both are 0", async () => {
   const { api } = renderWithApi(<StatusBar />);
   await act(async () => useSessions.getState().load(api));
-  expect(screen.getByText("2 đang chạy · 3 cần bạn")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "2 đang chạy" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "1 lỗi" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "3 cần bạn" })).toBeInTheDocument();
   act(() => useSessions.setState({ byId: {} }));
-  expect(screen.queryByText(/đang chạy ·/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /đang chạy|lỗi|cần bạn/i })).toBeNull();
 });
 
 test("usage_changed_event_updates_chip", async () => {
@@ -107,7 +109,7 @@ test.each([["vi", /Chưa có số liệu mức dùng của Codex/], ["en", /No C
   expect(chip).toHaveClass("sbi-provider", "no-data");
   expect(chip).toHaveTextContent(/^Codex—$/);
   expect(chip.querySelector(".sbi-percent")).toHaveTextContent("—");
-  expect(chip.querySelector(".usage-dot")).toBeNull();
+  expect(chip.querySelector(".provider-track i")).toBeNull();
   expect(chip).toHaveAccessibleName(reason);
   act(() => chip.focus());
   const tip = await screen.findByRole("tooltip");
@@ -116,7 +118,7 @@ test.each([["vi", /Chưa có số liệu mức dùng của Codex/], ["en", /No C
   expect(tip).not.toHaveTextContent(language === "vi" ? /Mở chi tiết/ : /Open Codex details/);
   act(() => api.emit("usage-changed", codex(16)));
   expect(chip).toHaveTextContent(/^Codex16%$/);
-  expect(chip.querySelector(".usage-dot")).toHaveClass("ok");
+  expect(chip.querySelector(".provider-track i")).toHaveClass("ok");
   off();
 });
 
@@ -244,8 +246,10 @@ test("English labels", async () => {
   setLanguage("en");
   const { api } = renderWithApi(<StatusBar />);
   await act(async () => useSessions.getState().load(api));
-  expect(screen.getByRole("button", { name: "Keep awake: Auto" })).toHaveTextContent(/^Auto$/);
-  expect(screen.getByText("2 working · 3 need you")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Keep awake: Auto" })).toHaveTextContent(/^Keep awake: Auto$/);
+  expect(screen.getByRole("button", { name: "2 working" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "1 error" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "3 need you" })).toBeInTheDocument();
   await act(async () => useUsage.getState().load());
   expect(screen.getByRole("button", { name: /Open Claude details and account switcher/ })).toHaveTextContent("82%");
 });
@@ -258,38 +262,39 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
   await waitFor(() => expect(provider).toHaveTextContent("82%"));
   expect(provider).toHaveClass("btn", "btn-ghost", "btn-xs", "sbi-provider");
   expect(provider.querySelector("b")).toBeNull();
-  expect(provider.querySelectorAll("svg")).toHaveLength(1);
-  expect(provider.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+  expect(provider.querySelectorAll("svg")).toHaveLength(0);
+  expect(provider.querySelector(".provider-track")).toBeInTheDocument();
   expect(provider.lastElementChild).toHaveClass("sbi-percent");
   expect(provider.querySelector(".sbi-percent")).toHaveTextContent("82%");
-  expect(provider.querySelector(".usage-dot")).toHaveClass("warn");
+  expect(provider.querySelector(".provider-track i")).toHaveClass("warn");
   expect(provider).toHaveAccessibleName(language === "vi" ? /gần hết/ : /nearly used up/);
   for (const percent of [0, 79, 80, 94, 95, 99, 100, 1000]) {
     act(() => useUsage.setState({ byKey: { claude: { ...codex(percent), provider: "claude", account_id: "system:claude" } } }));
     expect(provider).toHaveClass("sbi-provider");
     expect(provider.querySelector(".sbi-percent")).toHaveTextContent(`${percent}%`);
-    expect(provider.querySelector(".usage-dot")).toHaveClass(percent >= 100 ? "bad" : percent >= 80 ? "warn" : "ok");
+    expect(provider.querySelector(".provider-track i")).toHaveClass(percent >= 100 ? "bad" : percent >= 80 ? "warn" : "ok");
   }
   act(() => useUsage.setState({ byKey: { codex: codex(100) } }));
   expect(provider).toHaveClass("sbi-provider", "no-data");
   expect(provider).toHaveTextContent(/^Claude—$/);
-  expect(provider.querySelector(".usage-dot")).toBeNull();
+  expect(provider.querySelector(".provider-track i")).toBeNull();
   const codexChip = screen.getByRole("button", { name: /Codex/ });
   expect(codexChip).toHaveClass("sbi-provider", "bad");
   expect(codexChip.querySelector(".sbi-percent")).toHaveTextContent("100%");
   const awake = screen.getByRole("button", { name: /thức|Keep awake/ });
   for (const value of language === "vi" ? ["Tự động", "Bật", "Tắt"] : ["Auto", "On", "Off"]) {
     expect(awake).toHaveClass("btn", "btn-ghost", "btn-xs", "sbi-awake");
-    expect([...awake.querySelectorAll(".cchip-sizer")].map(sizer => sizer.getAttribute("data-option"))).toEqual(language === "vi" ? ["Tự động", "Bật", "Tắt"] : ["Auto", "On", "Off"]);
-    expect(awake).toHaveTextContent(new RegExp(`^${value}$`));
+    expect([...awake.querySelectorAll(".cchip-sizer")].map(sizer => sizer.getAttribute("data-option"))).toEqual(language === "vi" ? ["Giữ máy thức: Tự động", "Giữ máy thức: Bật", "Giữ máy thức: Tắt"] : ["Keep awake: Auto", "Keep awake: On", "Keep awake: Off"]);
+    expect(awake).toHaveTextContent(new RegExp(`^${language === "vi" ? "Giữ máy thức" : "Keep awake"}: ${value}$`));
     expect(awake).toHaveAccessibleName(new RegExp(value));
     expect(awake.querySelector("svg")).toBeInTheDocument();
     await user.click(awake);
   }
   await act(async () => useSessions.getState().load(api));
-  expect(document.querySelector(".sbi.static .cchip-sizer")).toHaveAttribute("data-option", language === "vi" ? "99 đang chạy · 99 cần bạn" : "99 working · 99 need you");
+  expect(screen.getByRole("button", { name: language === "vi" ? "2 đang chạy" : "2 working" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: language === "vi" ? "1 lỗi" : "1 error" })).toBeInTheDocument();
   expect(document.querySelectorAll(".sbi[title]")).toHaveLength(0);
-  expect(document.querySelectorAll(".tooltip-trigger > .sbi")).toHaveLength(5);
+  expect(document.querySelectorAll(".tooltip-trigger > .sbi")).toHaveLength(4);
   fireEvent.focus(awake);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(awake.getAttribute("aria-label")!);
   expect(css.startsWith("/* @scale-checked */")).toBe(true);
@@ -299,7 +304,7 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
   expect(css).not.toMatch(/\.statusbar \.sbi\.static\s*\{[^}]*\bwidth:/s);
   expect(primitivesCss).toMatch(/\.cchip-sizer::after\s*\{[^}]*content:\s*attr\(data-option\)/);
   expect(css).toMatch(/\.statusbar\s*\{[^}]*height:\s*24px/s);
-  expect(css).toMatch(/\.statusbar \.sbi\s*\{[^}]*height:\s*24px[^}]*padding:\s*0 8px[^}]*border-radius:\s*4px/s);
+  expect(css).toMatch(/\.statusbar \.sbi\s*\{[^}]*height:\s*auto[^}]*padding:\s*0 8px[^}]*border-radius:\s*0/s);
   expect(css).toMatch(/\.sbi:focus-visible\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--ring\)/s);
   expect(css).toMatch(/font-variant-numeric:\s*tabular-nums/);
 });
@@ -323,8 +328,8 @@ test("usage groups windows by account, shows its plan, and uses the same 80/100 
   expect(progress.find(p => p.getAttribute("aria-valuenow") === "95")?.querySelector("i")).toHaveClass("warn");
   expect(css).toMatch(/\.ub\s*\{[^}]*height:\s*4px/s);
   expect(css).toMatch(/\.usage-popover\s*\{[^}]*width:\s*288px/s);
-  expect(css).toMatch(/\.usage-dot\.bad[^}]*var\(--destructive\)/s);
-  expect(css).toMatch(/\.usage-dot\.warn[^}]*var\(--status-warning\)/s);
+  expect(css).toMatch(/\.provider-track i\.bad[^}]*var\(--agent-working\)/s);
+  expect(css).toMatch(/\.provider-track i\.warn[^}]*var\(--agent-working\)/s);
 });
 
 test.each(["vi", "en"] as const)("%s account choices use left-aligned menu rows and sentence-case section labels", async language => {

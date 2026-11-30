@@ -3,12 +3,12 @@
   grid-column: 1 / -1;
   grid-row: 1;
   display: grid;
-  grid-template-columns: 1fr minmax(0, 480px) 1fr;
+  grid-template-columns: 1fr minmax(0, 460px) 1fr;
   align-items: center;
   column-gap: 8px;
-  height: 42px;
-  background: var(--sidebar);
-  border-bottom: 1px solid var(--sidebar-border);
+  height: 40px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
   user-select: none;
 }
 .brand {
@@ -22,7 +22,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.brand .logo { display: grid; place-items: center; width: 20px; height: 20px; color: var(--foreground); }
+.brand .logo { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm); background: var(--hover-fill); color: var(--selection-mark); font: 600 18px/18px var(--font-mono); }
 .gsearch {
   display: flex;
   align-items: center;
@@ -33,7 +33,7 @@
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--muted);
+  background: var(--input);
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 16px;
@@ -41,14 +41,13 @@
   cursor: pointer;
   transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard);
 }
-[data-theme="dark"] .gsearch { background: var(--accent); }
-.gsearch:hover { background: var(--sidebar-accent); }
+.gsearch:hover { background: var(--hover-fill); }
 .gsearch:active { background: var(--active-fill); }
 .gsearch .gtext { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .gsearch kbd { flex: none; margin-left: auto; }
 .tb-right { justify-self: end; align-self: stretch; display: flex; align-items: center; gap: 8px; }
 .winctl { align-self: stretch; display: flex; }
-/* as tall as the bar that holds the group (42 px title bar, 48 px Settings header: both stretch it) and never under a 32 px hit area */
+/* The 40 px title bar and 48 px Settings header stretch the same controls. */
 .winbtn {
   display: grid;
   place-items: center;

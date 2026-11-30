@@ -16,6 +16,7 @@ import { useTranscript } from "./transcript";
 import { flushDrafts } from "./unsent";
 
 export type View = "chat" | "grid" | "db" | "settings";
+export type GridTarget = "running" | "errors";
 export type SettingsSection = string;
 type PaletteMode = "all" | "files" | "contents";
 export type SettingsTarget = { pane: string; sectionId?: string; intent?: string };
@@ -34,6 +35,7 @@ export type CreateDialog = { open: boolean } & CreatePrefill;
 
 type UiData = {
   view: View;
+  gridTarget: { kind: GridTarget } | null;
   currentSessionId: string | null;
   selectedSessions: Set<string>;
   selectionAnchor: string | null;
@@ -68,6 +70,7 @@ type UiData = {
 type UiState = UiData & {
   /** Switch the view. The session whose chat is on screen is the one the core keeps read: leaving the chat tells it so. */
   setView(view: View): void;
+  openGrid(kind: GridTarget): void;
   /** Show a session: its chat or terminal (by its mode), closing any viewer; expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
   toggleSelected(id: string): void;
@@ -133,6 +136,7 @@ function restoreExpandedProjects(): Set<string> {
 
 const initial = (): UiData => ({
   view: "chat",
+  gridTarget: null,
   currentSessionId: null,
   selectedSessions: new Set(),
   selectionAnchor: null,
@@ -181,6 +185,11 @@ export const useUi = create<UiState>()((set, get) => ({
     currentApi()
       .sessionFocus(view === "chat" ? currentSessionId : null)
       .catch(e => console.error("could not tell the core which chat is on screen", e));
+  },
+  openGrid: kind => {
+    // A new target also reapplies a ledger click while the grid is already open.
+    set({ gridTarget: { kind }, hostFilter: null });
+    get().setView("grid");
   },
   openSession: id => {
     if (id !== get().currentSessionId) flushDrafts();

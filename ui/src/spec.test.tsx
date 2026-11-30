@@ -49,13 +49,13 @@ describe("the stylesheets", () => {
     expect(bare).toEqual([]);
   });
 
-  it("S-SH-2 lay the window out as 272 px sidebar (60 px rail), main, 340 px details, with 42 px and 24 px bars", () => {
+  it("S-SH-2 lay the window out as 272 px sidebar (60 px rail), main, 340 px details, with 40 px and 24 px bars", () => {
     const css = withoutComments(style("./app/layout.css"));
     // S-SB-12: 272 px is the default of the draggable width, `var(--sidebar-w, 272px)`
     expect(css).toMatch(/\.app\s*\{[^}]*--railw:\s*var\(--sidebar-w,\s*272px\)/);
     expect(css).toMatch(/\.app\.sidebar-collapsed\s*\{[^}]*--railw:\s*60px/);
     expect(css).toMatch(/\.app\.details-open\s*\{[^}]*grid-template-columns:\s*var\(--railw\)\s+minmax\(0,\s*1fr\)\s+340px/);
-    expect(css).toMatch(/\.app\s*\{[^}]*grid-template-rows:\s*42px\s+minmax\(0,\s*1fr\)\s+24px/);
+    expect(css).toMatch(/\.app\s*\{[^}]*grid-template-rows:\s*40px\s+minmax\(0,\s*1fr\)\s+24px/);
   });
 
   it("S-SV-1 packs panes into rows sized to their content", () => {
@@ -90,19 +90,20 @@ describe("the stylesheets", () => {
 });
 
 describe("the window", () => {
-  it("S-SH-1 has a 42 px bar to drag by: logo and name, the Ctrl K pill, theme and the three window buttons (D4)", async () => {
+  it("S-SH-1 has a 40 px bar to drag by: logo and name, the Ctrl+K box, Settings and the three window buttons", async () => {
     renderWithApi(<App />);
     await screen.findByText("Xem song song");
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
     const bar = screen.getByRole("banner");
     expect(bar).toHaveAttribute("data-tauri-drag-region");
     expect(bar).toHaveTextContent("Termplex");
-    expect(bar.querySelector(".gsearch kbd")).toHaveTextContent("Ctrl K");
+    expect(bar.querySelector(".gsearch kbd")).toHaveTextContent("Ctrl+K");
     const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual(expect.arrayContaining(["Thu nhỏ", "Phóng to", "Đóng"]));
     expect(names).not.toContain("VI");
     expect(names).not.toContain("EN");
-    expect(names.filter(n => /Chủ đề/.test(n ?? ""))).toHaveLength(1);
-    expect(withoutComments(style("./app/layout.css"))).toMatch(/grid-template-rows:\s*42px/);
+    expect(names.filter(n => n === "Cài đặt")).toHaveLength(1);
+    expect(names.filter(n => /Chủ đề/.test(n ?? ""))).toHaveLength(0);
+    expect(withoutComments(style("./app/layout.css"))).toMatch(/grid-template-rows:\s*40px/);
   });
 });

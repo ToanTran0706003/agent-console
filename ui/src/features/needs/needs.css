@@ -1,12 +1,12 @@
 /* @scale-checked */
 .needs-trigger {
   height: var(--h-field-compact);
-  color: var(--agent-question-text);
+  color: var(--muted-foreground);
   font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
-.needs-trigger > .i { color: var(--agent-question); }
+.needs-trigger > .state-glyph { color: var(--agent-question); }
 .needs-trigger > :where(span) { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .needs-count { min-width: 2ch; text-align: start; font-variant-numeric: tabular-nums; }
 .needs-popover { width: 360px; }

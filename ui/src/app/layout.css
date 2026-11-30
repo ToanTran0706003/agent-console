@@ -5,7 +5,7 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--railw) minmax(0, 1fr);
-  grid-template-rows: 42px minmax(0, 1fr) 24px;
+  grid-template-rows: 40px minmax(0, 1fr) 24px;
   height: 100%;
   background: var(--background);
   color: var(--foreground);
@@ -46,21 +46,18 @@
   background: var(--card);
   border-left: 1px solid var(--border);
 }
-/* Keep in sync with DETAILS_OVERLAY in features/details/DetailsPane.tsx. */
-@media (max-width: 1099px) {
-  .app.details-open { grid-template-columns: var(--railw) minmax(0, 1fr); }
-  .details {
+.app.details-open.details-overlay { grid-template-columns: var(--railw) minmax(0, 1fr); }
+.app.details-overlay .details {
     position: absolute;
     grid-column: auto;
     grid-row: auto;
-    top: 90px; /* title bar 42 + chat header 48 (P4): the header's Details toggle stays visible to close it */
+    top: 88px; /* Title bar 40 + session header 48: keep the Details toggle visible. */
     right: 0;
     bottom: 24px;
     width: 340px;
     border-top: 1px solid var(--border);
     z-index: var(--z-popover);
     box-shadow: var(--shadow-floating);
-  }
 }
 .i { flex: none; }
 .startup-failure-description { margin: 0; color: var(--muted-foreground); }

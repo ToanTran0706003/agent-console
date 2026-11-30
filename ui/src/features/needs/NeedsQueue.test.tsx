@@ -82,10 +82,9 @@ test("title_bar_and_status_bar_show_the_same_count", async () => {
   await act(async () => useSessions.getState().load(view.api));
   const expectCounts = (n: number) => {
     const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
-    const label = status.querySelector(".sbi.static")!.getAttribute("aria-label")!;
-    const count = Number(label.match(/(\d+) cần bạn/)![1]);
-    expect(count).toBe(n);
-    expect(screen.getByRole("button", { name: `Cần bạn · ${count}` })).toBeInTheDocument();
+    const title = screen.getByRole("button", { name: `Cần bạn · ${n}` });
+    const ledger = within(status).getByRole("button", { name: `${n} cần bạn` });
+    expect(ledger.querySelector(".needs-count")!.textContent).toBe(title.querySelector(".needs-count")!.textContent);
   };
   expectCounts(3);
   await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
@@ -596,7 +595,9 @@ test("spawn_item_is_counted_everywhere_the_queue_is", async () => {
   const counts = (n: number) => {
     expect(screen.getByRole("button", { name: `Cần bạn · ${n}` })).toBeInTheDocument();
     const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
-    expect(status.querySelector(".sbi.static")).toHaveAttribute("aria-label", expect.stringMatching(new RegExp(`${n} cần bạn`)));
+    const ledger = within(status).getByRole("button", { name: `${n} cần bạn` });
+    const title = screen.getByRole("button", { name: `Cần bạn · ${n}` });
+    expect(ledger.querySelector(".needs-count")!.textContent).toBe(title.querySelector(".needs-count")!.textContent);
     expect(document.querySelector('[data-testid="splitview-badge"]')).toHaveTextContent("1");
   };
   counts(3); await view.open(3);

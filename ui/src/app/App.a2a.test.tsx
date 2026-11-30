@@ -79,7 +79,7 @@ test.each([false, true])("missing Git can be checked again with projects present
   const { user } = renderWithApi(<App />, api);
   const empty = await screen.findByTestId("shell-empty");
   expect(await within(empty).findByText("Không tìm thấy Git. Cài Git để tạo worktree.")).toBeInTheDocument();
-  if (projects) expect(within(empty).getByText("Ctrl N")).toBeInTheDocument();
+  if (projects) expect(within(empty).getByText("Ctrl+N")).toBeInTheDocument();
   api.seed.appInfo.git_version = "git version 2.54.0";
   await user.click(within(empty).getByRole("button", { name: "Kiểm tra lại" }));
   await waitFor(() => expect(within(empty).queryByText("Không tìm thấy Git. Cài Git để tạo worktree.")).toBeNull());

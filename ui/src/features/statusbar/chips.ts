@@ -30,9 +30,10 @@ export function providerChip(snaps: UsageSnapshot[]): { provider: Provider; perc
   });
 }
 
-/** Sessions that are working, and what needs the user: the number the title bar's queue shows (sessions and spawn requests). */
-export function sessionCounts(sessions: Session[], requests: SpawnRequest[] = []): { working: number; needYou: number } {
-  return { working: sessions.filter(s => s.state === "working").length, needYou: needsCount(sessions, requests) };
+/** Needs-you is the canonical queue count; errors also have a separate navigation target. */
+export function sessionCounts(sessions: Session[], requests: SpawnRequest[] = []): { working: number; errors: number; needYou: number } {
+  const errors = sessions.filter(s => s.state === "error").length;
+  return { working: sessions.filter(s => s.state === "working").length, errors, needYou: needsCount(sessions, requests) };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

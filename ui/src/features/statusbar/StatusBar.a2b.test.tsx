@@ -5,12 +5,12 @@ import { StatusBar } from "./StatusBar";
 import css from "./statusbar.css?raw";
 import baseCss from "../../styles/base.css?raw";
 
-// S-ST-1, S-SH-2 — A16: 24px children must fit the 24px footer without a 1px overflow.
-test("status bar separator consumes no height and root document cannot scroll", () => {
+// S-ST-1, S-SH-2, S-VI-6 — the separator stays inside the 24px border-box footer.
+test("status bar includes its separator in 24px and root document cannot scroll", () => {
   const bar = css.match(/\.statusbar\s*\{([^}]+)\}/)?.[1] ?? "";
   expect(bar).toMatch(/height:\s*24px/);
-  expect(bar).not.toMatch(/border-top:\s*1px/);
-  expect(bar).toMatch(/box-shadow:\s*inset 0 1px 0 var\(--sidebar-border\)/);
+  expect(bar).toMatch(/border-top:\s*1px solid var\(--border\)/);
+  expect(baseCss).toMatch(/\*::after\s*\{[^}]*box-sizing:\s*border-box/s);
   expect(baseCss).toMatch(/html,\s*body\s*\{[^}]*overflow:\s*hidden/s);
   expect(css.match(/@keyframes usage-enter[^]*$/)?.[0]).not.toContain("translateY");
 });
