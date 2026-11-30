@@ -65,13 +65,15 @@ The app keeps every feature. What changes is how each screen looks, where each c
   - `ui/src/ui/PromptLine.tsx` (T08, reused by T10 and T13);
   - `ui/src/features/chat/TurnReceipt.tsx` (T07);
   - `ui/src/features/details/overlay.ts` (T05);
-  - `ui/src/features/terminal/links.ts` (T11).
+  - `ui/src/features/terminal/links.ts` (T11);
+  - `ui/src/features/chat/TaskGroup.tsx` (T22).
 - **Model:**
   - `features/chat/group.ts` gains `ReceiptBlock` (T07).
   - `SidebarPrefs` (`model.rs:765`) gains `hosts_collapsed` (T06).
   - `CleanupSettings` (`settings_blocks/cleanup.rs:18`) gains `enabled: Option<bool>` (T18).
   - Both use serde defaults and need no migration.
-- **IPC:** one new command, `open_in_editor_at` (T11). No new event.
+  - `TaskProgress`, `TaskFinished` and `TaskStep` gain optional fields, with serde defaults and no migration (T22).
+- **IPC:** one new command, `open_in_editor_at` (T11). No new event; T22 adds optional fields to three task events.
 - **Settings:** `SETTINGS_GROUPS` becomes `["start", "app", "agents", "git", "machines", "about", "repositories"]` (T14).
 
 **Tech stack:**
@@ -80,8 +82,8 @@ The app keeps every feature. What changes is how each screen looks, where each c
 - Rust: `open.rs` (T11) and two serde fields.
 - Screenshots: Edge headless on the fake-data UI (Vite dev server), each lane in its own port range.
 
-**Spec:** SPEC §26 (new, S-VI-1..14; T00 copies it from Appendix D).
-- Amended: S-GL-7, S-CH-1, S-CH-2, S-CH-8, S-SB-2, S-DT-2, S-SV-3, S-ST-2, S-TM-4, S-SE-1.
+**Spec:** SPEC §26 (new, S-VI-1..14; T00 copies it from Appendix D). S-VI-15 added 30/11/2026 (T22).
+- Amended: S-GL-7, S-CH-1, S-CH-2, S-CH-8, S-CH-12, S-SB-2, S-DT-2, S-SV-3, S-ST-2, S-TM-4, S-SE-1.
 - S-UX-9 moves from M18-T06 to T05.
 - Reused: S-GL-9, S-GL-11, S-GL-13, S-SV-1/2, S-PA (palette), S-OPS dev servers, S-DB-10..17.
 
@@ -89,6 +91,7 @@ The app keeps every feature. What changes is how each screen looks, where each c
 - **Foundation**, in this order: T00 (CEO, docs) → T01 → T01b → T02 → T03. Lane B (Codex "M20B") does T01 to T03.
 - **Lane A** (title bar, status bar, sidebar, chat, terminal, split view, dialogs): T04, then T05, T06 and T07 in
   any order, then T08 → T09 → T10 → T11 → T12 → T13. M21's lane U (Codex "M21U") takes it after M21-T08b.
+  T22 (added 30/11/2026) comes right after T07, before T08.
 - **Lane B** (Settings, hosts, Database): T14 → T15 → T16 → T17 → T18 → T19. T19 also needs lane A's T05 and T09.
 - **Join:** T20 after T13 and T19, then T21 (CEO).
 - **Taking a task.** A lane takes its next task once the task's **Depends** are merged and no open task, of M20 or
@@ -1226,12 +1229,133 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ---
 
+### Task M20-T22 (U+R): Subagents as one compact group
+
+> Asked by the user on 30/11/2026, from Orca's "Kicked off 4 subagents" panel. Option A: Claude now, before the
+> release; Codex subagents in M23-T01, right after it. Today four parallel subagents are four large cards that fill
+> the chat (capture: `agent-console-files/screenshots/30-11/subagents/`).
+
+**Files:**
+- Rust:
+  - `crates/ac-core/src/agents/event.rs`: `TaskUsage` and three optional fields;
+  - `crates/ac-core/src/agents/claude.rs`: maps them;
+  - the generated `ui/src/bindings/` (`AgentEvent.ts`, `TaskUsage.ts`);
+  - `docs/architecture/PROTOCOLS.md`: the Subagents section names the mapped fields.
+- Chat (`ui/src/features/chat/`):
+  - `group.ts`: new `TaskBlock` fields and `foldSubagentRuns`;
+  - `TaskGroup.tsx` (new);
+  - `TaskCard.tsx`: time and tokens in its head;
+  - `Transcript.tsx`: renders the folded rows;
+  - `chat.css`.
+- FakeApi `ui/src/ipc/fake.ts`: a demo with three parallel subagents.
+- Their tests.
+- New strings: `ui/src/i18n/settings/look22.{vi,en}.ts`.
+
+**Depends:** T07, which changes `group.ts`, `TaskCard.tsx`, `Transcript.tsx` and `chat.css` first; reuse its
+duration formatter. Keep M16's transcript performance tests, M21-T07a's `streaming_reparses_only_the_last_block` and
+every S-CH-12 test green.
+
+**Interfaces (S-VI-15):**
+- **Rust (`event.rs`):**
+  ```rust
+  #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+  pub struct TaskUsage { pub total_tokens: Option<u64>, pub tool_uses: Option<u64>, pub duration_ms: Option<u64> }
+  ```
+  - `TaskProgress` gains `usage: Option<TaskUsage>` and `last_tool: Option<String>`.
+  - `TaskFinished` gains `usage: Option<TaskUsage>`.
+  - `TaskStep` gains `model: Option<String>`.
+  - Each new field has `#[serde(default)]` and `#[ts(optional = nullable)]`, like `run_id`. Old transcript rows
+    without them load unchanged; no migration.
+- **Claude adapter (`claude.rs`):**
+  - `system/task_progress`: `usage` from `usage {total_tokens, tool_uses, duration_ms}`; `last_tool` from
+    `last_tool_name`.
+  - `system/task_notification`: `usage` from its `usage`.
+  - A subagent's `assistant` message (`parent_tool_use_id` set): every `TaskStep` it emits carries its
+    `message.model` (the recording has `claude-haiku-5-5`).
+- **`group.ts`:**
+  - `TaskBlock` gains:
+    - `usage: TaskUsage | null`: the newest from progress or finish;
+    - `tool: string | null`: the newest `last_tool`, else the tool of the newest step; null once the task ends;
+    - `model: string | null`: from its steps;
+    - `startedAt: string`: the `at` of its tool row;
+    - `endedAt: string | null`: the `at` of its `task_finished`.
+  - `export type TaskGroupBlock = { kind: "task-group"; tasks: TaskBlock[] };`
+  - `export function foldSubagentRuns(blocks: Block[]): Block[]`:
+    - folds two or more adjacent subagent task blocks into one `TaskGroupBlock`;
+    - a background command is not a subagent (the rule in `TaskCard.tsx`);
+    - it runs after `groupIncremental`, not inside it, so the incremental cache is unchanged;
+    - a block that is not folded keeps its identity, and a group keeps its identity while its tasks do.
+  - The group's row key is its first task's key. Its newest seq, for the "Mới" line, is the newest of its tasks.
+- **`TaskGroup.tsx`:**
+  - **Header**, a button with `aria-expanded`:
+    - "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token" / "Started 4 subagents · 4 running · 31 s ·
+      237.7k tokens";
+    - once none runs, the running part becomes the counts that apply, as "3 xong · 1 lỗi";
+    - the time runs from the first start to the last end, live while one runs;
+    - a missing number drops its part.
+  - **Rows:** expanded by default. Each task is one 32px row:
+    - its `StateGlyph`;
+    - the description, with an ellipsis and the full text in a tooltip;
+    - the model chip: "Haiku 5.5" from `claude-haiku-5-5`; an unknown id stays as it is;
+    - the tool it is using while it runs, in mono;
+    - on the right, "đang chạy · 68,3k token".
+  - A row is a button with `aria-expanded`. It opens that task's `TaskCard` under it. Enter and Space work, and focus
+    stays on the row.
+  - `export function modelShortName(id: string): string`.
+  - `export function formatTokens(n: number, language: UiLanguage): string`: under 1 000 as is; then "68,3k" /
+    "68.3k"; then "1,2M" / "1.2M".
+- **`TaskCard.tsx`:** a single subagent keeps its card; its head adds "· 31 giây · 68,3k token" when known.
+- **Strings (`look22`):**
+
+| Key | vi | en |
+|---|---|---|
+| `chat.taskGroup.header` | Đã giao {count} agent phụ | Started {count} subagents |
+| `chat.taskGroup.running` | {count} đang chạy | {count} running |
+| `chat.taskGroup.done` | {count} xong | {count} done |
+| `chat.taskGroup.failed` | {count} lỗi | {count} failed |
+| `chat.taskGroup.stopped` | {count} đã dừng | {count} stopped |
+| `chat.taskGroup.tokens` | {tokens} token | {tokens} tokens |
+
+- **FakeApi:** a message with "subagents" in it, sent to a Claude session, runs three parallel subagents with usage,
+  `last_tool` and a model, so the fake UI and the screenshots show a group.
+
+- [ ] **Failing tests** (`// S-VI-15`, `// S-CH-12`):
+  - Rust:
+    - `claude_task_progress_maps_usage_and_last_tool`;
+    - `claude_task_notification_maps_usage`;
+    - `claude_subagent_step_carries_model`;
+    - `old_task_rows_without_usage_still_load`.
+  - UI:
+    - `fold_groups_two_or_more_adjacent_subagents`;
+    - `fold_leaves_background_commands_and_single_subagents`;
+    - `fold_keeps_identity_of_unchanged_blocks`;
+    - `group_header_counts_running_time_and_tokens`;
+    - `group_header_drops_missing_numbers`;
+    - `row_shows_model_tool_and_tokens`;
+    - `row_opens_its_card_with_keyboard`;
+    - `format_tokens_vi_and_en`;
+    - `model_short_name`.
+- [ ] **Verify:**
+  - `cargo test -p ac-core --all-features claude_task`, then `export_bindings`
+  - `npm --prefix ui test -- src/features/chat`
+  - `npm run check`
+  - Screenshots:
+    - the fake group, while running and when done, and a single card;
+    - light and dark, vi and en, 1440×900 and 960×600, plus forced colours;
+    - next to today's capture.
+
+**Benchmark:** Orca's subagent panel has one header with the count, running, time and tokens, and one row per
+subagent with its model, current tool and tokens. Claude Code lists its tasks the same way. Here a row also opens the
+full card with its steps.
+
+---
+
 ### Task M20-T21: Close the milestone
 
 **Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
 
 - [ ] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
-- [ ] **Traceability:** no accepted gap is left for S-VI-1..14.
+- [ ] **Traceability:** no accepted gap is left for S-VI-1..15.
 - [ ] **Later UI tasks:** every open M15 and M18 UI task that touches a restyled file gets a NOTE naming the M20 piece it must use (`StateGlyph`, `PromptLine`, `.section-label`, the ledger). That is M18-T01..T05, T07, T08, T10, T11, T13–T16, the M21 lane R UI tasks still open (T04a, T04b, T05c), T21 and T22.
 - [ ] **Score:** the C1 scores (layout, colour, settings layout, wording, consistency) are measured again and written in the NOTE.
 - [ ] **Checks:** `npm run check` and `node scripts/traceability.mjs --check` pass.

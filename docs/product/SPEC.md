@@ -663,6 +663,16 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
     the Start menu, Apps & features, notifications, dialogs, Settings › Giới thiệu, the diagnostics file and the
     name PostgreSQL shows for its connections.
   - The identifier `com.agentconsole.app` is unchanged, so the data folder, settings and sessions carry over.
+- **S-VI-15** Subagents at a glance (asked 30/11/2026).
+  - When an agent starts two or more subagents together, they share one group in the transcript instead of one
+    large card each.
+  - The group's header says how many were started, how many still run, the time from the first start to the last
+    end, and their tokens together. It collapses and expands the group.
+  - Each subagent is one row: its state glyph, its description, its model, the tool it is using while it runs, and
+    its status with its tokens. The row opens the card of S-CH-12.
+  - A single subagent keeps its card, which also shows its time and tokens.
+  - A number the agent does not report is left out. Claude Code reports all of them; Codex subagents follow in
+    M23-T01.
 
 Amended by this section:
 - S-GL-7: the glyphs of S-VI-2.
@@ -672,6 +682,7 @@ Amended by this section:
   - a collapsed tool line names its first command or file;
   - TurnCompleted shows the receipt.
 - S-CH-8: key hints only while typing; state messages in the prompt line.
+- S-CH-12: the group and rows of S-VI-15.
 - S-SB-2: one-line host rows, numbers in the tooltip, collapsible.
 - S-DT-2: the pane opens on Changes.
 - S-SV-3: only the selected pane frames its reply input.

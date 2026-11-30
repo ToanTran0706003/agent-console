@@ -463,6 +463,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [ ] M20-T11 Link tệp:dòng trong terminal mở VS Code đúng dòng (lane A, review CEO)
 - [ ] M20-T12 Xem song song: ô kiểu tmux, chỉ ô đang chọn có khung trả lời, tự giảm số cột (lane A)
 - [ ] M20-T13 Hộp thoại Phiên mới (hiện nơi phiên sẽ chạy), Ctrl K, hướng dẫn đầu, hộp xác nhận (lane A)
+- [ ] M20-T22 Agent phụ gọn như Orca: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane A, ngay sau T07; bạn yêu cầu 30/11)
 - [x] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
 - [ ] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)
 - [ ] M20-T16 Cài đặt › Phím tắt dạng bảng (lane B)
@@ -479,6 +480,10 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
 - [ ] M22-T04 Bạn thử bộ cài thật theo danh sách trong `docs/RELEASE.md`
 - [ ] M22-T05 GitHub Release: nháp, bạn duyệt, rồi công bố
+
+### M23 — Ngay sau bản đầu
+Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M23-after-first-release.md`.
+- [ ] M23-T01 Agent phụ của Codex hiện như Claude (nhóm và dòng của M20-T22)
 
 ## Sau v1 (chưa lập plan)
 
