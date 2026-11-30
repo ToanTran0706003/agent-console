@@ -20,6 +20,7 @@ import { useUi, type CreateDialog } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import { Tabs } from "../../ui/Tabs";
+import { Segmented } from "../settings/primitives/Segmented";
 import { Tooltip } from "../../ui/Tooltip";
 import { PromptLine } from "../../ui/PromptLine";
 import { PriorAttemptsPanel } from "../ledger/PriorAttemptsPanel";
@@ -658,10 +659,10 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
           {!blank && !remote && <div className="cw-field">
             <div className="cw-lab">{t("look13.sessionType")}</div>
-            <Tabs<SessionMode> className="cw-seg" label={t("look13.sessionType")} value={mode} onChange={setModePick}
-              items={[
-                { value: "chat", label: <><Icon name="chat" size={14} />{t("create.modeMessages")}</> },
-                { value: "terminal", label: <><Icon name="terminal" size={14} />{t("create.modeTerminal")}</> },
+            <Segmented<SessionMode> label={t("look13.sessionType")} value={mode} onChange={setModePick}
+              options={[
+                { value: "chat", label: t("create.modeMessages") },
+                { value: "terminal", label: t("create.modeTerminal") },
               ]} />
           </div>}
           <div className="cw-field">

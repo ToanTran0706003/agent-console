@@ -131,7 +131,7 @@ test("team in Terminal form has translated label and hint", async () => {
   const checkbox = screen.getByRole("checkbox", { name: "Agent team" });
   expect(checkbox).toHaveAccessibleDescription("This session can hand work to workers and sub-agents. The whole team uses the same form, Chat or Terminal.");
   await user.click(checkbox);
-  await user.click(screen.getByRole("tab", { name: "Terminal" }));
+  await user.click(screen.getByRole("radio", { name: "Terminal" }));
   await user.click(screen.getByRole("button", { name: "Create" }));
   expect(lastCreate(api)).toMatchObject({ mode: "terminal", team: true });
   expect(api.calls.filter(c => c.name === "settingsSet").map(c => c.args[0])).toEqual([{ default_mode: "terminal" }]);

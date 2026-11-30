@@ -101,10 +101,14 @@ test("preview does not invent a location for a removed host", async () => {
 test("create_mode_is_chat_or_terminal", async () => {
   const { user } = await open();
   expect(screen.getByText("Session type")).toBeVisible();
-  const modes = screen.getByRole("tablist", { name: "Session type" });
-  expect(within(modes).getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
-  await user.click(within(modes).getByRole("tab", { name: "Terminal" }));
-  expect(within(modes).getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
+  const modes = screen.getByRole("radiogroup", { name: "Session type" });
+  expect(modes).toHaveClass("settings-segmented");
+  expect(within(modes).getByRole("radio", { name: "Chat" })).toHaveAttribute("aria-checked", "true");
+  await user.click(within(modes).getByRole("radio", { name: "Terminal" }));
+  expect(within(modes).getByRole("radio", { name: "Terminal" })).toHaveAttribute("aria-checked", "true");
+  await user.keyboard("{ArrowLeft}");
+  expect(within(modes).getByRole("radio", { name: "Chat" })).toHaveFocus();
+  expect(within(modes).getByRole("radio", { name: "Chat" })).toHaveAttribute("aria-checked", "true");
   expect(screen.getByText("Ctrl+Enter")).toBeVisible();
 });
 

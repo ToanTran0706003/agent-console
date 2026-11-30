@@ -9,7 +9,7 @@
 .cw-in::-webkit-calendar-picker-indicator, .cw-in::-webkit-list-button { display: none !important; }
 .cw-ta { resize: none; }
 .cw-field > .cw-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
-.cw-field > .cw-seg { width: 208px; display: grid; grid-template-columns: 1fr 1fr; }
+.cw-field > .settings-segmented { width: 208px; display: flex; }
 .cw-agrow { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1h); }
 .cw-agrow > .cw-setdef { align-self: flex-start; }
 .cw-def { display: flex; align-items: center; gap: var(--space-1h); min-height: var(--h-xs); color: var(--muted-foreground); font-size: 12px; line-height: 16px; cursor: pointer; }
