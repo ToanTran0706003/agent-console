@@ -5,7 +5,7 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { toolSummary, type ToolsBlock } from "./group";
+import { COMMAND_TOOLS, EDIT_TOOLS, toolSummary, type ToolsBlock } from "./group";
 import { ReadPicture } from "./images/ChatPictures";
 import { StateGlyph } from "../../ui/StateGlyph";
 
@@ -184,8 +184,8 @@ export function ToolRunGroup(props: { block: ToolsBlock; expandRef?: Ref<HTMLBut
   const rows = useMemo(() => toolRows(props.block), [props.block]);
   const pictures = props.sessionId ? rows.flatMap(row => row.kind === "tool" && row.status === "ok" && row.read ? [row.read] : []) : [];
   const sessionId = props.sessionId;
-  const commands = rows.filter(row => row.kind === "tool" && (row.name === "Bash" || row.name === "PowerShell"));
-  const files = [...new Set(rows.flatMap(row => row.kind === "file" ? [row.path] : row.kind === "tool" && ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(row.name) && row.line ? [row.line] : []))];
+  const commands = rows.filter(row => row.kind === "tool" && COMMAND_TOOLS.has(row.name));
+  const files = [...new Set(rows.flatMap(row => row.kind === "file" ? [row.path] : row.kind === "tool" && EDIT_TOOLS.has(row.name) && row.line ? [row.line] : []))];
   const command = commands[0];
   const first = command?.kind === "tool" ? `$ ${command.line || command.name}` : files[0];
   const rest = command ? commands.length - 1 : files.length - 1;
@@ -196,8 +196,7 @@ export function ToolRunGroup(props: { block: ToolsBlock; expandRef?: Ref<HTMLBut
         {props.block.failed ? <StateGlyph visual="fail" /> : null}
         {first ? <span className="tg-command" title={first}>{first}</span> : null}{" "}
         {rest > 0 ? <span className="tg-rest">+{t(command ? "look07.commands" : "look07.files", { n: rest })}</span> : null}{" "}
-        <span className="tg-counts">{toolSummary(props.block, t)}</span>
-        <Icon name="chevr" size={12} />
+        <span className="tg-counts">{toolSummary(props.block, t)}<Icon name="chevr" size={12} /></span>
       </button>
       {!open && failure?.kind === "tool" ? <div className="tg-collapsed-error">{failure.preview}</div> : null}
       {pictures.length > 0 && props.sessionId ? (

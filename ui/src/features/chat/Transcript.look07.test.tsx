@@ -54,6 +54,12 @@ test("receipt_drops_missing_parts", () => {
   expect(container.textContent).not.toMatch(/token|US\$|USD|second|null|undefined/);
 });
 
+// S-VI-3: exact minutes do not add an empty seconds part; sub-minute zero remains meaningful.
+test.each([[60000, "1 minute"], [120000, "2 minutes"], [0, "0 seconds"]])("receipt_duration_%i", (duration_ms, duration) => {
+  const { container } = renderWithApi(<TurnReceipt block={receipt({ ...done, duration_ms })} />);
+  expect(container).toHaveTextContent(`Turn complete · ${duration} · 2 commands`);
+});
+
 // S-VI-3
 test("receipt_formats_vi_numbers", () => {
   setLanguage("vi");

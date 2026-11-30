@@ -260,7 +260,7 @@
   white-space: pre-wrap;
 }
 .tr-row.mine .bub > :last-child { min-width: 0; }
-.prompt-mark { flex: none; color: var(--selection-mark); font-family: var(--font-mono); }
+.prompt-mark { flex: none; color: var(--selection-mark); font-family: var(--font-mono); user-select: none; }
 .tr-atts {
   display: flex;
   flex-wrap: wrap;
@@ -439,15 +439,16 @@
   border: 0;
   font: 400 12px/16px var(--font-mono);
 }
-.tg-head .tg-command { flex: 1; color: var(--foreground); text-align: start; }
-.tg-head .tg-counts { margin-left: auto; color: var(--meta-foreground); }
-.tg-head .tg-rest { flex: none; color: var(--meta-foreground); }
+.tg-head .tg-command { flex: 0 1 auto; color: var(--foreground); text-align: start; }
+.tg-head .tg-counts { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; color: var(--meta-foreground); }
+.tg-head .tg-rest { flex: none; margin-right: 8px; color: var(--meta-foreground); }
+.tg-counts > .i { flex: none; transition: transform var(--dur-base) var(--ease-standard); }
+.tg-head[aria-expanded="true"] .tg-counts > .i { transform: rotate(90deg); }
 .tg-head > .i, .tg-head > .state-glyph { flex: none; }
 .tr-tools.tg-failed { border-left: 2px solid var(--destructive); }
 .tg-collapsed-error {
   margin: 0 12px 12px;
-  padding: 4px 8px;
-  border-left: 2px solid var(--destructive);
+  padding: 4px 14px;
   color: var(--muted-foreground);
   background: var(--card);
   font: 400 12px/20px var(--font-mono);

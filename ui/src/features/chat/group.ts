@@ -154,8 +154,8 @@ function lineCounts(diff: string | null): { added: number | null; removed: numbe
 }
 
 /** Shell tools run commands. On Windows Claude calls its shell `PowerShell` (PROTOCOLS §1); Codex's commands arrive as `Bash`. */
-const COMMAND_TOOLS = new Set(["Bash", "PowerShell"]);
-const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+export const COMMAND_TOOLS = new Set(["Bash", "PowerShell"]);
+export const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
 /**
  * Turns the persisted events into what the chat shows. Tool starts, ends and file changes that follow each other are one
