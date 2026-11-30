@@ -1,7 +1,7 @@
 import { SHORTCUTS } from "../../shortcuts";
 
 const arrowGlyphs: Record<string, string> = { arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→" };
-export const displayCombo = (combo: string) => combo.split("+").map(key => arrowGlyphs[key.toLowerCase()] ?? key).join(" ");
+export const displayCombo = (combo: string) => combo.split("+").map(key => arrowGlyphs[key.toLowerCase()] ?? key).join("+");
 
 /** Canonical identity for comparing existing call sites, persisted chords and recorder candidates. */
 export function comboIdentity(combo: string): string {
@@ -44,7 +44,7 @@ const groups: Partial<Record<string, "chat" | "panes" | "agents">> = {
 export const shortcutActions = SHORTCUTS.map((row, index) => {
   const id = row.labelKey.slice("settings.shortcut.".length);
   return {
-    id, labelKey: row.labelKey, rowId: `shortcut.${index}`,
+    id, labelKey: id === "session-number" ? "settings.look16.sessionNumber" : row.labelKey, rowId: `shortcut.${index}`,
     defaults: row.combo ? row.combo.split(" / ").map(combo => combo.replaceAll(" ", "+")) : [],
     group: groups[id] ?? ("global" as const),
     keywords: [row.combo, ...(keywords[id] ?? [])].filter(Boolean),

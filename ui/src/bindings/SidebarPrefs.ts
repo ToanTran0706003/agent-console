@@ -3,4 +3,4 @@ import type { CardLayout } from "./CardLayout";
 import type { GroupBy } from "./GroupBy";
 import type { SortBy } from "./SortBy";
 
-export type SidebarPrefs = { group_by: GroupBy, sort_by: SortBy, layout: CardLayout, show_done: boolean, collapsed: boolean, };
+export type SidebarPrefs = { group_by: GroupBy, sort_by: SortBy, layout: CardLayout, show_done: boolean, collapsed: boolean, hosts_collapsed: boolean, };

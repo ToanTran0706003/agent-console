@@ -566,6 +566,10 @@ export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?
 
 ### Task M20-T06 (U+R): Sidebar
 
+> CLOSED (CEO 'Phong cách', BOARD 30/11 16:23): visual review approved at product commit `90bcb88c`; main `57e9440f` merged before docs closure. The needs pill is neutral in the expanded sidebar and rail; only its attention glyph carries state colour (supersedes the 28/11 note below). One host-health marker counts issue kinds; full descriptions remain in the tooltip and accessible name. Today's sessions show HH:mm; older sessions show dd/MM (vi) or short month/day (en), with full hidden date/time. Three healthy hosts move the session list up 52px in all four language/theme combinations; rows measure 28px, or 44px with detailed metadata. Sidebar 209 PASS and current-source focused 76 PASS; Rust 81 suites/2570 PASS/32 ignored plus clippy carried by CEO 15:03. UI-r3 has 3677 PASS and one known T15c race FAIL (unchanged TerminalSettings file alone: 56 PASS), explicitly carried by CEO 15:56; raw failing results are retained. Final full Rust/UI merge gate belongs to CEO.
+
+> NOTE (CEO 'Phong cách', BOARD 30/11 11:23): approved extra paths `ui/src/state/settings.ts` (DEFAULT_SIDEBAR), `ui/src/ipc/seed.ts`, `ui/src/bindings.test.ts` and `ui/src/state/sessions.test.ts`, adding only `hosts_collapsed: false`. Each row has a 28px first line with glyph/title/mono time; detailed rows with metadata keep today's muted second line and 44px total height, content and order unchanged. Compact rows keep today's inline chips. The selected fill and `›` mark apply in both layouts. Record the three-host session-list Y before/after and 28/44px heights in vi/en.
+
 > NOTE (CEO visual QA 11:07, 28/11/2026): coordinate with T03's neutral .chip-count: Split view and rail counts must not turn cyan merely because --primary changed. Under S-VI-1 only the needs-you count may retain --primary; other counts stay neutral. This is deferred T06 work, not an extra T02 implementation.
 
 **Files:**
@@ -590,14 +594,14 @@ again.
 - **Project monograms:** `--hover-fill` with `--muted-foreground` text, as in the mock. A project colour, when the user has set one (T18), tints only the letter.
 - **Nav items:** "Xem song song" (badge: the need count as "◆ n") and "Cơ sở dữ liệu".
 
-- [ ] **Failing tests** (`// S-VI-4`, `// S-VI-9`, `// S-SB-2`):
+- [x] **Failing tests** (`// S-VI-4`, `// S-VI-9`, `// S-SB-2`):
   - `host_row_is_one_line_with_two_bars`;
   - `host_numbers_in_tooltip_and_label`;
   - `hosts_section_collapses_and_remembers` (fake API: the prefs are saved);
   - `selected_session_has_the_mark`;
   - `monogram_is_neutral_without_colour`;
   - Rust `sidebar_prefs_default_hosts_expanded` (an old JSON without the field loads).
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/sidebar`
   - `cargo test -p ac-core --all-features sidebar_prefs`
   - `cargo test -p ac-core --all-features export_bindings`
@@ -1076,6 +1080,14 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 > NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). `settings/shortcuts.ts` stores combos with spaces (`Ctrl Shift G`). The Phím column shows them as `Ctrl+Shift+G`.
 
+> NOTE (M20B, 30/11): One table retains all 19 stable row anchors and all nine editable numbered-session slots. Chips and the live settings-search hint share plus separators and arrow glyphs; filtering accepts canonical chords and the displayed glyphs. Row actions remain in keyboard order while hidden until hover/focus; recording keeps them visible. Fixed composer keys retain their full explanation in a focusable tooltip. Persistence, validation, terminal priority, file actions and reload focus are unchanged. Isolated RED: 8 expected failures and 75 passing regressions; focused GREEN: all 83 pass. Full UI check: 293 files / 3,672 tests pass in 221.01s, plus typecheck, 18 script tests and all 319 traceability requirements. W0 and SettingsConsistency expectations follow the changed shared hint/table layout without removing behavior checks. CEO image/height review is pending.
+
+> NOTE (CEO review r1, 30/11/2026 15:13): the first candidate measured 1,314px in vi and 1,306px in en at 1440×900, above the 1,300px limit. Default numbered-session keys now use one `Alt+1 … Alt+9` group; Edit opens the nine slots, Escape or leaving the row closes them, and modified slots remain fully shown. Add is a row icon; Remove appears on hover/focus without shifting the keys. Column/group labels use `.section-label`, the actions header is visually hidden, and hovered/focused rows use `--hover-fill`. Fixed/modified/disabled markers follow the keys, and paths wrap only after separators. The unused heading keys in `settings/k.{vi,en}.ts` are removed under the CEO's explicit item 6. The pending-save disabled-button blur could arrive after the promise settled and collapse the numbered editor; ignoring that specific blur retains refusal/retry while real row departure still closes it. Focused Windows/shortcuts checks pass all 98 tests. Fresh UI-only check: 293 files / 3,676 tests pass in 230.62s, plus typecheck, 18 script tests and all 319 traceability requirements. The first R2 full run failed the Windows clipping guard (fixed with overflow-x: clip and min-width: 0); its failed log is retained. CEO browser height/visual review is pending.
+
+> NOTE (CEO review r2, 30/11/2026 16:16): browser heights now pass at 1,278px (vi) and 1,270px (en), default 1440×900; all 42 round-two images were reviewed by M20B. The remaining Escape bug came from the Settings capture listener closing before the unarmed slot editor handled the key. SettingsPage now respects the existing `isLocalEscape` contract; the expanded row owns Escape, folds, and focuses Edit. A second Escape leaves Settings. Four new `alt_slots_escape_keeps_settings` cases (vi/en, Edit/unarmed-slot focus) failed with view=chat before the fix; all 102 Windows/shortcuts tests pass after it. Per CEO, the previous full UI result is carried and the merge gate supplies final full proof; the browser Escape probe is pending.
+
+> VERIFIED (M20B, CEO APPROVED r3 30/11/2026 16:28, `4d4aa8ad`): all 19 row anchors, compact default Alt range, nine independently editable slots, hover/focus actions, key filtering, file actions, pending/refusal/retry and terminal priority retained. Windows + shortcuts: 102 PASS after four expected Escape failures; pre-Escape full UI: 293 files / 3,676 PASS, typecheck, 18 script tests and TRACE 319, carried by CEO. All 42 round-two images viewed; browser heights 1,278px vi / 1,270px en at 1440×900. CEO round-three probe confirms first Escape folds and focuses Edit while Settings stays, second Escape leaves, and leaving the row folds. Verified main `0d180ff9` merged into the task branch before READY. Final full UI proof belongs to the CEO merge gate. No Rust/IPC change; browser/FakeApi evidence does not prove native IME, real CLI or screen-reader behavior.
+
 **Files:**
 - `ui/src/features/settings/panes/shortcuts/index.tsx`, `actions.ts`, `shortcuts.css` and `shortcuts.test.tsx`.
 - New strings: `ui/src/i18n/settings/look16.{vi,en}.ts`.
@@ -1092,12 +1104,15 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 - **The filter box** matches a command or a key.
 - **Height:** at most 1,300px at 1440 wide. It was over 2,400px.
 
-- [ ] **Failing tests** (`// S-VI-12`):
+- [x] **Failing tests** (`// S-VI-12`):
   - `shortcuts_render_as_table`;
   - `row_actions_on_hover_and_focus`;
   - `alt_digits_are_one_row`;
-  - `filter_by_key`.
-- [ ] **Verify:**
+  - `filter_by_key`;
+  - `alt_digits_compact_at_rest`;
+  - `alt_digit_slot_edits_alone`;
+  - `alt_slots_escape_keeps_settings`.
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/settings/panes/shortcuts`
   - `npm run check`
 

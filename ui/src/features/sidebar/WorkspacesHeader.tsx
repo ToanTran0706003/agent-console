@@ -55,7 +55,7 @@ export function WorkspacesHeader(props: { hostName?: string }) {
 
   return (
     <div className="wsh">
-      <span className="nl">
+      <span className="nl section-label">
         {t("sidebar.workspaces")}
         {props.hostName ? <span className="hf">{t("sidebar.onHost", { name: props.hostName })}</span> : null}
       </span>

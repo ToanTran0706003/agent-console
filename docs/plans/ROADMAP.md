@@ -455,7 +455,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T03 Thành phần cơ bản: nút, nhãn, phím, tab, ô nhập, menu, hộp thoại, toast
 - [x] M20-T04 Ký hiệu trạng thái theo hình (vòng quay, ◆, ✕, ✓, ○) ở mọi nơi (lane A)
 - [x] M20-T05 Thanh tiêu đề, thanh trạng thái kiểu tmux (gồm M18-T06: số đếm bấm được), khung Chi tiết nổi khi vùng chính dưới 760px (lane A)
-- [ ] M20-T06 Sidebar: mỗi máy một dòng + thu gọn được, dấu "›" ở phiên đang chọn (lane A)
+- [x] M20-T06 Sidebar: mỗi máy một dòng + thu gọn được, dấu "›" ở phiên đang chọn (lane A)
 - [x] M20-T07 Transcript: khối lời nhắc "›", dòng công cụ ghi rõ lệnh, dòng tổng kết mỗi lượt, thẻ tệp (lane A)
 - [ ] M20-T08 Ô soạn tin (tối đa 128px, dòng máy · thư mục · nhánh) + thẻ xin quyền (lane A)
 - [ ] M20-T09 Thanh tiêu đề phiên (VS Code, link dev server) + khung Chi tiết mở tab Thay đổi (lane A)
@@ -466,7 +466,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [ ] M20-T22 Agent phụ gọn như Orca: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane A, ngay sau T07; bạn yêu cầu 30/11)
 - [x] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
 - [x] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)
-- [ ] M20-T16 Cài đặt › Phím tắt dạng bảng (lane B)
+- [x] M20-T16 Cài đặt › Phím tắt dạng bảng (lane B)
 - [ ] M20-T17 Công cụ quản lý máy (khoá SSH, WSL, sao lưu) chuyển ra khung Máy (lane B)
 - [ ] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B)
 - [ ] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09)

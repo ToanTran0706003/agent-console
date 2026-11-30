@@ -547,7 +547,7 @@ export function defaultSeed(): Seed {
       claude_path: null,
       codex_path: null,
       worktree_root: null,
-      sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
+      sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false, hosts_collapsed: false },
       // the demo is an install that has been used: the welcome flow does not open over it (a test turns it off)
       onboarding_done: true,
       orca_import_enabled: true,

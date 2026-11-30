@@ -61,7 +61,9 @@ it("saved quick commands keep mono descriptions, the empty line stays in the UI 
 });
 
 it("lists keep shortcut keys in one column and versions in a bounded CLI header (findings 8, 10)", () => {
-  expect(rules(PANE_CSS["./panes/shortcuts/shortcuts.css"]!).find(r => r.selector === ".shortcuts-controls")?.body).toMatch(/justify-content:\s*flex-start/);
+  const shortcuts = rules(PANE_CSS["./panes/shortcuts/shortcuts.css"]!);
+  expect(shortcuts.find(r => r.selector === ".shortcuts-combos")?.body).toMatch(/flex-direction:\s*row/);
+  expect(shortcuts.find(r => r.selector === ".shortcuts-pane .settings-shortcuts td")?.body).toMatch(/width:\s*auto/);
   const header = rules(PANE_CSS["./panes/agents/agents.css"]!);
   const installation = header.find(r => r.selector === ".agents-installation")?.body;
   expect(installation).toMatch(/flex:\s*1/);

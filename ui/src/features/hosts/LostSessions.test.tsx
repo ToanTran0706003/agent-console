@@ -116,7 +116,7 @@ test("restore_all_reports_each_result_and_keeps_failures", async () => {
 // S-UB-2
 test("sidebar_refreshes_lost_count_on_state_changes_not_snapshot_samples", async () => {
   const { list, rows } = await setup(2, "sidebar");
-  expect(await screen.findByText("Phiên đã mất · 2")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /Phiên đã mất · 2/ })).toBeInTheDocument();
   const calls = list.mock.calls.length;
   await act(async () => {
     useMonitor.setState({ snapshots: { "wsl:test": { ...new FakeApi().seed.monitorSnapshots[0]!, host_id: "wsl:test", state: "running" } } });
@@ -127,7 +127,7 @@ test("sidebar_refreshes_lost_count_on_state_changes_not_snapshot_samples", async
   expect(list).toHaveBeenCalledTimes(changed);
   rows.length = 0;
   await act(async () => { useMonitor.setState(s => ({ snapshots: { ...s.snapshots, "wsl:test": { ...s.snapshots["wsl:test"]!, state: "stopped" } } })); });
-  expect(screen.queryByText(/Phiên đã mất/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Phiên đã mất/ })).toBeNull();
 });
 
 // S-UB-2
@@ -426,7 +426,7 @@ test("running_host_boot_change_refreshes_lost_badge_but_samples_do_not", async (
   rows.push(entry("new-loss"));
   await act(async () => { useMonitor.setState(s => ({ snapshots: { ...s.snapshots, "wsl:test": { ...s.snapshots["wsl:test"]!, health: { ...health, bootId: "boot-two" } } } })); });
   expect(list).toHaveBeenCalledTimes(count + 1);
-  expect(screen.getByText("Phiên đã mất · 2")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Phiên đã mất · 2/ })).toBeInTheDocument();
   await act(async () => { useMonitor.setState(s => ({ snapshots: { ...s.snapshots, "wsl:test": { ...s.snapshots["wsl:test"]!, uptime_s: 20, health: { ...health, bootId: "boot-two", readAtMs: 999 } } } })); });
   expect(list).toHaveBeenCalledTimes(count + 1);
 });

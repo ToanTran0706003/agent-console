@@ -1,7 +1,7 @@
-import { memo, useEffect, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useEffect, useId, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Session } from "../../bindings/Session";
-import { useT } from "../../i18n";
+import { formatDateTime, locales, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { openDevServer, useHostDevServers } from "../../state/devservers";
@@ -18,6 +18,12 @@ import { StateGlyph } from "../../ui/StateGlyph";
 import { stateKey, statusVisual, teamLine } from "./status";
 import { useLimitChips } from "../hosts/Watchdog";
 import "./cards.css";
+
+const sessionTimes = {
+  vi: new Intl.DateTimeFormat(locales.vi, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+  en: new Intl.DateTimeFormat(locales.en, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+};
+const sessionDates = new Intl.DateTimeFormat(locales.en, { month: "short", day: "numeric" });
 
 /** Mounted for one idle turn: editing metadata must not restart the cache lifetime. */
 function CacheTimer({ session }: { session: Session }) {
@@ -70,6 +76,13 @@ function SessionCardImpl(props: {
   const { session: s, child, depth = child ? 1 : 0, showProject, childCount = 0, layout, onOpen, onContextMenu } = props;
   const t = useT();
   const cacheTimer = useSettings(s => s.settings?.appearance.cache_timer ?? false) && s.agent === "claude" && s.mode === "chat";
+  const language = useUi(u => u.language);
+  const updatedAt = Date.parse(s.updated_at);
+  const today = new Date(updatedAt).toDateString() === new Date().toDateString();
+  const time = !Number.isFinite(updatedAt) ? null
+    : today ? sessionTimes[language].format(updatedAt)
+    : language === "vi" ? formatDateTime(s.updated_at).slice(0, 5) : sessionDates.format(updatedAt);
+  const timeId = useId();
   const hosts = useHosts(x => x.hosts);
   const host = hosts.find(h => h.id === s.host_id);
   const hostLabel = s.host_id !== "local" ? host ? hosts.some(h => h.id !== host.id && h.name === host.name) ? `${host.name} · ${host.id}` : host.name : s.host_id : null;
@@ -117,6 +130,7 @@ function SessionCardImpl(props: {
       className={classes}
       data-session-id={s.id}
       aria-label={label}
+      aria-describedby={time ? timeId : undefined}
       aria-current={open ? "true" : undefined}
       aria-pressed={props.onToggleSelection ? Boolean(props.selected) : undefined}
       style={{ "--thread-depth": depth } as CSSProperties}
@@ -146,6 +160,8 @@ function SessionCardImpl(props: {
         if (e.key === " " && props.onToggleSelection && !composing(e)) e.preventDefault();
       }}
     >
+      {open && <span className="session-selection-mark" aria-hidden="true">›</span>}
+      {time && <span id={timeId} hidden>{t("look06.updated", { time: formatDateTime(s.updated_at) })}</span>}
       {props.onToggleSelection && <span className="session-selection-check" aria-hidden="true">{props.selected && <Icon name="check" size={12} />}</span>}
       <StateGlyph visual={statusVisual(s)} />
       <span className="wtx">
@@ -161,6 +177,7 @@ function SessionCardImpl(props: {
           ) : null}
           {s.watchdog_frozen ? <span className="wfrozen">{t("ub23.frozen")}</span> : null}
           {limits.map(k => <span key={k} className="wlimit">{t(`ub23.over.${k}`)}</span>)}
+          {time && <time className="session-time" dateTime={s.updated_at}>{time}</time>}
         </span>
         {layout === "detailed" ? (
           <span className="w2">

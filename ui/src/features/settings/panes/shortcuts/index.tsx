@@ -1,5 +1,5 @@
 import { ErrorMessage } from "../../../../ui/ErrorState";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { KeybindingsReload } from "../../../../bindings/KeybindingsReload";
 import { useApi } from "../../../../ipc/context";
 import type { ShortcutsSettings } from "../../../../bindings/ShortcutsSettings";
@@ -103,6 +103,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [recording, setRecording] = useState<Recording | null>(null);
+  const [numberSlotsOpen, setNumberSlotsOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
@@ -132,17 +133,22 @@ export function ShortcutsSection({ visible }: SectionProps) {
   }, []);
 
   useLayoutEffect(() => {
-    if (!recording) return;
-    const action = shortcutActions.find(action => action.id === recording.id)!;
+    if (!recording && !numberSlotsOpen) return;
     const keydown = (event: KeyboardEvent) => {
       if (composing(event)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (numberSlotsOpen) root.current?.querySelector<HTMLButtonElement>('.shortcuts-change[aria-expanded="true"]')?.focus();
         setRecording(null);
-        setErrors(current => ({ ...current, [action.id]: "" }));
+        setNumberSlotsOpen(false);
+        if (recording) setErrors(current => ({ ...current, [recording.id]: "" }));
         return;
       }
+      if (!recording) return;
+      const action = shortcutActions.find(action => action.id === recording.id)!;
+      event.preventDefault();
+      event.stopImmediatePropagation();
       if (saving.current || event.repeat) return;
       if (event.key === "Backspace" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
         void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: [] } }));
@@ -175,35 +181,42 @@ export function ShortcutsSection({ visible }: SectionProps) {
     const combos = effectiveBindings(action, block.bindings);
     const modified = combos.length !== action.defaults.length || combos.some((combo, index) => comboIdentity(combo) !== comboIdentity(action.defaults[index]!));
     const conflicts = conflictingActions(action, combos, block.bindings);
-    const search = fold([t(action.labelKey), action.id, t(`settings.k.group.${action.group}`), ...action.keywords, ...combos].join(" "));
+    const search = fold([t(action.labelKey), action.id, t(`settings.k.group.${action.group}`), ...action.keywords, ...combos, ...combos.map(displayCombo)].join(" "));
     const matches = visible(action.rowId) && search.includes(fold(query.trim())) && (filter === "all" || filter === "modified" && modified || filter === "unassigned" && !combos.length || filter === "conflicts" && !!conflicts.length);
     return { action, combos, modified, conflicts, matches };
   });
 
-  function controls(action: ShortcutAction, combos: string[], modified: boolean): ReactNode {
+  function controls(action: ShortcutAction, combos: string[], modified: boolean, conflicts: ShortcutAction[]): ReactNode {
     const slotBased = action.defaults.length > 1;
     const armed = recording?.id === action.id;
     const adding = armed && recording.index === combos.length;
+    const numbered = action.id === "session-number";
+    const compact = numbered && !modified && !numberSlotsOpen && !armed;
     const label = t(action.labelKey);
     const begin = (index: number) => {
       setRecording({ id: action.id, index });
       setErrors(current => ({ ...current, [action.id]: "" }));
     };
-    if (action.fixed) return <div className="shortcuts-controls">
+    if (action.fixed) return <><td>
       <div className="shortcuts-combos" aria-label={t("settings.k.bindingsFor", { action: label })}>
         {combos.map(combo => <kbd key={combo} className="kbd shortcuts-combo"><span className="shortcuts-combo-text">{displayCombo(combo)}</span></kbd>)}
+        {marker(action, combos, modified)}
       </div>
-    </div>;
-    return <div className="shortcuts-controls">
+      {detail(action, conflicts)}
+    </td><td /></>;
+    return <><td>
       <div className="shortcuts-combos" aria-label={t("settings.k.bindingsFor", { action: label })}>
-        {combos.length ? combos.map((combo, index) => <div key={`${index}-${combo}`} className="shortcuts-binding"><Tooltip content={t("settings.k.editBinding", { action: label, combo })}><button type="button" className="btn btn-ghost btn-xs shortcuts-combo-trigger" disabled={pending} aria-label={t("settings.k.editBinding", { action: label, combo })} onClick={() => begin(index)}><kbd className="kbd shortcuts-combo"><span className="shortcuts-combo-text">{displayCombo(combo)}</span></kbd></button></Tooltip>{!slotBased && <Tooltip content={t("settings.k.removeBinding", { action: label, combo })}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-remove" disabled={pending} aria-label={t("settings.k.removeBinding", { action: label, combo })} onClick={() => void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: effectiveBindings(action, current.bindings).filter((_, slot) => slot !== index) } }))}><Icon name="x" size={12} /></button></Tooltip>}</div>) : <span className="shortcuts-unassigned">{t("settings.k.unassigned")}</span>}
-        {!slotBased && <Tooltip content={t("settings.k.addBinding", { action: label })}><button type="button" className="btn btn-outline btn-xs" aria-label={t("settings.k.addBinding", { action: label })} aria-pressed={adding} data-settings-key-recorder={adding ? "armed" : undefined} disabled={pending} onClick={() => begin(combos.length)}>{t(adding ? "settings.k.listening" : "settings.k.add")}</button></Tooltip>}
-        {!combos.length && action.defaults.length > 0 && <Tooltip content={t("settings.k.enableFor", { action: label })}><button type="button" className="btn btn-outline btn-xs" aria-label={t("settings.k.enableFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => { const bindings = { ...current.bindings }; delete bindings[action.id]; return { ...current, bindings }; })}>{t("settings.k.enable")}</button></Tooltip>}
+        {compact ? <kbd className="kbd shortcuts-combo shortcuts-number-range">{t("settings.look16.numberRange", { first: displayCombo(action.defaults[0]!), last: displayCombo(action.defaults[8]!) })}</kbd> : combos.length ? combos.map((combo, index) => <div key={`${index}-${combo}`} className="shortcuts-binding"><Tooltip content={t("settings.k.editBinding", { action: label, combo })}><button type="button" className="btn btn-ghost btn-xs shortcuts-combo-trigger" disabled={pending} aria-label={t("settings.k.editBinding", { action: label, combo })} onClick={() => begin(index)}><kbd className="kbd shortcuts-combo"><span className="shortcuts-combo-text">{displayCombo(combo)}</span></kbd></button></Tooltip>{!slotBased && <Tooltip content={t("settings.k.removeBinding", { action: label, combo })}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-remove" disabled={pending} aria-label={t("settings.k.removeBinding", { action: label, combo })} onClick={() => void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: effectiveBindings(action, current.bindings).filter((_, slot) => slot !== index) } }))}><Icon name="x" size={12} /></button></Tooltip>}</div>) : <span className="shortcuts-unassigned">{t("settings.k.unassigned")}</span>}
+        {marker(action, combos, modified)}
+        {!combos.length && action.defaults.length > 0 && <Tooltip content={t("settings.k.enableFor", { action: label })}><button type="button" className="btn btn-outline btn-xs shortcuts-enable" aria-label={t("settings.k.enableFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => { const bindings = { ...current.bindings }; delete bindings[action.id]; return { ...current, bindings }; })}>{t("settings.k.enable")}</button></Tooltip>}
       </div>
-      <Tooltip content={armed ? t("settings.k.recordingHelp") : t("settings.k.changeFor", { action: label })}><button type="button" className="btn btn-outline btn-xs shortcuts-change" aria-label={t("settings.k.changeFor", { action: label })} aria-pressed={armed} data-settings-key-recorder={armed ? "armed" : undefined} aria-describedby={armed || errors[action.id] ? `shortcut-detail-${action.id}` : undefined} aria-busy={pending && armed} disabled={pending} onClick={() => begin(0)}><span className="shortcuts-ellipsis">{t(armed ? "settings.k.listening" : "settings.k.change")}</span></button></Tooltip>
+      {detail(action, conflicts)}
+    </td><td><div className="shortcuts-row-actions">
+      {!slotBased && <Tooltip content={t("settings.k.addBinding", { action: label })}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("settings.k.addBinding", { action: label })} aria-pressed={adding} data-settings-key-recorder={adding ? "armed" : undefined} disabled={pending} onClick={() => begin(combos.length)}><Icon name="plus" size={12} /></button></Tooltip>}
+      <Tooltip content={armed ? t("settings.k.recordingHelp") : t("settings.look16.edit")}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-change" aria-label={t("settings.k.changeFor", { action: label })} aria-expanded={numbered ? numberSlotsOpen : undefined} aria-pressed={armed} data-settings-key-recorder={armed ? "armed" : undefined} aria-describedby={armed || errors[action.id] ? `shortcut-detail-${action.id}` : undefined} aria-busy={pending && armed} disabled={pending} onClick={() => numbered ? setNumberSlotsOpen(true) : begin(0)}><svg className="i s12" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m16 3 5 5L8 21H3v-5Z" /><path d="m14 5 5 5" /></svg></button></Tooltip>
       <span className="shortcuts-reset-slot">{modified && <Tooltip content={t("settings.k.resetFor", { action: label })}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("settings.k.resetFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => { const bindings = { ...current.bindings }; delete bindings[action.id]; return { ...current, bindings }; })}><Icon name="undo" size={12} /></button></Tooltip>}</span>
       {combos.length > 0 && <Tooltip content={t("settings.k.disable")}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-disable" aria-label={t("settings.k.disableFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: [] } }))}><Icon name="ban" size={16} /></button></Tooltip>}
-    </div>;
+    </div></td></>;
   }
 
   function detail(action: ShortcutAction, conflicts: ShortcutAction[]) {
@@ -214,9 +227,9 @@ export function ShortcutsSection({ visible }: SectionProps) {
     </div>;
   }
 
-  function rowLabel(action: ShortcutAction, combos: string[], modified: boolean) {
+  function marker(action: ShortcutAction, combos: string[], modified: boolean) {
     const disabled = !combos.length && action.defaults.length > 0;
-    return <><span className="shortcuts-label">{t(action.labelKey)} <span className="shortcuts-badge-slot">{(disabled || modified) && <span className="badge badge-outline">{t(disabled ? "settings.k.disabled" : "settings.k.modified")}</span>}</span></span>{action.fixed && <p className="settings-description">{t("settings.k.fixedDescription")}</p>}</>;
+    return <>{(disabled || modified) && <span className="badge badge-outline">{t(disabled ? "settings.k.disabled" : "settings.k.modified")}</span>}{action.fixed && <Tooltip content={t("settings.k.fixedDescription")}><span tabIndex={0} className="shortcuts-fixed">{t("settings.look16.fixed")}</span></Tooltip>}</>;
   }
 
   return <div ref={root} className="shortcuts-pane">
@@ -224,9 +237,8 @@ export function ShortcutsSection({ visible }: SectionProps) {
       <Segmented label={t("settings.k.terminalPolicy")} value={block.terminal_policy} disabled={pending} options={[{ value: "app_first", label: t("settings.k.appFirst") }, { value: "terminal_first", label: t("settings.k.terminalFirst") }]} onChange={value => void commit("policy", current => ({ ...current, terminal_policy: value }))} />
     </SettingsRow></SettingsGroup>
     <div className="shortcuts-file">
-      <h3>{t("settings.k.file.heading")}</h3>
       <p className="settings-description">{t("settings.k.file.description")}</p>
-      {!pathFailed && <p className="shortcuts-file-path">{filePath ?? "\u00a0"}</p>}
+      {!pathFailed && <p className="shortcuts-file-path">{filePath ? filePath.match(/[^\\/]*[\\/]|[^\\/]+$/g)?.map((part, index) => <Fragment key={index}><span>{part}</span>{/[\\/]$/.test(part) && <wbr />}</Fragment>) : "\u00a0"}</p>}
       <div className="shortcuts-file-actions">
         <button type="button" className="btn btn-outline btn-xs" disabled={!filePath} onClick={() => void openFile(false)}><Icon name="file" size={14} />{t("settings.k.file.open")}</button>
         <button type="button" className="btn btn-outline btn-xs" disabled={!filePath} onClick={() => void openFile(true)}><Icon name="folder" size={14} />{t("settings.k.file.reveal")}</button>
@@ -242,13 +254,18 @@ export function ShortcutsSection({ visible }: SectionProps) {
       <div className="shortcuts-search"><input id="shortcut-filter-search" className="input" type="search" aria-label={t("settings.k.find")} placeholder={t("settings.k.searchPlaceholder")} value={query} onChange={event => { setQuery(capSettingsQuery(event.target.value)); setRecording(null); }} /><span className="shortcuts-count" aria-live="polite">{rows.filter(row => row.matches).length}/{rows.length}</span>{query && <Tooltip content={t("settings.k.clearSearch")}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("settings.k.clearSearch")} onClick={() => { setQuery(""); setRecording(null); root.current?.querySelector<HTMLInputElement>("#shortcut-filter-search")?.focus(); }}><Icon name="x" size={12} /></button></Tooltip>}</div>
       <Segmented label={t("settings.k.statusFilters")} value={filter} options={(["all", "modified", "unassigned", "conflicts"] as const).map(value => ({ value, label: t(`settings.k.filter.${value}`) }))} onChange={value => { setFilter(value); setRecording(null); }} />
     </div>
-    {(["global", "chat", "panes", "agents"] as const).map(group => <div key={group} hidden={!rows.some(row => row.action.group === group && row.matches)}>
-      <SettingsGroup title={t(`settings.k.group.${group}`)}>
-        {group === "agents" ? rows.filter(row => row.action.group === group).map(({ action, combos, modified, conflicts, matches }) => <div key={action.id} hidden={!matches} data-row={action.rowId} data-settings-section={action.rowId} data-settings-search-title={t(action.labelKey)} className="row shortcuts-agent-row"><div>{rowLabel(action, combos, modified)}</div><div>{controls(action, combos, modified)}{detail(action, conflicts)}</div></div>) : <table className="settings-shortcuts" aria-label={t(`settings.k.group.${group}`)}><tbody>
-          {rows.filter(row => row.action.group === group).map(({ action, combos, modified, conflicts, matches }) => <tr key={action.id} hidden={!matches} data-row={action.rowId} data-settings-section={action.rowId} data-settings-search-title={t(action.labelKey)}><th scope="row">{rowLabel(action, combos, modified)}</th><td>{controls(action, combos, modified)}{detail(action, conflicts)}</td></tr>)}
-        </tbody></table>}
-      </SettingsGroup>
-    </div>)}
+    <table className="settings-shortcuts" aria-label={t("settings.section.shortcuts")}>
+      <thead><tr><th scope="col"><span className="section-label">{t("settings.look16.command")}</span></th><th scope="col"><span className="section-label">{t("settings.look16.key")}</span></th><th scope="col"><span className="section-label sr-only">{t("settings.look16.actions")}</span></th></tr></thead>
+      {(["global", "chat", "panes", "agents"] as const).map(group => <tbody key={group} hidden={!rows.some(row => row.action.group === group && row.matches)}>
+        <tr className="shortcuts-group"><th scope="rowgroup" colSpan={3}><h3 className="section-label">{t(`settings.k.group.${group}`)}</h3></th></tr>
+        {rows.filter(row => row.action.group === group).map(({ action, combos, modified, conflicts, matches }) => <tr key={action.id} hidden={!matches} data-row={action.rowId} data-settings-section={action.rowId} data-settings-search-title={t(action.labelKey)} data-local-escape={action.id === "session-number" && numberSlotsOpen ? true : undefined} onBlur={action.id === "session-number" ? event => {
+          // Disabling a focused key can dispatch blur after the save promise settles.
+          if (event.currentTarget.contains(event.relatedTarget) || !event.relatedTarget && event.target instanceof HTMLButtonElement && event.target.disabled) return;
+          setNumberSlotsOpen(false);
+          if (recording?.id === action.id) setRecording(null);
+        } : undefined}><th scope="row"><span className="shortcuts-label">{t(action.labelKey)}</span></th>{controls(action, combos, modified, conflicts)}</tr>)}
+      </tbody>)}
+    </table>
     {!rows.some(row => row.matches) && <p className="settings-description" role="status">{t("settings.k.noMatches")}</p>}
   </div>;
 }

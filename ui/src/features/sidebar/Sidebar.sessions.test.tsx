@@ -164,7 +164,7 @@ test("the Workspaces header has options, add project and new workspace; the last
 // S-SB-4
 test("the options menu marks the current choices and keeps the rail's collapsed flag when it saves", async () => {
   const api = new FakeApi();
-  api.seed.settings.sidebar = { group_by: "project", sort_by: "name", layout: "detailed", show_done: false, collapsed: true };
+  api.seed.settings.sidebar = { group_by: "project", sort_by: "name", layout: "detailed", show_done: false, collapsed: true, hosts_collapsed: false };
   const { user } = await renderSidebar(api);
   await user.click(options());
   expect(screen.getByRole("menuitemradio", { name: "Dự án" })).toHaveAttribute("aria-checked", "true");
@@ -172,7 +172,7 @@ test("the options menu marks the current choices and keeps the rail's collapsed 
   expect(screen.getByRole("menuitemradio", { name: /Chi tiết/ })).toHaveAttribute("aria-checked", "true");
   expect(screen.getByRole("menuitemradio", { name: "Hiện phiên đã xong" })).toHaveAttribute("aria-checked", "false");
   await user.click(screen.getByRole("menuitemradio", { name: /Gọn/ }));
-  expect(api.seed.settings.sidebar).toEqual({ group_by: "project", sort_by: "name", layout: "compact", show_done: false, collapsed: true });
+  expect(api.seed.settings.sidebar).toEqual({ group_by: "project", sort_by: "name", layout: "compact", show_done: false, collapsed: true, hosts_collapsed: false });
   // the menu stays open and now shows the new choice
   await waitFor(() => expect(screen.getByRole("menuitemradio", { name: /Gọn/ })).toHaveAttribute("aria-checked", "true"));
 });
