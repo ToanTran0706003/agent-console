@@ -566,6 +566,8 @@ export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?
 
 ### Task M20-T06 (U+R): Sidebar
 
+> NOTE (CEO 'Phong cách', BOARD 30/11 11:23): approved extra paths `ui/src/state/settings.ts` (DEFAULT_SIDEBAR), `ui/src/ipc/seed.ts`, `ui/src/bindings.test.ts` and `ui/src/state/sessions.test.ts`, adding only `hosts_collapsed: false`. Each row has a 28px first line with glyph/title/mono time; detailed rows with metadata keep today's muted second line and 44px total height, content and order unchanged. Compact rows keep today's inline chips. The selected fill and `›` mark apply in both layouts. Record the three-host session-list Y before/after and 28/44px heights in vi/en.
+
 > NOTE (CEO visual QA 11:07, 28/11/2026): coordinate with T03's neutral .chip-count: Split view and rail counts must not turn cyan merely because --primary changed. Under S-VI-1 only the needs-you count may retain --primary; other counts stay neutral. This is deferred T06 work, not an extra T02 implementation.
 
 **Files:**

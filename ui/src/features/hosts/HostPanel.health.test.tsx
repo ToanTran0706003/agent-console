@@ -121,13 +121,15 @@ test.each([null, { ...health(), disks: [] }])("probe disks are shown when health
 });
 
 // S-UB-6
-test("Hosts row shows reboot update and failed-unit badges", async () => {
+test("Hosts row summarizes health issues and preserves their accessible descriptions", async () => {
   await setup(health(), "running", true);
   const row = screen.getByRole("button", { name: /Ubuntu.*phiên/ });
   for (const text of ["Cần khởi động lại", "Bản cập nhật · 9", "Dịch vụ lỗi · 1"]) {
-    expect(within(row).getByText(text)).toBeInTheDocument();
     expect(row).toHaveAccessibleName(new RegExp(text));
   }
+  expect(row.querySelectorAll(".badge-host")).toHaveLength(1);
+  expect(row.querySelector(".badge-host")).toHaveTextContent(/^3$/);
+  expect(row.querySelectorAll(".badge-host svg")).toHaveLength(1);
 });
 
 // S-UB-13

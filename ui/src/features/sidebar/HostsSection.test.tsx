@@ -28,7 +28,7 @@ async function setup(state: "running" | "stopped" | "unreachable" | "unknown" = 
 // S-VM-2
 test("monitor and registry share the host id, shows CPU/RAM and info opens panel", async () => {
   const { watch } = await setup();
-  expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ })).toHaveTextContent("CPU 37% · RAM 50%");
+  expect(screen.getByRole("button", { name: /Ubuntu.*phiên/ })).toHaveAccessibleName(/CPU 37%, RAM 50%/);
   expect(watch).toHaveBeenCalledWith("database-id");
   fireEvent.click(screen.getByRole("button", { name: "Thông tin máy Ubuntu" }));
   expect(screen.getByRole("dialog", { name: "Ubuntu" })).toBeInTheDocument();
@@ -38,8 +38,9 @@ test("monitor and registry share the host id, shows CPU/RAM and info opens panel
 test.each(["stopped", "unknown", "unreachable"] as const)("%s row has no stale percentages", async state => {
   await setup(state);
   const row = screen.getByRole("button", { name: /Ubuntu.*phiên/ });
-  expect(row).toHaveTextContent(state === "stopped" ? "đã dừng" : "không có số liệu");
   expect(row).not.toHaveTextContent(/%/);
+  expect(row.querySelector(".host-meters")).toHaveClass("no-data");
+  expect([...row.querySelectorAll<HTMLElement>(".host-meter i")].map(bar => bar.style.width)).toEqual(["0%", "0%"]);
   expect(row).toHaveAccessibleName(`Ubuntu · 0 phiên · ${state === "stopped" ? "đã dừng" : "không có số liệu"}`);
   fireEvent.click(screen.getByRole("button", { name: "Thông tin máy Ubuntu" }));
   if (state === "stopped") expect(within(screen.getByRole("dialog")).getByText("Máy này đã dừng, ứng dụng không tự khởi động nó.")).toBeInTheDocument();
@@ -53,7 +54,7 @@ test("one enabled host still shows the Máy chủ section: heading, its row with
     await useSessions.getState().load(view.api);
   });
   expect(screen.getByText("Máy")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Máy này.*phiên/ })).toHaveTextContent(/CPU \d+% · RAM \d+%/);
+  expect(screen.getByRole("button", { name: /Máy này.*phiên/ })).toHaveAccessibleName(/CPU \d+%, RAM \d+%/);
   fireEvent.click(screen.getByRole("button", { name: "Thông tin máy này" }));
   expect(screen.getByRole("dialog", { name: "Desktop" })).toBeInTheDocument();
   expect(view.container.querySelector(".host-chip")).toBeNull();

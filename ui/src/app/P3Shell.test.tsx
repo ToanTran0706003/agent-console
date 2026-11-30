@@ -35,7 +35,7 @@ test("P3 a single host keeps the Hosts section; add host remains in the Workspac
   const local = await screen.findByRole("button", { name: /Máy này/ });
   expect(local.closest(".wsh")).toBeNull();
   expect(local.closest(".host-row")).not.toBeNull();
-  expect(local).toHaveTextContent(/CPU \d+% · RAM \d+%/);
+  expect(local).toHaveAccessibleName(/CPU \d+%, RAM \d+%/);
   expect(document.querySelector(".nsec")).toHaveTextContent("Máy");
   expect(screen.getByRole("button", { name: /^Thông tin máy / })).toBeInTheDocument();
   expect(document.querySelector(".wsh .host-row, .host-chip, .host-filter")).toBeNull();
@@ -90,7 +90,7 @@ test("P3 empty main offers the same create action as Ctrl N", async () => {
 // S-SH-2: fixed shell geometry, density and value-stable counts.
 test("P3 CSS fixes row density, count width, centred search and responsive Details overlay", () => {
   expect(titlebar).toMatch(/grid-template-columns:\s*1fr minmax\(0,\s*460px\) 1fr/);
-  expect(sidebar).toMatch(/\.nv\s*\{[^}]*height:\s*32px/);
+  expect(sidebar).toMatch(/\.nv\s*\{[^}]*height:\s*28px/);
   expect(sidebar).toMatch(/\.ncount\s*\{[^}]*width:\s*32px/);
   expect(sidebar).toContain("mask-image:");
   expect(layout).toContain(".app.details-open.details-overlay");
@@ -99,9 +99,9 @@ test("P3 CSS fixes row density, count width, centred search and responsive Detai
   expect(cards).toMatch(/\.ns\s*\{[^}]*height:\s*28px/);
   expect(cards).toMatch(/\.ns.has-meta\s*\{[^}]*height:\s*44px/);
   expect(sidebar).toMatch(/\.nsec\s*\{[^}]*height:\s*24px/);
-  // A2-B: project tint distinguishes the fixed-size tile while retaining its visible neutral edge; UI_AUDIT_4: the edge is a
-  // border, because high contrast drops a shadow ring and paints the tint as the canvas, which left the tile with no edge at all.
-  expect(sidebar).toMatch(/\.mono\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--project-color, var\(--muted-foreground\)\) 16%, var\(--sidebar\)\);\s*border:\s*1px solid var\(--border\)/);
+  // T06: only the letter is tinted; the tile keeps a visible neutral edge in high contrast.
+  expect(sidebar).toMatch(/\.mono\s*\{[^}]*border:\s*1px solid var\(--border\)/);
+  expect(sidebar).toMatch(/\.sidebar \.mono\s*\{[^}]*background:\s*var\(--hover-fill\)/);
 });
 
 // S-GL-6, S-SB-9: every rail control keeps a labelled Tooltip trigger.

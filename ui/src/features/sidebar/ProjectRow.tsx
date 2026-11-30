@@ -46,7 +46,7 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
           aria-label={label}
           onClick={props.expansion?.toggle ?? (() => useUi.getState().toggleProject(project.id))}
         >
-          <span className="mono" style={{ "--project-color": project.color } as CSSProperties} aria-hidden="true">
+          <span className={`mono${project.color ? " has-project-color" : ""}`} style={{ "--project-color": project.color } as CSSProperties} aria-hidden="true">
             {monogram(project.name)}
           </span>
           <span className="nl">{project.name}</span>

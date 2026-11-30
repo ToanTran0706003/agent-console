@@ -53,11 +53,11 @@ test("setLanguage and setTheme change the store and save the choice", () => {
 });
 
 test("setSidebarCollapsed saves collapsed without losing the other sidebar options", async () => {
-  api.seed.settings.sidebar = { group_by: "status", sort_by: "name", layout: "compact", show_done: true, collapsed: false };
+  api.seed.settings.sidebar = { group_by: "status", sort_by: "name", layout: "compact", show_done: true, collapsed: false, hosts_collapsed: true };
   useUi.getState().setSidebarCollapsed(true);
   expect(useUi.getState().sidebarCollapsed).toBe(true);
   await vi.waitFor(() => expect(api.calls.some(c => c.name === "settingsSet")).toBe(true));
-  expect(api.seed.settings.sidebar).toEqual({ group_by: "status", sort_by: "name", layout: "compact", show_done: true, collapsed: true });
+  expect(api.seed.settings.sidebar).toEqual({ group_by: "status", sort_by: "name", layout: "compact", show_done: true, collapsed: true, hosts_collapsed: true });
 });
 
 // S-DT-2
