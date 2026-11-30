@@ -190,6 +190,7 @@ test.each(["en", "vi"] as const)("proxy length errors are localized for URL and 
   renderWithApi(<SettingsPage initialSection="advanced" />, api);
   for (const label of language === "en" ? ["Proxy URL", "Proxy bypass rules"] : ["Địa chỉ proxy", "Danh sách bỏ qua proxy"]) {
     const input = await screen.findByLabelText(label);
+    const saved = structuredClone(api.seed.settings.network);
     api.failNext("settingsSet", "network proxy values must be <= 4096 characters");
     const value = "https://" + "a".repeat(4089);
     fireEvent.change(input, { target: { value } });
@@ -197,7 +198,8 @@ test.each(["en", "vi"] as const)("proxy length errors are localized for URL and 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(language === "en" ? "Proxy values must be at most 4096 characters." : "Giá trị proxy không được vượt quá 4096 ký tự.");
     expect(within(alert).getByText(/^network proxy values/)).not.toBeVisible();
-    expect(input).toHaveValue("");
+    expect(input).toHaveValue(value);
+    expect(api.seed.settings.network).toEqual(saved);
     // A later successful save clears this row's error before checking the next field.
     fireEvent.change(input, { target: { value: "https://host" } });
     fireEvent.blur(input);
@@ -340,7 +342,55 @@ test("launch contribution appears in Agents; env preserves equals and other agen
 });
 
 // S-SE-3
-test("proxy writes network wholesale, rejects inline and clears to null", async () => {
+test.each(["Claude Code", "Codex"])("invalid_env_retains_draft_and_saves_correction (%s)", async agent => {
+  const api = new FakeApi();
+  api.seed.settings.agents_launch = {
+    claude: { args: "--verbose", env: [["KEPT", "claude"]] },
+    codex: { args: "--quiet", env: [["KEPT", "codex"]] },
+    trust_workspace: false,
+  };
+  const saved = structuredClone(api.seed.settings.agents_launch);
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const card = await screen.findByRole("region", { name: agent });
+  const env = within(card).getByLabelText("Environment variables");
+  await user.clear(env);
+  await user.type(env, "BROKEN{Shift>}{Enter}{/Shift}TOKEN=a=b{Shift>}{Enter}{/Shift}EMPTY={Enter}");
+  expect(await within(card).findByRole("alert")).toHaveTextContent(t("settings.t.envInvalid"));
+  expect(env).toHaveValue("BROKEN\nTOKEN=a=b\nEMPTY=");
+  expect(api.seed.settings.agents_launch).toEqual(saved);
+  expect(api.calls.filter(c => c.name === "settingsSet")).toHaveLength(0);
+  await user.clear(env);
+  await user.type(env, "TOKEN=a=b{Shift>}{Enter}{/Shift}EMPTY={Enter}");
+  const key = agent === "Claude Code" ? "claude" : "codex";
+  await waitFor(() => expect(api.seed.settings.agents_launch).toEqual({
+    ...saved, [key]: { ...saved[key], env: [["TOKEN", "a=b"], ["EMPTY", ""]] },
+  }));
+  await waitFor(() => expect(within(card).queryByRole("alert")).toBeNull());
+  expect(env).toHaveValue("TOKEN=a=b\nEMPTY=");
+});
+
+// S-SE-3
+test("env_ipc_refusal_retains_draft_and_retry_saves", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
+  const saved = structuredClone(api.seed.settings.agents_launch);
+  const card = await screen.findByRole("region", { name: "Claude Code" });
+  const env = within(card).getByLabelText("Environment variables");
+  api.failNext("settingsSet", "Env save refused");
+  await user.type(env, "TOKEN=a=b{Shift>}{Enter}{/Shift}EMPTY={Enter}");
+  expect(await within(card).findByRole("alert")).toHaveTextContent("Env save refused");
+  expect(env).toHaveValue("TOKEN=a=b\nEMPTY=");
+  expect(api.seed.settings.agents_launch).toEqual(saved);
+  await waitFor(() => expect(env).toBeEnabled());
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.seed.settings.agents_launch).toEqual({
+    ...saved, claude: { ...saved.claude, env: [["TOKEN", "a=b"], ["EMPTY", ""]] },
+  }));
+  await waitFor(() => expect(within(card).queryByRole("alert")).toBeNull());
+  expect(env).toHaveValue("TOKEN=a=b\nEMPTY=");
+});
+
+// S-SE-3
+test("proxy writes network wholesale, keeps refused draft inline and clears to null", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="advanced" />);
   const proxy = await screen.findByLabelText("Proxy URL");
   await user.type(proxy, "socks5://localhost:1080{Enter}");
@@ -350,10 +400,12 @@ test("proxy writes network wholesale, rejects inline and clears to null", async 
   await user.clear(proxy);
   await user.type(proxy, "bad{Enter}");
   expect(await screen.findByRole("alert")).toHaveTextContent("Invalid proxy URL");
-  expect(proxy).toHaveValue("socks5://localhost:1080");
+  expect(proxy).toHaveValue("bad");
+  expect(api.seed.settings.network.proxy_url).toBe("socks5://localhost:1080");
   await user.clear(proxy);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(api.seed.settings.network.proxy_url).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
 // S-SE-3
