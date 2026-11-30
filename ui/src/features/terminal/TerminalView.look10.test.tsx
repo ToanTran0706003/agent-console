@@ -12,6 +12,7 @@ import { useSessions } from "../../state/sessions";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { TerminalView } from "./TerminalView";
+import { useReboots } from "../hosts/RebootDialog";
 
 // vi.mock is hoisted above every import and const, so the mock object must be created with vi.hoisted.
 // The constructors are `function`s: Vitest 5 refuses `new` on an arrow-function mock.
@@ -58,6 +59,7 @@ let resized: () => void = () => {};
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useReboots.setState({ byHost: {}, readAt: {} });
   term.cols = 80;
   term.rows = 24;
   term.options = {};
@@ -87,6 +89,18 @@ test("no_band_above_the_terminal", () => {
   const root = container.querySelector(".term")!;
   expect([...root.children].map(child => child.className)).toEqual(["term-host", "term-line"]);
   expect(container.querySelector(".term-exit")).toBeNull();
+});
+// S-UB-8, S-VI-5: the host-maintenance banner keeps its existing position and styling.
+test("reboot_banner_keeps_its_plate_outside_the_prompt_line", () => {
+  const { container } = renderWithApi(<TerminalView session={terminalSession({ state: "working", host_id: "ssh:test" })} />);
+  act(() => useReboots.setState({ byHost: { "ssh:test": { hostId: "ssh:test", phase: "following", mode: { AfterTurns: { max_wait_min: 30 } }, working: [], waitedS: 0, sinceSendS: 65, error: null, askedAgain: false } } }));
+  const banner = screen.getByRole("status");
+  expect(banner).toHaveClass("term-reboot");
+  expect(banner).toHaveTextContent("1:05");
+  expect(banner.parentElement).toHaveClass("term");
+  expect(banner.nextElementSibling).toHaveClass("term-line");
+  expect(container.querySelector(".term-exit")).toBeNull();
+  expect(css).toMatch(/\.term-reboot\s*\{[^}]*padding:\s*8px 16px;[^}]*background:\s*var\(--card\)/);
 });
 // S-VI-7: existing guard, green before implementation.
 test("terminal_stays_dark_in_light_theme", () => {

@@ -63,6 +63,17 @@
 @media (forced-colors: active) {
   .term[data-kbd-focus] { border-top-color: Highlight }
 }
+.term-reboot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
 .term-line {
   flex: none;
   background: var(--background);
