@@ -139,6 +139,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (numberSlotsOpen) root.current?.querySelector<HTMLButtonElement>('.shortcuts-change[aria-expanded="true"]')?.focus();
         setRecording(null);
         setNumberSlotsOpen(false);
         if (recording) setErrors(current => ({ ...current, [recording.id]: "" }));
@@ -257,7 +258,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
       <thead><tr><th scope="col"><span className="section-label">{t("settings.look16.command")}</span></th><th scope="col"><span className="section-label">{t("settings.look16.key")}</span></th><th scope="col"><span className="section-label sr-only">{t("settings.look16.actions")}</span></th></tr></thead>
       {(["global", "chat", "panes", "agents"] as const).map(group => <tbody key={group} hidden={!rows.some(row => row.action.group === group && row.matches)}>
         <tr className="shortcuts-group"><th scope="rowgroup" colSpan={3}><h3 className="section-label">{t(`settings.k.group.${group}`)}</h3></th></tr>
-        {rows.filter(row => row.action.group === group).map(({ action, combos, modified, conflicts, matches }) => <tr key={action.id} hidden={!matches} data-row={action.rowId} data-settings-section={action.rowId} data-settings-search-title={t(action.labelKey)} onBlur={action.id === "session-number" ? event => {
+        {rows.filter(row => row.action.group === group).map(({ action, combos, modified, conflicts, matches }) => <tr key={action.id} hidden={!matches} data-row={action.rowId} data-settings-section={action.rowId} data-settings-search-title={t(action.labelKey)} data-local-escape={action.id === "session-number" && numberSlotsOpen ? true : undefined} onBlur={action.id === "session-number" ? event => {
           // Disabling a focused key can dispatch blur after the save promise settles.
           if (event.currentTarget.contains(event.relatedTarget) || !event.relatedTarget && event.target instanceof HTMLButtonElement && event.target.disabled) return;
           setNumberSlotsOpen(false);

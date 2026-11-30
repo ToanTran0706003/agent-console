@@ -161,6 +161,31 @@ it.each(["en", "vi"] as const)("alt_digit_slot_edits_alone (%s)", async language
   expect(row.querySelector("td")).toHaveTextContent(t("settings.k.modified"));
 });
 
+// S-VI-12, S-SE-2
+it.each([
+  { language: "en", focus: "edit" }, { language: "vi", focus: "edit" },
+  { language: "en", focus: "slot" }, { language: "vi", focus: "slot" },
+] as const)("alt_slots_escape_keeps_settings ($language/$focus)", async ({ language, focus }) => {
+  setLanguage(language);
+  const { user, container } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
+  act(() => useUi.setState({ view: "settings" }));
+  const action = shortcutActions.find(action => action.id === "session-number")!;
+  const edit = await screen.findByRole("button", { name: t("settings.k.changeFor", { action: t(action.labelKey) }) });
+  await user.click(edit);
+  const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
+  expect(row.querySelectorAll(".shortcuts-combo-trigger")).toHaveLength(9);
+  if (focus === "slot") act(() => (row.querySelector(".shortcuts-combo-trigger") as HTMLButtonElement).focus());
+  expect(edit).toHaveAttribute("aria-pressed", "false");
+  await user.keyboard("{Escape}");
+  expect(useUi.getState().view).toBe("settings");
+  expect(container.querySelector(".shortcuts-pane")).toBeVisible();
+  expect(row.querySelectorAll("kbd")).toHaveLength(1);
+  expect(row.querySelector("kbd")).toHaveTextContent("Alt+1 … Alt+9");
+  expect(edit).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(useUi.getState().view).toBe("chat");
+});
+
 // S-VI-12
 it.each(["en", "vi"] as const)("filter_by_key (%s)", async language => {
   setLanguage(language);

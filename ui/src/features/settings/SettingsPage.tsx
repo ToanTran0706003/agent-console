@@ -11,7 +11,7 @@ import { useUi, type SettingsTarget } from "../../state/ui";
 import { anyOpen } from "../../ui/overlay";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { composing, matchesHotkey, resolveCombo } from "../../ui/hotkeys";
+import { composing, isLocalEscape, matchesHotkey, resolveCombo } from "../../ui/hotkeys";
 import "../../ui/primitives.css";
 import { capSettingsQuery, searchSettings, settingsIndexFor, settingsPanesFor } from "./filter";
 import { settingsRegistry, type SettingsRegistry } from "./registry";
@@ -70,7 +70,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   }, [api, initialSection]);
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || composing(e) || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
+      if (e.defaultPrevented || composing(e) || isLocalEscape(e) || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
       if (matchesHotkey(searchCombo, e, searchAction.id)) {
         e.preventDefault(); search.current?.focus(); search.current?.select();
       } else if (e.key === "Escape") {
