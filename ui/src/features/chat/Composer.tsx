@@ -20,13 +20,13 @@ import { PromptLine } from "../../ui/PromptLine";
 import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { ContextChip } from "./AgentControls";
-import { HintLine } from "./HintLine";
+import { HintLine, LiveActivity } from "./HintLine";
 import { baseName } from "./MessageBubble";
 import { ImageTile } from "./images/ImageTile";
 import { useChatImage } from "./images/useChatImage";
 import { useImageViewer } from "./images/viewer";
 import { QueueCards } from "./QueueCards";
-import { PendingSend } from "./PendingSend";
+import { PendingSend, PendingSendStatus } from "./PendingSend";
 import { deliver } from "./send";
 import { filterCommands, isExact, slashQuery } from "./slash";
 import { commandRow, ComposerMenu, fileRow } from "./SlashMenu";
@@ -236,9 +236,10 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
       <QueueCards sessionId={id} onEdit={edit} />
       <div className="compose">
       <PromptLine host={host?.name ?? session?.host_id ?? ""} dir={session?.worktree?.path ?? session?.cwd ?? ""}
-        branch={session?.worktree?.branch ?? null} right={sending && busyHint
-          ? <div className="cstate" role="status" aria-live="polite">{t("rs.send.busy")}</div>
-          : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} stateOnly />
+        branch={session?.worktree?.branch ?? null} right={sending
+          ? <PendingSendStatus sessionId={id} busy={busyHint} />
+          : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} kind="state" />
+          : session?.state === "working" ? <LiveActivity sessionId={id} />
           : session ? <ContextChip key={`context-${id}`} session={session} /> : null} />
       {attachments.length > 0 ? (
         <div className="catts">
@@ -305,7 +306,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
           </Tooltip>
         } />
       </div>
-      {text.trim() ? <HintLine sessionId={id} /> : null}
+      {text.trim() ? <HintLine sessionId={id} kind="keys" /> : null}
     </div>
   );
 }

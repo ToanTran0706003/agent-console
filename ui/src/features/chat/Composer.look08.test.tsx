@@ -1,13 +1,16 @@
 import { act, fireEvent, screen } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setLanguage } from "../../i18n";
 import { useHosts } from "../../state/hosts";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useUnsent } from "../../state/unsent";
+import { useTranscript } from "../../state/transcript";
 import { renderWithApi } from "../../test/render";
 import { Composer } from "./Composer";
 
 beforeEach(() => setLanguage("en"));
+afterEach(() => vi.useRealTimers());
 async function composer(id = "s-run") {
   const view = renderWithApi(<Composer sessionId={id} />);
   await act(async () => {
@@ -32,4 +35,37 @@ test("state_message_in_the_prompt_line", async () => {
   const { container } = await composer("s-perm");
   expect(container.querySelector(".prompt-line")).toHaveTextContent(/Answer the request above/);
   expect(container.querySelector(".composer > .cstate")).toBeNull();
+});
+
+// S-RS-13, S-VI-5
+test("pending_send_actions_in_the_prompt_line", async () => {
+  const { container } = await composer("s-wait");
+  act(() => {
+    const draft = { text: "pending message", attachments: [] };
+    useUnsent.getState().beginSend("s-wait", draft, false, null, "transcript");
+    useUnsent.getState().markUncertain("s-wait", draft);
+  });
+  const line = container.querySelector(".prompt-line")!;
+  expect(line).toHaveTextContent("Send again");
+  expect(line).toContainElement(screen.getByRole("button", { name: "Edit" }));
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+});
+
+// S-VI-5: the existing transcript supplies the tool and its start time; no new IPC.
+test("live_activity_moves_into_the_prompt_line", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-30T08:00:42Z"));
+  const { container, unmount } = await composer();
+  act(() => useTranscript.getState().load("s-run", [{ seq: 1, at: "2026-11-30T08:00:00Z",
+    event: { type: "tool_started", id: "live-tool", name: "Bash", input: { command: "sleep 60" } } }]));
+  const line = container.querySelector(".prompt-line")!;
+  expect(line).toHaveTextContent(/Bash.*0:42/);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(line).toHaveTextContent(/Bash.*0:43/);
+  act(() => useTranscript.getState().append("s-run", { seq: 2, at: "2026-11-30T08:00:43Z",
+    event: { type: "tool_finished", id: "live-tool", ok: true, output_preview: "" } }));
+  expect(line).not.toHaveTextContent("Bash");
+  expect(line).toHaveTextContent("Working");
+  unmount();
+  expect(vi.getTimerCount()).toBe(0);
 });

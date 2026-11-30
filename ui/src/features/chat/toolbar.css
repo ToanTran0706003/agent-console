@@ -27,7 +27,7 @@
   max-width: 200px;
 }
 .cchip-context {
-  min-width: 100px;
+  width: 112px;
   padding: 0;
   height: 24px;
   font: 400 12px/20px var(--font-mono);

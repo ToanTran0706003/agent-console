@@ -5,7 +5,7 @@ import { PromptLine } from "./PromptLine";
 
 // S-VI-5
 test("prompt_line_shows_host_dir_branch", () => {
-  const { container } = renderWithApi(<PromptLine host="build-box" dir="C:\\work\\orders" branch="demo/orders" right={<button>Context 41%</button>} />);
+  const { container } = renderWithApi(<PromptLine host="build-box" dir={"C:\\work\\orders"} branch="demo/orders" right={<button>Context 41%</button>} />);
   const line = container.querySelector(".prompt-line");
   expect(line).toHaveTextContent("build-box · C:\\work\\orders · demo/orders");
   expect(line).toContainElement(screen.getByRole("button", { name: "Context 41%" }));

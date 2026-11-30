@@ -127,9 +127,9 @@ describe("S-SE-7 Chat consumers", () => {
 
   it("swaps Enter and Ctrl/Meta+Enter and the hint while retaining newline and IME guards", async () => {
     const { api, user } = await show({ enter_queues: false });
-    expect(screen.getByText("Enter steers · Ctrl+Enter queues · Esc stops")).toBeInTheDocument();
     const box = screen.getByRole("textbox", { name: /message/i });
     fireEvent.change(box, { target: { value: "IME" } });
+    expect(screen.getByText("Enter steers · Ctrl+Enter queues · Esc stops")).toBeInTheDocument();
     fireEvent.keyDown(box, { key: "Enter", isComposing: true });
     expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
     await user.clear(box);
@@ -140,6 +140,7 @@ describe("S-SE-7 Chat consumers", () => {
     await user.type(box, "also later{Meta>}{Enter}{/Meta}");
     expect(api.calls).toContainEqual({ name: "sessionSend", args: ["s-run", "also later", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)] });
     act(() => setLanguage("vi"));
+    fireEvent.change(box, { target: { value: "draft" } });
     expect(screen.getByText("Enter chen vào lượt · Ctrl+Enter xếp hàng · Esc để dừng")).toBeInTheDocument();
   });
 

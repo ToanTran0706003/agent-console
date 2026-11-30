@@ -33,16 +33,16 @@ test("countdown_bar_tracks_time_left", async () => {
   vi.setSystemTime(new Date("2026-11-30T08:00:00Z"));
   const { container } = renderWithApi(<PermissionCard sessionId="s-perm" request={request()} />);
   await act(async () => {});
-  expect(container.querySelector<HTMLElement>(".pcd-fill")?.style.transform).toBe("scaleX(0.8)");
+  expect(container.querySelector(".pcd-fill rect")).toHaveAttribute("width", "80");
   await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
-  expect(container.querySelector<HTMLElement>(".pcd-fill")?.style.transform).toBe("scaleX(0.6)");
+  expect(container.querySelector(".pcd-fill rect")).toHaveAttribute("width", "60");
   expect(screen.getByRole("timer")).toHaveTextContent("0:36");
 });
 
 // S-VI-3, S-CH-7
 test("answered_permission_is_one_line", () => {
   const resolved: TranscriptItem = { seq: 2, at: "2026-11-30T08:00:01Z", event: {
-    type: "permission_resolved", request_id: "req-look08", decision: { type: "allow" }, auto: false,
+    type: "permission_resolved", request_id: "req-look08", decision: { type: "allow" }, auto: false, app_closed: false,
   } };
   const { container } = renderWithApi(<PermissionCard sessionId="s-perm" request={request()} resolved={resolved} />);
   const line = container.querySelector(".tr-sys");

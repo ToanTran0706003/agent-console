@@ -39,6 +39,11 @@
 .compose-input { display: flex; align-items: flex-start; gap: 10px; min-height: 48px; padding: 12px 14px 0; }
 .compose-mark { flex: none; color: var(--selection-mark); font: 400 14px/20px var(--font-mono); user-select: none; }
 .compose .prompt-right .cstate { max-width: 320px; margin: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.prompt-activity, .pending-send-status { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.prompt-activity { white-space: nowrap; }
+.prompt-elapsed { width: 5ch; font-variant-numeric: tabular-nums; }
+.pending-send-status [role="status"] { min-width: 0; max-width: clamp(80px, 15vw, 160px); overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.pending-send-status button { flex: none; }
 .compose textarea::placeholder {
   color: var(--muted-foreground);
 }

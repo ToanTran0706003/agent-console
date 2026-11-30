@@ -36,7 +36,7 @@ export function Countdown({ deadline, startedAt, labelKey }: { deadline: string;
   const fraction = Number.isFinite(end) ? Math.max(0, Math.min(1, (end - now) / total)) : 0;
   return <span className="pcd" role="timer">
     {t(labelKey, { mmss: formatCountdown(end - now) })}
-    <span className="pcd-track" aria-hidden="true"><span className="pcd-fill" style={{ transform: `scaleX(${fraction})` }} /></span>
+    <span className="pcd-track" aria-hidden="true"><svg className="pcd-fill" viewBox="0 0 100 3" preserveAspectRatio="none"><rect width={fraction * 100} height="3" /></svg></span>
   </span>;
 }
 
@@ -82,7 +82,9 @@ function Answered(props: { request: Asked; asked: string; resolved: Answer }) {
     <div className={`tr-sys ${look}`}>
       <span>
         <StateGlyph visual={look === "closed" ? "idle" : look === "ok" ? "done" : "fail"} />
-        {`${label} · ${request.tool}${shown ? ` · “${shown}”` : ""}`}
+        <span className="request-answer-label" title={`${label} · ${request.tool}${shown ? ` · “${shown}”` : ""}`}>
+          {`${label} · ${request.tool}${shown ? ` · “${shown}”` : ""}`}
+        </span>
         {typeof command === "string" ? <code title={command}>{command}</code> : null}
       </span>
     </div>
@@ -202,14 +204,14 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
       }}>
         <button type="button" data-permission-action="allow" className={`btn btn-sm perm-allow ${armedType === "allow" ? "btn-outline perm-armed" : "btn-default"}`} disabled={busy} onClick={e => answer({ type: "allow" }, e.currentTarget)}>
           <span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === "allow" ? t("perm.allowAgain") : plan !== null ? t("plan.approve") : t("perm.allow")}</span></span>
-          <kbd className="kbd">A</kbd>
+          {" "}<kbd className="kbd">A</kbd>
         </button>
         {(ask.choices ?? []).filter(d => d.type === "allow_always" || d.type === "allow_for_session" || d.type === "allow_with_execpolicy").map(d => (
           <button key={d.type} type="button" className={`btn btn-sm ${armedType === d.type ? "btn-outline perm-armed" : "btn-ghost"}`} disabled={busy} onClick={e => answer(d, e.currentTarget)}><span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === d.type ? t("perm.allowAgain") : t(`perm.${d.type}`)}</span><span aria-hidden="true" className="perm-sizer">{t(`perm.${d.type}`)}</span></span></button>
         ))}
         <button type="button" data-permission-action="deny" className="btn btn-outline btn-sm" disabled={busy} onClick={e => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() }, e.currentTarget)}>
           {plan !== null ? t("plan.revise") : t("perm.deny")}
-          <kbd className="kbd">D</kbd>
+          {" "}<kbd className="kbd">D</kbd>
         </button>
       </div>
       <span className="sr-only" aria-live="polite">{armedType ? t("perm.allowAgain") : ""}</span>

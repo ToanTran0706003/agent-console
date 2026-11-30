@@ -85,7 +85,7 @@ function Answered(props: { resolved: Extract<TranscriptItem["event"], { type: "q
     <div className={`tr-sys ${look}`}>
       <span>
         <StateGlyph visual={look === "closed" ? "idle" : look === "ok" ? "done" : "fail"} />
-        {shown ? `${label} · ${shown}` : label}
+        <span className="request-answer-label" title={shown ? `${label} · ${shown}` : label}>{shown ? `${label} · ${shown}` : label}</span>
       </span>
     </div>
   );
