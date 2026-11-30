@@ -83,7 +83,7 @@ function sessionComponents(sessionId: string): Components {
 }
 
 /**
- * One message. `mine` is the user's right-aligned neutral bubble with attachments; `other` is unboxed markdown.
+ * One message. `mine` is the user's full-width prompt block with attachments; `other` is unboxed markdown.
  * `first` and `last` preserve run grouping; every user bubble has the same corners. `busy` is the streaming draft.
  */
 export function MessageBubble(props: { side: "mine" | "other"; text: string; attachments?: string[]; first: boolean; last: boolean; busy?: boolean; sessionId?: string }) {
@@ -96,7 +96,7 @@ export function MessageBubble(props: { side: "mine" | "other"; text: string; att
         {text !== "" || attachments.length === 0 ? (
           <div className={`bub${first ? " f" : ""}${last ? " l" : ""}`} aria-busy={busy ? "true" : undefined}>
             {side === "mine" ? (
-              text
+              <><span className="prompt-mark" aria-hidden="true">›</span><span>{text}</span></>
             ) : (
               <div className="md">
                 {blocks ? [...blocks.done, blocks.tail].map((block, index) => <MarkdownBlock key={index} text={block} shown={shown} />) : <MarkdownBlock text={text} shown={shown} />}

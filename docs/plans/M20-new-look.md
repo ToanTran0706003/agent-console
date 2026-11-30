@@ -649,14 +649,14 @@ M21-T07a's `streaming_reparses_only_the_last_block`.
   - diff rows on `--diff-add-bg` / `--diff-del-bg` only; no syntax colours (approved 26/11).
 - The answered permission line moved to T08, which owns `PermissionCard.tsx` and `QuestionCard.tsx` (`Answered`).
 
-- [ ] **Failing tests** (`// S-VI-3`, `// S-VI-4`, `// S-CH-2`):
+- [x] **Failing tests** (`// S-VI-3`, `// S-VI-4`, `// S-CH-2`):
   - `collapsed_group_names_the_first_command`;
   - `collapsed_group_names_the_first_file`;
   - `receipt_after_every_turn`;
   - `receipt_drops_missing_parts`;
   - `receipt_formats_vi_numbers`;
   - `user_prompt_is_a_block_with_the_mark`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/chat`
   - `npm run check`
   - The M16 transcript performance tests stay green.

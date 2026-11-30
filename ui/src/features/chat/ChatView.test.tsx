@@ -207,9 +207,9 @@ test("P4 chat keeps a shared centred column and quiet assistant output", () => {
   }
   expect(permissionCss).toMatch(/\.permcard\s*\{[^}]*width: 100%/);
   expect(chatCss).toMatch(/\.ch\s*\{[^}]*height: 48px/);
-  expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content: flex-end/);
-  expect(chatCss).toMatch(/\.tr-row\.mine \.stack\s*\{[^}]*max-width: 85%/);
-  expect(chatCss).toMatch(/\.tr-row\.mine \.bub\s*\{[^}]*border-radius: 10px/);
+  expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content: flex-start/);
+  expect(chatCss).toMatch(/\.tr-row\.mine \.stack\s*\{[^}]*max-width: 100%/);
+  expect(chatCss).toMatch(/\.tr-row\.mine \.bub\s*\{[^}]*border-radius: 8px/);
   expect(chatCss.match(/\.bub\s*\{([^}]+)\}/)?.[1]).not.toContain("background:");
   expect(chatCss).not.toContain("tr-in");
   expect(composerCss).toContain("box-shadow: 0 0 0 3px var(--ring-halo)");
