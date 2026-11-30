@@ -10,7 +10,7 @@ test("generated Settings binding matches the Rust shape", () => {
     language: "vi", theme: "system", keep_awake: "auto", permission_timeout_secs: 600,
     default_agent: "claude", default_mode: "chat", notify_permission: true, notify_turn_done: true,
     claude_path: null, codex_path: null, worktree_root: null,
-    sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false },
+    sidebar: { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false, hosts_collapsed: false },
     onboarding_done: false,
     orca_import_enabled: true,
     claude_defaults: { permission_mode: "ask" }, codex_defaults: { permission_mode: "ask" },

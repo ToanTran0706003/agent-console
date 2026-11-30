@@ -455,7 +455,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T03 Thành phần cơ bản: nút, nhãn, phím, tab, ô nhập, menu, hộp thoại, toast
 - [x] M20-T04 Ký hiệu trạng thái theo hình (vòng quay, ◆, ✕, ✓, ○) ở mọi nơi (lane A)
 - [x] M20-T05 Thanh tiêu đề, thanh trạng thái kiểu tmux (gồm M18-T06: số đếm bấm được), khung Chi tiết nổi khi vùng chính dưới 760px (lane A)
-- [ ] M20-T06 Sidebar: mỗi máy một dòng + thu gọn được, dấu "›" ở phiên đang chọn (lane A)
+- [x] M20-T06 Sidebar: mỗi máy một dòng + thu gọn được, dấu "›" ở phiên đang chọn (lane A)
 - [x] M20-T07 Transcript: khối lời nhắc "›", dòng công cụ ghi rõ lệnh, dòng tổng kết mỗi lượt, thẻ tệp (lane A)
 - [ ] M20-T08 Ô soạn tin (tối đa 128px, dòng máy · thư mục · nhánh) + thẻ xin quyền (lane A)
 - [ ] M20-T09 Thanh tiêu đề phiên (VS Code, link dev server) + khung Chi tiết mở tab Thay đổi (lane A)

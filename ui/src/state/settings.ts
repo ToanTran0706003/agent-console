@@ -27,7 +27,7 @@ export const useSettings = create<SettingsState>()(set => ({
 resetters.push(() => useSettings.getState().reset());
 
 /** What the sidebar lists by until the settings arrive: the Rust `SidebarPrefs::default()`. */
-export const DEFAULT_SIDEBAR: SidebarPrefs = { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false };
+export const DEFAULT_SIDEBAR: SidebarPrefs = { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false, hosts_collapsed: false };
 
 /**
  * Save part of `settings.sidebar`. The rest of it, including the rail's `collapsed` flag, is read fresh first, so a

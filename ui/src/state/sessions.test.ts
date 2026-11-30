@@ -5,7 +5,7 @@ import { defaultSeed } from "../ipc/seed";
 import { mkSession } from "../test/factories";
 import { needsYouCount, subscribeSessions, useSessions, visibleSessions } from "./sessions";
 
-const prefs = { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false } as const;
+const prefs = { group_by: "project", sort_by: "activity", layout: "detailed", show_done: false, collapsed: false, hosts_collapsed: false } as const;
 
 test("statusVisual maps states", () => {
   expect(statusVisual(mkSession({ state: "working" }))).toBe("work");

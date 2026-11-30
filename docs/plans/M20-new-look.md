@@ -566,6 +566,10 @@ export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?
 
 ### Task M20-T06 (U+R): Sidebar
 
+> CLOSED (CEO 'Phong cách', BOARD 30/11 16:23): visual review approved at product commit `90bcb88c`; main `57e9440f` merged before docs closure. The needs pill is neutral in the expanded sidebar and rail; only its attention glyph carries state colour (supersedes the 28/11 note below). One host-health marker counts issue kinds; full descriptions remain in the tooltip and accessible name. Today's sessions show HH:mm; older sessions show dd/MM (vi) or short month/day (en), with full hidden date/time. Three healthy hosts move the session list up 52px in all four language/theme combinations; rows measure 28px, or 44px with detailed metadata. Sidebar 209 PASS and current-source focused 76 PASS; Rust 81 suites/2570 PASS/32 ignored plus clippy carried by CEO 15:03. UI-r3 has 3677 PASS and one known T15c race FAIL (unchanged TerminalSettings file alone: 56 PASS), explicitly carried by CEO 15:56; raw failing results are retained. Final full Rust/UI merge gate belongs to CEO.
+
+> NOTE (CEO 'Phong cách', BOARD 30/11 11:23): approved extra paths `ui/src/state/settings.ts` (DEFAULT_SIDEBAR), `ui/src/ipc/seed.ts`, `ui/src/bindings.test.ts` and `ui/src/state/sessions.test.ts`, adding only `hosts_collapsed: false`. Each row has a 28px first line with glyph/title/mono time; detailed rows with metadata keep today's muted second line and 44px total height, content and order unchanged. Compact rows keep today's inline chips. The selected fill and `›` mark apply in both layouts. Record the three-host session-list Y before/after and 28/44px heights in vi/en.
+
 > NOTE (CEO visual QA 11:07, 28/11/2026): coordinate with T03's neutral .chip-count: Split view and rail counts must not turn cyan merely because --primary changed. Under S-VI-1 only the needs-you count may retain --primary; other counts stay neutral. This is deferred T06 work, not an extra T02 implementation.
 
 **Files:**
@@ -590,14 +594,14 @@ again.
 - **Project monograms:** `--hover-fill` with `--muted-foreground` text, as in the mock. A project colour, when the user has set one (T18), tints only the letter.
 - **Nav items:** "Xem song song" (badge: the need count as "◆ n") and "Cơ sở dữ liệu".
 
-- [ ] **Failing tests** (`// S-VI-4`, `// S-VI-9`, `// S-SB-2`):
+- [x] **Failing tests** (`// S-VI-4`, `// S-VI-9`, `// S-SB-2`):
   - `host_row_is_one_line_with_two_bars`;
   - `host_numbers_in_tooltip_and_label`;
   - `hosts_section_collapses_and_remembers` (fake API: the prefs are saved);
   - `selected_session_has_the_mark`;
   - `monogram_is_neutral_without_colour`;
   - Rust `sidebar_prefs_default_hosts_expanded` (an old JSON without the field loads).
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/sidebar`
   - `cargo test -p ac-core --all-features sidebar_prefs`
   - `cargo test -p ac-core --all-features export_bindings`

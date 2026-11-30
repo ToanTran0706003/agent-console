@@ -777,6 +777,8 @@ pub struct SidebarPrefs {
     pub layout: CardLayout,
     pub show_done: bool,
     pub collapsed: bool,
+    #[serde(default)]
+    pub hosts_collapsed: bool,
 }
 
 impl Default for SidebarPrefs {
@@ -787,6 +789,7 @@ impl Default for SidebarPrefs {
             layout: CardLayout::Detailed,
             show_done: false,
             collapsed: false,
+            hosts_collapsed: false,
         }
     }
 }
@@ -1258,6 +1261,30 @@ pub struct FileMatches {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // S-SB-2: old settings expand hosts by default; an explicit choice round-trips.
+    #[test]
+    fn sidebar_prefs_default_hosts_expanded() {
+        let old = serde_json::json!({
+            "group_by": "project", "sort_by": "activity", "layout": "detailed",
+            "show_done": false, "collapsed": false
+        });
+        let prefs: SidebarPrefs = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(prefs).unwrap().get("hosts_collapsed"),
+            Some(&serde_json::Value::Bool(false))
+        );
+        assert_eq!(
+            serde_json::to_value(SidebarPrefs::default()).unwrap()["hosts_collapsed"],
+            false
+        );
+        let mut saved = old;
+        saved["hosts_collapsed"] = true.into();
+        let prefs: SidebarPrefs = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            serde_json::to_value(prefs).unwrap()["hosts_collapsed"],
+            true
+        );
+    }
     // S-SE-8
     #[test]
     fn se_system_language_resolves_primary_langid_and_preserves_explicit_language() {
