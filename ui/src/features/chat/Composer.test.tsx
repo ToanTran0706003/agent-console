@@ -215,8 +215,10 @@ test("composer contains textarea, attachments and toolbar actions in one surface
   expect(compose).toContainElement(screen.getByRole("button", { name: "Gửi" }));
   expect(compose).toContainElement(container.querySelector(".ctools"));
   expect(compose).toContainElement(container.querySelector(".catts"));
-  expect(box()).toHaveAttribute("rows", "2");
-  const hint = container.querySelector(".cstate")!;
+  expect(box()).toHaveAttribute("rows", "1");
+  expect(container.querySelector(".composer > .cstate")).toBeNull();
+  fireEvent.change(box(), { target: { value: "draft" } });
+  const hint = container.querySelector(".composer > .cstate")!;
   expect(compose.nextElementSibling).toBe(hint);
   expect(hint.querySelector("i")).toBeNull();
 });
@@ -507,6 +509,8 @@ test("the cards follow queue-changed, and a message the agent sent from the queu
 // S-CH-8
 test("hint line per state", async () => {
   const run = await renderChat("s-run");
+  expect(document.querySelector(".composer > .cstate")).toBeNull();
+  fireEvent.change(box(), { target: { value: "draft" } });
   expect(screen.getByText("Enter xếp hàng · Ctrl+Enter chen vào lượt · Esc để dừng")).toBeInTheDocument();
   run.unmount();
   const perm = await renderChat("s-perm");

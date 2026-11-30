@@ -6,10 +6,16 @@ import { useSessions } from "../../state/sessions";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { ComposerToolbar } from "./ComposerToolbar";
+import { ContextChip } from "./AgentControls";
 import { PermissionCard } from "./PermissionCard";
 import toolbarCss from "./toolbar.css?raw";
 import tokensCss from "../../styles/tokens.css?raw";
 import primitivesCss from "../../ui/primitives.css?raw";
+
+function Controls() {
+  const session = useSessions(s => s.byId["s-wait"]);
+  return <><ComposerToolbar sessionId="s-wait" />{session ? <ContextChip session={session} /> : null}</>;
+}
 
 let off: (() => void) | undefined;
 afterEach(() => { off?.(); off = undefined; });
@@ -18,7 +24,7 @@ afterEach(() => { off?.(); off = undefined; });
 test("toolbar values keep fixed boxes, use primitives and show only translated values", async () => {
   setLanguage("vi");
   const api = new FakeApi();
-  const { container } = renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  const { container } = renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
   const original = useSessions.getState().byId["s-wait"]!;
   const stylesheet = document.createElement("style");
@@ -57,7 +63,7 @@ test("toolbar values keep fixed boxes, use primitives and show only translated v
   // app-owned labels are never cut (CEO 09:22 #3, "Suy luận mặc đ…"); only the CLI-named model chip is capped
   for (const name of ["mode", "effort"]) expect(toolbarCss).not.toMatch(new RegExp(`\\.cchip-${name}\\s*\\{[^}]*max-width`));
   expect(toolbarCss).toMatch(/\.cchip-model\s*\{[^}]*max-width:\s*200px/);
-  expect(toolbarCss).toMatch(/\.cchip-context\s*\{[^}]*width:\s*64px/);
+  expect(toolbarCss).toMatch(/\.cchip-context\s*\{[^}]*width:\s*112px/);
   expect(primitivesCss).toMatch(/\.cchip-label > \*\s*\{[^}]*grid-area:\s*1 \/ 1/);
   expect(primitivesCss).toMatch(/\.cchip-sizer::after\s*\{[^}]*content:\s*attr\(data-option\)/);
 });
@@ -67,7 +73,7 @@ test("context is absent until data and displays zero as a real reading", async (
   setLanguage("en");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { context_usage: null });
-  const { container } = renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  const { container } = renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
   expect(screen.queryByRole("button", { name: /^Context:/ })).toBeNull();
   expect(container.textContent).not.toContain("—");
@@ -80,7 +86,7 @@ test("the toolbar shows saved model and effort before an agent offers its catalo
   setLanguage("en");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: "saved-model", effort: "high" });
-  renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
   expect(screen.getByRole("button", { name: "Model: saved-model" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Effort: High" })).toBeInTheDocument();
@@ -111,7 +117,7 @@ test("the catalog limits efforts and changing model clears an unsupported effort
     { value: "deep", display_name: "Deep", supported_efforts: ["high"], default_effort: "high", is_default: false },
   ] };
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: "fast", effort: "medium" });
-  const { user } = renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  const { user } = renderWithApi(<Controls />, api);
   off = wireStores(api);
   await act(() => useSessions.getState().load(api));
   await screen.findByRole("button", { name: "Model: Fast" });
@@ -133,7 +139,7 @@ test("default model and effort chips name the resolved values", async () => {
   setLanguage("vi");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: null, effort: null });
-  renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
   // before the agent reports: the control's own name, so the two chips still differ
   await screen.findByRole("button", { name: "Model: Model mặc định" });
@@ -181,7 +187,7 @@ test("Codex offers exactly its supplied session and rule decisions", async () =>
 test("live catalogs hide effort for a model with none, and context below 80 is neutral", async () => {
   setLanguage("en");
   const api = new FakeApi();
-  const { user } = renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  const { user } = renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
   await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [{ value: "plain", display_name: "Plain", supported_efforts: [], default_effort: null, is_default: true }] }));
   await screen.findByRole("button", { name: "Model: Plain" });
@@ -199,7 +205,7 @@ test("context at 80 percent warns, shows estimated cost, and offers compact", as
   setLanguage("en");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { context_usage: { used_tokens: 160000, max_tokens: 200000, percent: 80 }, cost_usd: 0.25 });
-  const { user } = renderWithApi(<ComposerToolbar sessionId="s-wait" />, api);
+  const { user } = renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
   const chip = screen.getByRole("button", { name: "Context: 80%" });
   expect(chip).toHaveClass("context-warning");

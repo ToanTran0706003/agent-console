@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { AskQuestion } from "../../bindings/AskQuestion";
@@ -131,7 +131,7 @@ test("a question is a card: the agent, the header, the question and every option
     expect(screen.getByRole("button", { name: new RegExp(`^${label}`) })).toHaveTextContent(description!);
   }
   expect(screen.getByRole("button", { name: "Trả lời" })).toBeDisabled();
-  expect(screen.getByRole("timer")).toHaveTextContent("Tự bỏ qua sau 10:00");
+  expect(within(screen.getByRole("group", { name: "Claude Code có câu hỏi cho bạn" })).getByRole("timer")).toHaveTextContent("Tự bỏ qua sau 10:00");
 });
 
 // S-CH-11

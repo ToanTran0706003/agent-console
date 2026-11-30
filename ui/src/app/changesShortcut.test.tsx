@@ -31,7 +31,7 @@ test("Ctrl Shift G opens the Details pane on the Changes tab for the open sessio
 test("it moves an already open pane from the Details tab to Changes, and pressing it again changes nothing", async () => {
   await ready();
   await act(async () => useUi.getState().openSession("s-run"));
-  act(() => useUi.getState().setDetailsOpen(true));
+  act(() => { useUi.getState().setDetailsTab("details"); useUi.getState().setDetailsOpen(true); });
   expect(screen.getByRole("tab", { name: "Chi tiết" })).toHaveAttribute("aria-selected", "true");
   press();
   expect(screen.getByRole("tab", { name: /^Thay đổi/ })).toHaveAttribute("aria-selected", "true");

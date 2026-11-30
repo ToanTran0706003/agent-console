@@ -15,15 +15,17 @@ import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { PromptLine, usePromptLocation } from "../../ui/PromptLine";
 import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { ComposerToolbar } from "./ComposerToolbar";
-import { HintLine } from "./HintLine";
+import { ContextChip } from "./AgentControls";
+import { HintLine, LiveActivity } from "./HintLine";
 import { baseName } from "./MessageBubble";
 import { ImageTile } from "./images/ImageTile";
 import { useChatImage } from "./images/useChatImage";
 import { useImageViewer } from "./images/viewer";
 import { QueueCards } from "./QueueCards";
-import { PendingSend } from "./PendingSend";
+import { PendingSend, PendingSendStatus } from "./PendingSend";
 import { deliver } from "./send";
 import { filterCommands, isExact, slashQuery } from "./slash";
 import { commandRow, ComposerMenu, fileRow } from "./SlashMenu";
@@ -60,6 +62,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
   const t = useT();
   const api = useApi();
   const session = useSessions(s => s.byId[id]);
+  const location = usePromptLocation(id);
   const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
   const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
   const sending = useUnsent(s => !!s.sendingBySession[id]);
@@ -231,6 +234,11 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
       <PendingSend sessionId={id} placement="queue" />
       <QueueCards sessionId={id} onEdit={edit} />
       <div className="compose">
+      <PromptLine {...location} right={sending
+          ? <PendingSendStatus sessionId={id} busy={busyHint} />
+          : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} kind="state" />
+          : session?.state === "working" ? <LiveActivity sessionId={id} />
+          : session ? <ContextChip key={`context-${id}`} session={session} /> : null} />
       {attachments.length > 0 ? (
         <div className="catts">
           {attachments.map(path => (
@@ -249,9 +257,9 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
             {t("composer.commands.none")}
           </div>
         ) : null}
-        <textarea
+        <div className="compose-input"><span className="compose-mark" aria-hidden="true">›</span><textarea
           ref={input}
-          rows={2}
+          rows={1}
           value={text}
           aria-label={label}
           placeholder={label}
@@ -280,7 +288,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
             }
           }}
           onBlur={() => setFocused(false)}
-        />
+        /></div>
         <ComposerToolbar sessionId={id} attach={
           <Tooltip content={t("composer.attach")}>
             <button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("composer.attach")}
@@ -296,7 +304,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
           </Tooltip>
         } />
       </div>
-      {sending && busyHint ? <div className="cstate" role="status" aria-live="polite">{t("rs.send.busy")}</div> : <HintLine sessionId={id} />}
+      {text.trim() && running ? <HintLine sessionId={id} kind="keys" /> : null}
     </div>
   );
 }

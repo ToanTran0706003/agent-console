@@ -21,7 +21,7 @@ function ControlChip({ kind, icon, label, value, title, warning, items, disabled
       <button ref={anchor} type="button" className={`btn btn-ghost btn-xs cchip cchip-${kind}${warning ? " context-warning" : ""}`} disabled={disabled}
         aria-label={`${label}: ${value}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         {kind !== "context" ? <Icon name={icon} size={14} /> : null}
-        {kind === "context" ? <span className="cchip-label"><span className="cchip-text">{value}</span></span> : <ChipLabel value={value} options={items.flatMap(i => (i.kind === "item" ? [i.label] : []))} />}{kind !== "context" ? <Icon name="chevd" size={12} /> : null}
+        {kind === "context" ? <span className="cchip-label"><span className="cchip-text">{label}: {value}</span></span> : <ChipLabel value={value} options={items.flatMap(i => (i.kind === "item" ? [i.label] : []))} />}{kind !== "context" ? <Icon name="chevd" size={12} /> : null}
       </button>
     </Tooltip>
     {open ? <Menu items={items} anchor={anchor.current ?? undefined} placement="above" label={label} onClose={() => setOpen(false)} /> : null}

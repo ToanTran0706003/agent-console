@@ -58,7 +58,7 @@ test("a diff of another session is not shown on this one", async () => {
 // S-CH-7, S-DT-3
 test("the keys do not answer a request from behind a diff; they do again once the chat is back", async () => {
   const { api, user } = await renderOpen("s-perm");
-  await screen.findByText("Claude Code cần quyền chạy Bash");
+  await screen.findByRole("group", { name: "Claude Code cần quyền chạy Bash" });
   openDiff("s-perm");
   await screen.findByRole("region", { name: "Diff của b.txt" });
   await user.keyboard("a");
@@ -96,7 +96,7 @@ test("a file open in the viewer hides the chat the same way: the keys do not ans
   const api = new FakeApi();
   api.seed.filesBySession["s-perm"] = { "a.txt": "hello" };
   const { user } = await renderOpen("s-perm", api);
-  await screen.findByText("Claude Code cần quyền chạy Bash");
+  await screen.findByRole("group", { name: "Claude Code cần quyền chạy Bash" });
   act(() => useUi.getState().openViewer({ kind: "file", sessionId: "s-perm", path: "a.txt" }));
   await screen.findByRole("region", { name: "Nội dung của a.txt" });
   expect(screen.queryByTestId("chat-body")).toBeNull();
