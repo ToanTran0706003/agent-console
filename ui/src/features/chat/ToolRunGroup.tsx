@@ -5,8 +5,9 @@ import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { toolSummary, type ToolsBlock } from "./group";
+import { COMMAND_TOOLS, EDIT_TOOLS, toolSummary, type ToolsBlock } from "./group";
 import { ReadPicture } from "./images/ChatPictures";
+import { StateGlyph } from "../../ui/StateGlyph";
 
 /** A string value the core cut on its way here: where it sits in the input, the head that came, its full length. */
 type Capped = { path: string[]; head: string; n: number };
@@ -86,18 +87,20 @@ function toolRows(block: ToolsBlock): Row[] {
   return rows;
 }
 
-const diffLook = (line: string) => (line.startsWith("@@") ? "hunk" : line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "del" : "");
-
 /** A unified diff with its added and removed lines coloured. */
-function Diff(props: { text: string; preRef?: Ref<HTMLPreElement> }) {
+export function Diff(props: { text: string; preRef?: Ref<HTMLPreElement> }) {
   const lines = props.text.split("\n");
+  let hunk = false;
   return (
     <pre ref={props.preRef} tabIndex={props.preRef ? -1 : undefined} className="tg-diff">
-      {lines.map((line, i) => (
-        <span key={i} className={diffLook(line)}>
+      {lines.map((line, i) => {
+        if (line.startsWith("@@ ")) hunk = true;
+        else if (line.startsWith("diff ")) hunk = false;
+        const look = line.startsWith("@@") ? "hunk" : hunk && line.startsWith("+") ? "add" : hunk && line.startsWith("-") ? "del" : "";
+        return <span key={i} className={look}>
           {i < lines.length - 1 ? `${line}\n` : line}
-        </span>
-      ))}
+        </span>;
+      })}
     </pre>
   );
 }
@@ -181,12 +184,21 @@ export function ToolRunGroup(props: { block: ToolsBlock; expandRef?: Ref<HTMLBut
   const rows = useMemo(() => toolRows(props.block), [props.block]);
   const pictures = props.sessionId ? rows.flatMap(row => row.kind === "tool" && row.status === "ok" && row.read ? [row.read] : []) : [];
   const sessionId = props.sessionId;
+  const commands = rows.filter(row => row.kind === "tool" && COMMAND_TOOLS.has(row.name));
+  const files = [...new Set(rows.flatMap(row => row.kind === "file" ? [row.path] : row.kind === "tool" && EDIT_TOOLS.has(row.name) && row.line ? [row.line] : []))];
+  const command = commands[0];
+  const first = command?.kind === "tool" ? `$ ${command.line || command.name}` : files[0];
+  const rest = command ? commands.length - 1 : files.length - 1;
+  const failure = rows.find(row => row.kind === "tool" && row.status === "failed" && row.preview);
   return (
-    <div className="tr-tools">
+    <div className={`tr-tools${props.block.failed ? " tg-failed" : ""}`}>
       <button ref={props.expandRef} type="button" className="btn btn-ghost btn-xs tg-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="chevr" size={12} />
-        <span>{toolSummary(props.block, t)}</span>
+        {props.block.failed ? <StateGlyph visual="fail" /> : null}
+        {first ? <span className="tg-command" title={first}>{first}</span> : null}{" "}
+        {rest > 0 ? <span className="tg-rest">+{t(command ? "look07.commands" : "look07.files", { n: rest })}</span> : null}{" "}
+        <span className="tg-counts">{toolSummary(props.block, t)}<Icon name="chevr" size={12} /></span>
       </button>
+      {!open && failure?.kind === "tool" ? <div className="tg-collapsed-error">{failure.preview}</div> : null}
       {pictures.length > 0 && props.sessionId ? (
         <div className="tr-atts tg-pics">
           {[...new Set(pictures)].map(path => <ReadPicture key={path} sessionId={props.sessionId!} path={path} />)}

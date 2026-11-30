@@ -30,7 +30,7 @@ const PendingRow = memo(function PendingRow({ sessionId, sending }: { sessionId:
     void deliver(api, sessionId);
   };
   return (
-    <div data-pending-send={sending.expect} style={sending.expect === "queue" ? { paddingBottom: 8 } : undefined}>
+    <div className="pending-send" data-pending-send={sending.expect} style={sending.expect === "queue" ? { paddingBottom: 8 } : undefined}>
       <div style={{ "--foreground": "var(--muted-foreground)" } as CSSProperties}>
         <MessageBubble sessionId={sessionId} side="mine" text={sending.draft.text.trim()} attachments={sending.draft.attachments} first last />
       </div>

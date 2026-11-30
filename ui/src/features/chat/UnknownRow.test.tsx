@@ -49,7 +49,7 @@ test("grouping_skips_unknown", () => {
   ];
   const items = [known[0]!, unknown, ...known.slice(1), { ...unknown, seq: 7 }];
   const blocks = groupTranscript(items, true);
-  expect(blocks.map(block => block.kind)).toEqual(["tools", "unknown", "turn-diff", "permission", "unknown"]);
+  expect(blocks.map(block => block.kind)).toEqual(["tools", "unknown", "turn-diff", "receipt", "permission", "unknown"]);
   expect(blocks.filter(block => block.kind !== "unknown")).toEqual(groupTranscript(known, true));
   expect(pendingRequestId(items)).toBe("r");
 });
