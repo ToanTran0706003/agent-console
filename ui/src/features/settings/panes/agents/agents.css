@@ -1,7 +1,7 @@
 /* @scale-checked */
 .agents-installation { flex: 1; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .agents-installation > .tooltip-trigger { flex: 0 1 auto; max-width: 160px; min-width: 0; }
-.agents-version { width: 100%; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.agents-version { display: block; width: 100%; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12px; line-height: 16px; font-weight: 400; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .agents-pane .settings-group-card { border-radius: var(--radius-md); }
 .agents-card-header { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; border-bottom: 1px solid var(--border); }
 .agents-card-header h3 { flex: none; margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; }
@@ -13,3 +13,4 @@
 .agents-pane .settings-description { margin-top: 2px; }
 .agents-pane .terminal-launch > .settings-field:first-child { border-top: 1px solid var(--border); }
 .agents-install { margin-block: var(--space-2); }
+.agents-detect-error { margin-block: var(--space-2); }

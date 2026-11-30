@@ -1000,6 +1000,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 > NOTE (CEO scope ruling, 30/11/2026 10:28): `SettingsConsistency.test.tsx` updates only the former right-aligned-version assertion (:65) and its test title to the approved compact header contract: installation flex1/min-width0 and a bounded, ellipsized version. The shortcut-column assertion (:64) and every other test stay unchanged.
 
+> NOTE (CEO review r2, 30/11/2026 10:43): remove the sidebar monogram class `mono` from versions; use the scoped version box with `var(--font-mono)`, muted colour and normal weight. Browser proof checks unclipped ordinary versions (scrollWidth<=clientWidth), bounded long-version ellipsis/raw tooltip and computed font/colour at both sizes/languages. A failed card probe shows the unchanged alert immediately after that card's header; a failed initial probe shows one alert above both cards. `detect_error_shows_in_the_card_that_asked` covers ownership, movement and retry; initial failure stays neutral. Round2 measured default scrollHeight vi/en1396; round3 rechecks it.
+
 **Files:**
 - `ui/src/features/settings/panes/agents/index.tsx`, `StartModeField.tsx`, `agents.css` and `AgentsSection.test.tsx`.
 - The headings and order of the contributions in `panes/projects/contrib.tsx`, `panes/source-control/contrib.tsx` and `panes/terminal/contrib.tsx`.

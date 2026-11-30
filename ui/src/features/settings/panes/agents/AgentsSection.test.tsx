@@ -53,6 +53,7 @@ it.each([
   const card = await screen.findByRole("region", { name: "Claude Code" });
   const shown = await within(card).findByText(version);
   expect(shown).toHaveClass("agents-version");
+  expect(shown).not.toHaveClass("mono");
   await user.hover(shown);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(raw);
 });
@@ -274,7 +275,37 @@ it("keeps detection and version boxes stable as their content changes (C1)", () 
   expect(css).toContain("text-overflow: ellipsis");
   expect(css).toContain("white-space: nowrap");
   expect(css).toContain("font-variant-numeric: tabular-nums");
+  expect(css).toMatch(/\.agents-version\s*\{[^}]*display:\s*block/);
+  expect(css).toMatch(/\.agents-version\s*\{[^}]*font-family:\s*var\(--font-mono\)/);
+  expect(css).toMatch(/\.agents-version\s*\{[^}]*font-weight:\s*400/);
   expect(css.startsWith("/* @scale-checked */")).toBe(true);
+});
+
+// S-VI-12: a failed explicit probe belongs beside the card's own Detect button.
+it("detect_error_shows_in_the_card_that_asked", async () => {
+  const api = new FakeApi();
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  await screen.findByText("2.1.0");
+  const claude = screen.getByRole("region", { name: "Claude Code" });
+  const codex = screen.getByRole("region", { name: "Codex" });
+  api.failNext("healthCheck", "Codex probe failed");
+  await user.click(within(codex).getByRole("button", { name: "Detect again" }));
+  const first = await screen.findByRole("alert");
+  expect(first).toHaveTextContent("Codex probe failed");
+  expect(first.closest("[data-agent-card]")).toBe(codex);
+  expect(first.previousElementSibling).toHaveClass("agents-card-header");
+  expect(within(claude).queryByRole("alert")).toBeNull();
+  api.failNext("healthCheck", "Claude probe failed");
+  await user.click(within(claude).getByRole("button", { name: "Detect again" }));
+  const second = await screen.findByRole("alert");
+  expect(second).toHaveTextContent("Claude probe failed");
+  expect(second.closest("[data-agent-card]")).toBe(claude);
+  expect(second.previousElementSibling).toHaveClass("agents-card-header");
+  expect(within(codex).queryByRole("alert")).toBeNull();
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  await user.click(within(claude).getByRole("button", { name: "Detect again" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getByText("2.1.0")).toBeInTheDocument();
 });
 
 // S-SE-4
@@ -283,6 +314,10 @@ it("first-detection failure leaves unknown agents neutral and allows retry", asy
   api.failNext("healthCheck", "Probe failed");
   const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
   await screen.findByRole("alert");
+  const initialError = screen.getByRole("alert");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(initialError.closest("[data-agent-card]")).toBeNull();
+  expect(initialError.nextElementSibling).toHaveAttribute("data-agent-card", "claude");
   expect(screen.queryAllByText("Detecting…")).toHaveLength(0);
   expect(screen.queryAllByText("Not found")).toHaveLength(0);
   expect(screen.queryAllByText("Installed")).toHaveLength(0);
