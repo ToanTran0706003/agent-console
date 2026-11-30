@@ -682,6 +682,8 @@ M21-T07a's `streaming_reparses_only_the_last_block`.
 
 ### Task M20-T08 (U): Composer and permission card
 
+> VERIFIED (30/11/2026): CEO APPROVED product `d137f0a5` (review `work/ceo-phong-cach/m20-t08-review-r2.md`), with required clock fix `026fd46b` (`min-width: 5ch`). Full UI-only review2 exit 0: 300/300 tracked files, 3745 tests PASS (190.98s), scripts 18 PASS, TRACE 323 and typecheck PASS. Focused chat/PromptLine: 38 files, 460 tests PASS (45.41s), before the one-line clock fix; final focused rerun recorded in BOARD. All 168 screenshots personally viewed (84 initial, 12 answered-card reshoots, 64 review-fix shots, 8 pending-status probes), at 1440/960, vi/en, light/dark. CEO independently measured 128px at rest at 1440/1280/960, 19px folder/branch spacing, uncut pending text and 0 page errors. Three self-reviews and RED evidence: `work/m20c/t08-dev.md`. Extra integration paths: `PromptLine.css` shares styling, `PendingSend.tsx` relocates status, `ChatView.viewer.test.tsx` follows semantic grouping and `ChatSettings.test.tsx` types a draft before checking typing hints; existing safety assertions remain. Native IME, screen-reader speech and real WSL/SSH/agent CLIs were not tested.
+
 **Files:**
 - Chat (`ui/src/features/chat/`): `Composer.tsx`, `ComposerToolbar.tsx`, `ModeChip.tsx`, `AgentControls.tsx`, `HintLine.tsx`, `PermissionCard.tsx`, `QuestionCard.tsx`, `composer.css`, `toolbar.css`, `permission.css`, `question.css`.
 - New: `ui/src/ui/PromptLine.tsx` and `ui/src/ui/PromptLine.test.tsx`.
@@ -726,7 +728,7 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
   pending-send states (M21-T06b) move to the right side of `PromptLine` with their buttons. The stall notice of
   M21-T05c stays its own block with its two buttons.
 
-- [ ] **Failing tests** (`// S-VI-5`, `// S-VI-9`, `// S-CH-8`):
+- [x] **Failing tests** (`// S-VI-5`, `// S-VI-9`, `// S-CH-8`):
   - `prompt_line_shows_host_dir_branch`;
   - `live_activity_moves_into_the_prompt_line`;
   - `key_hints_only_while_typing`;
@@ -736,7 +738,7 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
   - `answered_permission_is_one_line`;
   - M21's `answer_that_never_returns_frees_the_buttons_with_retry` and `countdown_tick_does_not_rerender_the_card`
     stay green.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/chat src/ui/PromptLine.test.tsx`
   - `npm run check`
   - The CEO measures the composer at 1440×900 and at 1280×720.
