@@ -1321,9 +1321,14 @@ files are the JetBrains Mono woff2 subsets and their licence, bundled like Geist
   `ui/src/features/details/overlay.ts` (`detailsOverlays(windowWidth, sidebarWidth)`) and
   `ui/src/features/terminal/links.ts` (the `file:line` link provider).
 - **Model.** `features/chat/group.ts` gains `ReceiptBlock`. `SidebarPrefs` gains `hosts_collapsed` and `CleanupSettings`
-  gains `enabled: Option<bool>`; both use serde defaults, so no migration.
-- **IPC.** One new command, `open_in_editor_at`, for terminal links: the path must resolve inside the session's worktree
-  or be an existing absolute file, and nothing is executed. No new event.
+  gains `enabled: Option<bool>`; both use serde defaults, so no migration. `TerminalSettings` gains
+  `defaults_version` (T23: two untouched defaults are upgraded once on read). `Session` gains `state_guessed` (T24;
+  never stored).
+- **IPC.** Two new commands, and no new event.
+  - `open_in_editor_at` opens terminal links. Nothing is executed.
+    - On this computer the path must resolve inside the session's worktree or be an existing absolute file.
+    - On a WSL, SSH or Docker host it follows the rules of `vscode_remote_uri`.
+  - `fonts_installed` lists the installed fonts with their monospace and Vietnamese flags (GDI, in `src-tauri`).
 - **Settings.** `SETTINGS_GROUPS` becomes `["start", "app", "agents", "git", "machines", "about", "repositories"]`. A
   moved row keeps its stored block and key.
 - **Name.** The displayed name is `APP_NAME` ("Termplex") in `ui/src/app/constants.ts` and `src-tauri/src/notify.rs`,

@@ -5,9 +5,10 @@
 **Goal:** the changes the user wants right after Termplex 0.3.0, kept out of the release.
 - Asked by the user on 30/11/2026 (option A): Claude subagents as a compact group in M20-T22, before the release;
   Codex subagents right after it.
+- Approved on 30/11/2026 with terminal redesign draft 2: the user's own tmux sessions in Termplex (M23-T02).
 - **Position:** starts when M22 is closed.
 
-**Spec:** S-VI-15 (M20-T22) gains Codex.
+**Spec:** S-VI-15 (M20-T22) gains Codex. M23-T02 amends the ids listed in its block, in its own docs commit.
 
 ---
 
@@ -49,3 +50,81 @@
   - the live test with `AC_LIVE=1`, once.
 
 **Benchmark:** the Codex app lists its subagents under the call. Termplex shows them in the same group as Claude's.
+
+---
+
+### Task M23-T02 (R+U): Your own tmux sessions in Termplex
+
+> Approved by the user on 30/11/2026 with terminal redesign draft 2 ("ừ cũng được"). The shots `mock-3.png` (Ctrl K)
+> and `mock-4.png` (tabs) are in `Desktop/agent-console-files/screenshots/30-11/terminal-redesign/draft2/`. The
+> interaction notes are in the CEO's dossier, `work/ceo-phong-cach/terminal-redesign/02-interaction.md` §3, §5 and §6.
+> A planner pass confirms the file list when the task is taken.
+
+**Files (expected):**
+- Core:
+  - `crates/ac-core/src/sessions/terminal.rs`: list, attach, control client;
+  - `crates/ac-core/src/sessions/mod.rs`: a session that is attached, not owned;
+  - `crates/ac-core/src/model.rs` and the bindings.
+- UI:
+  - the host panel section;
+  - the Ctrl K command;
+  - `TerminalView.tsx`: tabs and status text in the line.
+- Strings: `ui/src/i18n/settings/look-m23t02.{vi,en}.ts`.
+
+**Depends:** M20-T10, M20-T24, and M22 closed.
+
+**Interfaces (decisions already made):**
+- **List.**
+  - The host panel (section "Phiên tmux của bạn") and Ctrl K ("Mở phiên tmux của bạn…") list the sessions of the
+    user's default tmux server on each host.
+  - Each row shows the name, "{n} cửa sổ · đang mở ở nơi khác", and Mở.
+  - The app's own `ac-…` sessions never appear.
+- **Attach, never own.**
+  - Mở checks that the session exists, then attaches.
+  - Termplex never kills, renames, sleeps, restores or sets an option on the user's server, and the watchdog ignores
+    it. "Xoá khỏi danh sách" only detaches.
+  - The session joins the project whose repo holds the active pane's folder, otherwise the project open now. Its
+    title is the tmux session name.
+- **Their status bar.**
+  - The line shows their windows as tabs ("1 claude · 2 bash · 3 logs").
+  - ◆ marks a window that rang its bell: "Cửa sổ {n}: {name} · vừa kêu chuông".
+  - The line also shows their bar's text in grey, at most 40 % of the line.
+  - Their own bar is hidden inside Termplex, by one of two ways that step 0 picks: a grouped viewer session with
+    `status off`, or sizing the terminal to include their status rows and clipping those rows.
+  - The session menu's toggle "Hiện thanh tmux của bạn" shows their own bar instead.
+- **A read-only control client** (`tmux -C attach -r -f ignore-size,no-output`) brings the window list, bells and
+  activity. It counts as an attach, because it creates and sets nothing.
+- **State.** Never guess Working from output bytes in these sessions. The state comes only from signals (T24's hooks,
+  when Claude runs inside with them); otherwise it is Idle, with no "needs you".
+- **SPEC, in this task's docs commit:**
+  - S-VM-11 and S-UB-10 gain "or the user's own tmux session, attached, not owned".
+  - S-UB-13 adds: never kill, rename or set options; the control client counts as an attach.
+  - S-UB-12 and S-RS-25 apply to the app's own tmux only.
+  - S-UB-2/3/4 and S-TM-3: such a session is never marked lost or restored, and its restart is Kết nối lại.
+  - S-VM-10 and S-DT-2: there is no worktree, so Chi tiết opens on its Chi tiết tab.
+  - S-VI-5, S-VI-9 and S-VI-10: the line shows tabs and the status text.
+
+- [ ] **Step 0, a spike on the user's distro, with the user's OK:**
+  - choose between the grouped session and clipping;
+  - record the control client's events for windows and bells;
+  - record the tmux version and the bytes in `fixtures/protocol/remote/tmux-user-session.txt`.
+- [ ] **Failing tests** (written after step 0; tags `// S-VM-11`, `// S-UB-13` and `// S-VI-5`):
+  - `lists_user_sessions_never_ac`;
+  - `attach_never_writes_to_user_server`: the command lines hold no kill, rename or set-option;
+  - `control_client_is_read_only`;
+  - `windows_become_tabs_and_bell_marks_one`;
+  - `status_text_grey_and_capped`;
+  - `toggle_shows_their_bar`;
+  - `no_guessed_working_for_user_sessions`.
+- [ ] **Verify:**
+  - `cargo test -p ac-core --all-features sessions::terminal::`
+  - `npm run check`
+  - With the user, on WSL:
+    - attach and switch tabs;
+    - detaching leaves the session running;
+    - their `~/.tmux.conf` is untouched.
+
+**Benchmark:**
+- iTerm2's tmux integration (windows as native tabs, control mode), and attaching in Zellij and WezTerm.
+- Here the user's sessions open in one click from Ctrl K, nothing on their server changes, and the frame keeps one
+  line.

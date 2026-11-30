@@ -447,7 +447,7 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [x] M21-T11 Đóng milestone
 
 ### M20 — Giao diện mới & chỉn chu toàn app
-Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá C1; ảnh mẫu trong `docs/design/identity/`. Đặc tả SPEC §26 (S-VI-1..14), kiến trúc ARCHITECTURE §22, bảng thuật ngữ `docs/design/GLOSSARY.md`. Nền: T00 → T01 → T01b → T02 → T03; lane A: T04 → T05, T06, T07 → T08 → T13; lane B: T14 → T19; rồi T20, T21.
+Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá C1; ảnh mẫu trong `docs/design/identity/`. Đặc tả SPEC §26 (S-VI-1..18), kiến trúc ARCHITECTURE §22, bảng thuật ngữ `docs/design/GLOSSARY.md`. Nền: T00 → T01 → T01b → T02 → T03; lane A: T04 → T05, T06, T07 → T09 → T10 → T22 → T11 → T12; lane B: T14 → T16, T23 → T19; lane C: T08 → T13 → T24; rồi T20, T21 (thứ tự 30/11/2026: bạn ưu tiên WSL).
 - [x] M20-T00 Đặc tả §26, tài liệu thiết kế, bảng thuật ngữ, ảnh mẫu, truy vết
 - [x] M20-T01 Một bảng thuật ngữ cho mọi chuỗi (test chặn từ sai, dấu kiểu cũ) + 6 khoá notice còn thiếu (test quét mã Rust; gồm 2 khoá M15 không còn dùng)
 - [x] M20-T01b Tên Termplex ở cửa sổ, thanh tiêu đề, bộ cài, thông báo, Giới thiệu (giữ mã định danh, dữ liệu không đổi)
@@ -459,14 +459,16 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T07 Transcript: khối lời nhắc "›", dòng công cụ ghi rõ lệnh, dòng tổng kết mỗi lượt, thẻ tệp (lane A)
 - [ ] M20-T08 Ô soạn tin (tối đa 128px, dòng máy · thư mục · nhánh) + thẻ xin quyền (lane A)
 - [ ] M20-T09 Thanh tiêu đề phiên (VS Code, link dev server) + khung Chi tiết mở tab Thay đổi (lane A)
-- [ ] M20-T10 Terminal: một thanh ở trên, dòng máy · thư mục · nhánh ở đáy (lane A)
-- [ ] M20-T11 Link tệp:dòng trong terminal mở VS Code đúng dòng (lane A, review CEO)
+- [ ] M20-T10 Terminal: một thanh ở trên, dòng máy · thư mục · nhánh ở đáy; thông báo (mất kết nối, đã thoát…) nằm trong dòng đó; đang tự nối lại thì màu xám, không tính là cần bạn (lane A, trước T22; bạn duyệt bản nháp 2 ngày 30/11)
+- [ ] M20-T11 Link tệp:dòng trong terminal mở VS Code đúng dòng, cả phiên WSL/SSH qua VS Code Remote (lane A, review CEO)
 - [ ] M20-T12 Xem song song: ô kiểu tmux, chỉ ô đang chọn có khung trả lời, tự giảm số cột (lane A)
 - [ ] M20-T13 Hộp thoại Phiên mới (hiện nơi phiên sẽ chạy), Ctrl K, hướng dẫn đầu, hộp xác nhận (lane A)
-- [ ] M20-T22 Agent phụ gọn như Orca: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane A, ngay sau T07; bạn yêu cầu 30/11)
+- [ ] M20-T22 Agent phụ gọn như Orca: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane A, sau T10; bạn yêu cầu 30/11)
+- [ ] M20-T24 Trạng thái chính xác cho phiên Claude terminal trên WSL (và SSH, Docker): hook của Claude báo "đang làm / cần bạn / chờ", đồng hồ "đã chờ" chạy đúng lúc Claude bắt đầu chờ; chưa có tín hiệu thì ghi "đoán theo chữ terminal in ra"; kèm màu thật và ô nhập của agent ở hàng dưới cùng (lane C; bước 0 chạy trên WSL của bạn khi bạn đồng ý; review CEO)
 - [x] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
 - [x] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)
 - [x] M20-T16 Cài đặt › Phím tắt dạng bảng (lane B)
+- [ ] M20-T23 Chọn phông chữ từ các phông có trên máy, phông đủ dấu tiếng Việt lên đầu (nhóm "Thiếu dấu tiếng Việt" xếp sau); terminal chỉ hiện phông đơn cách trừ khi bật "Hiện mọi phông"; xem trước Ẫ ỗ ữ ặ, 0O 1lI; mặc định mới JetBrains Mono, hàng cao 20 px ở cỡ 13 (lane B, sau T15c; bạn yêu cầu 30/11)
 - [ ] M20-T17 Công cụ quản lý máy (khoá SSH, WSL, sao lưu) chuyển ra khung Máy (lane B)
 - [ ] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B)
 - [ ] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09)
@@ -484,10 +486,11 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 ### M23 — Ngay sau bản đầu
 Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M23-after-first-release.md`.
 - [ ] M23-T01 Agent phụ của Codex hiện như Claude (nhóm và dòng của M20-T22)
+- [ ] M23-T02 Phiên tmux của bạn mở trong Termplex: Ctrl K liệt kê, gắn vào mà không chiếm quyền, cửa sổ tmux thành tab, chữ của thanh tmux hiện màu xám ở dòng dưới (bạn duyệt bản nháp 2 ngày 30/11)
 
 ## Sau v1 (chưa lập plan)
 
-- Chạy phiên Chat trên WSL / máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn); phiên Terminal trên WSL / SSH / Docker nằm trong M11.
+- **Ưu tiên ngay sau M23** (bạn chốt 30/11/2026, bạn làm việc trên WSL): chạy phiên Chat trên WSL, rồi máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn); phiên Terminal trên WSL / SSH / Docker nằm trong M11.
 - Push / tạo PR (`gh pr create`), AI viết commit message.
 - Nhiều tab và chia khung trong một phiên, tab trình duyệt.
 - Nhóm dự án, kéo thả sắp xếp, chọn nhiều phiên.

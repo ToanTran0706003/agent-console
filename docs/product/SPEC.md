@@ -20,7 +20,7 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 - **S-GL-4** Keyboard: Ctrl K palette, Ctrl N create worktree, Ctrl B toggle sidebar, Esc stops the running agent in the open chat (when no dialog/menu is open and the composer is empty), Ctrl Enter steers, Ctrl Shift G opens the Details pane on its Changes tab (S-DT-2). Ctrl Shift Up / Down opens the previous / next session in sidebar order, wrapping at either end. Alt 1–9 opens the corresponding session, counting each session once. Ctrl Shift 0 focuses the open session card or the first card, or the first project button on the collapsed sidebar. On a session card, Up / Down moves focus between cards and Home / End moves to the first / last card. F2 edits the focused session and Delete always asks for confirmation for the focused session or the multi-selection (S-SB-11), with focus returning to the card, the next card, or the sidebar filter when the dialog closes. Ctrl P is the default for Go to file. New Claude session and New Codex session are unassigned by default and open Create worktree with the corresponding agent preselected when bound. No shortcut fires while a dialog, menu or palette is open, except Esc closing it.
 - **S-GL-5** No browser dialogs (`alert`, `confirm`, `prompt`). Destructive actions confirm inside the menu or dialog (two-step button).
 - **S-GL-6** Every icon-only button has an accessible name; every interactive element is reachable with Tab and shows a visible focus ring. A terminal keeps Tab and Esc for the shell; Ctrl+Tab and Ctrl+Shift+Tab move the focus to the next and the previous control outside it, and its input is named in the interface language with that hint (UI_AUDIT_3).
-- **S-GL-7** Status colours (Orca vocabulary), always paired with a text label or tooltip: Working = amber spinner; needs you (permission or unseen finished turn) = orange; Error = red; Done = green; Sleeping / Exited / Starting = grey ring.
+- **S-GL-7** Status colours (Orca vocabulary), always paired with a text label or tooltip: Working = amber spinner; needs you (permission, unseen finished turn, or a lost connection the app no longer retries by itself) = orange; Error = red; Done = green; Sleeping / Exited / Starting, and a lost connection while it reconnects by itself (S-UB-13) = grey ring. A Working or Waiting guessed from terminal output (S-TM-6) adds "đoán theo chữ terminal in ra" to its tooltip. *(amended 30/11/2026, M20-T10 and T24)*
 - **S-GL-8** Screen readers hear what changes: a session that starts to need the user (a permission, an unseen finished turn, a failure) and every state change of the open session, as "<title>: <state>", in a polite live region that is on the page before it speaks; loading the sessions says nothing. Toasts speak the same way, from a region that exists before the first toast; an error is an alert (UI_AUDIT_3).
 - **S-GL-9** Contrast in both themes: text 4.5:1, and the focus ring and status marks 3:1, on every surface they are drawn on (selected, hovered and tinted rows included), computed from the tokens; error text uses `--destructive-text`. Under `prefers-reduced-motion` nothing animates, `::before`/`::after` included, and motion that carried meaning gets a still form (UI_AUDIT_3).
 - **S-GL-10** Input methods: a key that belongs to an IME composition (Microsoft Vietnamese Telex or VNI, Japanese, Chinese) is the IME's. Its Enter confirms the word and its Esc cancels it: neither sends, submits, saves, closes a dialog or runs a shortcut, in every field of the app. The app knows such a key by `isComposing` or by keyCode 229 (UI_AUDIT_4).
@@ -116,9 +116,10 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 
 - **S-TM-1** xterm.js full-size, fits on resize, copy on select, Ctrl V paste, scrollback 10 000 lines.
 - **S-TM-2** A terminal-mode session shows its terminal as its body. A chat-mode session has no terminal: until 17/11/2026 (user decision) it had a plain shell on a Terminal tab, spawned on first open; the tab is gone, the core still opens that shell if `pty_open` is called for a chat session (key `<id>:shell`); since M18 the terminal drawer of S-UX-5 uses it.
-- **S-TM-3** Exiting the process shows "Process exited (code N) · Restart".
+- **S-TM-3** Exiting the process says so in the line under the terminal (S-VI-5): "Đã thoát · mã N" with Khởi động lại; ✕ in `--destructive-text` when the session ended in error, otherwise a grey ○; no code when there is none. The last screen stays. *(amended 30/11/2026, M20-T10)*
 - **S-TM-4** Ctrl F opens incremental terminal search with highlighted matches, a count and next/previous navigation when app shortcuts take precedence. Ctrl click opens an HTTP(S) link from terminal output in the default browser.
 - **S-TM-5** Terminals kept while switching. Switching to another session keeps the terminals of the last three terminal sessions alive and hidden, with their whole scrollback (S-TM-1), and shows each again as it was; an older one is rebuilt from the core's last 256 KB as before. Terminal output reaches the view in batches of at most 16 ms or 64 KB; the first output after a quiet moment is shown at once, so typing echo is not delayed.
+- **S-TM-6** Exact state for Claude on a remote host (asked 30/11/2026). A Claude terminal session on a WSL, SSH or Docker host reports its own state through hooks the app passes on its command line (`--settings`; no file, no endpoint, no change to the user's config): a prompt sent → Working; a permission dialog or a question → Cần bạn, whose "đã chờ" time starts when Claude starts waiting; the end of a turn → Waiting. The hooks print an in-band status (`OSC 7501`, `app=claude`) that reaches the app through its tmux. Until the first signal, and from a key typed while Claude works or needs you until the next signal, the state is guessed from the output as before (busy while bytes flow, waiting after 2 s of quiet), and its tooltip says "đoán theo chữ terminal in ra" (S-GL-7). A signal never answers anything.
 
 ## 8. Changes
 
@@ -284,6 +285,7 @@ Known residual risks of the query engine (S-DB-3), accepted: (1) the read-only g
   - *M16 (23/11/2026):* a Claude turn counts input, output, cache creation and cache read tokens, as Codex's input count already includes its cached input, so both agents count the same way; rows written before M16 keep their old count. The budget is per team (S-TEAM-15).
 - **S-TEAM-12** Terminal form: Claude workers report through hooks from a per-session settings file (no change to the user's config), and a low-risk permission can be answered from the tile; Codex workers report through their in-band status (OSC 7501) and turn-end notify, and are answered in the big tile. A Claude worker with no start signal within 8 s needs you ("mở để xác nhận thư mục"). Tasks reach a terminal agent by paste, never on its command line.
 - **S-TEAM-13** A session without a team starts no endpoint, gets no extra arguments or files, and shows no tiles.
+  - *M20 (30/11/2026):* a Claude terminal session on a remote host gets one argument, `--settings` with S-TM-6's state hooks; still no endpoint and no file.
 - **S-TEAM-14** Sidebar and Split view: a lead's card and pane show "N worker · M cần bạn"; worker cards sit under their lead and fold past 3; creating a second team in a project with a running team warns "Dự án này đang có 1 nhóm khác chạy".
 - **S-TEAM-15** Per-team budget. Each team lead has its own token budget. It follows Settings › Team (S-TEAM-11) until it is set on the team's header ("Ngân sách" · Sửa), where 0 means no budget and "Theo cài đặt chung" goes back to following the setting. A change applies at once: raising the budget above the usage lifts the pause, lowering it to or under the usage pauses the team. Deleting the lead deletes its budget.
 - **S-TEAM-16** Risky requests. A permission request is risky (S-TEAM-4) when it writes or edits outside the worktree or deletes a file, or runs a command that: deletes (rm, rmdir, del, erase, rd, ri, Remove-Item); throws away work in git (`git reset --hard`, `git clean` with a force flag such as `-fdx` or `-ffdx`, `git branch -D` or `--delete --force`, `git checkout -- <path>` or `git checkout .`, `git restore` of the working tree); publishes (`git push`, `npm publish`); reaches the network (curl, wget, iwr, irm, Invoke-WebRequest, Invoke-RestMethod, scp, ssh, WebFetch, WebSearch); or runs code it does not show (Invoke-Expression, iex, `powershell` or `pwsh -EncodedCommand`). Git is recognised through `-C`, `-c`, `--git-dir`, `--work-tree`, `git.exe` paths and command chains. The list names what cannot be undone; any other request is ordinary and is still asked or allowed under the session's permission mode (S-PM-1).
@@ -376,12 +378,12 @@ Behaviour learned from an analysis of TermNest (MIT, `~/.claude/dossiers/agent-c
   A finding only reports: the program, pid, user, RAM, CPU, running time, the rule and the owning session (S-UB-10). Each new finding gives one notification (Settings › Notifications). The watchdog never acts by itself. Command lines are shown cut to 200 characters and are never logged or saved. A scan that fails shows "—", never "no findings".
 - **S-UB-10** Watchdog per session. Every scanned process is matched to a session of the app. On a remote host the session's processes are the descendants of its own tmux server (socket `ac-<session UUID>`, S-VM-11); locally they are the session's job (S-VM-4). Findings and the host panel say "thuộc <session title> (<agent>)" or "ngoài app". The actions are **Đóng băng** (SIGSTOP), **Chạy tiếp** (SIGCONT) and **Dừng** (SIGTERM). When the target is still alive 10 s after Dừng, **Buộc dừng** (SIGKILL) is offered with its own confirm. A target is one process or a whole session tree: every process below the session's tmux server, never the server itself. Each action needs an in-app confirm that names the target and the process count, takes two presses for Dừng and Buộc dừng, and uses no browser dialog. The same remote command that sends a signal first checks each pid again: its start time and command line must equal those of the scan, and it must belong to the SSH user. A pid that fails the check is skipped and reported "đã đổi, bỏ qua". Pid 1, other users' processes and the app's own probe processes are never signalled, and no `sudo` is used. A frozen session shows "Đã đóng băng" on its card and in its terminal. A session on this computer offers Dừng only, which stops its tree as Stop does; freezing Windows processes is not in M13. Every action writes a log line (S-UB-15).
 - **S-UB-11** Resource limits per session and per team. Details, and the lead's tile for a whole team (lead and workers summed), take an optional RAM limit in MB and an optional CPU limit in % averaged over 60 s; empty or 0 means off. Passing a limit only warns: an amber chip "Vượt giới hạn RAM" or "Vượt giới hạn CPU" on the card, a watchdog finding and one notification. A limit never stops or freezes anything. Limits work for sessions on this computer (job usage, S-VM-4) and on remote hosts (the session tree of S-UB-10).
-- **S-UB-12** Remote terminal tuning (tmux). The app's own tmux sessions start with `window-size latest`, the status line off and a history of 50 000 lines. In a remote tmux terminal:
+- **S-UB-12** Remote terminal tuning (tmux). The app's own tmux sessions start with `window-size latest`, the status line off, a history of 50 000 lines, RGB colour (`terminal-features`) and `allow-passthrough on` (both set quietly, so an older tmux still starts; S-TM-6). The program in the pane gets `COLORTERM=truecolor`, and an agent starts below a screen of blank rows, so its input begins on the bottom row *(amended 30/11/2026, M20-T24)*. In a remote tmux terminal:
   - The wheel and the scroll bar scroll tmux's history through copy mode when the pane shows its normal screen. On the alternate screen they go to the program, and any key leaves copy mode.
   - **Xoá lịch sử cuộn** (terminal menu and Ctrl K, two presses) clears tmux's history and the xterm scrollback and keeps the screen.
   - **Chọn chữ không cần Shift** (Settings › Terminal, default on) makes the terminal ignore a program's requests for mouse reporting, so a drag selects text. When it is off, Shift-drag selects as before.
   Docker container sessions get the same.
-- **S-UB-13** SSH resilience. A remote Terminal session that drops while attached (SSH exit 255, or a non-zero WSL exit, S-VM-11) reconnects by itself after 5, 15, 30 and 60 s, then every 60 s for up to 30 minutes. It only attaches: `has-session` comes first and nothing is ever created. The card shows "Mất kết nối · tự nối lại sau n s" with Thử ngay and Dừng tự nối. Retrying stops when the tmux session is gone (the session is then ended or lost, S-UB-2), when the user stops, sleeps or deletes the session, or when Settings › Hosts › Tự kết nối lại (default on) is off. After an app restart nothing reconnects by itself (S-VM-11). A watched host whose probe process (S-VM-7) is running but has sent no block for 30 s, or two unreadable blocks in a row, shows "Đã kết nối nhưng không có dữ liệu". Its button **Đóng và mở lại** ends that probe process and starts a fresh one. One host runs at most 4 one-shot remote commands at a time. User actions go first: opening a session, a restore, the reboot check, a watchdog action, a Changes refresh the user asked for. A background read (health, watchdog scan, status poll) that has waited longer than its own period is skipped, never queued twice. Terminal attaches do not count toward the 4.
+- **S-UB-13** SSH resilience. A remote Terminal session that drops while attached (SSH exit 255, or a non-zero WSL exit, S-VM-11) reconnects by itself after 5, 15, 30 and 60 s, then every 60 s for up to 30 minutes. It only attaches: `has-session` comes first and nothing is ever created. The line under the terminal (S-VI-5) shows "Mất kết nối · tự nối lại sau n s" with Thử ngay and Dừng tự nối *(amended 30/11/2026, M20-T10)*. While it reconnects by itself the session is grey, not "needs you" (S-GL-7); the last screen stays, dimmed to 60 % with no cursor, and keys are not sent. Once retrying stops, or after an app restart, it needs you. Retrying stops when the tmux session is gone (the session is then ended or lost, S-UB-2), when the user stops, sleeps or deletes the session, or when Settings › Hosts › Tự kết nối lại (default on) is off. After an app restart nothing reconnects by itself (S-VM-11). A watched host whose probe process (S-VM-7) is running but has sent no block for 30 s, or two unreadable blocks in a row, shows "Đã kết nối nhưng không có dữ liệu". Its button **Đóng và mở lại** ends that probe process and starts a fresh one. One host runs at most 4 one-shot remote commands at a time. User actions go first: opening a session, a restore, the reboot check, a watchdog action, a Changes refresh the user asked for. A background read (health, watchdog scan, status poll) that has waited longer than its own period is skipped, never queued twice. Terminal attaches do not count toward the 4.
 - **S-UB-14** SSH key helper. Settings › Hosts › **Tạo khoá SSH** makes an ed25519 key with Windows OpenSSH's `ssh-keygen`:
   - the key lives in the app data folder `ssh/` and is checked to be readable by the current user only, otherwise refused and deleted;
   - it has no passphrase, because BatchMode cannot ask for one (S-VM-7). This is an accepted risk (CEO, 21/11/2026): anything that runs as the current Windows user, or an administrator, can read the key and log in to every host that trusts it. The helper says so before it creates the key, and the user can remove the key's line from `authorized_keys` to revoke it;
@@ -595,7 +597,7 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - ◆ = needs you;
   - ✕ = error;
   - ✓ = done;
-  - ○ = starting, sleeping, exited, or waiting (seen).
+  - ○ = starting, sleeping, exited, waiting (seen), or reconnecting by itself.
 
   It is the same everywhere (sidebar, header, split pane, queue, palette, status bar). The shape alone tells the state, so it still reads under forced colours or colour blindness.
 - **S-VI-3** Mono.
@@ -612,6 +614,7 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - Every session body ends with one mono line "host · folder · branch".
   - In Chat it is the first line of the composer; in Terminal it is under the terminal.
   - Its right side shows the live activity, a state message, or the context use.
+  - In Terminal its right side shows "Tìm Ctrl+F", which opens find. A state message (reconnecting, exited, a key not sent, a frozen process, the clear-history confirmation, a terminal that did not open) takes its place, one at a time, with at most two buttons. Nothing is drawn as a band above or under the terminal. *(30/11/2026, M20-T10)*
   - Every turn ends with a receipt line: duration, commands, files, tokens, and cost when the agent reports it.
 - **S-VI-6** Status ledger.
   - The status bar is one mono line of segments.
@@ -620,7 +623,7 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - A segment with nothing to show is hidden.
 - **S-VI-7** Terminal colours.
   - The terminal is dark in both themes, with the palette of Appendix A.
-  - `file:line` in the output of a session on this computer is a link that opens VS Code at that line (Ctrl+click).
+  - `file:line` in the output of a terminal session is a link that opens VS Code at that line (Ctrl+click): on this computer with `code -g`; on a WSL, SSH or Docker host with VS Code Remote, for a file in the host's work folder (S-VM-13; Docker best effort). *(amended 30/11/2026, M20-T11)*
 - **S-VI-8** Words.
   - The interface uses the terms in `docs/design/GLOSSARY.md`.
   - A test fails on:
@@ -673,12 +676,29 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - A single subagent keeps its card, which also shows its time and tokens.
   - A number the agent does not report is left out. Claude Code reports all of them; Codex subagents follow in
     M23-T01.
+- **S-VI-16** Terminal frame (terminal redesign draft 2, approved 30/11/2026).
+  - The terminal sits between the header (S-VI-10) and the prompt line (S-VI-5), on `--terminal-bg`, with no border or radius.
+  - Its text is inset 12 / 8 / 4 / 20 px (top, right, bottom, left) unless the user set a padding. Rows sit at the bottom, and the leftover part of a row goes above row 1.
+  - A 2px `--ring` top edge shows while focus came from the keyboard (Highlight under forced colours).
+  - The contrast floor is 4.5:1 in both themes unless the user set one. The cursor never blinks under reduced motion.
+  - Nothing tints, rings or covers the terminal to show a state. Needs-you shows in the header, the sidebar and the status bar.
+  - Claude Code keeps its own colour theme; the app never changes the user's Claude settings for it.
+- **S-VI-17** Font picker with Vietnamese first (asked 30/11/2026).
+  - The app font (Giao diện) and the terminal font (Terminal) are picked from the fonts installed on this PC. A typed name still works and is saved as typed.
+  - Fonts that have all 134 Vietnamese letters come first; the others sit under "Thiếu dấu tiếng Việt".
+  - The terminal list shows monospace fonts only, unless "Hiện mọi phông" is on.
+  - The bundled font (JetBrains Mono for the terminal, Geist for the app) is listed first, marked "Đi kèm app", and always follows the chosen font as its fallback: a missing letter shows in the bundled font, never as a box.
+  - A preview shows "Ẫ ỗ ữ ặ" and "0O 1lI" in the chosen font, size and line height, at the terminal's row height.
+  - A font that lacks letters, or a typed name that is not installed, shows one line naming the fallback.
+- **S-VI-18** New terminal font defaults (asked 30/11/2026).
+  - Defaults: JetBrains Mono, 13px, and a line height that gives 20px rows at 100 % scaling.
+  - A terminal block stored before this change is upgraded once: "Cascadia Mono, Consolas, monospace" becomes JetBrains Mono, and line height 1.0 becomes the new default. Every other value is kept. After the upgrade, an explicit choice of the old values is kept.
 
 Amended by this section:
 - S-SH-1: the title bar of M20-T05: 40px; the command box with Ctrl+K; on the right the needs pill, Settings and the window controls; the theme is changed in Settings › Giao diện and the palette.
 - S-SH-2: the top bar is 40px.
 - S-TEAM-4: the title-bar pill reads 'n cần bạn' (the words of S-VI-6).
-- S-GL-7: the glyphs of S-VI-2.
+- S-GL-7: the glyphs of S-VI-2; grey while a lost connection reconnects by itself (M20-T10); a guessed state says so in its tooltip (M20-T24).
 - S-CH-1: the header of S-VI-10.
 - S-CH-2:
   - the prompt block replaces "user bubbles right";
@@ -693,6 +713,12 @@ Amended by this section:
 - S-TM-4: plus `file:line` links.
 - S-SE-1: the groups of S-VI-12.
 - S-UX-9: implemented by M20-T05.
+- S-TM-3: the exit is said in the prompt line (M20-T10).
+- S-UB-12: RGB colour, `COLORTERM`, passthrough and blank rows before the agent (M20-T24).
+- S-UB-13: the reconnect notice sits in the prompt line and is grey while it retries (M20-T10).
+- S-TEAM-13: a remote Claude terminal gets `--settings` with S-TM-6's hooks (M20-T24).
+- S-SE-3: the terminal font default and line height (S-VI-18).
+- S-SE-8: the app font is picked from a list (S-VI-17).
 
 ## 27. Freeze resilience (M21, 26/11/2026)
 
