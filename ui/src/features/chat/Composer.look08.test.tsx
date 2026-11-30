@@ -26,6 +26,10 @@ test("key_hints_only_while_typing", async () => {
   expect(container.querySelector(".composer > .cstate")).toBeNull();
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "next message" } });
   expect(container.querySelector(".composer > .cstate")).toHaveTextContent(/Enter/);
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-run"]!, state: "waiting_input" }));
+  expect(container.querySelector(".composer > .cstate")).toBeNull();
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-run"]!, state: "working" }));
+  expect(container.querySelector(".composer > .cstate")).toHaveTextContent(/Enter/);
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
   expect(container.querySelector(".composer > .cstate")).toBeNull();
 });

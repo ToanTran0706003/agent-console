@@ -33,6 +33,7 @@
   font: 400 12px/20px var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+.cchip-context .cchip-text { font-weight: 400; }
 .ctools .send { width: 30px; height: 30px; }
 .ctools .send.stop .i { width: 10px; height: 10px; }
 .ctools .cchip { height: 24px; background: var(--hover-fill); }

@@ -13,6 +13,18 @@ const request = (): TranscriptItem => ({ seq: 1, at: new Date(Date.now() - 12000
   choices: [{ type: "allow_always" }, { type: "deny", reason: null }],
 } });
 
+// S-CH-7: non-command tools are used; shell commands are run.
+test.each([["Bash", { command: "echo hello" }, "wants to run"], ["Edit", { file_path: "note.txt" }, "wants to use"]])(
+  "permission_header_describes_%s", async (tool, input, wording) => {
+    const item = request();
+    if (item.event.type !== "permission_requested") throw new Error("wrong fixture");
+    item.event.tool = tool as string;
+    item.event.input = input;
+    const { container } = renderWithApi(<PermissionCard sessionId="s-perm" request={item} />);
+    await act(async () => {});
+    expect(container.querySelector(".ph")).toHaveTextContent(wording as string);
+  });
+
 // S-VI-5, S-CH-7
 test("permission_card_keeps_keys_reason_countdown", async () => {
   const { container } = renderWithApi(<PermissionCard sessionId="s-perm" request={request()} />);

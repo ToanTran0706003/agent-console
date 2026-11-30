@@ -6,7 +6,6 @@ import { useApi } from "../../ipc/context";
 import { describeError, type DescribedError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useCommands } from "../../state/commands";
-import { useHosts } from "../../state/hosts";
 import { useTranscript } from "../../state/transcript";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
@@ -16,7 +15,7 @@ import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { PromptLine } from "../../ui/PromptLine";
+import { PromptLine, usePromptLocation } from "../../ui/PromptLine";
 import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { ContextChip } from "./AgentControls";
@@ -63,7 +62,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
   const t = useT();
   const api = useApi();
   const session = useSessions(s => s.byId[id]);
-  const host = useHosts(s => s.hosts.find(h => h.id === session?.host_id));
+  const location = usePromptLocation(id);
   const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
   const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
   const sending = useUnsent(s => !!s.sendingBySession[id]);
@@ -235,8 +234,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
       <PendingSend sessionId={id} placement="queue" />
       <QueueCards sessionId={id} onEdit={edit} />
       <div className="compose">
-      <PromptLine host={host?.name ?? session?.host_id ?? ""} dir={session?.worktree?.path ?? session?.cwd ?? ""}
-        branch={session?.worktree?.branch ?? null} right={sending
+      <PromptLine {...location} right={sending
           ? <PendingSendStatus sessionId={id} busy={busyHint} />
           : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} kind="state" />
           : session?.state === "working" ? <LiveActivity sessionId={id} />
@@ -306,7 +304,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
           </Tooltip>
         } />
       </div>
-      {text.trim() ? <HintLine sessionId={id} kind="keys" /> : null}
+      {text.trim() && running ? <HintLine sessionId={id} kind="keys" /> : null}
     </div>
   );
 }

@@ -42,7 +42,7 @@
 .prompt-activity, .pending-send-status { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .prompt-activity { white-space: nowrap; }
 .prompt-elapsed { width: 5ch; font-variant-numeric: tabular-nums; }
-.pending-send-status [role="status"] { min-width: 0; max-width: clamp(80px, 15vw, 160px); overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.pending-send-status [role="status"] { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .pending-send-status button { flex: none; }
 .compose textarea::placeholder {
   color: var(--muted-foreground);

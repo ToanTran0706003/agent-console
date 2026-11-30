@@ -85,7 +85,7 @@ function Answered(props: { request: Asked; asked: string; resolved: Answer }) {
         <span className="request-answer-label" title={`${label} · ${request.tool}${shown ? ` · “${shown}”` : ""}`}>
           {`${label} · ${request.tool}${shown ? ` · “${shown}”` : ""}`}
         </span>
-        {typeof command === "string" ? <code title={command}> · {command}</code> : null}
+        {typeof command === "string" ? <> · <code title={command}>{command}</code></> : null}
       </span>
     </div>
   );
@@ -188,7 +188,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
     }} aria-label={plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}>
       <div className="ph">
         <StateGlyph visual="attention" size={12} />
-        <b>{plan !== null ? t("plan.needs", { agent: agentName }) : t("look08.permission", { agent: agentName })}</b>
+        <b>{plan !== null ? t("plan.needs", { agent: agentName }) : t(typeof ask.input === "object" && ask.input !== null && typeof (ask.input as { command?: unknown }).command === "string" ? "look08.permission" : "look08.permissionUse", { agent: agentName })}</b>
         {plan === null ? <code className="perm-tool">{ask.tool}</code> : null}
         <Countdown deadline={ask.deadline} startedAt={request.at} labelKey="perm.countdown" />
       </div>
