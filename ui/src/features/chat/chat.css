@@ -23,31 +23,36 @@
 .chi {
   display: flex;
   flex: 1 1 0;
-  flex-direction: column;
-  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 116px;
 }
+.chi > .tooltip-trigger { min-width: 0; }
 .ct {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: 116px;
 }
+.chi > .tooltip-trigger { flex: 1 1 0; }
+.chi .th { min-width: 96px; }
 .th {
   flex: 1;
   min-width: 0;
   margin: 0;
   overflow-x: clip;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 20px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ct > .tooltip-trigger {
-  flex: 0 1 auto; /* the state sits right after the title, never pushed to the far edge */
+  flex: 0 1 auto; /* the title can truncate while the state glyph keeps its width */
   min-width: 0;
   display: block;
 }
+.ct > .tooltip-trigger:first-child { flex: none; }
 .ch-state {
   display: inline-flex;
   flex: none;
@@ -79,34 +84,15 @@
   overflow-x: clip;
   color: var(--muted-foreground);
   font-size: 12px;
+  font-family: var(--font-mono);
   line-height: 16px;
   white-space: nowrap;
 }
-.cst > .tooltip-trigger {
-  min-width: 0;
-  max-width: 100%;
-}
-.brpill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 320px;
-  padding: 0 6px;
-  overflow-x: clip;
-  border-radius: 4px;
-  background: var(--muted);
-  color: var(--foreground);
-  font: 400 12px/16px var(--font-mono);
-}
-.brpill > span {
+.cst > span:last-child {
   min-width: 0;
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.brpill .i {
-  flex: none;
-  color: var(--muted-foreground);
 }
 .agpill {
   flex: none;
@@ -115,6 +101,24 @@
 }
 .ch-details {
   flex: none;
+}
+.ch .btn-ghost { border-color: transparent; }
+@media (forced-colors: active) {
+  .ch .btn-ghost { border-color: ButtonText; }
+}
+.ch > .tooltip-trigger { flex: none; }
+.ch-need, .ch-need [role="status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.ch-need { flex: none; font-size: 12px; color: var(--agent-question-text); }
+.ch-need [role="timer"] { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.ch-dev { color: var(--link); font-family: var(--font-mono); }
+.ch-code .ch-code-label { display: inline; }
+@media (max-width: 1279px) {
+  .ch-code .ch-code-label { display: none; }
 }
 .ch-details[aria-pressed="true"] {
   background: var(--accent);

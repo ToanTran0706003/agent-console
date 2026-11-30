@@ -5,6 +5,7 @@ import type { TeamView } from "../../bindings/TeamView";
 import { FakeApi } from "../../ipc/fake";
 import { teamSeed } from "../../ipc/seed";
 import { useSessions } from "../../state/sessions";
+import { useUi } from "../../state/ui";
 import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useWatchdog } from "../hosts/Watchdog";
@@ -17,7 +18,7 @@ afterEach(() => { vi.restoreAllMocks(); useWatchdog.setState({ reports: {} }); }
 
 async function details(api = new FakeApi()) {
   renderWithApi(<DetailsPane sessionId="s-run" />, api);
-  await act(async () => { await useSessions.getState().load(api); });
+  await act(async () => { await useSessions.getState().load(api); useUi.getState().setDetailsTab("details"); });
   return within(await screen.findByRole("group", { name: "Giới hạn tài nguyên" }));
 }
 

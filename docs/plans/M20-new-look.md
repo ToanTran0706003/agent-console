@@ -747,6 +747,8 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
 
 ### Task M20-T09 (U): Session header and Details pane
 
+> VERIFIED (30/11/2026): CEO APPROVED product `a31e08ca` (review `work/ceo-phong-cach/m20-t09-review-r1.md`). Full UI r3 exit 0: 297/297 tracked files, 3724 tests PASS (184.19s), scripts 18 PASS, TRACE 323 and typecheck PASS. Final screenshots `agent-console-files/screenshots/30-11/M20/T09/r6`: all 120 personally viewed at 1440/1280/960, vi/en, light/dark; three self-reviews in `work/m21u/m20-t09-dev.md`. RED and prior failing raw logs retained. Extra integration paths `ChatView.test.tsx`, `QuestionCard.test.tsx`, `changesShortcut.test.tsx` and `SessionCard.devserver.test.tsx` adapt approved metadata/default-tab behavior and timer scope; assertions remain. Known timer limit: metadata edits restart the wait; an exact `needs_since` is outside this task. Native IME, screen-reader speech and actual SSH/editor launch were not tested.
+
 > NOTE (CEO rulings 30/11/2026 20:00 and 20:09, BOARD; recorded with the T10/T11/T23/T24 plan amendments):
 > 1. The header's VS Code button calls `api.hostOpenVscode(session.host_id, worktree.path)` for a session on a WSL,
 >    SSH or Docker host: the host panel's M11 command and eligibility (`HostPanel.tsx:83`). `api.openInEditor` is
@@ -783,13 +785,13 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
   - Tabs are 48px and underlined (T03).
   - Each section has a `.section-label` heading and a rule; `dl` uses 88px / 1fr.
 
-- [ ] **Failing tests** (`// S-VI-10`, `// S-DT-2`, `// S-CH-1`):
+- [x] **Failing tests** (`// S-VI-10`, `// S-DT-2`, `// S-CH-1`):
   - `header_opens_vs_code`;
   - `header_lists_this_sessions_dev_servers`;
   - `no_dev_server_no_link`;
   - `details_opens_on_changes`;
   - `need_text_in_header`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/chat/ChatHeader src/features/details`
   - `npm run check`
 

@@ -5,6 +5,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useLedger } from "../../state/ledger";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
+import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { LedgerReviewDialog } from "../ledger/LedgerReviewDialog";
 import { DetailsPane } from "./DetailsPane";
@@ -23,6 +24,7 @@ async function renderDetails(sessionId: string, api = new FakeApi()) {
   const result = renderWithApi(<Harness sessionId={sessionId} />, api);
   await act(async () => {
     await Promise.all([useProjects.getState().load(api), useSessions.getState().load(api)]);
+    useUi.getState().setDetailsTab("details");
   });
   return result;
 }
