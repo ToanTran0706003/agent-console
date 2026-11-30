@@ -9,10 +9,13 @@ import { sessionsListReady, useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTeam } from "../../state/team";
 import { useUsage } from "../../state/usage";
+import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { ChipLabel } from "../../ui/ChipLabel";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { StateGlyph } from "../../ui/StateGlyph";
+import { NeedsQueue } from "../needs/NeedsQueue";
 import { providerChip, sessionCounts } from "./chips";
 import { UsagePopover } from "./UsagePopover";
 import { MonitorChips } from "./MonitorChips";
@@ -22,10 +25,8 @@ import "./statusbar.css";
 const NEXT: Record<KeepAwake, KeepAwake> = { auto: "on", on: "off", off: "auto" };
 
 /**
- * The 24 px bar at the bottom (S-ST-1/2). Left: a chip per provider with its highest usage ("Claude 82%"), amber from 80 %
- * and red from 100 %; a provider with no reading yet shows "—" and a tooltip saying why; a press opens every account's
- * numbers. Right: Keep awake, which cycles on click and is applied by the
- * core (`PowerSink`), and "N working · M need you".
+ * The 24 px ledger (S-VI-6, S-UX-9). Provider usage opens account details; keep-awake cycles its setting;
+ * separate running/error counts open the grid, and needs-you opens the existing queue.
  */
 export function StatusBar() {
   const t = useT();
@@ -84,10 +85,9 @@ export function StatusBar() {
                   setOpen(o => (o?.provider === provider ? null : { provider, anchor }));
                 }}
               >
-                <Icon name="activity" size={12} />
-                {name}
+                <Icon name={provider} size={12} />{name}
                 {chip
-                  ? <><span className={`usage-dot ${chip.level}`} aria-hidden="true" /><span className="sbi-percent">{percent}%</span></>
+                  ? <><span className="provider-track" aria-hidden="true"><i className={chip.level} style={{ width: `${Math.min(100, chip.percent)}%` }} /></span><span className="sbi-percent">{percent}%</span></>
                   : <span className="sbi-percent">{t("status.p8.noUsageMark")}</span>}
               </button>
             </Tooltip>
@@ -98,12 +98,17 @@ export function StatusBar() {
       <div className="slot" data-slot="right">
         <Tooltip content={awakeLabel} side="top">
           <button type="button" className="btn btn-ghost btn-xs sbi sbi-awake" aria-label={awakeLabel} onClick={() => void cycleAwake()}>
-            <Icon name="zap" size={12} />
-            <ChipLabel value={awakeValue} options={(["auto", "on", "off"] as const).map(value => t(`status.p8.awake.${value}`))} />
+            <ChipLabel value={awakeLabel} options={(["auto", "on", "off"] as const).map(value => t("status.p8.awakeLabel", { value: t(`status.p8.awake.${value}`) }))} />
           </button>
         </Tooltip>
         {statusbar.show_monitor && <MonitorChips />}
-        {sessionsReady && counts.working + counts.needYou > 0 ? <Tooltip content={t("status.counts", counts)} side="top"><span className="sbi static" aria-label={t("status.counts", counts)}><ChipLabel value={t("status.counts", counts)} options={[t("status.counts", { working: 99, needYou: 99 })]} /></span></Tooltip> : null}
+        {sessionsReady && counts.working > 0 && <button type="button" className="sbi sbi-count" onClick={() => useUi.getState().openGrid("running")}>
+          <StateGlyph visual="work" size={12} /><span>{t("look05.working", { n: counts.working })}</span>
+        </button>}
+        {sessionsReady && counts.errors > 0 && <button type="button" className="sbi sbi-count" onClick={() => useUi.getState().openGrid("errors")}>
+          <StateGlyph visual="fail" size={12} /><span>{t("look05.errors", { n: counts.errors })}</span>
+        </button>}
+        <NeedsQueue trigger="ledger" />
       </div>
       {open && shown(open.provider) ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
     </footer>

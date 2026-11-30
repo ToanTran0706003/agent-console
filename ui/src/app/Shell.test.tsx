@@ -137,13 +137,18 @@ test("saved settings apply on start: language, theme and collapsed sidebar", asy
 });
 
 // S-GL-2, S-SH-1
-test("theme button cycles system, light, dark and saves each choice", async () => {
+test("titlebar opens Settings and Appearance saves each theme choice", async () => {
   const { api, user } = renderWithApi(<App />);
-  const button = await screen.findByRole("button", { name: /^Chủ đề:/ });
-  await user.click(button);
-  await user.click(button);
+  const titlebar = await screen.findByRole("banner");
+  await user.click(within(titlebar).getByRole("button", { name: "Cài đặt" }));
+  await user.click(await screen.findByRole("button", { name: "Giao diện" }));
+  const themes = await screen.findByRole("radiogroup", { name: "Chủ đề" });
+  await user.click(within(themes).getByRole("radio", { name: "Sáng" }));
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ theme: "light" }] }));
+  await user.click(within(themes).getByRole("radio", { name: "Tối" }));
   await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
-  await user.click(button);
+  await user.click(within(themes).getByRole("radio", { name: "Theo hệ thống" }));
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ theme: "system" }] }));
   const saved = api.calls.filter(c => c.name === "settingsSet").map(c => c.args[0]);
   expect(saved).toEqual([{ theme: "light" }, { theme: "dark" }, { theme: "system" }]);
 });
@@ -156,7 +161,7 @@ test("search pill opens the palette; Split view and Settings switch the view", a
   await user.click(screen.getByRole("button", { name: "Xem song song" }));
   expect(useUi.getState().view).toBe("grid");
   expect(screen.getByRole("button", { name: "Xem song song" })).toHaveAttribute("aria-current", "page");
-  await user.click(screen.getByRole("button", { name: "Cài đặt" }));
+  await user.click(within(screen.getByRole("navigation", { name: "Thanh bên" })).getByRole("button", { name: "Cài đặt" }));
   expect(useUi.getState().view).toBe("settings");
 });
 

@@ -505,7 +505,7 @@ Approved by the user on 23/11/2026; plan `docs/plans/M18-work-ux.md`. Each item 
 - **S-UX-6** Toasts (amends S-NT-1). One toast per session: a newer one replaces the older (same tag), in the popup and the Action Center, and a session that no longer needs you removes its toast. The title names the project and the session; the body says what is asked ("Muốn chạy: npm test", "Hỏi: …", "Đã xong lượt", "Gặp lỗi: …"), unless Settings › Thông báo hides request text. When a session starts needing you and the window is not focused, the taskbar button flashes; its overlay shows the needs-you count (1–9, 9+). Settings: sound (off by default) and quiet hours (popup, sound and flash off; the toast still goes to the Action Center). Focusing the app after a toast never switches session by itself: the title bar offers "↩ Mở <title>" for 10 s. A click on the toast that opens its session from the Action Center needs a dependency approval (`tauri-plugin-deep-link`) and is not in M18.
 - **S-UX-7** Palette (amends S-PA-1, S-PA-2). Every group ranks by an in-house fuzzy score (word starts and runs count more; accents and `đ` folded) and bolds the matched characters. With a session open a group **Phiên này** offers its commands (Ngủ / Đánh thức, Mở terminal, Mở trong VS Code, Mở thư mục, Sao chép nhánh, Sao chép đường dẫn, Đến việc cần bạn tiếp theo); **Gần đây** lists the last 5 actions run from the palette; Theme offers Sáng, Tối and Theo hệ thống; choosing a project expands it, scrolls the sidebar to it and focuses it.
 - **S-UX-8** Shortcut hints (amends S-GL-4). Every hint that names a key (title bar pill, empty state, palette footer, Create, composer hint line, tooltips) reads the live binding; an unbound action shows no key.
-- **S-UX-9** Status bar (amends S-ST-2). "3 đang chạy · 2 cần bạn · 1 lỗi": each part is a button (Split view filtered Running; the "Cần bạn" queue; Split view with the errors first); errors are counted apart; a zero part is hidden. A chip "Hôm nay ≈ 0,84 US$" sums the cost the agents reported today (local day) across sessions, says it is an estimate and which agents report no cost, and opens Settings › Thống kê.
+- **S-UX-9** Status bar (amends S-ST-2). "3 đang chạy · 2 cần bạn · 1 lỗi": each part is a button (Split view filtered Running; the "Cần bạn" queue; Split view with the errors first); errors also have their own count; the needs-you part is the queue's count of S-TEAM-4, errors included; a zero part is hidden. A chip "Hôm nay ≈ 0,84 US$" sums the cost the agents reported today (local day) across sessions, says it is an estimate and which agents report no cost, and opens Settings › Thống kê.
 - **S-UX-10** Team (amends S-TEAM-3, S-TEAM-5, S-TEAM-12). `team_status` gives the lead each worker's branch, worktree, base, commits ahead, last commit and changed-file count, and the worker tile shows them. The lead has a sixth tool, `team_diff` (diffstat and a capped patch of a worker's branch against its base). A worker tile has **Xem diff** and **Gộp vào phiên chính…**: two presses, refused while the lead's worktree is dirty, the lead or worker is working, or the branch head moved since the dialog; `git merge --no-ff` in the lead's worktree, aborted with the conflicting files listed on a conflict; never pushed, the branch kept. `team_send` reaches a Terminal worker by bracketed paste once it is idle, at most once. The team view is named **Bảng nhóm** / **Team board**.
 - **S-UX-11** Changes review (amends S-CG-1, S-CG-2). **Xem tất cả** stacks every changed file's diff in the main area, with folding sticky headers and "Đã xem" per file. A line comment (gutter button or `c`) collects into "N nhận xét · Gửi cho agent", which puts one message (path:line, up to 20 lines of context, the text) into the composer; the user sends it. Each hunk of a modified text file can be staged or unstaged alone; a hunk that changed since it was shown is refused and the diff reloads; the working tree is never touched.
 - **S-UX-12** Transcript (amends S-CH-2). Ctrl+F finds in the transcript (messages, tool names and commands, notices) with a count, next/previous and highlight. Each message has **Sao chép** (its Markdown); a user message has **Sửa và gửi lại**, which puts its text into the composer as a new message. Rewinding to a turn is not in M18 (no protocol support recorded).
@@ -615,8 +615,8 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - Every turn ends with a receipt line: duration, commands, files, tokens, and cost when the agent reports it.
 - **S-VI-6** Status ledger.
   - The status bar is one mono line of segments.
-  - Left: provider usage, then keep-awake.
-  - Right: this computer's CPU and RAM, then the S-UX-9 count buttons, then the solid needs-you block.
+  - Left: provider usage.
+  - Right: keep-awake, then this computer's CPU and RAM, then the S-UX-9 count buttons, then the solid needs-you block.
   - A segment with nothing to show is hidden.
 - **S-VI-7** Terminal colours.
   - The terminal is dark in both themes, with the palette of Appendix A.
@@ -675,6 +675,9 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
     M23-T01.
 
 Amended by this section:
+- S-SH-1: the title bar of M20-T05: 40px; the command box with Ctrl+K; on the right the needs pill, Settings and the window controls; the theme is changed in Settings › Giao diện and the palette.
+- S-SH-2: the top bar is 40px.
+- S-TEAM-4: the title-bar pill reads 'n cần bạn' (the words of S-VI-6).
 - S-GL-7: the glyphs of S-VI-2.
 - S-CH-1: the header of S-VI-10.
 - S-CH-2:

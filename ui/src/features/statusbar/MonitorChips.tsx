@@ -53,7 +53,7 @@ export function MonitorChips() {
   const description = [label, ...reasons].join(" · ");
   return <>
     <Tooltip content={description} side="top"><button type="button" className="btn btn-ghost btn-xs sbi sbi-monitor" aria-label={description} aria-haspopup="menu" aria-expanded={!!anchor} onClick={e => { const target = e.currentTarget; setAnchor(current => current ? null : target); }}>
-      <Icon name={reasons.length > 0 ? "alert" : "activity"} size={12} />
+      {reasons.length > 0 && <Icon name="alert" size={12} />}
       {metrics.map((metric, index) => <span key={metric.alert} className={`monitor-metric ${monitorLevel(metric.alert, snapshot, team, disk)}`}>
         {index > 0 && <span aria-hidden="true"> · </span>}<ChipLabel value={metric.text} options={[metric.longest]} />
       </span>)}

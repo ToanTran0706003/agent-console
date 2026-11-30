@@ -70,8 +70,8 @@ test("session_counts", () => {
     mkSession({ id: "6", state: "waiting_input", unread: true }),
     mkSession({ id: "7", state: "done" }),
   ];
-  expect(sessionCounts(sessions)).toEqual({ working: 2, needYou: 3 });
-  expect(sessionCounts([])).toEqual({ working: 0, needYou: 0 });
+  expect(sessionCounts(sessions)).toEqual({ working: 2, errors: 1, needYou: 3 });
+  expect(sessionCounts([])).toEqual({ working: 0, errors: 0, needYou: 0 });
 });
 
 test("the popover's reset line says when, says it is resetting when that time has passed, and is empty without a time", () => {

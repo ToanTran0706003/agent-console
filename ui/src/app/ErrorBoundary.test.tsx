@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
@@ -125,7 +125,7 @@ it("view crashes leave the sidebar usable across Chat, Settings and Split view",
   await screen.findByRole("navigation", { name: "Sidebar" });
   act(() => useUi.getState().openSession("s-run"));
   expect(await screen.findByText(/Chat render failed/)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Settings" }));
+  await user.click(within(screen.getByRole("navigation", { name: "Sidebar" })).getByRole("button", { name: "Settings" }));
   expect(await screen.findByText(/Settings render failed/)).toBeInTheDocument();
   expect(screen.queryByText(/Chat render failed/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Split view" }));
@@ -143,7 +143,7 @@ it("retries_chat_render_after_returning_from_settings", async () => {
   act(() => useUi.getState().openSession("s-run"));
   expect(await screen.findByText(/Chat render failed/)).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "Settings" }));
+  await user.click(within(screen.getByRole("navigation", { name: "Sidebar" })).getByRole("button", { name: "Settings" }));
   expect(screen.queryByText(/Chat render failed/)).not.toBeInTheDocument();
   chatFails = false;
   act(() => useUi.getState().closeSettings());

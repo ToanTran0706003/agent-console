@@ -9,6 +9,7 @@ import { MeetingView } from "../features/team/MeetingView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";
 import { DbSkeleton } from "../features/db/DbSkeleton";
 import { DetailsPane } from "../features/details/DetailsPane";
+import { detailsOverlays } from "../features/details/overlay";
 import { LedgerReviewDialog } from "../features/ledger/LedgerReviewDialog";
 import { useLedger } from "../state/ledger";
 import { SplitView } from "../features/grid/SplitView";
@@ -53,6 +54,13 @@ function AppBody() {
   const theme = useUi(s => s.theme);
   const language = useUi(s => s.language);
   const collapsed = useUi(sidebarIsCollapsed);
+  const sidebarWidth = useUi(s => s.sidebarWidth);
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const resize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
   const detailsOpen = useUi(s => s.detailsOpen);
   const view = useUi(s => s.view);
   const [dbOpened, setDbOpened] = useState(view === "db");
@@ -183,7 +191,7 @@ function AppBody() {
   // the Details column only exists beside an open chat (S-SH-2); elsewhere there is nothing to describe
   const showDetails = detailsOpen && view === "chat" && openSession !== undefined;
   return (
-    <div className={`app${collapsed ? " sidebar-collapsed" : ""}${showDetails ? " details-open" : ""}`}>
+    <div className={`app${collapsed ? " sidebar-collapsed" : ""}${showDetails ? " details-open" : ""}${showDetails && detailsOverlays(windowWidth, collapsed ? 60 : sidebarWidth) ? " details-overlay" : ""}`}>
       <BackgroundLayer />
       <SettingsEffects />
       {(view !== "settings" || settingsFailed) && <TitleBar />}
@@ -276,6 +284,6 @@ function ShellEmpty() {
     <h1>{t(noProjects ? "a2a.firstProject" : "shell.emptyTitle")}</h1>
     <p>{t(noProjects ? "a2a.firstProjectDescription" : projectsReady && sessionsReady ? "main.empty" : "shell.createSessionHint")}</p>
     <button type="button" className="btn btn-default btn-sm" onClick={() => noProjects ? useUi.getState().openDialog({ kind: "addProject" }) : useUi.getState().openCreate()}>{t(noProjects ? "sidebar.addProject" : "shell.newSession")}</button>
-    {noProjects ? null : <kbd className="kbd">Ctrl N</kbd>}
+    {noProjects ? null : <kbd className="kbd">Ctrl+N</kbd>}
   </div>;
 }

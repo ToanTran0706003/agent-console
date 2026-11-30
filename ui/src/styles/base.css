@@ -90,7 +90,7 @@ optgroup {
   /* the focus ring is an outline in the system's highlight colour, inside the box so no scroller cuts it */
   :focus-visible { outline: 2px solid Highlight !important; outline-offset: -2px !important; }
   /* a status dot, a usage bar, a project colour and a swatch are their colour */
-  :is(.sd, .usage-dot, .gf .d, .fl-dot, .ub, .pc, .settings-swatch) { forced-color-adjust: none; }
+  :is(.sd, .usage-dot, .gf .d, .fl-dot, .ub, .provider-track i, .pc, .settings-swatch) { forced-color-adjust: none; }
   /* a switch tells its state by its fill and where its thumb sits */
   .switch-thumb { background: CanvasText; }
   .switch[aria-checked="true"] { border-color: Highlight; background: Highlight; }

@@ -35,7 +35,7 @@ async function setup(api = new FakeApi(), risky = false) {
   return view;
 }
 async function openQueue(view: Awaited<ReturnType<typeof setup>>) {
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
+  await view.user.click(screen.getByRole("button", { name: "3 cần bạn" }));
   await screen.findAllByText("Bash · git push");
 }
 const current = () => screen.getAllByRole("group").find(row => row.getAttribute("aria-current") === "true")!;
@@ -82,13 +82,12 @@ test("title_bar_and_status_bar_show_the_same_count", async () => {
   await act(async () => useSessions.getState().load(view.api));
   const expectCounts = (n: number) => {
     const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
-    const label = status.querySelector(".sbi.static")!.getAttribute("aria-label")!;
-    const count = Number(label.match(/(\d+) cần bạn/)![1]);
-    expect(count).toBe(n);
-    expect(screen.getByRole("button", { name: `Cần bạn · ${count}` })).toBeInTheDocument();
+    const title = within(screen.getByRole("banner")).getByRole("button", { name: `${n} cần bạn` });
+    const ledger = within(status).getByRole("button", { name: `${n} cần bạn` });
+    expect(ledger.querySelector(".needs-count")!.textContent).toBe(title.querySelector(".needs-count")!.textContent);
   };
   expectCounts(3);
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
+  await view.user.click(within(screen.getByRole("banner")).getByRole("button", { name: "3 cần bạn" }));
   await view.user.click(await screen.findByRole("button", { name: "Cho phép" }));
   expectCounts(2);
   const reply = screen.getAllByRole("group").find(row => row.getAttribute("data-session-id") === "s-wait")!;
@@ -110,8 +109,8 @@ test.each(["o", "{Enter}"])("reply_has_only_open_and_leaves_queue_when_read: %s"
   expect(useUi.getState().currentSessionId).toBeNull();
   await view.user.keyboard(key);
   expect(useUi.getState().currentSessionId).toBe("s-wait");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Cần bạn · 2" })).toBeInTheDocument());
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 2" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "2 cần bạn" })).toBeInTheDocument());
+  await view.user.click(screen.getByRole("button", { name: "2 cần bạn" }));
   expect(screen.queryByText("Xong lượt, chờ bạn đọc")).toBeNull();
   expect(screen.getAllByRole("group")).toHaveLength(2);
 });
@@ -172,7 +171,7 @@ test("rows_render_before_peek_and_repeated_keys_answer_once", async () => {
   vi.spyOn(api, "sessionPeek").mockImplementation(id => id === "s-perm" ? new Promise(done => { resolve = done; }) : read(id));
   const view = await setup(api);
   act(() => useUi.getState().setHostFilter("another-host"));
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
+  await view.user.click(screen.getByRole("button", { name: "3 cần bạn" }));
   expect(screen.getAllByRole("group")).toHaveLength(3);
   expect(screen.getByText("Đang hỏi bạn")).toBeInTheDocument();
   await view.user.keyboard("ad");
@@ -239,7 +238,7 @@ test.each(["{Enter}", " "])("focus_follows_current_and_native_open: %s", async k
   await view.user.keyboard(key);
   expect(useUi.getState().currentSessionId).toBe("s-a2");
   expect(answers(view.api)).toHaveLength(0);
-  expect(screen.getByRole("button", { name: "Cần bạn · 3" })).not.toHaveFocus();
+  expect(screen.getByRole("button", { name: "3 cần bạn" })).not.toHaveFocus();
 });
 
 test("tab_to_deny_enter_answers_once_without_opening", async () => {
@@ -272,7 +271,7 @@ test.each(["toggle", "escape", "outside", "tab"])("close_focus_policy: %s", asyn
   const outside = document.createElement("button");
   outside.textContent = "Outside";
   view.container.append(outside);
-  const trigger = screen.getByRole("button", { name: "Cần bạn · 3" });
+  const trigger = screen.getByRole("button", { name: "3 cần bạn" });
   await openQueue(view);
   if (way === "toggle") await view.user.click(trigger);
   else if (way === "escape") await view.user.keyboard("{Escape}");
@@ -289,7 +288,7 @@ test.each(["toggle", "escape", "outside", "tab"])("close_focus_policy: %s", asyn
 test("english_labels_and_row_open_button", async () => {
   const view = await setup();
   act(() => setLanguage("en"));
-  await view.user.click(screen.getByRole("button", { name: "Needs you · 3" }));
+  await view.user.click(screen.getByRole("button", { name: "3 need you" }));
   const rows = screen.getAllByRole("group");
   expect(within(rows[1]!).getByText("Error · API Error: Connection error.")).toBeInTheDocument();
   expect(within(rows[2]!).getByText("Turn finished, waiting for you")).toBeInTheDocument();
@@ -325,7 +324,7 @@ test("question_item_ignores_a_and_d", async () => {
   const read = api.sessionPeek.bind(api);
   vi.spyOn(api, "sessionPeek").mockImplementation(async id => ({ ...await read(id), pending_permission: null }));
   const view = await setup(api);
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 3" }));
+  await view.user.click(screen.getByRole("button", { name: "3 cần bạn" }));
   await screen.findByText("Đang hỏi bạn");
   await view.user.keyboard("ad");
   expect(answers(api)).toHaveLength(0);
@@ -343,7 +342,7 @@ test.each(["o", "{Enter}"])("o_opens_the_session: %s", async key => {
 test("peeks_only_while_open_and_count_does_not_wait_for_peek", async () => {
   const view = await setup();
   expect(view.api.calls.filter(c => c.name === "sessionPeek")).toHaveLength(0);
-  const button = screen.getByRole("button", { name: "Cần bạn · 3" });
+  const button = screen.getByRole("button", { name: "3 cần bạn" });
   await openQueue(view);
   expect(view.api.calls.filter(c => c.name === "sessionPeek").map(c => c.args[0]).sort()).toEqual(["s-a2", "s-perm"]);
   await view.user.keyboard("{Escape}");
@@ -390,24 +389,24 @@ test("last_answer_keeps_empty_popover_until_escape", async () => {
   api.sessions.find(s => s.id === "s-a2")!.state = "done";
   api.sessions.find(s => s.id === "s-wait")!.unread = false;
   const view = await setup(api);
-  await view.user.click(screen.getByRole("button", { name: "Cần bạn · 1" }));
+  await view.user.click(screen.getByRole("button", { name: "1 cần bạn" }));
   await screen.findByText("Bash · git push");
-  const trigger = screen.getByRole("button", { name: "Cần bạn · 1" });
+  const trigger = screen.getByRole("button", { name: "1 cần bạn" });
   await view.user.click(screen.getByRole("button", { name: "Cho phép" }));
   expect(screen.getByText("Không có gì cần bạn")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Cần bạn · 0" })).toBe(trigger);
+  expect(screen.getByRole("button", { name: "0 cần bạn" })).toBe(trigger);
   expect(trigger.isConnected).toBe(true);
   const focus = vi.spyOn(trigger, "focus");
   await view.user.keyboard("{Escape}");
   expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   expect(screen.queryByRole("menu")).toBeNull();
-  expect(screen.queryByRole("button", { name: /Cần bạn ·/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /cần bạn/ })).toBeNull();
 });
 
 test.each(["vi", "en"] as const)("footer_has_one_pair_per_shortcut: %s", async language => {
   const view = await setup();
   act(() => setLanguage(language));
-  await view.user.click(screen.getByRole("button", { name: language === "vi" ? "Cần bạn · 3" : "Needs you · 3" }));
+  await view.user.click(screen.getByRole("button", { name: language === "vi" ? "3 cần bạn" : "3 need you" }));
   const footer = screen.getByRole("contentinfo");
   const pairs = [...footer.querySelectorAll("kbd")].map(kbd => kbd.parentElement!.textContent);
   expect(pairs).toEqual(language === "vi" ? ["A Cho phép", "D Từ chối", "N Tiếp", "O Mở", "Esc Đóng"] : ["A Allow", "D Deny", "N Next", "O Open", "Esc Close"]);
@@ -422,24 +421,24 @@ test("count_span_structure_stays_the_same_from_9_to_10", async () => {
   const session = api.sessions.find(s => s.id === "s-perm")!;
   await setup(api);
   act(() => useSessions.setState({ byId: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`need-${i}`, { ...session, id: `need-${i}` }])) }));
-  const button = screen.getByRole("button", { name: "Cần bạn · 9" });
+  const button = screen.getByRole("button", { name: "9 cần bạn" });
   const count = button.querySelector(".needs-count");
   expect(count).not.toBeNull();
   expect(count).toHaveTextContent("9");
   const structure = [...button.children].map(child => [child.tagName, child.className]);
   act(() => useSessions.getState().upsert({ ...session, id: "need-9" }));
-  expect(screen.getByRole("button", { name: "Cần bạn · 10" })).toBe(button);
+  expect(screen.getByRole("button", { name: "10 cần bạn" })).toBe(button);
   expect(button.querySelector(".needs-count")).toBe(count);
   expect(count).toHaveTextContent("10");
   expect([...button.children].map(child => [child.tagName, child.className])).toEqual(structure);
   expect(css).toMatch(/\.needs-count\s*\{[^}]*min-width:\s*2ch/);
-  expect(css).toMatch(/\.needs-count\s*\{[^}]*text-align:\s*start/);
+  expect(css).toMatch(/\.needs-count\s*\{[^}]*text-align:\s*end/);
   expect(css).not.toMatch(/\.needs-trigger\s*\{[^}]*min-width/);
 });
 
 test("trigger_primitive_and_full_row_title", async () => {
   const view = await setup();
-  const button = screen.getByRole("button", { name: "Cần bạn · 3" });
+  const button = screen.getByRole("button", { name: "3 cần bạn" });
   expect(button).toHaveClass("btn", "btn-ghost", "btn-sm", "needs-trigger");
   expect(css).toContain("font-variant-numeric: tabular-nums");
   expect(css).toContain("height: var(--h-field-compact)");
@@ -480,7 +479,7 @@ async function queueApp(requests: SpawnRequest[], { shell = false, ownItem = fal
     act(() => api.emit("team-changed", mkView({ lead_id: leadId, spawn_requests: next.filter(r => r.lead_id === leadId) })));
   };
   const open = async (count = requests.length + Number(ownItem)) => {
-    await view.user.click(screen.getByRole("button", { name: `Cần bạn · ${count}` }));
+    await view.user.click(within(shell ? screen.getByRole("banner") : document.body).getByRole("button", { name: `${count} cần bạn` }));
   };
   return { ...view, answer, open, setRequests, lead };
 }
@@ -594,9 +593,11 @@ test("spawn_item_is_counted_everywhere_the_queue_is", async () => {
   const requests = [spawn(false), spawn(false, "sr-2")];
   const view = await queueApp(requests, { shell: true, ownItem: true });
   const counts = (n: number) => {
-    expect(screen.getByRole("button", { name: `Cần bạn · ${n}` })).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: `${n} cần bạn` })).toBeInTheDocument();
     const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
-    expect(status.querySelector(".sbi.static")).toHaveAttribute("aria-label", expect.stringMatching(new RegExp(`${n} cần bạn`)));
+    const ledger = within(status).getByRole("button", { name: `${n} cần bạn` });
+    const title = within(screen.getByRole("banner")).getByRole("button", { name: `${n} cần bạn` });
+    expect(ledger.querySelector(".needs-count")!.textContent).toBe(title.querySelector(".needs-count")!.textContent);
     expect(document.querySelector('[data-testid="splitview-badge"]')).toHaveTextContent("1");
   };
   counts(3); await view.open(3);
@@ -660,9 +661,9 @@ test("spawn_request_arriving_and_leaving_while_open", async () => {
   await view.user.keyboard("a"); expect(view.answer).not.toHaveBeenCalled();
   view.setRequests([]);
   expect(screen.getByText("Không có gì cần bạn")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Cần bạn · 0" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "0 cần bạn" })).toBeInTheDocument();
   await view.user.keyboard("{Escape}");
-  expect(screen.queryByRole("button", { name: /Cần bạn ·/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /cần bạn/ })).toBeNull();
 });
 
 // T18-15 / S-TEAM-13: real startup, without manually hydrating useTeam.
@@ -677,12 +678,12 @@ test("queue_hydrates_spawn_requests_only_when_a_team_exists", async () => {
     const view = renderWithApi(<App />, api);
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
     if (team) {
-      expect(await screen.findByRole("button", { name: "Cần bạn · 1" })).toHaveAttribute("aria-expanded", "false");
+      expect(await within(screen.getByRole("banner")).findByRole("button", { name: "1 cần bạn" })).toHaveAttribute("aria-expanded", "false");
       expect(requests).toHaveBeenCalledTimes(1);
       await act(async () => Promise.resolve()); expect(requests).toHaveBeenCalledTimes(1);
     } else {
       expect(requests).not.toHaveBeenCalled(); expect(viewCall).not.toHaveBeenCalled();
-      expect(screen.queryByRole("button", { name: /Cần bạn ·/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /cần bạn/ })).toBeNull();
       const { useTeam } = await import("../../state/team"); expect(useTeam.getState().requests()).toEqual([]);
     }
     view.unmount();

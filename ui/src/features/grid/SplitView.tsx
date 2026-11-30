@@ -93,13 +93,23 @@ export function SplitView() {
   const sessionsReady = useSessions(sessionsListReady);
   const requests = useTeam(s => s.pending);
   const hostId = useUi(s => s.hostFilter);
-  const [filter, setFilter] = useState<GridFilter>("all");
+  const target = useUi(s => s.gridTarget);
+  const [appliedTarget, setAppliedTarget] = useState(target);
+  const [filter, setFilter] = useState<GridFilter>(target?.kind === "errors" ? "need" : target?.kind ?? "all");
+  const [errorsFirst, setErrorsFirst] = useState(target?.kind === "errors");
   const [limit, setLimit] = useState(GRID_PAGE);
   const [pageHost, setPageHost] = useState(hostId);
   const section = useRef<HTMLElement>(null);
   const focusId = useRef<string | null>(null);
   // the ring sits on a session (so it stays on it when the panes change places); `index` is where it goes when that session leaves
   const [cursor, setCursor] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
+  if (target && appliedTarget !== target) {
+    setAppliedTarget(target);
+    setFilter(target?.kind === "errors" ? "need" : target?.kind ?? "all");
+    setErrorsFirst(target?.kind === "errors");
+    setLimit(GRID_PAGE);
+    setCursor({ id: null, index: 0 });
+  }
   // Reset before committing: an effect would briefly peek the previous page size on the new host.
   if (pageHost !== hostId) {
     setPageHost(hostId);
@@ -108,9 +118,15 @@ export function SplitView() {
   }
   const all = useMemo(() => Object.values(byId), [byId]);
   const counts = useMemo(() => Object.fromEntries(GRID_FILTERS.map(f => [f, filterGrid(all, f, hostId).length])) as Record<GridFilter, number>, [all, hostId]);
-  const shown = useMemo(() => filterGrid(all, filter, hostId), [all, filter, hostId]);
+  const shown = useMemo(() => {
+    const list = filterGrid(all, filter, hostId);
+    return errorsFirst ? list.sort((a, b) => Number(b.state === "error") - Number(a.state === "error")) : list;
+  }, [all, filter, hostId, errorsFirst]);
   const visible = shown.slice(0, limit);
   const peeks = usePeeks(visible.map(s => s.id));
+  useLayoutEffect(() => {
+    if (target) useUi.setState({ gridTarget: null });
+  }, [target]);
   useLayoutEffect(() => {
     if (focusId.current === null) return;
     section.current?.querySelector<HTMLButtonElement>(`[data-session-id="${CSS.escape(focusId.current)}"] .gp-title`)?.focus();
@@ -129,6 +145,7 @@ export function SplitView() {
     setCursor({ id: visible[i]?.id ?? null, index: i });
   };
   const choose = (f: GridFilter) => {
+    setErrorsFirst(false);
     setFilter(f);
     setLimit(GRID_PAGE);
     setCursor({ id: null, index: 0 });

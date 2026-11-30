@@ -23,6 +23,7 @@ test("CPU popover preserves a single spike in a long history", async () => {
   api.seed.monitorHistory.local = Array.from({ length: 720 }, (_, i) => ({ ...sample, cpu_pct: i === 359 ? 100 : 0 }));
   renderWithApi(<StatusBar />, api);
   await flush();
+  expect(screen.getByRole("button", { name: /CPU/ }).querySelector("svg")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /CPU/ }));
   await flush();
   const points = screen.getAllByRole("img")[0]!.querySelector("polyline")!.getAttribute("points")!.split(" ");

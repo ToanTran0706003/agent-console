@@ -24,24 +24,27 @@ const ARM_MS = 5000;
 /** A session has one row, whatever it is asking; a spawn request has its own (a lead can have several, next to its own row). */
 const rowKey = (item: NeedItem) => item.kind === "spawn" ? `spawn:${item.requestId}` : `session:${item.sessionId}`;
 
-export function NeedsQueue() {
+type Trigger = "titlebar" | "ledger";
+
+export function NeedsQueue({ trigger = "titlebar" }: { trigger?: Trigger }) {
   const sessionsReady = useSessions(sessionsListReady);
-  return sessionsReady ? <LoadedNeedsQueue /> : null;
+  return sessionsReady ? <LoadedNeedsQueue trigger={trigger} /> : null;
 }
 
-function LoadedNeedsQueue(): JSX.Element {
+function LoadedNeedsQueue({ trigger }: { trigger: Trigger }): JSX.Element {
   const t = useT();
   const byId = useSessions(s => s.byId);
   const requests = useTeam(s => s.pending);
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const count = needsCount(Object.values(byId), requests);
+  const sessions = Object.values(byId);
+  const count = needsCount(sessions, requests);
   const label = t("needs.button", { n: count });
-  const [beforeCount, afterCount] = t("needs.button", { n: "{n}" }).split("{n}") as [string, string];
+  const countEnd = label.indexOf(" ");
   return <>
-    {(count > 0 || open) && <button ref={anchor} type="button" className="btn btn-ghost btn-sm needs-trigger" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) anchor.current?.focus({ preventScroll: true }); setOpen(!open); }}>
-      <Icon name="hand" size={14} />
-      <span>{beforeCount.trimEnd()}</span><span className="needs-count">{label.slice(beforeCount.length, label.length - afterCount.length)}</span>{afterCount}
+    {(count > 0 || open) && <button ref={anchor} type="button" className={`btn btn-ghost btn-sm needs-trigger needs-trigger-${trigger}`} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) anchor.current?.focus({ preventScroll: true }); setOpen(!open); }}>
+      <StateGlyph visual="attention" size={12} />
+      <span className="needs-count">{label.slice(0, countEnd)}</span>{label.slice(countEnd)}
     </button>}
     {open && <NeedsPopover byId={byId} requests={requests} anchor={anchor.current ?? undefined} onClose={() => setOpen(false)} />}
   </>;
