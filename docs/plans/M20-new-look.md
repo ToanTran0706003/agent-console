@@ -1124,6 +1124,8 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
 
 ### Task M20-T13 (U): New session dialog, palette, onboarding, confirm dialogs
 
+> NOTE (30/11/2026 caller integration): extra path `ui/src/app/sessionKeys.test.tsx` updates only three exact delete-button selectors after the required explicit action label becomes "Xoá phiên". The confirmation, pending-deletion and focus-restoration assertions remain; the exact task verification first failed at all three selectors. Other "Xoá" actions, including account removal, are unchanged.
+
 > NOTE (CEO ruling 30/11/2026 20:39, BOARD): UI-only preview A. A git project shows the known worktree root plus `/…`, never a predicted slug or unique leaf. The existing Tooltip says `look13.whereHint` (vi: "Phiên có thư mục riêng trong {root}; tên thư mục được đặt khi tạo."; en: "The session gets its own folder in {root}; the folder is named when it is created."). Folder projects show their exact folder with no unknown leaf or explanatory tooltip. Branch comes from the current BranchPlan only while a name or branch is entered; stale plans never carry across host/field changes. No Rust change or automatic remote preflight. Local CLI versions come from AppInfo; remote versions stay explicitly unknown. Existing Modal confirmations and onboarding keep their behavior; the single-session delete action becomes "Xoá phiên" / "Delete session".
 
 > NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (dialog Back). T03 does not add a variant.
