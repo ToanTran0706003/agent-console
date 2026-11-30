@@ -9,7 +9,7 @@
 .cw-in::-webkit-calendar-picker-indicator, .cw-in::-webkit-list-button { display: none !important; }
 .cw-ta { resize: none; }
 .cw-field > .cw-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
-.cw-lr > .cw-seg { width: 208px; display: grid; grid-template-columns: 1fr 1fr; }
+.cw-field > .cw-seg { width: 208px; display: grid; grid-template-columns: 1fr 1fr; }
 .cw-agrow { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1h); }
 .cw-agrow > .cw-setdef { align-self: flex-start; }
 .cw-def { display: flex; align-items: center; gap: var(--space-1h); min-height: var(--h-xs); color: var(--muted-foreground); font-size: 12px; line-height: 16px; cursor: pointer; }
@@ -32,6 +32,8 @@
 .cw-opt-sub { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); }
 .cw-opt-sub label { font-size: 13px; line-height: 18px; font-weight: 500; }
 .cw-foot { display: flex; flex: 1; flex-direction: column; align-items: flex-end; gap: var(--space-2); min-width: 0; }
+.cw-foot > .tooltip-trigger, .cw-preview { width: 100%; min-width: 0; }
+.cw-preview { border-block: 1px solid var(--border); }
 .cw-submit { width: 224px; font-variant-numeric: tabular-nums; }
 /* S-OPS-9: each host's load under Run on, one suggested; the selected host's row is marked.
    Two lines (name with Gợi ý or why, then the numbers) so CPU, RAM and disk all stay readable beside Dùng máy này. */

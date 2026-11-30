@@ -51,7 +51,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
           </button>
           <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void remove()}>
             <Icon name="trash" />
-            {t("session.deleteConfirm")}
+            {t("look13.deleteSession")}
           </button>
         </>
       }

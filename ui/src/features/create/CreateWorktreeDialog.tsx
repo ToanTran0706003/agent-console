@@ -21,6 +21,7 @@ import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import { Tabs } from "../../ui/Tabs";
 import { Tooltip } from "../../ui/Tooltip";
+import { PromptLine } from "../../ui/PromptLine";
 import { PriorAttemptsPanel } from "../ledger/PriorAttemptsPanel";
 import { CAN_SLEEP, runningWorkers } from "../sidebar/SessionMenu";
 import { BUSY } from "../sidebar/SleepConfirm";
@@ -389,8 +390,27 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     { key: "blank", label: t("agent.blank") },
   ];
 
+  // Preview the known container only; the core chooses the unique leaf when creating the session.
+  const repoPath = repo?.path ?? project?.root_path ?? "";
+  const separator = repoPath.includes("\\") ? "\\" : "/";
+  const join = (base: string, child: string) => base.replace(/[\\/]+$/, "") + separator + child;
+  const configuredRoot = project?.config.workflow.worktree_root ?? settings?.worktree_root;
+  let previewRoot = remote ? host?.work_root ?? "" : configuredRoot != null
+    ? /^[\\/]|^[a-z]:[\\/]/i.test(configuredRoot.trim()) ? configuredRoot.trim() : join(repoPath, configuredRoot.trim())
+    : join(repoPath.replace(/[\\/][^\\/]+[\\/]*$/, ""), ".worktrees");
+  if (!remote && settings?.worktree.nest_by_project) {
+    const projectPath = project?.kind === "group" ? repoPath : project?.root_path ?? "";
+    previewRoot = join(previewRoot, projectPath.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "");
+  }
+  const folder = project?.kind === "folder";
+  const previewDir = folder ? project.root_path : previewRoot ? previewRoot.replace(/[\\/]+$/, "") + (remote ? "/" : separator) + "…" : "";
+  const locationPreview = project && previewDir ? <div className="cw-preview" tabIndex={folder ? undefined : 0}>
+    <PromptLine host={host ? hostName(host) : t("host.local")} dir={previewDir} branch={folder || planInputKey === null ? null : plan?.branch ?? null} />
+  </div> : null;
+
   const footer = (
     <div className="cw-foot">
+      {folder ? locationPreview : locationPreview && <Tooltip content={t("look13.whereHint", { root: previewRoot })}>{locationPreview}</Tooltip>}
       <div className="cw-warn" role="status">{resourceWarning ? <>
         <Icon name="alert" size={14} />
         <div>
@@ -404,7 +424,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
       <button type="button" className="btn btn-default cw-submit" aria-busy={busy} disabled={busy || !project || blocked || cliBlocked || !remoteReady || (remote && !repo)} onClick={() => void submit()}>
         <Icon name="plus" size={16} />
         {busy ? t("create.creating") : resourceWarning && resourceArmed ? t("vm11.createAnyway") : t("create.submit")}
-        <kbd className="kbd" aria-hidden="true">Ctrl Enter</kbd>
+        <kbd className="kbd" aria-hidden="true">Ctrl+Enter</kbd>
       </button>
     </div>
   );
@@ -636,19 +656,20 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
             <p className="cw-help">{t("settings.g2.runSetupDescription")}</p>
           </div>}
 
+          {!blank && !remote && <div className="cw-field">
+            <div className="cw-lab">{t("look13.sessionType")}</div>
+            <Tabs<SessionMode> className="cw-seg" label={t("look13.sessionType")} value={mode} onChange={setModePick}
+              items={[
+                { value: "chat", label: <><Icon name="chat" size={14} />{t("create.modeMessages")}</> },
+                { value: "terminal", label: <><Icon name="terminal" size={14} />{t("create.modeTerminal")}</> },
+              ]} />
+          </div>}
           <div className="cw-field">
             <div className="cw-lab">
               <span>
                 {t("create.agent")} <i>{t("p7.optional")}</i>
               </span>
               <span className="cw-lr">
-                {blank || remote ? null : (
-                  <Tabs<SessionMode> className="cw-seg" label={t("create.mode")} value={mode} onChange={setModePick}
-                    items={[
-                      { value: "chat", label: <><Icon name="chat" size={14} />{t("create.modeMessages")}</> },
-                      { value: "terminal", label: <><Icon name="terminal" size={14} />{t("create.modeTerminal")}</> },
-                    ]} />
-                )}
                 {!remote && <Tooltip content={t("create.agentSettingsTip")}><button
                   type="button"
                   className="btn btn-ghost btn-icon-sm"
@@ -683,6 +704,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 {agents.map(a => (
                   <option key={a.key} value={a.key}>
                     {a.label}
+                    {a.key !== "blank" && ` · ${remote || appInfo === null ? t("look13.notChecked") : appInfo[a.key === "claude" ? "claude_version" : "codex_version"] ?? t("look13.notInstalled")}`}
                     {a.key === defaultAgent ? t("create.agentDefault") : ""}
                   </option>
                 ))}
