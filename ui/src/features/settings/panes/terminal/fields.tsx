@@ -67,7 +67,7 @@ export function TextRow({ id, label, description, value, error, multiline = fals
     try { await onCommit(draft); }
     finally { setPending(false); }
   };
-  const props = { id, value: draft, disabled: disabled || pending, "aria-label": label,
+  const props = { id, value: draft, disabled, readOnly: pending, "aria-busy": pending, "aria-label": label,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
     onBlur: () => void commit(), onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key === "Enter" && !composing(e) && !(multiline && e.shiftKey)) { e.preventDefault(); void commit(); }
