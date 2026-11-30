@@ -194,8 +194,8 @@ export function ToolRunGroup(props: { block: ToolsBlock; expandRef?: Ref<HTMLBut
     <div className={`tr-tools${props.block.failed ? " tg-failed" : ""}`}>
       <button ref={props.expandRef} type="button" className="btn btn-ghost btn-xs tg-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         {props.block.failed ? <StateGlyph visual="fail" /> : null}
-        {first ? <span className="tg-command" title={first}>{first}</span> : null}
-        {rest > 0 ? <span className="tg-rest">+{t(command ? "look07.commands" : "look07.files", { n: rest })}</span> : null}
+        {first ? <span className="tg-command" title={first}>{first}</span> : null}{" "}
+        {rest > 0 ? <span className="tg-rest">+{t(command ? "look07.commands" : "look07.files", { n: rest })}</span> : null}{" "}
         <span className="tg-counts">{toolSummary(props.block, t)}</span>
         <Icon name="chevr" size={12} />
       </button>

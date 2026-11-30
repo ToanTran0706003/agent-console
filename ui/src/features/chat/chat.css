@@ -261,7 +261,6 @@
 }
 .tr-row.mine .bub > :last-child { min-width: 0; }
 .prompt-mark { flex: none; color: var(--selection-mark); font-family: var(--font-mono); }
-.pending-send .bub { opacity: .7; }
 .tr-atts {
   display: flex;
   flex-wrap: wrap;
@@ -444,7 +443,7 @@
 .tg-head .tg-counts { margin-left: auto; color: var(--meta-foreground); }
 .tg-head .tg-rest { flex: none; color: var(--meta-foreground); }
 .tg-head > .i, .tg-head > .state-glyph { flex: none; }
-.tg-failed { border-left: 2px solid var(--destructive); }
+.tr-tools.tg-failed { border-left: 2px solid var(--destructive); }
 .tg-collapsed-error {
   margin: 0 12px 12px;
   padding: 4px 8px;
@@ -559,6 +558,7 @@
 .tg-diff .hunk {
   color: var(--muted-foreground);
 }
+.tg-diff > span { display: block; }
 .tg-diff .add { background: var(--diff-add-bg); }
 .tg-diff .del { background: var(--diff-del-bg); }
 /* S-RS-2: a text the core cut, Hiện đầy đủ / Thu gọn under it, and why it could not be read */

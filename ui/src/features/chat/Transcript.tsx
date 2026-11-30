@@ -411,7 +411,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
         {blocks.slice(start).map((block, index) => {
           const i = start + index;
           return (
-              <Fragment key={`${rowKey(block)}:${block.kind}`}>
+            <Fragment key={anchorKey(block)}>
               {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
               <div className="tr-anchor" data-transcript-row={anchorKey(block)} tabIndex={-1}>
                 <ErrorBoundary fallback="row">

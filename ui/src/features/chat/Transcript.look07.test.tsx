@@ -4,6 +4,8 @@ import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { setLanguage } from "../../i18n";
 import { renderWithApi } from "../../test/render";
+import { colour, luminance, over, themeTokens } from "../../test/colour";
+import chatCss from "./chat.css?raw";
 import { groupTranscript, type ReceiptBlock, type ToolsBlock } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { Diff, ToolRunGroup } from "./ToolRunGroup";
@@ -80,4 +82,18 @@ test("file_diff_colours_hunk_content_only", () => {
   expect(screen.getByText("+++content")).toHaveClass("add");
   expect(container.querySelectorAll(".add")).toHaveLength(1);
   expect(screen.getByText("+++ b/file")).not.toHaveClass("add");
+});
+
+// S-GL-6: dim pending text without losing normal-text AA contrast.
+test.each(["light", "dark"] as const)("pending_prompt_stays_readable_%s", theme => {
+  const vars = themeTokens(theme);
+  const opacity = Number(/\.pending-send \.bub\s*\{[^}]*opacity:\s*([\d.]+)/.exec(chatCss)?.[1] ?? 1);
+  const canvas = colour("var(--background)", vars);
+  const fade = (token: string) => {
+    const rgba = colour(`var(--${token})`, vars);
+    rgba[3] *= opacity;
+    return luminance(over(rgba, canvas));
+  };
+  const [hi, lo] = [fade("muted-foreground"), fade("card")].sort((a, b) => b - a);
+  expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(4.5);
 });

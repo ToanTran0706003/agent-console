@@ -160,8 +160,8 @@ const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 /**
  * Turns the persisted events into what the chat shows. Tool starts, ends and file changes that follow each other are one
  * `tools` block (counted for its summary); a permission request and its answer are one `permission` block at the request's
- * place, and a question of the agent with its answer one `question` block; the end of a tool whose request came in between joins the block it started in. Session starts, turn ends, rate
- * limits and deltas show nothing (a turn end only closes the run of tools).
+ * place, and a question of the agent with its answer one `question` block; the end of a tool whose request came in between joins the block it started in.
+ * Each turn ends with its optional file diff and receipt. Session starts, rate limits and deltas show nothing.
  */
 export function groupTranscript(items: TranscriptItem[], turnDiffs = false, lastSeen: number | null = null): Block[] {
   return groupItems(items, turnDiffs, lastSeen).blocks;
