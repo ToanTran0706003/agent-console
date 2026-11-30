@@ -329,8 +329,8 @@ test("running terminal table refreshes and kills a fake terminal", async () => {
 // S-SE-3
 test("launch contribution appears in Agents; env preserves equals and other agent settings", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="agents" />);
-  expect(await screen.findByRole("heading", { name: "Launch environment" })).toBeInTheDocument();
-  const env = screen.getByLabelText("Claude environment");
+  const claude = await screen.findByRole("region", { name: "Claude Code" });
+  const env = within(claude).getByLabelText("Environment variables");
   await user.type(env, "TOKEN=a=b{Shift>}{Enter}{/Shift}EMPTY=");
   await user.tab();
   await waitFor(() => expect(api.seed.settings.agents_launch.claude.env).toEqual([["TOKEN", "a=b"], ["EMPTY", ""]]));
@@ -491,7 +491,7 @@ test("font weights use selects and numeric controls expose steps and units", asy
 test.each(["en", "vi"] as const)("launch descriptions refer to the next agent start (%s)", async language => {
   setLanguage(language);
   const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
-  await screen.findByRole("heading", { name: language === "en" ? "Launch environment" : "Môi trường khởi chạy" });
+  await screen.findByRole("heading", { name: language === "en" ? "All agents" : "Mọi agent" });
   for (const row of container.querySelectorAll(".terminal-launch [data-settings-row]")) {
     expect(row.querySelector(".settings-description")).toHaveTextContent(language === "en" ? "Applies from the next agent start" : "Áp dụng từ lần khởi chạy agent tiếp theo");
   }

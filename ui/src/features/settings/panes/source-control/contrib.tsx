@@ -138,7 +138,7 @@ function AiRows() {
   </>;
 }
 
-function NamingRow() {
+export function NamingRow() {
   const t = useT();
   const { block, write, error, saving } = useSourceControlWriter();
   return <SettingsRow id="source_control.auto_name_session" label={t("settings.g1.autoName")} description={t("settings.g1.autoNameDescription")} error={error}>
@@ -147,6 +147,7 @@ function NamingRow() {
 }
 
 const entry = (id: string, name: string, keywords: string[]): SettingsEntry => ({ id, titleKey: `settings.g1.${name}`, descKey: `settings.g1.${name}Description`, keywords });
+export const namingEntries = [entry("source_control.auto_name_session", "autoName", ["agents.20", "chat.23", "session", "chat", "tab", "name", "phiên", "đặt tên", "tin nhắn đầu"])];
 export const contributions: SettingsContribution[] = [
   { pane: "git", group: "settings.g1.sourceControl", order: 30, Rows: SourceControlRows, entries: [
     entry("source_control.group_order", "groupOrder", ["git.4", "staged", "changes", "order", "thứ tự", "stage"]),
@@ -162,5 +163,4 @@ export const contributions: SettingsContribution[] = [
       entry(templateId(recipe, false), `${recipe}Template`, ["git.8d", "git.8e", "template", "variables", "mẫu lệnh", ...VARIABLES[recipe]]),
     ]),
   ] },
-  { pane: "agents", group: "settings.g1.sessionNames", order: 20, Rows: NamingRow, entries: [entry("source_control.auto_name_session", "autoName", ["agents.20", "chat.23", "session", "chat", "tab", "name", "phiên", "đặt tên", "tin nhắn đầu"])] },
 ];

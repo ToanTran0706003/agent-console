@@ -77,7 +77,7 @@ function WorktreeRows({ settings, save: saveSettings, errors: settingsErrors }: 
   </div>;
 }
 
-function ModelRows({ agent }: { agent: "claude" | "codex" }) {
+export function ModelRows({ agent }: { agent: "claude" | "codex" }) {
   const t = useT(), api = useApi();
   const { value, save, errors } = useWorktreeEditor();
   const [models, setModels] = useState<AgentModel[]>([]);
@@ -110,9 +110,9 @@ function ModelRows({ agent }: { agent: "claude" | "codex" }) {
   const model = value.default_model[agent];
   const selected = models.find(m => model === null ? m.is_default : m.value === model);
   const efforts = selected?.supported_efforts ?? [];
-  const label = t(`settings.g2.${agent}Model`), effortLabel = t(`settings.g2.${agent}Effort`);
+  const label = t(`settings.g2.${agent}Model`), effortLabel = t("settings.look15.effortName", { agent: t(`agent.${agent}`) });
   return <>
-    <SettingsRow id={`worktree.${agent}.model`} label={label} description={t("settings.g2.modelDescription")} error={catalogError || errors.model}>
+    <SettingsRow id={`worktree.${agent}.model`} label={t("settings.look15.model")} description={t("settings.look15.modelDescription")} error={catalogError || errors.model}>
       <select ref={modelSelect} id={`worktree.${agent}.model`} className="select" aria-label={label} aria-busy={loading} disabled={loading} value={model ?? ""} onChange={e => { const next = e.target.value || null; void save("model", latest => ({ default_model: { ...latest.default_model, [agent]: next }, default_effort: { ...latest.default_effort, [agent]: null } })); }}>
         <option value="">{t(loading ? "settings.agentModels.loading" : "settings.g2.agentDefault")}</option>
         {model !== null && !models.some(m => m.value === model) && <option value={model}>{loading || catalogError ? model : t("settings.agentModels.unlisted", { model })}</option>}
@@ -120,7 +120,7 @@ function ModelRows({ agent }: { agent: "claude" | "codex" }) {
       </select>
       {catalogError && <button type="button" className="btn btn-ghost btn-xs" onClick={() => { focusAfterRetry.current = true; setAttempt(n => n + 1); }}><Icon name="refresh" size={12} />{t("settings.agentModels.retry")}</button>}
     </SettingsRow>
-    {(efforts.length > 0 || value.default_effort[agent] !== null) && <SettingsRow id={`worktree.${agent}.effort`} label={effortLabel} description={t("settings.g2.effortDescription")} error={errors.effort}>
+    {(efforts.length > 0 || value.default_effort[agent] !== null) && <SettingsRow id={`worktree.${agent}.effort`} label={t("settings.look15.effort")} description={t("settings.g2.effortDescription")} error={errors.effort}>
       <select id={`worktree.${agent}.effort`} className="select" aria-label={effortLabel} value={value.default_effort[agent] ?? ""} onChange={e => { const next = e.target.value || null; void save("effort", latest => ({ default_effort: { ...latest.default_effort, [agent]: next } })); }}>
         <option value="">{t("settings.g2.agentDefault")}</option>
         {value.default_effort[agent] !== null && !efforts.includes(value.default_effort[agent]!) && <option value={value.default_effort[agent]!}>{value.default_effort[agent]}</option>}
@@ -130,7 +130,7 @@ function ModelRows({ agent }: { agent: "claude" | "codex" }) {
   </>;
 }
 
-function SessionRows() {
+export function SessionRows() {
   const t = useT(), api = useApi();
   const { value, save, errors } = useWorktreeEditor();
   const [custom, setCustom] = useState(false), [minutes, setMinutes] = useState(String(value.idle_sleep_minutes ?? 15)), [issue, setIssue] = useState<string | DescribedError>("");
@@ -144,7 +144,6 @@ function SessionRows() {
     setIssue(""); void save("idle", { idle_sleep_minutes: n });
   };
   return <div className="g2-settings">
-    <ModelRows agent="claude" /><ModelRows agent="codex" />
     <SettingsRow id="worktree.resume" label={t("settings.g2.resume")} description={t("settings.g2.resumeDescription")} error={errors.resume}>
       <Switch id="worktree.resume" checked={value.auto_resume_on_restart} onCheckedChange={auto_resume_on_restart => void save("resume", { auto_resume_on_restart })} />
     </SettingsRow>
@@ -157,6 +156,12 @@ function SessionRows() {
   </div>;
 }
 
+export const sessionEntries = [
+  ...(["claude", "codex"] as const).flatMap(agent => [entry(`worktree.${agent}.model`, `${agent}Model`, "modelDescription", ["default model", agent, "model mặc định"]), entry(`worktree.${agent}.effort`, `${agent}Effort`, "effortDescription", ["default effort", agent, "mức suy luận"])]),
+  entry("worktree.resume", "resume", "resumeDescription", ["resume restart", "tiếp tục phiên", "khởi động lại"]),
+  entry("worktree.idle", "idle", "idleDescription", ["idle sleep timer", "ngủ tự động", "không hoạt động"]),
+];
+
 export const contributions: SettingsContribution[] = [
   { pane: "git", group: "settings.g2.branchNames", order: 10, Rows: BranchRows, entries: [
     entry("worktree.prefix", "prefix", "prefixDescription", ["branch prefix", "git username", "custom", "tiền tố nhánh", "tên người dùng"]),
@@ -165,10 +170,5 @@ export const contributions: SettingsContribution[] = [
   { pane: "git", group: "settings.g2.worktrees", order: 20, Rows: WorktreeRows, entries: [
     entry("worktree.root", "root", "rootDescription", ["worktree location", "directory", "thư mục worktree"]),
     entry("worktree.nest", "nest", "nestDescription", ["nest group project", "gom theo dự án"]),
-  ] },
-  { pane: "agents", group: "settings.g2.newSessions", order: 200, Rows: SessionRows, entries: [
-    ...(["claude", "codex"] as const).flatMap(agent => [entry(`worktree.${agent}.model`, `${agent}Model`, "modelDescription", ["default model", agent, "model mặc định"]), entry(`worktree.${agent}.effort`, `${agent}Effort`, "effortDescription", ["default effort", agent, "mức suy luận"])]),
-    entry("worktree.resume", "resume", "resumeDescription", ["resume restart", "tiếp tục phiên", "khởi động lại"]),
-    entry("worktree.idle", "idle", "idleDescription", ["idle sleep timer", "ngủ tự động", "không hoạt động"]),
   ] },
 ];
