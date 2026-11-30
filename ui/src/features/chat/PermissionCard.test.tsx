@@ -325,7 +325,7 @@ test("mismatched_peek_cannot_allow_with_one_press", async () => {
 // S-CH-7
 test("the card names the agent and the tool, shows the command, and answers in two buttons with their keys", async () => {
   await renderChat("s-perm");
-  expect(screen.getByText("Claude Code cần quyền chạy Bash")).toBeInTheDocument();
+  expect(screen.getByText("Claude Code muốn chạy lệnh")).toBeInTheDocument();
   expect(screen.getByText("git push").tagName).toBe("PRE"); // a `command` string as it is
   expect(screen.getByRole("button", { name: /^Cho phép/ })).toHaveTextContent("A");
   expect(screen.getByRole("button", { name: /^Từ chối/ })).toHaveTextContent("D");
@@ -525,7 +525,7 @@ test("the resolved line has a look of its own for an allow and for a refusal", (
 test("english", async () => {
   setLanguage("en");
   await renderChat("s-perm");
-  expect(screen.getByText("Claude Code needs access to Bash")).toBeInTheDocument();
+  expect(screen.getByText("Claude Code wants to run")).toBeInTheDocument();
   expect(screen.getByText(/^Auto-denies in \d+:\d\d$/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Allow/ })).toBeInTheDocument();
 });
