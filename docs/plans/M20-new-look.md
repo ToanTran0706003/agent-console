@@ -1082,6 +1082,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 > NOTE (CEO review r2, 30/11/2026 16:16): browser heights now pass at 1,278px (vi) and 1,270px (en), default 1440×900; all 42 round-two images were reviewed by M20B. The remaining Escape bug came from the Settings capture listener closing before the unarmed slot editor handled the key. SettingsPage now respects the existing `isLocalEscape` contract; the expanded row owns Escape, folds, and focuses Edit. A second Escape leaves Settings. Four new `alt_slots_escape_keeps_settings` cases (vi/en, Edit/unarmed-slot focus) failed with view=chat before the fix; all 102 Windows/shortcuts tests pass after it. Per CEO, the previous full UI result is carried and the merge gate supplies final full proof; the browser Escape probe is pending.
 
+> VERIFIED (M20B, CEO APPROVED r3 30/11/2026 16:28, `4d4aa8ad`): all 19 row anchors, compact default Alt range, nine independently editable slots, hover/focus actions, key filtering, file actions, pending/refusal/retry and terminal priority retained. Windows + shortcuts: 102 PASS after four expected Escape failures; pre-Escape full UI: 293 files / 3,676 PASS, typecheck, 18 script tests and TRACE 319, carried by CEO. All 42 round-two images viewed; browser heights 1,278px vi / 1,270px en at 1440×900. CEO round-three probe confirms first Escape folds and focuses Edit while Settings stays, second Escape leaves, and leaving the row folds. Main snapshot `57e9440f` merged into the task branch before closure. Final full UI proof belongs to the CEO merge gate. No Rust/IPC change; browser/FakeApi evidence does not prove native IME, real CLI or screen-reader behavior.
+
 **Files:**
 - `ui/src/features/settings/panes/shortcuts/index.tsx`, `actions.ts`, `shortcuts.css` and `shortcuts.test.tsx`.
 - New strings: `ui/src/i18n/settings/look16.{vi,en}.ts`.
@@ -1098,12 +1100,15 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 - **The filter box** matches a command or a key.
 - **Height:** at most 1,300px at 1440 wide. It was over 2,400px.
 
-- [ ] **Failing tests** (`// S-VI-12`):
+- [x] **Failing tests** (`// S-VI-12`):
   - `shortcuts_render_as_table`;
   - `row_actions_on_hover_and_focus`;
   - `alt_digits_are_one_row`;
-  - `filter_by_key`.
-- [ ] **Verify:**
+  - `filter_by_key`;
+  - `alt_digits_compact_at_rest`;
+  - `alt_digit_slot_edits_alone`;
+  - `alt_slots_escape_keeps_settings`.
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/settings/panes/shortcuts`
   - `npm run check`
 
