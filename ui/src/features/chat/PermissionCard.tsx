@@ -85,7 +85,7 @@ function Answered(props: { request: Asked; asked: string; resolved: Answer }) {
         <span className="request-answer-label" title={`${label} · ${request.tool}${shown ? ` · “${shown}”` : ""}`}>
           {`${label} · ${request.tool}${shown ? ` · “${shown}”` : ""}`}
         </span>
-        {typeof command === "string" ? <code title={command}>{command}</code> : null}
+        {typeof command === "string" ? <code title={command}> · {command}</code> : null}
       </span>
     </div>
   );

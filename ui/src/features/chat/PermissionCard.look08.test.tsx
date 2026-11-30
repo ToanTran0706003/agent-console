@@ -46,7 +46,7 @@ test("answered_permission_is_one_line", () => {
   } };
   const { container } = renderWithApi(<PermissionCard sessionId="s-perm" request={request()} resolved={resolved} />);
   const line = container.querySelector(".tr-sys");
-  expect(line).toHaveTextContent(/Allowed by you.*Bash.*psql -d shop_dev/);
+  expect(line).toHaveTextContent(/Allowed by you · Bash · psql -d shop_dev/);
   expect(line?.querySelector('.state-glyph[data-visual="done"]')).not.toBeNull();
   expect(within(container).queryByRole("textbox")).toBeNull();
 });
