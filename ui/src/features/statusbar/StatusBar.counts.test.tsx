@@ -10,6 +10,7 @@ import { detailsOverlays } from "../details/overlay";
 import { SplitView } from "../grid/SplitView";
 import { StatusBar } from "./StatusBar";
 import css from "./statusbar.css?raw";
+import needsCss from "../needs/needs.css?raw";
 
 beforeEach(() => setLanguage("vi"));
 
@@ -32,6 +33,38 @@ async function ledger() {
   return { ...rendered, bar: screen.getByRole("contentinfo") };
 }
 
+// S-VI-6: D1/D4 reserve agent icons for providers and state glyphs for counts.
+test("r1_ledger_icons_belong_to_providers_and_counts", async () => {
+  const { bar } = await ledger();
+  await within(bar).findByRole("button", { name: /CPU 11%/ });
+  for (const provider of bar.querySelectorAll(".sbi-provider")) {
+    expect(provider.querySelector("svg")).toHaveAttribute("width", "12");
+  }
+  expect(bar.querySelector(".sbi-awake svg")).toBeNull();
+  expect(bar.querySelector(".sbi-monitor svg")).toBeNull();
+  expect(bar.querySelectorAll(".sbi-count .state-glyph")).toHaveLength(2);
+});
+
+// S-VI-6: keep the stable number slot without a second gap after a single digit.
+test("r1_needs_count_slot_is_right_aligned", () => {
+  expect(needsCss).toMatch(/\.needs-count\s*\{[^}]*min-width:\s*2ch/);
+  expect(needsCss).toMatch(/\.needs-count\s*\{[^}]*text-align:\s*end/);
+});
+
+// S-TEAM-4, S-VI-6: both triggers expose exactly the visible label, with English agreement.
+test.each([
+  ["vi", 3, "3 cần bạn"], ["vi", 1, "1 cần bạn"],
+  ["en", 3, "3 need you"], ["en", 1, "1 needs you"],
+] as const)("r1_visible_needs_label_is_its_name_%s_%i", async (language, count, label) => {
+  setLanguage(language);
+  const { bar } = await ledger();
+  if (count === 1) act(() => useSessions.setState({ byId: { permission: useSessions.getState().byId.permission! } }));
+  for (const surface of [screen.getByRole("banner"), bar]) {
+    const button = within(surface).getByRole("button", { name: label });
+    expect(button.textContent).toBe(label);
+  }
+});
+
 // S-VI-6, S-UX-9
 test("ledger_segments_in_order_zero_hidden", async () => {
   const { bar } = await ledger();
@@ -40,7 +73,7 @@ test("ledger_segments_in_order_zero_hidden", async () => {
   expect([...right.querySelectorAll("button")].map(button => button.textContent?.replace(/\s+/g, " ").trim()))
     .toEqual(["Giữ máy thức: Tự động", "CPU 11% · RAM 12/32 GB", "1 đang chạy", "1 lỗi", "3 cần bạn"]);
   expect(bar.querySelector('[data-slot="left"]')).not.toHaveTextContent("Giữ máy thức");
-  expect(within(screen.getByRole("banner")).getByRole("button", { name: "Cần bạn · 3" })).toBeInTheDocument();
+  expect(within(screen.getByRole("banner")).getByRole("button", { name: "3 cần bạn" })).toBeInTheDocument();
   act(() => useSessions.setState({ byId: {} }));
   expect(within(bar).queryByRole("button", { name: /đang chạy|lỗi|cần bạn/i })).toBeNull();
 });

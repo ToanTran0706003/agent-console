@@ -85,7 +85,7 @@ export function StatusBar() {
                   setOpen(o => (o?.provider === provider ? null : { provider, anchor }));
                 }}
               >
-                {name}
+                <Icon name={provider} size={12} />{name}
                 {chip
                   ? <><span className="provider-track" aria-hidden="true"><i className={chip.level} style={{ width: `${Math.min(100, chip.percent)}%` }} /></span><span className="sbi-percent">{percent}%</span></>
                   : <span className="sbi-percent">{t("status.p8.noUsageMark")}</span>}
@@ -98,7 +98,6 @@ export function StatusBar() {
       <div className="slot" data-slot="right">
         <Tooltip content={awakeLabel} side="top">
           <button type="button" className="btn btn-ghost btn-xs sbi sbi-awake" aria-label={awakeLabel} onClick={() => void cycleAwake()}>
-            <Icon name="zap" size={12} />
             <ChipLabel value={awakeLabel} options={(["auto", "on", "off"] as const).map(value => t("status.p8.awakeLabel", { value: t(`status.p8.awake.${value}`) }))} />
           </button>
         </Tooltip>

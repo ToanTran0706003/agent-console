@@ -83,7 +83,7 @@ The app keeps every feature. What changes is how each screen looks, where each c
 - Screenshots: Edge headless on the fake-data UI (Vite dev server), each lane in its own port range.
 
 **Spec:** SPEC §26 (new, S-VI-1..14; T00 copies it from Appendix D). S-VI-15 added 30/11/2026 (T22).
-- Amended: S-SH-1, S-SH-2, S-GL-7, S-CH-1, S-CH-2, S-CH-8, S-CH-12, S-SB-2, S-DT-2, S-SV-3, S-ST-2, S-TM-4, S-SE-1.
+- Amended: S-SH-1, S-SH-2, S-TEAM-4, S-GL-7, S-CH-1, S-CH-2, S-CH-8, S-CH-12, S-SB-2, S-DT-2, S-SV-3, S-ST-2, S-TM-4, S-SE-1.
 - S-UX-9 moves from M18-T06 to T05.
 - Reused: S-GL-9, S-GL-11, S-GL-13, S-SV-1/2, S-PA (palette), S-OPS dev servers, S-DB-10..17.
 
@@ -482,6 +482,10 @@ export function StateGlyph(props: { visual: StatusVisual; size?: 10 | 12; label?
 ---
 
 ### Task M20-T05 (U): Title bar, status ledger, layout rules
+
+> NOTE (CEO 'Phong cách', BOARD 30/11 10:35, review round 1): add muted 12px provider icons and remove keep-awake/monitor icons; right-align the stable count slot; use `needs.button` for both visible and accessible labels, with English singular, removing `look05.needs`. SPEC §26 amends S-TEAM-4. Extra locale paths `ui/src/i18n/{vi,en}.ts` follow this label correction. `MeetingView.terminal.test.tsx` and `StateGlyph.test.tsx` may receive literal locator changes only if needed; where both pills render, scope to banner/contentinfo. Queue focus and eligibility stay unchanged.
+>
+> NOTE (CEO 'Phong cách', BOARD 30/11 10:43): the monitor removal above applies only to its decorative normal-state icon. Keep the alert glyph when reasons exist so warning/error states do not rely on colour alone. In extra path `StatusBar.monitor.test.tsx`, add only one no-SVG assertion to an existing normal-state test; keep the disk/alert glyph assertions unchanged.
 
 > NOTE (CEO 'Phong cách', BOARD 28/11 17:48): approved extra paths `ui/src/state/ui.ts`, `ui/src/features/grid/SplitView.tsx` and its test, `ui/src/app/P3Shell.test.tsx`, `ui/src/features/details/DetailsPane.test.tsx`, and statusbar `chips.test.ts` / `StatusBar.test.tsx`. A typed, nonpersistent grid target clears the host filter and reapplies repeated ledger clicks; errors open the need pill with errors first, while manual pills retain their existing order/filter behavior. Titlebar/ledger trigger variants reuse NeedsQueue's local popover and focus, with no global queue state. No layout.ts change is needed.
 >

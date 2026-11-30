@@ -40,12 +40,11 @@ function LoadedNeedsQueue({ trigger }: { trigger: Trigger }): JSX.Element {
   const sessions = Object.values(byId);
   const count = needsCount(sessions, requests);
   const label = t("needs.button", { n: count });
-  const displayLabel = t("look05.needs", { n: count });
-  const [beforeCount, afterCount] = t("look05.needs", { n: "{n}" }).split("{n}") as [string, string];
+  const countEnd = label.indexOf(" ");
   return <>
-    {(count > 0 || open) && <button ref={anchor} type="button" className={`btn btn-ghost btn-sm needs-trigger needs-trigger-${trigger}`} aria-label={trigger === "ledger" ? displayLabel : label} aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) anchor.current?.focus({ preventScroll: true }); setOpen(!open); }}>
+    {(count > 0 || open) && <button ref={anchor} type="button" className={`btn btn-ghost btn-sm needs-trigger needs-trigger-${trigger}`} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) anchor.current?.focus({ preventScroll: true }); setOpen(!open); }}>
       <StateGlyph visual="attention" size={12} />
-      {beforeCount}<span className="needs-count">{displayLabel.slice(beforeCount.length, displayLabel.length - afterCount.length)}</span>{afterCount}
+      <span className="needs-count">{label.slice(0, countEnd)}</span>{label.slice(countEnd)}
     </button>}
     {open && <NeedsPopover byId={byId} requests={requests} anchor={anchor.current ?? undefined} onClose={() => setOpen(false)} />}
   </>;

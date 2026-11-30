@@ -262,7 +262,8 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
   await waitFor(() => expect(provider).toHaveTextContent("82%"));
   expect(provider).toHaveClass("btn", "btn-ghost", "btn-xs", "sbi-provider");
   expect(provider.querySelector("b")).toBeNull();
-  expect(provider.querySelectorAll("svg")).toHaveLength(0);
+  expect(provider.querySelectorAll("svg")).toHaveLength(1);
+  expect(provider.querySelector("svg")).toHaveAttribute("width", "12");
   expect(provider.querySelector(".provider-track")).toBeInTheDocument();
   expect(provider.lastElementChild).toHaveClass("sbi-percent");
   expect(provider.querySelector(".sbi-percent")).toHaveTextContent("82%");
@@ -287,7 +288,7 @@ test.each(["vi", "en"] as const)("%s chips size to longest options, with value-o
     expect([...awake.querySelectorAll(".cchip-sizer")].map(sizer => sizer.getAttribute("data-option"))).toEqual(language === "vi" ? ["Giữ máy thức: Tự động", "Giữ máy thức: Bật", "Giữ máy thức: Tắt"] : ["Keep awake: Auto", "Keep awake: On", "Keep awake: Off"]);
     expect(awake).toHaveTextContent(new RegExp(`^${language === "vi" ? "Giữ máy thức" : "Keep awake"}: ${value}$`));
     expect(awake).toHaveAccessibleName(new RegExp(value));
-    expect(awake.querySelector("svg")).toBeInTheDocument();
+    expect(awake.querySelector("svg")).toBeNull();
     await user.click(awake);
   }
   await act(async () => useSessions.getState().load(api));

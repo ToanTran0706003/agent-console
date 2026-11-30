@@ -808,7 +808,8 @@ export const en = {
   "terminal.tooMuchOutput": "Too much output to read aloud. Move through the lines to read it.",
   "announce.session": "{title}: {state}",
   // M10-T03: app-wide Needs you queue
-  "needs.button": "Needs you · {n}",
+  "needs.button": "{n} need you",
+  "needs.button.one": "{n} needs you",
   "needs.title": "Needs you",
   "needs.empty": "Nothing needs you",
   "needs.allow": "Allow",

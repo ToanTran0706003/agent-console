@@ -787,7 +787,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "terminal.tooMuchOutput": "Quá nhiều nội dung để đọc to. Di chuyển qua từng dòng để đọc.",
   "announce.session": "{title}: {state}",
   // M10-T03: app-wide Needs you queue
-  "needs.button": "Cần bạn · {n}",
+  "needs.button": "{n} cần bạn",
   "needs.title": "Cần bạn",
   "needs.empty": "Không có gì cần bạn",
   "needs.allow": "Cho phép",

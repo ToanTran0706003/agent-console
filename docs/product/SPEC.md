@@ -677,6 +677,7 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
 Amended by this section:
 - S-SH-1: the title bar of M20-T05: 40px; the command box with Ctrl+K; on the right the needs pill, Settings and the window controls; the theme is changed in Settings › Giao diện and the palette.
 - S-SH-2: the top bar is 40px.
+- S-TEAM-4: the title-bar pill reads 'n cần bạn' (the words of S-VI-6).
 - S-GL-7: the glyphs of S-VI-2.
 - S-CH-1: the header of S-VI-10.
 - S-CH-2:
