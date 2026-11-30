@@ -141,7 +141,7 @@ test("steps arriving first create their card and preserve first appearance and c
 
 test("groups consecutive tools with counts", () => {
   const b = groupTranscript([user("hi"), tool("t1", "Bash"), done("t1", true), tool("t2", "Write"), done("t2", false), fileChanged("t3", "a.ts"), assistant("m:0", "ok"), turnDone()]);
-  expect(b.map(x => x.kind)).toEqual(["user", "tools", "assistant"]);
+  expect(b.map(x => x.kind)).toEqual(["user", "tools", "assistant", "receipt"]);
   expect(b[1]).toMatchObject({ commands: 1, edits: 2, other: 0, failed: 1 });
   expect(toolSummary(tools(b[1]), t)).toBe("Ran 1 command, edited 2 files, 1 failed");
 });
@@ -190,9 +190,9 @@ test("turn_completed ends a run, thinking and text break it, and rate limits and
   const rate = at({ type: "rate_limit", window: "five_hour", used_percent: 3, resets_at: null });
   const delta = at({ type: "assistant_delta", id: "m", delta: "x" });
   const started = at({ type: "session_started", agent_ref: "r", model: null });
-  expect(groupTranscript([started, tool("a", "Bash"), rate, delta, done("a", true), turnDone(), tool("b", "Bash")]).map(x => x.kind)).toEqual(["tools", "tools"]);
+  expect(groupTranscript([started, tool("a", "Bash"), rate, delta, done("a", true), turnDone(), tool("b", "Bash")]).map(x => x.kind)).toEqual(["tools", "receipt", "tools"]);
   expect(groupTranscript([tool("a", "Bash"), thinking("m:0"), tool("b", "Bash")]).map(x => x.kind)).toEqual(["tools", "thinking", "tools"]);
-  expect(groupTranscript([started, rate, delta, turnDone()])).toEqual([]);
+  expect(groupTranscript([started, rate, delta, turnDone()])).toMatchObject([{ kind: "receipt", commands: 0, files: 0 }]);
 });
 
 test("notices, errors and an exit are lines of their own; the exit is a notice", () => {

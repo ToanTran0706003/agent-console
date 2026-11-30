@@ -11,6 +11,7 @@ type Checkpoint = {
   launch: string | null;
   crossedReadBoundary: boolean;
   changes: Map<string, TurnDiffBlock["files"][number]>;
+  commands: number;
 };
 
 type GroupHistory = {
@@ -25,7 +26,7 @@ type GroupHistory = {
   lineage?: object;
 };
 const histories = new WeakMap<GroupCache, GroupHistory>();
-const emptyCheckpoint: Checkpoint = { blockCount: 0, launch: null, crossedReadBoundary: false, changes: new Map() };
+const emptyCheckpoint: Checkpoint = { blockCount: 0, launch: null, crossedReadBoundary: false, changes: new Map(), commands: 0 };
 
 function linkedId(event: TranscriptItem["event"]): string | undefined {
   switch (event.type) {
@@ -119,9 +120,10 @@ function samePrefix(previous: TranscriptItem[], items: TranscriptItem[], cut: nu
 }
 
 export type ToolsBlock = { kind: "tools"; items: TranscriptItem[]; commands: number; edits: number; other: number; failed: number };
+export type ReceiptBlock = { kind: "receipt"; item: TranscriptItem; commands: number; files: number; added: number; removed: number };
 export type PermissionBlock = { kind: "permission"; request: TranscriptItem; resolved?: TranscriptItem };
 export type QuestionBlock = { kind: "question"; request: TranscriptItem; resolved?: TranscriptItem };
-export type TurnDiffBlock = { kind: "turn-diff"; item: TranscriptItem; files: { path: string; added: number | null; removed: number | null }[] };
+export type TurnDiffBlock = { kind: "turn-diff"; item: TranscriptItem; files: { path: string; added: number | null; removed: number | null; change?: string; diff?: string | null }[] };
 export type TaskBlock = {
   kind: "task";
   id: string;
@@ -136,7 +138,7 @@ export type TaskBlock = {
   steps: { id: string; tool: string | null; text: string; ok: boolean | null }[];
 };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | ReceiptBlock;
 
 /** Count hunk lines only: headers are not edits, and a hunk's `+++text` is still an added line. */
 function lineCounts(diff: string | null): { added: number | null; removed: number | null } {
@@ -196,6 +198,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
   }
   let run: ToolsBlock | null = null; // the tools block still taking items: the last block, nothing else in between
   const changes = new Map(initial.changes);
+  let commands = initial.commands;
   let crossedReadBoundary = initial.crossedReadBoundary;
 
   const push = (block: Block) => {
@@ -241,7 +244,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         items[cut]!.event.type !== "user_message" && run === null && !startedIn.size)) &&
         !asked.size && !questions.size && !running.size && !pendingTools.size) {
       cut = index;
-      checkpoint = { blockCount: blocks.length, launch, crossedReadBoundary, changes: new Map(changes) };
+      checkpoint = { blockCount: blocks.length, launch, crossedReadBoundary, changes: new Map(changes), commands };
       originalTasks.clear();
     }
     switch (e.type) {
@@ -291,7 +294,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         }
         const block = current();
         block.items.push(item);
-        if (COMMAND_TOOLS.has(e.name)) block.commands++;
+        if (COMMAND_TOOLS.has(e.name)) { block.commands++; commands++; }
         else if (EDIT_TOOLS.has(e.name)) block.edits++;
         else block.other++;
         startedIn.set(e.id, block);
@@ -363,10 +366,12 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         const block = owner ?? current();
         block.items.push(item);
         if (!owner) block.edits++;
-        if (turnDiffs) {
+        {
           const counts = lineCounts(e.diff);
           const previous = changes.get(e.path);
           changes.set(e.path, { path: e.path,
+            change: previous?.change === "add" ? "add" : e.kind,
+            diff: previous?.diff && e.diff ? `${previous.diff}\n${e.diff}` : e.diff,
             added: previous ? previous.added === null || counts.added === null ? null : previous.added + counts.added : counts.added,
             removed: previous ? previous.removed === null || counts.removed === null ? null : previous.removed + counts.removed : counts.removed,
           });
@@ -400,7 +405,11 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         break;
       }
       case "turn_completed":
-        if (changes.size) push({ kind: "turn-diff", item, files: [...changes.values()] });
+        if (turnDiffs && changes.size) push({ kind: "turn-diff", item, files: [...changes.values()] });
+        push({ kind: "receipt", item, commands, files: changes.size,
+          added: [...changes.values()].reduce((n, file) => n + (file.added ?? 0), 0),
+          removed: [...changes.values()].reduce((n, file) => n + (file.removed ?? 0), 0) });
+        commands = 0;
         changes.clear();
         startedIn.clear();
         pendingTools.clear();
@@ -408,6 +417,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         break;
       case "session_started":
         changes.clear();
+        commands = 0;
         launch = e.run_id ?? null;
         break;
       // session_started, rate_limit and assistant_delta are not shown

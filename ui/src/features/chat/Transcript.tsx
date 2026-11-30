@@ -18,7 +18,8 @@ import { PendingSend } from "./PendingSend";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { TaskCard } from "./TaskCard";
-import { ToolRunGroup } from "./ToolRunGroup";
+import { Diff, ToolRunGroup } from "./ToolRunGroup";
+import { TurnReceipt } from "./TurnReceipt";
 import { UnknownRow } from "./UnknownRow";
 import "./chat.css";
 
@@ -101,14 +102,18 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       return <ToolRunGroup block={block} expandRef={trackToolButton} sessionId={sessionId} />;
     case "task":
       return <TaskCard block={block} />;
+    case "receipt":
+      return <TurnReceipt block={block} />;
     case "turn-diff":
       return <section className="card-group turn-diff" aria-label={t("chat.turnChanges")}>
         <h3><Icon name="diff" size={14} />{t("chat.turnChanges")}</h3>
         <ul>{block.files.map(file => <li key={file.path}>
+          <span className="turn-diff-kind" aria-hidden="true">{file.change === "add" || file.change === "create" ? "A" : file.change === "delete" ? "D" : "M"}</span>
           <Tooltip content={file.path}><span className="turn-diff-path" aria-label={file.path}>{file.path}</span></Tooltip>
           {file.added !== null && file.removed !== null && <Tooltip content={t("chat.lineCounts", { added: file.added, removed: file.removed })}>
             <span className="turn-diff-counts" aria-label={t("chat.lineCounts", { added: file.added, removed: file.removed })}><span>+{file.added}</span> <span>−{file.removed}</span></span>
           </Tooltip>}
+          {file.diff ? <Diff text={file.diff} /> : null}
         </li>)}</ul>
       </section>;
     case "permission":
@@ -235,9 +240,10 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     return mapped;
   }, [oldRows, blocks, prepended]);
   const rowKey = (block: Block) => taskKeys.get(keyOf(block)) ?? keyOf(block);
+  const anchorKey = (block: Block) => block.kind === "receipt" ? `${rowKey(block)}:receipt` : String(rowKey(block));
   useLayoutEffect(() => { previousRows.current = { sessionId: props.sessionId, blocks, taskKeys }; }, [props.sessionId, blocks, taskKeys]);
   const anchorId = anchor.current?.applied ? anchor.current.row?.id : undefined;
-  const anchorIndex = anchorId === undefined ? -1 : blocks.findIndex(block => String(rowKey(block)) === anchorId);
+  const anchorIndex = anchorId === undefined ? -1 : blocks.findIndex(block => anchorKey(block) === anchorId);
   const start = prepended ? 0 : Math.min(firstPending < 0 ? blocks.length : firstPending,
     anchorIndex < 0 ? blocks.length : anchorIndex, Math.max(0, blocks.length - limit));
   const before = start === 0 && hasMore ? first : undefined;
@@ -405,9 +411,9 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
         {blocks.slice(start).map((block, index) => {
           const i = start + index;
           return (
-            <Fragment key={rowKey(block)}>
+              <Fragment key={`${rowKey(block)}:${block.kind}`}>
               {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
-              <div className="tr-anchor" data-transcript-row={rowKey(block)} tabIndex={-1}>
+              <div className="tr-anchor" data-transcript-row={anchorKey(block)} tabIndex={-1}>
                 <ErrorBoundary fallback="row">
                   <BlockView sessionId={props.sessionId} block={block} listRef={listRef} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
                 </ErrorBoundary>
