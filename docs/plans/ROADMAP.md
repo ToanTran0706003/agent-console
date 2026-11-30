@@ -443,8 +443,8 @@ Nguồn: yêu cầu của người dùng 26/11/2026 (chat và terminal đơ sau 
 - [x] M21-T07b Việc nền: nháp lưu sau 0,5 s, độ rộng thanh bên lưu khi thả, màu terminal chỉ đổi khi cần, sổ ticket, phòng họp (U)
 - [x] M21-T08a Lỗi giao diện cô lập từng phần; Tải lại cửa sổ giữ phiên; bắt lỗi toàn cục (U)
 - [x] M21-T08b Cửa sổ treo 30 s thì hỏi Tải lại cửa sổ / Chờ thêm (U)
-- [ ] M21-T10b Soak đóng milestone: trước/sau trong PERF (U) — measured; decision pending (user, HUMAN-NEEDED 16:19); evidence may merge per R 28/11 16:39, strict closure remains open.
-- [ ] M21-T11 Đóng milestone
+- [x] M21-T10b Soak đóng milestone: trước/sau trong PERF (U) — tải nặng còn 5 ngân sách tốc độ chưa đạt, bạn chấp nhận 30/11 ("ok"); bản phát hành đo lại khi tải nhẹ (M22-T03)
+- [x] M21-T11 Đóng milestone
 
 ### M20 — Giao diện mới & chỉn chu toàn app
 Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá C1; ảnh mẫu trong `docs/design/identity/`. Đặc tả SPEC §26 (S-VI-1..14), kiến trúc ARCHITECTURE §22, bảng thuật ngữ `docs/design/GLOSSARY.md`. Nền: T00 → T01 → T01b → T02 → T03; lane A: T04 → T05, T06, T07 → T08 → T13; lane B: T14 → T19; rồi T20, T21.

@@ -697,6 +697,11 @@ Asked by the user on 26/11/2026: after hours of use, a chat or a terminal must n
 without saying so and offering a way out, and nothing may get slower. Plan `docs/plans/M21-freeze-resilience.md`. An
 item that changes an earlier one names it. §26 is M20's.
 
+**Status: closed on 30/11/2026 (M21-T11).** Every S-RS item is built. Three keep an accepted gap: S-RS-10's remote
+terminal start (a follow-up in IDEAS); S-RS-11's speed budgets, five of them missed under the 60-minute freeze load
+though at or below the pre-M21 baseline, accepted by the user on 30/11/2026 and measured again by M22-T03 under a
+light load; and S-RS-22's click in a real hung window, checked in M22-T03.
+
 - **S-RS-1** Window events never stop the app. Events to the window are paced: one after a quiet moment goes at once, a
   burst at most once per 16 ms with each session's newest snapshot kept, and text deltas every 16 ms. When the window
   cannot take an event, the app sends nothing stale; once it can, the window re-reads the sessions, the open chat and its
