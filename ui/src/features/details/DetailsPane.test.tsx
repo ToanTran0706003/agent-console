@@ -28,6 +28,7 @@ async function openDetails(overlay: boolean, sessionId = SID) {
   await act(async () => useUi.getState().openSession(sessionId));
   const toggle = await screen.findByRole("button", { name: "Chi tiết" });
   await user.click(toggle);
+  await user.click(screen.getByRole("tab", { name: "Chi tiết" }));
   const pane = screen.getByRole("complementary", { name: "Chi tiết phiên" });
   return { api, user, toggle, pane };
 }
@@ -133,6 +134,7 @@ async function renderDetails(id: string, api = new FakeApi()) {
   const r = renderWithApi(<DetailsPane sessionId={id} />, api);
   await act(async () => {
     await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
+    useUi.getState().setDetailsTab("details");
   });
   return r;
 }
@@ -177,9 +179,9 @@ test("P5 uses line tabs and compact fields without the contact card", async () =
   expect(container.querySelector(".dt-head")).toBeNull();
   expect(screen.getByRole("textbox", { name: "Ghi chú" })).toHaveClass("textarea");
   expect(screen.getByRole("button", { name: "Sao chép đường dẫn" })).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
-  expect(detailsCss).toMatch(/grid-template-columns:\s*96px minmax\(0, 1fr\)/);
+  expect(detailsCss).toMatch(/grid-template-columns:\s*88px minmax\(0, 1fr\)/);
   expect(detailsCss).toMatch(/\.dt-row\s*\{[^}]*height:\s*24px/s);
-  expect(detailsCss).toMatch(/\.dt-tabs\s*\{[^}]*height:\s*36px/s);
+  expect(detailsCss).toMatch(/\.dt-tabs\s*\{[^}]*height:\s*48px/s);
   screen.getByRole("tab", { name: "Chi tiết" }).focus();
   await user.keyboard("{ArrowRight}");
   expect(screen.getByRole("tab", { name: /Thay đổi/ })).toHaveFocus();
