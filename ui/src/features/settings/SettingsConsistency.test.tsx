@@ -60,9 +60,18 @@ it("saved quick commands keep mono descriptions, the empty line stays in the UI 
   expect(mono.some(s => /\.quick-list \.settings-description(?![\w-])/.test(s))).toBe(false);
 });
 
-it("lists share one edge: shortcut keys in one column, read-only versions right-aligned (findings 8, 10)", () => {
+it("lists keep shortcut keys in one column and versions in a bounded CLI header (findings 8, 10)", () => {
   expect(rules(PANE_CSS["./panes/shortcuts/shortcuts.css"]!).find(r => r.selector === ".shortcuts-controls")?.body).toMatch(/justify-content:\s*flex-start/);
-  expect(rules(PANE_CSS["./panes/agents/agents.css"]!).find(r => r.selector === ".agents-version")?.body).toMatch(/text-align:\s*right/);
+  const header = rules(PANE_CSS["./panes/agents/agents.css"]!);
+  const installation = header.find(r => r.selector === ".agents-installation")?.body;
+  expect(installation).toMatch(/flex:\s*1/);
+  expect(installation).toMatch(/min-width:\s*0/);
+  const versionBox = header.find(r => r.selector === ".agents-installation > .tooltip-trigger")?.body;
+  expect(versionBox).toMatch(/max-width:\s*160px/);
+  expect(versionBox).toMatch(/min-width:\s*0/);
+  const version = header.find(r => r.selector === ".agents-version")?.body;
+  expect(version).toMatch(/min-width:\s*0/);
+  expect(version).toMatch(/text-overflow:\s*ellipsis/);
 });
 
 it("Máy chủ: host types stay visible and detecting is the group action (finding 11)", async () => {

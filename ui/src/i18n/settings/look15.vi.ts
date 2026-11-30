@@ -1,7 +1,13 @@
 export default {
   "settings.look15.all": "Mọi agent",
   "settings.look15.mode": "Chế độ quyền",
+  "settings.look15.modeDescription": "Chọn những việc phiên mới được làm mà không cần hỏi.",
+  "settings.look15.model": "Model mặc định",
+  "settings.look15.modelDescription": "Model do agent cung cấp cho phiên trò chuyện mới.",
+  "settings.look15.effort": "Mức suy luận",
+  "settings.look15.effortName": "Mức suy luận cho {agent}",
   "settings.look15.path": "Đường dẫn",
+  "settings.look15.pathDescription": "Đường dẫn đầy đủ. Để trống để tìm trong PATH.",
   "settings.look15.pathName": "Đường dẫn {agent}",
   "settings.look15.args": "Tham số",
   "settings.look15.env": "Biến môi trường",

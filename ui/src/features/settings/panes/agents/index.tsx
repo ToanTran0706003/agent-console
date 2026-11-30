@@ -14,7 +14,7 @@ import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsPane } from "../../registry";
 import { StartModeField } from "./StartModeField";
-import { SessionRows, sessionEntries } from "../projects/contrib";
+import { ModelRows, SessionRows, sessionEntries } from "../projects/contrib";
 import { NamingRow, namingEntries } from "../source-control/contrib";
 import { LaunchRows, launchEntries } from "../terminal/contrib";
 import "./agents.css";
@@ -35,9 +35,9 @@ function ExecutablePath({ agent, settings, save, errors }: PreferenceProps & { a
     pending.current = next;
     return next;
   };
-  return <SettingsRow id={id} label={t("settings.look15.path")} description={t(`settings.a.${agent}.pathDescription`)} error={errors[id]}>
+  return <SettingsRow id={id} label={t("settings.look15.path")} description={t("settings.look15.pathDescription")} error={errors[id]}>
     <TextControl id={id} label={t("settings.look15.pathName", { agent: t(`agent.${agent}`) })} value={settings[`${agent}_path`] ?? ""} save={text => savePath(text.trim() || null)} />
-    <span className="agents-reset-slot">{settings[`${agent}_path`] && <button type="button" className="btn btn-outline btn-sm" onClick={() => void savePath(null)}>{t("settings.a.reset")}</button>}</span>
+    {settings[`${agent}_path`] && <button type="button" className="btn btn-outline btn-sm" onClick={() => void savePath(null)}>{t("settings.a.reset")}</button>}
   </SettingsRow>;
 }
 
@@ -80,7 +80,7 @@ export function AgentsSection(props: PreferenceProps) {
             <div className="agents-installation">
               <Icon name={agent} />
               <h3 id={`agents-${agent}-heading`}>{t(`agent.${agent}`)}</h3>
-              {version && <Tooltip content={version}><span className="agents-version mono">{version}</span></Tooltip>}
+              {version && <Tooltip content={version}><span className="agents-version mono">{version.match(/\d+(?:\.\d+)*(?:-[\w.-]+)?(?:\+[\w.-]+)?/)?.[0] ?? version}</span></Tooltip>}
               <span className="agents-install-status">{version && <Icon name="check" size={12} />}{status}</span>
             </div>
             <button type="button" className="btn btn-outline btn-sm agents-detect" disabled={busy} aria-busy={busy} onClick={() => void detect()}><Icon name="refresh" />{t("settings.a.detect")}</button>
@@ -88,6 +88,7 @@ export function AgentsSection(props: PreferenceProps) {
           </header>
           {health && version === null && <button type="button" className="btn btn-link btn-sm agents-install" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setDetectError(describeError(e)))}><Icon name="external-link" />{t("settings.a.install", { agent: t(`agent.${agent}`) })}</button>}
           {visible(`agents.${agent}.mode`) && <StartModeField agent={agent} settings={s} save={save} errors={errors} />}
+          <ModelRows agent={agent} />
           {visible(`agents.${agent}`) && <ExecutablePath agent={agent} {...props} />}
           {launchRows(agent)}
         </div>

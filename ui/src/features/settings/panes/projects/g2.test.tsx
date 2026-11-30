@@ -67,7 +67,7 @@ it("loads each agent catalog offline once and saves catalog model and effort def
   expect(await within(screen.getByRole("combobox", { name: "Codex default model" })).findByRole("option", { name: "codex catalog" })).toBeInTheDocument();
   await waitFor(() => expect(model).toBeEnabled()); // enabled one commit after its options land; user-event ignores a disabled select
   await user.selectOptions(model, "claude-model");
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Claude Code default effort" }), "high");
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Reasoning effort for Claude Code" }), "high");
   await waitFor(() => expect(api.seed.settings.worktree.default_effort.claude).toBe("high"));
   expect(api.seed.settings.worktree.default_model.claude).toBe("claude-model");
   expect(catalog.mock.calls).toEqual([["claude"], ["codex"]]);
@@ -194,7 +194,7 @@ describe("S-SE-5 worktree and project settings", () => {
     expect(await within(model).findByRole("option", { name: "Catalog model" })).toBeInTheDocument();
     await waitFor(() => expect(model).toBeEnabled()); // enabled one commit after its options land; user-event ignores a disabled select
     await user.selectOptions(model, "test-model");
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Claude Code default effort" }), "high");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Reasoning effort for Claude Code" }), "high");
     await waitFor(() => expect(api.seed.settings.worktree.default_effort.claude).toBe("high"));
     expect(api.seed.settings.worktree.default_model.claude).toBe("test-model");
     await user.click(screen.getByRole("switch", { name: "Resume running sessions after restart" }));

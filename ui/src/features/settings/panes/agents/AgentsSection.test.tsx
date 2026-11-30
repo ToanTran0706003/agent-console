@@ -14,8 +14,10 @@ beforeEach(() => setLanguage("en"));
 // S-VI-12: each CLI owns its controls; shared preferences follow both cards.
 it.each(["en", "vi"] as const)("one_card_per_cli_in_order (%s)", async language => {
   setLanguage(language);
-  const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
-  await screen.findByText("Claude Code 2.1.0");
+  const api = new FakeApi();
+  api.seed.settings.worktree.default_effort = { claude: "high", codex: "high" };
+  const { container } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  await screen.findByText("2.1.0");
   const cards = [...container.querySelectorAll<HTMLElement>("[data-agent-card]")];
   expect(cards.map(card => card.dataset.agentCard)).toEqual(["claude", "codex"]);
   for (const [index, agent] of ["claude", "codex"].entries()) {
@@ -24,16 +26,35 @@ it.each(["en", "vi"] as const)("one_card_per_cli_in_order (%s)", async language 
     expect(within(card).getByText(language === "en" ? "Installed" : "Đã cài")).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: language === "en" ? "Detect again" : "Dò lại" })).toBeEnabled();
     expect([...card.querySelectorAll("[data-settings-row]")].map(row => row.getAttribute("data-settings-section"))).toEqual([
-      `agents.${agent}.mode`, `agents.${agent}`, `agents_launch.${agent}.args`, `agents_launch.${agent}.env`,
+      `agents.${agent}.mode`, `worktree.${agent}.model`, `worktree.${agent}.effort`, `agents.${agent}`, `agents_launch.${agent}.args`, `agents_launch.${agent}.env`,
     ]);
     expect([...card.querySelectorAll(".settings-label > label")].map(label => label.textContent)).toEqual(language === "en"
-      ? ["Permission mode", "Path", "Arguments", "Environment variables"]
-      : ["Chế độ quyền", "Đường dẫn", "Tham số", "Biến môi trường"]);
+      ? ["Permission mode", "Default model", "Reasoning effort", "Path", "Arguments", "Environment variables"]
+      : ["Chế độ quyền", "Model mặc định", "Mức suy luận", "Đường dẫn", "Tham số", "Biến môi trường"]);
   }
   const shared = screen.getByRole("heading", { name: language === "en" ? "All agents" : "Mọi agent" }).closest("[data-settings-group]")!;
-  for (const id of ["agents.mode", "agents.default", "general.awake", "source_control.auto_name_session", "agents_launch.trust_workspace", "worktree.resume", "worktree.idle", "worktree.claude.model", "worktree.codex.model"]) {
+  for (const id of ["agents.mode", "agents.default", "general.awake", "source_control.auto_name_session", "agents_launch.trust_workspace", "worktree.resume", "worktree.idle"]) {
     expect(shared.querySelector(`[data-settings-section="${id}"]`), id).not.toBeNull();
   }
+  expect(shared.querySelectorAll('[data-settings-section$=".model"], [data-settings-section$=".effort"]')).toHaveLength(0);
+});
+
+// S-VI-12: raw CLI output remains available without repeating the CLI name in the header.
+it.each([
+  ["2.1.0 (Claude Code)", "2.1.0"],
+  ["codex-cli 0.5.0", "0.5.0"],
+  ["Claude Code 2.1.0", "2.1.0"],
+  ["Claude Code 2.1.0-alpha.1+build.4", "2.1.0-alpha.1+build.4"],
+  ["development build", "development build"],
+])("card_header_shows_version_number (%s)", async (raw, version) => {
+  const api = new FakeApi();
+  api.health.claude = raw;
+  const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
+  const card = await screen.findByRole("region", { name: "Claude Code" });
+  const shown = await within(card).findByText(version);
+  expect(shown).toHaveClass("agents-version");
+  await user.hover(shown);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(raw);
 });
 
 // S-VI-12: a default path has no reset action; custom paths retain it.
@@ -45,6 +66,7 @@ it("reset_hidden_when_default", async () => {
   const claude = await screen.findByLabelText("Path for Claude Code");
   const codex = screen.getByLabelText("Path for Codex");
   expect(within(claude.closest("[data-settings-row]") as HTMLElement).queryByRole("button", { name: "Reset" })).toBeNull();
+  expect(claude.parentElement?.querySelector(".agents-reset-slot")).toBeNull();
   expect(within(codex.closest("[data-settings-row]") as HTMLElement).getByRole("button", { name: "Reset" })).toBeEnabled();
 });
 
@@ -97,13 +119,15 @@ it("launch_writes_from_both_cards_do_not_overwrite", async () => {
 // S-VI-12 / S-GL-11: voice control can use the visible label in either language.
 it.each(["vi", "en"] as const)("every_cli_control_name_contains_its_visible_label (%s)", async language => {
   setLanguage(language);
-  const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
+  const api = new FakeApi();
+  api.seed.settings.worktree.default_effort = { claude: "high", codex: "high" };
+  const { container } = renderWithApi(<SettingsPage initialSection="agents" />, api);
   await screen.findByLabelText(language === "en" ? "Default agent" : "Agent mặc định");
   const cards = container.querySelectorAll("[data-agent-card]");
   expect(cards).toHaveLength(2);
   for (const card of cards) {
     const rows = card.querySelectorAll("[data-settings-row]");
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(6);
     for (const row of rows) {
       const label = row.querySelector(".settings-label > label")!.textContent!;
       const control = row.querySelector("input, select, textarea")!;
@@ -233,19 +257,19 @@ it.each(["en", "vi"] as const)("indexes every row's copy and bilingual awake key
 it("reports a detection error and allows retry without replacing a known version with Not found", async () => {
   const api = new FakeApi();
   const { user } = renderWithApi(<SettingsPage initialSection="agents" />, api);
-  await screen.findByText("Claude Code 2.1.0");
+  await screen.findByText("2.1.0");
   api.failNext("healthCheck", "Probe failed");
   await user.click(within(screen.getByRole("region", { name: "Claude Code" })).getByRole("button", { name: "Detect again" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Probe failed");
-  expect(screen.getByText("Claude Code 2.1.0")).toBeInTheDocument();
+  expect(screen.getByText("2.1.0")).toBeInTheDocument();
   await user.click(within(screen.getByRole("region", { name: "Codex" })).getByRole("button", { name: "Detect again" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
 // S-SE-4
 it("keeps detection and version boxes stable as their content changes (C1)", () => {
-  expect(css).toMatch(/\.agents-detect\s*\{[^}]*width:\s*156px/);
-  expect(css).toMatch(/\.agents-installation\s*\{[^}]*width:\s*100%/);
+  expect(css).not.toMatch(/\.agents-detect\s*\{[^}]*width:\s*156px/);
+  expect(css).toMatch(/\.agents-installation\s*\{[^}]*flex:\s*1/);
   expect(css).toMatch(/\.agents-version\s*\{[^}]*width:\s*100%/);
   expect(css).toContain("text-overflow: ellipsis");
   expect(css).toContain("white-space: nowrap");
@@ -264,5 +288,5 @@ it("first-detection failure leaves unknown agents neutral and allows retry", asy
   expect(screen.queryAllByText("Installed")).toHaveLength(0);
   expect(screen.queryByRole("link", { name: /Install/ })).toBeNull();
   await user.click(within(screen.getByRole("region", { name: "Claude Code" })).getByRole("button", { name: "Detect again" }));
-  expect(await screen.findByText("Claude Code 2.1.0")).toBeInTheDocument();
+  expect(await screen.findByText("2.1.0")).toBeInTheDocument();
 });

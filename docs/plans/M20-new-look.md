@@ -996,6 +996,10 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 > NOTE (CEO wording ruling, 30/11/2026 09:46): D5's permission-mode wording gives way to `GLOSSARY.md`. Use "Chế độ quyền" / "Permission mode" in both cards and keep the CLI-qualified accessible mode names. The glossary and its i18n guard do not change.
 
+> NOTE (CEO review r1, 30/11/2026 10:07; scope 10:14): each CLI card also owns its existing model/effort rows, after permission mode. `projects/contrib.tsx` exports ModelRows and SessionRows keeps only the shared resume/idle controls. Short visible labels have CLI-qualified accessible names; `projects/g2.test.tsx` changes only the two effort locators (former :70/:197), retaining every behaviour assertion. The header shows the version number (suffix retained), with raw CLI output in its tooltip, and a content-sized Detect button. Default paths use the full control width; custom paths show Reset beside a shorter field. Height means `.settings-content.scrollHeight` at 1440×900, default installed state, including the usual 96px bottom space, in vi and en. Baseline e55d8db9: vi2116/en2068; round1 vi1444/en1396. In-card look15 descriptions may omit repeated CLI names; search-entry copy stays unchanged. The pre-existing invalid-env draft loss is a separate follow-up after T15, before T16.
+
+> NOTE (CEO scope ruling, 30/11/2026 10:28): `SettingsConsistency.test.tsx` updates only the former right-aligned-version assertion (:65) and its test title to the approved compact header contract: installation flex1/min-width0 and a bounded, ellipsized version. The shortcut-column assertion (:64) and every other test stay unchanged.
+
 **Files:**
 - `ui/src/features/settings/panes/agents/index.tsx`, `StartModeField.tsx`, `agents.css` and `AgentsSection.test.tsx`.
 - The headings and order of the contributions in `panes/projects/contrib.tsx`, `panes/source-control/contrib.tsx` and `panes/terminal/contrib.tsx`.
@@ -1008,6 +1012,7 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
   - The header shows the name, the version and "✓ Đã cài" with "Dò lại", or "Chưa cài" with "Dò lại". This replaces the "Đã cài đặt" group.
   - Rows, the ones the pane has today, regrouped (no new setting):
     - "Chế độ quyền" (CLI-qualified accessible names still identify Claude Code / Codex);
+    - "Model mặc định" and "Mức suy luận" when the model supports it or an effort is saved (CLI-qualified accessible names);
     - "Đường dẫn" (today "Đường dẫn Claude" / "Đường dẫn Codex");
     - "Tham số" (today "Tham số Claude" / "Tham số Codex");
     - "Biến môi trường" (today "Biến môi trường Claude" / "Biến môi trường Codex").
@@ -1015,16 +1020,22 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
   - "Mở agent dưới dạng" (Chat / Terminal);
   - "Agent mặc định";
   - "Giữ máy tính thức";
-  - the contributions, such as "Tự đặt tên phiên từ tin nhắn đầu".
+  - "Tự đặt tên phiên từ tin nhắn đầu";
+  - "Tin cậy thư mục làm việc";
+  - "Tiếp tục phiên đang chạy sau khi khởi động lại";
+  - "Cho phiên không hoạt động ngủ sau".
 - Reference: `docs/design/identity/D5-cai-dat-agent.png`.
 - **No single-row group titled like its row.** "Đặt lại" shows only when the value differs from the default.
-- **Height:** at most 1,400px at 1440 wide. It was 2,043px.
+- **Height:** `.settings-content.scrollHeight` at most 1,400px at 1440×900, default state, in vi and en (including 96px bottom space). Baseline e55d8db9: vi2,116/en2,068px.
 
 - [ ] **Failing tests** (`// S-VI-12`):
   - `one_card_per_cli_in_order`;
   - `reset_hidden_when_default`;
   - `no_single_row_group_named_like_its_row`;
   - `deep_link_agents_claude_mode_still_lands`.
+  - `card_header_shows_version_number` (raw version tooltip and suffix);
+  - `launch_writes_from_both_cards_do_not_overwrite`;
+  - `every_cli_control_name_contains_its_visible_label` (vi and en, including model and effort).
 - [ ] **Verify:**
   - `npm --prefix ui test -- src/features/settings/panes/agents`
   - `npm run check`

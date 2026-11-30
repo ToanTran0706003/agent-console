@@ -1,7 +1,13 @@
 export default {
   "settings.look15.all": "All agents",
   "settings.look15.mode": "Permission mode",
+  "settings.look15.modeDescription": "Choose what new sessions may do without asking.",
+  "settings.look15.model": "Default model",
+  "settings.look15.modelDescription": "Agent models for new chat sessions.",
+  "settings.look15.effort": "Reasoning effort",
+  "settings.look15.effortName": "Reasoning effort for {agent}",
   "settings.look15.path": "Path",
+  "settings.look15.pathDescription": "Full executable path. Leave empty to find it in PATH.",
   "settings.look15.pathName": "Path for {agent}",
   "settings.look15.args": "Arguments",
   "settings.look15.env": "Environment variables",

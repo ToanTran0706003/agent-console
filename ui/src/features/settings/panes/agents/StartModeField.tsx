@@ -19,7 +19,7 @@ export function StartModeField({ agent, settings: s, save, errors }: Pick<Prefer
   const patch = (mode: PermissionMode): SettingsPatch => (agent === "claude" ? { claude_defaults: { permission_mode: mode } } : { codex_defaults: { permission_mode: mode } });
   const current = s[`${agent}_defaults`].permission_mode;
   return (
-    <SettingsRow id={id} label={t("settings.look15.mode")} description={t(`settings.a.${agent}.permissionDescription`)} error={errors[id]}>
+    <SettingsRow id={id} label={t("settings.look15.mode")} description={t("settings.look15.modeDescription")} error={errors[id]}>
       <select
         className="select"
         id={id}
