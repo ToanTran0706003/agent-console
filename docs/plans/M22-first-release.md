@@ -49,6 +49,9 @@ shares its data folder with the "Agent Console" beta and with a development buil
 
 ### Task M22-T01 (CEO): The release commit
 
+> NOTE (CEO 'Phong cách', 28/11/2026, from M21-T08b): the smoke checklist in `docs/RELEASE.md` names the real-window
+> reload check and says that the CEO runs it on the smoke build in T03. The user does not have to make the window hang.
+
 **Files:**
 - versions: `package.json`, `package-lock.json` (root entries only), `Cargo.toml` (`[workspace.package] version`, which
   `crates/ac-core` reads), `src-tauri/Cargo.toml` (`[package] version`), `Cargo.lock` (the two workspace entries),
@@ -87,13 +90,25 @@ shares its data folder with the "Agent Console" beta and with a development buil
 
 **Depends:** T02.
 
+> NOTE (CEO 'Phong cách', 28/11/2026, M21-T08b's manual box, user order 28/11 14:55): on the smoke build, freeze the
+> window on purpose (for example an endless loop sent through CDP) and wait for the hung-window dialog. Click Tải lại cửa
+> sổ, then check that the window comes back and that every session is still running. Record the result in this task's
+> NOTE and in the S-RS-22 line of TRACEABILITY.
+
+> NOTE (CEO 'Phong cách', 30/11/2026, M21's speed gaps): the user accepted M21-T10b's five missed budgets on 30/11
+> ("ok"). Under the full freeze load (ten chats, three terminals) the 3-minute run is judged against T10b's numbers in
+> PERF.md, not against the budgets: none may be worse. Then a light run, `MODE=freeze MINUTES=3 CHATS=3 TERMS=1`, must
+> meet every budget in `FREEZE_LIMITS` (`tools/e2e-soak.mjs`). A budget missed in the light run blocks the release: it
+> goes to a lane as a fix task, and T03 runs again.
+
 The CEO never runs the real installer: it would use the user's `com.agentconsole.app` data.
 
 - [ ] Build the same commit with a separate identifier, as PERF.md does for its release runs:
   `TAURI_CONFIG='{"identifier":"com.agentconsole.smoke","productName":"Termplex Smoke"}' cargo build --release -p agent-console --features tauri/custom-protocol`
   (same target dir as T02).
 - [ ] Run `tools/e2e-settings.mjs` on it with the fake agent (`docs/reviews/E2E_SETTINGS.md`): every check PASS. Then a
-  3-minute `MODE=freeze CHECK=1` soak (`tools/e2e-soak.mjs`) within the M21 budgets.
+  3-minute `MODE=freeze CHECK=1` soak (`tools/e2e-soak.mjs`), no worse than M21-T10b, and a 3-minute light run
+  within the budgets (NOTE above).
 - [ ] Check by screenshot: title bar and About say Termplex 0.3.0; no console window opens at start, on a chat turn or on
   a git action.
 - [ ] Newer data: copy the smoke build's database, set `PRAGMA user_version` one above the latest migration, start the

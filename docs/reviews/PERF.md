@@ -699,7 +699,7 @@ stopped, none survived, and CDP9333 closed.
 
 The unchanged strict judge exited **1: five budget gaps**. The selected baseline comparisons pass;
 this does **not** make the absolute budgets pass. Lane R independently confirmed the strict result
-on 28/11 at 16:19. The five gaps are **measured; decision pending (user)**. No acceptance or budget
+on 28/11 at 16:19. The five gaps were **measured; decision pending (user)**; the user accepted them on 30/11/2026 (end of this section). No acceptance or budget
 change is inferred from that review or from T08b's separate manual-check decision.
 
 | Gated statistic | Budget | Worst of three 10-min baselines | T10b 60 min | Absolute budget |
@@ -793,3 +793,8 @@ Lane R's 28/11 16:39 ruling allows this measurement report to merge once its evi
 check are reviewed. The strict freeze checkbox and ROADMAP's T10b line remain unticked with
 "measured; decision pending (user, HUMAN-NEEDED 16:19)". Only the user's answer can accept the five
 gaps; that decision gates T11's closure, and performance fixes take priority if the user requests them.
+
+**Accepted by the user on 30/11/2026** ("ok" to HUMAN-NEEDED 16:19): the five gaps above are accepted for M21's
+closure, and no budget is raised. M22-T03 measures again on the release build: the 3-minute freeze run may be no worse
+than this one, and a light run (`CHATS=3 TERMS=1`) must meet every budget; a budget missed there is fixed before the
+release.
