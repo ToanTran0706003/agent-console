@@ -15,6 +15,8 @@ import { openDevServer, useHostDevServers } from "../../state/devservers";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { Menu } from "../../ui/Menu";
+import { useMonitor } from "../../state/monitor";
 import { needsYou, stateKey, statusVisual } from "../sidebar/status";
 import { StateGlyph } from "../../ui/StateGlyph";
 import "./chat.css";
@@ -47,6 +49,16 @@ export function ChatHeader(props: { session: Session }) {
   const api = useApi();
   const hosts = useHosts(x => x.hosts);
   const host = hosts.find(h => h.id === s.host_id);
+  const hostRunning = useMonitor(x => x.snapshots[s.host_id]?.state === "running");
+  const remoteEditor = !!host && host.enabled && (host.kind === "docker" || hostRunning);
+  const [wide, setWide] = useState(() => window.innerWidth >= 1280);
+  const [portsAnchor, setPortsAnchor] = useState<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const resize = () => { setWide(window.innerWidth >= 1280); setPortsAnchor(null); };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  useEffect(() => setPortsAnchor(null), [s.id]);
   const hostLabel = s.host_id !== "local" ? host ? hosts.some(h => h.id !== host.id && h.name === host.name) ? `${host.name} · ${host.id}` : host.name : s.host_id : null;
   const [pendingReconnects, setPendingReconnects] = useState<Set<string>>(() => new Set());
   const reconnectingRef = useRef(new Set<string>());
@@ -64,6 +76,8 @@ export function ChatHeader(props: { session: Session }) {
   }, [confirmedSession]);
   const worktree = s.worktree;
   const servers = useHostDevServers(s.host_id).filter(server => server.sessionId === s.id);
+  const inlineCount = wide ? 2 : 1;
+  const extraCount = Math.max(0, servers.length - inlineCount);
   const devHost = s.host_id === "local" ? { id: "local", kind: "local" as const } : host;
   const fail = (error: unknown) => flash(describeError(error));
   const meta = `${t(`agent.${s.agent}`)} · ${s.model ?? t("controls.modelDefault")}`;
@@ -107,15 +121,22 @@ export function ChatHeader(props: { session: Session }) {
       </div> : null}
       {worktree ? <Tooltip content={t("look09.vscode")}>
         <button type="button" className="btn btn-ghost btn-sm ch-details ch-code" aria-label={t("look09.vscode")}
-          onClick={() => void api.openInEditor(worktree.path).catch(fail)}>
+          disabled={s.host_id !== "local" && !remoteEditor}
+          onClick={() => void (s.host_id === "local" ? api.openInEditor(worktree.path) : api.hostOpenVscode(s.host_id, worktree.path)).catch(fail)}>
           <Icon name="code" size={16} /><span className="ch-code-label">{t("look09.vscode")}</span>
         </button>
       </Tooltip> : null}
-      {servers.map(server => <button key={server.port} type="button" className="btn btn-ghost btn-sm ch-details ch-dev"
+      {servers.slice(0, inlineCount).map(server => <button key={server.port} type="button" className="btn btn-ghost btn-sm ch-details ch-dev"
         aria-label={t("op17.openPort", { port: String(server.port) })} disabled={!devHost}
         onClick={() => { if (devHost) void openDevServer(api, devHost, server.port).catch(fail); }}>
         :{server.port}<Icon name="external-link" size={12} />
       </button>)}
+      {extraCount > 0 ? <button type="button" className="btn btn-ghost btn-sm ch-details"
+        aria-label={t("look09.morePorts", { count: String(extraCount) })} aria-haspopup="menu" aria-expanded={!!portsAnchor}
+        onClick={event => setPortsAnchor(portsAnchor ? null : event.currentTarget)}>+{extraCount}</button> : null}
+      {portsAnchor && extraCount > 0 ? <Menu anchor={portsAnchor} label={t("look09.morePorts", { count: String(extraCount) })}
+        onClose={() => setPortsAnchor(null)} items={servers.map(server => ({ kind: "item", label: `:${server.port}`, disabled: !devHost,
+          onSelect: () => { if (devHost) void openDevServer(api, devHost, server.port).catch(fail); } }))} /> : null}
       {/* While the terminal reconnects by itself, its card offers Thử ngay (S-UB-13). */}
       {s.state === "disconnected" && s.mode === "terminal" && s.host_id !== "local" && !s.reconnect && <button type="button" className="btn btn-ghost btn-sm ch-details" aria-label={t(reconnecting ? "vm22.reconnecting" : "vm22.reconnect")} disabled={reconnecting || !host?.enabled} aria-busy={reconnecting} onClick={() => {
         if (reconnectingRef.current.has(s.id)) return;

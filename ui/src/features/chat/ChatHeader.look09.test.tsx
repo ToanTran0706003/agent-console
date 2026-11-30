@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useHosts } from "../../state/hosts";
+import { useMonitor } from "../../state/monitor";
 import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
@@ -13,6 +14,42 @@ import css from "./chat.css?raw";
 
 beforeEach(() => setLanguage("en"));
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+test("header_ghosts_are_borderless_except_in_forced_colours", () => {
+  expect(css).toMatch(/\.ch \.btn-ghost\s*\{\s*border-color: transparent;/);
+  expect(css).toMatch(/@media \(forced-colors: active\)\s*\{\s*\.ch \.btn-ghost\s*\{\s*border-color: ButtonText;/);
+});
+
+test("vscode_button_opens_remote_worktree_through_the_host", async () => {
+  const worktree = mkWorktree({ path: "/srv/worktrees/task" });
+  const session = mkSession({ host_id: "ssh:box", worktree });
+  const { api, user } = renderWithApi(<ChatHeader session={session} />);
+  act(() => useHosts.setState({ hosts: [{ id: "ssh:box", kind: "ssh", name: "Build", target: "box", distro: null, work_root: "/srv/worktrees", enabled: true }] }));
+  act(() => useMonitor.setState({ snapshots: { "ssh:box": { ...api.seed.monitorSnapshots[0]!, host_id: "ssh:box", state: "running" } } }));
+  await user.click(screen.getByRole("button", { name: "VS Code" }));
+  expect(api.calls).toContainEqual({ name: "hostOpenVscode", args: ["ssh:box", worktree.path] });
+  expect(api.calls.some(c => c.name === "openInEditor")).toBe(false);
+});
+
+test("five_ports_at_960_keep_one_inline_and_all_ports_reachable", async () => {
+  const previous = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 960 });
+  try {
+    const api = new FakeApi();
+    const session = mkSession();
+    const ports = [3000, 4173, 5173, 8000, 8080];
+    vi.spyOn(api, "devServers").mockResolvedValue(ports.map(port => ({ hostId: session.host_id, sessionId: session.id, port, address: "127.0.0.1", pid: 1, program: null })));
+    const { user, container } = renderWithApi(<ChatHeader session={session} />, api);
+    const more = await screen.findByRole("button", { name: "4 more ports" });
+    expect(more).toHaveTextContent("+4");
+    expect(container.querySelectorAll(".ch-dev")).toHaveLength(1);
+    for (const port of ports) {
+      await user.click(more);
+      await user.click(screen.getByRole("menuitem", { name: `:${port}` }));
+      expect(api.calls).toContainEqual({ name: "openUrl", args: [`http://localhost:${port}`] });
+    }
+  } finally { Object.defineProperty(window, "innerWidth", { configurable: true, value: previous }); }
+});
 
 test("header_opens_vs_code", async () => {
   const worktree = mkWorktree();

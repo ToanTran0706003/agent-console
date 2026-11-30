@@ -25,15 +25,17 @@
   flex: 1 1 0;
   align-items: center;
   gap: 12px;
-  min-width: 0;
+  min-width: 116px;
 }
 .chi > .tooltip-trigger { min-width: 0; }
 .ct {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: 116px;
 }
+.chi > .tooltip-trigger { flex: 1 1 0; }
+.chi .th { min-width: 96px; }
 .th {
   flex: 1;
   min-width: 0;
@@ -99,6 +101,10 @@
 }
 .ch-details {
   flex: none;
+}
+.ch .btn-ghost { border-color: transparent; }
+@media (forced-colors: active) {
+  .ch .btn-ghost { border-color: ButtonText; }
 }
 .ch > .tooltip-trigger { flex: none; }
 .ch-need, .ch-need [role="status"] {
