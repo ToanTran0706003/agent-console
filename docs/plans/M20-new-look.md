@@ -803,6 +803,8 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
 
 ### Task M20-T10 (U): Terminal view
 
+> BLOCKED (30/11/2026, M21U, BOARD 21:32): removing `.term-exit` CSS also removes the existing style of `RebootBanner` in `features/hosts/RebootDialog.tsx`, while this task explicitly keeps that component unchanged. Await CEO scope ruling on preserving that banner; no host file changed. The new line's clipping and background inventory failures are fixed and focused tests pass; final full UI remains pending.
+
 > NOTE (CEO visual QA 11:07, 28/11/2026): the terminal default is still Cascadia Mono, Consolas, monospace in
 > `crates/ac-core/src/settings_blocks/terminal.rs:90` and `ui/src/ipc/seed.ts:42`, so T02's bundled JetBrains Mono does
 > not reach xterm by default. Moved to T23 on 30/11/2026 (T23 handles stored values).
