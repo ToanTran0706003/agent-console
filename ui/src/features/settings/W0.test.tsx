@@ -307,14 +307,14 @@ it("settings search hints only the first effective binding and hides the hint wh
   await screen.findByLabelText("Default agent");
   const hints = () => container.querySelectorAll(".settings-search > kbd");
   expect(hints()).toHaveLength(1);
-  expect(hints()[0]).toHaveTextContent("Ctrl F");
+  expect(hints()[0]).toHaveTextContent("Ctrl+F");
   const bind = (bindings: string[]) => act(() => useSettings.getState().set({ ...api.seed.settings, shortcuts: { ...api.seed.settings.shortcuts, bindings: { "settings.search": bindings } } }));
   bind(["Ctrl+Shift+K", "Alt+F"]);
   expect(hints()).toHaveLength(1);
-  expect(hints()[0]).toHaveTextContent("Ctrl Shift K");
+  expect(hints()[0]).toHaveTextContent("Ctrl+Shift+K");
   bind(["Alt+F", "Ctrl+Shift+K"]);
   expect(hints()).toHaveLength(1);
-  expect(hints()[0]).toHaveTextContent("Alt F");
+  expect(hints()[0]).toHaveTextContent("Alt+F");
   bind([]);
   expect(hints()).toHaveLength(0);
 });

@@ -1076,6 +1076,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 > NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). `settings/shortcuts.ts` stores combos with spaces (`Ctrl Shift G`). The Phím column shows them as `Ctrl+Shift+G`.
 
+> NOTE (M20B, 30/11): One table retains all 19 stable row anchors and all nine editable numbered-session slots. Chips and the live settings-search hint share plus separators and arrow glyphs; filtering accepts canonical chords and the displayed glyphs. Row actions remain in keyboard order while hidden until hover/focus; recording keeps them visible. Fixed composer keys retain their full explanation in a focusable tooltip. Persistence, validation, terminal priority, file actions and reload focus are unchanged. Isolated RED: 8 expected failures and 75 passing regressions; focused GREEN: all 83 pass. Full UI check: 293 files / 3,672 tests pass in 221.01s, plus typecheck, 18 script tests and all 319 traceability requirements. W0 and SettingsConsistency expectations follow the changed shared hint/table layout without removing behavior checks. CEO image/height review is pending.
+
 **Files:**
 - `ui/src/features/settings/panes/shortcuts/index.tsx`, `actions.ts`, `shortcuts.css` and `shortcuts.test.tsx`.
 - New strings: `ui/src/i18n/settings/look16.{vi,en}.ts`.

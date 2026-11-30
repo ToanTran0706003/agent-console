@@ -1,0 +1,8 @@
+export default {
+  "settings.look16.command": "Command",
+  "settings.look16.key": "Key",
+  "settings.look16.actions": "Actions",
+  "settings.look16.edit": "Edit",
+  "settings.look16.fixed": "Fixed",
+  "settings.look16.sessionNumber": "Open session 1–9",
+};
