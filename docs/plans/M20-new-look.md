@@ -1002,6 +1002,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 > NOTE (CEO review r2, 30/11/2026 10:43): remove the sidebar monogram class `mono` from versions; use the scoped version box with `var(--font-mono)`, muted colour and normal weight. Browser proof checks unclipped ordinary versions (scrollWidth<=clientWidth), bounded long-version ellipsis/raw tooltip and computed font/colour at both sizes/languages. A failed card probe shows the unchanged alert immediately after that card's header; a failed initial probe shows one alert above both cards. `detect_error_shows_in_the_card_that_asked` covers ownership, movement and retry; initial failure stays neutral. Round2 measured default scrollHeight vi/en1396; round3 rechecks it.
 
+> VERIFIED (CEO round 3 APPROVED, 30/11/2026 11:06, `450befa7`): all 20 images reviewed by M20B; ordinary versions 37px unclipped, JetBrains Mono 12/400 muted, long version bounded at 160px with raw tooltip. Initial error appears once above both cards; explicit errors appear under the requested header and retry clears them. Default 1440×900 scrollHeight 1396 in vi/en, no sideways overflow or page errors. Focused 52 and final UI-only check 292 files/3648 tests, scripts 18, TRACE 319 and typecheck PASS; Rust unchanged and skipped under the approved UI-only gate. Bottom-edge alert visibility, shared error-icon alignment and forced-colour select chevrons are deferred to T21 by CEO. Invalid-env draft retention is the approved separate TextRow follow-up after T15 merge, before T16.
+
 **Files:**
 - `ui/src/features/settings/panes/agents/index.tsx`, `StartModeField.tsx`, `agents.css` and `AgentsSection.test.tsx`.
 - The headings and order of the contributions in `panes/projects/contrib.tsx`, `panes/source-control/contrib.tsx` and `panes/terminal/contrib.tsx`.
@@ -1030,7 +1032,7 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 - **No single-row group titled like its row.** "Đặt lại" shows only when the value differs from the default.
 - **Height:** `.settings-content.scrollHeight` at most 1,400px at 1440×900, default state, in vi and en (including 96px bottom space). Baseline e55d8db9: vi2,116/en2,068px.
 
-- [ ] **Failing tests** (`// S-VI-12`):
+- [x] **Failing tests** (`// S-VI-12`):
   - `one_card_per_cli_in_order`;
   - `reset_hidden_when_default`;
   - `no_single_row_group_named_like_its_row`;
@@ -1038,7 +1040,7 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
   - `card_header_shows_version_number` (raw version tooltip and suffix);
   - `launch_writes_from_both_cards_do_not_overwrite`;
   - `every_cli_control_name_contains_its_visible_label` (vi and en, including model and effort).
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/settings/panes/agents`
   - `npm run check`
 
