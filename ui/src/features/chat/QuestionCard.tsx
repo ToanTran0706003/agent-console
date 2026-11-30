@@ -8,6 +8,7 @@ import { DeadlineError } from "../../ipc/deadline";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
+import { StateGlyph } from "../../ui/StateGlyph";
 import { Countdown } from "./PermissionCard";
 import "./permission.css";
 import "./question.css";
@@ -83,7 +84,7 @@ function Answered(props: { resolved: Extract<TranscriptItem["event"], { type: "q
   return (
     <div className={`tr-sys ${look}`}>
       <span>
-        <Icon name={look === "closed" ? "stop" : look === "ok" ? "check" : "x"} size={12} />
+        <StateGlyph visual={look === "closed" ? "idle" : look === "ok" ? "done" : "fail"} />
         {shown ? `${label} · ${shown}` : label}
       </span>
     </div>
@@ -138,8 +139,9 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
   return (
     <div className="permcard askcard" role="group" tabIndex={-1} data-request-id={ask.request_id} aria-label={name}>
       <div className="ph">
-        <Icon name="info" size={16} />
+        <StateGlyph visual="attention" size={12} />
         <b>{name}</b>
+        <Countdown deadline={ask.deadline} startedAt={request.at} labelKey="ask.countdown" />
       </div>
       {ask.questions.map((q, i) => (
         <Ask key={i} question={q} draft={draftAt(i)} busy={busy} onChange={d => setDrafts(ds => ask.questions.map((_, j) => (j === i ? d : (ds[j] ?? EMPTY))))} />
@@ -151,7 +153,6 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
         <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={e => send(null, e.currentTarget)}>
           {t("ask.skip")}
         </button>
-        <Countdown deadline={ask.deadline} labelKey="ask.countdown" />
       </div>
     </div>
   );

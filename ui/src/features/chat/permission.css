@@ -1,40 +1,48 @@
 /* @scale-checked */
 .permcard {
+  position: relative;
   flex: none;
   align-self: stretch;
   width: 100%;
   min-width: 0;
   margin-top: 16px;
-  padding: 16px;
-  border: 1px solid color-mix(in srgb, var(--agent-question) 14%, var(--border));
-  border-radius: 14px;
-  background: var(--background);
+  padding: 0 0 15px;
+  border: 1px solid var(--need-border);
+  border-radius: 8px;
+  background: var(--need-surface);
   color: var(--foreground);
-}
-[data-theme="dark"] .permcard {
-  border-color: color-mix(in srgb, var(--agent-question) 16%, var(--border));
 }
 .permcard .ph {
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 42px;
+  min-width: 0;
   margin-bottom: 12px;
-  color: var(--agent-question-text);
+  padding: 0 14px;
+  border-bottom: 1px solid var(--need-border-soft);
+  color: var(--foreground);
   font-size: 13px;
   line-height: 18px;
 }
 .permcard .ph b {
   font-weight: 600;
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+.permcard .ph > .state-glyph { flex: none; }
+.perm-tool { flex: none; padding: 0 5px; background: var(--hover-fill); color: var(--muted-foreground); font: 400 11px/20px var(--font-mono); }
 .permcard pre {
   max-height: 200px;
-  margin: 0 0 12px;
-  padding: 12px;
+  margin: 0 14px 12px;
+  padding: 10px 12px;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--muted);
-  font: 400 12px/18px var(--font-mono);
+  background: var(--code-surface);
+  font: 400 13px/20px var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -45,36 +53,34 @@
   line-height: 18px;
 }
 .permcard .preason {
-  width: 100%;
-  margin: 0 0 12px;
+  width: calc(100% - 28px);
+  margin: 0 14px 12px;
 }
 .permcard .acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  padding: 0 14px;
 }
+.permcard [data-permission-action="deny"], .askcard .acts > :last-child { margin-left: auto; }
 .permcard .pcd {
-  min-width: 160px;
+  flex: none;
   margin-left: auto;
   color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 16px;
+  font: 400 12px/20px var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.tr-sys.ok > span {
-  color: var(--status-success);
-}
+.pcd-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; border-radius: 0 0 7px 7px; background: var(--need-border-soft); }
+.pcd-fill { display: block; width: 100%; height: 100%; transform-origin: left; background: var(--need-track); }
+.tr-sys.ok > span, .tr-sys.no > span, .tr-sys.closed > span { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--meta-foreground); font: 400 11px/20px var(--font-mono); }
+.tr-sys code { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 .permcard .perm-label { display: grid; }
 .permcard .perm-label > span { grid-area: 1 / 1; white-space: nowrap; }
 .permcard .perm-sizer { visibility: hidden; }
 .permcard .perm-armed { color: var(--destructive-text); border-color: var(--destructive-text); }
-.perm-risk { display: flex; align-items: center; gap: var(--space-1); color: var(--destructive-text); margin: 0 0 var(--space-3); }
+.perm-risk { display: flex; align-items: center; gap: var(--space-1); color: var(--destructive-text); margin: 0 14px var(--space-3); }
+.perm-reason { margin: 0 14px 12px; color: var(--muted-foreground); font-size: 12px; line-height: 20px; }
 .perm-risk > .i { color: var(--destructive); flex-shrink: 0; }
-.tr-sys.no > span {
-  color: var(--destructive-text);
-}
-.tr-sys.ok .i, .tr-sys.no .i, .tr-sys.closed .i {
-  margin-right: 4px;
-  vertical-align: middle;
-}
+.tr-sys .state-glyph { flex: none; }
+@media (max-width: 600px) { .permcard .pcd { font-size: 11px; } .permcard .ph { gap: 5px; } }

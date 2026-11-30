@@ -29,12 +29,12 @@ function Hint(props: { tone: "work" | "attention" | "fail"; children: ReactNode 
  * One line above the box that says what Enter does now (S-CH-8): while the agent works, what the keys do; while it waits
  * for a permission, where to answer; after an error, what happened and how to go on. Nothing otherwise.
  */
-export function HintLine(props: { sessionId: string }) {
+export function HintLine(props: { sessionId: string; stateOnly?: boolean }) {
   const t = useT();
   const state = useSessions(s => s.byId[props.sessionId]?.state);
   const items = useTranscript(s => s.bySession[props.sessionId]);
   const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
-  if (state === "working") return <Hint tone="work">{t(enterQueues ? "hint.working" : "hint.working.steer")}</Hint>;
+  if (!props.stateOnly) return <Hint tone="work">{t(enterQueues ? "hint.working" : "hint.working.steer")}</Hint>;
   if (state === "needs_permission") return <Hint tone="attention">{t("hint.permission")}</Hint>;
   if (state === "error") {
     const { title } = agentError(lastError(items) ?? "", t);
