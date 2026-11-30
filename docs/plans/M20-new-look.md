@@ -1342,6 +1342,14 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T23 (U+R): Font picker with Vietnamese first
 
+> BLOCKED (30/11 21:44): the exact Vietnamese `look23.bundled` string “Đi kèm app” below fails the existing `vi_strings_follow_the_glossary` rule. CEO decision requested: use “Đi kèm ứng dụng”, keeping that guard unchanged. Full check 1 otherwise passed 298/299 UI files (3735 tests); no overall PASS claimed.
+
+> NOTE (CEO QA boundary, 30/11 21:17): no native app is opened, because tauri dev would use the user's real data. Real Windows GDI is verified by the native cargo fonts test; browser QA is run by the CEO in Edge. The in-app Lucida Console / Ẫỗữặ fallback check is an accepted gap for the user at the next build. This does not claim native IME or screen-reader testing.
+> NOTE (T23 reach, 30/11): the conditional atlas refresh needs test-only `clearTextureAtlas` mocks in `ui/src/test/setup.ts`, `features/terminal/TerminalView.{input,tmux,flow,recover,find,gpu}.test.tsx` and `features/team/MeetingView.terminal.test.tsx` (eight files; original assertions retained). `TerminalSettings.test.tsx` verifies only the removed attention row. The Appearance input fixture clears the new visible Geist default before typing; its existing save assertions remain. FontPicker additionally tests keyboard visibility and committing a draft after focus passes through Show all.
+
+> NOTE (step 1, 30/11 20:40, before any test): spike completed in 14 minutes. CEO report work/ceo-phong-cach/t23-spike.md; lane B notes work/m20b/t23-spike.md. GDI prototype: 212 families, all seven checked names match CSS; Lucida Console lacks Vietnamese letters. DOM and WebGL at DPR 1 give 17/19/20/21px for line height 1.0/1.15/1.2/1.25: DEFAULT_LINE_HEIGHT = 1.2. Scaling 125% gives 20.8px and 150% gives 20.65px at 1.2 (accepted; no DPR parameter). Cold WebGL keeps fallback glyphs after the bundled subset loads: CEO 20:38 requires preloadBundledFonts plus clearTextureAtlas after loading, guarded against disposal, and terminal_redraws_after_bundled_font_loads. All seven spike images personally viewed. Actual Rust installed_fonts test and native-app verification remain pending.
+
+
 > Asked by the user on 30/11/2026: "thêm chức năng đổi font chữ nữa nhé, nhớ ưu tiên có apply cho Tiếng Việt được".
 > Lane B, after T15c.
 >

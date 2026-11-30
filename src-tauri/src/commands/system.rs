@@ -2,6 +2,11 @@ use std::path::PathBuf;
 
 use super::blocking;
 
+/// Enumerates installed font families off the UI thread without opening an app or process.
+#[tauri::command]
+pub async fn fonts_installed() -> Result<Vec<ac_core::fonts::FontInfo>, String> {
+    blocking(|| Ok(crate::fonts::installed_fonts())).await
+}
 /// Shell availability uses the same read-only lookup as terminal spawning.
 #[tauri::command]
 pub async fn terminal_available_shells(

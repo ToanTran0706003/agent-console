@@ -1,3 +1,4 @@
+import { fontStack } from "../fonts/fontStack";
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -37,7 +38,7 @@ export function HostTerminal({ hostId, open, onEnd, onError }: {
     setOpening(true); setFailed(false);
     const options = initialSettings.current;
     Terminal.strings.promptLabel = t("terminal.inputLabel");
-    const term = new Terminal({ fontSize: options.font_size, fontFamily: options.font_family, cursorBlink: options.cursor_blink, scrollback: options.scrollback, theme: terminalTheme(options) });
+    const term = new Terminal({ fontSize: options.font_size, fontFamily: fontStack(options.font_family, "terminal"), lineHeight: options.line_height, cursorBlink: options.cursor_blink, scrollback: options.scrollback, theme: terminalTheme(options) });
     terminal.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit); term.open(container.current); fit.fit();

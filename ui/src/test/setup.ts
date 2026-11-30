@@ -19,6 +19,7 @@ vi.mock("@xterm/xterm", () => ({
     write() {}
     focus() {}
     reset() {}
+    clearTextureAtlas() {}
     dispose() {}
     getSelection() {
       return "";

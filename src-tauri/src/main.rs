@@ -5,6 +5,7 @@ mod bridge;
 #[cfg(any(windows, test))]
 mod clipboard;
 mod commands;
+mod fonts;
 mod logging;
 mod notify;
 mod quit;
@@ -259,6 +260,7 @@ fn main() {
             commands::system::open_in_editor,
             commands::system::open_in,
             commands::system::app_command_check,
+            commands::system::fonts_installed,
             commands::system::terminal_available_shells,
             commands::git::git_status,
             commands::git::git_diff,

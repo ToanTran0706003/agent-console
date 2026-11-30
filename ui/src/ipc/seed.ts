@@ -1,3 +1,4 @@
+import type { FontInfo } from "../bindings/FontInfo";
 import type { Account } from "../bindings/Account";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AgentModel } from "../bindings/AgentModel";
@@ -39,8 +40,8 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   background: { file: "", source_name: "", animated: false, width: 0, height: 0, bytes: 0, fit: "cover", dim: 40, blur: false, paused: false, pause_inactive: true, panel_transparency: 0 },
   terminal: {
     select_without_shift: true,
-    font_size: 13, font_family: "Cascadia Mono, Consolas, monospace", font_weight: 400, font_weight_bold: 700,
-    line_height: 1, cursor_style: "block", cursor_blink: false, scrollback: 10000, scroll_sensitivity: 1,
+    font_size: 13, font_family: "JetBrains Mono", font_weight: 400, font_weight_bold: 700,
+    line_height: 1.2, defaults_version: 1, cursor_style: "block", cursor_blink: false, scrollback: 10000, scroll_sensitivity: 1,
     fast_scroll_sensitivity: 5, scroll_on_input: true, copy_on_select: true, copy_trims_gutter: true,
     right_click_paste: true, allow_osc52: true, word_separator: null, min_contrast: null, gpu: "auto",
     theme_dark: "", theme_light: "", use_separate_light: true, color_overrides: {}, padding_x: null, padding_y: null,
@@ -96,6 +97,7 @@ export function defaultProjectWorkflow(): ProjectWorkflow {
  * `accounts` is the list the fake's account commands work on. Later milestones add more.
  */
 export type Seed = {
+  fonts: FontInfo[];
   provisionReports?: Record<string, import("../bindings/ProvisionReport").ProvisionReport>;
   wslDistros?: import("../bindings/Distro").Distro[];
   /** Demo app data root for WSL exports/imports; no real filesystem is used. */
@@ -424,6 +426,12 @@ export function defaultSeed(): Seed {
   };
   return {
     ...demoDbSeed(),
+    fonts: [
+      ...["Arial", "Calibri", "Segoe UI", "Tahoma", "Verdana"].map(family => ({ family, monospace: false, vietnamese: true })),
+      { family: "Wingdings", monospace: false, vietnamese: false },
+      ...["Cascadia Code", "Cascadia Mono", "Consolas", "Courier New"].map(family => ({ family, monospace: true, vietnamese: true })),
+      { family: "Lucida Console", monospace: true, vietnamese: false },
+    ],
     opsJobs: [],
     provisionReports: {
       "wsl:Ubuntu": {

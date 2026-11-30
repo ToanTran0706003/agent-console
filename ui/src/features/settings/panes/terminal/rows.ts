@@ -17,14 +17,14 @@ export const flags: { key: FlagKey; group: string }[] = [
   { key: "copy_on_select", group: "clipboard" }, { key: "copy_trims_gutter", group: "clipboard" },
   { key: "right_click_paste", group: "clipboard" }, { key: "middle_click_paste", group: "clipboard" },
   { key: "allow_osc52", group: "clipboard" }, { key: "select_without_shift", group: "clipboard" }, { key: "use_separate_light", group: "colours" },
-  { key: "bell_notify", group: "attention" }, { key: "attention_highlight", group: "attention" },
+  { key: "bell_notify", group: "attention" },
 ];
 export const colourSlots = ["foreground", "background", "cursor", "cursorAccent", "selectionBackground", "selectionForeground",
   "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
 const rowKeys = ["font_family", "font_weight", "font_weight_bold", ...numbers.map(n => n.key), ...flags.map(f => f.key), "min_contrast", "cursor_style", "scrollback_preset", "word_separator", "theme_dark", "theme_light", "color_overrides", "gpu", "shell", "shell_path", "running"];
 export const terminalEntries: SettingsEntry[] = rowKeys.map(key => ({ id: `terminal.${key}`, titleKey: `settings.t.${key}`,
   descKey: `settings.t.${key}Description`,
-  keywords: [key.replaceAll("_", " "), "terminal", "cửa sổ lệnh", "phông chữ", "clipboard", "bảng nhớ tạm"] }));
+  keywords: [key.replaceAll("_", " "), "terminal", "cửa sổ lệnh", "phông chữ", "tiếng Việt", "Vietnamese", "clipboard", "bảng nhớ tạm"] }));
 terminalEntries.push({ id: "terminal.powershell_version", titleKey: "settings.t.powerShellVersion", descKey: "settings.t.powerShellVersionDescription",
   keywords: ["PowerShell", "version", "phiên bản", "terminal"] });
 terminalEntries.push(...colourSlots.map(slot => ({ id: `terminal.color.${slot}`, titleKey: `settings.t.color.${slot}`, keywords: ["colour", "color", "màu", slot] })));

@@ -1,3 +1,4 @@
+import { fontStack, preloadBundledFonts } from "../fonts/fontStack";
 import { FitAddon } from "@xterm/addon-fit";
 import { RebootBanner, terminalInputBlocked } from "../hosts/RebootDialog";
 import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search";
@@ -50,7 +51,7 @@ let selectionBuffer = "";
 resetters.push(() => { selectionBuffer = ""; });
 
 function xtermOptions(s: TerminalSettings): ITerminalOptions {
-  return { fontSize: s.font_size, fontFamily: s.font_family, fontWeight: s.font_weight, fontWeightBold: s.font_weight_bold,
+  return { fontSize: s.font_size, fontFamily: fontStack(s.font_family, "terminal"), fontWeight: s.font_weight, fontWeightBold: s.font_weight_bold,
     lineHeight: s.line_height, cursorStyle: s.cursor_style, cursorBlink: s.cursor_blink, scrollback: s.scrollback,
     scrollSensitivity: s.scroll_sensitivity, fastScrollSensitivity: s.fast_scroll_sensitivity, scrollOnUserInput: s.scroll_on_input,
     wordSeparator: s.word_separator ?? ' ()[]{}\',"`', minimumContrastRatio: minimumContrast(s), theme: terminalTheme(s) };
@@ -246,6 +247,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       }
     };
     let live = true;
+    void preloadBundledFonts().then(() => { if (live) term.clearTextureAtlas(); });
     let resizeTimer: number | undefined;
     let lastOpen: { generation: number; result: Promise<void> } | undefined;
     // The core keeps one data subscriber per PTY and sets it when an open ends, so opens of this view run one after another:

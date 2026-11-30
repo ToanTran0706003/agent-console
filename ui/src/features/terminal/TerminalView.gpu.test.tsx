@@ -39,7 +39,7 @@ vi.mock("@xterm/xterm", () => ({
         loadAddon: vi.fn((addon: unknown) => {
           if (x.failLoad && x.addons.includes(addon as FakeAddon)) throw new Error("WebGL2 not supported");
         }),
-        dispose: vi.fn(), open() {}, write() {}, focus() {}, reset() {}, paste() {}, clearSelection() {}, getSelection: () => "",
+        dispose: vi.fn(), open() {}, write() {}, focus() {}, reset() {}, clearTextureAtlas() {}, paste() {}, clearSelection() {}, getSelection: () => "",
         attachCustomKeyEventHandler() {}, onData() {}, onSelectionChange() {}, onBell: () => ({ dispose() {} }),
       };
       x.terms.push(term);
