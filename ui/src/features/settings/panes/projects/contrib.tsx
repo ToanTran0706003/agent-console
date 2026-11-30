@@ -130,7 +130,7 @@ function ModelRows({ agent }: { agent: "claude" | "codex" }) {
   </>;
 }
 
-function SessionRows() {
+export function SessionRows() {
   const t = useT(), api = useApi();
   const { value, save, errors } = useWorktreeEditor();
   const [custom, setCustom] = useState(false), [minutes, setMinutes] = useState(String(value.idle_sleep_minutes ?? 15)), [issue, setIssue] = useState<string | DescribedError>("");
@@ -157,6 +157,12 @@ function SessionRows() {
   </div>;
 }
 
+export const sessionEntries = [
+  ...(["claude", "codex"] as const).flatMap(agent => [entry(`worktree.${agent}.model`, `${agent}Model`, "modelDescription", ["default model", agent, "model mặc định"]), entry(`worktree.${agent}.effort`, `${agent}Effort`, "effortDescription", ["default effort", agent, "mức suy luận"])]),
+  entry("worktree.resume", "resume", "resumeDescription", ["resume restart", "tiếp tục phiên", "khởi động lại"]),
+  entry("worktree.idle", "idle", "idleDescription", ["idle sleep timer", "ngủ tự động", "không hoạt động"]),
+];
+
 export const contributions: SettingsContribution[] = [
   { pane: "git", group: "settings.g2.branchNames", order: 10, Rows: BranchRows, entries: [
     entry("worktree.prefix", "prefix", "prefixDescription", ["branch prefix", "git username", "custom", "tiền tố nhánh", "tên người dùng"]),
@@ -165,10 +171,5 @@ export const contributions: SettingsContribution[] = [
   { pane: "git", group: "settings.g2.worktrees", order: 20, Rows: WorktreeRows, entries: [
     entry("worktree.root", "root", "rootDescription", ["worktree location", "directory", "thư mục worktree"]),
     entry("worktree.nest", "nest", "nestDescription", ["nest group project", "gom theo dự án"]),
-  ] },
-  { pane: "agents", group: "settings.g2.newSessions", order: 200, Rows: SessionRows, entries: [
-    ...(["claude", "codex"] as const).flatMap(agent => [entry(`worktree.${agent}.model`, `${agent}Model`, "modelDescription", ["default model", agent, "model mặc định"]), entry(`worktree.${agent}.effort`, `${agent}Effort`, "effortDescription", ["default effort", agent, "mức suy luận"])]),
-    entry("worktree.resume", "resume", "resumeDescription", ["resume restart", "tiếp tục phiên", "khởi động lại"]),
-    entry("worktree.idle", "idle", "idleDescription", ["idle sleep timer", "ngủ tự động", "không hoạt động"]),
   ] },
 ];

@@ -992,6 +992,10 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 ### Task M20-T15 (U): Settings › Agent: one card per CLI
 
+> NOTE (CEO scope rulings, 30/11/2026 09:21, 09:42 and 09:44): option A reuses the existing rows and search entries exported from `panes/terminal/contrib.tsx`, `panes/source-control/contrib.tsx` and `panes/projects/contrib.tsx`, dropping only their Agents-pane registrations (Git and other registrations unchanged). No SettingsPage, registry or filter API change; keep every id, deep link, error text, env parser and latest-block merge. Exactly one `agents_launch` writer and queue serves both CLI cards and `trust_workspace`; regression `launch_writes_from_both_cards_do_not_overwrite` covers slow overlapping writes. `panes/terminal/TerminalSettings.test.tsx` gets locator/heading updates only, retaining every behaviour assertion. Two extra locators in `SettingsPage.test.tsx` change: :295 uses the CLI-qualified Path name, :299 scopes Detect again to the Claude card with `within()`; all settingsSet and healthCheck assertions stay. All four controls in both cards are tested for Label in Name in vi and en. Name these extra paths and reasons in the commit.
+
+> NOTE (CEO wording ruling, 30/11/2026 09:46): D5's permission-mode wording gives way to `GLOSSARY.md`. Use "Chế độ quyền" / "Permission mode" in both cards and keep the CLI-qualified accessible mode names. The glossary and its i18n guard do not change.
+
 **Files:**
 - `ui/src/features/settings/panes/agents/index.tsx`, `StartModeField.tsx`, `agents.css` and `AgentsSection.test.tsx`.
 - The headings and order of the contributions in `panes/projects/contrib.tsx`, `panes/source-control/contrib.tsx` and `panes/terminal/contrib.tsx`.
@@ -1003,7 +1007,7 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 - **One card per CLI (Claude Code, Codex):**
   - The header shows the name, the version and "✓ Đã cài" with "Dò lại", or "Chưa cài" with "Dò lại". This replaces the "Đã cài đặt" group.
   - Rows, the ones the pane has today, regrouped (no new setting):
-    - "Bắt đầu ở chế độ" (today "Claude Code bắt đầu ở chế độ" / "Codex bắt đầu ở chế độ");
+    - "Chế độ quyền" (CLI-qualified accessible names still identify Claude Code / Codex);
     - "Đường dẫn" (today "Đường dẫn Claude" / "Đường dẫn Codex");
     - "Tham số" (today "Tham số Claude" / "Tham số Codex");
     - "Biến môi trường" (today "Biến môi trường Claude" / "Biến môi trường Codex").

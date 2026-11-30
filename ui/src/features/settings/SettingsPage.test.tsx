@@ -292,11 +292,11 @@ it("Agents: the default agent and form save, a path saves when the box is left, 
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ default_agent: "codex" }] });
   await user.click(screen.getByRole("radio", { name: "Terminal" }));
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ default_mode: "terminal" }] });
-  await user.type(screen.getByLabelText("Claude executable"), "C:/tools/claude.exe");
+  await user.type(screen.getByLabelText("Path for Claude Code"), "C:/tools/claude.exe");
   await user.tab();
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ claude_path: "C:/tools/claude.exe" }] });
   const before = api.calls.filter(c => c.name === "healthCheck").length;
-  await user.click(screen.getByRole("button", { name: "Detect again" }));
+  await user.click(within(screen.getByRole("region", { name: "Claude Code" })).getByRole("button", { name: "Detect again" }));
   expect(api.calls.filter(c => c.name === "healthCheck").length).toBe(before + 1);
 });
 // S-SE-1 (CEO 00:22): a result shows its pane name only when it differs from the row title
