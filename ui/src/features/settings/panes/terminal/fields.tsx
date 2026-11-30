@@ -53,7 +53,7 @@ export function useBlockEditor<K extends "terminal" | "network" | "agents_launch
   return { value, save, errors, revision };
 }
 
-/** Commit on blur/Enter, retaining the persisted value after a validation error. Shift+Enter adds an env line. */
+/** Commit on blur/Enter, retaining the draft after a refused save. Shift+Enter adds an env line. */
 export function TextRow({ id, label, description, value, error, multiline = false, onCommit, disabled }: {
   id: string; label: string; description?: string; value: string; error?: string | DescribedError; multiline?: boolean;
   onCommit: (text: string) => Promise<boolean>; disabled?: boolean;
@@ -64,7 +64,7 @@ export function TextRow({ id, label, description, value, error, multiline = fals
   const commit = async () => {
     if (pending || draft === value) return;
     setPending(true);
-    try { if (!await onCommit(draft)) setDraft(value); }
+    try { await onCommit(draft); }
     finally { setPending(false); }
   };
   const props = { id, value: draft, disabled: disabled || pending, "aria-label": label,
