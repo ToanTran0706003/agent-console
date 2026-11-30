@@ -19,6 +19,7 @@ import { composing, isLocalEscape } from "../../ui/hotkeys";
 import { Icon, type IconName } from "../../ui/Icon";
 import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
+import { StateGlyph } from "../../ui/StateGlyph";
 import { fold } from "../settings/filter";
 import { BulkDeleteSessionDialog, DeleteSessionDialog } from "./DeleteSessionDialog";
 import { EditDetails } from "./EditDetails";
@@ -71,9 +72,9 @@ function NavButton(props: { icon: IconName; label: string; active?: boolean; bad
       <span className="nl">{props.label}</span>
       {props.healthIssues ? <><span className="sd settings-health" data-testid="settings-health-dot" aria-hidden="true" /><span id={healthId} hidden>{t(props.healthIssues === 1 ? "settings.health.issue" : "settings.health.issues", { n: props.healthIssues })}</span></> : null}
       {props.badge ? (
-        <span id={badgeId} className="ncount chip-count" data-testid={props.badgeTestId} aria-label={t("sidebar.needsYou", { n: props.badge })}>
-          {props.badge}
-        </span>
+        <><span className="ncount chip-count" data-testid={props.badgeTestId} aria-label={t("sidebar.needsYou", { n: props.badge })}>
+          <StateGlyph visual="attention" />{props.badge}
+        </span><span id={badgeId} hidden>{t("sidebar.needsYou", { n: props.badge })}</span></>
       ) : null}
     </button>
   );
@@ -438,7 +439,7 @@ export function Sidebar() {
     return flatGroups.map(({ status, cards: group }) => {
       return (
         <div key={status}>
-          <div className="wgh">
+          <div className="wgh section-label">
             {t(workStatusKey(status))} <b>{group.list.length}</b>
           </div>
           <div className="nss flat">{cards(group, true)}</div>
@@ -492,7 +493,7 @@ export function Sidebar() {
           {((projectsLoading && !projectsError) || (sessionsLoading && !sessionsError))
             && <div className="sidebar-load-placeholder" role="status" aria-label={t("sidebar.workspacesLoading")} />}
           {sessionsReady && pinned.list.length > 0 && <section className="pinned-section" aria-label={t("settings.u.pinnedHeading")}>
-            <div className="wgh pinned-heading">{t("settings.u.pinnedHeading")}</div>
+            <div className="wgh section-label pinned-heading">{t("settings.u.pinnedHeading")}</div>
             <div className="nss flat">{cards(pinned, true)}</div>
           </section>}
           {(prefs.group_by === "project" || (sessionsReady && (!listsPending || flatSessions.length > 0))) && groups}
