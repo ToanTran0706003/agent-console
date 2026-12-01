@@ -126,6 +126,7 @@ fn subagent_tools_go_to_task_steps() {
                 tool: Some("Bash".into()),
                 text: "é".repeat(200),
                 ok: None,
+                model: None,
             }]
         );
         let post = hooks::map_hook(&json!({"hook_event_name":"PostToolUse", "agent_id":"child",
@@ -138,6 +139,7 @@ fn subagent_tools_go_to_task_steps() {
                 tool: None,
                 text: "result".into(),
                 ok: Some(!failed),
+                model: None,
             }]
         );
     }

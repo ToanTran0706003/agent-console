@@ -2914,8 +2914,8 @@ export class FakeApi implements Api {
   private queues = new Map<string, QueuedMessage[]>();
   /** The "agent finishes its turn" timer of each session whose turn `sessionSend` started; a seeded working session has none. */
   private turns = new Map<string, ReturnType<typeof setTimeout>>();
-  /** The demo tool and its latest event, so an interruption can close the card. */
-  private demoTasks = new Map<string, { id: string; lastEvent: AgentEvent["type"] | null }>();
+  /** The demo tools and their latest events, so an interruption closes every started card. */
+  private demoTasks = new Map<string, { id: string; lastEvent: AgentEvent["type"] | null }[]>();
   private nextQueuedId = 1;
   private nextMessageId = 1;
 
@@ -3083,8 +3083,8 @@ export class FakeApi implements Api {
       } else if (session.agent === "claude" && session.mode === "chat" && session.team?.role === "lead" && /\bteam\b/i.test(text)) {
         this.demoTeam(session);
         this.demoSubagent(id, text);
-      } else if (session.agent === "claude" && /\bsubagent\b/i.test(text)) {
-        this.demoSubagent(id, text);
+      } else if (session.agent === "claude" && /\bsubagents?\b/i.test(text)) {
+        this.demoSubagent(id, text, /\bsubagents\b/i.test(text) ? 3 : 1);
       } else {
         this.turns.set(
           id,
@@ -3112,29 +3112,37 @@ export class FakeApi implements Api {
     this.announceTeam(lead.id);
   }
 
-  private demoSubagent(sessionId: string, text: string): void {
-    const id = `fake-agent-${this.nextMessageId++}`;
-    const description = t("chat.task.demo.description");
+  private demoSubagent(sessionId: string, text: string, count = 1): void {
     const summary = t("chat.task.demo.summary");
     const reply = t("chat.task.demo.reply", { text });
-    const events: AgentEvent[] = [
-      { type: "tool_started", id, name: "Agent", input: { description, prompt: description, subagent_type: "Explore" } },
-      { type: "task_started", id, description, agent_type: "Explore", background: true },
-      { type: "task_progress", id, description: t("chat.task.demo.searching") },
-      { type: "task_step", task_id: id, id: `${id}-read`, tool: "Read", text: "src/orders.ts", ok: null },
-      { type: "task_step", task_id: id, id: `${id}-read`, tool: null, text: "", ok: true },
-      { type: "task_step", task_id: id, id: `${id}-missing`, tool: "Read", text: "tests/orders.test.ts", ok: null },
-      { type: "task_step", task_id: id, id: `${id}-missing`, tool: null, text: "", ok: false },
-      { type: "task_progress", id, description: t("chat.task.demo.reading") },
-      { type: "task_step", task_id: id, id: `${id}-tests`, tool: "Read", text: "src/orders.test.ts", ok: true },
-      { type: "task_finished", id, status: "completed", summary },
-      { type: "tool_finished", id, ok: true, output_preview: summary },
-    ];
-    const task: { id: string; lastEvent: AgentEvent["type"] | null } = { id, lastEvent: null };
+    const tasks: { id: string; lastEvent: AgentEvent["type"] | null }[] = [];
+    const scripts = Array.from({ length: count }, (_, index): AgentEvent[] => {
+      const id = `fake-agent-${this.nextMessageId++}`;
+      tasks.push({ id, lastEvent: null });
+      const description = t("chat.task.demo.description") + (count > 1 ? ` · ${index + 1}` : "");
+      const usage = { total_tokens: 68300 + index * 12000, tool_uses: 3, duration_ms: 31000 };
+      const model = "claude-haiku-5-5";
+      return [
+        { type: "tool_started", id, name: "Agent", input: { description, prompt: description, subagent_type: "Explore" } },
+        { type: "task_started", id, description, agent_type: "Explore", background: true },
+        { type: "task_progress", id, description: t("chat.task.demo.searching"), usage, last_tool: "Read" },
+        { type: "task_step", task_id: id, id: `${id}-read`, tool: "Read", text: "src/orders.ts", ok: null, model },
+        { type: "task_step", task_id: id, id: `${id}-read`, tool: null, text: "", ok: true, model },
+        { type: "task_step", task_id: id, id: `${id}-missing`, tool: "Read", text: "tests/orders.test.ts", ok: null, model },
+        { type: "task_step", task_id: id, id: `${id}-missing`, tool: null, text: "", ok: false, model },
+        { type: "task_progress", id, description: t("chat.task.demo.reading"), usage: { ...usage, total_tokens: usage.total_tokens + 1000 }, last_tool: "Read" },
+        { type: "task_step", task_id: id, id: `${id}-tests`, tool: "Read", text: "src/orders.test.ts", ok: true, model },
+        { type: "task_finished", id, status: "completed", summary, usage: { ...usage, total_tokens: usage.total_tokens + 2000 } },
+        { type: "tool_finished", id, ok: true, output_preview: summary },
+      ];
+    });
+    // Start every tool first, then interleave their steps: the demo represents one parallel run.
+    const events = scripts.flatMap(script => script.slice(0, 2));
+    for (let step = 2; step < scripts[0]!.length; step++) events.push(...scripts.map(script => script[step]!));
     let index = 0;
-    this.demoTasks.set(sessionId, task);
+    this.demoTasks.set(sessionId, tasks);
     const next = () => {
-      if (this.demoTasks.get(sessionId) !== task) return;
+      if (this.demoTasks.get(sessionId) !== tasks) return;
       if (this.seed.sessions.find(s => s.id === sessionId)?.state !== "working") {
         this.demoTasks.delete(sessionId);
         this.turns.delete(sessionId);
@@ -3142,7 +3150,9 @@ export class FakeApi implements Api {
       }
       const event = events[index++];
       if (event) {
-        task.lastEvent = event.type;
+        const taskId = event.type === "task_step" ? event.task_id : "id" in event ? event.id : null;
+        const task = tasks.find(task => task.id === taskId);
+        if (task) task.lastEvent = event.type;
         this.turns.set(sessionId, setTimeout(next, 300));
         this.appendItem(sessionId, event);
       } else {
@@ -3201,12 +3211,14 @@ export class FakeApi implements Api {
   private cancelTurn(id: string): void {
     clearTimeout(this.turns.get(id));
     this.turns.delete(id);
-    const task = this.demoTasks.get(id);
+    const tasks = this.demoTasks.get(id);
     this.demoTasks.delete(id);
-    if (!task?.lastEvent || task.lastEvent === "tool_finished") return;
-    const completed = task.lastEvent === "task_finished";
-    if (!completed) this.appendItem(id, { type: "task_finished", id: task.id, status: "stopped", summary: null });
-    this.appendItem(id, { type: "tool_finished", id: task.id, ok: completed, output_preview: "" });
+    for (const task of tasks ?? []) {
+      if (!task.lastEvent || task.lastEvent === "tool_finished") continue;
+      const completed = task.lastEvent === "task_finished";
+      if (!completed) this.appendItem(id, { type: "task_finished", id: task.id, status: "stopped", summary: null });
+      this.appendItem(id, { type: "tool_finished", id: task.id, ok: completed, output_preview: "" });
+    }
   }
 
   /** Tells the UI the queue as it is now (`queue-changed`) and returns it. */

@@ -158,6 +158,7 @@ pub fn map_hook(payload: &Value) -> Vec<HookEffect> {
                     tool: nonempty(payload, "tool_name"),
                     text: tool_summary(&payload["tool_input"]),
                     ok: None,
+                    model: None,
                 },
                 None => ToolStarted {
                     id,
@@ -181,6 +182,7 @@ pub fn map_hook(payload: &Value) -> Vec<HookEffect> {
                     tool: None,
                     text: preview(output, 200),
                     ok: Some(ok),
+                    model: None,
                 },
                 None => ToolFinished {
                     id,
@@ -204,6 +206,7 @@ pub fn map_hook(payload: &Value) -> Vec<HookEffect> {
                 id,
                 status: TaskStatus::Completed,
                 summary: nonempty(payload, "last_assistant_message"),
+                usage: None,
             }])]
         }),
         "Notification" if text(payload, "notification_type") == "idle_prompt" => {
