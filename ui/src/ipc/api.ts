@@ -1,4 +1,5 @@
 import type { ChatImage } from "../bindings/ChatImage";
+import type { TabsState } from "../bindings/TabsState";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
 import type { Account } from "../bindings/Account";
@@ -280,6 +281,10 @@ export interface Api {
   sessionMarkUnread(id: string): Promise<void>;
   /** The session whose chat is on screen, or `null`: what arrives for it does not make it unread. */
   sessionFocus(id: string | null): Promise<void>;
+  /** S-SH-4: the title bar's tabs as the last run left them, in order, only for sessions that still exist. */
+  tabsGet(): Promise<TabsState>;
+  /** S-SH-4: replaces the saved tabs with `state` and resolves with what the core kept: no duplicates, no unknown sessions, no focus that is not a tab. */
+  tabsSet(state: TabsState): Promise<TabsState>;
   /** Ends the session's process (the agent, or the terminal's shell) and keeps its worktree and transcript. Resolves with the session, now `sleeping`. */
   sessionSleep(id: string): Promise<Session>;
   /** Starts the session again (a chat session resumes its conversation) and resolves with it, now `starting`. Rejects, leaving it as it was, when the process cannot start. */

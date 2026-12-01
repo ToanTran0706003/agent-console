@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { DbObject } from "../../bindings/DbObject";
 import type { DbCatalog } from "../../bindings/DbCatalog";
 import { locales, useT } from "../../i18n";
@@ -57,8 +57,14 @@ function treeRows(nodes: Node[], entries: Map<string, Load<Node[]>>, open: Set<s
   return rows;
 }
 
-export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, database, catalogs, onRefresh, recent, onQuery }: {
-  connectionId: string; filter: string; selected: string | null; onOpen(location: ObjectLocation, pin?: boolean): void;
+/** The tree's header (S-VI-13): the open connection's name, then the engine word. The version is not known here (an accepted gap). */
+export function TreeTitle({ name }: { name: string }) {
+  const t = useT();
+  return <span className="db-tree-title"><span className="db-ellipsis db-tree-name">{name}</span><span className="db-tree-engine">{t("db.engine")}</span></span>;
+}
+
+export function DbTree({ connectionId, title, filterField, filter, selected, onOpen, onDatabase, database, catalogs, onRefresh, recent, onQuery }: {
+  connectionId: string; title: string; filterField: ReactNode; filter: string; selected: string | null; onOpen(location: ObjectLocation, pin?: boolean): void;
   onDatabase(name: string): void;
   database: string; catalogs: Record<string, Load<DbCatalog>>; onRefresh(database: string): void;
   recent: ObjectLocation[];
@@ -271,10 +277,11 @@ export function DbTree({ connectionId, filter, selected, onOpen, onDatabase, dat
 
   return <>
     <div className="db-tree-header">
-      <span>{t("db.tree")}</span>
+      <TreeTitle name={title} />
       <Tooltip content={t("db.catalog.refresh")}><button type="button" className="btn btn-ghost btn-icon-sm"
         aria-label={t("db.catalog.refresh")} onClick={() => refresh()}><Icon name="refresh" size={14} /></button></Tooltip>
     </div>
+    <div className="db-tree-filter">{filterField}</div>
     {recent.length > 0 && <section className="db-recent" aria-label={t("db.tree.recent")}>
       <div className="label-xs">{t("db.tree.recent")}</div><div className="db-recent-list">
         {recent.map(location => <Tooltip key={objectKey(location, connectionId)} content={`${location.database} · ${location.schema}.${objectLabel(location.object)}`}>

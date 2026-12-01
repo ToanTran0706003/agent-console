@@ -230,6 +230,8 @@ fn main() {
             commands::sessions::session_mark_read,
             commands::sessions::session_mark_unread,
             commands::sessions::session_focus,
+            commands::tabs::tabs_get,
+            commands::tabs::tabs_set,
             commands::sessions::session_sleep,
             commands::sessions::session_wake,
             commands::sessions::session_reconnect,

@@ -160,7 +160,8 @@ fn opens_a_version_six_database_without_reapplying_migrations() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 24);
+        // one per registered migration: 0027_open_tabs is the 25th (0016 and 0018 were never used)
+        assert_eq!(version, 25);
         // S-SE-13: upgrading old sessions leaves the unknown creation base nullable.
         let base_columns: i64 = conn
             .query_row(

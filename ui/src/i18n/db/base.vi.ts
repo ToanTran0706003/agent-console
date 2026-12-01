@@ -28,7 +28,7 @@ export default {
   "db.closeTab": "Đóng {name}",
   "db.readonly": "Chỉ đọc",
   "db.write": "GHI",
-  "db.choose": "Chọn một bảng ở cây bên trái để xem cấu trúc",
+  "db.choose": "Chọn một bảng ở cây bên trái",
   "db.query.new": "Truy vấn mới",
   "db.query.name": "Truy vấn {number}",
   "db.query.rename": "Đổi tên truy vấn",

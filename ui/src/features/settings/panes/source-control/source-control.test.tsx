@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useUi } from "../../../../state/ui";
@@ -177,6 +177,56 @@ it("while a write is held the field is read-only and busy, keeps focus, and a se
   await waitFor(() => expect(box).not.toHaveAttribute("readonly"));
   expect(stored(api).commit_message.template).toBe("held");
   expect(spy).toHaveBeenCalledTimes(1);
+});
+
+// The pane's writes share one queue for the whole file, so whatever a test still holds is let go afterwards: a failing assertion must not block the tests after it.
+const releases: Array<() => void> = [];
+afterEach(() => { for (const release of releases.splice(0)) release(); });
+
+// S-SE-1, M20-T18a: a select cannot be read-only, so it can change while its save is held; the last choice is the one that is stored.
+it("agent_select_keeps_the_last_choice: B, then the stored A again while B's save is held, stores A", async () => {
+  const { api } = renderWithApi(<SettingsPage initialSection="git" />);
+  const agent = within(await commitCard()).getByRole("combobox", { name: "Agent" });
+  expect(stored(api).commit_message.agent).toBe("none");
+  const real = api.settingsSet.bind(api);
+  const spy = vi.spyOn(api, "settingsSet")
+    .mockImplementationOnce(patch => new Promise(resolve => { releases.push(() => resolve(real(patch))); }))
+    .mockImplementationOnce(patch => new Promise(resolve => { releases.push(() => resolve(real(patch))); }));
+  fireEvent.change(agent, { target: { value: "claude" } });
+  await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+  fireEvent.change(agent, { target: { value: "none" } }); // the value that is still stored, while B is on its way
+  expect(agent).toHaveValue("none");
+  releases[0]!();
+  // the second write is queued behind the first: it runs once B is stored, and it is the one that holds the field busy
+  await waitFor(() => expect(spy, "the last choice was never written").toHaveBeenCalledTimes(2));
+  expect(stored(api).commit_message.agent).toBe("claude");
+  expect(agent).toHaveAttribute("aria-busy", "true");
+  expect(agent).toHaveValue("none");
+  releases[1]!();
+  await waitFor(() => expect(stored(api).commit_message.agent).toBe("none"));
+  await waitFor(() => expect(agent).not.toHaveAttribute("aria-busy"));
+  expect(agent).toHaveValue("none");
+  expect(spy).toHaveBeenCalledTimes(2);
+});
+
+// S-SE-1, M20-T18a: the newest write decides what the user sees, so an older write that fails after it was replaced shows nothing.
+it("superseded_agent_write_stays_silent: B's save is refused while A, chosen after it, saves", async () => {
+  const { api } = renderWithApi(<SettingsPage initialSection="git" />);
+  const agent = within(await commitCard()).getByRole("combobox", { name: "Agent" });
+  let refuse!: (error: Error) => void;
+  const spy = vi.spyOn(api, "settingsSet").mockImplementationOnce(() => new Promise((_, reject) => {
+    refuse = reject;
+    releases.push(() => reject(new Error("let go by the test")));
+  }));
+  fireEvent.change(agent, { target: { value: "claude" } });
+  await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+  fireEvent.change(agent, { target: { value: "none" } });
+  refuse(new Error("cannot save settings"));
+  await waitFor(() => expect(agent).not.toHaveAttribute("aria-busy"));
+  expect(screen.queryByRole("alert"), "the error of a write that was replaced").toBeNull();
+  expect(spy).toHaveBeenCalledTimes(2);
+  expect(agent).toHaveValue("none");
+  expect(stored(api).commit_message.agent).toBe("none");
 });
 
 // S-SE-1: autosave takes away the deliberate Save click, so a value the core would refuse is never sent.

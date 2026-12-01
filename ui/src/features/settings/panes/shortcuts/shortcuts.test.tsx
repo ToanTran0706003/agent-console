@@ -575,18 +575,18 @@ it("a single-default action adds and executes an alternate binding, then removes
 it("counts filtered shortcuts politely and clears the query with an accessible tooltip", async () => {
   const { user, container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
   const search = await screen.findByRole("searchbox", { name: "Find shortcuts" });
-  expect(screen.getByText("19/19")).toHaveAttribute("aria-live", "polite");
-  expect(getComputedStyle(screen.getByText("19/19")).fontVariantNumeric).toBe("tabular-nums");
+  expect(screen.getByText("22/22")).toHaveAttribute("aria-live", "polite");
+  expect(getComputedStyle(screen.getByText("22/22")).fontVariantNumeric).toBe("tabular-nums");
   expect(screen.queryByRole("button", { name: "Clear shortcut search" })).toBeNull();
   fireEvent.change(search, { target: { value: "palette" } });
-  expect(screen.getByText("1/19")).toBeVisible();
+  expect(screen.getByText("1/22")).toBeVisible();
   const clear = screen.getByRole("button", { name: "Clear shortcut search" });
   expect(clear).not.toHaveAttribute("title");
   act(() => clear.focus());
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Clear shortcut search");
   await user.click(clear);
   expect(search).toHaveValue("");
-  expect(screen.getByText("19/19")).toBeVisible();
+  expect(screen.getByText("22/22")).toBeVisible();
   expect(container.querySelector("[title]")).toBeNull();
 });
 
@@ -806,7 +806,7 @@ it("modified/conflict filters reflect persisted bindings and all rows have bilin
   expect(screen.getByText("Create new session")).toBeInTheDocument();
   expect(screen.getByText("Toggle sidebar")).not.toBeVisible();
   const entries = settingsRegistry.panes.find(p => p.id === "shortcuts")!.entries;
-  expect(entries).toHaveLength(20);
+  expect(entries).toHaveLength(23); // M20-T27: three rows for the session tabs
   expect(entries).toContainEqual(expect.objectContaining({ titleKey: "settings.shortcut.open-database" }));
   expect(entries.every(entry => (entry.keywords?.length ?? 0) >= 3)).toBe(true);
   const filters = screen.getByRole("radiogroup", { name: "Shortcut status filters" });

@@ -7317,7 +7317,10 @@ enabled = false
         let tasks = std::mem::take(&mut *team.release_retries.lock().unwrap());
         assert!(!tasks.is_empty(), "release must retry held workers");
         team.rt.block_on(async {
-            tokio::time::timeout(Duration::from_secs(5), async {
+            // A hang is what this catches, and a generous bound still catches it. The retries run `drain` on a blocking thread, and
+            // under the parallel lib suite on this machine that took longer than 5 s (the CEO's gate g13, in the run whose log is kept; W3's
+            // final checks of M20-T27; W2 on 02/12 01:15); the test alone takes about 6 s. It passed alone every time.
+            tokio::time::timeout(Duration::from_secs(30), async {
                 for task in tasks {
                     task.await.unwrap();
                 }
