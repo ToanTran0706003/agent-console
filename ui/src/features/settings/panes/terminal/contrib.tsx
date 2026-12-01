@@ -14,7 +14,7 @@ export function LaunchRows({ children }: { children: (rows: (agent: "claude" | "
   const rows = (agent: "claude" | "codex") => <div className="terminal-launch">
     {(["args", "env"] as const).map(field => {
       const id = `agents_launch.${agent}.${field}`;
-      return <TextRow key={id} id={id} label={t(`settings.look15.${field}`)} description={t(field === "env" ? "settings.t.envHint" : "settings.t.argsHint")} error={envErrors[id] || errors[id]}
+      return <TextRow key={id} id={id} className="input-mono" label={t(`settings.look15.${field}`)} description={t(field === "env" ? "settings.t.envHint" : "settings.t.argsHint")} error={envErrors[id] || errors[id]}
         value={field === "args" ? value[agent].args : value[agent].env.map(([k, v]) => `${k}=${v}`).join("\n")} multiline={field === "env"}
         onCommit={text => {
           if (field === "args") return save(id, latest => ({ [agent]: { ...latest[agent], args: text } }));

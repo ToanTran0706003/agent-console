@@ -10,6 +10,7 @@ export const surfaces = {
     ".chg-commit", ".chg-diff", ".db-grid", ".db-grid-row-number", ".db-sql-editor .cm-editor", ".gp",
     ".settings-group-card", ".settings-segment-selected", ".usage-card", ".term-reboot", ".term-line", ".btn-outline",
     ".team-strip", ".team-tile",
+    ".input", ".textarea", ".select", ".settings-segmented", ".bg-thumb",
     ".settings-segment-selected:hover", ".settings-segment-selected:active",
     ".switch-thumb", '.tabs [role="tab"][aria-selected="true"]', ".term",
   ],
