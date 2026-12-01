@@ -333,7 +333,7 @@ pub fn open_file(path: &Path) -> Result<()>;    // explorer.exe <path> (default 
 - [x] **Verify:** `cargo test -p ac-core --all-features open::`; `npm --prefix ui test -- src/features/chat/images`;
   `npm run check`. Screenshots.
 
-**Benchmark:** Orca's pan/zoom dialog (fit ↔ actual, ← →, Copy as PNG, open/reveal); ours adds the allow-list and keeps
+**Benchmark:** the reference app's pan/zoom dialog (fit ↔ actual, ← →, Copy as PNG, open/reveal); ours adds the allow-list and keeps
 network images off.
 > NOTE (25/11, CEO): `open_file` accepts only picture names (png, jpg, jpeg, gif, webp) instead of refusing a list of
 > program extensions: picture bytes renamed `.exe` would otherwise run. Both commands call `Core::chat_image_open` /

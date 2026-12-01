@@ -1,12 +1,12 @@
 # Design system — Termplex (identity B "Terminal")
 
-> **27/11/2026:** identity B "Terminal" (approved 26/11/2026) replaces the Orca-modelled values below wherever they
-> differ. The values come from Appendix A of `docs/plans/M20-new-look.md` and the images in `identity/`, not from Orca;
+> **27/11/2026:** identity B "Terminal" (approved 26/11/2026) replaces the reference-modelled values below wherever they
+> differ. The values come from Appendix A of `docs/plans/M20-new-look.md` and the images in `identity/`, not from the reference app;
 > the rules are in [DESIGN.md](DESIGN.md). D1 and D3 are superseded, D2 gains a mono font, and §4's rule for section
 > labels changed.
 
 Status: proposal, 17/11/2026. Supersedes the Messenger-class direction in `DESIGN.md` (16/11/2026); P1 must mark that file superseded. Evidence for every change: `UI_AUDIT.md` (finding ids P0-xx / P1-xx / P2-xx).
-Source of truth for values: Orca v1.4.259 renderer (`src/renderer/src/assets/main.css`, `components/ui/{button,badge,input,tabs,select,switch,card,dialog,tooltip,menu-item,menu-surface}.tsx`, `sonner.tsx`, `lib/…`). Where a value deviates from Orca for a measured reason, it is marked **[dev]** with the reason.
+Source of truth for values: the reference app's renderer (`src/renderer/src/assets/main.css`, `components/ui/{button,badge,input,tabs,select,switch,card,dialog,tooltip,menu-item,menu-surface}.tsx`, `sonner.tsx`, `lib/…`). Where a value deviates from the reference app for a measured reason, it is marked **[dev]** with the reason.
 
 ## 0. Decisions needed (defaults are what the packages implement)
 
@@ -14,7 +14,7 @@ Source of truth for values: Orca v1.4.259 renderer (`src/renderer/src/assets/mai
 
 | ID | Decision | Default | Switch cost |
 |---|---|---|---|
-| D1 | Accent | **Superseded 26/11/2026 (identity B): the accent is cyan** (`--primary`, `--link`, `--selection-mark`, `--ring`), only for the primary action, links, the selection and focus (S-VI-1). Was: neutral monochrome primary (Orca): near-black in light, near-white in dark; colour only for state. | Change 4 values to go back to blue: light `--primary:#1f5eff` / `--primary-foreground:#ffffff` (5.12:1), dark `--primary:#4c8dff` / `--primary-foreground:#0a0a0a` (6.19:1), plus `--link`. |
+| D1 | Accent | **Superseded 26/11/2026 (identity B): the accent is cyan** (`--primary`, `--link`, `--selection-mark`, `--ring`), only for the primary action, links, the selection and focus (S-VI-1). Was: neutral monochrome primary (the reference app): near-black in light, near-white in dark; colour only for state. | Change 4 values to go back to blue: light `--primary:#1f5eff` / `--primary-foreground:#ffffff` (5.12:1), dark `--primary:#4c8dff` / `--primary-foreground:#0a0a0a` (6.19:1), plus `--link`. |
 | D2 | Font | Geist variable, bundled (SIL OFL), 69,560 bytes, Vietnamese verified. **Plus JetBrains Mono** (user 26/11/2026): variable woff2, latin, latin-ext and vietnamese subsets, SIL OFL, bundled the same way, for every mono text (S-VI-3). | Delete the `@font-face`; the fallback stack keeps `Segoe UI Variable`. |
 | D3 | Chat alignment | **Superseded 26/11/2026 (B3):** the user's prompt is a full-width block marked "›", not a right-aligned bubble; agent text stays full width. Was: **Decided (user): Messenger kept** — one centred 46 rem column, assistant text unboxed on the left, user message a neutral filled bubble on the RIGHT (max 85% of the column). | n/a (implemented in P4) |
 | D4 | VI/EN switch in the title bar | Move to Settings > Chung and the palette (needs spec `S-SH-1` amendment, test `spec.test.tsx:73-82`). | Skip; keep it, quieter (ghost xs). |
@@ -23,7 +23,7 @@ Source of truth for values: Orca v1.4.259 renderer (`src/renderer/src/assets/mai
 
 ## 0.1 Consistency contract (binding for EVERY package; written by the CEO from ui-ux-pro-max after user review 18/11/2026)
 
-The user's verdict on the shipped UI: "values that don't match Orca, not uniform, not professional; things stick out here and sink in there; changing a value resizes the field/box; UI added wherever someone felt like it". These rules exist to make that impossible. A package that breaks one is not done.
+The user's verdict on the shipped UI: "values that don't match the competitor, not uniform, not professional; things stick out here and sink in there; changing a value resizes the field/box; UI added wherever someone felt like it". These rules exist to make that impossible. A package that breaks one is not done.
 
 | # | Rule | ui-ux-pro-max | How it is checked |
 |---|---|---|---|
@@ -31,7 +31,7 @@ The user's verdict on the shipped UI: "values that don't match Orca, not uniform
 | C2 | **One shape per role.** Every chip in one row has the same height, radius, padding, font (12/16 500), icon size (12–14) and gap (4). A state (danger, active, warning) changes ONLY colour (text + icon, optionally a 1 px border or the token's soft fill) — never size, padding, radius or weight. | `consistency`, `state-clarity`, `elevation-consistent` | computed-style probe on each chip in a row: identical height/radius/padding/font |
 | C3 | **Only scale values.** Font sizes, line-heights, radii, control heights (24/28/32/36), spacing (multiples of 4; 2 and 6 allowed inside chips), shadows, z-index and colours come from §2/§4/§5/§6 tokens. No raw hex/rgb outside `tokens.css`. | `spacing-scale`, `font-scale`, `color-semantic`, `z-index-management` | `ui/src/styles/scale.test.ts` (below) |
 | C4 | **One container, one edge.** Things that belong together sit inside one container and share its padding edges: the composer is ONE bordered box holding attach, textarea, toolbar chips, context meter and send; nothing floats outside it. Left edges of stacked items align to the same x (±0 px); vertical centres of items in a row align. | `visual-hierarchy`, `whitespace-balance`, `alignment` | probe: left edges equal, row items share the same centre y |
-| C5 | **One label grammar.** A chip shows its VALUE, prefixed by the control's icon, not "Label: value" (Orca). The full "Model: Claude Sonnet 4.5" lives in tooltip + aria-label. App-owned words are translated in the current locale (vi: "Mặc định", en: "Default"); CLI-owned names (model display names) are shown as the CLI gives them, but decorations like "(recommended)" go into the menu as a badge, never into the chip. Never mix languages in one row. | `consistency`, `aria-labels` | i18n test: no chip text contains ":"; no English app word in vi locale for the toolbar |
+| C5 | **One label grammar.** A chip shows its VALUE, prefixed by the control's icon, not "Label: value" (the reference app). The full "Model: Claude Sonnet 4.5" lives in tooltip + aria-label. App-owned words are translated in the current locale (vi: "Mặc định", en: "Default"); CLI-owned names (model display names) are shown as the CLI gives them, but decorations like "(recommended)" go into the menu as a badge, never into the chip. Never mix languages in one row. | `consistency`, `aria-labels` | i18n test: no chip text contains ":"; no English app word in vi locale for the toolbar |
 | C6 | **No placeholder glyphs as data.** Unknown values are not shown as "—"/"--"/"?" in a control. Hide the control until data exists, or show the control's name in muted text ("Context"). | `empty-states`, `loading-states` | test: meter with no data renders no "—" |
 | C7 | **One component per pattern.** Every dropdown chip uses the same trigger primitive (P2 `.btn-ghost.btn-xs` + chevron) and the same Menu component (current value checked, optional description line, danger items last and separated). No per-feature re-implementation of a chip, menu, tooltip, badge or dialog. | `consistency`, `system-controls` | review: grep for new `*.css` rules that restyle `.btn`/`.menu` |
 | C8 | **Dangerous = colour + icon + text, same shape.** Bypass/destructive states use `--destructive-text` text and `--destructive` icon (and at most the soft destructive fill), same box as the neutral chip. | `color-not-only`, `destructive-emphasis` | probe C2 |
@@ -85,14 +85,14 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --accent: #f5f5f5;              /* ghost hover, menu hover */
   --accent-foreground: #171717;
   --hover-fill: #f5f5f5;          /* row hover on --background / --card (shell rows use --sidebar-accent) */
-  --active-fill: rgb(0 0 0 / 0.08);          /* pressed / menu focus (Orca black/8) */
+  --active-fill: rgb(0 0 0 / 0.08);          /* pressed / menu focus (the reference app's black/8) */
   /* lines and rings */
   --border: #e5e5e5;
   --input: #e5e5e5;
   --control-border: #838383;      /* M20-T02: checkbox, switch-off, radio edge; at least 3.23:1 on the new light surfaces */
-  --ring: #808080;                /* [dev] Orca #a1a1a1 is 2.58:1; this is 3.95:1 on white, 3.28:1 on a selected shell row (UI_AUDIT_3) */
+  --ring: #808080;                /* [dev] the reference app's grey is below 3:1; this is 3.95:1 on white, 3.28:1 on a selected shell row (UI_AUDIT_3) */
   --ring-halo: color-mix(in srgb, var(--ring) 50%, transparent);
-  --split-divider: #868690;       /* Orca; 3.6:1 on white */
+  --split-divider: #868690;       /* from the reference app; 3.6:1 on white */
   /* state */
   --destructive: #e40014;
   --destructive-foreground: #ffffff;
@@ -102,8 +102,8 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
   --status-warning: #ca8a04;
   --status-warning-text: color-mix(in srgb, var(--status-warning) 70%, var(--foreground)); /* 5.75:1 */
-  --agent-working: #a16207;       /* [dev] Orca yellow-500 is ~1.9:1 on white; 4.92:1 */
-  --agent-question: #d9510b;      /* [dev] dot / icon: Orca #ea580c is 2.96:1 on a selected shell row; this is 3.40:1 (4.09:1 on white) */
+  --agent-working: #a16207;       /* [dev] the reference app's yellow-500 is below 3:1 on white; 4.92:1 */
+  --agent-question: #d9510b;      /* [dev] dot / icon: the reference app's orange is below 3:1 on a selected shell row; this is 3.40:1 (4.09:1 on white) */
   --agent-question-text: #c2410c; /* text, 5.18:1 */
   --unread: #3b82f6;
   --link: #0969da;                /* 5.19:1 */
@@ -140,7 +140,7 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --card-foreground: #f0f0f0;
   --popover: #171717;
   --popover-foreground: #f0f0f0;
-  --sidebar: #2a2a2a;             /* Orca "lifted worktree sidebar": 1.38:1 vs --background */
+  --sidebar: #2a2a2a;             /* the reference app's "lifted worktree sidebar": 1.38:1 vs --background */
   --sidebar-foreground: #f0f0f0;
   --sidebar-accent: #353535;
   --sidebar-accent-foreground: #f0f0f0;
@@ -153,8 +153,8 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --muted-foreground: #acacac;
   --accent: #404040;
   --accent-foreground: #f0f0f0;
-  --hover-fill: color-mix(in srgb, #404040 50%, transparent);   /* Orca ghost: dark:hover:bg-accent/50 */
-  --active-fill: rgb(255 255 255 / 0.14);                    /* Orca white/14 */
+  --hover-fill: color-mix(in srgb, #404040 50%, transparent);   /* the reference app's ghost: dark:hover:bg-accent/50 */
+  --active-fill: rgb(255 255 255 / 0.14);                    /* the reference app's white/14 */
   --border: rgb(255 255 255 / 0.07);
   --input: rgb(255 255 255 / 0.15);
   --control-border: #737373;      /* M20-T02: at least 3.56:1 on the new dark surfaces; separate from decorative --input */
@@ -201,13 +201,13 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   /* font */
   --font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  /* radius (Orca: --radius .625rem and calc multipliers) */
+  /* radius (the reference app: --radius .625rem and calc multipliers) */
   --radius: 10px;
   --radius-sm: 6px;   /* 0.6 x */
   --radius-md: 8px;   /* 0.8 x: buttons, inputs, rows, menu items, tabs */
   --radius-lg: 10px;  /* dialog, user message, option tile */
   --radius-xl: 14px;  /* composer, permission card; settings groups use --radius-md */
-  --radius-menu: 12px;/* Orca menu-surface */
+  --radius-menu: 12px;/* reference-app menu-surface */
   --radius-full: 9999px;
   /* spacing, 4 px base */
   --space-0: 0; --space-1: 4px; --space-1h: 6px; --space-2: 8px; --space-2h: 10px; --space-3: 12px;
@@ -215,13 +215,13 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   /* control heights */
   --h-xs: 24px; --h-sm: 32px; --h-md: 36px; --h-field: 32px; --h-lg: 40px; --h-field-compact: 28px;
   /* layout */
-  --chat-max: 46rem;          /* 736 px, Orca --chat-content-max-width */
+  --chat-max: 46rem;          /* 736 px, the reference app's chat content max width */
   --settings-max: 49rem;      /* 784 px */
   --z-sticky: 10; --z-dialog: 50; --z-popover: 60; --z-menu: 70; --z-tooltip: 90; --z-toast: 100;
   /* motion */
   --dur-fast: 120ms;   /* hover colour, icon fade */
   --dur-base: 150ms;   /* default state transition (Tailwind default) */
-  --dur-enter: 200ms;  /* dialog, popover, menu enter (Orca duration-200) */
+  --dur-enter: 200ms;  /* dialog, popover, menu enter (reference-app duration-200) */
   --dur-exit: 140ms;   /* about 70% of enter */
   --dur-slow: 300ms;   /* panel slide, never longer */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
@@ -311,7 +311,7 @@ Thresholds: text 4.5, UI/icon/ring 3. "dec." = decorative edge, not required.
 
 Every pair a token is drawn on, selected, hovered and tinted rows included, is computed from `tokens.css` by `ui/src/a11y.test.tsx` (S-GL-9, UI_AUDIT_3); a token below its minimum fails the build.
 
-Known limits, accepted: `--border` and `--input` are decorative (Orca values); an input is identified by its label and fill, not by its 1.26:1 edge, so text inputs/selects keep `--input`, while controls whose only visible shape is an edge (checkbox, switch off-state, radio) use `--control-border` (3:1). Because the shell fills differ by only 1.10-1.17:1 (Orca values), **[dev]** selected shell rows add a 2 px inset leading bar in `--foreground` and weight 600, plus `aria-current`; hover is the fill alone.
+Known limits, accepted: `--border` and `--input` are decorative (reference-app values); an input is identified by its label and fill, not by its 1.26:1 edge, so text inputs/selects keep `--input`, while controls whose only visible shape is an edge (checkbox, switch off-state, radio) use `--control-border` (3:1). Because the shell fills differ by only 1.10-1.17:1 (reference-app values), **[dev]** selected shell rows add a 2 px inset leading bar in `--foreground` and weight 600, plus `aria-current`; hover is the fill alone.
 
 ### Wallpaper worst case (default plates)
 
@@ -327,21 +327,21 @@ These are the Appendix A worst-case rows, rounded to two decimals; the test agai
 
 ## 4. Typography
 
-**Font**: Geist variable, `wght` axis 100-900 (we use 400/500/600), from `stablyai/orca` `src/renderer/src/assets/fonts/Geist-Variable.woff2`, 69,560 bytes, SIL Open Font License 1.1 (ship `OFL.txt` beside it). Coverage checked with fontTools on that file: all of U+1EA0-1EF9 and U+0102/0103/0110/0111/0128/0129/0168/0169/01A0/01A1/01AF/01B0 are present (Vietnamese complete); only `U+20AB` (dong sign) is missing and falls back to Segoe UI in the stack. Place in `ui/src/assets/fonts/`, load with a local `@font-face { font-family: "Geist"; src: url("…woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`. A font file is not an npm dependency; do not add the `geist` package.
+**Font**: Geist variable, `wght` axis 100-900 (we use 400/500/600), file `Geist-Variable.woff2` (the one the reference app ships), 69,560 bytes, SIL Open Font License 1.1 (ship `OFL.txt` beside it). Coverage checked with fontTools on that file: all of U+1EA0-1EF9 and U+0102/0103/0110/0111/0128/0129/0168/0169/01A0/01A1/01AF/01B0 are present (Vietnamese complete); only `U+20AB` (dong sign) is missing and falls back to Segoe UI in the stack. Place in `ui/src/assets/fonts/`, load with a local `@font-face { font-family: "Geist"; src: url("…woff2") format("woff2"); font-weight: 100 900; font-display: swap; }`. A font file is not an npm dependency; do not add the `geist` package.
 
-Body defaults: `font-family: var(--font-sans); font-size: 14px; line-height: 20px; letter-spacing: 0.01em (Orca); -webkit-font-smoothing: antialiased;`. Mono: `--font-mono`, same sizes minus 1 px optically.
+Body defaults: `font-family: var(--font-sans); font-size: 14px; line-height: 20px; letter-spacing: 0.01em (the reference app); -webkit-font-smoothing: antialiased;`. Mono: `--font-mono`, same sizes minus 1 px optically.
 
 | Role | Size / line-height | Weight | Use |
 |---|---|---|---|
 | Page title | 20 / 28 | 600 | Settings page, empty-state title uses Section |
-| Dialog title | 18 / 28 (15 / 21 in unified dialogs = Orca `unified`) | 600 | |
-| Section heading | 15 / 21 (Orca `settings-heading`) | 600 | settings group, panel heads |
+| Dialog title | 18 / 28 (15 / 21 in unified dialogs = the reference app `unified`) | 600 | |
+| Section heading | 15 / 21 (the reference app `settings-heading`) | 600 | settings group, panel heads |
 | Body | 14 / 20 | 400 | inputs, buttons, settings labels (500), chat prose uses 14 / 22 |
-| Dense row | 13 / 16-18 | 400-500 | menu items (13/16 Orca), sidebar rows, tabs in dialogs |
-| Detail | 12.5 / 17 (Orca `settings-detail`, 1.35) | 400 | description under a setting |
+| Dense row | 13 / 16-18 | 400-500 | menu items (13/16 the reference app), sidebar rows, tabs in dialogs |
+| Detail | 12.5 / 17 (the reference app `settings-detail`, 1.35) | 400 | description under a setting |
 | Small | 12 / 16 | 400-500 | badges, meta, table head, chips |
-| Caption | 11 / 16 (Orca `2xs`) | 500 | status bar, kbd, counts, timestamps |
-| Micro | 10 / 14 (Orca `3xs`) | 500 | host/context badge only |
+| Caption | 11 / 16 (the reference app `2xs`) | 500 | status bar, kbd, counts, timestamps |
+| Micro | 10 / 14 (the reference app `3xs`) | 500 | host/context badge only |
 | Code (chat) | 12 / 18 | 400 | blocks; inline code 12.5 |
 | Mono UI | 12 / 16 | 400 | branch chips, paths, diff |
 
@@ -368,7 +368,7 @@ Scrollbar: 8 px, track transparent, thumb `color-mix(in srgb, var(--foreground) 
 
 ## 6. Controls and states
 
-Control heights (Orca `button.tsx`, `input.tsx`, `tabs.tsx`, `select.tsx`):
+Control heights (the reference app `button.tsx`, `input.tsx`, `tabs.tsx`, `select.tsx`):
 
 | Size | Height | Horizontal padding | Text | Icon | Use |
 |---|---|---|---|---|---|
@@ -431,11 +431,11 @@ Input: h32 (`--h-field`), line/padding-sized with `padding-block: calc((var(--h-
 
 ### 7.4 Card / settings group / row
 
-Group: `border: 1px solid var(--border); border-radius: var(--radius-md)` (8px), `background: var(--card); padding: 0 20px`; no shadow. Heading above the group: 15/21 600 + optional 12.5 muted description, margin-bottom 12. Row: `display:flex; justify-content:space-between; gap:16; padding:14px 0; border-bottom:1px solid var(--border)` (last none); label 14/500, description 12.5/17 muted max 480 wide; control right-aligned in a fixed 270px column at 1440 and 960; no percentage cap. Font-preview, multiline and image rows align at the top. Scale fills that column and its reset sits below when available; the inactive reset is hidden. Background Fit options wrap within the column. Agent path/arguments/environment use `--font-mono`. Page: content column `max-width: 784px`, sections gap 24. Account/list rows inside groups: `border-radius 8; border 1px; padding 10 12` (Orca account row `rounded-md border px-3 py-2.5`).
+Group: `border: 1px solid var(--border); border-radius: var(--radius-md)` (8px), `background: var(--card); padding: 0 20px`; no shadow. Heading above the group: 15/21 600 + optional 12.5 muted description, margin-bottom 12. Row: `display:flex; justify-content:space-between; gap:16; padding:14px 0; border-bottom:1px solid var(--border)` (last none); label 14/500, description 12.5/17 muted max 480 wide; control right-aligned in a fixed 270px column at 1440 and 960; no percentage cap. Font-preview, multiline and image rows align at the top. Scale fills that column and its reset sits below when available; the inactive reset is hidden. Background Fit options wrap within the column. Agent path/arguments/environment use `--font-mono`. Page: content column `max-width: 784px`, sections gap 24. Account/list rows inside groups: `border-radius 8; border 1px; padding 10 12` (reference-app account row `rounded-md border px-3 py-2.5`).
 
 ### 7.5 Menu / popover
 
-Menu surface (Orca `menu-surface.ts`): `radius 12; border 1px solid var(--menu-border); background: var(--popover); padding: 6; box-shadow: var(--shadow-menu)`, `min-width 176`, z 70. Item: `flex; gap 8; padding 5px 10px; radius 8; 13/16 400`; icon 15 px stroke 1.5 in `--muted-foreground`; hover/focus `background: var(--focus-fill-menu)`; disabled opacity .4; destructive item: text `color-mix(in srgb, var(--destructive) 78%, black)` (dark: `--destructive`), focus bg destructive 10% (dark 20%); section label 11/16 500 muted, `px 10 pt 6 pb 2`; separator 1 px `--border`, margin 4 0; check mark right or left 15 px. Popover: same surface, `padding 12`, `width 256` default, z 60. Menus anchor to their trigger (below, left-aligned, flip at viewport edge), never over the trigger's own row.
+Menu surface (the reference app `menu-surface.ts`): `radius 12; border 1px solid var(--menu-border); background: var(--popover); padding: 6; box-shadow: var(--shadow-menu)`, `min-width 176`, z 70. Item: `flex; gap 8; padding 5px 10px; radius 8; 13/16 400`; icon 15 px stroke 1.5 in `--muted-foreground`; hover/focus `background: var(--focus-fill-menu)`; disabled opacity .4; destructive item: text `color-mix(in srgb, var(--destructive) 78%, black)` (dark: `--destructive`), focus bg destructive 10% (dark 20%); section label 11/16 500 muted, `px 10 pt 6 pb 2`; separator 1 px `--border`, margin 4 0; check mark right or left 15 px. Popover: same surface, `padding 12`, `width 256` default, z 60. Menus anchor to their trigger (below, left-aligned, flip at viewport edge), never over the trigger's own row.
 
 ### 7.6 Dialog
 
@@ -511,7 +511,7 @@ Rules: transform and opacity only for movement (no animating width/height/top/le
 
 ## 9. Icons
 
-One set: Lucide, 24 x 24 viewBox, stroke icons, `currentColor`, `fill:none`, `stroke-linecap/linejoin: round`. Source stays the local `PATHS` map in `ui/src/ui/Icon.tsx` (paths copied from lucide.dev, ISC licence) so no dependency is added (`AGENTS.md`: "No new dependency unless ARCHITECTURE.md §1 lists it"). Sizes: 12 (chips, xs buttons), 14 (inline text), 16 (default, rows, buttons, menus), 20 (empty states, title bar), 32 (empty-state hero). Stroke width 1.5 at <= 16 px in menus/rows (Orca menu icons), 2 elsewhere. Default colour `--muted-foreground` in menus and rows, `currentColor` in buttons. One name = one meaning: add `copy` (replaces `clip` for "copy path"), `external-link` or `code` (replaces `file` for "open in editor"), keep `moon` for "sleep" and drop `pause` from the Sleep item; `clip` stays for attachments only. No emoji anywhere, no raw SVG in features.
+One set: Lucide, 24 x 24 viewBox, stroke icons, `currentColor`, `fill:none`, `stroke-linecap/linejoin: round`. Source stays the local `PATHS` map in `ui/src/ui/Icon.tsx` (paths copied from lucide.dev, ISC licence) so no dependency is added (`AGENTS.md`: "No new dependency unless ARCHITECTURE.md §1 lists it"). Sizes: 12 (chips, xs buttons), 14 (inline text), 16 (default, rows, buttons, menus), 20 (empty states, title bar), 32 (empty-state hero). Stroke width 1.5 at <= 16 px in menus/rows (reference-app menu icons), 2 elsewhere. Default colour `--muted-foreground` in menus and rows, `currentColor` in buttons. One name = one meaning: add `copy` (replaces `clip` for "copy path"), `external-link` or `code` (replaces `file` for "open in editor"), keep `moon` for "sleep" and drop `pause` from the Sleep item; `clip` stays for attachments only. No emoji anywhere, no raw SVG in features.
 
 ## 10. Layout and responsive
 
@@ -529,7 +529,7 @@ Frozen by spec `S-SH-2` (`spec.test.tsx:52-57`): sidebar 272 px, rail 60 px, det
 
 ## 11. Migration plan
 
-Dependency graph: `H1` any time; `P1 -> P2 -> {P3, P4, P5, P6, P7}` (P3-P7 touch disjoint files and run in parallel); `feat/orca-accounts` merge `-> P8, P9`. Each package is merged and shippable alone because P1's compatibility layer keeps old tokens working. After each package: `npm --prefix ui test`, `npm --prefix ui run typecheck`, re-shoot the package's screens light + dark into `docs/design/audit/after-*.png`, and re-run the contrast probe on the new pairs. Shared files have one owner: `styles/*` P1; `ui/primitives.css`, `ui/Tooltip.tsx`, `ui/Switch.tsx`, `ui/Icon.tsx` P2; `ui/modal.css`, `ui/menu.css`, `ui/Menu*.tsx` P7; `app/layout.css` P3. i18n: every user-visible string through `t()` with keys in both `i18n/vi.ts` and `i18n/en.ts`; each package appends its keys in its own commented block at the end of both files to avoid merge conflicts.
+Dependency graph: `H1` any time; `P1 -> P2 -> {P3, P4, P5, P6, P7}` (P3-P7 touch disjoint files and run in parallel); the accounts branch merge `-> P8, P9`. Each package is merged and shippable alone because P1's compatibility layer keeps old tokens working. After each package: `npm --prefix ui test`, `npm --prefix ui run typecheck`, re-shoot the package's screens light + dark into `docs/design/audit/after-*.png`, and re-run the contrast probe on the new pairs. Shared files have one owner: `styles/*` P1; `ui/primitives.css`, `ui/Tooltip.tsx`, `ui/Switch.tsx`, `ui/Icon.tsx` P2; `ui/modal.css`, `ui/menu.css`, `ui/Menu*.tsx` P7; `app/layout.css` P3. i18n: every user-visible string through `t()` with keys in both `i18n/vi.ts` and `i18n/en.ts`; each package appends its keys in its own commented block at the end of both files to avoid merge conflicts.
 
 Size key: S = under 0.5 day, 5 files or fewer; M = 0.5-1.5 days, 6-15 files; L = 1.5-3 days, 15+ files or 600+ CSS lines touched. Estimates are for one developer; P3-P7 can run in parallel.
 
@@ -543,8 +543,8 @@ Size key: S = under 0.5 day, 5 files or fewer; M = 0.5-1.5 days, 6-15 files; L =
 | P5 | Details, Changes, Files, diff/file viewer, terminal chrome | M-L (14 files, ~1,000 CSS lines) | P1, P2 |
 | P6 | Settings page and sections (except accounts) | M (14 files) | P1, P2 |
 | P7 | Dialogs, menus, palette, create-worktree, add-project, delete-session, ledger | M-L (14 files, ~900 CSS lines) | P1, P2 |
-| P8 | Status bar + usage popover — after feat/orca-accounts merges | S (3 files) | P1, P2, merge |
-| P9 | Accounts section/dialogs, onboarding, alias removal — after feat/orca-accounts merges | S-M | P3-P8, merge |
+| P8 | Status bar + usage popover — after the accounts branch merges | S (3 files) | P1, P2, merge |
+| P9 | Accounts section/dialogs, onboarding, alias removal — after the accounts branch merges | S-M | P3-P8, merge |
 
 Total about 11-14 developer-days; critical path with parallel P3-P7 is about 6-7 days.
 
@@ -585,11 +585,11 @@ Files: `features/settings/{settings.css,SettingsPage.tsx,SettingsNav.tsx,Field.t
 
 Files: `ui/modal.css`, `ui/menu.css`, `ui/Menu*.tsx`, `features/palette/{palette.css,Palette.tsx}`, `features/create/{create.css,CreateWorktreeDialog.tsx}`, `features/projects/{addProject.css,AddProjectDialog.tsx}`, `features/sidebar/DeleteSessionDialog.tsx`, `features/ledger/*`, `ui/flash.css` (toast), `i18n`. Changes: sections 7.5, 7.6, 7.9, z-index scale, icon semantics (`SessionMenu.tsx:89-90,103`: `copy`, `external-link`, `moon`), palette rows 32 px without kind tags except mixed results, segmented tabs in Create worktree, kbd primitives. Acceptance: dialog radius 10, padding 24, close button 24 px with no background; menu radius 12, item 26 px/13 px, icons 15 px; overlay `rgba(0,0,0,.55)`; z-order dialog 50 < popover 60 < menu 70 < tooltip 90 < toast 100 verified by opening a menu from inside a dialog; focus trap and Esc intact; palette rows 32 px, group labels 11/16; toast 416 px max width, bottom-right. Tests to update: `Palette.test.tsx` (`.palette-footer`), `CreateWorktreeDialog.test.tsx` and `.branch.test.tsx` (`selectOptions`/combobox: keep native `<select>` and inputs), `[role=dialog],[role=alertdialog]` queries in `a11y.test.tsx`, `SessionMenu.test.tsx` (checkbox role: keep native checkbox styled `.checkbox` in confirm dialogs).
 
-### P8 — Status bar (after feat/orca-accounts merges)
+### P8 — Status bar (after the accounts branch merges)
 
 Files: `features/statusbar/{statusbar.css,StatusBar.tsx}` plus usage popover. Changes: section 7.13. Acceptance: bar 24 px, chips 24 px tall (probe `getBoundingClientRect().height === 24`), popover anchored above the clicked chip without covering other chips, progress bars 4 px, colours by threshold, all chips keyboard reachable with visible inset ring. Tests: whatever `StatusBar.test.tsx` asserts on classes (`.sbi`, `.ub i`); keep class names.
 
-### P9 — Accounts, onboarding, cleanup (after feat/orca-accounts merges)
+### P9 — Accounts, onboarding, cleanup (after the accounts branch merges)
 
 Files: `features/settings/sections/AccountsSection.tsx`, `features/accounts/*`, `features/onboarding/*`, `styles/tokens.css` (delete compatibility layer). Changes: adopt `.card-group`, `.row`, `.btn`, `.badge`, `.switch`; delete section 2.4 aliases and the blue legacy family. Acceptance: `grep -rnE "var\(--(canvas|surface|shell|bg2|bg3|line|line-strong|text|sub|faint|blue|blue-soft|acc|acc-hover|on-acc|bub|badge|ok|ok-soft|warn|warn-soft|bad|bad-soft|org|org-soft|branch|r|mono|term|termtext|shadow)\)" ui/src` returns nothing before the aliases are deleted; raw `#hex` outside `tokens.css`/`fonts.css` is 1 (close-button hover); full `npm --prefix ui test` and typecheck green; all 25 screens re-shot as `after-*.png`. Tests: `AccountsSection.test.tsx`, `AccountDialogs.test.tsx` (select/label stay).
 
@@ -600,6 +600,6 @@ Files: `features/settings/sections/AccountsSection.tsx`, `features/accounts/*`, 
 | Rust/Tauri window chrome | unchanged (window is `decorations:false`, chrome drawn by React) |
 | Spec amendments | D4 touches `S-SH-1`; D5 touches `S-SH-2`; neither is done by any package without approval |
 | Real-device check | all measurements are from a Chromium (Edge) browser in FakeApi mode; run the same probes once inside `npm run tauri dev` after P1 |
-| Dark `--sidebar #2a2a2a` | copied from Orca's lifted worktree sidebar; if it feels too light next to `#0a0a0a`, `#202020` still gives 1.2:1 and passes every text pair; one-token change |
+| Dark `--sidebar #2a2a2a` | copied from the reference app's lifted worktree sidebar; if it feels too light next to `#0a0a0a`, `#202020` still gives 1.2:1 and passes every text pair; one-token change |
 | Geist at 11-12 px | verified for glyph coverage only; P1 acceptance includes a visual diacritic check |
 | Existing `DESIGN.md` | describes a Messenger-class direction chosen on 16/11/2026; this document replaces it, mark it superseded in P1 |

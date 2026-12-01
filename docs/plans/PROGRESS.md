@@ -23,7 +23,7 @@ Cập nhật 21/11/2026 cho 0.2.0 beta. **M0–M9: 62/62 task đã xong; M10 đ�
 
 ## Sau M9 (18/11/2026, đã merge vào `main` 9902344)
 
-- `feat/orca-create`: trùng tên nhánh thì chọn Nhánh mới / Nhánh có sẵn (S-CW-10); bỏ thanh tab, "Thay đổi" và "Tệp" vào bảng Chi tiết (S-DT-2..8); tin nhắn đầu đặt tên phiên, không đổi tên nhánh (S-CW-9).
+- Nhánh hộp thoại Tạo worktree: trùng tên nhánh thì chọn Nhánh mới / Nhánh có sẵn (S-CW-10); bỏ thanh tab, "Thay đổi" và "Tệp" vào bảng Chi tiết (S-DT-2..8); tin nhắn đầu đặt tên phiên, không đổi tên nhánh (S-CW-9).
 - `feat/accounts`: màn chào lần đầu, trạng thái đăng nhập, đăng nhập trong terminal riêng, đổi tài khoản theo phiên / mặc định (S-AC-*, S-OB-*). Codex review chéo: 4 lỗi đã sửa (xoá thư mục an toàn, dừng agent trước khi gỡ tài khoản, đổi tài khoản nguyên tử, chip đi qua hộp thoại).
 - `feat/agent-controls`: agent hỏi lại (S-CH-11), chế độ quyền gồm bypass (S-PM-1..3), model + effort (S-MD-*), "Luôn cho phép" (S-PM-4), đồng hồ context/token/chi phí (S-CX-*).
 - **Kiểm chứng lịch sử (18/11):** `npm run check` trên main: exit 0, UI 885 test, Rust 517. Test live: Claude pass; Codex pass 4/7 lần, 3 lần fail do sandbox Windows của Codex CLI (`orchestrator_helper_exit_nonzero` khi chạy lệnh), không phải lỗi app.

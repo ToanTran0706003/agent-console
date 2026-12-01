@@ -567,7 +567,7 @@ table.t td{font-variant-numeric:tabular-nums}
   .rail,.side,.center,.infopane{background:var(--glass-strong)}
 }
 
-/* ═════════ ORCA · ice glass over deep water (de-slop layer) ═════════ */
+/* ═════════ REFERENCE · ice glass over deep water (de-slop layer) ═════════ */
 :root{
   --acc:#6cc9e2; --on-acc:#04161d;
   --bg:rgba(255,255,255,.06); --bg2:rgba(255,255,255,.04); --bg3:rgba(255,255,255,.08); --line:rgba(255,255,255,.10);
@@ -1236,7 +1236,7 @@ body:not(.light) .modal.nsm .mtabs button.on{background:var(--bg3)}
 .nsctx code{font-size:12.5px;background:var(--bg2);border-radius:6px;padding:1px 6px;color:var(--text)}
 #wtBox{border-top:1px solid var(--line);margin-top:10px;padding-top:2px}
 
-/* new session · Orca model: name, message, compact pickers */
+/* new session · reference-app model: name, message, compact pickers */
 .modal.nsm{width:620px}
 .modal input.nsname{width:100%;height:46px;border:0;border-radius:14px;background:var(--bg2);padding:0 16px;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-size:16px;font-weight:600;color:var(--text);margin:8px 0 8px;outline:0}
 .modal input.nsname:focus{box-shadow:0 0 0 2px var(--blue-soft)}
@@ -1469,7 +1469,7 @@ button.pmi:hover,button.pmi:focus-visible{background:var(--bg3);outline:none}
 #rail>.ngrp:last-child{position:sticky;bottom:0;background:inherit;padding-top:6px;margin-top:6px;box-shadow:0 -1px 0 var(--line)}
 .nv.nh{height:36px!important;min-height:36px}
 
-/* create worktree: Orca's composer (512px, label row + [Optional], h-36 inputs, Ctrl↵ chip) */
+/* create worktree: the reference app's composer (512px, label row + [Optional], h-36 inputs, Ctrl↵ chip) */
 .modal.orc{width:512px!important;max-width:calc(100vw - 32px);padding:20px 20px 16px!important;display:flex;flex-direction:column;max-height:calc(100vh - 32px)}
 .modal.orc .nsh h3{font-size:16px;font-weight:600;margin:0}
 .srx{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -1513,7 +1513,7 @@ button.pmi:hover,button.pmi:focus-visible{background:var(--bg3);outline:none}
 .ofoot .newbtn kbd{margin-left:2px;border:1px solid rgba(255,255,255,.3);border-radius:4px;padding:1px 6px;font:500 10px "Segoe UI",system-ui,sans-serif;color:inherit;background:none}
 .ofoot .newbtn:disabled{opacity:.5;cursor:not-allowed}
 
-/* orca composer: undo the app's pill-button skin inside the dialog */
+/* reference composer: undo the app's pill-button skin inside the dialog */
 .modal.orc .otabs button,.modal.orc .oic,.modal.orc .olink,.modal.orc .oadv,.modal.orc .oseg button{box-shadow:none!important;min-height:0!important;min-width:0!important;font-weight:500}
 .modal.orc .otabs button{height:30px!important;padding:0 2px!important;border:0!important;border-bottom:2px solid transparent!important;border-radius:0!important;background:none!important;color:var(--sub)!important;font-size:12.5px!important}
 .modal.orc .otabs button.on{border-bottom-color:var(--text)!important;color:var(--text)!important;font-weight:600}
@@ -1527,7 +1527,7 @@ button.pmi:hover,button.pmi:focus-visible{background:var(--bg3);outline:none}
 .modal.orc .oin::-webkit-calendar-picker-indicator{display:none!important}
 .modal.orc .olab{min-height:20px;height:20px}
 
-/* add a project (Orca flow) */
+/* add a project (reference-app flow) */
 .modal.ap .nsh h3{display:flex;align-items:center;gap:6px}
 .modal.ap .apback{margin-left:-6px;display:inline-flex;align-items:center;gap:2px;font-size:12px!important;color:var(--sub)!important}
 .apsub{margin:6px 0 0;font-size:13px;color:var(--sub);line-height:1.45}
@@ -1548,7 +1548,7 @@ button.pmi:hover,button.pmi:focus-visible{background:var(--bg3);outline:none}
 .aperr{margin-top:10px;border:1px solid color-mix(in srgb,var(--bad) 30%,transparent);background:color-mix(in srgb,var(--bad) 10%,transparent);color:var(--bad);border-radius:8px;padding:8px 12px;font-size:12.5px}
 .apfoot .btn2,.apfoot .newbtn{white-space:nowrap}
 
-/* ══ redesign 16/11: Orca parity ══ */
+/* ══ redesign 16/11: reference-app parity ══ */
 /* status vocabulary: working amber spinner · needs you orange · failed red · done emerald · idle muted */
 .wst{flex:none;width:10px;height:10px;border-radius:50%;display:inline-block;box-sizing:border-box}
 .wst.work{border:2px solid color-mix(in srgb,var(--warn) 30%,transparent);border-top-color:var(--warn);animation:wspin .9s linear infinite}
@@ -1627,7 +1627,7 @@ button.pmi:hover,button.pmi:focus-visible{background:var(--bg3);outline:none}
 .catts:empty{display:none}
 .catts .fchip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 4px 0 9px;border-radius:13px;background:var(--bg3);font-size:12px}
 .catts .fchip button{width:20px;height:20px;border:0;border-radius:50%;background:none;color:var(--sub);display:grid;place-items:center;cursor:pointer;padding:0}
-/* permission card (Orca): reason + countdown */
+/* permission card (the reference app): reason + countdown */
 .permcard .preason{width:100%;box-sizing:border-box;height:32px;margin:0 0 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--solid);color:var(--text);padding:0 10px;font:13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;outline:none}
 .permcard .preason:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
 .permcard .pcd{margin-left:auto;font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
@@ -2237,12 +2237,12 @@ function drawRail(){
   $("wsOpt").onclick = e=>{ e.stopPropagation(); wsMenu($("wsOpt")); };
   $("railMini").onclick = ()=>{ railMini = !railMini; drawAll(); };
 }
-/* sidebar model (Orca): status lane, unread, pin, work status, parent/children, options */
+/* sidebar model (the reference app): status lane, unread, pin, work status, parent/children, options */
 const WS = {group:"repo", sort:"activity", layout:"detailed", showDone:false};
 const WSTAT = [["todo","Cần làm","Todo"],["prog","Đang làm","In progress"],["review","Đang review","In review"],["done","Xong","Done"]];
 const wsOf = s => s.ws || (s.state==="done" ? "done" : "prog");
 const AGL = s => ({team:L("Nhóm agent","Agent team"), claude:"Claude Code", codex:"Codex", blank:L("Terminal trống","Blank Terminal")})[s.agent||"team"];
-// Orca vocabulary: working = amber spinner · needs you = orange · failed = red · done = emerald · idle/paused = muted
+// reference-app vocabulary: working = amber spinner · needs you = orange · failed = red · done = emerald · idle/paused = muted
 const STV = {run:"work", approve:"perm", need:"input", retest:"input", error:"fail", done:"done", paused:"idle", quota:"idle", queued:"idle"};
 const isUnread = s => s!==cur && (s.unread || s.msgs.length > (s.seenN ??= s.msgs.length));
 function railSessions(f){
@@ -2430,7 +2430,7 @@ function permCard(s, compact){
     <input class="preason" data-pr="${s.id}" placeholder="${L("Lý do của bạn (không bắt buộc), gửi kèm câu trả lời…","Reason (optional), sent with your answer…")}">
     <div class="acts"><button class="btn-s ok" data-perm="${s.id}" data-a="allow">${L("Cho phép","Allow")} <span class="kbd">A</span></button><button class="btn-s no" data-perm="${s.id}" data-a="deny">${L("Từ chối","Deny")} <span class="kbd">D</span></button><span class="pcd" data-cd="${s.id}"></span></div></div>`;
 }
-const PERM_MIN = 5;  // ponytail: Orca shows Claude's own 2:00; 5 min keeps the demo readable
+const PERM_MIN = 5;  // ponytail: the reference app shows Claude's own countdown; 5 min keeps the demo readable
 setInterval(()=>{ document.querySelectorAll("[data-cd]").forEach(el=>{ const s = byId(el.dataset.cd); if (!s || !s.perm || s.perm.answer) return;
   const left = Math.max(0, s.perm.deadline - Date.now()), m = Math.floor(left/60000), sec = String(Math.floor(left/1000)%60).padStart(2,"0");
   el.textContent = L(`Tự từ chối sau ${m}:${sec}`, `Auto-denies in ${m}:${sec}`);
@@ -3074,7 +3074,7 @@ async function sendTo(s, text, o={}){
     s.title = t; w.branch = nb; s.msgs.push({sys: L(`Đã đổi tên nhánh ${old} → ${nb}`, `Renamed branch ${old} → ${nb}`)}); }
   const atts = s===cur && pendAtt.length ? pendAtt.splice(0).map(f=>["📄",f]) : undefined;
   if (s===cur) { $("inp").value = ""; drawAtts(); }
-  // Orca: while the agent works, Enter queues the message; Ctrl+Enter steers it into the running turn
+  // the reference app: while the agent works, Enter queues the message; Ctrl+Enter steers it into the running turn
   if (s.state==="run" && !o.steer && !o.flush) { (s.q ||= []).push({text, atts}); qTimer(s); refresh(s); drawSend(); return; }
   if (o.steer && s.state==="run") s.msgs.push({sys: L("↪ Chen vào lượt đang chạy, không ngắt agent","↪ Steered into the running turn without interrupting")});
   s.msgs.push({who:"you",to:"ceo",b:[text],atts});
@@ -3360,7 +3360,7 @@ document.addEventListener("keydown", e=>{
   if (k==="o") openSess(s.id);
 });
 
-/* project ⋯ menu (like Orca) */
+/* project ⋯ menu (like the reference app) */
 const PCOLORS = ["#b45309","#2563eb","#4d7c5f","#7c3aed","#be185d","#475569"];
 function pMenu(id, anchor){
   const m = $("pmenu"), p = PJ(id), r = anchor.getBoundingClientRect();
@@ -3401,7 +3401,7 @@ document.addEventListener("keydown", e=>{
 });
 
 
-/* ═════ add a project (Orca's flow: Browse folder · Clone from URL · Create new project) ═════ */
+/* ═════ add a project (the reference app's flow: Browse folder · Clone from URL · Create new project) ═════ */
 let apSeq = 0;
 const AP = {step:"start", fromComposer:false, dir:null, repos:[], url:"", dest:"", name:"", loc:"", busy:false, err:""};
 function openAddProj(fromComposer){
@@ -3498,7 +3498,7 @@ async function apAct(a){
 $("veilProj").onclick = e=>{ if (e.target.id==="veilProj") apClose(); };
 $("veilProj").addEventListener("keydown", e=>{ if (e.key==="Escape") { e.stopPropagation(); apClose(); } });
 
-/* ═════ Ctrl K: jump palette (Orca "Jump to…") ═════ */
+/* ═════ Ctrl K: jump palette (the reference app "Jump to…") ═════ */
 let kpSel = 0, kpItems = [];
 const fold = t => (t||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/g,"d");
 function openKP(){ if (anyOverlay()) return; $("kpIn").value = ""; $("kpIn").placeholder = L("Tìm phiên, workspace, dự án, cài đặt và thao tác…","Search chats, terminals, workspaces, tasks, settings, and actions..."); $("kpF").innerHTML = `<span><kbd>↑</kbd><kbd>↓</kbd> ${L("Di chuyển","Move")}</span><span><kbd>Enter</kbd> ${L("Mở","Open")}</span><span><kbd>Esc</kbd> ${L("Đóng","Close")}</span>`; kpDraw(); $("veilK").classList.add("show"); setTimeout(()=>$("kpIn").focus(), 20); }
@@ -3531,7 +3531,7 @@ document.addEventListener("keydown", e=>{ if ((e.ctrlKey||e.metaKey) && e.key.to
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="b" && !anyOverlay()) { e.preventDefault(); railMini = !railMini; drawAll(); } });
 document.querySelector(".gsearch").onclick = openKP;
 
-/* ═════ status bar (Orca: usage chips left, machine items right) ═════ */
+/* ═════ status bar (the reference app: usage chips left, machine items right) ═════ */
 let awake = "auto";
 function drawSbar(){
   const prov = [["Claude", ACCOUNTS.filter(a=>/^Claude/.test(a.id))], ["Codex", ACCOUNTS.filter(a=>/^Codex/.test(a.id))]];
@@ -3554,7 +3554,7 @@ function drawSbar(){
 /* ═════ new session modal ═════ */
 let pick = {};
 const L = (vi, en) => lang==="vi" ? vi : en, TT = x => lang==="vi" ? (I18N.t[x] ?? x) : x;
-/* ═════ new session, Orca-style: every session gets its own new worktree + branch ═════ */
+/* ═════ new session, reference-style: every session gets its own new worktree + branch ═════ */
 const NS = {proj:"a", repo:null, from:null, agent: localStorage.getItem("ac-agent") || "team", host:"wsl", files:[], src:"smart", mode: localStorage.getItem("ac-nsmode")==="term" ? "term" : "chat"};
 const dupOf = id => SESSIONS.find(x=>x.tk && x.tk.id===id && x.state!=="done");
 const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
@@ -3700,7 +3700,7 @@ async function nsCreate(){
 }
 $("nsX").innerHTML = ic("x","s20"); $("nsX").onclick = ()=>$("veil").classList.remove("show");
 $("fName").oninput = nsUpdate;
-$("fName").onkeydown = e=>{ if (e.key==="Enter" && !(e.ctrlKey||e.metaKey)) { e.preventDefault(); $("pkAgent").focus(); } };  // Orca: Enter → agent picker
+$("fName").onkeydown = e=>{ if (e.key==="Enter" && !(e.ctrlKey||e.metaKey)) { e.preventDefault(); $("pkAgent").focus(); } };  // the reference app: Enter → agent picker
 $("pkAgent").onkeydown = e=>{ if (e.key==="Enter") { e.preventDefault(); nsCreate(); } };                                   // Enter on the agent → Create
 $("veil").addEventListener("keydown", e=>{ if (e.key==="Enter" && (e.ctrlKey||e.metaKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); nsCreate(); }
   if (e.key==="Escape") $("veil").classList.remove("show"); });
@@ -3710,7 +3710,7 @@ $("oAgCfg").onclick = ()=>{ $("veil").classList.remove("show"); view="settings";
 $("create").onclick = nsCreate;
 $("newSess").onclick = ()=>openModal();
 document.addEventListener("keydown", e=>{ if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="n") { e.preventDefault(); if (!anyOverlay()) openModal(); } });
-// Esc stops the agent's turn (Orca: Stop the agent), unless something else owns Esc
+// Esc stops the agent's turn (the reference app: Stop the agent), unless something else owns Esc
 document.addEventListener("keydown", e=>{
   if (e.key!=="Escape" || anyOverlay() || view!=="chat" || !cur || !["run","approve"].includes(cur.state)) return;
   if ((e.target.tagName==="INPUT" || e.target.tagName==="TEXTAREA") && e.target.value) return;
