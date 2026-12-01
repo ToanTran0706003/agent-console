@@ -88,7 +88,7 @@ describe("the empty group", () => {
     setup();
     const choose = await ready();
     expect(choose).toHaveTextContent("Choose image...");
-    expect(choose).toHaveClass("btn", "btn-secondary", "btn-sm");
+    expect(choose).toHaveClass("btn", "btn-outline", "btn-sm", "bg-choose");
     expect([...document.querySelectorAll("h3[data-settings-group-heading]")].map(h => h.textContent)[0]).toBe("Background");
     expect(rowIds()).toEqual(["background.image"]);
     expect(within(imageRow()).getByText(t("settings.bg.limits"))).toBeInTheDocument();
@@ -853,18 +853,19 @@ describe("background-settings.css", () => {
   const body = (selector: string) => rules.find(rule => rule.selector.split(",").map(s => s.trim()).includes(selector))?.body ?? "";
 
   // S-BG-3
-  it("wraps Fit below its label when its intrinsic options exceed the control column", () => {
+  it("wraps Fit options within the shared 270px control column", () => {
     const fit = '.settings-field[data-row="background.fit"]';
     expect(body(fit)).toMatch(/flex-wrap:\s*wrap/);
-    expect(body(`${fit} > .settings-label`)).toMatch(/flex-basis:\s*calc\(100% - 280px - var\(--space-4\)\)/);
-    expect(css).toMatch(/@media\s*\(max-width:\s*1000px\)[\s\S]*background\.fit[^{}]*> \.settings-label\s*\{[^}]*flex-basis:\s*calc\(100% - 240px - var\(--space-4\)\)/);
-    expect(body(`${fit} > .settings-control`)).toMatch(/min-width:\s*min-content/);
+    expect(body(`${fit} > .settings-label`)).toMatch(/flex-basis:\s*calc\(100% - 270px - var\(--space-4\)\)/);
+    expect(body(`${fit} > .settings-control`)).toMatch(/min-width:\s*0/);
     expect(body(`${fit} > .settings-control`)).toMatch(/max-width:\s*100%/);
     const options = body(`${fit} .settings-control > .settings-segmented`);
     expect(options).toMatch(/flex:\s*none/);
-    expect(options).toMatch(/width:\s*max-content/);
+    expect(options).toMatch(/width:\s*100%/);
     expect(options).toMatch(/max-width:\s*100%/);
     expect(options).toMatch(/flex-wrap:\s*wrap/);
+    expect(options).toMatch(/height:\s*auto/);
+    expect(options).toMatch(/min-height:\s*var\(--h-field\)/);
     expect(options).not.toMatch(/padding\s*:/);
   });
 
@@ -912,4 +913,13 @@ describe("background-settings.css", () => {
     expect(rules.filter(rule => rule.selector.endsWith(".settings-control") && /(?:^|[;\s])(width|flex|flex-basis)\s*:/.test(rule.body))).toEqual([]);
     expect(css).not.toMatch(/\.settings-description[^{,]*\{[^}]*white-space:\s*nowrap/);
   });
+});
+
+// S-VI-1, S-BG-3: the empty image slot is an inset field, while Choose is a field-height outline action.
+it("empty_background_tile_uses_the_field_style", async () => {
+  setup({ file: "" }, "en", false);
+  await ready();
+  expect(within(imageRow()).getByRole("button", { name: "Choose image..." })).toHaveClass("btn-outline", "bg-choose");
+  expect(css).toMatch(/\.bg-thumb\s*\{[^}]*border:\s*1px solid var\(--input\);[^}]*border-radius:\s*6px;[^}]*background:\s*var\(--background\)/);
+  expect(css).toMatch(/\.bg-choose\s*\{[^}]*height:\s*var\(--h-field\)/);
 });

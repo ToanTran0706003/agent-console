@@ -7,8 +7,9 @@
 .bg-image { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
 .bg-image-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; }
 /* the slot keeps its size whether it holds the icon or the picture, so choosing an image moves nothing (C1) */
-.bg-thumb { display: grid; flex: none; place-items: center; width: 96px; height: 54px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--muted); color: var(--muted-foreground); overflow: clip; }
+.bg-thumb { display: grid; flex: none; place-items: center; width: 96px; height: 54px; border: 1px solid var(--input); border-radius: 6px; background: var(--background); color: var(--muted-foreground); overflow: clip; }
 .bg-thumb > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.bg-choose { height: var(--h-field); }
 .bg-actions { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
 /* Remove: quiet (ghost) but dangerous, so colour and icon and text (C8); the icon is a mark, the text is --destructive-text */
 .bg-remove { color: var(--destructive-text); }
@@ -19,14 +20,11 @@
 .bg-hint-line { display: block; }
 .bg-hint-line + .bg-hint-line { margin-top: var(--space-1); }
 
-/* Keep the normal label column; an intrinsic Fit group wider than the control column moves below it. */
-.settings-field[data-row="background.fit"] { flex-wrap: wrap; }
-.settings-field[data-row="background.fit"] > .settings-label { flex-basis: calc(100% - 280px - var(--space-4)); }
-.settings-field[data-row="background.fit"] > .settings-control { min-width: min-content; max-width: 100%; }
-.settings-field[data-row="background.fit"] .settings-control > .settings-segmented { flex: none; width: max-content; max-width: 100%; flex-wrap: wrap; }
-@media (max-width: 1000px) {
-  .settings-field[data-row="background.fit"] > .settings-label { flex-basis: calc(100% - 240px - var(--space-4)); }
-}
+/* Fit options wrap within the same control column instead of widening the row. */
+.settings-field[data-row="background.fit"] { flex-wrap: wrap; align-items: flex-start; }
+.settings-field[data-row="background.fit"] > .settings-label { flex-basis: calc(100% - 270px - var(--space-4)); }
+.settings-field[data-row="background.fit"] > .settings-control { min-width: 0; max-width: 100%; }
+.settings-field[data-row="background.fit"] .settings-control > .settings-segmented { flex: none; width: 100%; max-width: 100%; height: auto; min-height: var(--h-field); flex-wrap: wrap; }
 
 /* a slider row: the range grows, its value keeps a fixed right-aligned box (C1) */
 .bg-slider { min-width: 0; flex: 1; accent-color: var(--primary); }

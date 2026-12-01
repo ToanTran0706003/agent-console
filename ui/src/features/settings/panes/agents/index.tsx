@@ -36,7 +36,7 @@ function ExecutablePath({ agent, settings, save, errors }: PreferenceProps & { a
     return next;
   };
   return <SettingsRow id={id} label={t("settings.look15.path")} description={t("settings.look15.pathDescription")} error={errors[id]}>
-    <TextControl id={id} label={t("settings.look15.pathName", { agent: t(`agent.${agent}`) })} value={settings[`${agent}_path`] ?? ""} save={text => savePath(text.trim() || null)} />
+    <TextControl id={id} className="input-mono" label={t("settings.look15.pathName", { agent: t(`agent.${agent}`) })} value={settings[`${agent}_path`] ?? ""} save={text => savePath(text.trim() || null)} />
     {settings[`${agent}_path`] && <button type="button" className="btn btn-outline btn-sm" onClick={() => void savePath(null)}>{t("settings.a.reset")}</button>}
   </SettingsRow>;
 }

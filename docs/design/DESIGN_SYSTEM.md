@@ -19,7 +19,7 @@ Source of truth for values: Orca v1.4.259 renderer (`src/renderer/src/assets/mai
 | D3 | Chat alignment | **Superseded 26/11/2026 (B3):** the user's prompt is a full-width block marked "›", not a right-aligned bubble; agent text stays full width. Was: **Decided (user): Messenger kept** — one centred 46 rem column, assistant text unboxed on the left, user message a neutral filled bubble on the RIGHT (max 85% of the column). | n/a (implemented in P4) |
 | D4 | VI/EN switch in the title bar | Move to Settings > Chung and the palette (needs spec `S-SH-1` amendment, test `spec.test.tsx:73-82`). | Skip; keep it, quieter (ghost xs). |
 | D5 | Resizable sidebar/details | Not in the packages (spec `S-SH-2` fixes 272 / 340 px). Handle spec in section 7.14 if approved. | n/a |
-| D6 | Density | Orca's: forms and dialogs 36 px controls, toolbars 32 px, inline chips 24 px. | One CSS variable block (section 6). |
+| D6 | Density | M20-T25 (01/12, approved D5/D6/D7): ordinary form fields 32 px (`--h-field`), compact fields 28 px; buttons unchanged (default 36 px, toolbar 32 px, inline chips 24 px). | One CSS variable block (section 6). |
 
 ## 0.1 Consistency contract (binding for EVERY package; written by the CEO from ui-ux-pro-max after user review 18/11/2026)
 
@@ -35,7 +35,7 @@ The user's verdict on the shipped UI: "values that don't match Orca, not uniform
 | C6 | **No placeholder glyphs as data.** Unknown values are not shown as "—"/"--"/"?" in a control. Hide the control until data exists, or show the control's name in muted text ("Context"). | `empty-states`, `loading-states` | test: meter with no data renders no "—" |
 | C7 | **One component per pattern.** Every dropdown chip uses the same trigger primitive (P2 `.btn-ghost.btn-xs` + chevron) and the same Menu component (current value checked, optional description line, danger items last and separated). No per-feature re-implementation of a chip, menu, tooltip, badge or dialog. | `consistency`, `system-controls` | review: grep for new `*.css` rules that restyle `.btn`/`.menu` |
 | C8 | **Dangerous = colour + icon + text, same shape.** Bypass/destructive states use `--destructive-text` text and `--destructive` icon (and at most the soft destructive fill), same box as the neutral chip. | `color-not-only`, `destructive-emphasis` | probe C2 |
-| C9 | **States on every interactive element:** hover fill `--hover-fill`, pressed, `:focus-visible` ring (`--ring` + 3 px halo), disabled (.5, no pointer events), selected. 150–200 ms colour transitions only; nothing animates size. | `focus-states`, `state-transition`, `transform-performance` | a11y test + Tab sweep screenshot |
+| C9 | **States on every interactive element:** hover fill `--hover-fill`, pressed, `:focus-visible` ring (`--ring` + 2 px halo on ordinary fields, 3 px on other primitives), disabled (.5, no pointer events), selected. 150–200 ms colour transitions only; nothing animates size. | `focus-states`, `state-transition`, `transform-performance` | a11y test + Tab sweep screenshot |
 | C10 | **Every package ships before/after screenshots** of its screens in light and dark at 1440×900 and 960×600 (`docs/design/audit/after-*.png`), and the CEO compares them with the matching image in `docs/design/identity/` before merge. | pre-delivery checklist | CEO review |
 
 ### Enforcement: `ui/src/styles/scale.test.ts`
@@ -206,14 +206,14 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --radius-sm: 6px;   /* 0.6 x */
   --radius-md: 8px;   /* 0.8 x: buttons, inputs, rows, menu items, tabs */
   --radius-lg: 10px;  /* dialog, user message, option tile */
-  --radius-xl: 14px;  /* settings group, composer, permission card */
+  --radius-xl: 14px;  /* composer, permission card; settings groups use --radius-md */
   --radius-menu: 12px;/* Orca menu-surface */
   --radius-full: 9999px;
   /* spacing, 4 px base */
   --space-0: 0; --space-1: 4px; --space-1h: 6px; --space-2: 8px; --space-2h: 10px; --space-3: 12px;
   --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
   /* control heights */
-  --h-xs: 24px; --h-sm: 32px; --h-md: 36px; --h-lg: 40px; --h-field-compact: 28px;
+  --h-xs: 24px; --h-sm: 32px; --h-md: 36px; --h-field: 32px; --h-lg: 40px; --h-field-compact: 28px;
   /* layout */
   --chat-max: 46rem;          /* 736 px, Orca --chat-content-max-width */
   --settings-max: 49rem;      /* 784 px */
@@ -351,12 +351,13 @@ Rules: weights 400/500/600 only (no 700). Numbers that change (counts, usage %, 
 
 | Element | Radius | Padding | Shadow |
 |---|---|---|---|
-| Button, input, select, tab trigger, row, menu item, kbd | 8 (`--radius-md`); xs buttons and kbd 6/4 | see section 7 | input `--shadow-xs`, outline button `--shadow-xs` |
+| Button, input, select, tab trigger, row, menu item, kbd | 8 (`--radius-md`); xs buttons and kbd 6/4 | see section 7 | input none, outline button `--shadow-xs` |
 | Badge, count chip, status dot, switch | full | 8 x 2 | none |
 | Host/context badge | 4 | 6 | none |
 | User message, option tile, dialog | 10 (`--radius-lg`) | 12 x 8 / 8 12 / 24 | dialog `--shadow-dialog` |
 | Menu, popover, palette | 12 (`--radius-menu`) | 6 (menu), 12 (popover) | `--shadow-menu` |
-| Settings group, composer, permission/question card, toast | 14 (`--radius-xl`), toast 10 | 20 x 0 rows, 12, 16, 12 | group `--shadow-xs`, toast `--shadow-floating` |
+| Settings group | 8 (`--radius-md`) | 20 x 0 rows | none |
+| Composer, permission/question card, toast | 14 (`--radius-xl`), toast 10 | 12, 16, 12 | toast `--shadow-floating` |
 | Code block, table | 8 | 12 | none |
 
 Spacing is the 4 px scale (section 2.3). Defaults: gap between icon and label 6-8; row gap in lists 2; section gap 24; settings row vertical padding 14; dialog padding 24, internal gap 16; chat paragraph gap 12.
@@ -376,7 +377,7 @@ Control heights (Orca `button.tsx`, `input.tsx`, `tabs.tsx`, `select.tsx`):
 | md (default) | 36 | 16 (12 with icon) | 14/20 | 16 | dialogs, settings, forms |
 | lg | 40 | 24 | 14/20 | 16 | rare (onboarding) |
 | icon-xs / sm / md / lg | 24 / 32 / 36 / 40 square | 0 | n/a | 12 / 16 / 16 / 16 | icon buttons |
-| Input / select trigger | 36 (compact 28, `text-xs`, `px-2`) | 12 | 14 (compact 12) | 16 chevron | |
+| Input / select trigger | 32 (compact 28, `text-xs`, `px-2`) | 12 | 14 (compact 12) | 16 chevron | |
 | Tabs: list | 36 default (28 `sm`) | container padding 3 | 14 (12 `sm`) | | segmented = muted track + white thumb; `line` variant = 2 px underline |
 | Checkbox / radio | 16 x 16, radius 4 / full | | | | |
 | Switch | 32 x 18 track, 14 thumb (compact 28 x 16 / 12) | | | | |
@@ -391,9 +392,9 @@ State recipes (primitives implement these; no component invents its own):
 |---|---|
 | Hover | ghost: `background: var(--hover-fill)` (shell rows: `var(--sidebar-accent)`); outline: `border-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent)` + `--accent` fill; primary/default: `background: color-mix(in srgb, var(--primary) 90%, transparent)`; destructive: 90%; rows: `--hover-fill`; menu items: `--focus-fill-menu` |
 | Active (pressed) | `background: var(--active-fill)` for ghost/rows; primary 80%; no scale transform |
-| Focus-visible | primitives: `outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-halo)`. Inside overflow-hidden rows/menus: `box-shadow: inset 0 0 0 2px var(--ring)`. Everything else: the global `:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }` stays in `base.css` (test `a11y.test.tsx:329`). Never remove the outline without one of the above (test `S-GL-6`). |
+| Focus-visible | primitives: `outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-halo)`; ordinary input/textarea/select fields use a 2px halo (compact fields stay 3px). Inside overflow-hidden rows/menus: `box-shadow: inset 0 0 0 2px var(--ring)`. Everything else: the global `:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }` stays in `base.css` (test `a11y.test.tsx:329`). Never remove the outline without one of the above (test `S-GL-6`). |
 | Disabled | `opacity: .5; pointer-events: none; cursor: default`; the disabled primary stays solid (do not fade it to a pale blue that reads as hover) |
-| Selected (tab, row, toggle) | row/tab-in-shell: `background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground)`; rows on `--card`/`--background`: `--accent` fill + weight 600; segmented tab: `--background` thumb + `--shadow-sm`; line tab: 2 px `--foreground` underline; always paired with `aria-selected` / `aria-current` / `aria-pressed` |
+| Selected (tab, row, toggle) | row/tab-in-shell: `background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground)`; rows on `--card`/`--background`: `--accent` fill + weight 600; settings segmented: 32px `--background` track with 2px padding, 26px `--accent` tile with a decorative `--input` border; selection is also conveyed by foreground text and `aria-checked`; line tab: 2 px `--foreground` underline; always paired with `aria-selected` / `aria-current` / `aria-pressed` |
 | Invalid | `border-color: var(--destructive); box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 20%, transparent)` (40% in dark); message below the field in `--destructive-text`, 12/16, with an icon |
 | Loading | spinner replaces the icon, width unchanged, `aria-busy="true"`, button disabled |
 | Transition | `transition: color, background-color, border-color, box-shadow, opacity var(--dur-base) var(--ease-standard)` on every interactive primitive |
@@ -426,11 +427,11 @@ Gap 8 (xs 4, sm 6). Icon-only buttons need `aria-label` and a Tooltip. Pills (`b
 
 ### 7.3 Fields
 
-Input: h36, `px 12 py 4`, 14/20, `1 px solid var(--input)`, radius 8, transparent bg (`--input` 30% in dark), `--shadow-xs`, placeholder `--muted-foreground`. Textarea: `min-height 64`, `py 8`. Compact: h28, 12/16, `px 8`, `bg --input/50`, no shadow. Select: native `<select>` (tests use `user.selectOptions`), `appearance: none`, h36, `padding-right 32`, chevron as a CSS mask in `--muted-foreground` at right 12, same border/radius as input. Label above control or in the row (14/500); helper 12.5 muted; error 12 `--destructive`. Checkbox: 16 px, radius 4, `--control-border`, checked = `--primary` fill + check. Switch: 32 x 18, off `--control-border`-tinted `--input` track, on `--primary`, thumb 14 `--background`, `role="switch"` button. Rule: checkbox = chosen now, committed later with the form (dialogs); switch = applies immediately (Settings).
+Input: h32 (`--h-field`), line/padding-sized with `padding-block: calc((var(--h-field) - 22px) / 2)` to preserve Vietnamese capitals (UI_AUDIT_4), 14/20, `1 px solid var(--input)`, radius 6, `--background` fill in both themes, no shadow, placeholder `--muted-foreground`. Textarea: `min-height 64`, `py 8`. Compact: h28, input line-height 18 (UI_AUDIT_4), `px 8`, `bg --input/50`, no shadow. Select: native `<select>` (tests use `user.selectOptions`), `appearance: none`, h32, `padding-right 32`, chevron as a CSS mask in `--muted-foreground` at right 12, same border/radius as input. Label above control or in the row (14/500); helper 12.5 muted; error 12 `--destructive`. Checkbox: 16 px, radius 4, `--control-border`, checked = `--primary` fill + check. Switch: 32 x 18, off `--control-border`-tinted `--input` track, on `--primary`, thumb 14 `--background`, `role="switch"` button. Rule: checkbox = chosen now, committed later with the form (dialogs); switch = applies immediately (Settings).
 
 ### 7.4 Card / settings group / row
 
-Group: `border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--card) 50%, transparent); box-shadow: var(--shadow-xs); padding: 0 20px`. Heading above the group: 15/21 600 + optional 12.5 muted description, margin-bottom 12. Row: `display:flex; justify-content:space-between; gap:16; padding:14px 0; border-bottom:1px solid var(--border)` (last none); label 14/500, description 12.5/17 muted max 480 wide; control right-aligned, `min-width 200`, `max-width 320` (text inputs may flex to 320). Page: content column `max-width: 784px`, sections gap 24. Account/list rows inside groups: `border-radius 8; border 1px; padding 10 12` (Orca account row `rounded-md border px-3 py-2.5`).
+Group: `border: 1px solid var(--border); border-radius: var(--radius-md)` (8px), `background: var(--card); padding: 0 20px`; no shadow. Heading above the group: 15/21 600 + optional 12.5 muted description, margin-bottom 12. Row: `display:flex; justify-content:space-between; gap:16; padding:14px 0; border-bottom:1px solid var(--border)` (last none); label 14/500, description 12.5/17 muted max 480 wide; control right-aligned in a fixed 270px column at 1440 and 960; no percentage cap. Font-preview, multiline and image rows align at the top. Scale fills that column and its reset sits below when available; the inactive reset is hidden. Background Fit options wrap within the column. Agent path/arguments/environment use `--font-mono`. Page: content column `max-width: 784px`, sections gap 24. Account/list rows inside groups: `border-radius 8; border 1px; padding 10 12` (Orca account row `rounded-md border px-3 py-2.5`).
 
 ### 7.5 Menu / popover
 

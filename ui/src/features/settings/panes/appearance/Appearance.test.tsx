@@ -182,7 +182,7 @@ it("hides scale Reset at 100, shows it at 110, and saves 100 when clicked", asyn
   const resetSlot = container.querySelector(".settings-scale-reset")!;
   expect(resetSlot).toBeInTheDocument();
   expect(getComputedStyle(resetSlot).visibility).toBe("hidden");
-  expect(getComputedStyle(scale.parentElement!).flex).toBe("1 1 0%");
+  expect(getComputedStyle(scale.parentElement!).flex).toBe("0 0 100%");
   expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   await user.selectOptions(scale, "110");
   const reset = await screen.findByRole("button", { name: "Reset" });
