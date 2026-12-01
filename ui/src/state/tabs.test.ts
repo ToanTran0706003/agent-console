@@ -157,7 +157,9 @@ test("close_and_remove_forget_the_pin", () => {
   for (const id of ["a", "b", "c"]) store.open(id);
   store.pin("a", true);
   store.pin("b", true);
+  expect([...useTabs.getState().pinned]).toEqual(["a", "b"]);
   store.close("a");
+  expect([...useTabs.getState().pinned]).toEqual(["b"]);
   store.remove("b");
   expect([...useTabs.getState().pinned]).toEqual([]);
 });
