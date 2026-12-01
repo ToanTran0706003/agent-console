@@ -124,7 +124,7 @@ A UI-only step rebuilds only the app crate: the UI is embedded at compile time, 
 | T00 | L | Docs: this plan, ROADMAP, the S-RS-11 note in SPEC, TRACEABILITY gap line | – | – |
 | T01 | U | Release E2E build, E2E profile, idle floor, light run, three baseline soaks | T00, M20-T12 merged | slot |
 | T02a | U | CPU profile of the window under the freeze load, ranked costs, messages and IPC calls per second | T01 | slot |
-| T02b | R | Core probe (settings and session list under append load) and the IPC time split, host against window | T01 | probe: heavy job; split: slot shared with T02a |
+| T02b | R | Core probe (settings and session list under append load) and the IPC time split, host against window | probe: T00 merged; split: T01 and T02a's soak run | probe: heavy job; split: slot shared with T02a |
 | T03–T09 | U, R | Fix steps from T02a's and T02b's numbers, added to this plan one docs commit each | T02a, T02b, CEO OK | slot |
 | T10 | U | Closing soaks: 60-minute freeze, 20-minute soak | fix steps | slot |
 | T11 | L | Close: SPEC, TRACEABILITY, ROADMAP, PERF, IDEAS, M22-T03 note | T10 | – |
@@ -255,13 +255,18 @@ freeze soak, at second `AT`, in a gap between the harness's probe windows (about
 **Files:** `crates/ac-core/tests/perf_budget.rs` (one ignored test), `docs/reviews/PERF.md` ("M24 core probe and IPC
 split"). No product code.
 
-**Depends:** T01 (fixtures and baseline). The probe is test-only, on its own branch from main, and an ordinary heavy job.
+**Depends:** the core probe (M-R1) on T00 merged only: it builds its own temporary database and needs neither T01's
+fixtures nor its baseline. The IPC split (M-R2) on T01 and on T02a's soak run. The probe is test-only, on its own branch
+from main, and an ordinary heavy job.
 
 - [ ] **Core probe (M-R1).** An `#[ignore]` test `perf_reads_under_append_load`, run in release like the other probes:
-  - 500 sessions in a file database (WAL, as in the app), and ten appender threads, one per session, appending through
-    `sessions.append_event` at `PERF_RATE` events a second in total (default 500, the freeze load's order; 0 is unpaced);
-  - a probe thread that every 250 ms times `settings.get()` and `sessions.list()` plus `serde_json::to_string`, as the
-    commands do, for `PERF_SECONDS` (default 60);
+  - 500 sessions in a file database (WAL, as in the app) with every settings block stored once before the run (the cost
+    of candidate 9 grows with the number of stored keys, and a fresh database stores almost none), and ten appender
+    threads, one per session, appending through `sessions.append_event` at `PERF_RATE` events a second in total (default
+    500, the freeze load's order; 0 is unpaced);
+  - two probe threads, one per command, each every 250 ms, because the soak calls both at once (`Promise.all`) and one
+    thread would never make them compete for the database lock: `settings.get()`, and `sessions.list()` plus
+    `serde_json::to_string`, as the commands do, for `PERF_SECONDS` (default 60);
   - it prints p50, p95 and max of each probe, the append rate reached and the longest single append (a checkpoint stall
     shows there), and the same with no load (the floor);
   - reading: a core p95 far under 100 ms under load strikes candidates 8 and 9 and moves lane R to candidate 10; a p95
@@ -302,7 +307,7 @@ as tried, with its numbers.
 | Step | Cause | Change |
 |---|---|---|
 | R-a | 10 | One window message per flush: the bridge sends the ordered batch of a flush as one message and the window unpacks it in order. A joint step (`bridge.rs`, `wire.ts`, `tauri.ts`). |
-| R-b | 8 | `settings_get` is answered from memory: the cache is filled at start and replaced under the lock in `set`, so a read never waits for the database. |
+| R-b | 8 | `settings_get` is answered from memory: the cache is filled at start and replaced under the lock in `set`, so a read never waits for the database. Today the only production writer of a user key outside the settings service is `Db::init` (`onboarding_done`, before the service exists); the step's test pins that, so a later direct SQL write is caught. |
 | R-c | 8 | A second read-only connection for `sessions_list` (WAL allows parallel readers). |
 | R-d | 8 | The WAL checkpoint leaves the append path. |
 | R-e | 9 | `Settings::get` decodes once, not once per stored key. |
