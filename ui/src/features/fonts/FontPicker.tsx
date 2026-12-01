@@ -77,7 +77,7 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
     const height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
     return Number.isFinite(height) && height > 0 ? height : size * 1.32;
   }, [kind, size, stack, fontLoadVersion]);
-  // shortcut: placement mirrors ui/Menu.tsx; keep the rules aligned until a shared anchored popup is needed.
+  // ponytail: placement mirrors ui/Menu.tsx; keep the rules aligned until a shared anchored popup is needed.
   useLayoutEffect(() => {
     if (!open) return;
     const el = list.current!;
@@ -130,7 +130,10 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
   };
   let optionIndex = 0;
   return <div className="font-picker" ref={root} data-local-escape={open || draft !== displayed ? "" : undefined}
-    onBlur={event => { if (!root.current?.contains(event.relatedTarget as Node | null)) void commit(draft); }}>
+    onBlur={event => {
+      const next = event.relatedTarget as Node | null;
+      if (!root.current?.contains(next) && !list.current?.contains(next)) void commit(draft);
+    }}>
     <div className="font-picker-anchor" ref={anchor}>
     <div className="font-picker-field">
       <input ref={input} id={id} className="input" role="combobox" aria-label={label} aria-autocomplete="list"
@@ -162,7 +165,8 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
     </div>
     {listError && <p className="settings-error" role="alert">{t("settings.look23.listError")}</p>}
     </div>
-    {open && createPortal(<div ref={list} className="font-picker-list" id={listId} role="listbox" aria-label={label}>
+    {open && createPortal(<div ref={list} className="font-picker-list" id={listId} role="listbox" aria-label={label}
+      onMouseDown={event => event.preventDefault()}>
       {(["full", "missing"] as const).map(group => groups[group].length > 0 && <div key={group} role="group" aria-label={t(`settings.look23.${group}`)}>
         <div className="font-picker-heading" aria-hidden="true">{t(`settings.look23.${group}`)}</div>
         {groups[group].map(font => {

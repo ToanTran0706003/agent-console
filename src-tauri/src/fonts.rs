@@ -91,7 +91,7 @@ mod win {
         // SAFETY: EnumFontFamiliesExW supplies valid LOGFONTW/TEXTMETRICW pointers for this
         // callback and data points at its caller's live Vec until enumeration returns.
         unsafe {
-            // shortcut: legacy symbol fonts map letters to pictures; typed names still work, revisit if a safe symbol preview is added.
+            // ponytail: legacy symbol fonts map letters to pictures; typed names still work, revisit if a safe symbol preview is added.
             if (*logical).lfCharSet == SYMBOL_CHARSET {
                 return 1;
             }

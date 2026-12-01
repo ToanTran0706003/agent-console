@@ -42,6 +42,21 @@ async function open() {
   await screen.findByRole("option", { name: /Consolas/ });
   return input;
 }
+// S-VI-17: browsing the popup must not save an unfinished custom font name.
+test("clicking_inside_the_list_keeps_it_open", async () => {
+  const commit = vi.fn();
+  renderWithApi(<FontPicker {...props} onCommit={commit} />);
+  const input = await open();
+  fireEvent.change(input, { target: { value: "o" } });
+  const list = screen.getByRole("listbox");
+  const heading = list.querySelector(".font-picker-heading")!;
+  const prevented = !fireEvent.mouseDown(heading);
+  fireEvent.blur(input, { relatedTarget: list });
+  expect(commit).not.toHaveBeenCalled();
+  expect(input).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("listbox")).toBe(list);
+  expect(prevented).toBe(true);
+});
 // S-VI-17
  test("vietnamese_complete_fonts_come_first", async () => {
   renderWithApi(<FontPicker {...props} />);
