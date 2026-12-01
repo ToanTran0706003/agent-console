@@ -23,8 +23,35 @@ fn stamp_text(message: &mut Value, millis: u128, sequence: usize) {
 
 /// Each replay of the recorded turn carries its own tool ids (`freeze-tool-3` becomes `freeze-tool-3-r2`), as a real agent
 /// writes them: the call (`tool_use.id`) and its result (`tool_result.tool_use_id`) get the same suffix, so they stay paired.
-/// TODO(M24-T02c, red): not written yet.
-fn stamp_tool_ids(_message: &mut Value, _replay: u64) {}
+fn stamp_tool_ids(message: &mut Value, replay: u64) {
+    let suffixed = |id: &str| Value::String(format!("{id}-r{replay}"));
+    if let Some(blocks) = message
+        .get_mut("message")
+        .and_then(|inner| inner.get_mut("content"))
+        .and_then(Value::as_array_mut)
+    {
+        for block in blocks {
+            let field = match block.get("type").and_then(Value::as_str) {
+                Some("tool_use") => "id",
+                Some("tool_result") => "tool_use_id",
+                _ => continue,
+            };
+            if let Some(id) = block.get(field).and_then(Value::as_str).map(suffixed) {
+                block[field] = id;
+            }
+        }
+    }
+    if let Some(entries) = message
+        .get_mut("tool_result_meta")
+        .and_then(Value::as_array_mut)
+    {
+        for entry in entries {
+            if let Some(id) = entry.get("id").and_then(Value::as_str).map(suffixed) {
+                entry["id"] = id;
+            }
+        }
+    }
+}
 
 fn matches(expected: &Value, actual: &Value) -> bool {
     if let Some(kind) = expected.get("type") {
