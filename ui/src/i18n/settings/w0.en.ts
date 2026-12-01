@@ -83,7 +83,7 @@ export default {
   "settings.accounts.setupDescription": "Check the tools and sign-ins again, as on the first start.",
   "settings.accounts.setupHelp": "Check the tools and log in, as on the first run",
   "settings.projects.name": "Name",
-  "settings.projects.color": "Colour",
+  "settings.projects.color": "Color",
   "settings.projects.prefix": "Branch prefix",
   "settings.projects.ticket": "Ticket pattern",
   "settings.projects.ticketPlaceholder": "TICKET-\\d+",

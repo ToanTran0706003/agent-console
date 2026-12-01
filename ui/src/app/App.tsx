@@ -25,6 +25,7 @@ import { useHosts } from "../state/hosts";
 import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
 import { sessionsListReady, useSessions } from "../state/sessions";
+import { useTabs } from "../state/tabs";
 import { UI_SCALES, useSettings } from "../state/settings";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
@@ -32,7 +33,9 @@ import { Announcer } from "../ui/announce";
 import { flash, Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
+import { useTabKeys } from "../features/tabs/tabKeys";
 import { TitleBar } from "./TitleBar";
+import { openCreateForOpenSession } from "./newSession";
 import { useSessionKeys } from "./sessionKeys";
 import { applyTheme } from "./theme";
 import { useWheelZoom } from "./wheelZoom";
@@ -110,6 +113,7 @@ function AppBody() {
   useHotkey("mod+0", () => changeScale(0), { enabled: phase.name === "ready", allowInInput: true });
   useWheelZoom(phase.name === "ready", changeScale);
   useSessionKeys(phase.name === "ready", view === "settings");
+  useTabKeys(phase.name === "ready", view === "settings");
 
   useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => {
@@ -128,15 +132,8 @@ function AppBody() {
     actionId: "open-database", enabled: phase.name === "ready", allowInInput: true,
   });
 
-  // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
-  useHotkey(
-    "mod+n",
-    () => {
-      const sid = useUi.getState().currentSessionId;
-      useUi.getState().openCreate({ projectId: (sid ? useSessions.getState().byId[sid]?.project_id : undefined) });
-    },
-    { enabled: phase.name === "ready", allowInInput: true },
-  );
+  // Ctrl N: Create worktree for the project of the open session (the title bar's "+" does the same). A chord, so it works while typing too.
+  useHotkey("mod+n", openCreateForOpenSession, { enabled: phase.name === "ready", allowInInput: true });
 
   // Ctrl Shift G (Orca's Source Control key): the Details pane on its Changes tab, for the open session. A chord, so it works while typing too.
   useHotkey("mod+shift+g", () => useUi.getState().openDetails("changes"), {
@@ -173,6 +170,10 @@ function AppBody() {
     void useProjects.getState().load(api).catch(() => undefined);
     void useHosts.getState().load(api).catch(() => undefined);
     void useSessions.getState().load(api).catch(() => undefined);
+    // S-SH-4: the tabs of the last run, and the one that had the focus opens, unless the user already opened a session
+    void useTabs.getState().load(api).then(focused => {
+      if (live && focused !== null && useUi.getState().currentSessionId === null) useUi.getState().openSession(focused);
+    });
     return () => {
       live = false;
     };

@@ -70,7 +70,6 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "accounts.notUpdated": "Chưa cập nhật",
   "app.name": APP_NAME,
   "app.startupError": "Không mở được dữ liệu của ứng dụng",
-  "titlebar.search": "Tìm phiên, dự án, cài đặt…",
   "titlebar.minimize": "Thu nhỏ",
   "titlebar.maximize": "Phóng to",
   "titlebar.close": "Đóng",

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A user can create a session (git worktree + session row) from the Orca-style "Create worktree" dialog. The session appears as a two-line card in the sidebar, can be renamed, pinned, moved between statuses and deleted from its right-click menu, and opens into a chat view with a working header.
+**Goal:** A user can create a session (git worktree + session row) from the reference-style "Create worktree" dialog. The session appears as a two-line card in the sidebar, can be renamed, pinned, moved between statuses and deleted from its right-click menu, and opens into a chat view with a working header.
 
 **Architecture:** All logic lives in `crates/ac-core`.
 - `names.rs` holds pure naming functions.
@@ -647,11 +647,11 @@ git commit -m "feat(M2-T05): session commands, FakeApi sessions, useSessions sto
 
 ---
 
-### Task M2-T06: Create worktree dialog (1:1 Orca; every field takes effect)
+### Task M2-T06: Create worktree dialog (1:1 with the reference app; every field takes effect)
 
 > DEVIATION: a `useSettings` store (`ui/src/state/settings.ts`, `settings: Settings | null`, filled by `App` and kept by `settings-changed` in `wireStores`) is added: the dialog reads `default_agent` and `default_mode` from it, and T07 (sidebar options) and T09 (agent pill) read the rest. The plan names only `Api.settingsGet`/`settingsSet`; writes still go through `Api.settingsSet`. ARCHITECTURE.md §9 lists it.
 
-> DEVIATION: the failure box sits above the Create button inside the footer (Orca §1.2), not under it; the footer is outside the scrolling body, so the message is always in view. Ctrl+Enter is caught by a `keydown` handler on a wrapper around the portal (React bubbles the portal's keys to it), not by `useHotkey`, so it cannot fire for a dialog stacked above this one ("Add project"). Ctrl+N is a chord, so it also works while typing (`allowInInput`).
+> DEVIATION: the failure box sits above the Create button inside the footer (the reference app §1.2), not under it; the footer is outside the scrolling body, so the message is always in view. Ctrl+Enter is caught by a `keydown` handler on a wrapper around the portal (React bubbles the portal's keys to it), not by `useHotkey`, so it cannot fire for a dialog stacked above this one ("Add project"). Ctrl+N is a chord, so it also works while typing (`allowInInput`).
 
 > NOTE (M2-T06, 17/11): the dialog stays open under "Add project" (the + or the last Project option) and follows `useUi.createDialog.projectId` when `projectsAdded` reopens it with the new project, so what was typed survives. `openDialog` in `CreateWorktreeDialog.test.tsx` renders the dialog alone (with `<App />` the sidebar's "Tạo worktree mới cho …" buttons also match `/Tạo/`) and calls `cleanup()` first: a tree left mounted would open too, since the stores are shared.
 
@@ -681,7 +681,7 @@ git commit -m "feat(M2-T05): session commands, FakeApi sessions, useSessions sto
     - Else `{}`.
   - `export function defaultBase(branches: string[], defaultBranch: string): string` (`develop` if present, else `defaultBranch`)
 
-Dialog layout and copy follow DESIGN.md "New session dialog" and `docs/reference/orca-ui-spec.md` §1. The fields:
+Dialog layout and copy follow DESIGN.md "New session dialog" and `docs/reference/reference-ui-spec.md` §1. The fields:
 
 1. Project select, with a small "+ Add project" and a last option "+ Add a new project…".
 2. Run on (enabled hosts only).
@@ -889,7 +889,7 @@ Expected: all tests pass, including M1's.
 
 ### Task M2-T08: Session right-click menu, Edit details, two-step delete
 
-> DEVIATION: `EditDetails` is a `Modal` (Orca's own "Edit Details…" is a dialog), not the mockup's inline popover form: a focus trap and Esc for free. It sends only the fields that changed, because a new title ends the automatic rename from the first message and a note alone must not do that; an empty name keeps the old one.
+> DEVIATION: `EditDetails` is a `Modal` (the reference app's own "Edit Details…" is a dialog), not the mockup's inline popover form: a focus trap and Esc for free. It sends only the fields that changed, because a new title ends the automatic rename from the first message and a note alone must not do that; an empty name keeps the old one.
 
 > DEVIATION: `SessionMenu` opens `EditDetails` and `DeleteSessionDialog` itself (the interface has no callbacks for them): the menu closes, the dialog takes over, and the owner's `onClose` runs only when the dialog closes. A session without a worktree (a folder project) gets "Remove session" wording and no branch box, and no Copy branch name item, since there is no branch; the plan's delete test (a worktree-less session with a branch box) therefore uses a session with a worktree, and a second test covers the folder case.
 

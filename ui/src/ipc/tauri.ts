@@ -43,6 +43,7 @@ import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { SessionPeek } from "../bindings/SessionPeek";
+import type { TabsState } from "../bindings/TabsState";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptPage } from "../bindings/TranscriptPage";
@@ -441,6 +442,14 @@ export class TauriApi implements Api {
 
   sessionFocus(id: string | null): Promise<void> {
     return invoke<void>("session_focus", { id });
+  }
+
+  tabsGet(): Promise<TabsState> {
+    return invoke<TabsState>("tabs_get");
+  }
+
+  tabsSet(state: TabsState): Promise<TabsState> {
+    return invoke<TabsState>("tabs_set", { tabs: state });
   }
 
   sessionSleep(id: string): Promise<Session> {

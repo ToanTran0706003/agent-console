@@ -8,7 +8,7 @@ import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
-import { PROJECT_COLORS } from "./colors";
+import { PROJECT_COLOR_CHOICES, projectDisplayColor } from "./colors";
 
 /** The ⋯ menu of a project row (S-SB-8): settings, icon colour, show/hide finished sessions, hide, remove. */
 export function ProjectMenu(props: { project: Project; anchor?: HTMLElement; onClose: () => void }) {
@@ -16,6 +16,8 @@ export function ProjectMenu(props: { project: Project; anchor?: HTMLElement; onC
   const t = useT();
   const api = useApi();
   const showDone = useUi(s => s.showDoneProjects.has(project.id));
+  /** The pressed choice is the one the row is drawn with: an old stored colour shows as its swatch and stays stored until a choice is made. */
+  const current = projectDisplayColor(project.color);
   const failed = (e: unknown) => flash(describeError(e));
   const update = (patch: ProjectPatch) => void api.projectUpdate(project.id, patch).catch(failed);
 
@@ -28,14 +30,14 @@ export function ProjectMenu(props: { project: Project; anchor?: HTMLElement; onC
           <Icon name="image" />
           <span>{t("project.iconColor")}</span>
           <span className="pcs">
-            {PROJECT_COLORS.map((color, i) => (
+            {PROJECT_COLOR_CHOICES.map((color, i) => (
               <button
-                key={color}
+                key={color || "none"}
                 type="button"
-                className="pc"
-                style={{ "--c": color } as CSSProperties}
-                aria-label={t("project.color", { n: i + 1 })}
-                aria-pressed={color === project.color}
+                className={`pc${color ? "" : " pc-none"}`}
+                style={color ? { "--c": color } as CSSProperties : undefined}
+                aria-label={color ? t("project.color", { n: i }) : t("settings.look18.noColor")}
+                aria-pressed={color === current}
                 onClick={() => {
                   update({ color });
                   onClose();

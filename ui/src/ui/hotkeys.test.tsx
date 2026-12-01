@@ -416,3 +416,37 @@ test("an action id without a default chord is silent until bound", () => {
   fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
   expect(fn).toHaveBeenCalledTimes(1);
 });
+
+// S-GL-6, S-SH-4: a chord that says outsideTerminal never fires while a terminal has focus, whatever the policy: Ctrl Tab is the way out of it
+test.each(["app_first", "terminal_first"] as const)("outside_terminal_chords_skip_a_focused_terminal: %s", policy => {
+  const fn = vi.fn();
+  function TabKey() {
+    useHotkey("ctrl+tab", fn, { outsideTerminal: true, allowInInput: true });
+    return <div className="term-host"><textarea aria-label="terminal" /></div>;
+  }
+  const { getByLabelText } = render(<TabKey />);
+  act(() => useSettings.getState().set({ ...defaultSeed().settings, shortcuts: { bindings: {}, terminal_policy: policy } }));
+  fireEvent.keyDown(getByLabelText("terminal"), { key: "Tab", ctrlKey: true });
+  expect(fn).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.body, { key: "Tab", ctrlKey: true });
+  expect(fn).toHaveBeenCalledTimes(1);
+});
+
+// S-GL-4, S-SH-4: Shift turns the printed bracket into a brace, so these chords go by the physical key
+test("bracket_chords_match_by_the_physical_key", () => {
+  const next = vi.fn(), previous = vi.fn();
+  function Brackets() {
+    useHotkey("ctrl+shift+]", next);
+    useHotkey("ctrl+shift+[", previous);
+    return null;
+  }
+  render(<Brackets />);
+  fireEvent.keyDown(window, { key: "}", code: "BracketRight", ctrlKey: true, shiftKey: true });
+  expect(next).toHaveBeenCalledTimes(1);
+  expect(previous).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: "{", code: "BracketLeft", ctrlKey: true, shiftKey: true });
+  expect(previous).toHaveBeenCalledTimes(1);
+  // without Shift it is another chord
+  fireEvent.keyDown(window, { key: "]", code: "BracketRight", ctrlKey: true });
+  expect(next).toHaveBeenCalledTimes(1);
+});

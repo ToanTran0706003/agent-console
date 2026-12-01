@@ -51,7 +51,7 @@ test("r1_needs_count_slot_is_right_aligned", () => {
   expect(needsCss).toMatch(/\.needs-count\s*\{[^}]*text-align:\s*end/);
 });
 
-// S-TEAM-4, S-VI-6: both triggers expose exactly the visible label, with English agreement.
+// S-TEAM-4, S-VI-6: the trigger exposes exactly the visible label, with English agreement.
 test.each([
   ["vi", 3, "3 cần bạn"], ["vi", 1, "1 cần bạn"],
   ["en", 3, "3 need you"], ["en", 1, "1 needs you"],
@@ -59,10 +59,10 @@ test.each([
   setLanguage(language);
   const { bar } = await ledger();
   if (count === 1) act(() => useSessions.setState({ byId: { permission: useSessions.getState().byId.permission! } }));
-  for (const surface of [screen.getByRole("banner"), bar]) {
-    const button = within(surface).getByRole("button", { name: label });
-    expect(button.textContent).toBe(label);
-  }
+  // M20-T27: the queue is opened from the status bar only; the title bar has no needs pill
+  const button = within(bar).getByRole("button", { name: label });
+  expect(button.textContent).toBe(label);
+  expect(within(screen.getByRole("banner")).queryByRole("button", { name: label })).toBeNull();
 });
 
 // S-VI-6, S-UX-9
@@ -73,7 +73,7 @@ test("ledger_segments_in_order_zero_hidden", async () => {
   expect([...right.querySelectorAll("button")].map(button => button.textContent?.replace(/\s+/g, " ").trim()))
     .toEqual(["Giữ máy thức: Tự động", "CPU 11% · RAM 12/32 GB", "1 đang chạy", "1 lỗi", "3 cần bạn"]);
   expect(bar.querySelector('[data-slot="left"]')).not.toHaveTextContent("Giữ máy thức");
-  expect(within(screen.getByRole("banner")).getByRole("button", { name: "3 cần bạn" })).toBeInTheDocument();
+  expect(within(screen.getByRole("banner")).queryByRole("button", { name: /cần bạn/ })).toBeNull();
   act(() => useSessions.setState({ byId: {} }));
   expect(within(bar).queryByRole("button", { name: /đang chạy|lỗi|cần bạn/i })).toBeNull();
 });
@@ -133,13 +133,12 @@ test("details_overlays_when_main_under_760", () => {
   expect(detailsOverlays(1371, 272)).toBe(true);
 });
 
-// S-VI-6
-test("command_box_opens_palette", async () => {
+// S-VI-6, S-SH-1: the Command button opens the palette; Settings is the sidebar's, not the bar's (M20-T27)
+test("command_button_opens_palette", async () => {
   const { user } = renderWithApi(<TitleBar />);
-  const command = screen.getByRole("button", { name: /Tìm phiên, dự án, cài đặt…/ });
+  const command = screen.getByRole("button", { name: /Lệnh/ });
   expect(command).toHaveTextContent("Ctrl+K");
   await user.click(command);
   expect(useUi.getState().paletteOpen).toBe(true);
-  await user.click(screen.getByRole("button", { name: "Cài đặt" }));
-  expect(useUi.getState().view).toBe("settings");
+  expect(screen.queryByRole("button", { name: "Cài đặt" })).toBeNull();
 });

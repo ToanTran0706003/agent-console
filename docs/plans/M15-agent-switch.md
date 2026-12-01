@@ -736,7 +736,7 @@ disabled with the reason while a turn runs.
 **Depends:** T15. **∥M13/M14:** no.
 
 **Behaviour:** wording against the mockup (vi) and its English pair; times dd/MM/yyyy HH:mm or HH:mm and numbers per
-S-GL-1 ("1,4k" / "1.4k"); English plural agreement; no raw string in `features/switch/` (grep test); no "Orca".
+S-GL-1 ("1,4k" / "1.4k"); English plural agreement; no raw string in `features/switch/` (grep test); no reference-app name.
 
 - [ ] **Failing tests:** `i18n.sw.test.ts` (new; `// S-SW-16`): both languages have every `sw.*` key; the grep finds no
   JSX text outside `t()`; formats.

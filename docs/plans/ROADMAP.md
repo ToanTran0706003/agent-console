@@ -1,6 +1,6 @@
 # Lộ trình triển khai — Agent Console v1
 
-Lập ngày 16/11/2026 từ bản mẫu mới nhất (`docs/design/mockup.html`), bảng đối chiếu Orca (`docs/design/ORCA_PARITY.md`) và kết quả kiểm kê (`docs/product/AUDIT.md`).
+Lập ngày 16/11/2026 từ bản mẫu mới nhất (`docs/design/mockup.html`), bảng đối chiếu app tham chiếu (`docs/design/REFERENCE_PARITY.md`) và kết quả kiểm kê (`docs/product/AUDIT.md`).
 
 - Đặc tả: `docs/product/SPEC.md` (mã yêu cầu `S-…`).
 - Kiến trúc và tên/kiểu/IPC bắt buộc: `docs/architecture/ARCHITECTURE.md`.
@@ -52,12 +52,13 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M15 | **Đã bỏ 26/11/2026 (người dùng).** Chuyển agent trong phiên: một phiên Chat đổi Claude ↔ Codex (hoặc đổi tài khoản khi hết hạn mức) mà vẫn là cùng phiên, phiếu bàn giao do app lập (không tốn token, sửa được trước khi gửi, gửi tối đa một lần), map chế độ quyền, nhận biết hết hạn mức và gợi ý theo thứ tự (tài khoản khác → model khác → agent khác → chờ), cảnh báo 90 %, chờ rồi gửi tiếp lúc có lại hạn mức, đề nghị chuyển về | M4, M5, M7 (đã xong); song song M13/M14 ở các task ∥M13/M14 | H | [M15-agent-switch.md](M15-agent-switch.md) |
 | M16 | Ổn định & hiệu năng: hỏi trước khi thoát lúc agent đang chạy, sửa file của Claude hiện ở Thay đổi/sổ ticket, báo lượt bị ngắt sau khi app tắt, dòng transcript lạ không chặn mở phiên, giữ bản nháp, đếm token Claude đủ phần cache + ngân sách theo nhóm, bổ sung lệnh nguy hiểm, mã lỗi dịch được, test không rò thư mục tạm, lỗi khởi động không sập cả app; transcript theo trang, thanh bên/Ctrl K/terminal nhẹ hơn, sổ ticket rẻ hơn, trưởng nhóm chờ theo sự kiện | M4–M10 (đã xong); song song M13/M14 ở các task ∥M13/M14 | J | [M16-stability-performance.md](M16-stability-performance.md) |
 | M17 | Cơ sở dữ liệu đợt 1: giữ tab/SQL/kết quả khi đổi màn và khi mở lại (không lưu dữ liệu dòng hay mật khẩu), EXPLAIN đúng (thời gian riêng, ước tính/thực tế, buffers), Xuất CSV/JSON/Markdown, nhãn môi trường prod/staging/dev + gõ tên CSDL trước khi ghi vào prod (kiểm ở core), kiểm tra quyền khi Lưu, danh sách kết nối có trạng thái, nhân bản, đọc cấu trúc 1 lần cho gợi ý + tìm cây, cây ảo hoá + tab xem trước/ghim + menu chuột phải, sao chép vùng chọn 5 dạng + tìm trong kết quả + lọc nhanh theo cột, nhờ agent giải thích/sửa/viết SQL (không tự gửi, không tự chạy) | §17 (DB-R1, R2, U1, U2 đã xong) | I | [M17-db-batch1.md](M17-db-batch1.md) |
-| M19 | Desktop vững & ảnh trong chat (học từ t3code và Orca, duyệt 25/11/2026): sao lưu file DB trước migration, cam kết không telemetry có test chặn mạng, mọi tiến trình con ẩn cửa sổ (kể cả đường kill) + cấm symlink/junction, dung lượng DB + nút dọn trong Cài đặt; ảnh thu nhỏ trong ô soạn tin và trong chat, ảnh agent đọc hiện dưới dòng công cụ, trình xem ảnh (phóng to, ←/→, sao chép, mở bằng app, hiện trong Explorer), chỉ ảnh trên máy, không tải ảnh từ mạng | M13 | K | [M19-desktop-hardening.md](M19-desktop-hardening.md) |
+| M19 | Desktop vững & ảnh trong chat (học từ t3code và app tham chiếu, duyệt 25/11/2026): sao lưu file DB trước migration, cam kết không telemetry có test chặn mạng, mọi tiến trình con ẩn cửa sổ (kể cả đường kill) + cấm symlink/junction, dung lượng DB + nút dọn trong Cài đặt; ảnh thu nhỏ trong ô soạn tin và trong chat, ảnh agent đọc hiện dưới dòng công cụ, trình xem ảnh (phóng to, ←/→, sao chép, mở bằng app, hiện trong Explorer), chỉ ảnh trên máy, không tải ảnh từ mạng | M13 | K | [M19-desktop-hardening.md](M19-desktop-hardening.md) |
 | M18 | Trải nghiệm làm việc: tin nhắn đầu tiên khi tạo phiên (gửi tối đa một lần), các bước khi tạo, clone có tiến độ + Huỷ, ↑ lịch sử tin, lệnh / của app cho Codex, ngăn terminal trong phiên chat, thông báo Windows gọn (mỗi phiên 1 toast, nháy taskbar, âm thanh, giờ yên lặng), Ctrl K tìm mờ + lệnh cho phiên đang mở, gợi ý phím theo phím đang gán, thanh trạng thái bấm được + chi phí hôm nay, trưởng nhóm thấy nhánh/commit + `team_diff` + nút gộp, gửi cho worker Terminal, Bảng nhóm, Xem tất cả thay đổi + nhận xét dòng + stage từng đoạn, Ctrl F trong transcript, cài đặt có dấu đã đổi + tìm song ngữ, thẻ phiên có hoạt động cuối | M10, M7, M6 (đã xong); M16 ở các file chung | I | [M18-work-ux.md](M18-work-ux.md) |
 | M21 | **Chống đơ** (người dùng yêu cầu 26/11/2026): không phiên chat hay terminal nào đơ sau nhiều giờ dùng mà không báo và không có lối ra, và không chậm đi so với trước. Sự kiện tới cửa sổ có nhịp, gộp, tự đồng bộ lại khi lỡ; input công cụ lớn chỉ gửi phần đầu + Hiện đầy đủ; phím terminal không chờ DB hay pipe, output tự nối lại, kiểm soát luồng, cuộn tối đa 100 000 dòng; Dừng trả lời trong 1 s, buộc dừng sau 10 s, Khởi động lại agent, báo agent im lặng 5 phút, biết agent thoát trong 3 s; tin gửi hiện ngay, Gửi lại không bao giờ gửi trùng; Thu gọn DB từng bước, xoá phiên dài theo lô; hạn chờ + Thử lại; markdown theo khối khi stream; nháp lưu sau 0,5 s; lỗi giao diện cô lập từng phần, Tải lại cửa sổ giữ phiên, hỏi khi cửa sổ treo 30 s; phím thường và Ctrl+B trong terminal luôn vào terminal, shell và tmux của bạn chạy được trong terminal từ xa; đo trước/sau, không số nào chậm hơn main | M16, M19 (đã xong) | – | [M21-freeze-resilience.md](M21-freeze-resilience.md) |
 | M20 | Giao diện mới & chỉn chu toàn app (nhận diện B "Terminal" duyệt 26/11/2026): màu theo vai trò, ký hiệu trạng thái theo hình, chữ mono cho dữ liệu, dấu "›", dòng máy · thư mục · nhánh dưới mỗi phiên, thanh trạng thái kiểu tmux, 6 điểm bố cục B5, Cài đặt 5 nhóm, bảng thuật ngữ + khoảng 150 chuỗi, màn Cơ sở dữ liệu, chủ đề sáng; tên hiển thị Termplex (người dùng chốt 27/11/2026) | M21 ở các tệp chung (task M21 đi trước) | với M21; trong M20 hai lane (xem plan) | [M20-new-look.md](M20-new-look.md) |
 | M24 | **Chống đơ đợt 2** (người dùng yêu cầu 01/12/2026: app cạnh tranh đơ quá nhiều, Termplex phải tối ưu để thắng): mở lại 5 ngân sách tốc độ S-RS-11 mà M21-T10b chưa đạt (phím trong ô soạn tin dưới 16 ms, khung hình giữa ≤ 17 ms, chữ của agent p95 ≤ 50 ms, `settings_get` và `sessions_list` p95 ≤ 100 ms) trong soak "đơ" 60 phút; đo lại trên máy mới cùng bộ đo cũ, lấy hồ sơ CPU của cửa sổ, sửa từng bước có test đỏ trước và một lần đo sau, không số nào xấu đi; không thêm tính năng | M21 (đã đóng), M20-T12 (đã merge) | với M20, việc nặng chỉ chạy khi cổng gộp rảnh | [M24-no-freeze-2.md](M24-no-freeze-2.md) |
 | M22 | Phát hành bản đầu Termplex 0.3.0: số phiên bản, bộ cài NSIS chưa ký số, kiểm bản build trên dữ liệu riêng, bạn thử bộ cài thật, GitHub Release (nháp trước, bạn duyệt rồi mới công bố) | M21, M20, M24 (đã đóng) | – | [M22-first-release.md](M22-first-release.md) |
+| M25 | **Lịch sử phiên** (CEO duyệt 02/12/2026 theo hướng người dùng 01/12: "làm như app tham chiếu, bằng Rust, nhanh hơn"): xem mọi hội thoại Claude Code và Codex đã lưu trên máy, kể cả hội thoại mở ngoài Termplex (tìm, sắp xếp, nhóm, xem lời nhắn đầu), và Tiếp tục một hội thoại thành phiên Termplex bình thường đúng thư mục và tài khoản của nó; chỉ đọc tệp của CLI, không bao giờ mở tệp đăng nhập; chỉ mục SQLite đọc phần mới, quét nền ưu tiên thấp | M24 (giữ ưu tiên), thời điểm phát hành do người dùng chốt | – | [M25-session-history.md](M25-session-history.md) |
 
 ## TODO theo task
 
@@ -87,7 +88,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 - [x] M2-T03 Máy trạng thái phiên (hàm thuần + bảng test)
 - [x] M2-T04 `SessionService` + `SessionRuntime`/`NoopRuntime`: tạo, liệt kê, sửa, xoá, mở (đánh dấu đã đọc), đánh dấu chưa đọc
 - [x] M2-T05 Lệnh IPC phiên + FakeApi + store `useSessions` nối sự kiện
-- [x] M2-T06 UI hộp thoại Tạo worktree (1:1 Orca, mọi trường có tác dụng)
+- [x] M2-T06 UI hộp thoại Tạo worktree (1:1 app tham chiếu, mọi trường có tác dụng)
 - [x] M2-T07 UI thẻ phiên 2 dòng + tiêu đề Workspaces + menu tuỳ chọn (nhóm, sắp xếp, kiểu thẻ, hiện đã xong)
 - [x] M2-T08 UI menu chuột phải: đọc/chưa đọc, sửa chi tiết, ghim, chuyển trạng thái, sao chép, worktree con, xoá 2 bước
 - [x] M2-T09 UI khung màn chat: đầu phiên (tên, trạng thái, nhánh, tab), mở phiên
@@ -408,7 +409,7 @@ Task xếp theo giá trị ÷ công sức. Song song (∥) với milestone khác
 - [ ] M18 (đề xuất 25/11) Lần mở đầu: nhập dự án/hội thoại Claude/Codex có sẵn (chỉ đọc trên máy, người dùng tích chọn, không gửi đi)
 
 ### M19 — Desktop vững & ảnh trong chat
-Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (bảng ưu tiên mục 1–3, 10) và `Desktop/agent-console-research/research_notes/Orca chat images/orca_chat_images.md`. Đặc tả SPEC §25 (S-HD-1..5, S-IMG-1..4), kiến trúc ARCHITECTURE §21.
+Nguồn: `Desktop/agent-console-research/reports/Học hỏi từ t3code.md` (bảng ưu tiên mục 1–3, 10) và ghi chú nghiên cứu về ảnh trong chat của app tham chiếu (lưu ngoài repo). Đặc tả SPEC §25 (S-HD-1..5, S-IMG-1..4), kiến trúc ARCHITECTURE §21.
 - [x] M19-T00 Đặc tả, kiến trúc, truy vết
 - [x] M19-T01 Sao lưu file DB trước khi nâng cấp schema (migration, mất dữ liệu)
 - [x] M19-T02 Cam kết không telemetry: test chặn API mạng ở Rust và UI + dòng Quyền riêng tư trong Giới thiệu
@@ -464,7 +465,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T11 Link tệp:dòng trong terminal mở VS Code đúng dòng, cả phiên WSL/SSH qua VS Code Remote (lane A, review CEO)
 - [x] M20-T12 Xem song song: ô kiểu tmux, chỉ ô đang chọn có khung trả lời, tự giảm số cột (lane A)
 - [x] M20-T13 Hộp thoại Phiên mới (hiện nơi phiên sẽ chạy), Ctrl K, hướng dẫn đầu, hộp xác nhận (lane C)
-- [x] M20-T22 Agent phụ gọn như Orca: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane C theo lệnh CEO 01/12, sau T10; bạn yêu cầu 30/11; closure trước gate CEO, xem VERIFIED NOTE)
+- [x] M20-T22 Agent phụ gọn như app tham chiếu: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane C theo lệnh CEO 01/12, sau T10; bạn yêu cầu 30/11; closure trước gate CEO, xem VERIFIED NOTE)
 - [ ] M20-T24 Trạng thái chính xác cho phiên Claude terminal trên WSL (và SSH, Docker): hook của Claude báo "đang làm / cần bạn / chờ", đồng hồ "đã chờ" chạy đúng lúc Claude bắt đầu chờ; chưa có tín hiệu thì ghi "đoán theo chữ terminal in ra"; kèm màu thật và ô nhập của agent ở hàng dưới cùng (lane C; bước 0 chạy trên WSL của bạn khi bạn đồng ý; review CEO)
 - [x] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
 - [x] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)
@@ -473,9 +474,10 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T25 Ô nhập và khung theo bản mẫu: khung bo 8 px, ô nhập lõm cao 32 px, một cột 270 px (lane B, sau T23; trước T17)
 - [x] M20-T26 Zoom bằng Ctrl + lăn chuột (cùng nấc với Ctrl+= / Ctrl+-), có nhãn 'Tỉ lệ giao diện 110% · Đặt lại' (lane C, sau T22; review: CEO, 1 vòng sửa)
 - [x] M20-T17 Công cụ quản lý máy (khoá SSH, WSL, sao lưu) chuyển ra khung Máy (lane B)
-- [ ] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B)
-- [ ] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09)
+- [x] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B; closure trước gate CEO, xem VERIFIED NOTE)
+- [x] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09; closure trước gate CEO, xem VERIFIED NOTE)
 - [ ] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600 (sau T13 và T19)
+- [x] M20-T27 Thanh tiêu đề thành dải tab phiên giống bản tham chiếu, giai đoạn 1: mỗi tab là một phiên đang mở (chấm trạng thái, biểu tượng agent, tiêu đề, ×), đóng tab = cho phiên ngủ, "+" và nút "Lệnh" (Ctrl+K), phải chỉ còn nút cửa sổ; tab và tab đang chọn được lõi Rust nhớ và mở lại; các giai đoạn sau (nhiều tab mỗi phiên, tab loại khác, chia ô, tiến trình nền giữ agent chạy) liệt kê trong kế hoạch (lane C, bạn yêu cầu 01/12 21:35 và sửa 21:50; sau T26, trước T19)
 - [ ] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
 
 ### M24 — Chống đơ đợt 2
@@ -500,6 +502,16 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M23-after-first-release.md`.
 - [ ] M23-T01 Agent phụ của Codex hiện như Claude (nhóm và dòng của M20-T22)
 - [ ] M23-T02 Phiên tmux của bạn mở trong Termplex: Ctrl K liệt kê, gắn vào mà không chiếm quyền, cửa sổ tmux thành tab, chữ của thanh tmux hiện màu xám ở dòng dưới (bạn duyệt bản nháp 2 ngày 30/11)
+
+### M25 — Lịch sử phiên
+CEO duyệt 02/12/2026 (theo hướng người dùng 01/12/2026). Plan: `docs/plans/M25-session-history.md`. Tên app tham chiếu không ghi vào repo.
+- [x] M25-T00 Plan, mục §28 S-HI-1…7 trong SPEC, ROADMAP, dòng chấp nhận trong TRACEABILITY (L)
+- [ ] M25-T01 Thử thật: định dạng tệp phiên trên đĩa của hai CLI, fixture đã làm sạch, quy tắc tiếp tục (thư mục khác, `codex resume`) ghi vào PROTOCOLS (R)
+- [ ] M25-T02 Chỉ mục: quét chỉ đọc, đọc phần mới theo offset, SQLite + FTS5, ưu tiên thấp, sự kiện tiến độ ≤ 4/giây (R)
+- [ ] M25-T03 Lệnh, Api và FakeApi (R)
+- [ ] M25-T04 Tiếp tục: đúng tài khoản, đúng thư mục, phiên trên thư mục có sẵn không bao giờ bị xoá (R)
+- [ ] M25-T05 Bảng Lịch sử: danh sách ảo, tìm, phạm vi, sắp xếp, nhóm, chi tiết, các nút (U)
+- [ ] M25-T06 Đo tốc độ và đóng milestone (R+U)
 
 ## Sau v1 (chưa lập plan)
 

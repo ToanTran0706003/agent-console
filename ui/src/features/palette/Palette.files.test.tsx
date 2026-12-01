@@ -72,7 +72,7 @@ test("opening a file from the composer with Ctrl+P focuses the viewer's Back but
   api.seed.settings.language = "vi";
   api.seed.filesBySession[sessionId] = { [file]: "select *" };
   const { user } = renderWithApi(<App />, api);
-  await screen.findByRole("button", { name: new RegExp(t("titlebar.search")) });
+  await screen.findByRole("button", { name: new RegExp(t("titlebar.command")) });
   act(() => useUi.getState().openSession(sessionId));
 
   const composer = await screen.findByRole("textbox", { name: /nhắn/i });
@@ -133,7 +133,7 @@ test("the Ctrl+K action switches modes in the same dialog and Esc resets it", as
   const api = new FakeApi();
   api.seed.settings.language = "en";
   const { user } = renderWithApi(<App />, api);
-  await screen.findByRole("button", { name: /Search sessions, projects, settings/ });
+  await screen.findByRole("button", { name: /^Command/ });
   await user.keyboard("{Control>}k{/Control}");
   const dialog = screen.getByRole("dialog");
   const row = within(dialog).getByRole("option", { name: /Go to file…/ });
@@ -149,7 +149,7 @@ test("the Ctrl+K action switches modes in the same dialog and Esc resets it", as
 test("Ctrl+P stays silent over another dialog", async () => {
   setLanguage("vi");
   const { user } = renderWithApi(<App />);
-  await screen.findByRole("button", { name: new RegExp(t("titlebar.search")) });
+  await screen.findByRole("button", { name: new RegExp(t("titlebar.command")) });
   await user.keyboard("{Control>}n{/Control}");
   const dialog = screen.getByRole("dialog");
   await user.keyboard("{Control>}p{/Control}");
