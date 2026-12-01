@@ -18,6 +18,56 @@ function watch(api: FakeApi, id: string): AgentEvent[] {
 
 const stateOf = (api: FakeApi, id: string) => api.sessions.find(s => s.id === id)!.state;
 
+// S-VI-15, S-CH-12
+test("plural_subagents_demo_starts_three_before_any_finishes_with_metadata", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const seen = watch(api, "s-wait");
+  await api.sessionSend("s-wait", "Demo subagents", [], false);
+  await vi.runAllTimersAsync();
+  const starts = seen.filter(event => event.type === "task_started");
+  expect(starts).toHaveLength(3);
+  expect(new Set(starts.map(event => event.id)).size).toBe(3);
+  expect(seen.indexOf(starts.at(-1)!)).toBeLessThan(seen.findIndex(event => event.type === "task_finished"));
+  for (const start of starts) {
+    expect(seen).toContainEqual(expect.objectContaining({ type: "task_progress", id: start.id, last_tool: expect.any(String), usage: expect.objectContaining({ total_tokens: expect.any(Number) }) }));
+    expect(seen).toContainEqual(expect.objectContaining({ type: "task_step", task_id: start.id, model: "claude-haiku-5-5" }));
+    expect(seen).toContainEqual(expect.objectContaining({ type: "task_finished", id: start.id, status: "completed", usage: expect.objectContaining({ total_tokens: expect.any(Number) }) }));
+  }
+  expect(stateOf(api, "s-wait")).toBe("waiting_input");
+});
+
+// S-VI-15, S-CH-12
+test("plural_subagents_demo_stop_closes_every_started_task_and_cancels_timers", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const seen = watch(api, "s-wait");
+  await api.sessionSend("s-wait", "Demo subagents", [], false);
+  await vi.advanceTimersByTimeAsync(1800);
+  const starts = seen.filter(event => event.type === "task_started");
+  expect(starts).toHaveLength(3);
+  expect(seen.some(event => event.type === "task_finished")).toBe(false);
+  await api.sessionStop("s-wait");
+  for (const start of starts) {
+    expect(seen).toContainEqual(expect.objectContaining({ type: "task_finished", id: start.id, status: "stopped" }));
+    expect(seen).toContainEqual(expect.objectContaining({ type: "tool_finished", id: start.id, ok: false }));
+  }
+  const count = seen.length;
+  await vi.runAllTimersAsync();
+  expect(seen).toHaveLength(count);
+});
+
+// S-VI-15
+test("plural_subagents_demo_is_claude_only", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  api.sessions.find(session => session.id === "s-wait")!.agent = "codex";
+  const seen = watch(api, "s-wait");
+  await api.sessionSend("s-wait", "Demo subagents", [], false);
+  await vi.runAllTimersAsync();
+  expect(seen.some(event => event.type === "task_started")).toBe(false);
+});
+
 test("team demo creates two workers and a subagent only for a Claude chat lead", async () => {
   vi.useFakeTimers();
   const api = new FakeApi();

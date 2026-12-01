@@ -180,6 +180,8 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                     Some("task_progress") if known => Some(AgentEvent::TaskProgress {
                         id: id.into(),
                         description: v["description"].as_str().unwrap_or_default().into(),
+                        usage: serde_json::from_value(v["usage"].clone()).ok(),
+                        last_tool: v["last_tool_name"].as_str().map(str::to_owned),
                     }),
                     Some("task_notification") if st.tasks.remove(id) => {
                         Some(AgentEvent::TaskFinished {
@@ -190,6 +192,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                                 _ => TaskStatus::Failed,
                             },
                             summary: v["summary"].as_str().map(str::to_owned),
+                            usage: serde_json::from_value(v["usage"].clone()).ok(),
                         })
                     }
                     _ => None,
@@ -278,6 +281,9 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                                             tool: Some(name.into()),
                                             text: input_summary(&block["input"]),
                                             ok: None,
+                                            model: v["message"]["model"]
+                                                .as_str()
+                                                .map(str::to_owned),
                                         }),
                                         _ => None,
                                     }
@@ -288,6 +294,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                                     tool: None,
                                     text: text.into(),
                                     ok: None,
+                                    model: v["message"]["model"].as_str().map(str::to_owned),
                                 }),
                                 _ => None,
                             }
@@ -303,6 +310,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                                 tool: None,
                                 text: truncate_summary(&preview(&block["content"])),
                                 ok: Some(!block["is_error"].as_bool().unwrap_or(false)),
+                                model: None,
                             })
                     } else {
                         None
@@ -930,6 +938,103 @@ pub fn encode_permission_suggested(
 
 #[cfg(test)]
 mod tests {
+    // S-VI-15, S-CH-12
+    mod claude_task_metadata {
+        use super::super::*;
+
+        fn events(frames: &[Value]) -> Vec<Value> {
+            let mut state = Default::default();
+            frames
+                .iter()
+                .flat_map(|frame| parse_line(&frame.to_string(), &mut state))
+                .filter_map(|item| match item {
+                    Inbound::Event(event) => Some(serde_json::to_value(event).unwrap()),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn start() -> Value {
+            json!({"type":"system", "subtype":"task_started", "tool_use_id":"agent",
+                "task_type":"local_agent", "description":"Read source", "subagent_type":"Explore"})
+        }
+
+        #[test]
+        fn claude_task_progress_maps_usage_and_last_tool() {
+            let usage = json!({"total_tokens":68300,"tool_uses":4,"duration_ms":31000});
+            let parsed = events(&[
+                start(),
+                json!({"type":"system","subtype":"task_progress",
+                "tool_use_id":"agent","description":"Reading", "usage":usage,"last_tool_name":"Read"}),
+            ]);
+            let progress = parsed
+                .iter()
+                .find(|event| event["type"] == "task_progress")
+                .unwrap();
+            assert_eq!(progress["usage"], usage);
+            assert_eq!(progress["last_tool"], "Read");
+        }
+
+        #[test]
+        fn claude_task_notification_maps_usage() {
+            let usage = json!({"total_tokens":237700,"tool_uses":8,"duration_ms":45000});
+            let parsed = events(&[
+                start(),
+                json!({"type":"system","subtype":"task_notification",
+                "tool_use_id":"agent","status":"completed","summary":"Done","usage":usage}),
+            ]);
+            let finished = parsed
+                .iter()
+                .find(|event| event["type"] == "task_finished")
+                .unwrap();
+            assert_eq!(finished["usage"], usage);
+        }
+
+        #[test]
+        fn claude_subagent_step_carries_model() {
+            let parsed = events(&[json!({"type":"assistant","parent_tool_use_id":"agent",
+                "message":{"id":"m","model":"claude-haiku-5-5","content":[
+                    {"type":"tool_use","id":"read","name":"Read","input":{"file_path":"a.rs"}},
+                    {"type":"text","text":"Found it"}]}})]);
+            assert_eq!(parsed.len(), 2);
+            for step in parsed {
+                assert_eq!(step["type"], "task_step");
+                assert_eq!(step["model"], "claude-haiku-5-5");
+            }
+        }
+
+        #[test]
+        fn old_task_rows_without_usage_still_load() {
+            for (row, fields) in [
+                (
+                    json!({"type":"task_progress","id":"a","description":"Reading"}),
+                    vec!["usage", "last_tool"],
+                ),
+                (
+                    json!({"type":"task_finished","id":"a","status":"completed","summary":null}),
+                    vec!["usage"],
+                ),
+                (
+                    json!({"type":"task_step","task_id":"a","id":"s","tool":null,"text":"Done","ok":null}),
+                    vec!["model"],
+                ),
+            ] {
+                let event: AgentEvent = serde_json::from_value(row.clone()).unwrap();
+                let serialized = serde_json::to_value(event).unwrap();
+                for (key, value) in row.as_object().unwrap() {
+                    assert_eq!(&serialized[key], value, "old field {key} changed");
+                }
+                for field in fields {
+                    assert_eq!(
+                        serialized.get(field),
+                        Some(&Value::Null),
+                        "missing optional {field}"
+                    );
+                }
+            }
+        }
+    }
+
     fn replay(name: &str) -> Vec<Inbound> {
         let mut st = Default::default();
         cli_to_host(name)
@@ -966,7 +1071,8 @@ mod tests {
             steps[0],
             &json!({
                 "type":"task_step", "task_id":"toolu_019uNLTzhE7DrZhsZgQxouHY",
-                "id":"toolu_01Wkp5GvJcVGFrfmGPEb34HV", "tool":"Bash", "text":"ls -la", "ok":null
+                "id":"toolu_01Wkp5GvJcVGFrfmGPEb34HV", "tool":"Bash", "text":"ls -la", "ok":null,
+                "model":"claude-haiku-5-5"
             })
         );
         assert_eq!(steps[1]["task_id"], steps[0]["task_id"]);
@@ -1000,7 +1106,7 @@ mod tests {
             assert_eq!(
                 serde_json::to_value(event).unwrap(),
                 json!({"type":"task_step",
-                "task_id":"parent","id":"t","tool":"Read","text":expected,"ok":null})
+                "task_id":"parent","id":"t","tool":"Read","text":expected,"ok":null,"model":null})
             );
         }
         for content in [json!(long), json!([{"type":"text","text":long}])] {
@@ -1015,7 +1121,7 @@ mod tests {
             assert_eq!(
                 serde_json::to_value(event).unwrap(),
                 json!({"type":"task_step",
-                "task_id":"parent","id":"t","tool":null,"text":"đ".repeat(200),"ok":false})
+                "task_id":"parent","id":"t","tool":null,"text":"đ".repeat(200),"ok":false,"model":null})
             );
         }
     }
@@ -1046,7 +1152,7 @@ mod tests {
             assert_eq!(
                 serde_json::to_value(event).unwrap(),
                 json!({"type":"task_step",
-                "task_id":"parent","id":id,"tool":null,"text":text,"ok":null})
+                "task_id":"parent","id":id,"tool":null,"text":text,"ok":null,"model":null})
             );
         }
     }
@@ -1092,7 +1198,8 @@ mod tests {
         );
         let progress = of_type("task_progress");
         assert!(progress.contains(&serde_json::json!({
-            "type":"task_progress", "id":ID, "description":"Running List files in current working directory"
+            "type":"task_progress", "id":ID, "description":"Running List files in current working directory",
+            "usage":{"total_tokens":29317,"tool_uses":1,"duration_ms":2698}, "last_tool":"Bash"
         })));
         assert!(progress.iter().all(|e| e["id"] == ID));
         let finished = of_type("task_finished");
@@ -1138,7 +1245,7 @@ mod tests {
             assert_eq!(
                 serde_json::to_value(event).unwrap(),
                 json!({
-                    "type":"task_finished", "id":"tool", "status":expected, "summary":null
+                    "type":"task_finished", "id":"tool", "status":expected, "summary":null,"usage":null
                 })
             );
         }
@@ -1169,8 +1276,8 @@ mod tests {
         assert_eq!(
             inner,
             vec![
-                json!({"type":"task_step","task_id":"agent-tool","id":"m:0","tool":null,"text":"hello","ok":null}),
-                json!({"type":"task_step","task_id":"agent-tool","id":"t","tool":"Write","text":"test.txt","ok":null}),
+                json!({"type":"task_step","task_id":"agent-tool","id":"m:0","tool":null,"text":"hello","ok":null,"model":null}),
+                json!({"type":"task_step","task_id":"agent-tool","id":"t","tool":"Write","text":"test.txt","ok":null,"model":null}),
             ]
         );
         // Check null/empty parents independently of the inner message's block counter.

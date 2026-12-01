@@ -1806,6 +1806,8 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T17 (U): Host tools out of Settings
 
+> NOTE (CEO DECISION 30/11 15:03, recorded by M20B 01/12): Backups moves unchanged to one global tab on this computer only. Its per-host backup actions and complete local history remain available, including history without a configured host; Settings opens that local tab. WSL/SSH panels do not repeat the global component. A per-host tab with a filtered list is a later improvement.
+
 **Files:**
 - `ui/src/features/settings/panes/hosts/index.tsx`.
 - Moved, with their tests, from `panes/hosts/` to `ui/src/features/hosts/`: `SshKeys.tsx`, `WslDistros.tsx` and `Backups.tsx`.
@@ -1826,16 +1828,20 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - "Sao lưu", on the hosts where `Backups` applies today.
 - **The components move unchanged**, with the same props and tests. One row in Settings › Máy links to each tab, for example "Quản lý khoá SSH ›".
 
-- [ ] **Failing tests** (`// S-VI-12`):
+- [x] **Failing tests** (`// S-VI-12`):
   - `settings_hosts_has_no_management_tools`;
   - `host_panel_has_ssh_wsl_backup_tabs`;
   - `folder_saves_on_blur_when_valid`;
   - `settings_link_opens_the_tab`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/hosts src/features/settings/panes/hosts`
   - `npm run check`
 
 **Benchmark:** Docker Desktop and Portainer put the tools for a machine on that machine's page; settings hold preferences only.
+
+> VERIFIED NOTE (M20B, CEO APPROVED R2 01/12 15:24, product `fb1735f0`): initial tests observed 14 expected failures before implementation. The three tools and their tests moved with import-only changes; global local backup history and per-host actions remain unchanged under the preceding CEO decision. Local WSL tabs require positive host-list or host-info evidence; pending detection shows no false absence hint. Folder autosave retains the Rust path rules, pending deduplication, draft and error on refusal, and explicit Enter retry without stealing focus after blur. Local enabled state uses the same checkbox as remote rows, checked and disabled. The extra `SettingsConsistency.test.tsx` guard follows that approved uniform state instead of the obsolete badge; existing remote/M21 behavior remains. R1 focused evidence totals 19 files / 322 distinct passing tests across the recorded runs, not one final 322-test run. CEO R1 F1-F3 and optional N1 then produced five expected RED cases before correction: no asynchronous refocus, the exact plain vi/en validation text, local HostPanel width720 (remote520), and the pending-probe hint. Fresh R2 focused run: 14 files / 257 PASS in25.13s, typecheck and diff check0. All64 R1 and32 R2 original PNGs were personally viewed at1440/960, dark/light, vi/en through all scroll parts; both reports have zero missing PNGs, failures, horizontal overflow or clipped controls. R2 SSH fields and backup history remain readable in the wider local panel. Evidence: `work/m20b/t17-review.md`, `t17-r2-{red,green,typecheck}.log`, `work/ceo-phong-cach/m20-t17-review-r2.md`, `screenshots/01-12/M20/T17/{ceo-r1,ceo-r2}`. Accepted gap: these are FakeApi Edge captures; native WSL/SSH, real-app, IME and screen-reader behavior are not verified. Closure ticks record the approved product with this gap; the final UI/docs merge gate belongs to the CEO and is pending. No Rust/IPC change or B full-check claim.
+
+> NOTE (M20B, CEO gate recovery 01/12): the first fast gate found two T17 issues: the old `ui/src/features/settings/HostsSection.test.tsx` guard still expected a badge and one global Enabled checkbox, and the folder control passed a generated id to SettingsRow, which also registered an unplanned search row. The existing no-placeholder registry test and a new focused metadata/accessibility regression both observed RED before the local fix. Remove the folder useId and id props only; its explicit accessible name and SettingsRow description/error/aria-invalid wiring remain covered. Scope the old guard to Ubuntu and the checked, disabled local checkbox, keep detection assertions and require no badge. This extra test path is necessary for the approved uniform-state design; the registry guard, shared primitive and DB code stay unchanged. Fresh recovery: all Settings and Hosts plus DbQuery once, 43 files / 759 PASS in 111.54s with two workers; typecheck, regenerated TRACE and diff check clean. The gate also had one unrelated DB completion failure; CEO owns that rare race, and the unchanged test passed in this run. CEO 16:59 waived recapture because this fix changes metadata only. Logs: `work/m20b/t17-r3-{red,green,static}.log`. The accepted native gap remains; the replacement fast gate is still pending.
 
 ---
 
@@ -2063,7 +2069,7 @@ every S-CH-12 test green.
 - **FakeApi:** a message with "subagents" in it, sent to a Claude session, runs three parallel subagents with usage,
   `last_tool` and a model, so the fake UI and the screenshots show a group.
 
-- [ ] **Failing tests** (`// S-VI-15`, `// S-CH-12`):
+- [x] **Failing tests** (`// S-VI-15`, `// S-CH-12`):
   - Rust:
     - `claude_task_progress_maps_usage_and_last_tool`;
     - `claude_task_notification_maps_usage`;
@@ -2079,7 +2085,7 @@ every S-CH-12 test green.
     - `row_opens_its_card_with_keyboard`;
     - `format_tokens_vi_and_en`;
     - `model_short_name`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features claude_task`, then `export_bindings`
   - `npm --prefix ui test -- src/features/chat`
   - `npm run check`
@@ -2092,6 +2098,10 @@ every S-CH-12 test green.
 subagent with its model, current tool and tokens. Claude Code lists its tasks the same way. Here a row also opens the
 full card with its steps.
 
+> VERIFIED NOTE (M20C, 01/12/2026): product `12ba5fee`, CEO R1 review `work/ceo-phong-cach/m20-t22-review-r1.md`; all grouping, mapping, identity, accessibility, CSS and extra paths approved, with formatter fixes `b0b197d4` (F1/N1) and `ab51ed4a` (F1b, major-only dated ids). Actual Rust RED had 4 expected assertion failures/1 baseline PASS; GREEN Claude adapter 55 PASS, generated bindings 290 PASS, fmt and all integration-test compilation PASS. Final focused UI: 47 files/607 tests PASS (123.55s), typecheck 0, preserving M16/M21 performance and S-CH-12 stop/reload guards. Review fixes each had inspected assertion RED before code; final TaskGroup 8 PASS (1.76s) and typecheck 0 after integrating main `6eadd289` in `08157440`. TRACE generator/check: all 323 requirements covered or accepted. Final full Rust/UI merge gate belongs to CEO, pending here; these ticks record the authorized pre-gate closure, not a full-gate PASS claim. All 48 final font-ready FakeApi photos personally reviewed: running/done/single, 1440/960, vi/en, dark/light and forced colours; 32px rows, keyboard focus, no overflow, covered rows or JS errors. Three code/copy/UX self-reviews and raw evidence in `work/m20c/t22-dev.md`; failed capture harness attempts are explicitly excluded. S-CH-12 now opens the initially closed stopped/completed rows and retains progress, exact summary, no-spinner and exit/reload assertions. Extra paths: TurnReceipt extracts the existing duration formatter; team/hooks.rs, team_hooks.rs and ledger_draft.rs supply None for new optional constructor fields. Canonical ts-rs AgentEvent whitespace is retained (baseline/current both 3 trailing-space lines); authored diff check is clean. Codex grouping remains M23-T01. Native app, real CLIs, WSL/SSH, IME and screen-reader speech were not run; forced colours are browser emulation. No new dependency.
+
+
+> R2 VERIFIED NOTE (01/12/2026): product fix `b5b12802` follows the actual CEO gate RED (1729 PASS/1 FAIL): the existing TaskStep JSON round-trip now expects `model: null`, preserving all three tool/ok cases and tag/snake_case checks. Full verification after the fix: `cargo test --workspace --all-features --no-fail-fast`, 81 result blocks/2589 PASS/0 FAIL/32 ignored, using CEO-authorized debug-info-free profiles and explicit Git sh PATH; fresh typecheck 0; full UI 316/316 tracked files, 3851/3851 tests PASS (449.97s), 0 unhandled errors; TRACE 323 and diff check clean. The first broad UI run exposed two integration guards: metadata now uses the existing `overflow-x: clip`/`min-width: 0` pattern to preserve Vietnamese marks; required extra path `ui/src/features/background/surfaces.ts` registers `.task-group` as opaque beside `.task-card`. Both guards remain unchanged; focused recovery 22 PASS. Failed/resource-aborted attempts are retained separately in `work/m20c/t22-dev.md` and are not counted as PASS; final logs are `t22-r2-full-rust3.log`, `t22-r2-typecheck2.log` and `t22-r2-full-ui2.log`. The 48 approved images precede these two minimal UI fixes; row sizing and copy are unchanged, and no new capture is claimed. CEO full merge gate is still pending.
 ---
 
 ### Task M20-T24 (R+U): Exact state for Claude terminal sessions on WSL, SSH and Docker

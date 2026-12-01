@@ -80,12 +80,17 @@ fn second_compact_never_holds_the_connection_long() {
     churn(1);
     core.storage_compact().unwrap();
     churn(2);
+    let started = Instant::now();
     let worst = longest_wait(&core.db, || {
         core.storage_compact().unwrap();
     });
+    let total = started.elapsed();
+    // Steps mean no wait comes near the whole compaction. A fixed 50 ms alone failed on a loaded machine (57.8 and
+    // 63.7 ms in two merge gates on 01/12/2026), so the bound also scales with the machine: a third of the total.
+    // One hold for the whole compaction still fails, since then the wait is about the total.
     assert!(
-        worst <= Duration::from_millis(50),
-        "another thread waited {worst:?} for the connection"
+        worst <= Duration::from_millis(50).max(total / 3),
+        "another thread waited {worst:?} for the connection (the compaction took {total:?})"
     );
     let free: i64 = core
         .db

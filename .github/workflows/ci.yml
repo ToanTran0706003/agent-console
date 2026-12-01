@@ -1,0 +1,50 @@
+# The same checks as the merge gate: `npm run check` (format, clippy, Rust tests, typecheck, UI tests) on Windows.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: npm run check (Windows)
+    # ponytail: while the repository is private, pushes to main skip CI because the merge gate already ran the same
+    # checks and private runner minutes are billed. Once the repository is public, every push to main runs it.
+    if: github.event_name != 'push' || !github.event.repository.private
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+      - name: Rust toolchain (rust-toolchain.toml) with clippy and rustfmt
+        run: |
+          rustup toolchain install
+          rustup component add clippy rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: npm ci
+      - run: npm --prefix ui ci
+      - run: npm run check

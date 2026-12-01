@@ -1,12 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { en, vi as viText, setLanguage } from "../../../../i18n";
-import { opsErrorKeys, opsErrorText } from "../../../ops/JobProgress";
-import { FakeApi } from "../../../../ipc/fake";
-import { defaultSeed } from "../../../../ipc/seed";
-import { renderWithApi } from "../../../../test/render";
+import { en, vi as viText, setLanguage } from "../../i18n";
+import { opsErrorKeys, opsErrorText } from "../ops/JobProgress";
+import { FakeApi } from "../../ipc/fake";
+import { defaultSeed } from "../../ipc/seed";
+import { renderWithApi } from "../../test/render";
 import { WslDistros } from "./WslDistros";
-import type { OpJob } from "../../../../bindings/OpJob";
+import type { OpJob } from "../../bindings/OpJob";
 
 beforeEach(() => setLanguage("vi"));
 function setup() {

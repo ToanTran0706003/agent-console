@@ -1,19 +1,21 @@
 import { useState } from "react";
 import { useT } from "../../i18n";
+import { useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import type { TaskBlock } from "./group";
+import { isBackgroundCommand, type TaskBlock } from "./group";
+import { formatTokens } from "./TaskGroup";
+import { formatDuration } from "./TurnReceipt";
 
 const STATUS_ICON = { completed: "check", failed: "alert", stopped: "stop" } as const;
 
 export function TaskCard({ block, expanded = false }: { block: TaskBlock; expanded?: boolean }) {
   const t = useT();
+  const language = useUi(state => state.language);
   const [open, setOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
   const { agentType, background, description, progress, status, summary, steps } = block;
-  const source = block.item.event;
-  const backgroundCommand = background && agentType === null
-    && !(source.type === "tool_started" && (source.name === "Agent" || source.name === "Task"));
+  const backgroundCommand = isBackgroundCommand(block);
   const label = t(backgroundCommand ? "chat.task.command" : "chat.task.agent");
   const backgroundLabel = t(backgroundCommand ? "chat.task.command" : "chat.task.background");
   const running = status === "running";
@@ -36,6 +38,8 @@ export function TaskCard({ block, expanded = false }: { block: TaskBlock; expand
           {background && (description || !backgroundCommand) ? (
             <span className="badge badge-secondary task-chip"><span>{backgroundLabel}</span></span>
           ) : null}
+          {block.usage?.duration_ms != null ? <span className="task-metadata">· {formatDuration(block.usage.duration_ms, t)}</span> : null}
+          {block.usage?.total_tokens != null ? <span className="task-metadata">· {t("chat.taskGroup.tokens", { tokens: formatTokens(block.usage.total_tokens, language) })}</span> : null}
         </div>
         <span className={`task-status ${status}`}>
           {running ? <span className="task-spinner" aria-hidden="true" /> : <Icon name={STATUS_ICON[status]} size={14} />}
