@@ -8,6 +8,9 @@
 //                                                              the idle floor of every budget statistic on the running
 //                                                              E2E app (CDP 9333), with no load
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // ---- pure parts (checked by --self-test, no app needed) ----
 
@@ -167,7 +170,26 @@ export function frameReport(runs) {
 
 /** The frame report as the markdown that PERF.md carries: per run a percentile table, the histogram and the verdict. */
 export function formatFrameReport(report) {
-  return '';
+  const ms = v => (Number.isFinite(v) ? v.toFixed(1) : '-');
+  const lines = [];
+  for (const run of report.runs) {
+    lines.push(`### ${run.name}${run.started ? ` (started ${run.started})` : ''}: ${run.n} frame intervals`, '');
+    if (!run.statistics) { lines.push('No frame intervals.', ''); continue; }
+    const p = run.percentiles;
+    lines.push('| p5 | p25 | p50 (median) | p75 | p95 | p99 | max | median sensitivity |', '|---:|---:|---:|---:|---:|---:|---:|---:|',
+      `| ${ms(p.p5)} | ${ms(p.p25)} | ${ms(p.p50)} | ${ms(p.p75)} | ${ms(p.p95)} | ${ms(p.p99)} | ${ms(run.statistics.max)} | ${run.median_sensitivity.toFixed(2)} |`, '',
+      '| interval (ms) | count | share |', '|---|---:|---:|');
+    for (const bin of run.histogram) {
+      const range = bin.from === null ? `< ${bin.to}` : bin.to === null ? `>= ${bin.from}` : `${bin.from} to ${bin.to}`;
+      lines.push(`| ${range} | ${bin.count} | ${(100 * bin.share).toFixed(1)}% |`);
+    }
+    const m = run.bimodality;
+    lines.push('', m.verdict === 'bimodal'
+      ? `Bimodal: clusters near ${ms(m.medians_ms[0])} ms (${(100 * m.weights[0]).toFixed(0)}%) and ${ms(m.medians_ms[1])} ms (${(100 * m.weights[1]).toFixed(0)}%), D ${m.D.toFixed(1)}, valley ${m.valley_ratio.toFixed(2)}.`
+      : `Bimodal: no (${m.verdict}${m.D === undefined ? '' : `, D ${m.D.toFixed(1)}, valley ${m.valley_ratio.toFixed(2)}`}).`, '');
+  }
+  lines.push(report.summary);
+  return lines.join('\n');
 }
 
 /** The frame intervals a finished freeze run keeps (`raw.frames`); throws when the run has none. */
@@ -352,4 +374,293 @@ if (process.argv.includes('--self-test')) {
   }
   console.log(failed ? `e2e-profile self-check: ${failed} of ${cases.length} FAILED` : `e2e-profile self-check PASS (${cases.length} cases)`);
   process.exit(failed ? 1 : 0);
+}
+
+// ---- command line ----
+
+const env = process.env;
+const isMain = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const writeOut = (file, data) => { mkdirSync(dirname(resolve(file)), { recursive: true }); writeFileSync(file, JSON.stringify(data, null, 2)); };
+
+if (isMain && env.MODE === 'frames') {
+  assert(env.IN, 'IN=run1.json[,run2.json,...] is required');
+  const runs = env.IN.split(',').map(s => s.trim()).filter(Boolean).map(file => {
+    const run = JSON.parse(readFileSync(file, 'utf8'));
+    return { name: basename(file).replace(/\.json$/, ''), started: run.started ? new Date(run.started).toLocaleString('sv-SE') : null, frames: framesOf(run) };
+  });
+  const report = frameReport(runs);
+  if (env.OUT) writeOut(env.OUT, report);
+  console.log(formatFrameReport(report));
+  process.exit(0);
+}
+
+// ---- floor mode: the idle floor of every budget statistic (needs the E2E app on CDP 9333; --self-test does not run it) ----
+
+const win = p => p.replaceAll('/', '\\');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const TERMINAL_MARKERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123';
+
+/** Raw page CDP as tools/e2e-soak.mjs does it: Runtime.evaluate and Input only; no Network, Runtime or Log domain enabled. */
+async function cdpConnection() {
+  const targets = await (await fetch('http://127.0.0.1:9333/json/list')).json();
+  const target = targets.find(t => t.type === 'page' && /localhost|tauri/.test(t.url));
+  assert(target, 'isolated E2E page on CDP 9333');
+  const socket = new WebSocket(target.webSocketDebuggerUrl), pending = new Map();
+  let serial = 0;
+  await new Promise((resolveOpen, rejectOpen) => { socket.onopen = resolveOpen; socket.onerror = rejectOpen; });
+  socket.onmessage = ({ data }) => {
+    const answer = JSON.parse(data), task = pending.get(answer.id);
+    if (!task) return;
+    clearTimeout(task.timer); pending.delete(answer.id);
+    if (answer.error) task.reject(Error(JSON.stringify(answer.error))); else task.resolve(answer.result);
+  };
+  socket.onclose = () => { for (const task of pending.values()) { clearTimeout(task.timer); task.reject(Error('CDP connection closed')); } pending.clear(); };
+  const call = (method, params = {}) => new Promise((resolveCall, rejectCall) => {
+    const id = ++serial, timer = setTimeout(() => { pending.delete(id); rejectCall(Error(`CDP timed out: ${method}`)); }, 120000);
+    pending.set(id, { resolve: resolveCall, reject: rejectCall, timer }); socket.send(JSON.stringify({ id, method, params }));
+  });
+  return {
+    call,
+    evaluate: async (fn, ...args) => {
+      const result = await call('Runtime.evaluate', { expression: `(${fn})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true });
+      if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+      return result.result.value;
+    },
+    close: async () => { if (socket.readyState === WebSocket.OPEN) { const closed = new Promise(r => socket.addEventListener('close', r, { once: true })); socket.close(); await closed; } },
+  };
+}
+
+async function floor() {
+  assert(env.OUT && env.FAKE && env.FOLDER, 'OUT, FAKE and FOLDER are required');
+  assert(/fake[-_]?agent\.exe$/i.test(env.FAKE), 'use the test fake-agent executable');
+  const pace = Number(env.PACE_MS ?? 30), streamSeconds = Number(env.STREAM_SECONDS ?? 60);
+  const out = { version: 1, mode: 'floor', pace_ms: pace, stream_seconds: streamSeconds, started: Date.now(), errors: [], raw: {}, complete: false };
+  const fixtureRoot = join(dirname(fileURLToPath(import.meta.url)), '../fixtures/protocol');
+  const recording = name => readFileSync(join(fixtureRoot, name), 'utf8').trim().split('\n').map(JSON.parse);
+  const textRows = recording('claude-partial.jsonl'), permissionRows = recording('claude-stream-json-permission.jsonl');
+  const toolRows = permissionRows.filter(r => r._dir === 'cli->host' && r.msg?.message?.content?.some?.(b => b.type === 'tool_use' || b.type === 'tool_result'));
+  assert.equal(toolRows.length, 2, 'one recorded Write and its result');
+  const init = textRows.find(r => r.msg.request?.subtype === 'initialize'), answer = textRows.find(r => r.msg.type === 'control_response');
+  const turn = textRows.filter(r => r !== init && r !== answer);
+  const toolsAt = turn.findIndex(r => r.msg.type === 'assistant' && r.msg.message?.content?.some(b => b.type === 'text'));
+  assert(toolsAt > 0);
+  const fixturePath = join(dirname(resolve(env.OUT)), 'floor-turn.jsonl');
+  mkdirSync(dirname(fixturePath), { recursive: true });
+  writeFileSync(fixturePath, [init, answer, ...turn.slice(0, toolsAt), ...toolRows, ...turn.slice(toolsAt)].map(r => JSON.stringify(r)).join('\n') + '\n');
+  let cdp, chat, term;
+  const invoke = (command, args = {}) => cdp.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [command, args]);
+  const key = async (name, text = '', modifiers = 0) => {
+    const code = /^\d$/.test(name) ? `Digit${name}` : name.length === 1 ? `Key${name.toUpperCase()}` : name;
+    const keyCode = name === 'Enter' ? 13 : name === 'Escape' ? 27 : name.length === 1 ? name.toUpperCase().charCodeAt(0) : 0;
+    const timestamp = Date.now() / 1000;
+    await Promise.all([
+      cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, text, unmodifiedText: text, modifiers, windowsVirtualKeyCode: keyCode, timestamp }),
+      cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, modifiers, windowsVirtualKeyCode: keyCode, timestamp }),
+    ]);
+  };
+  const wait = async (fn, arg, message, timeout = 15000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) { if (await cdp.evaluate(fn, arg)) return; await sleep(25); }
+    throw Error(message);
+  };
+  const open = async title => {
+    await key('k', '', 2);
+    await wait(() => !!document.querySelector('[role=dialog] input'), null, 'palette missing');
+    await cdp.evaluate(text => { const el = document.querySelector('[role=dialog] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, text); el.dispatchEvent(new Event('input', { bubbles: true })); }, title);
+    await wait(text => document.querySelector('.palette-row[aria-selected=true] .palette-text b')?.textContent === text, title, 'palette target not ready');
+    await key('Enter', '\r');
+    await wait(text => document.querySelector('section.chat')?.getAttribute('aria-label') === text, title, 'session did not open');
+  };
+  const idle = id => wait(async sessionId => (await window.__TAURI_INTERNALS__.invoke('sessions_list')).find(s => s.id === sessionId)?.state === 'waiting_input', id, 'the chat did not become idle', 30000);
+  try {
+    cdp = await cdpConnection();
+    await wait(() => !!window.__TAURI_INTERNALS__ && !!document.querySelector('.sidebar'), null, 'app not ready', 60000);
+    assert(/[\\/]com\.agentconsole\.e2e[\\/]logs$/.test(await invoke('logs_dir')), 'refusing to change a non-E2E app');
+    out.window = await cdp.evaluate(() => ({ visibility: document.visibilityState, focus: document.hasFocus(), dpr: devicePixelRatio, inner: [innerWidth, innerHeight], screen: [screen.width, screen.height] }));
+    out.start_session_count = (await invoke('sessions_list')).length;
+    const settings = await invoke('settings_get');
+    await invoke('settings_set', { patch: { onboarding_done: true, notify_turn_done: false, claude_path: win(env.FAKE), terminal: { ...settings.terminal, gpu: 'off', shell: { kind: 'cmd' }, max_terminals: 4 }, agents_launch: { ...settings.agents_launch, claude: { args: '', env: [['AC_FAKE_FIXTURE', win(fixturePath)], ['AC_FAKE_PACE_MS', String(pace)], ['AC_FAKE_LOOP', '1'], ['AC_FAKE_STAMP', '1']] } } } });
+    const project = (await invoke('projects_list')).find(p => p.root_path.toLowerCase() === win(env.FOLDER).toLowerCase()) ?? (await invoke('project_add', { input: { path: win(env.FOLDER), mode: 'folder' } })).find(p => p.root_path.toLowerCase() === win(env.FOLDER).toLowerCase());
+    assert(project, 'fake folder project');
+    const stamp = Date.now().toString(36);
+    chat = await invoke('session_create', { input: { project_id: project.id, mode: 'chat', agent: 'claude', run_setup: null, name: `floor-${stamp}-chat` } });
+    term = await invoke('session_create', { input: { project_id: project.id, mode: 'terminal', agent: 'blank', run_setup: null, name: `floor-${stamp}-term` } });
+    await open(term.title);
+    await wait(() => !!document.querySelector('[data-testid=terminal-slot] .xterm-helper-textarea'), null, 'terminal not ready');
+    await open(chat.title);
+    await sleep(3000); // the chat's agent is up and idle, nothing streaming
+
+    // 1. the frame cadence of an idle page
+    out.raw.raf_idle = await cdp.evaluate(seconds => new Promise(resolveGaps => {
+      const gaps = [], end = performance.now() + seconds * 1000;
+      let last = null;
+      const tick = () => { const now = performance.now(); if (last !== null) gaps.push(now - last); last = now; if (now < end) requestAnimationFrame(tick); else resolveGaps(gaps); };
+      requestAnimationFrame(tick);
+    }), 10);
+
+    // 2. IPC at idle: both commands at once every 250 ms, as the freeze loop asks
+    out.raw.ipc = await cdp.evaluate(async count => {
+      const inv = window.__TAURI_INTERNALS__.invoke, settingsGet = [], sessionsList = [];
+      const timed = async command => { const t = performance.now(); await inv(command); return performance.now() - t; };
+      for (let i = 0; i < count; i++) {
+        const tick = performance.now();
+        const [a, b] = await Promise.all([timed('settings_get'), timed('sessions_list')]);
+        settingsGet.push(a); sessionsList.push(b);
+        await new Promise(r => setTimeout(r, Math.max(0, 250 - (performance.now() - tick))));
+      }
+      return { settings_get: settingsGet, sessions_list: sessionsList };
+    }, 100);
+
+    // 3. composer keys at idle: Event Timing with the harness's threshold, 100 trusted keys at 20 a second
+    await cdp.evaluate(() => {
+      const m = window.__floor = { keys: [], entries: [], terminal: [], send: [], frames: [], agent: [], streamSeen: new Set(), started: Date.now() };
+      m.onKey = e => { if (e.isTrusted && e.target.matches?.('.composer textarea') && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) m.keys.push(e.timeStamp); };
+      document.addEventListener('keydown', m.onKey, true);
+      m.eventObserver = new PerformanceObserver(list => {
+        for (const e of list.getEntries()) {
+          if (!['keydown', 'input'].includes(e.name) || !e.target?.matches?.('.composer textarea')) continue;
+          m.entries.push({ name: e.name, duration: e.duration, start: e.startTime, key: m.keys.findLastIndex(t => t <= e.startTime + .1), interaction: e.interactionId });
+        }
+      });
+      m.eventObserver.observe({ type: 'event', durationThreshold: 16 });
+      const el = document.querySelector('.composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, ''); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus();
+    });
+    const typingStart = Date.now(), typed = [];
+    for (let i = 0; i < 100; i++) { await sleep(Math.max(0, typingStart + i * 50 - Date.now())); typed.push(key('a', 'a').catch(error => error)); }
+    const typingError = (await Promise.all(typed)).find(result => result instanceof Error);
+    if (typingError) throw typingError;
+    await sleep(500);
+    const composerRaw = await cdp.evaluate(() => ({ keys: window.__floor.keys, entries: window.__floor.entries }));
+    out.raw.composer = composerRaw;
+
+    // 4. Send at idle: 10 clicks, each until the own message row is committed
+    for (let i = 0; i < 10; i++) {
+      const text = `floor-click-${i}-${Date.now()}`;
+      await cdp.evaluate(value => { const el = document.querySelector('.composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }, text);
+      await cdp.evaluate(async value => {
+        await new Promise((resolveSend, rejectSend) => {
+          let start;
+          const committed = () => [...document.querySelectorAll('.tr-row.mine')].some(e => !e.closest('[data-pending-send]') && e.textContent.includes(value));
+          const observer = new MutationObserver(() => { if (committed()) { clearTimeout(timer); observer.disconnect(); window.__floor.send.push(performance.now() - start); resolveSend(); } });
+          observer.observe(document.querySelector('.chat-body'), { subtree: true, childList: true, characterData: true });
+          const timer = setTimeout(() => { observer.disconnect(); rejectSend(Error('sent message missing after 5s')); }, 5000);
+          start = performance.now(); document.querySelector('.composer button.send').click();
+        });
+      }, text);
+      await idle(chat.id);
+    }
+
+    // 5. the quiet terminal: 30 distinct characters 500 ms apart, each timed from its trusted keydown to its echo
+    await open(term.title);
+    await cdp.evaluate(() => document.querySelector('[data-testid=terminal-slot] .xterm-helper-textarea').focus());
+    const terminalStart = Date.now();
+    for (let i = 0; i < 30; i++) {
+      await sleep(Math.max(0, terminalStart + i * 500 - Date.now()));
+      const marker = TERMINAL_MARKERS[i];
+      await cdp.evaluate(char => {
+        const m = window.__floor;
+        m.pendingTerminal = new Promise((resolveEcho, rejectEcho) => {
+          const el = document.querySelector('[data-testid=terminal-slot] .xterm-rows');
+          const before = el.textContent.split(char).length;
+          const observer = new MutationObserver(() => { if (el.textContent.split(char).length > before) { clearTimeout(timer); observer.disconnect(); const ms = performance.now() - m.terminalStart; m.terminal.push(ms); resolveEcho(ms); } });
+          observer.observe(el, { subtree: true, childList: true, characterData: true });
+          const timer = setTimeout(() => { observer.disconnect(); rejectEcho(Error('terminal echo missing after 5s')); }, 5000);
+          const start = e => { m.terminalStart = e.timeStamp; document.removeEventListener('keydown', start, true); };
+          document.addEventListener('keydown', start, true);
+        });
+      }, marker);
+      await key(marker, marker);
+      await cdp.evaluate(() => window.__floor.pendingTerminal);
+    }
+    await open(chat.title);
+
+    // 6. a light stream: one chat, paced deltas, stdout-to-DOM latency of each stamped delta and the frame intervals while it streams
+    await cdp.evaluate(([id, seconds]) => {
+      const m = window.__floor;
+      m.end = Date.now() + seconds * 1000; m.stop = false;
+      m.mutations = new MutationObserver(records => {
+        const rows = new Set();
+        for (const r of records) {
+          const target = r.target.nodeType === 3 ? r.target.parentElement : r.target;
+          const row = target.closest?.('.tr-row.other'); if (row) rows.add(row);
+          for (const node of r.addedNodes) if (node.nodeType === 1) { if (node.matches('.tr-row.other')) rows.add(node); for (const child of node.querySelectorAll('.tr-row.other')) rows.add(child); }
+        }
+        for (const row of rows) for (const match of (row.isConnected ? row.textContent : '').matchAll(/m21t(\d{13})x(\d+)/g)) {
+          const token = `${row.closest('section.chat')?.getAttribute('aria-label')}:${match[0]}`;
+          if (Number(match[1]) < m.streamStarted || m.streamSeen.has(token)) continue;
+          m.streamSeen.add(token); m.agent.push({ ms: Date.now() - Number(match[1]), written: Number(match[1]), observed: Date.now() });
+        }
+      });
+      m.streamStarted = Date.now();
+      m.mutations.observe(document.getElementById('root'), { subtree: true, childList: true, characterData: true });
+      let last = null;
+      const frame = () => {
+        if (m.stop) return;
+        const now = performance.now();
+        if (document.querySelector('.chat .bub[aria-busy=true]')) { if (last !== null) m.frames.push(now - last); last = now; } else last = null;
+        m.raf = requestAnimationFrame(frame);
+      }; m.raf = requestAnimationFrame(frame);
+      let sentAt = 0, pending = false;
+      m.poll = setInterval(async () => {
+        if (Date.now() >= m.end || m.stop) { clearInterval(m.poll); m.done = true; return; }
+        if (pending) return;
+        pending = true;
+        try {
+          const all = await window.__TAURI_INTERNALS__.invoke('sessions_list');
+          if (all.find(s => s.id === id)?.state === 'waiting_input' && Date.now() - sentAt >= 250) {
+            sentAt = Date.now();
+            await window.__TAURI_INTERNALS__.invoke('session_send', { id, text: 'Go on.', attachments: [], steer: false });
+          }
+        } finally { pending = false; }
+      }, 250);
+    }, [chat.id, streamSeconds]);
+    await sleep(streamSeconds * 1000 + 1500);
+    const streamed = await cdp.evaluate(() => {
+      const m = window.__floor; m.stop = true; clearInterval(m.poll); cancelAnimationFrame(m.raf); m.eventObserver.disconnect(); m.mutations.disconnect();
+      document.removeEventListener('keydown', m.onKey, true);
+      return { frames: m.frames, agent: m.agent, terminal: m.terminal, send: m.send, done: m.done === true };
+    });
+    Object.assign(out.raw, { frames: streamed.frames, agent: streamed.agent, terminal: streamed.terminal, send: streamed.send });
+    out.window_after = await cdp.evaluate(() => ({ visibility: document.visibilityState, focus: document.hasFocus() }));
+
+    out.summary = {
+      raf_idle: frameDistribution(out.raw.raf_idle),
+      settings_get: statistics(out.raw.ipc.settings_get), sessions_list: statistics(out.raw.ipc.sessions_list),
+      composer: composerSummary(composerRaw.keys, composerRaw.entries),
+      send: statistics(out.raw.send), terminal: statistics(out.raw.terminal),
+      agent: statistics(out.raw.agent.map(v => v.ms)), frames: statistics(out.raw.frames),
+      stream_frames: frameDistribution(out.raw.frames),
+    };
+    out.floor_flags = floorFlags(out.summary);
+    out.complete = streamed.done;
+    out.finished = Date.now();
+    writeOut(env.OUT, out);
+    console.log(JSON.stringify({ window: out.window, summary: { ...out.summary, raf_idle: out.summary.raf_idle.statistics, stream_frames: undefined }, floor_flags: out.floor_flags, complete: out.complete }));
+    if (!out.complete || out.errors.length) process.exitCode = 1;
+  } catch (error) {
+    out.errors.push(String(error.stack ?? error)); writeOut(env.OUT, out); throw error;
+  } finally {
+    cdp ??= await cdpConnection().catch(() => null);
+    if (cdp) {
+      await cdp.evaluate(() => { const m = window.__floor; if (!m) return; m.stop = true; clearInterval(m.poll); cancelAnimationFrame(m.raf); m.eventObserver?.disconnect(); m.mutations?.disconnect(); document.removeEventListener('keydown', m.onKey, true); }).catch(e => out.errors.push(`cleanup observers: ${e.message}`));
+      if (chat) await invoke('session_sleep', { id: chat.id }).catch(e => out.errors.push(`cleanup chat: ${e.message}`));
+      if (term) await invoke('pty_kill', { id: term.id }).catch(e => out.errors.push(`cleanup terminal: ${e.message}`));
+      for (const session of [chat, term]) if (session) await invoke('session_delete', { id: session.id, deleteBranch: false }).catch(e => out.errors.push(`cleanup record: ${e.message}`));
+      out.end_session_count = (await invoke('sessions_list').catch(e => { out.errors.push(`cleanup list: ${e.message}`); return []; })).length;
+      if (out.end_session_count !== out.start_session_count) out.errors.push('cleanup session count differs from starting profile');
+      await cdp.close();
+    } else out.errors.push('cleanup: CDP unavailable; stop the owned E2E process tree');
+    out.cleaned = out.errors.every(e => !e.startsWith('cleanup')); writeOut(env.OUT, out);
+    if (!out.cleaned) process.exitCode = 1;
+  }
+}
+
+if (isMain && env.MODE === 'floor') {
+  await floor();
+  process.exit(process.exitCode ?? 0);
+}
+
+if (isMain && !process.argv.includes('--self-test')) {
+  console.error('usage: node tools/e2e-profile.mjs --self-test | MODE=frames IN=run.json[,run.json] [OUT=f.json] | MODE=floor OUT=f.json FAKE=fake-agent.exe FOLDER=<empty folder>');
+  process.exit(2);
 }
