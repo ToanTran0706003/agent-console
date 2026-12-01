@@ -198,7 +198,7 @@ it("associates scale shortcuts and save errors with the select and keeps the ale
   setLanguage("en");
   const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
   const scale = await screen.findByLabelText("Interface scale");
-  expect(scale).toHaveAccessibleDescription(`${t("settings.uiScaleDescription")} Ctrl+= larger / Ctrl+- smaller / Ctrl+0 reset`);
+  expect(scale).toHaveAccessibleDescription(`${t("settings.uiScaleDescription")} Ctrl+= larger / Ctrl+- smaller / Ctrl+0 reset / ${t("settings.uiScaleWheel")}`);
   api.failNext("settingsSet", "Cannot save scale");
   await user.selectOptions(scale, "110");
   const error = await screen.findByRole("alert");
@@ -224,12 +224,14 @@ it.each(["en", "vi"] as const)("keeps each scale shortcut with its action when w
   const { container } = renderWithApi(<SettingsPage initialSection="appearance" />);
   await screen.findByLabelText(t("settings.uiScale"));
   const items = container.querySelectorAll('[data-row="general.scale"] .settings-hint-item');
-  expect(items).toHaveLength(3);
+  expect(items).toHaveLength(4); // M20-T26: the three keys, then the wheel
   const words = language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"];
   ["Ctrl+=", "Ctrl+-", "Ctrl+0"].forEach((shortcut, index) => {
     expect(items[index]!.querySelector("kbd")!).toHaveTextContent(shortcut);
     expect(items[index]!).toHaveTextContent(words[index]!);
   });
+  expect(items[3]!).toHaveTextContent(t("settings.uiScaleWheel")); // plain text: the gesture is not one key
+  expect(items[3]!.querySelector("kbd")).toBeNull();
   expect(settingsCss).toMatch(/\.settings-hint-item\s*\{[^}]*white-space:\s*nowrap/);
 });
 
