@@ -479,6 +479,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09; closure trước gate CEO, xem VERIFIED NOTE)
 - [ ] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600 (sau T13 và T19)
 - [x] M20-T27 Thanh tiêu đề thành dải tab phiên giống bản tham chiếu, giai đoạn 1: mỗi tab là một phiên đang mở (chấm trạng thái, biểu tượng agent, tiêu đề, ×), đóng tab = cho phiên ngủ, "+" và nút "Lệnh" (Ctrl+K), phải chỉ còn nút cửa sổ; tab và tab đang chọn được lõi Rust nhớ và mở lại; các giai đoạn sau (nhiều tab mỗi phiên, tab loại khác, chia ô, tiến trình nền giữ agent chạy) liệt kê trong kế hoạch (lane C, bạn yêu cầu 01/12 21:35 và sửa 21:50; sau T26, trước T19)
+- [ ] M20-T28 Thanh tiêu đề đủ như bản tham chiếu, giai đoạn 2: nút ··· (menu ứng dụng, cùng danh sách hành động với bảng lệnh), nút bật/tắt thanh bên, quay lại / tiến tới giữa các phiên đã mở, menu chuột phải của tab, ghim tab, kéo để đổi thứ tự, đóng hàng loạt (một câu hỏi có số đếm), nút "+" thành ô tìm tab / phiên / tệp / agent (Ctrl+N vẫn mở hộp Phiên mới); lõi Rust thêm một cột `pinned`; xoá phiên đang mở thì chọn tab bên cạnh (lane C, sau T27; CEO duyệt kế hoạch 02/12 01:06, người dùng có thể đổi D1-D10)
 - [ ] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
 
 ### M24 — Chống đơ đợt 2
