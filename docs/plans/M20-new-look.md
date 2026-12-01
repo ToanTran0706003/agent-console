@@ -1729,6 +1729,23 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 > NOTE (CEO ruling 01/12 15:25): the ctrl_wheel_steps test is a sequence from 100: -100 gives110, +100 gives100, +100 gives90. The earlier line "two +100 events from100 give90" was a specification error; one step per100px remains. Tests are staged UNRUN under the LIGHT-prep exception; product edits wait for actual RED in an assigned slot.
 
+> NOTE (W3 01/12 21:05, execution plan; nothing in it needs a CEO ruling): `origin/main` `faddc4b7` is merged into the branch (`e5797a63`); the only conflict was the ROADMAP list (T26 line kept, T17 ticked as on main). Order:
+> 1. Run `ui/src/app/wheelZoom.test.tsx` alone and read every failure. Only a fixture mistake may change the test; each one is named in its commit.
+> 2. Strings: `ui/src/i18n/settings/zoom.{vi,en}.ts` and `settings.uiScaleWheel` in `u.{vi,en}.ts`.
+> 3. `data-wheel-zoom` on the `ImageView` stage.
+> 4. New `ui/src/app/wheelZoom.ts`: the pure step counter and the window listener.
+> 5. `App.tsx`: the toast inside `changeScale`, and the listener, on while the app is ready (the condition of Ctrl+= and Ctrl+-).
+> 6. The Appearance hint item.
+> 7. The checks under **Verify**, then the shots.
+>
+> Choices the spec leaves open:
+> - **The counter** sums `deltaY` in px. A wheel in line or page mode counts 100 px per line or page, so one line is one step. A step keeps the remainder, so 150 px then 50 px is two steps. The sum starts again after 300 ms without an event. Wheel up (negative) makes the interface larger. One event can give several steps (200 px is two).
+> - **The listener** ignores events without Ctrl and events inside `[data-wheel-zoom]`. For every other Ctrl + wheel it calls `preventDefault()` and `stopPropagation()`, also while no step is due yet, so a pinch never reaches the terminal.
+> - **The toast** is shown after the save has succeeded. At 80 and 150 nothing is saved, but the toast still shows the level. A failed save keeps today's error toast and shows no level.
+> - **The hint** is a plain `.settings-hint-item` span ("Ctrl + lăn chuột" / "Ctrl + mouse wheel"), because the staged test reads the span's own text. The other items keep their `<kbd>`.
+> - **Extra Verify** (any Settings pane means the whole folder): `npm --prefix ui test -- src/features/settings src/i18n src/app src/features/files src/features/terminal`.
+> - **Cost to watch** (for No-freeze round 2, not for this task): a non-passive wheel listener on `window` can make every wheel scroll wait for the main thread under load. The terminal and the image stage already do this on their own elements.
+
 **Goal:** Ctrl + wheel reuses interface scale steps and shows a translated toast with Reset.
 **Depends:** T22 MERGED before normal execution; LIGHT prep exception above.
 **Architecture:** reuse App.changeScale, UI_SCALES and flash. Keep native image zoom and terminal scrolling semantics. No new dependency, setting, IPC, or backend change.
