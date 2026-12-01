@@ -275,6 +275,28 @@ if (process.argv.includes('--self-test')) {
     assert.deepEqual(report.bimodal_runs, ['a']);
     assert.equal(report.median_unstable, true);
   });
+  test('a flat spread has no valley: not bimodal, and its median is stable', () => {
+    const r = rng(7);
+    const values = Array.from({ length: 1000 }, () => 10 + 110 * r());
+    const verdict = bimodality(values);
+    assert.equal(verdict.verdict, 'unimodal', JSON.stringify(verdict));
+    assert(frameDistribution(values).median_sensitivity < .5);
+  });
+  test('a second cluster of 12% is bimodal, and a median in the big cluster stays stable', () => {
+    const r = rng(8);
+    const values = [...lognormal(r, 105, .08, 880), ...lognormal(r, 210, .15, 120)];
+    assert.equal(bimodality(values).verdict, 'bimodal');
+    const d = frameDistribution(values);
+    assert(d.median_sensitivity < .5, `sensitivity ${d.median_sensitivity}`);
+    assert.equal(frameReport([{ name: 'a', frames: values }]).median_unstable, false);
+  });
+  test('median sensitivity is p55 minus p45 against the median', () => {
+    const r = rng(9);
+    const tight = frameDistribution(lognormal(r, 105, .05, 1000));
+    assert(tight.median_sensitivity < .1, `tight ${tight.median_sensitivity}`);
+    const split = frameDistribution([...lognormal(r, 25, .08, 500), ...lognormal(r, 105, .08, 500)]);
+    assert(split.median_sensitivity > 1, `split ${split.median_sensitivity}`);
+  });
   test('framesOf reads raw.frames and refuses a run without it', () => {
     assert.deepEqual(framesOf({ raw: { frames: [16.7, 17.1] } }), [16.7, 17.1]);
     assert.throws(() => framesOf({ raw: {} }), /raw\.frames/);
