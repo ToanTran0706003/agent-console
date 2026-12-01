@@ -96,6 +96,7 @@ test("model_short_name", async () => {
   expect(modelShortName("claude-sonnet-4-5")).toBe("Sonnet 4.5");
   expect.soft(modelShortName("claude-fable-5-2")).toBe("Fable 5.2");
   expect.soft(modelShortName("claude-sonnet-4-5-20250929")).toBe("Sonnet 4.5");
+  expect.soft(modelShortName("claude-sonnet-4-20250514")).toBe("Sonnet 4");
   expect(modelShortName("my-model-v1")).toBe("my-model-v1");
   expect(modelShortName("gpt-6.2-sol")).toBe("gpt-6.2-sol");
 });

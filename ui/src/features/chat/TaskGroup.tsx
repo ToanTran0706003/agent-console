@@ -9,7 +9,7 @@ import { TaskCard } from "./TaskCard";
 import { formatDuration } from "./TurnReceipt";
 
 export function modelShortName(id: string): string {
-  const match = /^claude-(haiku|sonnet|opus|fable)-(\d+)(?:-(\d+))?(?:-\d{8})?$/.exec(id);
+  const match = /^claude-(haiku|sonnet|opus|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
   return match ? `${match[1]![0]!.toUpperCase()}${match[1]!.slice(1)} ${match[2]}${match[3] ? `.${match[3]}` : ""}` : id;
 }
 
