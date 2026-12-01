@@ -7,6 +7,7 @@ test("finds_relative_and_absolute_file_lines", () => {
     ["src/main.ts:42:7", "src/main.ts", 42, 7],
     ["  at src/main.ts(42,7): error", "src/main.ts", 42, 7],
     ["C:\\work\\src\\main.rs:42", "C:\\work\\src\\main.rs", 42, undefined],
+    ["C:\\work folder\\src\\main.rs:42:7", "C:\\work folder\\src\\main.rs", 42, 7],
     ["C:/work/src/main.rs(42,7)", "C:/work/src/main.rs", 42, 7],
     ["./src/café.ts:3", "./src/café.ts", 3, undefined],
     ["[src/main.ts:3:2]", "src/main.ts", 3, 2],

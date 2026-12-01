@@ -1,7 +1,9 @@
 /** Offsets are UTF-16 offsets in the supplied terminal text. */
 export function fileLinks(text: string, posix: boolean): { start: number; end: number; path: string; line: number; column?: number }[] {
   const links: ReturnType<typeof fileLinks> = [];
-  for (const token of text.matchAll(/[^\s\u0000-\u001f"'<>|\[\]{}]+/gu)) {
+  // A Windows root disambiguates spaces in the path from surrounding output.
+  const tokens = /(?:[A-Za-z]:[\\/]|\\\\)[^:\u0000-\u001f"'<>|\[\]{}()]+?(?::\d+(?::\d+)?|\(\d+,\d+\))(?=$|[\s,.)\]"'])|[^\s\u0000-\u001f"'<>|\[\]{}]+/gu;
+  for (const token of text.matchAll(tokens)) {
     const value = token[0].replace(/^\(+/, "");
     if (/[a-z][a-z\d+.-]*:\/\//i.test(value)) continue;
     const match = /^([^():]+|[A-Za-z]:[\\/][^():]+)(?::(\d+)(?::(\d+))?|\((\d+),(\d+)\))(?=[.,:)]*$)/u.exec(value);
