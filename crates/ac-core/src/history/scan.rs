@@ -22,8 +22,9 @@ use crate::Result;
 
 /// Files written in one hold of the connection.
 pub(crate) const BATCH: usize = 500;
-/// The shortest time between two progress events: at most 4 a second (S-HI-7).
-pub(crate) const EVENT_GAP: Duration = Duration::from_millis(250);
+/// The shortest time between two progress events: at most 4 a second (S-HI-7). 260 ms, not 250: an event reaches the
+/// window a little after its time is taken, so four exact gaps could still put five events inside one second.
+pub(crate) const EVENT_GAP: Duration = Duration::from_millis(260);
 
 /// One entry of a folder listing. Listing a folder never opens the files in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
