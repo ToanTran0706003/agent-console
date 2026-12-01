@@ -15,6 +15,40 @@ const basePeek: SessionPeek = { session_id: "pane", pending_permission: null, la
 const noop = () => {};
 const props = { session, peek: basePeek, selected: true, onSelect: noop, onOpen: noop, onAnswer: noop, inputRef: null };
 
+// S-VI-11: D3 titles are text, and touching cells share a single hairline.
+test("d3_titles_are_plain_text_buttons", () => {
+  const title = gridCss.match(/\.btn\.gp-title\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(title).toMatch(/border-color:\s*transparent/);
+  expect(title).toMatch(/background:\s*transparent/);
+  expect(title).toMatch(/padding-inline:\s*0/);
+});
+
+// S-VI-11: adjacent panes share one line instead of two card borders and a gap.
+test("d3_cells_touch_with_single_hairlines", () => {
+  const grid = gridCss.match(/\.gridv\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(grid).toMatch(/gap:\s*0\s*;/);
+  expect(grid).toMatch(/border-top:\s*1px solid var\(--border\)/);
+  expect(grid).toMatch(/border-left:\s*1px solid var\(--border\)/);
+  const pane = gridCss.match(/\.gp\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(pane).toMatch(/border-width:\s*0 1px 1px 0/);
+  expect(pane).toMatch(/border-radius:\s*0/);
+});
+
+// S-VI-11: only the selected tab is boxed; unselected tabs still react to hover.
+test("d3_unselected_filters_are_plain", () => {
+  const filter = gridCss.match(/\.gf\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(filter).toMatch(/border-color:\s*transparent/);
+  expect(filter).toMatch(/background:\s*transparent/);
+  expect(gridCss).toMatch(/\.gf:hover\s*\{[^}]*background:\s*var\(--hover-fill\)/);
+});
+
+// S-VI-11: action words yield to the keys within the split header's own width.
+test("d3_hint_words_hide_in_narrow_containers", () => {
+  expect(gridCss).toMatch(/container-type:\s*inline-size/);
+  expect(gridCss).toMatch(/@container split \(max-width: 1100px\)/);
+  expect(gridCss).toMatch(/\.gkey-word\s*\{[^}]*display:\s*none/);
+});
+
 // S-GL-11, S-VI-11: box shadows disappear in Windows high contrast.
 test("split_selection_keeps_an_inset_system_outline_in_forced_colors", () => {
   const forced = gridCss.match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/)?.[1] ?? "";

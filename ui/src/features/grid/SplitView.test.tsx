@@ -20,6 +20,20 @@ import { SplitView } from "./SplitView";
 
 beforeEach(() => setLanguage("vi"));
 
+// S-VI-11: key hints explain their actions in both UI languages.
+test.each([
+  ["vi", ["chọn", "cho phép", "từ chối", "trả lời", "mở phiên"]],
+  ["en", ["select", "allow", "deny", "reply", "open session"]],
+] as const)("split_key_hints_name_every_action_in_%s", async (language, words) => {
+  const { container } = await renderGrid();
+  act(() => setLanguage(language));
+  const hints = container.querySelector(".gkey-hints");
+  expect(hints).not.toBeNull();
+  for (const word of words) expect(hints).toHaveTextContent(word);
+  expect(hints?.querySelectorAll("kbd")).toHaveLength(5);
+  expect(hints).toHaveTextContent("O");
+});
+
 // S-SV-1
 test("grid pages panes and peeks while preserving full counts and focusing the new pane", async () => {
   setLanguage("vi");
