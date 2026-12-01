@@ -1,0 +1,89 @@
+name: Bug report
+description: Something in Termplex does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. English or Vietnamese is fine (bạn có thể viết bằng tiếng Việt).
+        A security problem? Please report it privately, as the security policy explains, not in an issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, and what did Termplex do? Screenshots help; drag them into this box.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: version
+    attributes:
+      label: Termplex version
+      placeholder: 0.3.0, or the commit if you built from source
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - Claude Code
+        - Codex
+        - A plain shell
+        - Not about an agent
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent CLI version
+      description: The output of `claude --version` or `codex --version`.
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session
+      options:
+        - Chat
+        - Terminal
+        - Not about a session
+  - type: dropdown
+    id: machine
+    attributes:
+      label: Where does the session run?
+      options:
+        - This Windows machine
+        - WSL
+        - An SSH host
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages or logs
+      description: Paste any error text. Remove tokens, passwords and private paths first.
+      render: text
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the existing issues and this one is new.
+          required: true
