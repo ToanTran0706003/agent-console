@@ -16,8 +16,8 @@ export function SettingsNav({ section, onSelect, panes, noProjects = false }: { 
         {group !== "start" && group !== "about" && <p className="settings-nav-heading section-label">{t(`settings.group.${group}`)}</p>}
         {empty && <p className="settings-description settings-nav-empty">{t("settings.nav.noProjects")}</p>}
         {items.map(pane => <button key={pane.id} className="settings-nav-item" type="button" aria-label={pane.title ?? t(pane.titleKey)} aria-current={section === pane.id ? "page" : undefined} onClick={() => onSelect(pane.id)}>
-          {/* a project is its sidebar tile: same class, same colour (`--project-color`), first letter only */}
-          {pane.monogram ? <span className="mono" style={{ "--project-color": pane.monogram.color } as CSSProperties} aria-hidden="true">{pane.monogram.letter}</span> : <Icon name={pane.icon} />}
+          {/* a project is its sidebar tile: same class, same colour (`--project-color`, drawn through projectDisplayColor; none for no colour), first letter only */}
+          {pane.monogram ? <span className="mono" style={pane.monogram.color ? { "--project-color": pane.monogram.color } as CSSProperties : undefined} aria-hidden="true">{pane.monogram.letter}</span> : <Icon name={pane.icon} />}
           <span>{pane.title ?? t(pane.titleKey)}</span>
         </button>)}
       </div> : null;

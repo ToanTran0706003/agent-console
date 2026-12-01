@@ -72,7 +72,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
       branch_name: { agent: "none", args: "", template: "{basePrompt}" },
     },
   },
-  cleanup: { merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
+  cleanup: { enabled: null, merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
   usage: { claude_enabled: false, codex_enabled: false, scope: "this_app", range: "d30", session_search: false },
 };
 
@@ -419,7 +419,8 @@ export function defaultSeed(): Seed {
   const projects = [
     project("a", "Project A", "group", 0, [["a-api", "api"], ["a-mobile", "mobile"]]),
     project("b", "Project B", "repo", 1, [["b-main", "project-b"]]),
-    project("c", "Project C", "repo", 2, [["c-main", "project-c"]]),
+    // M20-T18: a and b keep legacy colours, so the screens show the old-to-new mapping; c has none, like a new project.
+    { ...project("c", "Project C", "repo", 2, [["c-main", "project-c"]]), color: "" },
   ];
   // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
   projects[2]!.config = {

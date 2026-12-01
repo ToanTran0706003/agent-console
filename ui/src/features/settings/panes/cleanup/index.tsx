@@ -13,6 +13,7 @@ import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { ActivityList } from "../../../cleanup/ActivityList";
 import { CandidateDialog } from "../../../cleanup/CandidateDialog";
+import { cleanupEnabled } from "../../../cleanup/enabled";
 import { formatSize } from "../../../files/tree";
 import type { PreferenceProps } from "../../controls";
 import { NumberField } from "../../primitives/NumberField";
@@ -34,7 +35,7 @@ export function CleanupSection({ visible }: PreferenceProps) {
   const [error, setError] = useState<string | DescribedError>("");
   const [rulesChanged, setRulesChanged] = useState(false);
   const locked = useRef(true);
-  const enabled = cleanup.merged || cleanup.unchanged || cleanup.inactive;
+  const enabled = cleanupEnabled(cleanup);
   const needsConfirmation = rulesChanged || (enabled && cleanup.confirmed_rules_hash === null);
   const disabled = busy || review !== null;
   const lastRun = cleanup.runs[0];
@@ -114,6 +115,11 @@ export function CleanupSection({ visible }: PreferenceProps) {
     setRulesChanged(true);
     await scan();
   });
+  // The master switch is not a rule: it never asks for a review, and the server keeps the review it has. Only the schedule changes.
+  const writeEnabled = (next: boolean) => void perform(async () => {
+    await setCleanup({ ...cleanup, enabled: next });
+    await scan();
+  });
   const openReview = () => void perform(async () => { setReview(await scan()); });
   const refreshSettings = async () => { useSettings.getState().set(await api.settingsGet()); };
   const keep = (id: string) => void perform(async () => {
@@ -156,6 +162,9 @@ export function CleanupSection({ visible }: PreferenceProps) {
     </SettingsGroup>}
     {error && !review && <div className="settings-error" role="alert"><Icon name="alert" size={14} /><ErrorMessage error={error} /></div>}
     <SettingsGroup title={t("settings.wc.rules")} description={t("settings.wc.branchNote")}>
+      {visible("cleanup.enabled") && <SettingsRow id="cleanup.enabled" label={t("settings.look18.cleanupSwitch")} description={t("settings.look18.cleanupSwitchDescription")} hint={!enabled && (cleanup.merged || cleanup.unchanged || cleanup.inactive) ? t("settings.look18.cleanupPaused") : undefined}>
+        <Switch id="cleanup.enabled" checked={enabled} disabled={disabled} onCheckedChange={writeEnabled} />
+      </SettingsRow>}
       {(["merged", "unchanged", "inactive"] as const).map(rule => {
         const match = cleanup[rule] ? busy ? t("settings.wc.checking") : preview ? t("settings.wc.matches", { count: preview.remove.filter(c => c.reasons.includes(rule)).length }) : undefined : undefined;
         const hintId = `cleanup.${rule}.matches`;
@@ -183,6 +192,7 @@ export const pane = {
   titleKey: "settings.wc.title", descKey: "settings.wc.description",
   entries: [
     { id: "cleanup.status", titleKey: "settings.wc.review", descKey: "settings.wc.description", keywords: ["cleanup", "clean up now", "dọn dẹp", "xem lại", "worktree"] },
+    { id: "cleanup.enabled", titleKey: "settings.look18.cleanupSwitch", descKey: "settings.look18.cleanupSwitchDescription", keywords: ["automatic", "auto", "schedule", "pause", "tự động", "tạm dừng", "tắt", "bật"] },
     { id: "cleanup.merged", titleKey: "settings.wc.merged", descKey: "settings.wc.mergedDescription", keywords: ["merged", "gộp"] },
     { id: "cleanup.unchanged", titleKey: "settings.wc.unchanged", descKey: "settings.wc.unchangedDescription", keywords: ["unchanged", "không thay đổi"] },
     { id: "cleanup.inactive", titleKey: "settings.wc.inactive", descKey: "settings.wc.inactiveDescription", keywords: ["inactive", "days", "ngày", "không hoạt động"] },

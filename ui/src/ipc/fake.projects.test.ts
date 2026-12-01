@@ -3,12 +3,13 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 import { FakeApi } from "./fake";
 
 // The seed ids below are what later milestones' tests rely on (M1-T03).
-test("seed projects: a is a group of api and mobile, b and c are single repos, colours 0 to 2", async () => {
+// M20-T18: a and b keep legacy colours, so the screens show the old-to-new mapping; c has none.
+test("seed projects: a is a group of api and mobile, b and c are single repos; a and b hold legacy colours, c none", async () => {
   const projects = await new FakeApi().projectsList();
   expect(projects.map(p => [p.id, p.name, p.kind, p.color, p.hidden])).toEqual([
     ["a", "Project A", "group", PROJECT_COLORS[0], false],
     ["b", "Project B", "repo", PROJECT_COLORS[1], false],
-    ["c", "Project C", "repo", PROJECT_COLORS[2], false],
+    ["c", "Project C", "repo", "", false],
   ]);
   expect(projects.map(p => p.repos.map(r => [r.id, r.name]))).toEqual([
     [
@@ -28,7 +29,7 @@ test("projectScanFolder answers from the seed and rejects an unknown folder", as
 });
 
 // S-AP-5
-test("projectAdd group adds one project with its repos, announces the list and takes the next colour", async () => {
+test("new_project_has_no_colour: projectAdd group adds one project with its repos, announces the list and gives it no colour", async () => {
   const api = new FakeApi();
   api.seed.scans["C:\\code\\suite"] = {
     kind: "multi_repo",
@@ -42,7 +43,7 @@ test("projectAdd group adds one project with its repos, announces the list and t
   const seen = vi.fn();
   api.on("projects-changed", seen);
   const [added] = await api.projectAdd({ path: "C:\\code\\suite", mode: "group" });
-  expect(added).toMatchObject({ name: "suite", kind: "group", color: PROJECT_COLORS[3], hidden: false });
+  expect(added).toMatchObject({ name: "suite", kind: "group", color: "", hidden: false });
   expect(added?.repos.map(r => r.name)).toEqual(["api", "web"]);
   expect(seen).toHaveBeenCalledOnce();
   expect(seen.mock.calls[0]?.[0]).toHaveLength(4);
@@ -85,6 +86,20 @@ test("projectCreate trims the name and refuses names Windows cannot use", async 
   for (const bad of ["", "a/b", "a\\b", "a:b", "ends."]) {
     await expect(api.projectCreate(bad, "C:\\code")).rejects.toThrow("Invalid project name");
   }
+});
+
+// S-SB-8, M20-T18: the same colour rules as the core: "" is no colour, a hex is normalized, anything else is refused.
+test("projectUpdate takes an empty string as no colour, normalizes a hex like the core, and refuses the rest", async () => {
+  const api = new FakeApi();
+  expect((await api.projectUpdate("a", { color: "" })).color).toBe("");
+  expect((await api.projectUpdate("a", { color: "#ABC" })).color).toBe("#aabbcc");
+  expect((await api.projectUpdate("a", { color: "9C4F80" })).color).toBe("#9c4f80");
+  for (const bad of [" ", "#", "#12", "#1234", "blue", "##abc"]) {
+    await expect(api.projectUpdate("a", { name: "changed", color: bad }), JSON.stringify(bad)).rejects.toThrow("Unknown project colour");
+  }
+  const a = (await api.projectsList()).find(x => x.id === "a")!;
+  expect(a.color).toBe("#9c4f80");
+  expect(a.name).toBe("Project A");
 });
 
 test("projectUpdate patches fields, announces the list, and refuses a taken name or an unknown colour without applying anything", async () => {
