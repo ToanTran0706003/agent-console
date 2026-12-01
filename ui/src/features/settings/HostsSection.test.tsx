@@ -7,9 +7,15 @@ import { SettingsPage } from "./SettingsPage";
 beforeEach(() => setLanguage("en"));
 it("lists detected WSL hosts and keeps the local computer enabled", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="hosts" />);
-  expect(within(await screen.findByRole("group", { name: "Ubuntu" })).getByText("Ubuntu")).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "Enabled" })).toBeChecked();
-  expect(screen.getByText("Enabled", { selector: ".badge" })).toBeInTheDocument();
+  const ubuntu = await screen.findByRole("group", { name: "Ubuntu" });
+  expect(within(ubuntu).getByText("Ubuntu")).toBeInTheDocument();
+  expect(within(ubuntu).getByRole("checkbox", { name: "Enabled" })).toBeChecked();
+  const local = api.seed.hosts.find(host => host.kind === "local")!;
+  const localRow = screen.getByText(local.name, { exact: true }).closest<HTMLElement>("[data-settings-row]")!;
+  const enabled = within(localRow).getByRole("checkbox", { name: "Enabled" });
+  expect(enabled).toBeChecked();
+  expect(enabled).toBeDisabled();
+  expect(within(localRow).queryByText("Enabled", { selector: ".badge" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Detect again" }));
   expect(api.calls).toContainEqual({ name: "hostsDetect", args: [] });
 });

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { setLanguage } from "../../../../i18n";
+import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { defaultSeed } from "../../../../ipc/seed";
 import { renderWithApi } from "../../../../test/render";
@@ -41,6 +41,20 @@ it("all_host_rows_use_the_same_enabled_control_and_local_stays_enabled", async (
   expect(within(row).getByRole("checkbox", { name: "Enabled" })).toBeChecked();
   expect(within(row).getByRole("checkbox", { name: "Enabled" })).toBeDisabled();
   expect(within(screen.getByRole("group", { name: "Ubuntu" })).getByRole("checkbox", { name: "Enabled" })).not.toBeDisabled();
+});
+
+// S-VI-12
+it("folder_control_is_not_a_registry_row_and_keeps_accessible_feedback", async () => {
+  const { user } = renderHosts();
+  const folder = within(await screen.findByRole("group", { name: "Ubuntu" })).getByRole("textbox", { name: "Work folder" });
+  expect(folder.closest("[data-settings-row]")).not.toHaveAttribute("data-row");
+  expect(folder).toHaveAccessibleDescription(t("vm21.workFolderDescription"));
+  await user.clear(folder);
+  await user.type(folder, "relative");
+  await user.tab();
+  expect(folder).toHaveAttribute("aria-invalid", "true");
+  expect(await screen.findByRole("alert")).toHaveTextContent(t("settings.look17.invalidFolder"));
+  expect(folder).toHaveAccessibleDescription(`${t("vm21.workFolderDescription")} ${t("settings.look17.invalidFolder")}`);
 });
 
 // S-VI-12

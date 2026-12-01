@@ -1,5 +1,5 @@
 import { ErrorMessage } from "../../../../ui/ErrorState";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Host } from "../../../../bindings/Host";
 import type { HostInfo } from "../../../../bindings/HostInfo";
 import type { Preflight } from "../../../../bindings/Preflight";
@@ -48,7 +48,6 @@ function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run
   const t = useT();
   const [folder, setFolder] = useState(host.work_root ?? "");
   const [folderError, setFolderError] = useState("");
-  const folderId = useId();
   const [check, setCheck] = useState<Preflight>();
   useEffect(() => { setFolder(host.work_root ?? ""); setFolderError(""); }, [host.work_root]);
   useEffect(() => { setCheck(undefined); }, [host.work_root, host.enabled]);
@@ -82,8 +81,8 @@ function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run
       e.preventDefault();
       saveFolder();
     }}>
-      <SettingsRow id={folderId} label={t("vm21.workFolder")} description={t("vm21.workFolderDescription")} error={folderError}>
-        <input id={folderId} aria-label={t("vm21.workFolder")} value={folder} readOnly={busy} aria-busy={busy} onBlur={saveFolder} onChange={e => { if (!busy) { setFolder(e.currentTarget.value); setFolderError(""); } }} />
+      <SettingsRow label={t("vm21.workFolder")} description={t("vm21.workFolderDescription")} error={folderError}>
+        <input aria-label={t("vm21.workFolder")} value={folder} readOnly={busy} aria-busy={busy} onBlur={saveFolder} onChange={e => { if (!busy) { setFolder(e.currentTarget.value); setFolderError(""); } }} />
       </SettingsRow>
     </form>
     <SettingsRow label={t("vm21.preflight")} description={t("vm21.preflightDescription")}>
