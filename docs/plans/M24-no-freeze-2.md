@@ -247,11 +247,13 @@ the raw files, and no owned process survives.
 freeze soak, at second `AT`, in a gap between the harness's probe windows (about 30–200 s, 270–400 s and 490–600 s of a
 10-minute run). The profile run is excluded from every baseline.
 
-- [ ] **Aggregation, test first.** `--self-test` feeds a small `Profiler` result and checks the self-time ranking, the
+- [x] **Aggregation, test first.** `--self-test` feeds a small `Profiler` result and checks the self-time ranking, the
   merge by function and line, the busy share, and the no-op count of a message series.
-- [ ] **Profile build:** the same source as the baseline with source maps (`npm --prefix ui run build -- --sourcemap`),
+  *Done: `tools/e2e-profile.mjs --self-test`, 34 cases at `d354dcd8`; red and green pairs `b660dffc`/`b90efab9` (the no-op share ignoring `updated_at`, the probe's overhead), `8cf22a08`/`1736eed0` (Tauri 2.12.6's callbacks Map and the ipc fetch), `9efa5835`/`c3fa51fa` (the changed fields), `0bfc0907`/`832c20bc` (fingerprints, counters saved first), `6266f2bc`/`d354dcd8` (batch sizes).*
+- [x] **Profile build:** the same source as the baseline with source maps (`npm --prefix ui run build -- --sourcemap`),
   its own exe copy, never used for a judged run.
-- [ ] **Capture, 15–20 s:**
+  *Done: `D:/ac-targets/w1/exe-prof-6de843cb/` (3.6 minutes, `agent-console.exe` `2641D83A…BEDBE`), the source maps in `ui/dist`, never used for a judged run.*
+- [x] **Capture, 15–20 s:**
   - `Profiler` at a 200 µs sampling interval;
   - `Performance.getMetrics` before and after (task, script, layout and style-recalculation time);
   - a 4 ms timer's lateness (the main thread's queue);
@@ -259,10 +261,13 @@ freeze soak, at second `AT`, in a gap between the harness's probe windows (about
   - **messages per second by event name** at the window (`session-changed`, `transcript-appended`, `assistant-delta`,
     …), and the share of them that are **no-ops**: a payload equal to the previous one for the same session or key;
   - **IPC calls per second by command**, with their durations, to find a request storm that the UI starts itself.
-- [ ] **Report:** the ten largest self-time costs, mapped to source files and lines, the share of the main thread that is
+  *Done in two runs: 02/12 02:15 (a 10-minute soak, repeated ids; the message, IPC and channel tables were empty, a probe bug) and 04:43 (a 5-minute soak, unique ids, all tables filled; 690 events a second reach the window, 86% of the 296 `session-changed` change nothing).*
+- [x] **Report:** the ten largest self-time costs, mapped to source files and lines, the share of the main thread that is
   busy, and the window's own share of the `settings_get` and `sessions_list` wait (T02b gives the host's share).
-- [ ] **Ranked list:** each cost matched to a candidate cause above, or added as a new one, with the expected effect.
+  *Done: PERF.md "M24 profile" (the ten costs with their source places, the busy share 100%, and the window's share of the IPC wait: its timer lateness p95 792 ms against W4's tail p95 898 ms).*
+- [x] **Ranked list:** each cost matched to a candidate cause above, or added as a new one, with the expected effect.
   The CEO approves the list before any step is added.
+  *Done and approved by the CEO (02/12 02:45); the steps it produced are T02c, T03a, T03b and T03c.*
 
 ### Task M24-T02b (R): Core probe and the IPC time split
 
