@@ -2033,7 +2033,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 **Interfaces.** None change. In `commit`:
 - A value equal to `saved[field]` means "nothing to save" only when no write of that field is in flight. Otherwise it is queued like any other change, behind the one in flight (`inOrder`), and it reads the block that write saved.
-- `inflight.current[field]` holds the newest write of the field as an object, and each write compares its own object with it. Only the newest write reports its end: it shows its error and clears `pending` only while it is still the newest. An older write that fails stays silent (the newest one decides what the user sees), and the field stays busy until the newest write ends. Without this, the first change alone would leave B's error on screen next to a stored A.
+- `inflight.current[field]` holds the newest write of the field as an object, and each write compares its own object with it. Only the newest write reports its end: it shows its error and clears `pending` only while it is still the newest. An older write that fails stays silent (the newest one decides what the user sees), and the field stays busy until the newest write ends. Without this, the first change alone would end the busy state when the older write ends while the newest is still in flight, and would show the refusal of a write the user has already replaced.
 - Unchanged: the early return for the same text as the one in flight (a blur after Enter), the core's limits, the read-only text fields, the order of the writes.
 
 - [ ] **Failing tests** (`// S-SE-1`, in the one test file):
