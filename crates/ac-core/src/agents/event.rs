@@ -324,7 +324,7 @@ mod tests {
             (None, Some(false)),
         ] {
             let value = json!({"type":"task_step","task_id":"parent","id":"tool",
-                "tool":tool,"text":"ls -la","ok":ok});
+                "tool":tool,"text":"ls -la","ok":ok,"model":null});
             let event: AgentEvent = serde_json::from_value(value.clone()).unwrap();
             assert_eq!(serde_json::to_value(&event).unwrap(), value);
             assert_eq!(serde_json::from_value::<AgentEvent>(value).unwrap(), event);

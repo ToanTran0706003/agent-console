@@ -616,7 +616,7 @@
 .task-group-description, .task-group-model, .task-group-tool {
   display: block;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
