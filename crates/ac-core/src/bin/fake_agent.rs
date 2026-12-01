@@ -21,6 +21,11 @@ fn stamp_text(message: &mut Value, millis: u128, sequence: usize) {
     }
 }
 
+/// Each replay of the recorded turn carries its own tool ids (`freeze-tool-3` becomes `freeze-tool-3-r2`), as a real agent
+/// writes them: the call (`tool_use.id`) and its result (`tool_result.tool_use_id`) get the same suffix, so they stay paired.
+/// TODO(M24-T02c, red): not written yet.
+fn stamp_tool_ids(_message: &mut Value, _replay: u64) {}
+
 fn matches(expected: &Value, actual: &Value) -> bool {
     if let Some(kind) = expected.get("type") {
         actual.get("type") == Some(kind)
@@ -153,6 +158,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .position(|row| row["_dir"] == "host->cli" && row["msg"]["type"] == "user")
         .unwrap_or(0);
     let mut from = 0;
+    let mut replay: u64 = 0;
     let stamp = std::env::var("AC_FAKE_STAMP").is_ok_and(|value| value == "1");
     loop {
         for row in &rows[from..] {
@@ -170,6 +176,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                                 .as_millis(),
                             printed,
                         );
+                        stamp_tool_ids(&mut message, replay);
                         writeln!(stdout, "{message}")?;
                     } else {
                         writeln!(stdout, "{}", row["msg"])?;
@@ -210,6 +217,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         }
         from = turn;
         initial_user_seen = false;
+        replay += 1;
     }
     Ok(0)
 }
@@ -227,7 +235,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches, stamp_text};
+    use super::{matches, stamp_text, stamp_tool_ids};
     use serde_json::json;
 
     // Freeze measurements retain the text and identify each native write; this does not assert the speed budget.
@@ -247,6 +255,52 @@ mod tests {
         let original = message.clone();
         stamp_text(&mut message, 123, 1);
         assert_eq!(message, original);
+    }
+
+    // S-RS-11: the freeze load replays one recorded turn for every message of a chat. A real agent never repeats a tool id
+    // across turns (Claude's `toolu_…`, Codex's uuids), and a repeated one makes the window group the whole transcript again
+    // at every event (PERF.md, "M24 profile"). Only this file and tools/e2e-soak.mjs read AC_FAKE_STAMP.
+    #[test]
+    fn stamp_gives_every_replay_its_own_tool_ids() {
+        let call = json!({"type":"assistant","message":{"content":[{"type":"text","text":"x"},{"type":"tool_use","id":"freeze-tool-3","name":"Write","input":{}}]}});
+        let (mut first, mut second) = (call.clone(), call);
+        stamp_tool_ids(&mut first, 0);
+        stamp_tool_ids(&mut second, 1);
+        assert_eq!(first["message"]["content"][1]["id"], "freeze-tool-3-r0");
+        assert_eq!(second["message"]["content"][1]["id"], "freeze-tool-3-r1");
+        assert_eq!(first["message"]["content"][0]["text"], "x");
+    }
+
+    // S-RS-11: a result still names the call it answers, in `content` and in `tool_result_meta`.
+    #[test]
+    fn stamp_keeps_a_result_paired_with_its_call() {
+        let mut call = json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"freeze-tool-3","name":"Write","input":{}}]}});
+        let mut result = json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"freeze-tool-3","content":"ok"}]},"tool_result_meta":[{"id":"freeze-tool-3","permission_decision":{"decision":"accept"}}]});
+        stamp_tool_ids(&mut call, 5);
+        stamp_tool_ids(&mut result, 5);
+        assert_eq!(
+            call["message"]["content"][0]["id"],
+            result["message"]["content"][0]["tool_use_id"]
+        );
+        assert_eq!(result["tool_result_meta"][0]["id"], "freeze-tool-3-r5");
+        assert_eq!(
+            result["tool_result_meta"][0]["permission_decision"]["decision"],
+            "accept"
+        );
+    }
+
+    // S-RS-11: anything that is not a tool call or its result is written exactly as recorded (no key is added).
+    #[test]
+    fn stamp_tool_ids_leaves_other_messages_exactly_as_they_were() {
+        for original in [
+            json!({"type":"control_request","request":{"subtype":"can_use_tool","tool_use_id":"freeze-tool-3"}}),
+            json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}),
+            json!({"type":"result","subtype":"success"}),
+        ] {
+            let mut message = original.clone();
+            stamp_tool_ids(&mut message, 2);
+            assert_eq!(message, original);
+        }
     }
 
     // S-CX-1: the new context request must not release a replay's interrupt gate.
