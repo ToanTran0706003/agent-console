@@ -14,12 +14,16 @@ async function bar() {
 }
 const follows = (before: Element, after: Element) => (before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-// S-SH-1, S-SH-4: the logo glyph alone, the tabs, "+", the Command button, then the window controls
-test("title_bar_order_logo_tabs_plus_command_window_controls", async () => {
+// S-SH-1, S-SH-4, S-SH-5, S-SH-8: the logo glyph alone, the ··· menu, the sidebar toggle, back and forward, the tabs, "+", the Command button, then the window controls
+test("bar_order_logo_menu_sidebar_toggle_back_forward_strip_plus_command_controls", async () => {
   const { banner } = await bar();
   act(() => useUi.getState().openSession("s-run"));
   const parts = [
     banner.querySelector(".brand")!,
+    within(banner).getByRole("button", { name: "Menu" }),
+    within(banner).getByRole("button", { name: "Thanh bên" }),
+    within(banner).getByRole("button", { name: /^Quay lại/ }),
+    within(banner).getByRole("button", { name: /^Tiến tới/ }),
     within(banner).getByRole("tablist"),
     within(banner).getByRole("button", { name: "Phiên mới" }),
     within(banner).getByRole("button", { name: /Lệnh/ }),
