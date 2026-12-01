@@ -484,7 +484,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 Người dùng yêu cầu 01/12/2026: app cạnh tranh đơ quá nhiều, Termplex phải tối ưu để thắng. Mở lại 5 ngân sách tốc độ của S-RS-11 mà M21-T10b chưa đạt (bạn đã chấp nhận 30/11, nay rút lại). Làm song song với M20, xong trước M22. Plan: `docs/plans/M24-no-freeze-2.md`. Tên app cạnh tranh và số đo của nó không ghi vào repo.
 - [x] M24-T00 Plan, ghi chú S-RS-11 trong SPEC, ROADMAP, dòng chấp nhận trong TRACEABILITY (L)
 - [x] M24-T01 Bản phát hành của main trên máy này: sàn khi rảnh, một lần chạy nhẹ, 3 lần soak "đơ" 10 phút làm số nền, phân bố khoảng khung hình của từng lần (có lưỡng đỉnh không) (U)
-- [ ] M24-T02a Hồ sơ CPU của cửa sổ dưới tải "đơ": 10 chi phí lớn nhất của luồng giao diện, số tin và lệnh IPC mỗi giây, tin không đổi gì (U)
+- [x] M24-T02a Hồ sơ CPU của cửa sổ dưới tải "đơ": 10 chi phí lớn nhất của luồng giao diện, số tin và lệnh IPC mỗi giây, tin không đổi gì (U)
 - [ ] M24-T02b Phép đo riêng phần lõi (đọc cài đặt và danh sách phiên khi ghi dồn dập) và tách thời gian chờ của `settings_get`, `sessions_list` giữa máy chủ và cửa sổ (R)
 - [ ] M24-T03…T09 Các bước sửa, thêm vào plan sau T02a và T02b và được CEO duyệt trước khi code; mỗi bước một chi phí, một test đỏ trước, một lần đo cùng giờ (U, R)
 - [ ] M24-T10 Soak đóng: "đơ" 60 phút + soak 20 phút trên bản cuối, cả 5 ngân sách đạt (U)

@@ -279,6 +279,16 @@ freeze soak, at second `AT`, in a gap between the harness's probe windows (about
   The CEO approves the list before any step is added.
   *Done and approved by the CEO (02/12 02:45); the steps it produced are T02c, T03a, T03b and T03c.*
 
+> VERIFIED NOTE (02/12/2026, W1; the CEO's review follows): `tools/e2e-profile.mjs MODE=profile` ran against the E2E app during a freeze soak
+> twice with its capture complete: 02:15 (a 10-minute soak, repeated tool ids) and 04:43 (a 5-minute soak, unique ids). `node tools/e2e-profile.mjs
+> --self-test` passes (34 cases, every pure part and the probe on a stand-in with Tauri 2.12.6's shapes), and the probe was proved on a stub page in
+> headless Chromium (events, channel messages, calls and answers counted as sent). The first run's message and IPC tables were empty because Tauri
+> 2.12.6 defines `invoke` and `callbacks` read-only and delivers events through the callbacks Map (fixed test first); an attempt at 03:00 lost its CDP
+> connection inside the harness's own probe window, so the tool now saves its counters before it stops the profiler and the retry captured in the gap.
+> The ranked list was approved by the CEO (02:45). Accepted gaps: the profile is an observer (the probe costs 2.2% of one core, the profiler more);
+> the sampler delivered one sample per 0.65 ms, not per 0.2 ms; the batch sizes are the window's processing times, a bound while the thread is busy;
+> `(program)` native time (14% in the first profile, 22% in the second) is not attributed.
+
 ### Task M24-T02b (R): Core probe and the IPC time split
 
 **Files:** `crates/ac-core/tests/perf_budget.rs` (one ignored test), `docs/reviews/PERF.md` ("M24 core probe and IPC
