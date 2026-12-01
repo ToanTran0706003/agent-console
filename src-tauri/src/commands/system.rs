@@ -46,6 +46,26 @@ pub async fn open_in_editor(path: String) -> Result<(), String> {
     blocking(move || ac_core::open::open_in_editor(&PathBuf::from(path))).await
 }
 
+#[tauri::command]
+pub async fn open_in_editor_at(
+    app: tauri::AppHandle,
+    host_id: String,
+    path: String,
+    line: u32,
+    column: Option<u32>,
+) -> Result<(), String> {
+    let core = crate::state::core(&app)?;
+    blocking(move || {
+        let host = core.hosts.get(&host_id)?;
+        if host.kind == ac_core::model::HostKind::Local {
+            ac_core::open::open_in_editor_at(&PathBuf::from(path), line, column)
+        } else {
+            ac_core::open::open_remote_in_editor_at(&host, &path, line, column)
+        }
+    })
+    .await
+}
+
 /// S-IMG-4: opens a chat picture in its default app after the S-IMG-3 checks.
 #[tauri::command]
 pub async fn open_file(
