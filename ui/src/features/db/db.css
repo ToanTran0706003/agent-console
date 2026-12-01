@@ -182,5 +182,5 @@
 .db-sql-editor .cm-editor .cm-tooltip, .db-sql-editor .cm-editor .cm-panels { background: var(--popover); color: var(--popover-foreground); border-color: var(--border); }
 .db-sql-editor .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected="true"] { background: var(--accent); color: var(--accent-foreground); }
 .db-sql-editor .cm-editor .cm-search :is(button, input:not([type="checkbox"])) { background: var(--muted); color: var(--foreground); border: 1px solid var(--control-border); border-radius: var(--radius-sm); }
-.db-sql-editor .cm-editor :is(.cm-searchMatch, .cm-matchingBracket) { background: var(--accent); outline: 1px solid var(--ring); }
+.db-sql-editor .cm-editor :is(.cm-searchMatch, .cm-matchingBracket) { background: var(--accent); outline: 1px solid var(--control-border); }
 .db-sql-error { text-decoration: underline wavy var(--destructive); text-underline-offset: 2px; }
