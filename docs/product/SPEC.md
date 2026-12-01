@@ -649,6 +649,7 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - The selected pane is marked "›" with a cyan ring.
   - Only the selected pane frames its reply input; the others show one dim "› Trả lời…" line that becomes the input on focus.
   - A Terminal pane shows its last three lines.
+  - *Accepted verification gap (M20-T12, CEO R2 01/12/2026):* read-only shell backlog/receipt behaviour has Rust and UI coverage plus personally reviewed FakeApi browser images. Native PTY rendering, IME and screen-reader behaviour remain unverified; no real app or agent CLI was run. See the T12 VERIFIED NOTE and CEO R2 review.
 - **S-VI-12** Settings.
   - Groups: Bắt đầu · Ứng dụng · Agent · Git & worktree · Máy & dữ liệu · Giới thiệu · Dự án.
   - No heading repeats its pane title.
