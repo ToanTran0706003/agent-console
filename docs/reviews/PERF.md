@@ -1015,7 +1015,8 @@ above) and needs its own decision.
   With turn diffs on and a `file_changed` event after each tool the figures are the same in kind: 136 968 blocks seen, 0.1% rebuilt against 100%.
 - So in this load every appended item renders every row of the open chat again (up to a page of 200 blocks), and the transcript's cost per
   event grows with the length of the chat: the 60-minute run pays more per event than the 10-minute one. A real Claude `tool_use` id is
-  unique (`toolu_…`), and then `BlockView`'s memo holds. Codex's ids were not checked.
+  unique (`toolu_…`), and then `BlockView`'s memo holds. The ids in the recorded Codex turn (`fixtures/protocol/codex-app-server-turn.jsonl`:
+  `exec-<uuid>`, `msg_…`, `rs_…`) are unique too, so no real agent repeats an id across turns; only the fake agent does.
 - Consequence: ranks 1 and 2 do not depend on this; rank 3 is mostly the load's own data. Options for the CEO: (1) keep the instrument as it
   is and make the grouping robust to a repeated id (UI only, test first); (2) make the fake agent stamp its tool ids per replay (a test binary;
   `tools/e2e-soak.mjs` stays byte-identical, but the instrument's data changes, so the baselines would be taken after it); (3) both. A pass
