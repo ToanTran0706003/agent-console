@@ -2036,14 +2036,21 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 - `inflight.current[field]` holds the newest write of the field as an object, and each write compares its own object with it. Only the newest write reports its end: it shows its error and clears `pending` only while it is still the newest. An older write that fails stays silent (the newest one decides what the user sees), and the field stays busy until the newest write ends. Without this, the first change alone would end the busy state when the older write ends while the newest is still in flight, and would show the refusal of a write the user has already replaced.
 - Unchanged: the early return for the same text as the one in flight (a blur after Enter), the core's limits, the read-only text fields, the order of the writes.
 
-- [ ] **Failing tests** (`// S-SE-1`, in the one test file):
+- [x] **Failing tests** (`// S-SE-1`, in the one test file):
   - `agent_select_keeps_the_last_choice`: B, then the stored A again, while B's save is held. The second write runs after the first one landed, the field stays busy until it ends, and A is stored and shown;
   - `superseded_agent_write_stays_silent`: B's save is refused while A, chosen after it, saves. No alert is shown, and A is stored and shown.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/settings/panes/source-control`
   - `npm run check`
 
 **Not in this task:** pictures (no visual change), Rust, and any other control of the pane.
+
+> VERIFIED NOTE (W2; CEO R1 APPROVED 02/12 04:13 at `a12dff74`, no required change and no note; review `work/reviews/m20-t18a-review-r1.md`; product `2f4ab259`):
+> - Both tests were RED for the stated reason against the original `contrib.tsx`, one vitest file with one worker: 2 of 15 failed, `agent_select_keeps_the_last_choice` ("the last choice was never written: expected settingsSet to be called 2 times, but got 1 times") and `superseded_agent_write_stays_silent` ("the error of a write that was replaced: expected the error element to be null"); the other 13 passed. GREEN: 15 of 15. The neighbours, one file at a time: `SettingsPage` 26/26, `W0` 29/29, `AgentsSection` 26/26. `npm --prefix ui run typecheck` 0, twice. Window 02/12 03:59-04:06; no cargo, no Vite.
+> - Mutations of the fix, one file at a time (`contrib.tsx` put back and compared after the run): the original fails both tests; the two reports of an older write put back (its error always shown, busy always cleared) fails both; only the busy report put back fails the first; only the error report put back fails the second; the early return put back fails both. Each half of the change is pinned by its own test.
+> - The first mutation run showed 4 failures instead of 2: a failing test left its held write unreleased, and the pane's write queue (`inOrder`) is one module-level chain for the whole file, so the tests after it hung. The two new tests now release what they hold in `afterEach`.
+> - The CEO traced `commit` by hand (B then A while B is held; B, A, B; B refused after A replaced it) and did not veto the rule that only the newest write of a field reports its end: its busy half is part of the fix, and its error half covers the same race.
+> - **Accepted gaps:** none new. jsdom opens the race by holding the save; the real core is not run, and the window in use is one save's latency. No picture: nothing visual changes. `npm run check` and the whole vitest are the FAST gate's.
 
 ---
 
