@@ -299,6 +299,13 @@ pub fn screen_tail(raw: &str, max: usize) -> Vec<String> {
                         }
                     }
                 }
+                Some('\x20'..='\x2f') => {
+                    for next in chars.by_ref() {
+                        if !('\x20'..='\x2f').contains(&next) {
+                            break;
+                        }
+                    }
+                }
                 _ => {}
             },
             '\n' => {
@@ -1278,7 +1285,11 @@ mod tests {
             ("\n  \n".into(), 3, vec![]),
             ("one".into(), 0, vec![]),
             ("visible\x1b]unfinished".into(), 3, vec!["visible".into()]),
-            ("\x1b(Bplain\x1b)0\nend".into(), 3, vec!["plain".into(), "end".into()]),
+            (
+                "\x1b(Bplain\x1b)0\nend".into(),
+                3,
+                vec!["plain".into(), "end".into()],
+            ),
         ];
         for (raw, max, expected) in cases {
             assert_eq!(screen_tail(&raw, max), expected, "raw={raw:?}");

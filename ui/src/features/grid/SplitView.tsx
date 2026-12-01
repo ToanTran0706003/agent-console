@@ -215,7 +215,13 @@ export function SplitView() {
             </button>
           ))}
         </div>
-        <span className="gkey-hints" aria-hidden="true"><kbd className="kbd">J K</kbd><kbd className="kbd">R</kbd><kbd className="kbd">A D</kbd></span>
+        <span className="gkey-hints" aria-hidden="true">
+          <span className="gkey"><kbd className="kbd">J K</kbd><span className="gkey-word">{t("look12.keySelect")}</span></span>
+          <span className="gkey"><kbd className="kbd">A</kbd><span className="gkey-word">{t("look12.keyAllow")}</span></span>
+          <span className="gkey"><kbd className="kbd">D</kbd><span className="gkey-word">{t("look12.keyDeny")}</span></span>
+          <span className="gkey"><kbd className="kbd">R</kbd><span className="gkey-word">{t("look12.keyReply")}</span></span>
+          <span className="gkey"><kbd className="kbd">O</kbd><span className="gkey-word">{t("look12.keyOpen")}</span></span>
+        </span>
         <Tooltip content={t("grid.keys")}><button type="button" className="btn btn-ghost btn-icon-sm gkeyb" aria-label={t("grid.shortcuts")} onClick={() => flash(t("grid.keys"))}>
           <Icon name="info" size={16} />
         </button></Tooltip>

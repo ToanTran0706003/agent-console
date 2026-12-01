@@ -3,7 +3,7 @@ import { activityRank } from "../../state/sessions";
 import { needsYou } from "../sidebar/status";
 
 export const GRID_PAGE = 24;
-export const GAP = 12;
+export const GAP = 1;
 
 export function gridColumnsFor(n: number, width: number): number {
   return Math.min(gridColumns(n), Math.max(1, Math.floor((width + GAP) / (340 + GAP))));
