@@ -12,6 +12,7 @@ import { flash } from "../ui/flash";
 import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
+import { useTabs } from "./tabs";
 import { useTranscript } from "./transcript";
 import { flushDrafts } from "./unsent";
 
@@ -73,6 +74,8 @@ type UiState = UiData & {
   openGrid(kind: GridTarget): void;
   /** Show a session: its chat or terminal (by its mode), closing any viewer; expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
+  /** Takes the session's tab off the strip (S-SH-4) and shows the neighbour, or the home screen when none is left. Ending the session is not its job. */
+  closeTab(id: string): void;
   toggleSelected(id: string): void;
   selectRange(toId: string, orderedIds: string[], positions?: { from: number; to: number }): void;
   clearSelection(): void;
@@ -210,6 +213,27 @@ export const useUi = create<UiState>()((set, get) => ({
       .getState()
       .fetch(currentApi(), id)
       .catch(e => flash(describeError(e)));
+    // S-SH-4: every way to open a session ends here, so every way opens or selects its tab and saves which one has the focus
+    useTabs.getState().open(id);
+    useTabs.getState().save(id);
+  },
+  closeTab: id => {
+    const tabs = useTabs.getState();
+    const { currentSessionId, view } = get();
+    const next = tabs.close(id);
+    if (currentSessionId !== id) {
+      tabs.save(currentSessionId);
+      return;
+    }
+    // the open session's tab: its neighbour shows in the chat; elsewhere (Split view, Database) no screen changes
+    if (view === "chat" && next !== null) {
+      get().openSession(next);
+      return;
+    }
+    set({ currentSessionId: null, viewer: null });
+    // the home screen shows: no chat is on screen, and the core is told as `setView` tells it
+    if (view === "chat") currentApi().sessionFocus(null).catch(e => console.error("could not tell the core which chat is on screen", e));
+    tabs.save(null);
   },
   toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
   selectRange: (toId, orderedIds, positions) => set(s => {
@@ -312,6 +336,10 @@ useSessions.subscribe(({ byId, loaded }) => {
   }
 });
 
-/** Auto-collapse is presentation only: it must never overwrite the saved preference. */
-export const sidebarIsCollapsed = (s: Pick<UiData, "sidebarCollapsed" | "sidebarNarrow" | "sidebarPinnedOpen">) =>
-  s.sidebarCollapsed || (s.sidebarNarrow && !s.sidebarPinnedOpen);
+/**
+ * Auto-collapse is presentation only: it must never overwrite the saved preference. A narrow window and the database screen
+ * (S-VI-13: one side panel, so the app sidebar is the rail while it is open) fold the sidebar the same way, and Ctrl+B pins it
+ * open in either; leaving the screen gives back whatever the user had.
+ */
+export const sidebarIsCollapsed = (s: Pick<UiData, "sidebarCollapsed" | "sidebarNarrow" | "sidebarPinnedOpen" | "view">) =>
+  s.sidebarCollapsed || ((s.sidebarNarrow || s.view === "db") && !s.sidebarPinnedOpen);

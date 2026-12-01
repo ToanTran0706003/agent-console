@@ -3,6 +3,7 @@ import { useProjects } from "./projects";
 import { useQueue } from "./queue";
 import { subscribeSessions, useSessions } from "./sessions";
 import { useSettings } from "./settings";
+import { useTabs } from "./tabs";
 import { subscribeTeam } from "./team";
 import { endsDraft, useTranscript, type Draft } from "./transcript";
 import { useUi } from "./ui";
@@ -119,6 +120,8 @@ export function wireStores(api: Api): () => void {
     api.on("session-removed", ({ id }) => {
       useUnsent.getState().remove(id);
       useLedgerEdits.getState().remove(id);
+      // S-SH-4: its tab goes with it; the core's table drops the row itself (ON DELETE CASCADE), so nothing is saved here
+      useTabs.getState().remove(id);
       if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
     }),
     subscribeUsage(api),

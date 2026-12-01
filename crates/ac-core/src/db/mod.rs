@@ -172,6 +172,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0024_host_ops.sql")),
         M::up(include_str!("migrations/0025_db_environment.sql")),
         M::up(include_str!("migrations/0026_agent_switch.sql")),
+        M::up(include_str!("migrations/0027_open_tabs.sql")),
     ])
 }
 

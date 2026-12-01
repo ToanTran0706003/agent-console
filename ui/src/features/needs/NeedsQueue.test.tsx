@@ -73,26 +73,23 @@ test("risky_item_still_denies_with_one_press", async () => {
   expect(answers(view.api).map(c => c.args)).toEqual([["s-perm", "req-1", { type: "deny", reason: null }]]);
 });
 
-// S-TEAM-4
-test("title_bar_and_status_bar_show_the_same_count", async () => {
+// S-TEAM-4 (M20-T27): the queue opens from the status bar; the title bar carries no needs pill
+test("status_bar_shows_the_count_and_opens_the_queue_and_the_title_bar_has_none", async () => {
   const api = new FakeApi();
   nonRiskyPeek(api);
   const view = renderWithApi(<><TitleBar /><StatusBar /></>, api);
   unsubscribe = subscribeSessions(view.api);
   await act(async () => useSessions.getState().load(view.api));
-  const expectCounts = (n: number) => {
-    const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
-    const title = within(screen.getByRole("banner")).getByRole("button", { name: `${n} cần bạn` });
-    const ledger = within(status).getByRole("button", { name: `${n} cần bạn` });
-    expect(ledger.querySelector(".needs-count")!.textContent).toBe(title.querySelector(".needs-count")!.textContent);
-  };
-  expectCounts(3);
-  await view.user.click(within(screen.getByRole("banner")).getByRole("button", { name: "3 cần bạn" }));
+  const status = within(screen.getByRole("contentinfo", { name: "Thanh trạng thái" }));
+  const expectCount = (n: number) => expect(status.getByRole("button", { name: `${n} cần bạn` })).toBeInTheDocument();
+  expectCount(3);
+  expect(within(screen.getByRole("banner")).queryByRole("button", { name: /cần bạn/ })).toBeNull();
+  await view.user.click(status.getByRole("button", { name: "3 cần bạn" }));
   await view.user.click(await screen.findByRole("button", { name: "Cho phép" }));
-  expectCounts(2);
+  expectCount(2);
   const reply = screen.getAllByRole("group").find(row => row.getAttribute("data-session-id") === "s-wait")!;
   await view.user.click(within(reply).getByRole("button", { name: "Mở" }));
-  await waitFor(() => expectCounts(1));
+  await waitFor(() => expectCount(1));
 });
 
 test.each(["o", "{Enter}"])("reply_has_only_open_and_leaves_queue_when_read: %s", async key => {
@@ -449,11 +446,12 @@ test("trigger_primitive_and_full_row_title", async () => {
   expect(within(row).getByTitle(`${project.name} · ${session.title}`)).toBeInTheDocument();
 });
 
-test("titlebar_places_queue_before_theme", async () => {
+// S-TEAM-4 (M20-T27): the bar keeps the tabs and the window controls; the queue and Settings are not in it
+test("title_bar_has_no_queue_and_no_theme_button", async () => {
   const view = renderWithApi(<TitleBar />);
   await act(() => useSessions.getState().load(view.api));
-  const right = document.querySelector(".tb-right")!;
-  expect(right.firstElementChild).toHaveClass("needs-trigger");
+  expect(document.querySelector(".needs-trigger")).toBeNull();
+  expect(document.querySelector(".tb-right")).toBeNull();
 });
 
 // QA: only spawn requests need attention. Mock IPC reads/answers, then deliver core events explicitly;
@@ -479,7 +477,7 @@ async function queueApp(requests: SpawnRequest[], { shell = false, ownItem = fal
     act(() => api.emit("team-changed", mkView({ lead_id: leadId, spawn_requests: next.filter(r => r.lead_id === leadId) })));
   };
   const open = async (count = requests.length + Number(ownItem)) => {
-    await view.user.click(within(shell ? screen.getByRole("banner") : document.body).getByRole("button", { name: `${count} cần bạn` }));
+    await view.user.click(within(shell ? screen.getByRole("contentinfo", { name: "Thanh trạng thái" }) : document.body).getByRole("button", { name: `${count} cần bạn` }));
   };
   return { ...view, answer, open, setRequests, lead };
 }
@@ -593,11 +591,9 @@ test("spawn_item_is_counted_everywhere_the_queue_is", async () => {
   const requests = [spawn(false), spawn(false, "sr-2")];
   const view = await queueApp(requests, { shell: true, ownItem: true });
   const counts = (n: number) => {
-    expect(within(screen.getByRole("banner")).getByRole("button", { name: `${n} cần bạn` })).toBeInTheDocument();
-    const status = screen.getByRole("contentinfo", { name: "Thanh trạng thái" });
-    const ledger = within(status).getByRole("button", { name: `${n} cần bạn` });
-    const title = within(screen.getByRole("banner")).getByRole("button", { name: `${n} cần bạn` });
-    expect(ledger.querySelector(".needs-count")!.textContent).toBe(title.querySelector(".needs-count")!.textContent);
+    // the queue is the status bar's (S-TEAM-4); the title bar has none
+    expect(within(screen.getByRole("banner")).queryByRole("button", { name: /cần bạn/ })).toBeNull();
+    expect(within(screen.getByRole("contentinfo", { name: "Thanh trạng thái" })).getByRole("button", { name: `${n} cần bạn` })).toBeInTheDocument();
     expect(document.querySelector('[data-testid="splitview-badge"]')).toHaveTextContent("1");
   };
   counts(3); await view.open(3);
@@ -678,7 +674,7 @@ test("queue_hydrates_spawn_requests_only_when_a_team_exists", async () => {
     const view = renderWithApi(<App />, api);
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
     if (team) {
-      expect(await within(screen.getByRole("banner")).findByRole("button", { name: "1 cần bạn" })).toHaveAttribute("aria-expanded", "false");
+      expect(await within(screen.getByRole("contentinfo", { name: "Thanh trạng thái" })).findByRole("button", { name: "1 cần bạn" })).toHaveAttribute("aria-expanded", "false");
       expect(requests).toHaveBeenCalledTimes(1);
       await act(async () => Promise.resolve()); expect(requests).toHaveBeenCalledTimes(1);
     } else {

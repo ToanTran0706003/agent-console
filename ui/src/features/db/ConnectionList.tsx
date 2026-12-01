@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
 import type { DbConnectionState } from "../../bindings/DbConnectionState";
 import type { DbEnvironment } from "../../bindings/DbEnvironment";
@@ -6,14 +6,29 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { Icon } from "../../ui/Icon";
 import { Menu } from "../../ui/Menu";
+import { StateGlyph } from "../../ui/StateGlyph";
 import { Tooltip } from "../../ui/Tooltip";
-import { PROJECT_COLORS } from "../sidebar/colors";
 import { DbFailure } from "./requests";
 
+/** The environment as plain text (S-VI-13): PROD in red and STAGING in amber; a development or unnamed connection draws nothing. No fill, no border, no icon. */
 export function EnvironmentTag({ environment }: { environment: DbEnvironment }) {
   const t = useT();
-  return environment === "none" ? null : <span className={`badge badge-secondary db-environment db-environment-${environment}`}>
-    {environment === "prod" && <Icon name="alert" size={12} />}{t(`db.connection.environment.${environment}`)}
+  return environment === "prod" || environment === "staging"
+    ? <span className={`db-environment db-environment-${environment}`}>{t(`db.connection.environment.${environment}`)}</span>
+    : null;
+}
+
+type ConnectionKind = "connected" | "idle" | "failed" | "unavailable" | "loading";
+
+/**
+ * The status of a connection as a shape, never by colour alone (S-VI-13): a filled dot is connected, a hollow dot is not connected
+ * or not known, the cross of the sidebar's failed state is a failure, and the working glyph is a status still being read.
+ * The words live in the row's description and its tooltip.
+ */
+export function ConnectionMark({ kind }: { kind: ConnectionKind }) {
+  const shape = kind === "connected" ? "filled" : kind === "failed" ? "fail" : kind === "loading" ? "work" : "hollow";
+  return <span className={`db-connection-mark${kind === "failed" ? " db-connection-mark-failed" : ""}`} data-shape={shape} aria-hidden="true">
+    {kind === "failed" ? <StateGlyph visual="fail" /> : kind === "loading" ? <StateGlyph visual="work" /> : null}
   </span>;
 }
 
@@ -24,6 +39,7 @@ export function ConnectionList({ connections, currentId, visible, disconnectedId
   onConnect(id: string): Promise<void>; onDisconnect(id: string): Promise<void>;
 }) {
   const api = useApi(); const t = useT();
+  const listId = useId();
   const [states, setStates] = useState<DbConnectionState[]>();
   const [statusError, setStatusError] = useState<unknown>();
   const [actionError, setActionError] = useState<unknown>();
@@ -76,22 +92,24 @@ export function ConnectionList({ connections, currentId, visible, disconnectedId
   const status = selected && states?.find(state => state.id === selected.id)?.status;
   const canDisconnect = selected && !disconnectedIds.has(selected.id) && (status === "connected" || currentId === selected.id);
   return <section className="db-connection-list" aria-label={t("db.connection.listTitle")}>
-    <div className="db-connection-heading"><span>{t("db.connection.listTitle")}</span>
+    <div className="db-connection-heading"><span className="section-label">{t("db.connection.listTitle")}</span>
       <Tooltip content={t("db.add")}><button className="btn btn-ghost btn-icon-xs" type="button" aria-label={t("db.add")} disabled={busy} onClick={() => onAdd(false)}><Icon name="plus" size={14} /></button></Tooltip>
     </div>
     {statusError !== undefined && <DbFailure error={statusError} retry={() => setAttempt(n => n + 1)} />}
     {actionError !== undefined && <DbFailure error={actionError} retry={() => void perform(retryAction.current)} />}
     {connections.map(connection => {
       const status = states?.find(state => state.id === connection.id)?.status;
-      const kind = statusError !== undefined ? "unavailable" : status === undefined ? "loading" : typeof status === "object" ? "failed" : status;
+      const kind: ConnectionKind = statusError !== undefined ? "unavailable" : status === undefined ? "loading" : typeof status === "object" ? "failed" : status;
+      const words = t(`db.connection.${kind}`);
+      const statusId = `${listId}-status-${connection.id}`;
       return <div className="db-connection-row" key={connection.id}>
-        <Tooltip content={connection.name}><button type="button" className="btn btn-ghost db-connection-select" aria-label={connection.name}
-          aria-pressed={connection.id === currentId} disabled={busy} ref={node => { if (node) buttons.current.set(connection.id, node); else buttons.current.delete(connection.id); }}
+        <Tooltip content={`${connection.name} · ${words}`}><button type="button" className="btn btn-ghost db-connection-select" aria-label={connection.name}
+          aria-describedby={statusId} aria-pressed={connection.id === currentId} disabled={busy} ref={node => { if (node) buttons.current.set(connection.id, node); else buttons.current.delete(connection.id); }}
           onClick={() => onSelect(connection.id)}>
-          <span className="db-connection-dot" aria-hidden="true" style={{ "--db-connection-color": PROJECT_COLORS.find(c => c === connection.color) ?? "var(--muted-foreground)" } as CSSProperties} />
-          <span className="db-connection-label"><span className="db-connection-name"><span className="db-ellipsis">{connection.name}</span><EnvironmentTag environment={connection.environment} /></span>
-            <span className={`db-connection-status db-connection-status-${kind}`}><span aria-hidden="true" />{t(`db.connection.${kind}`)}</span>
-          </span>
+          <ConnectionMark kind={kind} />
+          <span className="db-ellipsis db-connection-name">{connection.name}</span>
+          <EnvironmentTag environment={connection.environment} />
+          <span id={statusId} className="sr-only">{words}</span>
         </button></Tooltip>
         <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.connection.actions", { name: connection.name })}
           aria-haspopup="menu" aria-expanded={menu?.connection.id === connection.id} disabled={busy}

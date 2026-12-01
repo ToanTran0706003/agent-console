@@ -10,6 +10,7 @@ import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
+import { useTabs } from "../../state/tabs";
 import { sidebarIsCollapsed, useUi, type Viewer } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
@@ -18,6 +19,7 @@ import "../../ui/primitives.css";
 import { useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
+import { requestCloseTab } from "../tabs/closing";
 import { useSessionSearchSource } from "../usage/useSessionSearchSource";
 import { buildResults, type Group, type PaletteItem, type PaletteSession } from "./search";
 import "./palette.css";
@@ -86,6 +88,9 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
   const filesMode = paletteMode === "files";
   const contentsMode = paletteMode === "contents";
   const currentSessionId = useUi(s => s.currentSessionId);
+  // S-SH-4: the tab that is selected now (the chat shows its session), the one "Đóng tab" closes
+  const selectedTab = useUi(s => s.view === "chat" ? s.currentSessionId : null);
+  const hasTab = useTabs(s => selectedTab !== null && s.tabs.includes(selectedTab));
   const session = filesMode && currentSessionId ? byId.get(currentSessionId) : undefined;
   const [query, setQuery] = useState("");
   const sessionSearchError = useSessionSearchSource(filesMode ? "" : query);
@@ -116,6 +121,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
     action("split", t("sidebar.splitView"), "grid", () => useUi.getState().setView("grid")),
     action("open-database", t("db.open"), "database", () => useUi.getState().setView("db")),
     action("new", t("create.title"), "plus", () => useUi.getState().openCreate({ projectId: currentProject() }), "Ctrl+N"),
+    ...(hasTab && selectedTab !== null ? [action("close-tab", t("palette.closeTab"), "x", () => requestCloseTab(selectedTab))] : []),
     action("addProject", t("sidebar.addProject"), "folder", () => useUi.getState().openDialog({ kind: "addProject" })),
     action("theme", t("palette.toggleTheme"), "moon", () => {
       const ui = useUi.getState();
