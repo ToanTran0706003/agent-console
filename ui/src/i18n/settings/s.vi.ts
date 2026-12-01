@@ -58,7 +58,6 @@ export default {
   "settings.s.searchDescription": "Tìm trong các phiên trò chuyện bạn đã chạy trong {app}.",
   "settings.s.searchSwitch": "Tìm kiếm phiên trò chuyện đã chạy trong {app}",
   "settings.s.searchPrivacy": "Cho phép tạo bản sao hội thoại để tìm kiếm ngay trên máy. Tắt tìm kiếm sẽ xoá bản sao này; các phiên vẫn được giữ nguyên.",
-  "settings.s.searchOn": "Đã bật tìm kiếm. Tìm nội dung hội thoại trong bảng lệnh.",
   "settings.s.searchOff": "Đã tắt tìm kiếm. Nội dung hội thoại không được lập chỉ mục tìm kiếm.",
   "settings.s.searchChecking": "Đang kiểm tra trạng thái tìm kiếm…",
   "settings.s.searchComplete": "{count} phiên có thể tìm kiếm · Đã lập chỉ mục xong",

@@ -28,6 +28,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * `?scenario=watchdog` adds build-box with watchdog findings, a session over its CPU limit and a frozen session (M13-T23).
  * `?scenario=placement` adds build-box, each host's load with one suggestion, and dev servers with owners (M14-T17).
  * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
+ * `?scenario=stats-loading` and `stats-error` turn the Claude usage switch on and hold or refuse its scan (Settings › Thống kê).
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
@@ -208,6 +209,13 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     }
     (seed.filesBySession["s-run"] ??= {})["Tài liệu/ẢNH ĐẶT HÀNG Ỡ.md"] = "# ĐẶT LẠI MẪU\n\nỔn định Ứng dụng: Ẩn Ấn phẩm\n";
     seed.gitStatusBySession["s-run"]?.files.push({ path: "Tài liệu/ẢNH ĐẶT HÀNG Ỡ.md", index: "?", worktree: "?", renamed_from: null });
+  }
+  // M20-T18: the Stats pane's two unsteady states for the review pictures, with the Claude switch already on: the scan never answers, or is refused.
+  if (scenario === "stats-loading" || scenario === "stats-error") {
+    seed.settings.usage = { ...seed.settings.usage, claude_enabled: true };
+    fake.usageStats = scenario === "stats-loading"
+      ? () => new Promise(() => {})
+      : async () => { throw new Error("[io] Cannot read the Claude usage folder: access is denied (os error 5)"); };
   }
   if (scenario === "error") {
     seed.appInfo.claude_version = null; seed.appInfo.git_version = null;

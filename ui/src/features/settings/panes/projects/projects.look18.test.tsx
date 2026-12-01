@@ -15,7 +15,7 @@ const GITHUB = String.raw`#\d+`;
 // S-VI-12, M20-T18: the Settings picker offers the same seven choices as the sidebar menu.
 it("project_pickers_offer_no_colour_and_six_swatches: Settings › project", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="projects" />);
-  const group = await screen.findByRole("group", { name: "Colour" });
+  const group = await screen.findByRole("group", { name: "Color" });
   expect(within(group).getAllByRole("button").map(b => b.getAttribute("aria-label"))).toEqual(["No color", ...PROJECT_SWATCHES.map((_, i) => `Color ${i + 1}`)]);
   // Project A stores a legacy amber: its nearest swatch is the pressed one, and rendering wrote nothing.
   expect(within(group).getByRole("button", { name: "Color 6" })).toHaveAttribute("aria-pressed", "true");
@@ -43,7 +43,7 @@ it("the project that has no colour starts with No color pressed, in Vietnamese t
 // S-VI-12, M20-T18: the nav tile of a project is drawn through the same helper as the sidebar row.
 it("every_project_colour_goes_through_the_helper: the Settings nav tile and the picker show swatches only", async () => {
   const { container } = renderWithApi(<SettingsPage initialSection="projects" />);
-  await screen.findByRole("group", { name: "Colour" });
+  await screen.findByRole("group", { name: "Color" });
   const tiles = [...container.querySelectorAll<HTMLElement>(".settings-nav-item > .mono")];
   expect(tiles.map(tile => tile.style.getPropertyValue("--project-color"))).toEqual(["#9c4f80", "#6f56b3", ""]);
   expect(container.innerHTML).not.toMatch(/#b45309|#2563eb|#4d7c5f/i);

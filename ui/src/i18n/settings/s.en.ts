@@ -58,7 +58,6 @@ export default {
   "settings.s.searchDescription": "Search the chat sessions you ran in {app}.",
   "settings.s.searchSwitch": "Search chat sessions run in {app}",
   "settings.s.searchPrivacy": "Opt in to a local searchable copy of agent conversations. Turning search off removes that copy; your sessions stay intact.",
-  "settings.s.searchOn": "Search is on. Find conversation text in the command palette.",
   "settings.s.searchOff": "Search is off. No conversation text is indexed for search.",
   "settings.s.searchChecking": "Checking search status…",
   "settings.s.searchComplete": "{count} sessions searchable · Indexing complete",

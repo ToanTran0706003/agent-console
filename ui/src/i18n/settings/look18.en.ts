@@ -17,4 +17,12 @@ export default {
   "settings.look18.ledger": "Ledger",
   "settings.look18.inheritTrusted": "Inherit: trust",
   "settings.look18.inheritUntrusted": "Inherit: don't trust",
+  "settings.look18.copyInfo": "Copy info",
+  "settings.look18.copyInfoDescription": "Copies the app version, operating system, CLI versions and data folder, for bug reports.",
+  "settings.look18.copied": "Info copied",
+  "settings.look18.copyFailed": "Could not copy the info.",
+  "settings.look18.os": "Operating system",
+  "settings.look18.unavailable": "Unavailable",
+  "settings.look18.openPaletteOn": "Find conversation text in the command palette.",
+  "settings.look18.openPaletteOff": "Turn search on above to use this.",
 };

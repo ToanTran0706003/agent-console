@@ -4,6 +4,7 @@ import type { Session } from "../../../../bindings/Session";
 import type { UsageStats } from "../../../../bindings/UsageStats";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
+import { previewFake } from "../../../../ipc/preview";
 import { useSessions } from "../../../../state/sessions";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
@@ -451,4 +452,17 @@ it("S-SE-14 a failed opt-in keeps analytics off and reports the save error", asy
   expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
   expect(toggle).not.toBeChecked();
   expect(spy).toHaveBeenCalledTimes(1); // lifetime metadata only; failed opt-in does not start a scan
+});
+
+// M20-T18: the browser preview can hold or refuse the usage scan, so the pane's loading and error states can be pictured.
+it("the preview scenarios stats-loading and stats-error hold or refuse the scan with the Claude switch on", async () => {
+  const loading = previewFake("stats-loading");
+  expect(loading.seed.settings.usage.claude_enabled).toBe(true);
+  let answered = false;
+  void loading.usageStats().then(() => { answered = true; }, () => { answered = true; });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
+  expect(answered).toBe(false);
+  const failing = previewFake("stats-error");
+  expect(failing.seed.settings.usage.claude_enabled).toBe(true);
+  await expect(failing.usageStats()).rejects.toThrow("access is denied");
 });

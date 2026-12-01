@@ -17,4 +17,12 @@ export default {
   "settings.look18.ledger": "Sổ công việc",
   "settings.look18.inheritTrusted": "Kế thừa: tin cậy",
   "settings.look18.inheritUntrusted": "Kế thừa: không tin cậy",
+  "settings.look18.copyInfo": "Sao chép thông tin",
+  "settings.look18.copyInfoDescription": "Sao chép phiên bản ứng dụng, hệ điều hành, phiên bản các CLI và thư mục dữ liệu để gửi khi báo lỗi.",
+  "settings.look18.copied": "Đã sao chép thông tin",
+  "settings.look18.copyFailed": "Không sao chép được thông tin.",
+  "settings.look18.os": "Hệ điều hành",
+  "settings.look18.unavailable": "Không đọc được",
+  "settings.look18.openPaletteOn": "Tìm nội dung hội thoại trong bảng lệnh.",
+  "settings.look18.openPaletteOff": "Bật tìm kiếm ở trên để dùng.",
 };
