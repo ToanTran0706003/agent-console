@@ -65,6 +65,7 @@
 .settings-control > form, .settings-control > div { width: 100%; }
 .settings-description, .settings-error { margin: 4px 0 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .settings-description { color: var(--muted-foreground); }
+.settings-hint-item { white-space: nowrap; }
 .settings-error { color: var(--destructive-text); }
 .settings-error:has(> .i) { display: flex; align-items: center; gap: 4px; }
 .settings-error > .i { flex: none; }

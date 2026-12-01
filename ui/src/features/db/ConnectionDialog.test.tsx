@@ -21,6 +21,12 @@ const change = (name: string, value: string) => fireEvent.change(field(name), { 
 const writeSwitch = () => screen.getByRole("switch", { name: "Cho phép ghi" });
 const agentSwitch = () => screen.getByRole("switch", { name: "Cho agent truy vấn (chỉ đọc)" });
 
+// S-DB-1, S-VI-1
+it("connection_fill_matches_field_height", () => {
+  open();
+  expect(button("Điền")).toHaveClass("btn-sm");
+});
+
 function fill() {
   change("Tên", "Báo cáo");
   change("Máy chủ", "localhost");

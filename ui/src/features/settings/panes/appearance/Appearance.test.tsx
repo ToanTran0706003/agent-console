@@ -218,6 +218,21 @@ it.each(["en", "vi"] as const)("shows scale shortcuts in the description with lo
   for (const word of language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"]) expect(description).toHaveTextContent(word);
 });
 
+// S-SE-8, S-VI-9
+it.each(["en", "vi"] as const)("keeps each scale shortcut with its action when wrapping in %s", async language => {
+  setLanguage(language);
+  const { container } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  await screen.findByLabelText(t("settings.uiScale"));
+  const items = container.querySelectorAll('[data-row="general.scale"] .settings-hint-item');
+  expect(items).toHaveLength(3);
+  const words = language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"];
+  ["Ctrl+=", "Ctrl+-", "Ctrl+0"].forEach((shortcut, index) => {
+    expect(items[index]!.querySelector("kbd")!).toHaveTextContent(shortcut);
+    expect(items[index]!).toHaveTextContent(words[index]!);
+  });
+  expect(settingsCss).toMatch(/\.settings-hint-item\s*\{[^}]*white-space:\s*nowrap/);
+});
+
 // S-SE-8
 it("saves Compact card layout while preserving sidebar siblings and reflects external store changes", async () => {
   setLanguage("en");
