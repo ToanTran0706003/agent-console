@@ -1,8 +1,10 @@
 #![cfg(feature = "testing")]
 //! S-RS-9: long database work lets other work run between its steps.
 //!
-//! These tests time how long another thread waits for the connection, so they live in a binary of their own and run
-//! one at a time: inside the library's parallel suite, the machine's load alone can add tens of milliseconds.
+//! These tests count how many times another thread gets the connection while the work runs. They do not bound how
+//! long it waits: the length of one step is the disk's speed, not the design. On GitHub's Windows runners one step
+//! waited 210 ms, 568 ms and once 15.88 s, and the final checkpoint of a compaction took 38% of its total
+//! (01/12/2026). The tests still live in a binary of their own and run one at a time.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -25,25 +27,49 @@ fn count(db: &Db, sql: &str, id: &str) -> i64 {
     db.conn().query_row(sql, [id], |r| r.get(0)).unwrap()
 }
 
-/// The longest time another thread waited for the connection while `work` ran.
-fn longest_wait(db: &Arc<Db>, work: impl FnOnce()) -> Duration {
+/// What another thread saw while `work` ran.
+struct Seen {
+    /// Times it got the connection after `work` began and before it ended.
+    turns: usize,
+    /// Its longest wait for the connection, for the failure message.
+    worst: Duration,
+    /// How long `work` took, for the failure message.
+    total: Duration,
+}
+
+/// Runs `work` while another thread asks for the connection again and again, 1 ms apart.
+fn probe(db: &Arc<Db>, work: impl FnOnce()) -> Seen {
     let done = Arc::new(AtomicBool::new(false));
     let prober = {
         let (db, done) = (db.clone(), done.clone());
         std::thread::spawn(move || {
-            let mut worst = Duration::ZERO;
+            let mut got = Vec::new();
             while !done.load(Ordering::SeqCst) {
                 let asked = Instant::now();
                 drop(db.conn());
-                worst = worst.max(asked.elapsed());
+                got.push((Instant::now(), asked.elapsed()));
                 std::thread::sleep(Duration::from_millis(1));
             }
-            worst
+            got
         })
     };
+    let started = Instant::now();
     work();
+    let ended = Instant::now();
     done.store(true, Ordering::SeqCst);
-    prober.join().unwrap()
+    let got = prober.join().unwrap();
+    Seen {
+        turns: got
+            .iter()
+            .filter(|(at, _)| *at > started && *at < ended)
+            .count(),
+        worst: got
+            .iter()
+            .map(|(_, waited)| *waited)
+            .max()
+            .unwrap_or_default(),
+        total: ended - started,
+    }
 }
 
 /// `rows` settings of about 2 KB each, keyed `<prefix>.<n>`, in one transaction.
@@ -80,17 +106,30 @@ fn second_compact_never_holds_the_connection_long() {
     churn(1);
     core.storage_compact().unwrap();
     churn(2);
-    let started = Instant::now();
-    let worst = longest_wait(&core.db, || {
+    let pages: i64 = core
+        .db
+        .conn()
+        .pragma_query_value(None, "freelist_count", |r| r.get(0))
+        .unwrap();
+    // The steps come from the batch constant, so a larger batch (fewer, longer holds) fails here.
+    let steps = pages as usize / ac_core::storage::COMPACT_STEP_PAGES as usize;
+    assert!(
+        steps >= 10,
+        "{pages} free pages make only {steps} steps of COMPACT_STEP_PAGES"
+    );
+    let seen = probe(&core.db, || {
         core.storage_compact().unwrap();
     });
-    let total = started.elapsed();
-    // Steps mean no wait comes near the whole compaction. A fixed 50 ms alone failed on a loaded machine (57.8 and
-    // 63.7 ms in two merge gates on 01/12/2026), so the bound also scales with the machine: a third of the total.
-    // One hold for the whole compaction still fails, since then the wait is about the total.
+    // S-RS-9's words: the space goes back "in steps while the app keeps working". So another thread gets the
+    // connection between the steps, at least once for every second step; a compaction that holds it throughout lets
+    // it in once at most. No time bound: how long one step takes is the disk's speed (a final checkpoint took 38% of
+    // a compaction on GitHub's runner, 01/12/2026), and the latency budgets belong to M24's soak.
     assert!(
-        worst <= Duration::from_millis(50).max(total / 3),
-        "another thread waited {worst:?} for the connection (the compaction took {total:?})"
+        seen.turns >= steps / 2,
+        "another thread got the connection {} times during {steps} steps (longest wait {:?}, the compaction took {:?})",
+        seen.turns,
+        seen.worst,
+        seen.total
     );
     let free: i64 = core
         .db
@@ -165,13 +204,27 @@ fn deleting_a_long_session_lets_other_work_run() {
     let search_rows = "SELECT COUNT(*) FROM session_search_rows WHERE session_id = ?1";
     assert_eq!(count(&db, search_rows, &session.id), 48_000, "search is on");
 
-    let worst = longest_wait(&db, || {
+    // The 48 000 rows that are not turn ends go DELETE_BATCH at a time. The steps come from the batch constant, so a
+    // larger batch (fewer, longer holds) fails here.
+    let steps = 48_000 / ac_core::testing::DELETE_BATCH;
+    assert!(
+        steps >= 10,
+        "48 000 rows make only {steps} steps of DELETE_BATCH"
+    );
+    let seen = probe(&db, || {
         sessions.delete(&session.id, false).unwrap();
     });
 
+    // S-RS-9's words: deleting a long session "lets other work run between its steps". So another thread gets the
+    // connection between the steps, at least once for every second step; a delete that holds it throughout lets it in
+    // once at most. No time bound: how long one step takes is the disk's speed (210 ms, 568 ms and once 15.88 s on
+    // GitHub's runners, 01/12/2026), and the latency budgets belong to M24's soak.
     assert!(
-        worst <= Duration::from_millis(100),
-        "another thread waited {worst:?} for the connection"
+        seen.turns >= steps / 2,
+        "another thread got the connection {} times during {steps} steps (longest wait {:?}, the delete took {:?})",
+        seen.turns,
+        seen.worst,
+        seen.total
     );
     let rows = "SELECT COUNT(*) FROM transcript WHERE session_id = ?1";
     assert_eq!(count(&db, rows, &session.id), 0);

@@ -100,7 +100,9 @@ import type { SwitchAgentInput } from "../bindings/SwitchAgentInput";
 import type { SwitchBlock } from "../bindings/SwitchBlock";
 import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
-import { PROJECT_COLORS } from "../features/sidebar/colors";
+import { cleanupEnabled } from "../features/cleanup/enabled";
+import { normalizeHexColor, PROJECT_COLORS } from "../features/sidebar/colors";
+import { periodDays } from "../features/usage/period";
 import { t } from "../i18n";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 import { describeError } from "./errorText";
@@ -1057,7 +1059,7 @@ export class FakeApi implements Api {
   /** Browser demo: clean worktrees are unchanged; done sessions simulate locally merged branches. No Git is run. */
   private scanCleanup(): CleanupPreview {
     const rules = this.seed.settings.cleanup;
-    const result: CleanupPreview = { remove: [], kept: [], next_run_at: rules.merged || rules.unchanged || rules.inactive ? new Date(Date.now() + 3600000).toISOString() : null };
+    const result: CleanupPreview = { remove: [], kept: [], next_run_at: cleanupEnabled(rules) ? new Date(Date.now() + 3600000).toISOString() : null };
     for (const session of this.sessions) {
       const worktree = session.worktree;
       if (!worktree) continue;
@@ -1098,7 +1100,7 @@ export class FakeApi implements Api {
     this.cleanupReview.confirmed = true;
     this.emit("settings-changed", structuredClone(this.seed.settings));
     const rules = this.seed.settings.cleanup;
-    if (rules.merged || rules.unchanged || rules.inactive) await this.runCleanup(rules.confirmed_session_ids, "rule_change");
+    if (cleanupEnabled(rules)) await this.runCleanup(rules.confirmed_session_ids, "rule_change");
   }
 
   async cleanupRun(ids: string[]): Promise<CleanupRun> {
@@ -1470,11 +1472,11 @@ export class FakeApi implements Api {
     if (name !== undefined && this.seed.projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
       throw new Error(`[project_name_taken] A project named "${name}" already exists`);
     }
-    if (patch.color !== undefined && !(PROJECT_COLORS as readonly string[]).includes(patch.color)) {
-      throw new Error(`[unknown_project_color] Unknown project colour: ${patch.color}`);
-    }
+    // The core's rule (`projects.rs`): "" is "no colour"; anything else is a 3- or 6-digit hex, stored as #rrggbb in lower case.
+    const color = patch.color === undefined || patch.color === "" ? patch.color : normalizeHexColor(patch.color);
+    if (color === null) throw new Error(`[unknown_project_color] Unknown project colour: ${patch.color}`);
     if (name !== undefined) project.name = name;
-    if (patch.color !== undefined) project.color = patch.color;
+    if (color !== undefined) project.color = color;
     if (patch.hidden !== undefined) project.hidden = patch.hidden;
     if (patch.sort !== undefined) project.sort = patch.sort;
     if (patch.config !== undefined) project.config = structuredClone(patch.config);
@@ -2548,7 +2550,7 @@ export class FakeApi implements Api {
         name: d.name,
         root_path: d.root_path,
         kind: d.kind,
-        color: PROJECT_COLORS[(this.seed.projects.length + i) % PROJECT_COLORS.length]!,
+        color: "",
         hidden: false,
         sort: Math.max(-1, ...this.seed.projects.map(p => p.sort)) + 1 + i,
         repos: d.repos.map(r => ({ id: `${id}-${r.name}`, project_id: id, name: r.name, path: r.path, default_branch: r.default_branch })),
@@ -2849,7 +2851,8 @@ export class FakeApi implements Api {
     const usage = this.seed.settings.usage;
     const metadata = { sessions_created: this.sessionsCreated, tracking_since: this.trackingSince };
     if (!usage.claude_enabled && !usage.codex_enabled) return { days: [], providers: [], scanned_at: "", ...metadata };
-    const count = { d7: 7, d30: 30, d90: 90, all: 120 }[range ?? usage.range];
+    // "All" has no window: the demo generates 120 days for it.
+    const count = periodDays(range ?? usage.range) ?? 120;
     const today = Date.parse(new Date().toISOString().slice(0, 10));
     const days = Array.from({ length: count }, (_, i) => (["claude", "codex"] as const)
       .filter(provider => usage[`${provider}_enabled`])

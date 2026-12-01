@@ -1024,7 +1024,9 @@ mod tests {
             }
         });
         let start = Instant::now();
-        let result = refresh_local_base_with_timeout(&repo.path, "develop", Duration::from_secs(2));
+        // 5 s, not 2: on a cold GitHub runner inside the parallel library suite, git had not even connected after 2 s
+        // (01/12/2026), so the test failed for that reason before it could show the timeout.
+        let result = refresh_local_base_with_timeout(&repo.path, "develop", Duration::from_secs(5));
         let elapsed = start.elapsed();
         done.store(true, Ordering::SeqCst);
         server.join().unwrap();
@@ -1033,7 +1035,7 @@ mod tests {
             "Git must reach the silent remote"
         );
         assert!(
-            elapsed < Duration::from_secs(10),
+            elapsed < Duration::from_secs(15),
             "fetch exceeded injected timeout: {elapsed:?}"
         );
         assert!(result.unwrap_err().to_string().contains("timeout"));
