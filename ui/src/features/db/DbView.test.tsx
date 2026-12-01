@@ -9,6 +9,7 @@ import { renderWithApi } from "../../test/render";
 import type { ConnectionDialog } from "./ConnectionDialog";
 import DbView from "./DbView";
 import { useDbWorkspace } from "../../state/dbWorkspace";
+import { useUi } from "../../state/ui";
 import { setLanguage, t } from "../../i18n";
 
 const dialog = vi.hoisted(() => vi.fn<typeof ConnectionDialog>(() => null));
@@ -494,8 +495,8 @@ test("browses the catalog lazily, filters loaded groups and opens objects with t
 });
 
 // S-DB-2, S-DB-5
-test("shows relation structure, copies DDL and distinguishes the connection mode and colour", async () => {
-  const { api } = await openDb();
+test("shows relation structure, copies DDL and distinguishes the connection mode", async () => {
+  await openDb();
   const copy = vi.spyOn(navigator.clipboard, "writeText");
   await openSchema();
   await expand(/Bảng.*4/);
@@ -506,7 +507,7 @@ test("shows relation structure, copies DDL and distinguishes the connection mode
   expect(screen.getByText("don_hang_khach_fk")).toBeInTheDocument();
   expect(screen.getByText("don_hang_bo_qua_cap_nhat_trung")).toBeInTheDocument();
   const readonly = screen.getByRole("tab", { name: /public.don_hang.*Chỉ đọc/ });
-  expect(readonly.closest<HTMLElement>(".db-tab")?.style.getPropertyValue("--db-connection-color")).toBe(api.seed.dbConnections[0]!.color);
+  expect(readonly.closest<HTMLElement>(".db-tab")?.hasAttribute("style")).toBe(false); // no connection colour is drawn (S-VI-13)
   fireEvent.click(screen.getByRole("tab", { name: "DDL" }));
   const ddl = await screen.findByText(/CREATE TABLE "?public"?\."?don_hang"?/);
   fireEvent.click(screen.getByRole("button", { name: "Sao chép" }));
@@ -516,7 +517,7 @@ test("shows relation structure, copies DDL and distinguishes the connection mode
   await expand(/Bảng.*4/);
   await expand(/^don_hang/);
   const writable = screen.getByRole("tab", { name: /public.don_hang.*GHI/ });
-  expect(writable.closest<HTMLElement>(".db-tab")?.style.getPropertyValue("--db-connection-color")).toBe(api.seed.dbConnections[1]!.color);
+  expect(writable.closest<HTMLElement>(".db-tab")?.hasAttribute("style")).toBe(false);
   fireEvent(writable, new MouseEvent("auxclick", { button: 1, bubbles: true }));
   expect(writable).not.toBeInTheDocument();
 });
@@ -626,4 +627,114 @@ test("resizes the tree panel by keyboard, clamps the width and restores it on re
   } finally {
     localStorage.removeItem("ac.db.panelWidth");
   }
+});
+
+// ---- M20-T19: the database screen (S-VI-13) ----
+
+// S-VI-13: the screen has one side panel, so the app sidebar is the rail while it is open.
+test("db_view_shows_app_sidebar_as_rail: the sidebar folds in the view, Ctrl+B opens it there, and leaving gives it back", async () => {
+  await ready();
+  const app = () => document.querySelector(".app");
+  expect(app()).not.toHaveClass("sidebar-collapsed");
+  fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(app()).toHaveClass("sidebar-collapsed"));
+  // Ctrl+B pins the sidebar open in the view, as it does in a narrow window, and pins it closed again.
+  fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+  await waitFor(() => expect(app()).not.toHaveClass("sidebar-collapsed"));
+  fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+  await waitFor(() => expect(app()).toHaveClass("sidebar-collapsed"));
+  // Leaving the view gives back what the user had: here an explicit collapse, which stays.
+  act(() => useUi.getState().setView("chat"));
+  expect(app()).toHaveClass("sidebar-collapsed");
+});
+
+test("db_view_shows_app_sidebar_as_rail: only inside the view, and a pinned-open sidebar stays open", async () => {
+  await ready();
+  const app = () => document.querySelector(".app");
+  fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(app()).toHaveClass("sidebar-collapsed"));
+  act(() => useUi.getState().setView("chat"));
+  await waitFor(() => expect(app()).not.toHaveClass("sidebar-collapsed"));
+  act(() => useUi.setState({ sidebarPinnedOpen: true }));
+  act(() => useUi.getState().setView("db"));
+  expect(app()).not.toHaveClass("sidebar-collapsed");
+});
+
+// S-VI-13: the tree's header is the connection's name and its engine, with the refresh button in it.
+test("tree_header_names_the_connection: the name, the engine word and the refresh button", async () => {
+  const { api } = await openDb();
+  const tree = await screen.findByRole("tree", { name: t("db.tree") });
+  const header = document.querySelector<HTMLElement>(".db-tree-header")!;
+  expect(header).not.toBeNull();
+  expect(within(header).getByText(api.seed.dbConnections[0]!.name)).toBeInTheDocument();
+  expect(within(header).getByText("PostgreSQL")).toBeInTheDocument();
+  expect(within(header).getByRole("button", { name: t("db.catalog.refresh") })).toBeInTheDocument();
+  expect(header).not.toHaveTextContent(t("db.tree")); // the old title is now only the tree's accessible name
+  expect(tree).toBeInTheDocument();
+});
+
+// S-VI-13: the filter sits right under the header, not between the connections and the tree.
+test("filter_sits_under_tree_header: header, then the filter, then the tree", async () => {
+  await openDb();
+  const filter = await screen.findByRole("searchbox", { name: t("db.filter") });
+  const header = document.querySelector<HTMLElement>(".db-tree-header")!;
+  const tree = screen.getByRole("tree", { name: t("db.tree") });
+  expect(header.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(filter.compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(header.nextElementSibling).toContainElement(filter);
+  expect(filter.closest(".db-controls")).toBeNull();
+  expect(screen.getByRole("region", { name: t("db.connection.listTitle") }).compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+// S-VI-13: every empty state offers its action.
+test("empty_states_offer_an_action: no connection offers Add, nothing open offers a new SQL tab", async () => {
+  const none = new FakeApi();
+  none.seed.dbConnections = [];
+  const first = renderWithApi(<DbView />, none);
+  const add = await screen.findByRole("button", { name: t("db.emptyAdd") });
+  expect(add).toHaveClass("btn-default");
+  first.unmount();
+  const { api, user } = await openDb();
+  const open = await screen.findByRole("button", { name: t("db.openSql") });
+  expect(open).toHaveClass("btn-default");
+  expect(screen.getByRole("heading", { name: t("db.choose") })).toBeInTheDocument();
+  expect(screen.getByText(t("db.chooseHelp", { name: api.seed.dbConnections[0]!.name }))).toBeInTheDocument();
+  await user.click(open);
+  expect(await within(screen.getByRole("tablist", { name: t("db.tabs") })).findAllByRole("tab")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: t("db.openSql") })).toBeNull();
+});
+
+test("empty_states_offer_an_action: the new SQL button waits while the connection is disconnected", async () => {
+  const { user } = await openDb();
+  await screen.findByRole("button", { name: t("db.openSql") });
+  await user.click(screen.getByRole("button", { name: t("db.connection.actions", { name: "Kho bán hàng (production)" }) }));
+  await user.click(await screen.findByRole("menuitem", { name: t("db.disconnect") }));
+  await waitFor(() => expect(screen.getByRole("button", { name: t("db.openSql") })).toBeDisabled());
+});
+
+// S-VI-13: a connection's colour is not drawn on a tab, and the stylesheet has no stripe left.
+test("no_connection_colour_is_drawn: no dot in the list, no colour on a tab, no stripe in the stylesheet", async () => {
+  await openDb();
+  await screen.findByRole("button", { name: "Kho bán hàng (production)" });
+  expect(document.querySelector(".db-connection-dot")).toBeNull();
+  expect(/db-connection-color/.test(dbStyles)).toBe(false);
+  expect(/border-top:\s*3px/.test(dbStyles)).toBe(false);
+  fireEvent.click(await screen.findByRole("button", { name: "Truy vấn mới" }));
+  const tab = (await screen.findAllByRole("tab"))[0]!.closest<HTMLElement>(".db-tab")!;
+  expect(tab.hasAttribute("style")).toBe(false);
+});
+
+// S-VI-13: the selected tab is underlined in the accent and the mode is text, never a chip.
+test("selected_tab_is_underlined_and_the_mode_is_text: no chip in the tab strip", async () => {
+  await openDb();
+  fireEvent.click(await screen.findByRole("button", { name: "Truy vấn mới" }));
+  const tab = (await screen.findAllByRole("tab"))[0]!;
+  expect(tab).toHaveAttribute("aria-selected", "true");
+  expect(/\.db-tab:has\(\[aria-selected="true"\]\)::after\s*\{[^}]*background:\s*var\(--selection-mark\)/.test(dbStyles)).toBe(true);
+  const mode = within(tab).getByText("Chỉ đọc");
+  expect(mode).toHaveClass("db-mode");
+  expect(mode).not.toHaveClass("badge");
+  expect(mode.querySelector("svg")).toBeNull();
+  expect(/\.db-mode-write\s*\{[^}]*color:\s*var\(--destructive-text\);[^}]*font-weight:\s*600/.test(dbStyles)).toBe(true);
+  expect(/\.db-mode(?:-write)?\s*\{[^}]*background/.test(dbStyles)).toBe(false);
 });

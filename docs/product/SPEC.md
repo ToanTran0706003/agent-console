@@ -247,7 +247,7 @@ A light pgAdmin inside the app: browse and query PostgreSQL, read-only unless a 
 - **S-DB-2** Schema browser: databases → schemas → tables, views, materialized views, functions, sequences, loaded lazily with a filter; a table tab with Dữ liệu, Cấu trúc (columns, indexes, constraints, triggers), DDL, row estimate and size.
 - **S-DB-3** Query engine: a lexer splits scripts; read-only runs reject transaction and session control, COPY, CALL and DO before executing anything and always roll back; write mode runs all statements in one transaction after a confirm listing the statement kinds; limits, paging through a server-side cursor, cancel within 1 s, notices, errors with SQLSTATE and position, EXPLAIN, history, CSV/JSON export.
 - **S-DB-4** Agent tool: an MCP server over stdio (`db_list_tables`, `db_describe_table`, `db_query`), read-only with the agent limits, only for a project bound to a connection with agent access on; every call is logged.
-- **S-DB-5** UI shell: "Cơ sở dữ liệu" in the sidebar, Ctrl K and one shortcut; connection picker, filter and schema tree on the left; tabs with a colour stripe and a "Chỉ đọc" or red "GHI" badge; empty, loading and error states.
+- **S-DB-5** UI shell: "Cơ sở dữ liệu" in the sidebar, Ctrl K and one shortcut; connection picker, filter and schema tree on the left; tabs with the selected one underlined and the mode ("Chỉ đọc" or red "GHI") as text (amended 02/12/2026, M20-T19: the colour stripe is gone); empty, loading and error states.
 - **S-DB-6** Editor and results grid: CodeMirror with PostgreSQL autocomplete; a virtualized grid (100k rows at 60 fps) with typed headers, muted NULL, selection and copy as TSV, CSV, JSON or Markdown, and "Gửi cho agent…".
 - **S-DB-7** Settings pane "Cơ sở dữ liệu": rows per fetch, user statement timeout, editor font size; the agent limits shown read-only.
 - **S-DB-8** Project settings: "Kết nối cho agent", default none, with the role warning when the role is unsafe.
@@ -658,8 +658,10 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - Tools for managing a host (SSH key, WSL distros, backups) live in the host's panel.
   - Agent shows one card per CLI, and Phím tắt is a table.
 - **S-VI-13** Database screen.
-  - While the screen is open, the app sidebar is a rail, so the screen has one side panel.
+  - While the screen is open, the app sidebar is a rail, so the screen has one side panel. Ctrl+B pins the sidebar open there, as in a narrow window, and leaving the screen gives back what the user had.
+  - A connection's status is a shape, never a colour alone: a filled dot is connected, a hollow dot is not connected or not known, the failed cross is a failure, the working glyph is a status being read. The words stay in the row's description and its tooltip.
   - Environment tags are text only: PROD in red, STAGING in amber, none for dev.
+  - Tabs draw no connection colour; the selected tab is underlined in the accent; the mode ("Chỉ đọc", or "GHI" in red) is text with no fill.
   - The tree's header names the connection, and the filter sits under it.
   - Each empty state offers its action.
   - The SQL editor colours are grey tones only.
