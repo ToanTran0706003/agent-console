@@ -1,6 +1,25 @@
 import { expect, test } from "vitest";
 import { FakeApi } from "./fake";
 
+// S-VI-11: peeking neither consumes unread messages nor attaches a terminal.
+test("peek exposes a receipt and shell tail without mutating a session", async () => {
+  const api = new FakeApi();
+  const session = api.seed.sessions.find(s => s.id === "s-start")!;
+  const receipt = { seq: 1, at: "2026-12-01T00:00:00Z", event: { type: "turn_completed" as const, duration_ms: 1200, input_tokens: 5, output_tokens: 2, cost_usd: 0.01 } };
+  api.seed.transcripts[session.id] = [receipt];
+  api.seed.terminalTails = { [session.id]: ["old", "one", "two", "three"] };
+  expect((await api.sessionPeek(session.id)).last_turn_completed).toEqual(receipt);
+  expect((await api.sessionPeek(session.id)).terminal_tail).toEqual([]);
+  session.mode = "terminal";
+  session.agent = "blank";
+  const before = structuredClone(session);
+  expect((await api.sessionPeek(session.id)).terminal_tail).toEqual(["one", "two", "three"]);
+  expect(session).toEqual(before);
+  api.seed.transcripts[session.id]!.push({ seq: 2, at: receipt.at, event: { type: "user_message", text: "again", attachments: [], steered: false } });
+  expect((await api.sessionPeek(session.id)).last_turn_completed).toBeNull();
+  expect(api.calls.every(call => call.name === "sessionPeek")).toBe(true);
+});
+
 // S-TEAM-4
 test.each([
   [String.raw`"C:\x\pwsh.exe" -Command 'git push'`, true],
@@ -72,6 +91,8 @@ test("sessionPeek of the session that waits for a permission: the request, its c
     last_agent_text: "Mình sẽ chạy git push.",
     last_error: null,
     last_notice: null,
+    last_turn_completed: null,
+    terminal_tail: [],
   });
   expect(Date.parse(peek.pending_permission!.deadline)).toBeGreaterThan(Date.now());
   expect(api.calls.at(-1)).toEqual({ name: "sessionPeek", args: ["s-perm"] });
@@ -89,7 +110,7 @@ test("sessionPeek follows the transcript: an answered request is no longer pendi
 
 test("a session with no transcript, or none that says anything, peeks at nothing; an unknown one rejects", async () => {
   const api = new FakeApi();
-  expect(await api.sessionPeek("s-start")).toEqual({ session_id: "s-start", pending_permission: null, last_agent_text: null, last_error: null, last_notice: null });
+  expect(await api.sessionPeek("s-start")).toEqual({ session_id: "s-start", pending_permission: null, last_agent_text: null, last_error: null, last_notice: null, last_turn_completed: null, terminal_tail: [] });
   await expect(api.sessionPeek("nope")).rejects.toThrow("not found: session nope");
   api.failNext("sessionPeek", "database is locked");
   await expect(api.sessionPeek("s-run")).rejects.toThrow("database is locked");

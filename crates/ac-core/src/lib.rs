@@ -116,9 +116,19 @@ pub struct Core {
 }
 
 impl Core {
-    // Neutral T12 RED seam: existing read-only peek until tail behaviour is implemented.
+    /// A read-only split-view peek, with a bounded backlog tail only for shell terminals.
     pub fn session_peek(&self, id: &str) -> Result<model::SessionPeek> {
-        self.sessions.peek(id)
+        let session = self.sessions.get(id)?;
+        let mut peek = self.sessions.peek(id)?;
+        if session.mode == SessionMode::Terminal && session.agent == model::AgentKind::Blank {
+            if let Some(raw) = self
+                .pty
+                .backlog_tail(&sessions::terminal::terminal_key(&session), 8192)
+            {
+                peek.terminal_tail = sessions::peek::screen_tail(&raw, 3);
+            }
+        }
+        Ok(peek)
     }
 
     pub fn running_work(&self) -> RunningWork {

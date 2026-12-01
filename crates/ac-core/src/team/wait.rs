@@ -332,6 +332,8 @@ mod tests {
             last_agent_text: text.map(str::to_owned),
             last_error: error.map(str::to_owned),
             last_notice: None,
+            last_turn_completed: None,
+            terminal_tail: Vec::new(),
         }
     }
 

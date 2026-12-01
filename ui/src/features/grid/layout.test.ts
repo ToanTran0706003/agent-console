@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { SessionState } from "../../bindings/SessionState";
 import { mkSession } from "../../test/factories";
-import { filterGrid, gridColumns } from "./layout";
+import { filterGrid, GAP, gridColumns, gridColumnsFor } from "./layout";
 
 // S-SV-1
 test("grid_columns_by_count", () => {
@@ -62,15 +62,12 @@ test("filterGrid does not reorder or change the list it is given", () => {
 });
 
 // S-VI-9, S-VI-11
-test("columns_never_under_340px", async () => {
-  const layout = await import("./layout");
-  // Assert the new public interface exists before calling it: RED is an assertion, never an import error.
-  const { gridColumnsFor, GAP } = layout as typeof layout & { gridColumnsFor?: (n: number, width: number) => number; GAP?: number };
+test("columns_never_under_340px", () => {
   expect(gridColumnsFor).toBeTypeOf("function");
   expect(GAP).toBe(12);
-  for (const [n, width, expected] of [[1, 340, 1], [4, 691, 1], [4, 692, 2], [9, 1043, 2], [9, 1044, 3], [16, 1396, 4], [30, 1748, 5], [30, 960, 2], [30, 1280, 3], [30, 1440, 4], [4, 200, 1], [0, 960, 2]]) {
-    const columns = gridColumnsFor!(n!, width!);
+  for (const [n, width, expected] of [[1, 340, 1], [4, 691, 1], [4, 692, 2], [9, 1043, 2], [9, 1044, 3], [16, 1396, 4], [30, 1748, 5], [30, 960, 2], [30, 1280, 3], [30, 1440, 4], [4, 200, 1], [0, 960, 2]] as const) {
+    const columns = gridColumnsFor(n, width);
     expect(columns, `${n} panes / ${width}px`).toBe(expected);
-    if (width! >= 340) expect((width! - 12 * (columns - 1)) / columns).toBeGreaterThanOrEqual(340);
+    if (width >= 340) expect((width - GAP * (columns - 1)) / columns).toBeGreaterThanOrEqual(340);
   }
 });

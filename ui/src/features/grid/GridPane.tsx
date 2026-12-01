@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent, type Ref } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { Session } from "../../bindings/Session";
 import type { SessionPeek } from "../../bindings/SessionPeek";
-import { useT } from "../../i18n";
+import { formatDateTime, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
@@ -10,6 +10,9 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { agentError } from "../chat/group";
+import { TurnReceipt } from "../chat/TurnReceipt";
+import { useProjects } from "../../state/projects";
+import { useHosts } from "../../state/hosts";
 import { stateKey, statusVisual, teamLine, type TeamCounts } from "../sidebar/status";
 import { composing } from "../../ui/hotkeys";
 import "../sidebar/cards.css";
@@ -23,7 +26,7 @@ const plain = (markdown: string) => markdown.replace(/```[\w-]*/g, "").replace(/
 /**
  * One session of the split view (S-SV-3), small enough to read at a glance: its title and state; one block for what it
  * needs (the permission it waits for, else its error, else its last words); Allow and Deny when something is asked; and a
- * reply box that is always there. The keys that move between panes and answer them are `SplitView`'s.
+ * reply line. The keys that move between panes and answer them are `SplitView`'s.
  */
 export function GridPane(props: {
   session: Session;
@@ -39,6 +42,8 @@ export function GridPane(props: {
   const { session: s, peek, team, selected, onSelect, onOpen, onAnswer, inputRef } = props;
   const t = useT();
   const api = useApi();
+  const project = useProjects(state => state.projects.find(project => project.id === s.project_id)?.name);
+  const host = useHosts(state => state.hosts.find(host => host.id === s.host_id)?.name);
   const [text, setText] = useState("");
   const sending = useRef(false);
   const pending = peek?.pending_permission ?? null;
@@ -108,33 +113,46 @@ export function GridPane(props: {
     <div role="group" aria-label={s.title} className={`gp${selected ? " sel" : ""}${quiet ? " quiet" : ""}`} data-session-id={s.id} data-selected={selected} onPointerDown={onSelect}>
       <div className="gp-head">
         <Tooltip content={`${s.title} · ${s.worktree?.branch ?? s.cwd}`}>
-          <button type="button" className="btn btn-ghost btn-xs gp-title" onClick={onOpen}><span>{s.title}</span></button>
+          <button type="button" className="btn btn-ghost btn-xs gp-title" onClick={onOpen}>
+            {selected ? <span className="gp-pointer" aria-hidden="true">›</span> : null}<span>{s.title}</span>
+          </button>
         </Tooltip>
+        <span className="gp-meta"><Icon name={s.agent === "blank" ? "terminal" : "bot"} size={12} />
+          {t(s.agent === "blank" ? "look12.shell" : s.agent === "claude" ? "status.provider.claude" : "status.provider.codex")} · {project ?? s.project_id}
+          {s.host_id === "local" ? null : <> · {host ?? s.host_id}</>}
+        </span>
         <span className={`gp-chip ${visual}`}>
           <StateGlyph visual={visual} size={12} />
           {t(stateKey(s.state))}
+          <time dateTime={s.updated_at} title={formatDateTime(s.updated_at)}>{formatDateTime(s.updated_at).slice(-5)}</time>
         </span>
         {counts ? <span className="gp-team">{counts}</span> : null}
       </div>
       {quiet || need === null ? null : <div className={`gp-need${pending ? " perm" : ""}`}>{need}</div>}
+      {s.mode === "terminal" && s.agent === "blank" && peek?.terminal_tail?.length ? <div className="gp-terminal" translate="no">
+        {peek.terminal_tail.slice(-3).map((line, i) => <div key={i}>{line}</div>)}
+      </div> : null}
+      {peek?.last_turn_completed ? <TurnReceipt block={{ kind: "receipt", item: peek.last_turn_completed, commands: 0, files: 0, added: 0, removed: 0 }} /> : null}
       <div className="gp-act">
         {pending ? (
           <div className="gp-btns">
             <button type="button" className="btn btn-default btn-xs gp-btn ok" onClick={() => onAnswer({ type: "allow" })}>
               {t(pending.risky ? "needs.openToAllow" : "perm.allow")}
+              <kbd className="kbd" aria-hidden="true">A</kbd>
             </button>
             <button type="button" className="btn btn-outline btn-xs gp-btn no" onClick={() => onAnswer({ type: "deny", reason: null })}>
               {t("perm.deny")}
+              <kbd className="kbd" aria-hidden="true">D</kbd>
             </button>
           </div>
         ) : null}
         {typeable ? <input
           ref={inputRef}
-          className="input input-compact gp-reply"
+          className={`${selected ? "input input-compact" : "gp-reply-line"} gp-reply`}
           type="text"
           value={text}
           aria-label={t("grid.replyTo", { title: s.title })}
-          placeholder={t(chat ? "grid.reply" : "grid.typeTerminal")}
+          placeholder={t(selected ? chat ? "grid.reply" : "grid.typeTerminal" : "look12.reply")}
           onChange={e => setText(e.target.value)}
           onKeyDown={onKeyDown}
           onFocus={onSelect}

@@ -268,6 +268,66 @@ pub(crate) fn truncate_summary(text: &str) -> String {
     text.chars().take(SUMMARY_CHARS).collect()
 }
 
+/// Last nonblank lines of raw shell output; control sequences are discarded without a screen model.
+// shortcut: cursor-addressed agent TUIs have no tail; a VT parser requires an approved architecture change.
+pub fn screen_tail(raw: &str, max: usize) -> Vec<String> {
+    if max == 0 {
+        return Vec::new();
+    }
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\x1b' => match chars.next() {
+                Some('[') => {
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(kind @ (']' | 'P' | '_' | '^' | 'X')) => {
+                    while let Some(next) = chars.next() {
+                        if (kind == ']' && next == '\x07')
+                            || (next == '\x1b' && chars.peek() == Some(&'\\'))
+                        {
+                            if next == '\x1b' {
+                                chars.next();
+                            }
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\n' => {
+                let text = line.trim_end();
+                if !text.is_empty() {
+                    lines.push(text.chars().take(200).collect());
+                    if lines.len() > max {
+                        lines.remove(0);
+                    }
+                }
+                line.clear();
+            }
+            '\r' if chars.peek() != Some(&'\n') => line.clear(),
+            '\x08' => {
+                line.pop();
+            }
+            ch if !ch.is_control() => line.push(ch),
+            _ => {}
+        }
+    }
+    let text = line.trim_end();
+    if !text.is_empty() {
+        lines.push(text.chars().take(200).collect());
+        if lines.len() > max {
+            lines.remove(0);
+        }
+    }
+    lines
+}
 /// What a split view pane shows of a session, from the tail of its transcript (pure).
 /// - the pending permission is the newest request with no answer after it;
 /// - `last_agent_text` is the newest text of the agent;
@@ -275,16 +335,13 @@ pub(crate) fn truncate_summary(text: &str) -> String {
 /// - `last_notice` is the text of the newest notice, whatever came after it, except that a notice that the worker waited for
 ///   the user (`notice.team_trust`, `notice.team_open_terminal`) is stale once a request for a permission or a message of
 ///   the user follows it: it is skipped, and an older notice shows as it would without it.
-// Neutral T12 RED seam; implementation follows the observed assertion failure.
-pub fn screen_tail(_raw: &str, _max: usize) -> Vec<String> {
-    Vec::new()
-}
 pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -> SessionPeek {
     let mut answered = HashSet::new();
     let mut pending_permission = None;
     let mut last_agent_text = None;
     let mut last_error = None;
     let mut last_notice = None;
+    let mut last_turn_completed = None;
     let mut user_spoke_after = false; // a `UserMessage` is newer than the item being looked at
     let mut turn_after = false; // a request for a permission or a `UserMessage` is newer than the item being looked at
     for item in items.iter().rev() {
@@ -323,6 +380,11 @@ pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -
             {
                 last_notice = Some(text.clone());
             }
+            AgentEvent::TurnCompleted { .. }
+                if last_turn_completed.is_none() && !user_spoke_after =>
+            {
+                last_turn_completed = Some(item.clone());
+            }
             AgentEvent::UserMessage { .. } => user_spoke_after = true,
             _ => {}
         }
@@ -337,6 +399,8 @@ pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -
         last_agent_text,
         last_error,
         last_notice,
+        last_turn_completed,
+        terminal_tail: Vec::new(),
     }
 }
 
@@ -1127,38 +1191,96 @@ mod tests {
     // S-VI-11, S-SV-3
     #[test]
     fn peek_keeps_the_last_finished_turn() {
-        let first = item(1, AgentEvent::TurnCompleted {
-            duration_ms: Some(112000), input_tokens: Some(18000), output_tokens: Some(412), cost_usd: Some(0.09),
-        });
-        let second = item(2, AgentEvent::TurnCompleted {
-            duration_ms: None, input_tokens: None, output_tokens: Some(10), cost_usd: None,
-        });
+        let first = item(
+            1,
+            AgentEvent::TurnCompleted {
+                duration_ms: Some(112000),
+                input_tokens: Some(18000),
+                output_tokens: Some(412),
+                cost_usd: Some(0.09),
+            },
+        );
+        let second = item(
+            2,
+            AgentEvent::TurnCompleted {
+                duration_ms: None,
+                input_tokens: None,
+                output_tokens: Some(10),
+                cost_usd: None,
+            },
+        );
         let items = vec![first, second.clone()];
         let peek = serde_json::to_value(peek_from_items("s", Path::new(r"C:\W"), &items)).unwrap();
-        assert_eq!(peek["last_turn_completed"], serde_json::to_value(&second).unwrap());
+        assert_eq!(
+            peek["last_turn_completed"],
+            serde_json::to_value(&second).unwrap()
+        );
         assert_eq!(peek["terminal_tail"], serde_json::json!([]));
         let mut newer_user = items;
-        newer_user.push(item(3, AgentEvent::UserMessage { text: "next".into(), attachments: vec![], steered: false }));
-        let peek = serde_json::to_value(peek_from_items("s", Path::new(r"C:\W"), &newer_user)).unwrap();
+        newer_user.push(item(
+            3,
+            AgentEvent::UserMessage {
+                text: "next".into(),
+                attachments: vec![],
+                steered: false,
+            },
+        ));
+        let peek =
+            serde_json::to_value(peek_from_items("s", Path::new(r"C:\W"), &newer_user)).unwrap();
         assert!(peek["last_turn_completed"].is_null());
-        assert!(serde_json::to_value(peek_from_items("s", Path::new(r"C:\W"), &[])).unwrap()["last_turn_completed"].is_null());
+        assert!(
+            serde_json::to_value(peek_from_items("s", Path::new(r"C:\W"), &[])).unwrap()
+                ["last_turn_completed"]
+                .is_null()
+        );
     }
 
     // S-VI-11, S-SV-3
     #[test]
     fn screen_tail_strips_escapes_and_keeps_last_three() {
         let cases: Vec<(String, usize, Vec<String>)> = vec![
-            ("old\n\x1b[31mred\x1b[0m\nsecond\r\nlast  \n".into(), 3, vec!["red".into(), "second".into(), "last".into()]),
-            ("\x1b]0;title\x07one\n\x1b]0;title\x1b\\two".into(), 3, vec!["one".into(), "two".into()]),
-            ("\x1bPsecret\x1b\\\x1b_hidden\x1b\\\x1b^private\x1b\\\x1bXignored\x1b\\visible".into(), 3, vec!["visible".into()]),
-            ("10%\r100%\nabc\x08d\n\n \nlast\x00\x07".into(), 3, vec!["100%".into(), "abd".into(), "last".into()]),
-            ("\x1b7saved\x1b8\nẫm\nend".into(), 3, vec!["saved".into(), "ẫm".into(), "end".into()]),
-            (format!("{}\nlast", "ẫ".repeat(205)), 3, vec!["ẫ".repeat(200), "last".into()]),
-            ("one\ntwo\nthree\nfour".into(), 3, vec!["two".into(), "three".into(), "four".into()]),
+            (
+                "old\n\x1b[31mred\x1b[0m\nsecond\r\nlast  \n".into(),
+                3,
+                vec!["red".into(), "second".into(), "last".into()],
+            ),
+            (
+                "\x1b]0;title\x07one\n\x1b]0;title\x1b\\two".into(),
+                3,
+                vec!["one".into(), "two".into()],
+            ),
+            (
+                "\x1bPsecret\x1b\\\x1b_hidden\x1b\\\x1b^private\x1b\\\x1bXignored\x1b\\visible"
+                    .into(),
+                3,
+                vec!["visible".into()],
+            ),
+            (
+                "10%\r100%\nabc\x08d\n\n \nlast\x00\x07".into(),
+                3,
+                vec!["100%".into(), "abd".into(), "last".into()],
+            ),
+            (
+                "\x1b7saved\x1b8\nẫm\nend".into(),
+                3,
+                vec!["saved".into(), "ẫm".into(), "end".into()],
+            ),
+            (
+                format!("{}\nlast", "ẫ".repeat(205)),
+                3,
+                vec!["ẫ".repeat(200), "last".into()],
+            ),
+            (
+                "one\ntwo\nthree\nfour".into(),
+                3,
+                vec!["two".into(), "three".into(), "four".into()],
+            ),
             ("\n  \n".into(), 3, vec![]),
             ("one".into(), 0, vec![]),
+            ("visible\x1b]unfinished".into(), 3, vec!["visible".into()]),
         ];
         for (raw, max, expected) in cases {
             assert_eq!(screen_tail(&raw, max), expected, "raw={raw:?}");
         }
-    }}
+    }
+}

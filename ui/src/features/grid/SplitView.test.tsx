@@ -29,7 +29,7 @@ test("grid pages panes and peeks while preserving full counts and focusing the n
   const { user } = await renderGrid(api);
   expect(await panes()).toHaveLength(24);
   expect(api.calls.filter(c => c.name === "sessionPeek")).toHaveLength(24);
-  expect(screen.getByText("30 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
+  expect(screen.getByLabelText("30 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Tất cả/ })).toHaveTextContent("30");
   await user.click(screen.getByRole("button", { name: "Hiện thêm 6 phiên" }));
   const list = await panes();
@@ -38,7 +38,7 @@ test("grid pages panes and peeks while preserving full counts and focusing the n
   expect(list[24]).toHaveAttribute("data-selected", "true");
   expect(api.calls.filter(c => c.name === "sessionPeek")).toHaveLength(30);
   expect(screen.queryByRole("button", { name: /Hiện thêm/ })).toBeNull();
-  expect(screen.getByText("30 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
+  expect(screen.getByLabelText("30 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /^Đang chạy/ }));
   await user.click(screen.getByRole("button", { name: /^Tất cả/ }));
   expect(await panes()).toHaveLength(24);
@@ -328,7 +328,7 @@ test("a pane shows its title and the state of its session, and is named after it
 test("the top bar counts the live sessions, the pills count their kinds and say which one is on", async () => {
   const { user } = await renderGrid();
   await panes();
-  expect(screen.getByText("9 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
+  expect(screen.getByLabelText("9 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
   const pill = (name: RegExp) => screen.getByRole("button", { name });
   expect(pill(/^Tất cả/)).toHaveTextContent("9");
   expect(pill(/^Tất cả/)).toHaveAttribute("aria-pressed", "true");
@@ -421,6 +421,8 @@ test("a running terminal session's pane types the line into its terminal", async
   api.sessions.find(s => s.id === "s-sleep")!.state = "waiting_input";
   const { user } = await renderGrid(api);
   const box = within(paneOf(await panes(), "s-sleep")).getByRole("textbox");
+  expect(box).toHaveAttribute("placeholder", "› Trả lời…");
+  await user.click(box);
   expect(box).toHaveAttribute("placeholder", "Gõ vào terminal…");
   await user.type(box, "ls -la{Enter}");
   expect(api.calls.filter(c => c.name === "ptyWrite").map(c => c.args)).toEqual([["s-sleep", "ls -la\r"]]);
@@ -505,7 +507,7 @@ test("the host that is picked in the sidebar narrows the panes", async () => {
   await renderGrid(api);
   act(() => useUi.getState().setHostFilter("wsl:Ubuntu"));
   expect((await panes()).map(p => p.dataset.sessionId)).toEqual(["s-run"]);
-  expect(screen.getByText("1 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
+  expect(screen.getByLabelText("1 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
 });
 
 test("with no session at all the grid says so", async () => {
@@ -513,7 +515,7 @@ test("with no session at all the grid says so", async () => {
   api.sessions.length = 0;
   await renderGrid(api);
   expect(screen.queryByRole("group")).toBeNull();
-  expect(screen.getByText("0 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
+  expect(screen.getByLabelText("0 phiên đang hoạt động cùng lúc")).toBeInTheDocument();
   expect(screen.getByText("Không có phiên nào ở nhóm này.")).toBeInTheDocument();
 });
 
@@ -534,12 +536,12 @@ test("the Split view button of the sidebar shows the grid in place of the chat, 
   renderWithApi(<App />, api);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: /Xem song song/ }));
-  await screen.findByText("9 phiên đang hoạt động cùng lúc");
+  await screen.findByLabelText("9 phiên đang hoạt động cùng lúc");
   expect(document.querySelectorAll(".gridv [role=group]")).toHaveLength(9); // the sidebar has groups of its own
   expect(screen.queryByText(/Chọn một phiên bên trái/)).toBeNull();
   await user.keyboard("o");
   expect(useUi.getState().view).toBe("chat");
-  expect(screen.queryByText(/phiên đang hoạt động cùng lúc/)).toBeNull();
+  expect(screen.queryByLabelText(/phiên đang hoạt động cùng lúc/)).toBeNull();
   expect(await screen.findByRole("heading", { name: "Đẩy nhánh lên remote" })).toBeInTheDocument();
 });
 
@@ -628,7 +630,8 @@ test("split_pane_layout_guard", () => {
   expect(line).toMatch(/line-height:\s*16px/);
   for (const declaration of [/min-width:\s*0\b/, /overflow-x:\s*clip/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) expect(line).toMatch(declaration);
   expect(line).not.toMatch(/(?:^|[;\s])overflow:\s*hidden/);
-  expect(css).toMatch(/\.gp-head\s*\{[^}]*flex-direction:\s*column/);
+  expect(css).toMatch(/\.gp-head\s*\{[^}]*display:\s*grid/);
+  expect(line).toMatch(/grid-column:\s*1\s*\/\s*-1/);
   // what spec.test.tsx measures on the same sheet (S-SV-1) must not move: a pane is 88 px high at least, its chip one 16 px line,
   // its text clamps at three lines, its reply box sits at the foot
   expect(css).toMatch(/\.gp\s*\{[^}]*min-height:\s*88px;/);

@@ -10,7 +10,7 @@ import { GridPane } from "./GridPane";
 
 beforeEach(() => setLanguage("vi"));
 const session = mkSession({ id: "pane", title: "Pane", state: "waiting_input", mode: "chat", agent: "claude" });
-const basePeek: SessionPeek = { session_id: "pane", pending_permission: null, last_agent_text: null, last_error: null, last_notice: null };
+const basePeek: SessionPeek = { session_id: "pane", pending_permission: null, last_agent_text: null, last_error: null, last_notice: null, last_turn_completed: null, terminal_tail: [] };
 const noop = () => {};
 const props = { session, peek: basePeek, selected: true, onSelect: noop, onOpen: noop, onAnswer: noop, inputRef: null };
 

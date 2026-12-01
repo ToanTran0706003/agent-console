@@ -41,24 +41,14 @@
   font-variant-numeric: tabular-nums;
 }
 .gf[aria-pressed="true"] {
-  background: var(--accent);
+  background: var(--hover-fill);
+  box-shadow: inset 0 0 0 1px var(--ring);
   font-weight: 600;
 }
-.gf .d {
-  display: inline-block;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.gf .d.need {
-  background: var(--agent-question);
-}
-.gf .d.running {
-  background: var(--agent-working);
-}
-.gf .d.sleeping {
-  background: var(--muted-foreground);
+.gkey-hints {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
 }
 .gbar > .tooltip-trigger {
   margin-left: auto;
@@ -86,21 +76,21 @@
   min-height: 88px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--card);
   color: var(--card-foreground);
 }
 .gp.sel {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  background: var(--sidebar-accent);
+  box-shadow: inset 0 0 0 1px var(--ring);
 }
 /* the title has the whole first line and the state the line under it, so a narrow pane still tells sessions apart (C1);
    the ghost title button reaches into the padding, so its text lines up with the state, the preview and the reply box */
 .gp-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   flex: none;
-  flex-direction: column;
-  padding: 8px 4px 4px;
+  padding: 8px 4px;
 }
 .gp-head > .tooltip-trigger {
   min-width: 0;
@@ -120,6 +110,7 @@
   white-space: nowrap;
 }
 .gp-chip {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -129,20 +120,38 @@
   line-height: 16px;
   white-space: nowrap;
 }
-.gp-chip.work {
-  color: var(--agent-working);
+.gp-chip time {
+  margin-left: auto;
+  font: 400 11px/16px var(--font-mono);
 }
-.gp-chip.attention {
-  color: var(--agent-question-text);
+.gp-meta {
+  align-self: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 8px;
+  color: var(--muted-foreground);
+  font: 400 11px/16px var(--font-mono);
 }
-.gp-chip.fail {
-  color: var(--destructive-text);
+.gp-meta svg { vertical-align: -2px; margin-right: 4px; }
+.gp-pointer { color: var(--foreground); flex: none; }
+.gp > .turn-receipt {
+  margin: 8px 12px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.gp-chip.done {
-  color: var(--status-success);
+.gp-terminal {
+  margin: 4px 12px;
+  padding: 6px 8px;
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
+  font: 400 12px/18px var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 /* a lead's "n worker · m cần bạn": one more 16 px line under the state, which ellipsizes instead of wrapping */
 .gp-team {
+  grid-column: 1 / -1;
   min-width: 0;
   padding: 0 8px;
   overflow-x: clip;
@@ -179,6 +188,9 @@
   overflow-wrap: anywhere;
 }
 .gp-err {
+  display: block;
+  border-left: 2px solid var(--destructive);
+  padding-left: 8px;
   color: var(--destructive-text);
 }
 .gp-tool {
@@ -196,7 +208,7 @@
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--muted);
+  background: var(--code-surface);
   font: 400 12px/18px var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -216,6 +228,17 @@
 .gp-reply {
   width: 100%;
 }
+.gp-reply-line {
+  height: var(--h-field-compact);
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding-inline: var(--space-2);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+}
+.gp-reply-line::placeholder { color: var(--muted-foreground); }
 /* in the reply box's place, as wide and as tall, reading from the left like the box: the two kinds of pane line up */
 .btn.gp-open {
   width: 100%;
