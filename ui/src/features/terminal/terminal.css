@@ -4,6 +4,8 @@
 /* The terminal body keeps its original layout and terminal colour pair. */
 .term {
   position: relative;
+  container-type: inline-size;
+  border-top: 2px solid transparent;
   isolation: isolate;
   display: flex;
   flex: 1;
@@ -17,7 +19,10 @@
 .term-host {
   flex: 1;
   min-height: 0;
-  margin: 12px 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  margin: 12px 8px 4px 20px;
 }
 
 .term-find {
@@ -53,7 +58,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.term-exit {
+.term[data-offline] .term-host { opacity: 0.6 }
+.term[data-kbd-focus] { border-top-color: var(--ring) }
+@media (forced-colors: active) {
+  .term[data-kbd-focus] { border-top-color: Highlight }
+}
+.term-reboot {
   display: flex;
   flex: none;
   align-items: center;
@@ -64,11 +74,29 @@
   color: var(--muted-foreground);
   font-size: 13px;
 }
-/* on the card, not see-through: under it is the terminal, dark in both themes (red on it was 3.59:1) */
-.term-exit.bad {
-  background: color-mix(in srgb, var(--destructive) 10%, var(--card));
-  color: var(--destructive-text);
+.term-line {
+  flex: none;
+  background: var(--background);
 }
-.term-attention {
-  box-shadow: inset 0 0 0 2px var(--ring);
+.term-line > .prompt-line { border-top: 1px solid var(--border); border-bottom: 0; }
+.term-line-note {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.term-line-note.bad { color: var(--destructive-text) }
+.term-line-note > span {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.term-line-note > button, .term-line-note > svg { flex: none }
+.term-line-note > button, .term-line-find { height: 24px }
+.term-line-find { gap: 6px }
+@container (max-width: 720px) {
+  .term-line-find > span, .term-line-find > kbd { display: none }
 }

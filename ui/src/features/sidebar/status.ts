@@ -16,8 +16,9 @@ export function statusVisual(s: Session): StatusVisual {
     case "working":
       return "work";
     case "needs_permission":
-    case "disconnected":
       return "attention";
+    case "disconnected":
+      return s.reconnect ? "idle" : "attention";
     case "waiting_input":
       return s.unread ? "attention" : "idle";
     case "error":

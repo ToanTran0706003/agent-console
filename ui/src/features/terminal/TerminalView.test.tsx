@@ -157,7 +157,7 @@ test("the terminal has 10 000 lines of scrollback, the app's monospace font and 
       scrollSensitivity: 1,
       fastScrollSensitivity: 5,
       scrollOnUserInput: true,
-      minimumContrastRatio: 3,
+      minimumContrastRatio: 4.5,
       fontFamily: "Cascadia Mono, Consolas, monospace",
       theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc", cursorAccent: "#000000" }),
     }),
@@ -213,7 +213,7 @@ test("exited_banner_and_restart", async () => {
   const { api, user } = renderWithApi(<TerminalView session={terminalSession({ state: "exited" })} />);
   // `renderWithApi` resets the stores, so the transcript is loaded after it, as opening the session does
   act(() => useTranscript.getState().load("s1", [exitItem(1, 1)]));
-  expect(await screen.findByText("Process exited (code 1)")).toBeInTheDocument();
+  expect(await screen.findByText("Exited · code 1")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Restart" }));
   expect(api.calls.filter(c => c.name === "ptyOpen")).toHaveLength(2);
   // a restarted shell starts on a clean screen, whatever modes the dead program left switched on, and takes the keys
@@ -222,7 +222,7 @@ test("exited_banner_and_restart", async () => {
   expect(screen.queryByText(/Process exited/)).toBeNull();
   // it dies again at once: that is a new exit, so the banner comes back
   act(() => useTranscript.getState().append("s1", exitItem(2, 3)));
-  expect(await screen.findByText("Process exited (code 3)")).toBeInTheDocument();
+  expect(await screen.findByText("Exited · code 3")).toBeInTheDocument();
 });
 
 // S-TM-3
@@ -230,10 +230,10 @@ test("the banner speaks the interface language and leaves out a code that does n
   setLanguage("vi");
   renderWithApi(<TerminalView session={terminalSession({ state: "error" })} />);
   act(() => useTranscript.getState().load("s1", [exitItem(1, 2)]));
-  expect(await screen.findByText("Tiến trình đã thoát (mã 2)")).toBeInTheDocument();
+  expect(await screen.findByText("Đã thoát · mã 2")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Khởi động lại" })).toBeInTheDocument();
   act(() => useTranscript.getState().load("s1", [exitItem(1, null)]));
-  expect(await screen.findByText("Tiến trình đã thoát")).toBeInTheDocument();
+  expect(await screen.findByText("Đã thoát")).toBeInTheDocument();
 });
 
 test("no banner while the process runs, even though an old exit item is in the transcript", () => {
@@ -389,14 +389,14 @@ test("pointer paste and OSC 52 follow live flags; Ctrl V remains browser-owned",
 test("automatic contrast follows the live theme; Off and Custom retain their values", async () => {
   document.documentElement.dataset.theme = "dark";
   const { api } = renderWithApi(<TerminalView session={terminalSession()} />);
-  expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ minimumContrastRatio: 3 }));
+  expect(Terminal).toHaveBeenCalledWith(expect.objectContaining({ minimumContrastRatio: 4.5 }));
   document.documentElement.dataset.theme = "light";
   await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: 4.5 }));
   for (const value of [1, 7, null]) {
     act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, min_contrast: value } }));
     await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: value ?? 4.5 }));
     document.documentElement.dataset.theme = "dark";
-    await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: value ?? 3 }));
+    await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: value ?? 4.5 }));
     document.documentElement.dataset.theme = "light";
     await waitFor(() => expect(term.options).toMatchObject({ minimumContrastRatio: value ?? 4.5 }));
   }
@@ -540,33 +540,6 @@ test("Ctrl+right-click leaves the context menu and clipboard alone", () => {
   expect(event.defaultPrevented).toBe(false);
   expect(read).not.toHaveBeenCalled();
   expect(term.paste).not.toHaveBeenCalled();
-});
-
-// S-SE-3
-test("bell notifies only when enabled and highlights until the pane is focused", async () => {
-  const notify = vi.fn(function () {});
-  Object.assign(notify, { permission: "granted" });
-  vi.stubGlobal("Notification", notify);
-  const { api, container } = renderWithApi(<TerminalView session={terminalSession()} />);
-  const bell = term.onBell.mock.calls[0]![0] as () => void;
-  act(() => bell());
-  expect(notify).not.toHaveBeenCalled();
-  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, bell_notify: true, attention_highlight: true } }));
-  act(() => bell());
-  expect(notify).toHaveBeenCalledWith("Terminal bell", { body: terminalSession().title });
-  expect(container.querySelector(".term")).toHaveClass("term-attention");
-  fireEvent.focusIn(container.querySelector(".term-host")!);
-  expect(container.querySelector(".term")).not.toHaveClass("term-attention");
-});
-
-// S-SE-3
-test("terminal completion highlights an unfocused pane without replaying old completions", () => {
-  const { api, container } = renderWithApi(<TerminalView session={terminalSession()} />);
-  act(() => useSettings.getState().set({ ...api.seed.settings, terminal: { ...api.seed.settings.terminal, attention_highlight: true } }));
-  act(() => api.emit("transcript-appended", { session_id: "s1", item: { seq: 1, at: "t", event: { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null } } }));
-  expect(container.querySelector(".term")).toHaveClass("term-attention");
-  fireEvent.focusIn(container.querySelector(".term-host")!);
-  expect(container.querySelector(".term")).not.toHaveClass("term-attention");
 });
 
 // S-GL-6 (UI_AUDIT_3 finding 2)

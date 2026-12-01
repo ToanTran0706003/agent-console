@@ -803,6 +803,8 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
 
 ### Task M20-T10 (U): Terminal view
 
+> VERIFIED (01/12/2026): CEO round 1 APPROVED `4965ae92` with required N1, review `work/ceo-phong-cach/m20-t10-review-r1.md`; N1 fixed in `e555d1c6`. Full UI before N1: 302/302 tracked files, 3763 tests PASS (184.17s), scripts 18, TRACE 323 and typecheck PASS. Valid N1 RED failed the missing-border assertion, then original + look10 terminal tests: 2 files, 63 PASS (2.58s). CEO explicitly leaves the final full rerun to the merge gate. All 104 prior successful photos and 4 N1 images/crops personally viewed, with three self-reviews in `work/m21u/m20-t10-dev.md`. N1 at 1440x900, dark/light: line top 844, bottom 876, height 32; x=800 has exactly one border at y=844 and y=876, fill at y=875 (dark border 31,34,39; light 227,230,234). Photos `screenshots/01-12/M20/T10/n1`, pixel report `work/m21u/m20-t10-n1-pixels.json`. Rows x columns at 1440: 51x162 before, 49x160 after. Existing dark-theme guard was green before implementation. Extra integration paths: `RebootDialog.tsx` only renames the maintenance banner class to preserve its existing position/appearance after terminal exit-band removal; `background/surfaces.ts` keeps the renamed banner and new line in the opaque-surface inventory. CEO accepts both that rename and Ctrl+Tab leaving the whole terminal pane. Initial out-of-order N1 attempt is excluded; valid RED2 and GREEN logs remain. No Rust/default-font change; native IME, screen-reader speech and real WSL/SSH/agent/editor launch were not tested.
+
 > NOTE (CEO visual QA 11:07, 28/11/2026): the terminal default is still Cascadia Mono, Consolas, monospace in
 > `crates/ac-core/src/settings_blocks/terminal.rs:90` and `ui/src/ipc/seed.ts:42`, so T02's bundled JetBrains Mono does
 > not reach xterm by default. Moved to T23 on 30/11/2026 (T23 handles stored values).
@@ -915,7 +917,7 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
   - `needsYou` follows by itself, so the counts, the title-bar pill and the ledger drop a session that is
     reconnecting by itself.
 
-- [ ] **Failing tests**
+- [x] **Failing tests**
   - Kept, in `TerminalView.look10.test.tsx`:
     - `terminal_has_prompt_line_below` `// S-VI-5`:
       - the last child of `.term` is `.term-line`, with host, folder and branch, and Tìm + Ctrl+F on its right;
@@ -961,7 +963,7 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
   - Every other M21 test stays green unchanged. No test selects `.term-exit`.
   - In the T10 commit, delete the `- S-VI-16:` line under "Accepted gaps" and drop `M20-T10` from the `- S-VI-5:` line
     there, then regenerate the table.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/terminal src/features/sidebar src/features/chat/ChatView src/ui/StateGlyph`
   - `node scripts/traceability.mjs`, then `node scripts/traceability.mjs --check`
   - `npm run check`. T10 is UI only, so its merge takes the fast gate.
