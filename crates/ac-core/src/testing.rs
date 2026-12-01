@@ -90,6 +90,9 @@ pub fn temp_dir() -> TestDir {
     TestDir(Some(tempfile::tempdir().unwrap()))
 }
 
+/// Transcript rows a long-session delete removes per step (S-RS-9), for the test that counts the steps.
+pub const DELETE_BATCH: usize = crate::db::sessions::DELETE_BATCH;
+
 /// Read the full transcript in sequence order without changing focus or unread state.
 pub fn transcript_items(sessions: &SessionService, id: &str) -> Vec<TranscriptItem> {
     let mut pages = Vec::new();
