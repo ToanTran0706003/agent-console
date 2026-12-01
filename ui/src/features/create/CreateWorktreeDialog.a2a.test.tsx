@@ -20,7 +20,7 @@ test.each(["claude", "codex"] as const)("missing %s blocks chat creation and key
   expect(screen.getByRole("button", { name: "Tạo" })).toBeDisabled();
   await user.keyboard("{Control>}{Enter}{/Control}");
   expect(api.calls.some(c => c.name === "sessionCreate")).toBe(false);
-  await user.click(screen.getByRole("tab", { name: "Terminal" }));
+  await user.click(screen.getByRole("radio", { name: "Terminal" }));
   expect(screen.getByRole("button", { name: "Tạo" })).toBeEnabled();
   await user.selectOptions(screen.getByLabelText("Agent"), "blank");
   expect(screen.queryByText(/chưa được cài trên máy này/)).toBeNull();

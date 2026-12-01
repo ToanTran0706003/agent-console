@@ -38,12 +38,12 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
 
   return (
     <Modal
-      title={worktree ? t("session.deleteTitle") : t("session.removeTitle")}
+      title={worktree ? t("look13.deleteSession") : t("session.removeTitle")}
       onClose={onClose}
       closeDisabled={busy}
       size="confirm"
       closeLabel={t("common.close")}
-      description={worktree ? t("session.deleteText", { path: session.cwd }) : t("session.removeText", { title: session.title, path: session.cwd })}
+      description={worktree ? t("look13.deleteText", { title: session.title, path: session.cwd }) : t("session.removeText", { title: session.title, path: session.cwd })}
       footer={
         <>
           <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={onClose}>
@@ -51,7 +51,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
           </button>
           <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void remove()}>
             <Icon name="trash" />
-            {t("session.deleteConfirm")}
+            {t(worktree ? "look13.deleteSession" : "look13.removeSession")}
           </button>
         </>
       }

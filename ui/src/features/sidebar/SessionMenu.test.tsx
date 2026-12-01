@@ -241,7 +241,7 @@ test("delete is two-step with branch checkbox", async () => {
   expect(screen.getByText(/C:\\wt\\t/)).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: /me\/t/ })).not.toBeChecked();
   await user.click(screen.getByRole("checkbox"));
-  await user.click(screen.getByRole("button", { name: /^(Xoá|Delete)$/ }));
+  await user.click(screen.getByRole("button", { name: /^(Xoá phiên|Delete session)$/ }));
   expect(api.calls.at(-1)).toMatchObject({ name: "sessionDelete", args: ["s1", true] });
 });
 
@@ -253,7 +253,7 @@ test("delete_error_is_flashed", async () => {
     </>,
   );
   api.failNext("sessionDelete", "contains modified or untracked files");
-  await user.click(screen.getByRole("button", { name: /^(Xoá|Delete)$/ }));
+  await user.click(screen.getByRole("button", { name: /^(Gỡ phiên|Remove session)$/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("modified or untracked");
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
@@ -286,11 +286,11 @@ test("delete: the text names the worktree folder, Cancel does nothing, success s
     </>,
     api,
   );
-  expect(screen.getByText(/Xoá worktree C:\\code\\project-a\\\.worktrees\\api\\tai-lieu-api\?/)).toBeInTheDocument();
+  expect(screen.getByText(/Xoá phiên “.*” và worktree C:\\code\\project-a\\\.worktrees\\api\\tai-lieu-api\?/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Huỷ" }));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(api.calls.some(c => c.name === "sessionDelete")).toBe(false);
-  await user.click(screen.getByRole("button", { name: "Xoá" }));
+  await user.click(screen.getByRole("button", { name: "Xoá phiên" }));
   expect(api.calls.at(-1)).toEqual({ name: "sessionDelete", args: ["s-a3", false] });
   expect(await screen.findByRole("status")).toHaveTextContent("Đã xoá");
   expect(onClose).toHaveBeenCalledTimes(2);
@@ -308,7 +308,7 @@ test("delete with the branch box ticked says when the branch was kept", async ()
     api,
   );
   await user.click(screen.getByRole("checkbox"));
-  await user.click(screen.getByRole("button", { name: "Xoá" }));
+  await user.click(screen.getByRole("button", { name: "Xoá phiên" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Giữ lại nhánh: chưa merge hết");
 });
 
@@ -317,7 +317,7 @@ test("a session without a worktree (a folder project) is only taken out of the a
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByText(/C:\\notes/)).toBeInTheDocument();
   expect(screen.getByText(/giữ nguyên/)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Xoá" }));
+  await user.click(screen.getByRole("button", { name: "Gỡ phiên" }));
   expect(api.calls.at(-1)).toMatchObject({ name: "sessionDelete", args: ["s1", false] });
 });
 
@@ -342,7 +342,7 @@ test("through the menu: Delete… opens the confirmation", async () => {
   const { user } = renderWithApi(<SessionMenu session={s} x={5} y={5} onClose={onClose} />, api);
   await user.click(screen.getByRole("menuitem", { name: "Xoá…" }));
   expect(screen.queryByRole("menu")).toBeNull();
-  expect(screen.getByRole("dialog", { name: "Xoá worktree" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Xoá phiên" })).toBeInTheDocument();
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -361,7 +361,7 @@ test("right click on a card in the app opens its menu at the pointer; Pin moves 
   await waitFor(() => expect(card().querySelector("svg")).not.toBeNull()); // the pin shows
   fireEvent.contextMenu(card(), { clientX: 120, clientY: 160 });
   await user.click(await screen.findByRole("menuitem", { name: "Xoá…" }));
-  await user.click(screen.getByRole("button", { name: "Xoá" }));
+  await user.click(screen.getByRole("button", { name: "Xoá phiên" }));
   await waitFor(() => expect(document.querySelector('[data-session-id="s-run"]')).toBeNull());
   expect(useUi.getState().currentSessionId).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();

@@ -81,7 +81,7 @@ test("field: Agent → agent", async () => {
 // S-CW-4
 test("field: Mode → mode", async () => {
   const { api, user } = await openDialog();
-  await user.click(screen.getByRole("tab", { name: "Terminal" }));
+  await user.click(screen.getByRole("radio", { name: "Terminal" }));
   await submit(user);
   expect(lastCreate(api).mode).toBe("terminal");
 });
@@ -89,7 +89,7 @@ test("field: Mode → mode", async () => {
 test("field: Blank Terminal forces terminal and hides mode", async () => {
   const { api, user } = await openDialog();
   await user.selectOptions(screen.getByLabelText("Agent"), "blank");
-  expect(screen.queryByRole("tab", { name: "Terminal" })).toBeNull();
+  expect(screen.queryByRole("radio", { name: "Terminal" })).toBeNull();
   await submit(user);
   expect(lastCreate(api)).toMatchObject({ agent: "blank", mode: "terminal" });
 });
@@ -182,7 +182,7 @@ test("the form follows the settings: default agent and form, and the project tha
   api.seed.settings.default_mode = "terminal";
   await openDialog({ projectId: "c" }, api);
   expect((screen.getByLabelText("Agent") as HTMLSelectElement).value).toBe("codex");
-  expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("radio", { name: "Terminal" })).toHaveAttribute("aria-checked", "true");
   expect((screen.getByLabelText(/^Dự án/) as HTMLSelectElement).value).toBe("c");
   // the default agent is not offered as "Set as default" again
   expect(screen.queryByLabelText(/Đặt làm mặc định/)).toBeNull();
@@ -191,7 +191,7 @@ test("the form follows the settings: default agent and form, and the project tha
 // S-CW-7
 test("success: the session is stored, opened, its project expanded, the dialog closed, and the mode remembered", async () => {
   const { api, user } = await openDialog({ projectId: "b" });
-  await user.click(screen.getByRole("tab", { name: "Terminal" }));
+  await user.click(screen.getByRole("radio", { name: "Terminal" }));
   await submit(user);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const created = Object.values(useSessions.getState().byId).find(s => s.id.startsWith("new-s-"))!;
@@ -324,7 +324,7 @@ test("English: the same fields, labelled in English", async () => {
   const { user } = await openDialog();
   expect(screen.getByRole("dialog", { name: "New session" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Smart" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("tab", { name: "Chat" })).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: "Chat" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Advanced/ }));
   expect(screen.getByLabelText("Parent session")).toBeInTheDocument();
   expect(screen.getByPlaceholderText("feature/my-branch")).toBeInTheDocument();
@@ -357,12 +357,13 @@ test("the dialog is a 480 px form modal", async () => {
   expect(screen.getByRole("dialog")).toHaveStyle({ width: "480px" });
 });
 
-// S-CW-3, S-CW-4: both mode pickers share the segmented tab pattern and roving focus.
-test("P7 uses segmented tabs and primitive native fields", async () => {
+// S-CW-3, S-CW-4: naming uses tabs; session mode uses the shared segmented control.
+test("P7 uses naming tabs, segmented session mode and primitive native fields", async () => {
   const { user } = await openDialog();
   const lists = screen.getAllByRole("tablist");
-  expect(lists).toHaveLength(2);
+  expect(lists).toHaveLength(1);
   for (const list of lists) expect(list).toHaveClass("tabs", "tabs-sm");
+  expect(screen.getByRole("radiogroup")).toHaveClass("settings-segmented");
   expect(screen.getByLabelText(/^Dự án/)).toHaveClass("select");
   expect(nameInput()).toHaveClass("input");
   const smart = screen.getByRole("tab", { name: "Thông minh" });
