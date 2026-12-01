@@ -111,7 +111,7 @@ file); each is binding:
 - **Logging:** every action writes one `ops_log` line (M13-T03) with fixed action and outcome keys, counts and sizes. Never
   a path, a password, typed text, a command line or terminal output. Each security task greps its diff for logging of
   `pty_write` data, paths or command lines.
-- **UI:** no browser `alert`, `confirm` or `prompt`. Every string goes through `t()` with vi and en keys. No "Orca" in any
+- **UI:** no browser `alert`, `confirm` or `prompt`. Every string goes through `t()` with vi and en keys. No reference-app name in any
   string, name or comment that M14 adds.
 - **Windows target:** `std::path::PathBuf`, never string-joined paths; spawn with `CREATE_NO_WINDOW`; long processes sit in
   a `JobGuard`, so they die with the app.

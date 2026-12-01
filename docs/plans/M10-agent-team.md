@@ -67,7 +67,7 @@ Vitest. Windows `curl.exe` (System32) is the hook transport in terminal form.
   - Write-capable or bypass choices are red and take two presses (S-PM-2 pattern).
   - Risky permissions (`PendingPermission.risky`) are never answered from a small tile or the queue's `A`: they open the
     session.
-- The word "Orca" never appears in UI strings, MCP server names or tool descriptions. The MCP server name is `ac_team`.
+- The reference app's name never appears in UI strings, MCP server names or tool descriptions. The MCP server name is `ac_team`.
 - Out of scope, do not build: push/PR/CI, a resource manager, ports, listing existing worktrees, depth-2 teams, Codex hooks.
 - Traceability (`npm run check` runs `scripts/traceability.mjs --check`):
   - T00 adds every S-TEAM id with an "Accepted gap: planned in M10-Tnn" line;
@@ -497,7 +497,7 @@ pub const SERVER_NAME: &str = "ac_team";
   - calls `ops`;
   - returns `{content:[{type:"text",text:<compact json>}],isError:false}`;
   - turns an op error into `isError:true` with the message.
-- Descriptions are plain English and never mention "Orca".
+- Descriptions are plain English and never mention the reference app.
 
 - [x] **Failing tests:**
   - `// S-TEAM-5` `initialize_list_call_round_trip` (from the T09 fixture requests);

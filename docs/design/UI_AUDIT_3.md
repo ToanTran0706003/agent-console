@@ -190,17 +190,17 @@ These pairs stay under their minimum, and the UI does not draw them:
 - **Esc:**
   - Palette, menus, the usage popover, the delete dialog and tooltips close the top layer and return focus to their trigger.
   - Settings clears its search before it closes.
-  - **Kept by spec:** with a tooltip showing on a focused trigger, Esc closes the owning dialog or Settings in one press. S-SE-2 and its W0 test fix this for Settings, and dialogs follow it. Orca (Radix) closes the tooltip first, which costs keyboard users a second press.
+  - **Kept by spec:** with a tooltip showing on a focused trigger, Esc closes the owning dialog or Settings in one press. S-SE-2 and its W0 test fix this for Settings, and dialogs follow it. The reference app (Radix) closes the tooltip first, which costs keyboard users a second press.
 - **Target size (WCAG 2.5.8):** no pointer target under 24×24 px has another target within its 24 px circle.
-- **Input and border edges** are 1.26:1 in light and 1.47–1.57:1 in dark. `DESIGN_SYSTEM.md` §2 lists them under "known limits, accepted" (Orca values). A field is identified by its label and fill, and controls whose only shape is an edge use `--control-border` (3.03–4.18:1).
+- **Input and border edges** are 1.26:1 in light and 1.47–1.57:1 in dark. `DESIGN_SYSTEM.md` §2 lists them under "known limits, accepted" (reference-app values). A field is identified by its label and fill, and controls whose only shape is an edge use `--control-border` (3.03–4.18:1).
 - **The warning dot and bar** (`--status-warning` `#ca8a04`, 2.44–2.94:1 in light) always sit next to the percentage they mark.
 - **C9:**
   - The 19 transitions animate only colour, background, border colour, box-shadow and opacity, plus `transform` for chevron rotation and the switch thumb.
-  - The 11 animations are spinners, 200 ms enter fades, the modal and palette 95 → 100 % zoom (Orca), and the toast's 8 px rise.
+  - The 11 animations are spinners, 200 ms enter fades, the modal and palette 95 → 100 % zoom (the reference app), and the toast's 8 px rise.
   - Nothing animates layout.
   - The modal's script-driven exit already checks `prefers-reduced-motion`.
   - Two state rules change more than colour:
-    - selected rows use weight 600, which is in the `DESIGN_SYSTEM.md` state table (Orca);
+    - selected rows use weight 600, which is in the `DESIGN_SYSTEM.md` state table (the reference app);
     - a session card shows its branch on hover inside its fixed 28 px box (measured: no height change on any of 8 cards).
 
 ## Result
