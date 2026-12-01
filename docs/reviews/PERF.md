@@ -890,3 +890,108 @@ rule "a light run must meet every budget" would fail on five of the seven gated 
 Pending: one exclusive block, the window activated, `MODE=freeze MINUTES=10` three times back to back on the saved
 `exe-main-6de843cb`, assembled into `baseline.json`, with the frame-interval distribution of each run and the bimodality verdict
 (CEO F1) before any step targets frames.
+
+## M24 profile of the window under the freeze load (02/12/2026)
+
+Part of M24-T02a (`docs/plans/M24-no-freeze-2.md`). Question: what fills the window's main thread when the freeze load runs? Raw data:
+`profiled-main-6de843cb-profile.json` (the CPU profile, the metrics, the long animation frames) and `profiled-main-6de843cb.json` (the soak that
+carried it), in the dossier. **Status: the CPU profile is read and ranked below; the counts of window messages, IPC calls and channel messages
+are empty in this run (a bug of the probe, fixed in `1736eed0`) and come with the next profiled run.**
+
+### The run
+
+| Item | Value |
+|---|---|
+| Soak | the unchanged `tools/e2e-soak.mjs` (SHA-256 `D645E101…CD298`), `MODE=freeze MINUTES=10 CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`, one app start, 02:15–02:25 on 02/12, in an exclusive slot |
+| Build | main `6de843cb`, release, UI bundle unminified with source maps (`npm --prefix ui run build -- --sourcemap --minify false`), `agent-console.exe` SHA-256 `2641D83A…BEDBE`; the app code and the Rust side are the baseline's |
+| Window | activated (the foreground window): page `visible`, focus true, 1280 × 800, device pixel ratio 1, 144 Hz display |
+| Profile | `tools/e2e-profile.mjs MODE=profile AT=60 SECONDS=20`: load second 60.0, 20 s, CDP `Profiler` (200 µs asked, one sample per 0.65 ms delivered: 30 854 samples), `Performance.getMetrics` before and after |
+| Observers | the profiler, and W4's Network capture at load second 130 (M-R2). They do not overlap, but the run is a **diagnosis, never a baseline run** |
+
+### What the main thread did
+
+| Reading | Value |
+|---|---|
+| Busy (not idle) | **99.7%** of 20.2 s sampled; idle 66 ms. `Performance.getMetrics`: main-thread tasks 99.6% of 21.8 s |
+| Script / native `(program)` / garbage collector | 84% / 14.3% (2.88 s) / 1.2% (234 ms) of the samples. `getMetrics`: script 71%, layout 1.5%, style 1.0% (16.7 layouts and 40.3 style recalculations a second) |
+| A 4 ms timer | ticked **81 times in 20 s** (5 000 expected): lateness median 130.7 ms, p95 792.1, p99 and max 3 457; 75 ticks 16 ms late or more, 66 by 50 ms, 49 by 100 ms |
+| Long animation frames | 186 in 21.8 s; duration median 104 ms, p95 116, max 1 409; their durations add up to 20.5 s, so **the whole window was inside long frames**. The scripts they list (the first four of each frame, 554 in all): 545 are one `VoidFunction` at `index.js:427118`, React's microtask callback (`processRootScheduleInMicrotask`), 6.06 s together |
+| Heap, DOM | JS heap +8.3 MB; DOM nodes −25 311 net: a large part of the DOM was replaced or removed in the window (not explained) |
+
+Cross-check with W4's M-R2 (same soak, load second 130 to 150): the answer of `settings_get` and `sessions_list` waits 898 and 892 ms (p95) in the
+window's tail, and this profile's timer lateness p95 is 792 ms. The IPC answer waits for the same main-thread queue that the timer waits for.
+
+### The ten largest self-time costs, mapped to source
+
+| # | function | where | self ms | share |
+|---:|---|---|---:|---:|
+| 1 | `TurnReceipt` | `ui/src/features/chat/TurnReceipt.tsx:11` | 1 426.1 | 7.1% |
+| 2 | `t` | `ui/src/i18n/index.ts:30` | 828.9 | 4.1% |
+| 3 | `updateMemo` (React: runs the `useMemo` callbacks) | react-dom | 661.7 | 3.3% |
+| 4 | `updateProperties` (React: writes DOM properties) | react-dom | 638.0 | 3.2% |
+| 5 | `setState` (the store's copy and notify) | `zustand/vanilla.mjs:4` | 528.2 | 2.6% |
+| 6 | `toolRows` | `ui/src/features/chat/ToolRunGroup.tsx:66` | 510.9 | 2.5% |
+| 7 | `commitHostUpdate` (React) | react-dom | 498.0 | 2.5% |
+| 8 | `LoadedNeedsQueue` | `ui/src/features/needs/NeedsQueue.tsx:34` | 489.0 | 2.4% |
+| 9 | the Announcer's store subscriber | `ui/src/ui/announce.tsx:23` | 468.1 | 2.3% |
+| 10 | `cardTree` | `ui/src/features/sidebar/SessionCard.tsx:225` | 435.7 | 2.2% |
+
+Self time is spread thin: the first ten are 32% of the samples. The shape is in the inclusive times (a function plus everything it calls):
+
+| What | Inclusive ms | Share |
+|---|---:|---:|
+| React's synchronous flush, `processRootScheduleInMicrotask` | 14 998 | **74.3%** |
+| of it, the render phase (`renderRootSync`) / the commit phase (`commitRoot`) | 12 075 / 2 873 | 59.8% / 14.2% |
+| `TurnReceipt` / `Sidebar` / `ToolRunGroup` / `Transcript` | 1 791 / 1 719 / 943 / 680 | 8.9% / 8.5% / 4.7% / 3.4% |
+| `LoadedNeedsQueue` / `StatusBar` / `Tooltip` | 604 / 566 / 500 | 3.0% / 2.8% / 2.5% |
+| `useMemo` callbacks (`updateMemo`): `toolRows` 2.6%, `groupIncremental` 2.3%, the sidebar's lists | 2 079 | 10.3% |
+| the event callback (`tauri.ts:622`) | 1 331 | 6.6% |
+| of it, the `session-changed` handler `sessions.ts:98` (the whole-map copy in `setState`, the Announcer, the stores' selectors) | 1 246 | 6.2% |
+| `t()` | 862 | 4.3% |
+
+Event tasks and flushes, counted from the profile (a run is consecutive samples whose stack holds the frame; two tasks with no sample between
+them count once, a garbage-collector pause inside a flush splits it: so event tasks are a lower bound, and the flush mean is a little low):
+
+| Count in 20.2 s | Runs | Per second | Mean ms |
+|---|---:|---:|---:|
+| event callbacks, all (`tauri.ts:622`) | 1 936 | 95.9 | 0.69 |
+| of them `session-changed` (`sessions.ts:98`) | 1 838 | 91.1 | |
+| of them `transcript-appended` (`wire.ts:87`) / ledger (`ledger.ts:43`) | 93 / 21 | 4.6 / 1.0 | |
+| React synchronous flushes | 3 058 | 151.5 | 4.90 (longest 36.2) |
+
+Not costs at this load (candidates struck): xterm 0 ms (no terminal code ran in the window's thread in these 20 s: candidate 5), `JSON.parse` 1.0%
+inclusive (the size of the answers: candidates 6 and 11), garbage collection 1.2% (candidate 7), layout and style 2.5% (not a layout problem).
+
+### Reading (proved: the numbers above; believed: the causes)
+
+1. **The window's main thread is saturated, and React's synchronous flushes fill it.** 74% of the time is inside the flush that React runs in a
+   microtask after each task that changed a store (`useSyncExternalStore` updates are synchronous). The window gets about 96 event tasks a
+   second at least, 91 of them `session-changed`, and runs about 150 flushes of 4.9 ms. Every other symptom is that queue: timers 130 ms late,
+   IPC answers 900 ms late, frames 105 ms apart.
+2. **The cost of an event is not the event.** The handler is 0.69 ms; the flush it triggers is 4.9 ms. Whatever reads every session redoes its
+   work in each flush: the sidebar (8.5%), the needs queue (3.0%), the status bar (2.8%), the Announcer (2.3%), the store's copy of a 500-entry
+   map (2.6%). This is candidate 1 with its cost: about a quarter of the thread.
+3. **The open chat's rows render far more often than their content changes (believed).** `TurnReceipt` is the largest self time and builds an
+   `Intl.NumberFormat` in each render (12.3 µs each, 0.6 µs for a `format` on a kept one, measured in Node's V8); `BlockView` is `memo`, so
+   the rows should not render again when nothing in them changed, and the profile says they do. The cause is not read yet: a red test that counts
+   the rows rendered when one item is appended will say (candidate 2).
+4. **The cadence of about 105 ms is the same at every load and on both machines (believed to be the browser's, not ours).** The long frames
+   have a median of 104 ms here, the light run's frames 105.6 ms (3 chats, 1 terminal), M21-T10b's heavy run on the old machine 104.4 ms.
+   A cost that does not move with the load or the CPU looks like a scheduling limit: rendering waits until the task queue has been busy for
+   about 100 ms. If so, frames recover only when the queue empties between events, which means making the work per second smaller, not
+   making one function faster.
+5. **Not explained:** `(program)` 14.3% (2.9 s of native time outside JavaScript) and the −25 311 DOM nodes. The next profiled run counts
+   messages, channel messages and IPC calls; a native trace is the only way to attribute `(program)`, and would be a decision for the CEO.
+
+### Ranked list for the CEO (expected effects are beliefs until each step's alternating run says otherwise)
+
+| Rank | Cost (this profile) | Candidate | Proposed step | Expected effect | Limit or risk |
+|---:|---|---|---|---|---|
+| 1 | one synchronous flush per window event: 151 flushes a second = 74% | 4, 10, and 1 | **R-a (joint, bridge and window): one window message per bridge flush, applied in order**, so the events of a flush share one React flush. UI-only alternative: a short queue in `tauri.ts` (32 ms or more), which delays every event | flushes fall from one per event to at most one per bridge flush (62 a second at most; fewer when idle); the main thread should leave saturation: 4.9 ms × 62 = 30% against 74% | a joint step (W4's Rust half, my window half, one review); order of events and the S-RS-1 resync path must stay exactly as they are |
+| 2 | work for every session in every flush: `sessions.ts:98` 6.2%, Announcer 2.3%, Sidebar 8.5%, `LoadedNeedsQueue` 3.0%, `StatusBar` 2.8% | 1 | three small UI steps: the Announcer looks at the changed session only; the status bar and the needs queue select numbers, not the map; the sidebar's lists are memoised on what they show | up to 15 points of the thread, of what remains per flush after rank 1 | the sidebar's order and the needs-you count must not change |
+| 3 | rows of the open chat render without a change: `TurnReceipt` 8.9% (7.1% self), `ToolRunGroup` 4.7% (`toolRows` 2.6%), `t()` 4.3%, `Tooltip` 2.5%, the transcript's layout effect 2.0% | 2 and a new one (a formatter built per render) | first a red test that counts rows rendered per appended item, then the fix of what the test finds; the receipt keeps its currency formatter | up to 10 to 15 points | the transcript's scroll-anchor and deferral rules (S-RS-1, S-CH-*) |
+| – | `(program)` 14.3% native, −25 311 DOM nodes | none yet | the counts run first; no step | unknown | a native trace is a CEO decision |
+
+The five budgets move together, because all five wait for the same queue: the frame median, the agent text, `settings_get` and
+`sessions_list` fall when the thread leaves saturation, and not before. The composer budget stays below the platform's floor (see the idle floor
+above) and needs its own decision.
