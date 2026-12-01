@@ -798,3 +798,47 @@ gaps; that decision gates T11's closure, and performance fixes take priority if 
 closure, and no budget is raised. M22-T03 measures again on the release build: the 3-minute freeze run may be no worse
 than this one, and a light run (`CHATS=3 TERMS=1`) must meet every budget; a budget missed there is fixed before the
 release.
+
+## M24 core probe and IPC split (M24-T02b)
+
+### Core probe M-R1 (02/12/2026, this machine)
+
+`perf_reads_under_append_load` (`crates/ac-core/tests/perf_budget.rs`, ignored). The numbers below come from a
+release build of the probe commit on main 050dbb27, run alone on a quiet machine (an exclusive slot, 01:44-01:47)
+with `PERF_SECONDS=60`. To repeat it:
+
+```
+cargo test -p ac-core --release --test perf_budget perf_reads_under_append_load -- --ignored --nocapture --test-threads=1
+```
+
+The database is a file in WAL mode, as in the app. It holds 500 sessions and every settings block stored once (35
+keys, see below). Ten appender threads each append to their own session through `sessions.append_event`. Two probe threads, one
+per command, run every 250 ms: `settings.get()` and `sessions.list()`, each followed by `serde_json::to_string`, as
+the commands do. Each run first measures a 5 s floor with no load. The 35 keys are every block that differs from its
+default once stored.
+
+| Run | Appends a second (asked → reached) | `settings_get` p50 / p95 / max, ms | `sessions_list` p50 / p95 / max, ms | Longest append, ms |
+|---|---|---|---|---:|
+| Floor (before the 500/s run) | none | 4.2 / 6.8 / 7.0 (n 20) | 4.0 / 6.1 / 6.4 (n 20) | – |
+| `PERF_RATE=500`, the freeze load's order | 500 → 500 | 2.6 / 7.9 / 16.2 (n 237) | 3.4 / 8.5 / 34.8 (n 236) | 72.3 |
+| Floor (before the unpaced run) | none | 5.0 / 6.2 / 6.5 (n 20) | 4.5 / 4.9 / 5.3 (n 20) | – |
+| `PERF_RATE=0`, unpaced | → 1 535 | 7.7 / 45.4 / 80.8 (n 228) | 7.2 / 43.8 / 63.6 (n 228) | 725.3 |
+
+**Reading** (the plan's own rule). The core's p95 is far under 100 ms at the freeze load's order (8 ms), and still
+under it at three times that load (45 ms). So the core is not where the 554-615 ms `settings_get` /
+`sessions_list` p95 of M21-T10b comes from:
+- this strikes candidate 8 (the one database connection) and candidate 9 (decoding the settings once per stored key)
+  **on this machine**;
+- lane R moves to candidate 10 (the host's main-thread queue) and candidate 12 (the CORS preflight), which the IPC
+  split decides between.
+
+The unpaced run's 725 ms longest append is an appender queued behind the nine others for the lock. No read waited
+that long; the read maximum was 80.8 ms.
+
+**Limit.** This machine's disk is fast. On GitHub's Windows runner (4 vCPU), one step of the batched delete or of the
+stepped compaction held the connection 183-607 ms (diag run 46685103801, 01/12/2026). On a slower disk, candidate 8
+may therefore matter again, and M-R1 does not cover that case.
+
+### IPC time split M-R2
+
+Pending: it runs during T02a's freeze soak (the capture is ready), and its numbers go here.

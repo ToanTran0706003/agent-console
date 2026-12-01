@@ -273,7 +273,7 @@ split"). No product code.
 fixtures nor its baseline. The IPC split (M-R2) on T01 and on T02a's soak run. The probe is test-only, on its own branch
 from main, and an ordinary heavy job.
 
-- [ ] **Core probe (M-R1).** An `#[ignore]` test `perf_reads_under_append_load`, run in release like the other probes:
+- [x] **Core probe (M-R1).** An `#[ignore]` test `perf_reads_under_append_load`, run in release like the other probes:
   - 500 sessions in a file database (WAL, as in the app) with every settings block stored once before the run (the cost
     of candidate 9 grows with the number of stored keys, and a fresh database stores almost none), and ten appender
     threads, one per session, appending through `sessions.append_event` at `PERF_RATE` events a second in total (default
