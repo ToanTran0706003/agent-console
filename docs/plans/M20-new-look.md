@@ -2017,6 +2017,8 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 **Benchmark:** VS Code Light+ and Linear's light theme keep the same structure as their dark themes.
 
+> NOTE (CEO review of M20-T27, 02/12/2026, N5): at 960 px the selected tab of the title bar sits at its 120 px minimum, so its title reads "Phiên …" (the tooltip has the full title). The small-window pass decides: a larger minimum for the selected tab, or dropping the agent icon below 140 px.
+
 ---
 
 ### Task M20-T22 (U+R): Subagents as one compact group
@@ -2450,6 +2452,145 @@ useTabs: { tabs: string[]; recent: string[]; loaded: boolean; load(api): Promise
 **Benchmark:** the reference's own tab strip (one row, selected brighter with a colour bar, × on hover or selection, middle-click closes, overflow scrolls instead of wrapping), and browser and editor tab strips.
 
 > NOTE (W3, 02/12/2026, facts the plan left open): (1) The close flow is one module, `features/tabs/closing.ts` (`requestCloseTab`, `sleepThenClose`, `stopLeadThenClose`); ×, middle-click, Delete, the palette's "Đóng tab" and the `close-tab` key all call `requestCloseTab`, and the strip renders its two dialogs. (2) "+" and Ctrl N share `app/newSession.ts` (`openCreateForOpenSession`), so `TitleBar` does not import `App`. (3) A tab carries `data-tab-session`, not `data-session-id`: `SessionMenu.tsx` finds its card as the first `[data-session-id]` in the document, and a tab in the bar would have been taken for it. (4) The selected tab's 2 px mark is drawn inside the tab (an inset shadow): a box in a scrolling strip cannot overlap the bar's bottom border. In Windows high contrast the global `[aria-selected="true"]` and `:focus-visible` rules of `styles/base.css` draw the selection and the ring. (5) `features/settings/panes/shortcuts/actions.ts` gains the search keywords of the three rows (a test asks for three per row), and `showSession` in `app/sessionKeys.ts` is exported for the tab keys. (6) The `tabs.close` string and `aria-controls` were not needed: × is pointer-only and `aria-hidden`, and there is no tab panel. `titlebar.search` is no longer used. (7) Old tests that moved with the bar: `P3Shell`, `Shell`, `spec`, `Palette`, `Palette.files`, `ime`, `NeedsQueue`, `StatusBar.counts` and `shortcuts` (the number of rows).
+
+### Task M20-T28 (U+R): The bar and the tab details (phase 2 of the tab model)
+
+> APPROVED by the CEO on 02/12/2026 as M20-T28, with D1-D9 accepted as written (review `work/reviews/r7-bar-plan-review.md`). It belongs to the new look
+> because the user's own reference picture for T27 shows the ··· menu, the sidebar toggle and back / forward next to the tabs; the release waits for M20 by the user's word.
+> If the user wants the release sooner, S3-S5 can move after it. The work starts after T27 is MERGED. Order for the owner: T27 READY and gate, this text's docs commit,
+> S1-S2, T20 once T19 is MERGED, S3-S5, S6. The text is name-free: "the reference" is the desktop app the user pointed at.
+
+**Goal.** The title bar gets the rest of the reference's bar on top of T27's strip: a menu button (···), a sidebar toggle, back / forward between visited sessions, a right-click menu on a tab,
+pinned tabs, drag to reorder, bulk close, and a "+" that opens one search field over open tabs, sessions, files and new agents. No new dependency.
+**Depends:** T27 MERGED (it owns `open_tabs`, `useTabs`, `closing.ts`, `SessionTab` and the bar's CSS). Independent of the later phases except for one thing: phase 3 (several tabs per session) turns `open_tabs`
+into `(session_id, tab_id, kind)`, so this task adds its one column (`pinned`) to the table as T27 left it and keeps `TabRef` a struct.
+**Size.** M (3-7 worker-days). The Rust part is small (one column, one rule), but `model.rs` and a migration are shared paths, so the FULL gate applies.
+
+#### The reference, mapped onto ours
+
+| Reference | After T27 | In this task |
+|---|---|---|
+| The bar: logo, **···** (the application menu), **sidebar toggle**, **back / forward**, tabs, **+**, Command, a panel toggle, window controls | Logo, tabs, "+" (Create), Command, window controls | Add the three buttons on the left of the strip |
+| **Back / forward** between visited tabs | `useTabs.recent` (for Ctrl Tab) only | A navigation history of sessions, separate from the recent list |
+| The ··· menu holds the application's own commands (new, settings, quit...) | These commands are scattered: the palette, the sidebar footer, the window's close button | One menu, built from the same actions as the palette |
+| A tab's right-click menu; **pin**; **drag a tab to reorder**; close others | × / middle-click / Delete only | Context menu, pin, drag, bulk close |
+| The tab strip's **+** is an **omnibox**: one field over open tabs, files, URLs and agents; it prefers an open tab over a duplicate | "+" opens the Create dialog (what Ctrl N does) | "+" opens the omnibox; Create stays on Ctrl N and as the omnibox's last row. No URLs: there is no browser tab |
+| A **panel toggle** on the right of the bar | Not built: the user asked for the window controls alone on the right (T27 D6) | **Not built** (D7) |
+
+#### What is there today (read in code, T27's branch)
+- `app/TitleBar.tsx` and `titlebar.css`: a flex row, 40 px, `data-tauri-drag-region="deep"`; buttons and tabs are `<button>`s, which Tauri's drag script skips.
+- `state/tabs.ts` (`tabs`, `recent`, `load`, `open`, `close`, `remove`, `save`), `features/tabs/{SessionTabs,SessionTab,closing,tabKeys}`; the table `open_tabs(session_id PK, position, focused)` and `TabRef { session_id }`.
+- The sidebar's own bulk Sleep (`Sidebar.tsx`: `runBulk`, `sleepAskingLeads`, `executeBulk`, `SleepConfirm runningCount`, the lead-with-workers question) is inline in the component.
+- `ui/Menu.tsx` (anchored under a button or at a point; items, separators, heads; an overlay: shortcuts stay silent while it is open). `Icon` has `dots`, `pin`, `chevl` and `chevr`, and no sidebar glyph.
+- The palette has the modes `all | files | contents` (`state/ui.ts` `PaletteMode`), `buildResults`, `useFileSearch` (`filesFind`, 100 ms debounce) and a session source; its actions list is inline in `Palette.tsx`.
+- `useUi.setSidebarCollapsed` and `sidebarIsCollapsed` (with the narrow-window overlay rule), the window calls `windowClose` and `appQuit`, and `reloadWindow`.
+- Tauri on Windows takes the webview's HTML5 drag and drop for file drops, so a tab drag uses pointer events.
+
+#### Behaviour
+1. **The bar**, left to right: logo | ··· | sidebar toggle | back | forward | strip | "+" | Command | empty space (drags) | window controls. At 960 px the strip still has about 500 px (four tabs at 120 px); nothing else moves.
+2. **Sidebar toggle.** An icon button (a new `sidebar` glyph in `Icon.tsx`) that does what Ctrl B does (`setSidebarCollapsed(!sidebarIsCollapsed)`, the narrow-window overlay rule included). `aria-pressed` = the sidebar is shown;
+   the name is the existing `sidebar.collapse` / `sidebar.expand` text; its tooltip names the live Ctrl B binding (S-UX-8). The sidebar footer's own button stays.
+3. **Back / forward.** `state/nav.ts`: `history` (session ids, no two equal neighbours, at most 50) and a cursor. Every `openSession` that is not itself a back / forward step pushes its session and drops the forward entries.
+   Back and forward show the previous / next entry whose **tab is still open and whose session still exists**; the others are skipped and dropped. The buttons are disabled at the ends and their tooltips name the target ("Quay lại: <title>").
+   The history is **not** saved across a launch. The mouse's back and forward buttons do the same anywhere in the window except over a terminal. No default keys (Alt+Arrows belong to the shell and the composer); two unbound rows in Settings › Phím tắt.
+4. **··· menu.** `ui/Menu` anchored under the button. Items, each an existing action with its **live** key hint: Phiên mới... (Ctrl N), Thêm dự án..., separator, Xem song song, Cơ sở dữ liệu (Ctrl Shift D), separator, Cài đặt,
+   Tải lại cửa sổ, separator, Thoát (the same flow as the window's close button, with its running-work question). The palette and the menu read **one** list (`appActions(t)`, extracted from `Palette.tsx`), so a new action cannot be in one and not the other (D4).
+5. **Tab context menu** (right click, or the Menu key / Shift F10 on a focused tab): Đóng tab; Đóng các tab khác; Đóng các tab bên phải; Đóng tất cả; separator; Ghim tab / Bỏ ghim tab; Chuyển sang trái; Chuyển sang phải (so a reorder needs no pointer);
+   separator; Hiện trong thanh bên (select and scroll to the card, expanding its project); Sao chép đường dẫn. Sleep, Wake, Edit and Delete stay in the sidebar's menu: a tab menu is about tabs.
+6. **Bulk close** (the three "Đóng ..." items) takes the unpinned target tabs and runs the sidebar's bulk Sleep over them (the code is **extracted** from `Sidebar.tsx` into one module both call): ONE `SleepConfirm` with `runningCount`
+   when a turn is in flight (unless Settings › Chung says not to), ONE question for the leads with running workers, then the sleeps, then the tabs go. A failed sleep keeps its tab and is toasted with the count, as the sidebar does.
+   A selected tab that is closed passes the selection to the nearest kept tab (T27's rule).
+7. **Pin.** A pinned tab sits at the start of the strip, in its own order, compact (state glyph and agent icon, 40 px; the title is the tooltip), with no ×; middle-click and Delete do nothing ("Bỏ ghim tab" first). Bulk closes skip pinned tabs.
+   Pinning moves a tab to the end of the pinned group, unpinning moves it to the start of the others. The pinned state is saved in the core.
+8. **Drag to reorder.** Pointer events with a 4 px threshold and pointer capture; the dragged tab follows the pointer on the X axis and the others slide (CSS transforms set on the elements, **no React state per pointer move**); the drop saves the order once.
+   A tab moves only inside its own group (pinned or not), the strip scrolls at its edges, Esc cancels, and a click that did not cross the threshold is a click. The pure function `reorderIndex(rects, pointerX, from, group)` decides the target and is unit-tested without a DOM.
+9. **"+" omnibox.** "+" and a palette action "Tab mới" open the palette in a new mode `tab` (same component, same search, centred like the palette; D2). Placeholder: "Tìm tab, phiên, tệp, agent..." / "Search tabs, sessions, files, agents...".
+   Rows, in order: **open tabs** (a session that has a tab is that tab: Enter selects it and no duplicate row exists); **sessions** without a tab (title, branch; Enter opens it, which makes its tab); **files** of the open session's worktree
+   (`filesFind`, opens the viewer as the palette does); **new agent** rows: "Phiên Claude mới", "Phiên Codex mới", "Terminal mới" (the Create dialog with the agent and the open session's project preselected); last row "Phiên mới..." (the Create dialog as Ctrl N opens it).
+   With an empty query: the three most recent sessions that have no tab, then the agent rows. No URL rows. Titles only (no content search): the omnibox is for jumping, the palette remains the search.
+10. **Keys.** All new rows are in Settings › Phím tắt (so S-UX-8 and the conflict flags apply) and **unbound by default**: Quay lại tab, Tiến tới tab, Ghim tab, Dời tab sang trái, Dời tab sang phải, Tab mới. Reason: every obvious default
+    (Alt+Arrows, Ctrl+T, Ctrl+Shift+PageUp) collides with the shell, readline or the terminal's scrollback; the buttons, the menu and the palette reach every action.
+11. **Accessibility.** The new buttons have names and tooltips; the ··· menu and the tab menu are the shared `Menu` (arrow keys, Esc returns the focus to the button or the tab). Reorder has a keyboard path (the menu items).
+    A pinned tab keeps `role=tab` with its title in the accessible name although it shows only icons. Drag is an extra, never the only way.
+12. **Cost (No-freeze).** The strip must still not draw on agent events (T27's Profiler test stays). A drag renders no `SessionTab` per pointer move (a Profiler test). The omnibox's first paint is under 50 ms and a keystroke under 16 ms over 5 000 sessions
+    (a local title filter; files are debounced 100 ms as in the palette). `tabs_set` stays fire-and-forget and serialised; a drop is one write.
+13. **Deleting the open session** (CEO review of T27, N4). Today it shows the home screen while closing its tab selects the neighbour. Default (D10): deleting the open session selects its neighbour tab as closing does, and the home screen only when no tab is left
+    (`wire.ts`, `session-removed`; a project removed with several open sessions removes them all first and then selects one).
+
+#### Rust (`ac-core`, through the Api)
+- Migration `0028_open_tabs_pinned.sql` (the next free number at merge time): `ALTER TABLE open_tabs ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1));` Existing rows become unpinned.
+- `model.rs`: `TabRef { session_id, pinned: bool }` with `#[serde(default)]`. `TabsState` is unchanged.
+- `tabs::get` returns `pinned`; `tabs::set` also **stable-partitions the pinned tabs first** after T27's cleaning (so no client can store an unpinned tab before a pinned one) and returns what it stored.
+- `Api`, `TauriApi` and `FakeApi`: the same calls (`tabsGet`, `tabsSet`); the FakeApi applies the same rule. No new command, no event.
+
+#### Interfaces
+```ts
+// ui/src/state/tabs.ts (T27) gains: pinned: Set<string> (a view of the saved flag), pin(id, on), move(id, to), closeMany(ids): string | null /* the id to select next */
+// ui/src/state/nav.ts (new): useNav: { history: string[]; cursor: number; push(id); back(): string | null; forward(): string | null; canBack: boolean; canForward: boolean }
+// ui/src/features/tabs/reorder.ts (new): reorderIndex(rects: {left: number; width: number}[], pointerX: number, from: number, group: {start: number; end: number}): number
+// ui/src/features/tabs/closing.ts (T27) gains: requestCloseTabs(ids: string[]) (the bulk flow); the sidebar's runBulk / sleepAskingLeads / executeBulk move to features/sidebar/bulkSleep.tsx
+// ui/src/state/ui.ts: PaletteMode gains "tab"
+```
+
+#### Files
+- Rust: `crates/ac-core/src/db/migrations/0028_open_tabs_pinned.sql`, `db/mod.rs`, `tabs.rs`, `model.rs`; the generated `ui/src/bindings/TabRef.ts`; `docs/architecture/ARCHITECTURE.md` (section 23 gains `pinned`).
+- New UI: `state/nav.ts`; `features/tabs/{reorder.ts,TabMenu.tsx}`; `features/bar/{AppMenu.tsx,NavButtons.tsx,SidebarToggle.tsx}`; `features/palette/appActions.ts` (extracted); `features/sidebar/bulkSleep.tsx` (extracted); `i18n/settings/look28.{vi,en}.ts`; tests beside them.
+- Changed UI: `app/TitleBar.tsx` and `titlebar.css`; `features/tabs/{SessionTab.tsx,SessionTabs.tsx,tabs.css,closing.ts,tabKeys.ts}`; `state/{tabs.ts,ui.ts,wire.ts}`; `features/palette/{Palette.tsx,search.ts}`; `features/sidebar/Sidebar.tsx` (uses the extracted bulk Sleep);
+  `features/settings/shortcuts.ts` (six rows) and `panes/shortcuts/actions.ts` (keywords); `ui/Icon.tsx` (a `sidebar` glyph); `ipc/fake.ts`.
+- Tests that move: `Sidebar.select.test.tsx` and `Sidebar.sessions.test.tsx` only if the extraction changes a call (it should not); the shortcut tests (rows 22 to 28); the `Palette` tests (a new mode); the title-bar tests of T27 (the bar gains three buttons).
+- Docs: SPEC (below), this plan, ROADMAP, TRACEABILITY.
+
+**SPEC text (the ids are added by this task's docs commit)**
+- **S-SH-5** Navigation history. Back and forward move between the sessions you visited whose tabs are open; the history is not kept across launches.
+- **S-SH-6** Tab omnibox. "+" opens one field over open tabs, sessions, files and new agents; an open tab is preferred over a duplicate row.
+- **S-SH-7** Tab details. Tabs can be pinned (compact, first, no ×, kept by bulk closes), reordered by drag or from the tab's menu, and closed in bulk (one question for the running turns); the tab's right-click menu lists them.
+- **S-SH-8** Bar menu and sidebar toggle. The ··· menu lists the application's actions with their live keys; the toggle shows and hides the sidebar as Ctrl B does.
+- **S-SH-1** becomes: the bar is the logo; the ··· menu; the sidebar toggle; back and forward; the session tabs; "+" (the tab omnibox); the Command button; the window controls.
+- **S-GL-4** gains the six unbound rows.
+
+**Strings** (`look28`): `tabs.pin`, `tabs.unpin`, `tabs.closeOthers`, `tabs.closeRight`, `tabs.closeAll`, `tabs.moveLeft`, `tabs.moveRight`, `tabs.revealInSidebar`, `tabs.copyPath`, `nav.back` ("Quay lại: {title}"), `nav.forward`, `bar.menu` ("Menu"),
+`bar.menu.quit`, `omnibox.placeholder`, `omnibox.newClaude`, `omnibox.newCodex`, `omnibox.newTerminal`, `omnibox.recent`, and six `settings.shortcut.*` rows. Words follow GLOSSARY (`tab`, `phiên`); GLOSSARY gains "ghim" for pin.
+
+**Failing tests first** (`// S-SH-1`, `S-SH-4`, `S-SH-5` to `S-SH-8`, `S-GL-4`, `S-SE-10`)
+- Rust: `tabs_set_keeps_pinned_tabs_first_in_their_order`; `pinned_round_trips_through_get`; `migration_adds_pinned_defaulting_to_unpinned`.
+- FakeApi: `fake_tabs_keep_pinned_first`.
+- State: `pin_moves_the_tab_to_the_end_of_the_pinned_group_and_unpin_to_the_start_of_the_rest`; `move_stays_inside_its_group`; `close_many_returns_the_next_tab_to_select`; `history_back_and_forward_follow_visits`; `a_new_visit_drops_the_forward_entries`;
+  `history_skips_closed_tabs_and_deleted_sessions`; `history_is_capped_at_50`; `deleting_the_open_session_selects_its_neighbour_tab`.
+- Reorder: `reorder_index_uses_the_midpoints`; `reorder_index_stays_inside_the_group`.
+- Bar: `bar_order_logo_menu_sidebar_toggle_back_forward_strip_plus_command_controls`; `sidebar_toggle_does_what_ctrl_b_does`; `back_and_forward_buttons_disable_at_the_ends_and_name_the_target`;
+  `mouse_back_and_forward_navigate_except_over_a_terminal`; `menu_lists_the_actions_with_live_key_hints`; `menu_quit_runs_the_window_close_flow`; `palette_and_menu_read_one_action_list`.
+- Tab menu: `context_menu_items_and_what_they_do`; `close_others_asks_once_with_the_running_count`; `a_lead_with_workers_asks_one_question_in_a_bulk_close`; `pinned_tabs_have_no_x_ignore_middle_click_and_survive_bulk_closes`;
+  `show_in_sidebar_selects_and_reveals_the_card`; `the_menu_key_opens_the_tab_menu`.
+- Drag: `dragging_a_tab_moves_it_and_saves_once`; `a_drag_stays_inside_its_group`; `esc_cancels_a_drag`; `a_click_below_the_threshold_is_a_click`; `a_drag_renders_no_tab_per_pointer_move` (Profiler).
+- Omnibox: `plus_opens_the_omnibox_with_its_placeholder`; `an_open_tab_is_preferred_to_a_duplicate_row`; `enter_on_a_session_without_a_tab_opens_it_and_its_tab`; `agent_rows_open_create_with_the_agent_and_the_project`;
+  `files_of_the_open_session_open_the_viewer`; `empty_query_shows_recent_sessions_without_a_tab_then_the_agents`; `omnibox_filters_five_thousand_sessions_in_a_frame`.
+- Keys: `settings_lists_the_six_new_rows_unbound`.
+
+**Slices** (each ends green; one short Rust window)
+S1 Rust, FakeApi, `state/tabs` (pin, move, closeMany) and `state/nav`. S2 the bar: sidebar toggle, back / forward, the ··· menu and the extracted `appActions`. S3 the tab menu, the pinned look, the extracted bulk Sleep and bulk close.
+S4 drag to reorder. S5 the omnibox. S6 SPEC, TRACEABILITY, shots, closure. Slots: one cold Rust build (about 15 min), UI runs of one folder each, one shots run, one final check (FULL gate: shared paths).
+
+**Verify**
+- Rust is changed, so the gate is FULL: `cargo test --workspace --all-features --no-fail-fast`, clippy `-D warnings`, fmt, the typecheck and the full vitest once (the CEO's gate covers what a worker does not run).
+- UI first: `npm --prefix ui test -- src/state src/features/tabs src/features/bar src/app src/features/palette src/features/sidebar src/features/settings src/ui src/i18n src/a11y.test.tsx src/spec.test.tsx src/ime.test.tsx`.
+- `node scripts/traceability.mjs`, then `--check`.
+- **Shots** (headless, own port, FakeApi): the bar at 1440, 1280 and 960 in dark and light, vi and en: all six new controls; a pinned group beside normal tabs; the tab menu open; a drag **in progress** (Playwright pointer events, a shot mid-drag);
+  the omnibox with a query and with none; the ··· menu open; back disabled at the start.
+- **Accepted gaps:** the mouse's back / forward buttons and the native drag belong to the real window (first real-app run); FakeApi proves no IME or screen reader.
+
+**Decisions (accepted by the CEO on 02/12/2026; the user may change any)**
+- **D1 "+".** **The omnibox, as the reference does; Create stays on Ctrl N and as its last row.**
+- **D2 Omnibox surface.** **The palette component in a new mode (a centred modal), not an anchored dropdown:** the search, the file source and the keyboard model are already tested. An anchored popover is a later polish.
+- **D3 History.** **Tabs only, not saved, 50 entries, mouse buttons on, keys unbound.**
+- **D4 ··· menu.** **Existing actions only, from the one list the palette reads** (a small extraction from `Palette.tsx`).
+- **D5 Pinned.** **No ×, middle-click and Delete ignored, skipped by bulk closes.**
+- **D6 Bulk close.** **Sleep, with one question and a count (the sidebar's bulk Sleep, extracted).**
+- **D7 Panel toggle on the right.** **Not built** (the user's T27 correction: the window controls alone on the right). The Details pane keeps Ctrl Shift G and its own button.
+- **D8 Drag.** **Pointer events, not HTML5 drag and drop** (Tauri on Windows takes webview drops for files).
+- **D9 Default keys.** **All six unbound** (Behaviour 10).
+- **D10 Deleting the open session.** **Select the neighbour tab, as closing does** (Behaviour 13, from the CEO's note N4 on T27); the alternative is today's home screen.
+
+**Benchmark:** the reference's own bar and tab strip (one row, a ··· menu, a sidebar toggle, back / forward, a "+" omnibox, pinned and draggable tabs), and browser tab strips (Chrome's pinned tabs and tab menu; Firefox's tab drag).
 
 ### Task M20-T21: Close the milestone
 

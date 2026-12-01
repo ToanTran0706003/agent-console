@@ -347,6 +347,10 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 - S-HI-5: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
 - S-HI-6: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
 - S-HI-7: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
+- S-SH-5: M20-T28 (docs/plans/M20-new-look.md) is approved as plan text; its tests land with its slices S1 to S5, and this line goes when they exist.
+- S-SH-6: M20-T28 (docs/plans/M20-new-look.md) is approved as plan text; its tests land with its slices S1 to S5, and this line goes when they exist.
+- S-SH-7: M20-T28 (docs/plans/M20-new-look.md) is approved as plan text; its tests land with its slices S1 to S5, and this line goes when they exist.
+- S-SH-8: M20-T28 (docs/plans/M20-new-look.md) is approved as plan text; its tests land with its slices S1 to S5, and this line goes when they exist.
 - S-BG-7: P2 background in progress 19/11; tests land with BG-R1..R4 / BG-U1..U5.
 - S-DB-4: agent tool is package DB-R3, not started.
 - S-DB-7: settings pane is package DB-U3, after DB-R3.
