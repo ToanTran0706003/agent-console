@@ -27,6 +27,7 @@ const term = vi.hoisted(() => ({
   attachCustomKeyEventHandler: vi.fn(),
   focus: vi.fn(),
   reset: vi.fn(),
+  clearTextureAtlas: vi.fn(),
   clear: vi.fn(), clearSelection: vi.fn(),
   paste: vi.fn(),
   options: {},
