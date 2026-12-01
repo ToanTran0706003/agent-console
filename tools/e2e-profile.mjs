@@ -4,12 +4,14 @@
 //   node tools/e2e-profile.mjs --self-test
 //   MODE=frames IN=run1.json[,run2.json,...] [OUT=<json>]     frame-interval distribution of finished freeze runs and
 //                                                              whether frames.median is bimodal (offline, no app)
+//   MODE=profile AT=<load second> SECONDS=<n> OUT=<json> [MAP_DIR=<ui/dist>] [WAIT_S=<s>]
+//                                                              a CPU profile of the running window during a freeze soak (T02a)
 //   MODE=floor OUT=<json> FAKE=<fake-agent.exe> FOLDER=<empty folder> LOG_DIR=<E2E logs>
 //                                                              the idle floor of every budget statistic on the running
 //                                                              E2E app (CDP 9333), with no load
 import assert from 'node:assert/strict';
 import { SourceMap } from 'node:module';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -921,6 +923,140 @@ async function floor() {
     out.cleaned = out.errors.every(e => !e.startsWith('cleanup')); writeOut(env.OUT, out);
     if (!out.cleaned) process.exitCode = 1;
   }
+}
+
+// ---- profile mode: a CPU profile of the window under the freeze load (needs a running freeze soak; --self-test does not run it) ----
+
+/**
+ * Attach to the E2E app while `tools/e2e-soak.mjs MODE=freeze` runs its load, AT seconds after the load began (the page keeps
+ * `window.__freeze.started`), and record SECONDS of: the CPU profile, Performance.getMetrics, the lateness of a 4 ms timer,
+ * long tasks and long animation frames, the window messages by event name (with the no-op share) and the IPC calls by
+ * command. The run is a diagnosis: it is never one of the judged baseline runs.
+ */
+async function profile() {
+  assert(env.OUT, 'OUT is required');
+  const at = Number(env.AT ?? 60), seconds = Number(env.SECONDS ?? 20), waitS = Number(env.WAIT_S ?? 420);
+  assert(at >= 0 && seconds > 0 && seconds <= 60, 'AT >= 0 and 0 < SECONDS <= 60');
+  const out = { version: 1, mode: 'profile', at_s: at, seconds, errors: [], complete: false };
+  // 1. wait for the load, through short connections: nothing stays attached while the harness measures
+  const waitUntil = Date.now() + waitS * 1000;
+  let startedAt = null;
+  while (Date.now() < waitUntil) {
+    try {
+      const probe = await cdpConnection();
+      startedAt = await probe.evaluate(() => window.__freeze?.started ?? null).finally(() => probe.close());
+    } catch (error) { out.errors.push(`wait: ${error.message}`); }
+    if (startedAt !== null) break;
+    await sleep(3000);
+  }
+  assert(startedAt !== null, `no freeze load began within ${waitS} s (window.__freeze.started is missing)`);
+  while (Date.now() - startedAt < at * 1000) await sleep(Math.min(2000, at * 1000 - (Date.now() - startedAt)));
+  const cdp = await cdpConnection();
+  try {
+    out.load_second = (Date.now() - startedAt) / 1000;
+    out.window = await cdp.evaluate(() => ({ visibility: document.visibilityState, focus: document.hasFocus(), dpr: devicePixelRatio, inner: [innerWidth, innerHeight] }));
+    // 2. the probes of the page
+    await cdp.evaluate(() => {
+      const p = window.__prof = { lag: [], msgs: [], calls: [], longtask: [], loaf: [], counting: true, observers: [] };
+      let last = performance.now();
+      p.timer = setInterval(() => { const now = performance.now(); p.lag.push(Math.max(0, now - last - 4)); last = now; }, 4);
+      for (const type of ['longtask', 'long-animation-frame']) {
+        try {
+          const observer = new PerformanceObserver(list => {
+            for (const e of list.getEntries()) {
+              const row = { start: e.startTime, duration: e.duration };
+              if (type === 'long-animation-frame') row.scripts = (e.scripts ?? []).slice(0, 4).map(s => ({ invoker: s.invoker, fn: s.sourceFunctionName, url: s.sourceURL, position: s.sourceCharPosition, duration: s.duration }));
+              (type === 'longtask' ? p.longtask : p.loaf).push(row);
+            }
+          });
+          observer.observe({ type, buffered: false });
+          p.observers.push(observer);
+        } catch { /* the type is not supported in this WebView2 */ }
+      }
+      // The window's event callbacks are `window._<id>`: wrap each, count by event name, and keep a payload to spot no-ops.
+      const keyOf = (event, payload) => event === 'session-changed' ? payload?.id : payload?.session_id ?? payload?.lead_id ?? payload?.id ?? event;
+      const comparable = new Set(['session-changed', 'queue-changed', 'settings-changed', 'projects-changed', 'usage-changed', 'team-changed', 'ledger-changed', 'commands-changed', 'models-changed']);
+      const relaxed = (event, payload) => event === 'session-changed' && payload && typeof payload === 'object' ? JSON.stringify({ ...payload, updated_at: undefined }) : JSON.stringify(payload);
+      for (const name of Object.getOwnPropertyNames(window)) {
+        if (!/^_\d+$/.test(name) || typeof window[name] !== 'function' || window[name].__prof) continue;
+        const original = window[name];
+        const wrapped = function (arg) {
+          try {
+            if (p.counting && arg && typeof arg.event === 'string') {
+              const event = arg.event, row = { event, key: keyOf(event, arg.payload) };
+              if (comparable.has(event)) { row.strict = JSON.stringify(arg.payload); row.relaxed = relaxed(event, arg.payload); }
+              p.msgs.push(row);
+            }
+          } catch { /* counting must never break the app */ }
+          return original.apply(this, arguments);
+        };
+        wrapped.__prof = true;
+        try { Object.defineProperty(window, name, { value: wrapped, writable: false, configurable: true }); } catch { /* not redefinable */ }
+      }
+      const internals = window.__TAURI_INTERNALS__, invoke = internals.invoke;
+      p.restoreInvoke = () => { internals.invoke = invoke; };
+      internals.invoke = function (command, ...rest) {
+        const t = performance.now();
+        const result = invoke.call(this, command, ...rest);
+        if (p.counting && result && typeof result.finally === 'function') result.finally(() => { if (p.counting) p.calls.push({ command, ms: performance.now() - t }); }).catch(() => {});
+        return result;
+      };
+    });
+    // 3. the capture
+    await cdp.call('Performance.enable');
+    await cdp.call('Profiler.enable');
+    await cdp.call('Profiler.setSamplingInterval', { interval: 200 });
+    const before = await cdp.call('Performance.getMetrics');
+    out.captured_at = Date.now();
+    await cdp.call('Profiler.start');
+    await sleep(seconds * 1000);
+    const { profile: cpu } = await cdp.call('Profiler.stop');
+    const after = await cdp.call('Performance.getMetrics');
+    const page = await cdp.evaluate(() => {
+      const p = window.__prof;
+      p.counting = false; clearInterval(p.timer); for (const o of p.observers) o.disconnect(); p.restoreInvoke();
+      return { lag: p.lag, msgs: p.msgs, calls: p.calls, longtask: p.longtask, loaf: p.loaf };
+    });
+    await cdp.call('Profiler.disable');
+    await cdp.call('Performance.disable');
+    // 4. the analysis
+    const times = selfTimes(cpu);
+    const maps = new Map();
+    if (env.MAP_DIR) {
+      for (const entry of times.entries.slice(0, 30)) {
+        if (maps.has(entry.url) || !entry.url) continue;
+        try {
+          const file = join(env.MAP_DIR, new URL(entry.url).pathname + '.map');
+          if (existsSync(file)) maps.set(entry.url, new SourceMap(JSON.parse(readFileSync(file, 'utf8'))));
+        } catch { /* a url that is not a file of the build */ }
+      }
+    }
+    const entries = times.entries.slice(0, 30).map(entry => ({ ...entry, original: originalLocation(entry, maps) }));
+    const strict = messageRates(page.msgs.map(m => ({ event: m.event, key: m.key, payload: m.strict })), seconds);
+    const loose = messageRates(page.msgs.map(m => ({ event: m.event, key: m.key, payload: m.relaxed })), seconds);
+    for (const event of Object.keys(strict)) strict[event].noop_share_ignoring_updated_at = loose[event]?.noop_share ?? null;
+    out.report = {
+      seconds, busy_share: times.busyShare, idle_ms: times.idleMs, gc_ms: times.gcMs, program_ms: times.programMs, script_ms: times.scriptMs, samples: times.samples,
+      entries, metrics: metricsDelta(before, after), lag: lagReport(page.lag), messages: strict, calls: callRates(page.calls, seconds),
+      long_tasks: page.longtask.length, long_animation_frames: page.loaf.length,
+      slowest_frames: [...page.loaf].sort((a, b) => b.duration - a.duration).slice(0, 5),
+    };
+    out.raw = { page_messages: page.msgs.length, loaf: page.loaf.slice(0, 200), longtask: page.longtask.slice(0, 200) };
+    out.profile = cpu;
+    out.complete = true;
+    writeOut(env.OUT, out);
+    console.log(formatProfileReport(out.report));
+  } catch (error) {
+    out.errors.push(String(error.stack ?? error)); writeOut(env.OUT, out); throw error;
+  } finally {
+    await cdp.evaluate(() => { const p = window.__prof; if (!p) return; p.counting = false; clearInterval(p.timer); for (const o of p.observers) o.disconnect(); p.restoreInvoke?.(); }).catch(() => {});
+    await cdp.close();
+  }
+}
+
+if (isMain && env.MODE === 'profile') {
+  await profile();
+  process.exit(process.exitCode ?? 0);
 }
 
 if (isMain && env.MODE === 'floor') {
