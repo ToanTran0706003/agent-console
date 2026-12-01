@@ -362,16 +362,36 @@ export function floorFlags(summary) {
   }).map(([key]) => key);
 }
 
+/**
+ * The probes the window carries during a profile capture. It is sent to the page as text, so it may use nothing of this module;
+ * `host` is the page's window (the self-test passes a stand-in with the shapes of Tauri 2.12.6's scripts/core.js).
+ * What it counts, and where (measured in the Tauri scripts, not assumed):
+ *  - every callback, an event listener, a Channel and the answer of one invoke, is an entry of `__TAURI_INTERNALS__.callbacks`, a Map
+ *    that Rust reaches through `runCallback`. Each entry is wrapped, now and (through the Map's own `set`) as it is made, and a message
+ *    is classified by its shape: an event `{ event, id, payload }`, a channel message `{ message, index }`, otherwise an invoke's answer;
+ *  - `invoke` and `callbacks` are defined with `value` alone, so they cannot be replaced: calls are counted where they all pass,
+ *    the `fetch` to the ipc protocol (`http://ipc.localhost/<command>`).
+ * Returns true once installed. TODO (red): not written yet.
+ */
+export function installProbe(host = window) {
+  return null;
+}
+
+/** Stops the probes, puts the page back as it was and returns what was counted; null when nothing is installed (so it is safe to call twice). TODO (red). */
+export function finishProbe(host = window) {
+  return null;
+}
+
 // ---- self-test ----
 
 // originalLocation is not wrapped: null is one of its answers.
-const impl = { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport };
+const impl = { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport, installProbe, finishProbe };
 if (process.argv.includes('--self-test')) {
   const cases = [];
   const test = (name, fn) => cases.push([name, fn]);
   // A function that returns nothing fails by assertion, never by a TypeError further down (red by assertion).
   const must = (value, what) => { assert(value !== null && value !== undefined, `${what} returned nothing`); return value; };
-  const { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport } = Object.fromEntries(
+  const { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport, installProbe, finishProbe } = Object.fromEntries(
     Object.entries(impl).map(([name, fn]) => [name, (...args) => must(fn(...args), name)]));
   // A fixed seed keeps every case repeatable.
   const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -597,7 +617,10 @@ if (process.argv.includes('--self-test')) {
       probe: { ms: 120, seconds: 20 },
       calls: { sessions_list: { count: 80, per_second: 4, n: 80, median: 30, p95: 500, p99: 600, max: 700 } },
       channel: { count: 60000, per_second: 3000, bytes: 30000000, bytes_per_s: 1500000 },
+      answers: { count: 400, per_second: 20 },
     });
+    assert(text.includes('Events delivered to the window: 30 a second in total'), 'the events of every kind added up (M-R3 asks for this number)');
+    assert(text.includes('Answers delivered to invoke callbacks: 20 a second'), 'the completed IPC calls, seen from the callbacks side');
     assert(text.includes('Channel messages') && text.includes('3000') && text.includes('1.5 MB'), 'the channel traffic (terminal output) line');
     assert(/80%/.test(text), 'the no-op share that ignores updated_at');
     assert(text.includes('Probe overhead') && /0\.6%/.test(text), 'the cost of the probe itself, 120 ms in 20 s');
@@ -606,6 +629,95 @@ if (process.argv.includes('--self-test')) {
     assert(/93(\.0)?%/.test(text), 'the busy share');
     assert(text.includes('session-changed') && /67(\.\d)?%/.test(text), 'a message rate and its no-op share');
     assert(text.includes('sessions_list') && text.includes('over 100 ms'), 'a call rate and the lag counts');
+  });
+  // A stand-in for the page with the shapes of Tauri 2.12.6's scripts/core.js: `callbacks` is a Map that `registerCallback` fills,
+  // `invoke` and `callbacks` are defined with `value` alone (read-only), and every invoke is a fetch to ipc.localhost.
+  const fakePage = () => {
+    let clockMs = 0, serial = 0;
+    const callbacks = new Map(), internals = {}, fetched = [];
+    const registerCallback = (callback, once) => {
+      const id = ++serial;
+      callbacks.set(id, data => { if (once) callbacks.delete(id); return callback && callback(data); });
+      return id;
+    };
+    Object.defineProperty(internals, 'callbacks', { value: callbacks });
+    Object.defineProperty(internals, 'invoke', { value: () => Promise.reject(Error('not used')) });
+    const page = {
+      __TAURI_INTERNALS__: internals,
+      performance: { now: () => (clockMs += 0.25) }, // every read costs 0.25 ms, so the probe's own cost must show
+      location: { href: 'http://tauri.localhost/' },
+      fetch: async input => { fetched.push(String(input)); clockMs += 40; return { ok: true }; },
+      setInterval: () => 7, clearInterval: () => {}, // no PerformanceObserver on purpose: the probe goes on without it
+    };
+    return { page, callbacks, registerCallback, fetched };
+  };
+  test('the probe counts events and channel messages through the callbacks Map and passes every message on', () => {
+    const { page, callbacks, registerCallback } = fakePage();
+    const seen = [];
+    const listener = registerCallback(data => { seen.push('event'); return 'kept'; });
+    const channel = registerCallback(data => { seen.push('channel'); });
+    assert.equal(installProbe(page), true);
+    const changed = updatedAt => ({ event: 'session-changed', id: 3, payload: { id: 's1', updated_at: updatedAt, state: 'working' } });
+    assert.equal(callbacks.get(listener)(changed(1)), 'kept', 'the handler still answers');
+    callbacks.get(listener)(changed(2));
+    callbacks.get(channel)({ message: { data: 'hello' }, index: 0 });
+    callbacks.get(channel)({ message: { data: 'abc' }, index: 1 });
+    callbacks.get(channel)({ end: true, index: 2 });
+    assert.deepEqual(seen, ['event', 'event', 'channel', 'channel', 'channel'], 'every message reached its handler');
+    const data = finishProbe(page);
+    assert.deepEqual(data.msgs.map(m => [m.event, m.key]), [['session-changed', 's1'], ['session-changed', 's1']]);
+    assert.notEqual(data.msgs[0].strict, data.msgs[1].strict, 'updated_at differs');
+    assert.equal(data.msgs[0].relaxed, data.msgs[1].relaxed, 'and nothing else does');
+    assert.deepEqual(data.channel, { count: 2, bytes: 8 }, 'two channel messages (the end marker is not one), the text of a PtyChunk counted');
+    assert.equal(data.other, 0);
+  });
+  test('callbacks made after the probe started are counted too: an invoke answer is "other", and once still means once', () => {
+    const { page, callbacks, registerCallback } = fakePage();
+    assert.equal(installProbe(page), true);
+    let answered = 0;
+    const first = registerCallback(() => { answered++; }, true), second = registerCallback(() => { answered++; }, true);
+    callbacks.get(first)({ sessions: [] });
+    callbacks.get(second)(undefined);
+    assert.equal(answered, 2);
+    assert.equal(callbacks.has(first) || callbacks.has(second), false, 'a once callback is gone after it ran');
+    assert.equal(finishProbe(page).other, 2);
+  });
+  test('invoke is left alone (it is read-only in Tauri) and calls are counted at the fetch to the ipc protocol', async () => {
+    const { page, fetched } = fakePage();
+    const invoke = page.__TAURI_INTERNALS__.invoke;
+    assert.equal(installProbe(page), true);
+    assert.equal(page.__TAURI_INTERNALS__.invoke, invoke);
+    assert.deepEqual(await page.fetch('http://ipc.localhost/sessions_list', { method: 'POST', body: '{"a":1}' }), { ok: true }, 'the answer passes through');
+    await page.fetch('http://ipc.localhost/plugin%3Aevent%7Clisten', { method: 'POST', body: new Uint8Array(10) });
+    await page.fetch('http://tauri.localhost/assets/index.js');
+    assert.equal(fetched.length, 3, 'every fetch reached the network');
+    const data = finishProbe(page);
+    assert.deepEqual(data.calls.map(c => [c.command, c.bytes]), [['sessions_list', 7], ['plugin:event|listen', 10]], 'two ipc calls, the asset is not one');
+    assert(data.calls.every(c => c.ms >= 39 && c.ms < 45), `the duration is the fetch's: ${JSON.stringify(data.calls)}`);
+  });
+  test('finishing puts the page back: fetch, the Map and every wrapped callback are the originals, and nothing counts any more', async () => {
+    const { page, callbacks, registerCallback } = fakePage();
+    const originalFetch = page.fetch;
+    const id = registerCallback(() => {}), registered = callbacks.get(id);
+    assert.equal(installProbe(page), true);
+    assert.notEqual(page.fetch, originalFetch, 'fetch is wrapped while the probe runs');
+    assert.notEqual(callbacks.get(id), registered, 'so is the listener');
+    const late = registerCallback(() => {});
+    finishProbe(page);
+    assert.equal(page.fetch, originalFetch);
+    assert.equal(Object.hasOwn(callbacks, 'set'), false, 'the Map has its own set again');
+    assert.equal(callbacks.get(id), registered, 'the listener is the very function that was registered');
+    assert.equal(callbacks.get(late).__prof, undefined, 'a callback made during the probe is unwrapped too');
+    assert.equal(page.__prof, undefined);
+    await page.fetch('http://ipc.localhost/sessions_list');
+    assert.equal(page.__prof, undefined, 'a fetch after the end leaves nothing behind');
+  });
+  test('the probe counts its own cost', () => {
+    const { page, callbacks, registerCallback } = fakePage();
+    const id = registerCallback(() => {});
+    assert.equal(installProbe(page), true);
+    for (let i = 0; i < 10; i++) callbacks.get(id)({ event: 'x', id: 1, payload: null });
+    assert(finishProbe(page).probeMs > 0, 'ten counted messages cost something');
   });
   test('a floor above its budget is flagged', () => {
     const within = { settings_get: { p95: 4 }, sessions_list: { p95: 9 }, agent: { p95: 41 }, frames: { median: 6.9 }, composer: { fraction: .01 } };
@@ -616,7 +728,7 @@ if (process.argv.includes('--self-test')) {
 
   let failed = 0;
   for (const [name, fn] of cases) {
-    try { fn(); console.log(`PASS ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}: ${String(error.message).split('\n')[0]}`); }
+    try { await fn(); console.log(`PASS ${name}`); } catch (error) { failed++; console.log(`FAIL ${name}: ${String(error.message).split('\n')[0]}`); }
   }
   console.log(failed ? `e2e-profile self-check: ${failed} of ${cases.length} FAILED` : `e2e-profile self-check PASS (${cases.length} cases)`);
   process.exit(failed ? 1 : 0);
