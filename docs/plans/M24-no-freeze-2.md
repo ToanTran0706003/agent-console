@@ -237,6 +237,16 @@ verdict of the "Frame distribution" bullet below.
 **Verify:** each run has `complete: true` and no errors, `node tools/e2e-soak.mjs --self-test` passes, the dossier holds
 the raw files, and no owned process survives.
 
+> VERIFIED NOTE (02/12/2026, W1; the CEO's review follows): the baseline is three clean 10-minute runs (04:49-05:21, the window activated, no observer)
+> taken after the fake agent was changed to write unique tool ids (M24-T02c, CEO decision of 02:52); the runs under the old load stay in PERF.md
+> as "before". Every run is `complete: true` with no errors, `node tools/e2e-soak.mjs --self-test` passes (SHA-256 `D645E101…2CD298`, byte-identical
+> to main's), the three owned app trees stopped with no survivor after every run, and the dossier holds the raw files. The judge reads the
+> baseline valid and four budgets missed: composer, agent text, `settings_get`, `sessions_list`. The frame distribution is unimodal in every run
+> (median sensitivity 0.10 to 0.12), so the frame median may judge a step. Accepted gaps: the composer budget is below the platform's floor (a bare
+> textarea outside React is 37% of keys at or over 16 ms in an activated window), which needs its own decision; the baseline is the unique-id load,
+> not the old one, and the comparison columns of the old load carry my profile tool except the light run; `MODE=soak` does not set
+> `AC_FAKE_STAMP`, so the 20-minute soak keeps its ids.
+
 ### Task M24-T02a (U): CPU profile and attribution
 
 **Files:** `tools/e2e-profile.mjs` (`MODE=profile`), `docs/reviews/PERF.md` ("M24 profile"). No product code.
