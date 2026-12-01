@@ -319,10 +319,25 @@ export function metricsDelta(before, after) {
  * How many events fall in each `windowMs` window (the bridge flushes every 16 ms, so one window is one flush, and a flush is what
  * R-a would send as one window message): the windows with events, and the size of those windows as the statistics, raw and after the
  * bridge's own merge (`merge_key` in src-tauri/src/bridge.rs: a newer snapshot of the same thing replaces the pending one).
- * `rows` carry `t` (ms on one clock); `seconds` is how long the capture ran. TODO(M24-T02a, red): not written yet.
+ * `rows` carry `t` (ms on one clock); `seconds` is how long the capture ran.
  */
 export function batchSizes(rows, windowMs, seconds) {
-  return null;
+  // What the bridge merges: snapshots of one thing (bridge.rs `merge_key`). Rows, removals, ended logins and the ledger never merge.
+  const mergeable = new Set(['session-changed', 'queue-changed', 'commands-changed', 'models-changed', 'team-changed', 'settings-changed', 'usage-changed', 'projects-changed']);
+  const raw = new Map(), merged = new Map();
+  for (const row of rows) {
+    if (!Number.isFinite(row.t)) continue;
+    const window = Math.floor(row.t / windowMs);
+    raw.set(window, (raw.get(window) ?? 0) + 1);
+    const pending = merged.get(window) ?? { count: 0, keys: new Set() };
+    if (mergeable.has(row.event)) {
+      const key = `${row.event}|${row.key}`;
+      if (!pending.keys.has(key)) { pending.keys.add(key); pending.count++; }
+    } else pending.count++;
+    merged.set(window, pending);
+  }
+  const sizes = counts => { const s = statistics(counts); return s && { median: s.median, p95: s.p95, max: s.max }; };
+  return { windows: Math.ceil(seconds * 1000 / windowMs), nonempty: raw.size, raw: sizes([...raw.values()]), merged: sizes([...merged.values()].map(p => p.count)) };
 }
 
 /** Timer lateness (ms): the statistics and how many ticks were 16, 50 and 100 ms late or more. */
@@ -351,6 +366,10 @@ export function formatProfileReport(report) {
     lines.push('', '| window message | per second | no-op share | no-op share ignoring updated_at |', '|---|---:|---:|---:|');
     for (const [event, r] of Object.entries(report.messages)) lines.push(`| ${event} | ${num(r.per_second)} | ${pct(r.noop_share)} | ${pct(r.noop_share_ignoring_updated_at)} |`);
     lines.push('', `Events delivered to the window: ${rate(Object.values(report.messages).reduce((sum, r) => sum + r.per_second, 0))} a second in total.`);
+  }
+  if (report.batches) {
+    const b = report.batches, stat = s => (s ? `median ${rate(s.median)}, p95 ${rate(s.p95)}, max ${rate(s.max)}` : '-');
+    lines.push('', `Events per 16 ms window (the size of one bridge flush): ${b.nonempty} of ${b.windows} windows hold events; raw ${stat(b.raw)}; after the bridge merge ${stat(b.merged)}.`);
   }
   for (const [event, c] of Object.entries(report.changes ?? {})) {
     const rows = Object.entries(c.signatures).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -426,7 +445,7 @@ export function installProbe(host = window) {
   };
   const classify = arg => {
     if (arg && typeof arg === 'object' && typeof arg.event === 'string' && typeof arg.id === 'number' && 'payload' in arg) {
-      const row = { event: arg.event, key: keyOf(arg.event, arg.payload) };
+      const row = { event: arg.event, key: keyOf(arg.event, arg.payload), t: clock() };
       if (comparable.has(arg.event)) {
         row.strict = digest(JSON.stringify(arg.payload)); row.relaxed = digest(relaxed(arg.event, arg.payload));
         if (arg.payload && typeof arg.payload === 'object') {
@@ -1309,6 +1328,7 @@ async function profile() {
       channel: { count: page.channel.count, per_second: page.channel.count / seconds, bytes: page.channel.bytes, bytes_per_s: page.channel.bytes / seconds },
       answers: { count: page.other, per_second: page.other / seconds },
       changes: page.changes,
+      batches: batchSizes(page.msgs, 16, seconds),
       probe: { ms: page.probeMs, seconds },
       long_tasks: page.longtask.length, long_animation_frames: page.loaf.length,
       slowest_frames: [...page.loaf].sort((a, b) => b.duration - a.duration).slice(0, 5),
