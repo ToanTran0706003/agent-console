@@ -1725,6 +1725,8 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T17 (U): Host tools out of Settings
 
+> NOTE (CEO DECISION 30/11 15:03, recorded by M20B 01/12): Backups moves unchanged to one global tab on this computer only. Its per-host backup actions and complete local history remain available, including history without a configured host; Settings opens that local tab. WSL/SSH panels do not repeat the global component. A per-host tab with a filtered list is a later improvement.
+
 **Files:**
 - `ui/src/features/settings/panes/hosts/index.tsx`.
 - Moved, with their tests, from `panes/hosts/` to `ui/src/features/hosts/`: `SshKeys.tsx`, `WslDistros.tsx` and `Backups.tsx`.
@@ -1745,16 +1747,20 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - "Sao lưu", on the hosts where `Backups` applies today.
 - **The components move unchanged**, with the same props and tests. One row in Settings › Máy links to each tab, for example "Quản lý khoá SSH ›".
 
-- [ ] **Failing tests** (`// S-VI-12`):
+- [x] **Failing tests** (`// S-VI-12`):
   - `settings_hosts_has_no_management_tools`;
   - `host_panel_has_ssh_wsl_backup_tabs`;
   - `folder_saves_on_blur_when_valid`;
   - `settings_link_opens_the_tab`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/hosts src/features/settings/panes/hosts`
   - `npm run check`
 
 **Benchmark:** Docker Desktop and Portainer put the tools for a machine on that machine's page; settings hold preferences only.
+
+> VERIFIED NOTE (M20B, CEO APPROVED R2 01/12 15:24, product `fb1735f0`): initial tests observed 14 expected failures before implementation. The three tools and their tests moved with import-only changes; global local backup history and per-host actions remain unchanged under the preceding CEO decision. Local WSL tabs require positive host-list or host-info evidence; pending detection shows no false absence hint. Folder autosave retains the Rust path rules, pending deduplication, draft and error on refusal, and explicit Enter retry without stealing focus after blur. Local enabled state uses the same checkbox as remote rows, checked and disabled. The extra `SettingsConsistency.test.tsx` guard follows that approved uniform state instead of the obsolete badge; existing remote/M21 behavior remains. R1 focused evidence totals 19 files / 322 distinct passing tests across the recorded runs, not one final 322-test run. CEO R1 F1-F3 and optional N1 then produced five expected RED cases before correction: no asynchronous refocus, the exact plain vi/en validation text, local HostPanel width720 (remote520), and the pending-probe hint. Fresh R2 focused run: 14 files / 257 PASS in25.13s, typecheck and diff check0. All64 R1 and32 R2 original PNGs were personally viewed at1440/960, dark/light, vi/en through all scroll parts; both reports have zero missing PNGs, failures, horizontal overflow or clipped controls. R2 SSH fields and backup history remain readable in the wider local panel. Evidence: `work/m20b/t17-review.md`, `t17-r2-{red,green,typecheck}.log`, `work/ceo-phong-cach/m20-t17-review-r2.md`, `screenshots/01-12/M20/T17/{ceo-r1,ceo-r2}`. Accepted gap: these are FakeApi Edge captures; native WSL/SSH, real-app, IME and screen-reader behavior are not verified. Closure ticks record the approved product with this gap; the final UI/docs merge gate belongs to the CEO and is pending. No Rust/IPC change or B full-check claim.
+
+> NOTE (M20B, CEO gate recovery 01/12): the first fast gate found two T17 issues: the old `ui/src/features/settings/HostsSection.test.tsx` guard still expected a badge and one global Enabled checkbox, and the folder control passed a generated id to SettingsRow, which also registered an unplanned search row. The existing no-placeholder registry test and a new focused metadata/accessibility regression both observed RED before the local fix. Remove the folder useId and id props only; its explicit accessible name and SettingsRow description/error/aria-invalid wiring remain covered. Scope the old guard to Ubuntu and the checked, disabled local checkbox, keep detection assertions and require no badge. This extra test path is necessary for the approved uniform-state design; the registry guard, shared primitive and DB code stay unchanged. Fresh recovery: all Settings and Hosts plus DbQuery once, 43 files / 759 PASS in 111.54s with two workers; typecheck, regenerated TRACE and diff check clean. The gate also had one unrelated DB completion failure; CEO owns that rare race, and the unchanged test passed in this run. CEO 16:59 waived recapture because this fix changes metadata only. Logs: `work/m20b/t17-r3-{red,green,static}.log`. The accepted native gap remains; the replacement fast gate is still pending.
 
 ---
 

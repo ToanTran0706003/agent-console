@@ -1,11 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { setLanguage } from "../../../../i18n";
-import { FakeApi } from "../../../../ipc/fake";
-import { defaultSeed } from "../../../../ipc/seed";
-import { renderWithApi } from "../../../../test/render";
+import { setLanguage } from "../../i18n";
+import { FakeApi } from "../../ipc/fake";
+import { defaultSeed } from "../../ipc/seed";
+import { renderWithApi } from "../../test/render";
 import { Backups, restoreCommands } from "./Backups";
-import { useHosts } from "../../../../state/hosts";
+import { useHosts } from "../../state/hosts";
 
 beforeEach(() => setLanguage("vi"));
 function setup(skipped = false) {

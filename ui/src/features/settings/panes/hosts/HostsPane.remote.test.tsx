@@ -1,12 +1,201 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it } from "vitest";
-import { setLanguage } from "../../../../i18n";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { defaultSeed } from "../../../../ipc/seed";
 import { renderWithApi } from "../../../../test/render";
 import { HostsSection } from "./index";
+import { SettingsPage } from "../../SettingsPage";
 
 beforeEach(() => setLanguage("en"));
+
+// S-VI-12
+it("settings_wsl_link_is_disabled_without_wsl_evidence", async () => {
+  const seed = defaultSeed();
+  seed.hosts = seed.hosts.filter(host => host.kind !== "wsl");
+  seed.localHostInfo.wsl_version = null;
+  seed.localHostInfo.wslconfig = null;
+  const { api } = renderHosts(new FakeApi(seed));
+  await screen.findByText(seed.hosts[0]!.name, { exact: true });
+  await waitFor(() => expect(api.calls.some(call => call.name === "hostInfo")).toBe(true));
+  expect(screen.getByRole("button", { name: "Manage WSL distros" })).toBeDisabled();
+});
+
+// S-VI-12
+it("settings_hosts_has_no_management_tools", async () => {
+  const { api } = renderHosts();
+  await screen.findByRole("group", { name: "Ubuntu" });
+  expect(screen.getByRole("button", { name: "Manage SSH keys" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Manage WSL distros" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Manage backups" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Save folder" })).toBeNull();
+  expect(api.calls.some(call => ["backupList", "sshKeyList", "wslDistros"].includes(call.name))).toBe(false);
+});
+
+// S-VI-12
+it("all_host_rows_use_the_same_enabled_control_and_local_stays_enabled", async () => {
+  const { api } = renderHosts();
+  await screen.findByRole("group", { name: "Ubuntu" });
+  const local = api.seed.hosts.find(host => host.kind === "local")!;
+  const row = screen.getByText(local.name, { exact: true }).closest<HTMLElement>("[data-settings-row]")!;
+  expect(within(row).getByRole("checkbox", { name: "Enabled" })).toBeChecked();
+  expect(within(row).getByRole("checkbox", { name: "Enabled" })).toBeDisabled();
+  expect(within(screen.getByRole("group", { name: "Ubuntu" })).getByRole("checkbox", { name: "Enabled" })).not.toBeDisabled();
+});
+
+// S-VI-12
+it("folder_control_is_not_a_registry_row_and_keeps_accessible_feedback", async () => {
+  const { user } = renderHosts();
+  const folder = within(await screen.findByRole("group", { name: "Ubuntu" })).getByRole("textbox", { name: "Work folder" });
+  expect(folder.closest("[data-settings-row]")).not.toHaveAttribute("data-row");
+  expect(folder).toHaveAccessibleDescription(t("vm21.workFolderDescription"));
+  await user.clear(folder);
+  await user.type(folder, "relative");
+  await user.tab();
+  expect(folder).toHaveAttribute("aria-invalid", "true");
+  expect(await screen.findByRole("alert")).toHaveTextContent(t("settings.look17.invalidFolder"));
+  expect(folder).toHaveAccessibleDescription(`${t("vm21.workFolderDescription")} ${t("settings.look17.invalidFolder")}`);
+});
+
+// S-VI-12
+it("folder_pending_save_keeps_focus_and_ignores_duplicate_enter_and_blur", async () => {
+  const api = new FakeApi();
+  const update = api.hostUpdate.bind(api);
+  let finish!: () => Promise<void>;
+  const save = vi.spyOn(api, "hostUpdate").mockImplementationOnce((id, patch) => new Promise(resolve => {
+    finish = async () => resolve(await update(id, patch));
+  }));
+  const { user } = renderHosts(api);
+  const folder = within(await screen.findByRole("group", { name: "Ubuntu" })).getByRole("textbox", { name: "Work folder" });
+  await user.clear(folder);
+  await user.type(folder, "/work\\kept");
+  await user.keyboard("{Enter}");
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(folder).toHaveFocus();
+  expect(folder).not.toBeDisabled();
+  await user.keyboard("{Enter}");
+  fireEvent.blur(folder);
+  expect(save).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  await waitFor(() => expect(api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root).toBe("/work\\kept"));
+});
+
+// S-VI-12
+it("folder_refused_blur_keeps_focus_away_and_allows_explicit_enter_retry", async () => {
+  const { api, user } = renderHosts();
+  const host = api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!;
+  const old = host.work_root;
+  const folder = within(await screen.findByRole("group", { name: "Ubuntu" })).getByRole("textbox", { name: "Work folder" });
+  await user.clear(folder);
+  await user.type(folder, "/work/retry-blur");
+  api.failNext("hostUpdate", "Folder refused on blur");
+  await user.tab();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Folder refused on blur");
+  expect(folder).toHaveValue("/work/retry-blur");
+  expect(folder).not.toHaveFocus();
+  expect(host.work_root).toBe(old);
+  const opener = screen.getByRole("button", { name: "Manage SSH keys" });
+  await user.click(opener);
+  expect(await screen.findByRole("tab", { name: "SSH keys" })).toHaveAttribute("aria-selected", "true");
+  await user.keyboard("{Escape}");
+  expect(opener).toHaveFocus();
+  await user.click(folder);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root).toBe("/work/retry-blur"));
+});
+
+// S-VI-12
+it.each([
+  ["en", "Work folder", "The work folder must be a full path that starts with /, for example /home/you/projects, without “..”."],
+  ["vi", "Thư mục làm việc", "Thư mục làm việc phải là đường dẫn đầy đủ bắt đầu bằng /, ví dụ /home/ban/du-an, và không chứa “..”."],
+] as const)("invalid_folder_uses_plain_instructions_in_%s", async (language, label, message) => {
+  setLanguage(language);
+  renderHosts();
+  const folder = within(await screen.findByRole("group", { name: "Ubuntu" })).getByRole("textbox", { name: label });
+  fireEvent.change(folder, { target: { value: "relative" } });
+  fireEvent.blur(folder);
+  expect(await screen.findByText(message)).toBeVisible();
+});
+
+// S-VI-12
+it("settings_wsl_link_does_not_claim_not_detected_while_probe_is_pending", async () => {
+  const seed = defaultSeed();
+  seed.hosts = seed.hosts.filter(host => host.kind !== "wsl");
+  const api = new FakeApi(seed);
+  let finish!: () => void;
+  vi.spyOn(api, "hostInfo").mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve(seed.localHostInfo);
+  }));
+  renderHosts(api);
+  await screen.findByText(seed.hosts[0]!.name, { exact: true });
+  expect(screen.getByRole("button", { name: "Manage WSL distros" })).toBeDisabled();
+  expect(screen.queryByText("WSL has not been detected on this computer.")).toBeNull();
+  await act(async () => finish());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Manage WSL distros" })).not.toBeDisabled());
+});
+
+// S-VI-12
+it("folder_saves_on_blur_when_valid", async () => {
+  const { api, user } = renderHosts();
+  const row = within(await screen.findByRole("group", { name: "Ubuntu" }));
+  const folder = row.getByRole("textbox", { name: "Work folder" });
+  await user.clear(folder);
+  await user.type(folder, "/home/fixture/new-work");
+  await user.tab();
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "hostUpdate", args: ["wsl:Ubuntu", { work_root: "/home/fixture/new-work" }] }));
+  const writes = () => api.calls.filter(call => call.name === "hostUpdate");
+  const count = writes().length;
+  await user.click(folder);
+  await user.keyboard("{Enter}");
+  await user.tab();
+  expect(writes()).toHaveLength(count);
+  for (const invalid of ["/", "//", "/.", "relative", "/home/../etc", "/home/\u0001", "/home/\u0085", "/" + "é".repeat(2048)]) {
+    fireEvent.change(folder, { target: { value: invalid } });
+    fireEvent.blur(folder);
+    expect(folder).toHaveAttribute("aria-invalid", "true");
+    expect(writes()).toHaveLength(count);
+  }
+  fireEvent.change(folder, { target: { value: "/home/retry" } });
+  api.failNext("hostUpdate", "Folder refused");
+  await user.click(folder);
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Folder refused");
+  expect(folder).toHaveValue("/home/retry");
+  expect(api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root).toBe("/home/fixture/new-work");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root).toBe("/home/retry"));
+  await user.clear(folder);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root).toBeNull());
+});
+
+// S-VI-12
+it.each([
+  ["double slash", "//work"], ["dot segment", "/./work"], ["backslash", "/work\\kept"],
+  ["4096 UTF-8 bytes", "/" + "é".repeat(2047) + "a"],
+])("folder_accepts_backend_valid_absolute_path: %s", async (_case, value) => {
+  const { api } = renderHosts();
+  const folder = within(await screen.findByRole("group", { name: "Ubuntu" })).getByRole("textbox", { name: "Work folder" });
+  fireEvent.change(folder, { target: { value } });
+  fireEvent.blur(folder);
+  await waitFor(() => expect(api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root).toBe(value));
+});
+
+// S-VI-12
+it.each([
+  ["Manage SSH keys", "SSH keys"],
+  ["Manage WSL distros", "WSL distros"],
+  ["Manage backups", "Backups"],
+])("settings_link_opens_the_tab: %s", async (link, tab) => {
+  const { user } = renderWithApi(<SettingsPage initialSection="hosts" />);
+  const opener = await screen.findByRole("button", { name: link });
+  await user.click(opener);
+  expect(await screen.findByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(opener).toHaveFocus();
+  expect(screen.getByRole("heading", { name: "Hosts" })).toBeVisible();
+});
 
 function renderHosts(api = new FakeApi()) {
   return renderWithApi(<HostsSection visible={() => true} />, api);
@@ -35,7 +224,7 @@ it("enables a detected WSL distro and saves its work folder", async () => {
   await waitFor(() => expect(api.calls).toContainEqual({ name: "hostUpdate", args: ["wsl:Ubuntu", { enabled: true }] }));
   const folder = row.getByRole("textbox", { name: "Work folder" });
   await user.type(folder, "/home/fixture/work");
-  await user.click(row.getByRole("button", { name: "Save folder" }));
+  await user.tab();
   await waitFor(() => expect(api.calls).toContainEqual({ name: "hostUpdate", args: ["wsl:Ubuntu", { work_root: "/home/fixture/work" }] }));
 });
 

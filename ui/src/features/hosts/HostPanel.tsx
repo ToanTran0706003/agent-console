@@ -23,6 +23,9 @@ import { HostTerminal as QuickTerminal } from "./HostTerminal";
 import { PrepareHost } from "./PrepareHost";
 import { RebootDialog } from "./RebootDialog";
 import { WatchdogSection } from "./Watchdog";
+import { SshKeys } from "./SshKeys";
+import { WslDistros } from "./WslDistros";
+import { Backups } from "./Backups";
 import "./host-panel.css";
 import "@xterm/xterm/css/xterm.css";
 
@@ -106,11 +109,13 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
 }
 
 const REOPEN_TIMEOUT_MS = 30_000;
+export type HostTab = "overview" | "disk" | "ssh" | "wsl" | "backups";
 
-export function HostPanel({ hostId, name, onClose }: { hostId: string; name: string; onClose: () => void }) {
+export function HostPanel({ hostId, name, onClose, initialTab = "overview" }: { hostId: string; name: string; onClose: () => void; initialTab?: HostTab }) {
   const t = useT();
   const api = useApi();
   const host = useHosts(s => s.hosts.find(row => row.id === hostId));
+  const hasWslHost = useHosts(s => s.hosts.some(row => row.kind === "wsl"));
   const snapshot = useMonitor(s => s.snapshots[hostId]);
   const usage = useMonitor(s => s.sessions);
   const sessionsLoaded = useMonitor(s => s.sessionsLoaded);
@@ -124,7 +129,7 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const reopenPending = useRef<object | null>(null);
   const [reopenError, setReopenError] = useState<DescribedError | null>(null);
   // S-OPS-12: a WSL or SSH host gets a Đĩa tab beside the overview.
-  const [tab, setTab] = useState<"overview" | "disk">("overview");
+  const [tab, setTab] = useState<HostTab>(initialTab);
   const panelId = useId();
   useEffect(() => {
     reopenPending.current = null; setReopening(false); setReopenError(null);
@@ -155,6 +160,14 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
   const uptime = snapshot?.uptime_s;
   const sample = snapshot?.sample;
   const ubuntu = host?.kind === "wsl" || host?.kind === "ssh";
+  const tabs: { value: HostTab; label: string }[] = [{ value: "overview", label: t("op18.tab.overview") }];
+  if (ubuntu) tabs.push({ value: "disk", label: t("op18.tab.disk") });
+  if (host?.kind === "local") {
+    tabs.push({ value: "ssh", label: t("ub25.title") });
+    if (hasWslHost || info?.wsl_version) tabs.push({ value: "wsl", label: t("settings.look17.tab.wsl") });
+    tabs.push({ value: "backups", label: t("op16.title") });
+  }
+  const selected = tabs.find(item => item.value === tab) ?? tabs[0]!;
   const eligible = !!host && host.enabled && (host.kind === "docker" || snapshot?.state === "running");
   async function reopen() {
     if (reopenPending.current) return;
@@ -226,12 +239,13 @@ export function HostPanel({ hostId, name, onClose }: { hostId: string; name: str
       </dl>}</div></section>}
     </div>}
   </>;
-  return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" terminalKeys>
-    {host && ubuntu ? <>
-      <Tabs<typeof tab> label={t("op18.tabs")} value={tab} controls={panelId} className="host-tabs" onChange={setTab}
-        items={[{ value: "overview", label: t("op18.tab.overview") }, { value: "disk", label: t("op18.tab.disk") }]} />
-      <div id={panelId} role="tabpanel" aria-label={t(tab === "disk" ? "op18.tab.disk" : "op18.tab.overview")} className="host-tabpanel">
-        {tab === "disk" ? <DiskTab key={host.id} host={host} eligible={eligible} /> : overview}
+  return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" width={hostId === "local" ? 720 : undefined} terminalKeys>
+    {host && tabs.length > 1 ? <>
+      <Tabs<HostTab> label={t("op18.tabs")} value={selected.value} controls={panelId} className="host-tabs" onChange={setTab} items={tabs} />
+      <div id={panelId} role="tabpanel" aria-label={selected.label} className="host-tabpanel">
+        {selected.value === "disk" ? <DiskTab key={host.id} host={host} eligible={eligible} />
+          : selected.value === "ssh" ? <SshKeys /> : selected.value === "wsl" ? <WslDistros />
+          : selected.value === "backups" ? <Backups /> : overview}
       </div>
     </> : overview}
   </Modal>;
