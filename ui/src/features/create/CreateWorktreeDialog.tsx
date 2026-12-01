@@ -395,6 +395,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const repoPath = repo?.path ?? project?.root_path ?? "";
   const separator = repoPath.includes("\\") ? "\\" : "/";
   const join = (base: string, child: string) => base.replace(/[\\/]+$/, "") + separator + child;
+  // mirrors ac-core sessions/hooks/worktree.rs root(); change both together.
   const configuredRoot = project?.config.workflow.worktree_root ?? settings?.worktree_root;
   let previewRoot = remote ? host?.work_root ?? "" : configuredRoot != null
     ? /^[\\/]|^[a-z]:[\\/]/i.test(configuredRoot.trim()) ? configuredRoot.trim() : join(repoPath, configuredRoot.trim())
@@ -702,13 +703,16 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                   }
                 }}
               >
-                {agents.map(a => (
-                  <option key={a.key} value={a.key}>
-                    {a.label}
-                    {a.key !== "blank" && ` · ${remote || appInfo === null ? t("look13.notChecked") : appInfo[a.key === "claude" ? "claude_version" : "codex_version"] ?? t("look13.notInstalled")}`}
-                    {a.key === defaultAgent ? t("create.agentDefault") : ""}
-                  </option>
-                ))}
+                {agents.map(a => {
+                  const version = appInfo?.[a.key === "claude" ? "claude_version" : "codex_version"];
+                  return (
+                    <option key={a.key} value={a.key}>
+                      {a.label}
+                      {a.key !== "blank" && ` · ${remote || appInfo === null ? t("look13.notChecked") : version?.match(/\d+(?:\.\d+)+/)?.[0] ?? version ?? t("look13.notInstalled")}`}
+                      {a.key === defaultAgent ? t("create.agentDefault") : ""}
+                    </option>
+                  );
+                })}
               </select></span>
               {agent !== defaultAgent ? (
                 <label className="cw-def cw-setdef">

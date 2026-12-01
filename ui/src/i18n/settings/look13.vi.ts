@@ -4,4 +4,6 @@ export default {
   "look13.notChecked": "Chưa kiểm tra",
   "look13.notInstalled": "Chưa cài",
   "look13.deleteSession": "Xoá phiên",
+  "look13.deleteText": "Xoá phiên “{title}” và worktree {path}?",
+  "look13.removeSession": "Gỡ phiên",
 };

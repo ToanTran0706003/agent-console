@@ -13,8 +13,8 @@ import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
 async function open(api = new FakeApi()) {
   api.seed.settings.worktree_root = "C:\\worktrees";
   api.seed.settings.worktree.nest_by_project = false;
-  api.seed.appInfo.claude_version = "2.1.7";
-  api.seed.appInfo.codex_version = "0.71.0";
+  api.seed.appInfo.claude_version = "2.1.7 (Claude Code)";
+  api.seed.appInfo.codex_version = "codex-cli 0.71.0";
   const view = renderWithApi(<CreateWorktreeDialog />, api);
   await act(async () => {
     await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api), useSessions.getState().load(api)]);
@@ -116,8 +116,8 @@ test("create_mode_is_chat_or_terminal", async () => {
 test("agent options show known local CLI versions but never borrow them for a remote host", async () => {
   const { user } = await open();
   const agent = screen.getByRole("combobox", { name: "Agent" });
-  await waitFor(() => expect(within(agent).getByRole("option", { name: /Claude/ })).toHaveTextContent("2.1.7"));
-  expect(within(agent).getByRole("option", { name: /Codex/ })).toHaveTextContent("0.71.0");
+  await waitFor(() => expect(within(agent).getByRole("option", { name: /Claude/ })).toHaveTextContent(/^Claude Code · 2\.1\.7 · default$/));
+  expect(within(agent).getByRole("option", { name: /Codex/ })).toHaveTextContent(/^Codex · 0\.71\.0$/);
   await user.selectOptions(screen.getByRole("combobox", { name: "Run on" }), "wsl:Ubuntu");
   expect(agent).not.toHaveTextContent("2.1.7");
   expect(agent).not.toHaveTextContent("0.71.0");

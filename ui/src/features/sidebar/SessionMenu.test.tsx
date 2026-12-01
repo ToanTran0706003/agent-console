@@ -253,7 +253,7 @@ test("delete_error_is_flashed", async () => {
     </>,
   );
   api.failNext("sessionDelete", "contains modified or untracked files");
-  await user.click(screen.getByRole("button", { name: /^(Xoá phiên|Delete session)$/ }));
+  await user.click(screen.getByRole("button", { name: /^(Gỡ phiên|Remove session)$/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("modified or untracked");
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
@@ -286,7 +286,7 @@ test("delete: the text names the worktree folder, Cancel does nothing, success s
     </>,
     api,
   );
-  expect(screen.getByText(/Xoá worktree C:\\code\\project-a\\\.worktrees\\api\\tai-lieu-api\?/)).toBeInTheDocument();
+  expect(screen.getByText(/Xoá phiên “.*” và worktree C:\\code\\project-a\\\.worktrees\\api\\tai-lieu-api\?/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Huỷ" }));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(api.calls.some(c => c.name === "sessionDelete")).toBe(false);
@@ -317,7 +317,7 @@ test("a session without a worktree (a folder project) is only taken out of the a
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByText(/C:\\notes/)).toBeInTheDocument();
   expect(screen.getByText(/giữ nguyên/)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Xoá phiên" }));
+  await user.click(screen.getByRole("button", { name: "Gỡ phiên" }));
   expect(api.calls.at(-1)).toMatchObject({ name: "sessionDelete", args: ["s1", false] });
 });
 
@@ -342,7 +342,7 @@ test("through the menu: Delete… opens the confirmation", async () => {
   const { user } = renderWithApi(<SessionMenu session={s} x={5} y={5} onClose={onClose} />, api);
   await user.click(screen.getByRole("menuitem", { name: "Xoá…" }));
   expect(screen.queryByRole("menu")).toBeNull();
-  expect(screen.getByRole("dialog", { name: "Xoá worktree" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Xoá phiên" })).toBeInTheDocument();
   expect(onClose).not.toHaveBeenCalled();
 });
 
