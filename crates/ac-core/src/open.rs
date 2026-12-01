@@ -132,6 +132,43 @@ pub fn open_in_editor(path: &Path) -> Result<()> {
     run_editor(program, args)
 }
 
+fn goto_location(mut location: OsString, line: u32, column: Option<u32>) -> Result<OsString> {
+    if line == 0 || column == Some(0) {
+        return Err(CoreError::Invalid(
+            "Line and column must be at least 1".into(),
+        ));
+    }
+    location.push(format!(":{line}"));
+    if let Some(column) = column {
+        location.push(format!(":{column}"));
+    }
+    Ok(location)
+}
+
+fn goto_args(path: &Path, line: u32, column: Option<u32>) -> Result<Vec<OsString>> {
+    Ok(vec![
+        "-g".into(),
+        goto_location(path.as_os_str().to_owned(), line, column)?,
+    ])
+}
+
+fn local_disk_path(path: &Path) -> bool {
+    matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+}
+
+/// Opens an existing absolute file at a 1-based line/column, through the same launcher and errors as `open_in_editor`.
+pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<()> {
+    if !local_disk_path(path) || !path.is_absolute() || !path.is_file() {
+        return Err(CoreError::coded(
+            ErrorCode::PathMissing,
+            "Path does not exist",
+        ));
+    }
+    let args = goto_args(path, line, column)?;
+    run_editor(code_launcher()?, args)
+}
+
 /// Starts the `code` launcher with `args` and waits up to five seconds to learn whether it started: what `open_in_editor` and
 /// `open_remote_in_editor` share.
 fn run_editor(program: PathBuf, args: Vec<OsString>) -> Result<()> {
@@ -303,6 +340,34 @@ pub fn open_remote_in_editor(host: &Host, path: &str) -> Result<()> {
     run_editor(program, args)
 }
 
+/// The validated Remote URI followed by a numeric position, added after percent encoding; exactly three arguments.
+pub fn remote_goto_command(
+    host: &Host,
+    path: &str,
+    line: u32,
+    column: Option<u32>,
+) -> Result<(PathBuf, Vec<OsString>)> {
+    let uri = vscode_remote_uri(host, path)?;
+    let location = goto_location(uri.into(), line, column)?;
+    Ok((
+        code_launcher()?,
+        vec!["--goto".into(), "--file-uri".into(), location],
+    ))
+}
+
+/// Opens a Remote file at its position, retaining remote path refusals, batch length limit, wait and error handling.
+pub fn open_remote_in_editor_at(
+    host: &Host,
+    path: &str,
+    line: u32,
+    column: Option<u32>,
+) -> Result<()> {
+    let (program, args) = remote_goto_command(host, path, line, column)?;
+    #[cfg(windows)]
+    check_remote_batch_length(&program, &args[2])?;
+    run_editor(program, args)
+}
+
 #[cfg(windows)]
 fn check_remote_batch_length(program: &Path, uri: &std::ffi::OsStr) -> Result<()> {
     let batch = program.extension().and_then(|extension| extension.to_str());
@@ -433,6 +498,112 @@ mod tests {
     use crate::model::HostKind;
 
     const NOT_FOUND: &str = "VS Code's `code` command was not found. In VS Code run: Shell Command: Install 'code' command in PATH.";
+
+    // S-VI-7, S-TM-4
+    #[test]
+    fn goto_args_name_line_and_column() {
+        let path = Path::new(r"C:\work\thư mục & x\main.rs");
+        assert_eq!(
+            goto_args(path, 42, Some(7)).unwrap(),
+            [
+                OsString::from("-g"),
+                OsString::from(r"C:\work\thư mục & x\main.rs:42:7")
+            ]
+        );
+        assert_eq!(
+            goto_args(path, 42, None).unwrap()[1],
+            OsString::from(r"C:\work\thư mục & x\main.rs:42")
+        );
+        assert!(goto_args(path, 0, None).is_err());
+        assert!(goto_args(path, 42, Some(0)).is_err());
+    }
+
+    // S-VI-7, S-TM-4
+    #[test]
+    fn goto_refuses_relative_paths_and_non_files_without_starting_code() {
+        let temp = crate::testing::temp_dir();
+        assert!(open_in_editor_at(Path::new("src/main.rs"), 3, None).is_err());
+        assert!(open_in_editor_at(temp.path(), 3, None).is_err());
+        assert!(open_in_editor_at(&temp.path().join("missing.rs"), 3, None).is_err());
+    }
+
+    // S-VI-7, S-TM-4
+    #[cfg(windows)]
+    #[test]
+    fn local_disk_path_refuses_network_and_device_paths() {
+        for (path, expected) in [
+            (r"C:\a.rs", true),
+            (r"\\?\C:\a.rs", true),
+            (r"\\host\share\a.rs", false),
+            (r"\\?\UNC\host\share\a.rs", false),
+            (r"\\.\pipe\x", false),
+            (r"src\a.rs", false),
+        ] {
+            assert_eq!(local_disk_path(Path::new(path)), expected, "{path}");
+        }
+    }
+
+    // S-VI-7, S-TM-4, S-VM-13
+    #[test]
+    fn remote_goto_puts_line_after_the_encoded_path() {
+        let installed = crate::proc::resolve_program("code");
+        for (host, expected, column) in [
+            (
+                wsl("Ubuntu"),
+                "vscode-remote://wsl+Ubuntu/home/u/w/src/a%20b.ts:42:7",
+                Some(7),
+            ),
+            (
+                ssh("box"),
+                "vscode-remote://ssh-remote+box/home/u/w/src/a%20b.ts:42:7",
+                Some(7),
+            ),
+            (
+                wsl("Ubuntu"),
+                "vscode-remote://wsl+Ubuntu/home/u/w/src/a%20b.ts:42",
+                None,
+            ),
+        ] {
+            match remote_goto_command(&at(host, "/home/u/w"), "/home/u/w/src/a b.ts", 42, column) {
+                Ok((program, args)) => {
+                    assert_eq!(Some(program), installed);
+                    assert_eq!(
+                        args,
+                        [
+                            OsString::from("--goto"),
+                            OsString::from("--file-uri"),
+                            OsString::from(expected)
+                        ]
+                    );
+                }
+                Err(error) => {
+                    assert!(installed.is_none());
+                    assert_eq!(error.code(), ErrorCode::VsCodeCliMissing);
+                }
+            }
+        }
+    }
+
+    // S-VI-7, S-TM-4, S-VM-13
+    #[test]
+    fn remote_goto_refuses_what_vscode_remote_uri_refuses() {
+        let mut off = at(wsl("Ubuntu"), "/srv/w");
+        off.enabled = false;
+        let mut local = off.clone();
+        local.enabled = true;
+        local.kind = HostKind::Local;
+        for (host, path) in [
+            (at(wsl("Ubuntu"), "/srv/w"), "/etc/a.ts"),
+            (at(ssh("box"), "/srv/w"), "/srv/w/../a.ts"),
+            (off, "/srv/w/a.ts"),
+            (local, "/srv/w/a.ts"),
+        ] {
+            let expected = vscode_remote_uri(&host, path).unwrap_err();
+            let actual = remote_goto_command(&host, path, 42, Some(7)).unwrap_err();
+            assert_eq!(actual.code(), expected.code());
+            assert_eq!(actual.to_string(), expected.to_string());
+        }
+    }
 
     // S-IMG-4
     #[test]
