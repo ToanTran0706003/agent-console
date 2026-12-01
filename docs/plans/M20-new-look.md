@@ -1043,7 +1043,7 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   - A refused remote path shows the existing VS Code Remote error. There is no new string.
   - Docker is best effort, as the host panel's VS Code is (`container_authority`).
 
-- [ ] **Failing tests** (`// S-VI-7`, `// S-TM-4`; the remote ones also `// S-VM-13`):
+- [x] **Failing tests** (`// S-VI-7`, `// S-TM-4`; the remote ones also `// S-VM-13`):
   - `finds_relative_and_absolute_file_lines` (a table);
   - `ignores_urls_and_times`;
   - `relative_path_resolves_in_worktree`;
@@ -1060,7 +1060,7 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   - `open_editor.rs::open_remote_in_editor_at_runs_code_with_goto_file_uri`: the stand-in sees exactly the three
     arguments;
   - `fake_api_records_open_at` (with `hostId`).
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features open::`
   - `cargo test -p ac-core --all-features --test open_editor`
   - `npm --prefix ui test -- src/features/terminal src/ipc`
@@ -1076,7 +1076,10 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   inside a Remote-WSL window.
 - Here agent output does the same from the Windows app, for this computer, WSL and SSH.
 
-### Task M20-T12 (U): Split view
+> VERIFIED NOTE (01/12/2026): CEO round 1 `work/ceo-phong-cach/m20-t11-review-r1.md` APPROVED product `d63018f4`, no required changes. Parser/provider/IPC and R1 UNC regressions observed RED before GREEN; Windows local disk prefix is checked before filesystem metadata, and the UI rejects UNC links. Final assigned focused run: 68 files/511 tests PASS (110.18s), typecheck 0, fmt 0, `cargo check -p agent-console --offline` 0; 18 `open::` tests and 2 stand-in-editor integration tests PASS. Headless FakeApi QA: 12 scenes, 24 personally viewed PNGs at 1440/1280/960, vi/en, dark/light; plain click 0 calls, Ctrl+click exact host/path/line/column, no JS errors or horizontal overflow. Notes and three self-review passes: `work/m21u/t11-review.md`, `t11-dev.md`; screenshots `01-12/M20/T11/round2`. Extra mock files `ui/src/test/setup.ts` and `ui/src/features/team/MeetingView.terminal.test.tsx` expose `registerLinkProvider` because they render the real TerminalView; T23 atlas/font changes are retained. Optional diagnostic-detail N1 is deferred; approved product remains unchanged. Interrupted Rust GREEN1 and failed first capture are excluded from proof. Accepted native gap (CEO R1): real VS Code WSL Ctrl+click moves to the user's first real-app run; no WSL/SSH/native app/real editor/IME/screen-reader test is claimed. If VS Code ignores the line, use `code --remote wsl+<distro> -g <path>:<line>` as the plan says. Docker remains best effort. Closure ticks record approval with this explicit gap; the full Rust/UI merge gate is pending and belongs to the CEO.
+
+### Task M20-T12 (U+R): Split view
+> NOTE (01/12/2026, CEO amendment `work/ceo-phong-cach/m20-t12-amendment.md`): T12 is now U+R. Add read-only `SessionPeek.last_turn_completed: Option<TranscriptItem>` (newest TurnCompleted unless a UserMessage is newer) and `terminal_tail: Vec<String>` (at most 3 nonblank lines, only Terminal/Blank shell sessions). `peek_from_items` sets the receipt and leaves the tail empty; `PtyManager::backlog_tail` copies a UTF-8-safe byte window without starting/resizing a PTY; `Core::session_peek` adds `screen_tail` from the last 8192 backlog bytes, and the Tauri command calls it. `screen_tail` strips CSI/OSC/BEL-or-ST/DCS/APC/PM/SOS/two-byte ESC, handles CRLF, bare CR and BS, drops other C0, trims trailing spaces, caps lines at 200 chars and returns the last requested nonblank lines. No VT parser or agent TUI tail. UI reuses TurnReceipt with zero command/file/diff counts; FakeApi seeds add both fields, a shell's three lines and a finished receipt. Additional files: `crates/ac-core/src/{model.rs,sessions/peek.rs,pty.rs,lib.rs}`, `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/seed.ts`, generated-only `ui/src/bindings/SessionPeek.ts`, and compiler-named struct literals (list in final NOTE). Tests add `peek_keeps_the_last_finished_turn`, `screen_tail_strips_escapes_and_keeps_last_three`, `backlog_tail_is_read_only_and_char_safe`, `session_peek_tail_only_for_shell_terminals`; UI tail/receipt tests read the new fields. Verify adds `cargo test -p ac-core --all-features peek`, `screen_tail`, and `export_bindings`; CEO Rust gate, C >= 15 GiB. Never call transcript paging (marks read) or ptyOpen (starts/resizes) to populate a pane. This NOTE records scope only; T12 is not started.
 
 **Files:**
 - `ui/src/features/grid/SplitView.tsx`, `GridPane.tsx`, `layout.ts` and `grid.css`.

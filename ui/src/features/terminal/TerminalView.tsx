@@ -26,6 +26,7 @@ import { FOCUSABLE } from "../../ui/Modal";
 import { Tooltip } from "../../ui/Tooltip";
 import { terminalSearchDecorations, terminalTheme } from "./theme";
 import { clearRequests, isTmuxTerminal } from "./tmux";
+import { fileLinks } from "./links";
 import "./terminal.css";
 
 type LineNotice =
@@ -225,6 +226,57 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon(activateLink));
+    const posix = session.host_id !== "local";
+    const files = term.registerLinkProvider({
+      provideLinks(y, callback) {
+        const buffer = term.buffer.active;
+        let first = y - 1;
+        let last = first;
+        while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
+        while (last + 1 < buffer.length && buffer.getLine(last + 1)?.isWrapped) last++;
+        let text = "";
+        const cells: { x: number; y: number; width: number }[] = [];
+        for (let row = first; row <= last; row++) {
+          const line = buffer.getLine(row);
+          if (!line) continue;
+          for (let x = 0; x < line.length; x++) {
+            const cell = line.getCell(x);
+            const width = cell?.getWidth() ?? 0;
+            if (!width) continue;
+            const chars = cell!.getChars() || " ";
+            text += chars;
+            for (let i = 0; i < chars.length; i++) cells.push({ x: x + 1, y: row + 1, width });
+          }
+        }
+        callback(fileLinks(text, posix).map(link => {
+          const start = cells[link.start]!;
+          const end = cells[link.end - 1]!;
+          return {
+            text: text.slice(link.start, link.end),
+            range: { start: { x: start.x, y: start.y }, end: { x: end.x + end.width - 1, y: end.y } },
+            activate(event: MouseEvent) {
+              if (!event.ctrlKey) return;
+              try {
+                let path = link.path;
+                if (!(posix ? path.startsWith("/") : /^(?:[A-Za-z]:[\\/]|\\\\)/.test(path))) {
+                  const parts: string[] = [];
+                  for (const part of path.split(posix ? /\// : /[\\/]/)) {
+                    if (!part || part === ".") continue;
+                    if (part === "..") {
+                      if (!parts.length) throw new Error("[path_outside_worktree] Path must stay inside the worktree");
+                      parts.pop();
+                    } else parts.push(part);
+                  }
+                  const separator = posix ? "/" : "\\";
+                  path = (session.worktree?.path ?? session.cwd).replace(/[\\/]+$/, "") + separator + parts.join(separator);
+                }
+                void api.openInEditorAt(session.host_id, path, link.line, link.column).catch(e => flash(describeError(e)));
+              } catch (e) { flash(describeError(e)); }
+            },
+          };
+        }));
+      },
+    });
     term.open(el);
     if (!isHidden.current) fitAddon.fit();
     const loadSearch = () => {
@@ -611,6 +663,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
 
     return () => {
       live = false;
+      files.dispose();
       attached.current = null;
       offLost();
       offResync();
