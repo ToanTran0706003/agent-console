@@ -206,13 +206,17 @@ impl HistoryService {
         self.scanner.start()
     }
 
-    /// Starts the first scan `delay` from now, on a thread that only waits (Q4: 30 s after the window shows).
+    /// Starts the first scan `delay` from now, on a thread that only waits (Q4: 30 s after the window shows). The
+    /// waiting thread holds no service: when the app closes first, nothing runs and the database is not kept open.
     pub fn rescan_after(&self, delay: Duration) {
-        let scanner = Arc::clone(&self.scanner);
+        let scanner = Arc::downgrade(&self.scanner);
         let waiter = std::thread::Builder::new()
             .name("history-scan-wait".into())
             .spawn(move || {
                 std::thread::sleep(delay);
+                let Some(scanner) = scanner.upgrade() else {
+                    return;
+                };
                 if let Err(error) = scanner.start() {
                     tracing::warn!(%error, "could not start the history scan");
                 }
@@ -261,10 +265,9 @@ impl HistoryService {
                 sql += &format!(" AND lower(replace(s.folder, '/', '\\')) = lower(?{n})");
             }
             HistoryScope::Project => {
-                let id = query
-                    .project_id
-                    .as_deref()
-                    .ok_or_else(|| CoreError::Invalid("the Project scope needs a project".into()))?;
+                let id = query.project_id.as_deref().ok_or_else(|| {
+                    CoreError::Invalid("the Project scope needs a project".into())
+                })?;
                 let root: String = self
                     .db
                     .conn()
@@ -497,7 +500,8 @@ mod tests {
 
     fn fixture() -> Vec<u8> {
         std::fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/history/claude-session.jsonl"),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/history/claude-session.jsonl"),
         )
         .unwrap()
     }
@@ -551,12 +555,31 @@ mod tests {
         assert!(row.readable);
         let detail = w.svc.detail(&row.id).unwrap();
         assert_eq!(detail.first_prompt, "first prompt");
-        let turns: Vec<_> = detail.last_turns.iter().map(|t| (t.role.as_str(), t.text.as_str())).collect();
-        assert_eq!(turns, [("assistant", "noted"), ("user", "second prompt"), ("assistant", "ok")]);
+        let turns: Vec<_> = detail
+            .last_turns
+            .iter()
+            .map(|t| (t.role.as_str(), t.text.as_str()))
+            .collect();
+        assert_eq!(
+            turns,
+            [
+                ("assistant", "noted"),
+                ("user", "second prompt"),
+                ("assistant", "ok")
+            ]
+        );
         assert_eq!(detail.log_path, path.to_string_lossy());
         assert_eq!(detail.resume_command, format!("claude --resume {id}"));
         let status = w.svc.status();
-        assert_eq!((status.running, status.files_done, status.files_total, status.sessions), (false, 1, 1, 1));
+        assert_eq!(
+            (
+                status.running,
+                status.files_done,
+                status.files_total,
+                status.sessions
+            ),
+            (false, 1, 1, 1)
+        );
     }
 
     // S-HI-6
@@ -581,15 +604,26 @@ mod tests {
     #[test]
     fn file_with_no_readable_line_is_listed_unreadable() {
         let w = world();
-        let path = w.put("C--x", "broken", b"not json\n{\"type\":\"brand-new-kind\"}\n");
+        let path = w.put(
+            "C--x",
+            "broken",
+            b"not json\n{\"type\":\"brand-new-kind\"}\n",
+        );
         w.scan();
         // Empty conversations are hidden by default; a file it cannot read is not.
         let page = w.svc.list(&HistoryQuery::default()).unwrap();
-        assert_eq!(page.rows.len(), 1, "a file it cannot read is listed, never hidden");
+        assert_eq!(
+            page.rows.len(),
+            1,
+            "a file it cannot read is listed, never hidden"
+        );
         let row = &page.rows[0];
         assert!(!row.readable);
         assert_eq!(row.cli_session_id, "broken");
-        assert_eq!(w.svc.detail(&row.id).unwrap().log_path, path.to_string_lossy());
+        assert_eq!(
+            w.svc.detail(&row.id).unwrap().log_path,
+            path.to_string_lossy()
+        );
         assert_eq!(w.svc.status().unreadable, 1);
     }
 
@@ -629,27 +663,46 @@ mod tests {
         w.put("C--work-demo", ID_B, &session(ID_B));
         w.scan();
         let size = fixture().len() as u64;
-        let offset: i64 = w.db.conn().query_row(
-            r#"SELECT "offset" FROM history_files WHERE path = ?1"#,
-            [a.to_string_lossy()],
-            |r| r.get(0),
-        )
-        .unwrap();
+        let offset: i64 =
+            w.db.conn()
+                .query_row(
+                    r#"SELECT "offset" FROM history_files WHERE path = ?1"#,
+                    [a.to_string_lossy()],
+                    |r| r.get(0),
+                )
+                .unwrap();
         assert_eq!(offset as u64, size, "the offset is recorded");
         w.files.clear();
         let mut file = std::fs::OpenOptions::new().append(true).open(&a).unwrap();
-        std::io::Write::write_all(&mut file, user_line(ID_A, "third prompt", "2026-12-01T21:10:00.000Z").as_bytes())
-            .unwrap();
+        std::io::Write::write_all(
+            &mut file,
+            user_line(ID_A, "third prompt", "2026-12-01T21:10:00.000Z").as_bytes(),
+        )
+        .unwrap();
         drop(file);
         w.scan();
-        assert_eq!(w.files.opened(), [(a.clone(), size)], "only the grown file is opened, at its offset");
-        let row = w.all().into_iter().find(|r| r.cli_session_id == ID_A).unwrap();
+        assert_eq!(
+            w.files.opened(),
+            [(a.clone(), size)],
+            "only the grown file is opened, at its offset"
+        );
+        let row = w
+            .all()
+            .into_iter()
+            .find(|r| r.cli_session_id == ID_A)
+            .unwrap();
         assert_eq!(row.messages, 5);
-        assert_eq!(row.title, "first prompt", "the earlier read is kept, not read again");
+        assert_eq!(
+            row.title, "first prompt",
+            "the earlier read is kept, not read again"
+        );
         assert_eq!(row.updated_at, "2026-12-01T21:10:00.000Z");
         let hits = w
             .svc
-            .list(&HistoryQuery { text: "third".into(), ..Default::default() })
+            .list(&HistoryQuery {
+                text: "third".into(),
+                ..Default::default()
+            })
             .unwrap()
             .rows;
         assert_eq!(hits.len(), 1, "the new text is searchable");
@@ -684,10 +737,17 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].cli_session_id, ID_B);
         assert_eq!(w.count("SELECT count(*) FROM history_files"), 1);
-        assert_eq!(w.count("SELECT count(*) FROM history_fts"), 1, "the search text goes with the row");
+        assert_eq!(
+            w.count("SELECT count(*) FROM history_fts"),
+            1,
+            "the search text goes with the row"
+        );
         let hits = w
             .svc
-            .list(&HistoryQuery { text: "first prompt".into(), ..Default::default() })
+            .list(&HistoryQuery {
+                text: "first prompt".into(),
+                ..Default::default()
+            })
             .unwrap()
             .rows;
         assert_eq!(hits.len(), 1);
@@ -698,22 +758,44 @@ mod tests {
     #[test]
     fn diagnostics_export_never_contains_history_text() {
         let w = world();
-        let bytes = String::from_utf8(session(ID_A)).unwrap().replace("first prompt", MARKER);
+        let bytes = String::from_utf8(session(ID_A))
+            .unwrap()
+            .replace("first prompt", MARKER);
         w.put("C--work-demo", ID_A, bytes.as_bytes());
         w.scan();
         assert_eq!(w.all()[0].title, MARKER, "the index holds the text");
         let settings = crate::settings::SettingsService::new(w.db.clone(), RecordingSink::new());
         let json = serde_json::to_value(settings.get().unwrap()).unwrap();
         let dest = w.dir.path().join("diagnostics.zip");
-        crate::diagnostics::export(&dest, &w.dir.path().join("logs"), "app: 0.1.0", &json, None, None).unwrap();
+        crate::diagnostics::export(
+            &dest,
+            &w.dir.path().join("logs"),
+            "app: 0.1.0",
+            &json,
+            None,
+            None,
+        )
+        .unwrap();
         let out = w.dir.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
-        let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("tar.exe");
-        assert!(crate::proc::cmd(tar).arg("-xf").arg(&dest).arg("-C").arg(&out).status().unwrap().success());
+        let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32")
+            .join("tar.exe");
+        assert!(crate::proc::cmd(tar)
+            .arg("-xf")
+            .arg(&dest)
+            .arg("-C")
+            .arg(&out)
+            .status()
+            .unwrap()
+            .success());
         let mut seen = 0;
         for entry in std::fs::read_dir(&out).unwrap() {
             let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-            assert!(!text.contains(MARKER) && !text.contains(r"C:\work\demo"), "{text}");
+            assert!(
+                !text.contains(MARKER) && !text.contains(r"C:\work\demo"),
+                "{text}"
+            );
             seen += 1;
         }
         assert!(seen > 0);
@@ -726,7 +808,11 @@ mod tests {
         let files = 1_200;
         for i in 0..files {
             let id = format!("00000000-0000-4000-8000-{i:012}");
-            w.put("C--work-demo", &id, user_line(&id, "hi", "2026-12-02T01:00:00.000Z").as_bytes());
+            w.put(
+                "C--work-demo",
+                &id,
+                user_line(&id, "hi", "2026-12-02T01:00:00.000Z").as_bytes(),
+            );
         }
         // Another thread takes the connection again and again, and notes the files the index holds each time.
         let done = Arc::new(AtomicBool::new(false));
@@ -760,7 +846,10 @@ mod tests {
                 pair[1] - pair[0]
             );
         }
-        assert!(seen.iter().any(|&n| n > 0 && n < files), "other work ran between batches: {seen:?}");
+        assert!(
+            seen.iter().any(|&n| n > 0 && n < files),
+            "other work ran between batches: {seen:?}"
+        );
     }
 
     #[derive(Default)]
@@ -783,11 +872,19 @@ mod tests {
         let files = 300;
         for i in 0..files {
             let id = format!("00000000-0000-4000-8000-{i:012}");
-            w.put("C--work-demo", &id, user_line(&id, "hi", "2026-12-02T01:00:00.000Z").as_bytes());
+            w.put(
+                "C--work-demo",
+                &id,
+                user_line(&id, "hi", "2026-12-02T01:00:00.000Z").as_bytes(),
+            );
         }
         w.scan();
         let events = sink.0.lock().unwrap().clone();
-        let progress: Vec<Instant> = events.iter().filter(|(_, s)| s.running).map(|(at, _)| *at).collect();
+        let progress: Vec<Instant> = events
+            .iter()
+            .filter(|(_, s)| s.running)
+            .map(|(at, _)| *at)
+            .collect();
         for (i, at) in progress.iter().enumerate() {
             let within = progress[i..]
                 .iter()
@@ -795,11 +892,18 @@ mod tests {
                 .count();
             assert!(within <= 4, "{within} progress events within a second");
         }
-        assert!(progress.len() >= 4, "the scan reported its progress: {} events", progress.len());
+        assert!(
+            progress.len() >= 4,
+            "the scan reported its progress: {} events",
+            progress.len()
+        );
         let ends: Vec<_> = events.iter().filter(|(_, s)| !s.running).collect();
         assert_eq!(ends.len(), 1, "one event at the end");
         let end = &ends[0].1;
-        assert_eq!((end.files_done, end.files_total, end.sessions), (files, files, files));
+        assert_eq!(
+            (end.files_done, end.files_total, end.sessions),
+            (files, files, files)
+        );
         assert!(events.last().is_some_and(|(_, s)| !s.running));
     }
 
@@ -837,7 +941,11 @@ mod tests {
             }
             serde_json::Value::Object(fields) => {
                 for (key, item) in fields.iter_mut() {
-                    let inner = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
+                    let inner = if path.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{path}.{key}")
+                    };
                     mark(item, &inner, turn);
                 }
             }
@@ -856,17 +964,25 @@ mod tests {
             out += &value.to_string();
             out.push('\n');
         }
-        assert!(out.matches(MARKER).count() > 50, "the marker is in the file");
+        assert!(
+            out.matches(MARKER).count() > 50,
+            "the marker is in the file"
+        );
         let w = world();
         w.put("C--work-demo", ID_A, out.as_bytes());
         w.scan();
         let rows = w.all();
         assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].title.as_str(), rows[0].messages), ("first prompt", 4));
+        assert_eq!(
+            (rows[0].title.as_str(), rows[0].messages),
+            ("first prompt", 4)
+        );
         let tables: Vec<String> = {
             let conn = w.db.conn();
             let mut stmt = conn
-                .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'history%'")
+                .prepare(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'history%'",
+                )
                 .unwrap();
             let names = stmt.query_map([], |r| r.get(0)).unwrap();
             names.collect::<std::result::Result<_, _>>().unwrap()
@@ -880,7 +996,8 @@ mod tests {
             while let Some(row) = rows.next().unwrap() {
                 for i in 0..columns {
                     let held = match row.get_ref(i).unwrap() {
-                        rusqlite::types::ValueRef::Text(bytes) | rusqlite::types::ValueRef::Blob(bytes) => {
+                        rusqlite::types::ValueRef::Text(bytes)
+                        | rusqlite::types::ValueRef::Blob(bytes) => {
                             bytes.windows(MARKER.len()).any(|w| w == MARKER.as_bytes())
                         }
                         _ => false,
@@ -913,17 +1030,27 @@ mod tests {
     fn list_scopes_searches_hides_empty_and_pages() {
         let w = world();
         w.put("C--work-demo", ID_A, &session(ID_A));
-        let other = user_line(ID_B, "about the parser", "2026-12-02T02:00:00.000Z").replace(r"C:\\work\\demo", r"D:\\elsewhere");
+        let other = user_line(ID_B, "about the parser", "2026-12-02T02:00:00.000Z")
+            .replace(r"C:\\work\\demo", r"D:\\elsewhere");
         w.put("D--elsewhere", ID_B, other.as_bytes());
         w.put("C--work-demo", "empty", b"");
         w.scan();
         let list = |query: HistoryQuery| w.svc.list(&HistoryQuery { limit: 1, ..query }).unwrap();
         let first = list(HistoryQuery::default());
         assert_eq!(first.rows[0].cli_session_id, ID_B, "the newest first");
-        let second = list(HistoryQuery { before: first.next.clone(), ..Default::default() });
+        let second = list(HistoryQuery {
+            before: first.next.clone(),
+            ..Default::default()
+        });
         assert_eq!(second.rows[0].cli_session_id, ID_A);
         assert_eq!(second.next, None, "the empty conversation is hidden");
-        let shown = w.svc.list(&HistoryQuery { show_empty: true, ..Default::default() }).unwrap();
+        let shown = w
+            .svc
+            .list(&HistoryQuery {
+                show_empty: true,
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(shown.rows.len(), 3);
         let folder = list(HistoryQuery {
             scope: Some(HistoryScope::Folder),
@@ -931,9 +1058,18 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(folder.rows[0].cli_session_id, ID_A);
-        let found = list(HistoryQuery { text: "pars".into(), ..Default::default() });
-        assert_eq!(found.rows[0].cli_session_id, ID_B, "the last word is a prefix");
-        let created = list(HistoryQuery { sort: Some(HistorySort::Created), ..Default::default() });
+        let found = list(HistoryQuery {
+            text: "pars".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            found.rows[0].cli_session_id, ID_B,
+            "the last word is a prefix"
+        );
+        let created = list(HistoryQuery {
+            sort: Some(HistorySort::Created),
+            ..Default::default()
+        });
         assert_eq!(created.rows[0].cli_session_id, ID_B);
     }
 }

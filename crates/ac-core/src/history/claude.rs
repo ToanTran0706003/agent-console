@@ -307,7 +307,10 @@ mod tests {
     #[test]
     fn claude_fixture_parses_the_read_fields() {
         let parsed = read(&fixture()[..], Acc::default(), 3).unwrap();
-        assert_eq!(parsed.lines.unknown, 0, "every kind of the fixture is known");
+        assert_eq!(
+            parsed.lines.unknown, 0,
+            "every kind of the fixture is known"
+        );
         assert_eq!(parsed.lines.read, 52);
         assert_eq!(parsed.consumed, fixture().len() as u64);
         let acc = parsed.acc;
@@ -348,7 +351,10 @@ mod tests {
             "\n",
         );
         let acc = read(lines.as_bytes(), Acc::default(), 0).unwrap().acc;
-        assert_eq!(acc.folder, r"C:\a", "the folder is the first user line's cwd");
+        assert_eq!(
+            acc.folder, r"C:\a",
+            "the folder is the first user line's cwd"
+        );
         assert_eq!(acc.title, "real prompt");
         assert_eq!(acc.messages, 1);
     }

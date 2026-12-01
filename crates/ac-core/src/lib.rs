@@ -543,6 +543,11 @@ impl Core {
         if let Err(error) = background::sweep(&core.data_dir, core.settings.clone()) {
             tracing::warn!("could not sweep backgrounds: {error}");
         }
+        // M25 (Q4): the first history scan, once, 30 s after launch; the window shows within the first second of it.
+        // Testing builds have no default roots and start their scans themselves.
+        #[cfg(not(any(test, feature = "testing")))]
+        core.history
+            .rescan_after(std::time::Duration::from_secs(30));
         // Resume an interrupted or failed backfill without blocking application startup.
         if core.settings.get()?.usage.session_search && session_index::needs_backfill(&core.db)? {
             let db = core.db.clone();

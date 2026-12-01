@@ -208,10 +208,7 @@ impl Scanner {
     /// A progress event, unless the last one went less than `EVENT_GAP` ago.
     fn progress(&self) {
         let mut state = self.lock();
-        if state
-            .last_emit
-            .is_some_and(|at| at.elapsed() < EVENT_GAP)
-        {
+        if state.last_emit.is_some_and(|at| at.elapsed() < EVENT_GAP) {
             return;
         }
         state.last_emit = Some(Instant::now());
@@ -402,7 +399,12 @@ impl Scanner {
         // A grown file is read from where the last read ended, on top of what it found. A shrunk or replaced file, or
         // one whose earlier reads found no conversation, is read again from the start.
         let resume = match known {
-            Some(k) if k.root_id == root_id && !k.unreadable && k.offset > 0 && entry.size >= k.offset => {
+            Some(k)
+                if k.root_id == root_id
+                    && !k.unreadable
+                    && k.offset > 0
+                    && entry.size >= k.offset =>
+            {
                 self.load(path).ok().flatten().map(|acc| (k.offset, acc))
             }
             _ => None,
@@ -504,8 +506,16 @@ impl Scanner {
                 params![w.path, id],
             )?;
             let at = stamp(w.mtime);
-            let created = if w.acc.created_at.is_empty() { &at } else { &w.acc.created_at };
-            let updated = if w.acc.updated_at.is_empty() { &at } else { &w.acc.updated_at };
+            let created = if w.acc.created_at.is_empty() {
+                &at
+            } else {
+                &w.acc.created_at
+            };
+            let updated = if w.acc.updated_at.is_empty() {
+                &at
+            } else {
+                &w.acc.updated_at
+            };
             tx.execute(
                 "INSERT INTO history_sessions(id, root_id, agent, cli_session_id, folder, branch, model, title,
                    first_prompt, last_text, messages, created_at, updated_at, path)
