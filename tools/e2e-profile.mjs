@@ -235,37 +235,114 @@ export function eventPhases(entries) {
  * (program) and (garbage collector); `scriptMs` is everything else. `busyShare` is the time that was not idle.
  */
 export function selfTimes(profile) {
-  return null;
+  const nodes = new Map(profile.nodes.map(n => [n.id, n]));
+  const { samples, timeDeltas } = profile;
+  const later = [...timeDeltas.slice(1)].sort((a, b) => a - b);
+  const middle = later.length >> 1;
+  const medianDelta = later.length ? (later.length % 2 ? later[middle] : (later[middle - 1] + later[middle]) / 2) : 0;
+  const byLocation = new Map();
+  let total = 0, idle = 0, program = 0, gc = 0, script = 0;
+  samples.forEach((id, i) => {
+    const us = i + 1 < samples.length ? timeDeltas[i + 1] : medianDelta;
+    total += us;
+    const frame = nodes.get(id)?.callFrame;
+    if (!frame || frame.functionName === '(root)') return;
+    if (frame.functionName === '(idle)') idle += us;
+    else if (frame.functionName === '(program)') program += us;
+    else if (frame.functionName === '(garbage collector)') gc += us;
+    else {
+      script += us;
+      const key = `${frame.functionName}|${frame.url}|${frame.lineNumber}|${frame.columnNumber}`;
+      const entry = byLocation.get(key) ?? { functionName: frame.functionName || '(anonymous)', url: frame.url, line: frame.lineNumber + 1, column: frame.columnNumber + 1, selfUs: 0 };
+      entry.selfUs += us;
+      byLocation.set(key, entry);
+    }
+  });
+  const entries = [...byLocation.values()]
+    .map(({ selfUs, ...rest }) => ({ ...rest, selfMs: selfUs / 1000, share: total ? selfUs / total : 0 }))
+    .sort((a, b) => b.selfMs - a.selfMs || a.functionName.localeCompare(b.functionName));
+  return { samples: samples.length, totalMs: total / 1000, idleMs: idle / 1000, programMs: program / 1000, gcMs: gc / 1000, scriptMs: script / 1000, busyShare: total ? (total - idle) / total : 0, entries };
 }
 
-/** Where a generated position came from: { file, line, column, name } (1-based) through a SourceMap, or null. */
+/**
+ * Where a generated position came from: { file, line, column } (1-based) through a SourceMap, or null. The name is left out on
+ * purpose: Node's findEntry hands the previous segment's name to a segment that has none, so it cannot be trusted.
+ */
 export function originalLocation(entry, maps) {
-  return null;
+  const map = maps.get(entry.url);
+  if (!map) return null;
+  const found = map.findEntry(entry.line - 1, entry.column - 1);
+  if (!found || found.originalSource === undefined) return null;
+  return { file: found.originalSource, line: found.originalLine + 1, column: found.originalColumn + 1 };
 }
 
 /** Window messages per second by event name, and the share of each that changed nothing: the payload equals the previous one for the same key. */
 export function messageRates(messages, seconds) {
-  return null;
+  const by = new Map();
+  for (const m of messages) {
+    const e = by.get(m.event) ?? { count: 0, noop: 0, compared: false, last: new Map() };
+    e.count++;
+    if (m.payload !== undefined && m.payload !== null) {
+      e.compared = true;
+      if (e.last.get(m.key) === m.payload) e.noop++;
+      e.last.set(m.key, m.payload);
+    }
+    by.set(m.event, e);
+  }
+  return Object.fromEntries([...by].map(([event, e]) => [event, { count: e.count, per_second: e.count / seconds, noop: e.compared ? e.noop : null, noop_share: e.compared ? e.noop / e.count : null }]));
 }
 
 /** IPC calls per second by command, with the statistics of their durations (ms). */
 export function callRates(calls, seconds) {
-  return null;
+  const by = new Map();
+  for (const c of calls) { if (!by.has(c.command)) by.set(c.command, []); by.get(c.command).push(c.ms); }
+  return Object.fromEntries([...by].map(([command, ms]) => [command, { count: ms.length, per_second: ms.length / seconds, ...statistics(ms) }]));
 }
 
 /** What Performance.getMetrics changed between two readings: main-thread task, script, layout and style time against the wall clock. */
 export function metricsDelta(before, after) {
-  return null;
+  const read = reading => Object.fromEntries(reading.metrics.map(m => [m.name, m.value]));
+  const a = read(before), b = read(after);
+  const change = name => (b[name] ?? 0) - (a[name] ?? 0);
+  const wall = b.Timestamp - a.Timestamp;
+  return {
+    wall_s: wall, task_s: change('TaskDuration'), script_s: change('ScriptDuration'), layout_s: change('LayoutDuration'), style_s: change('RecalcStyleDuration'),
+    busy_share: change('TaskDuration') / wall, script_share: change('ScriptDuration') / wall, layout_share: change('LayoutDuration') / wall, style_share: change('RecalcStyleDuration') / wall,
+    layouts_per_s: change('LayoutCount') / wall, style_recalcs_per_s: change('RecalcStyleCount') / wall,
+    heap_delta_mb: change('JSHeapUsedSize') / 1048576, nodes_delta: change('Nodes'),
+  };
 }
 
 /** Timer lateness (ms): the statistics and how many ticks were 16, 50 and 100 ms late or more. */
 export function lagReport(latenessMs) {
-  return null;
+  const over = limit => latenessMs.filter(v => v >= limit).length;
+  return { ...statistics(latenessMs.map(v => Math.max(0, v))), over_16: over(16), over_50: over(50), over_100: over(100) };
 }
 
 /** The profile report as the markdown that PERF.md carries. */
 export function formatProfileReport(report) {
-  return '';
+  const pct = v => (Number.isFinite(v) ? `${(100 * v).toFixed(0)}%` : '-');
+  const num = (v, digits = 1) => (Number.isFinite(v) ? v.toFixed(digits) : '-');
+  const lines = [`### Main thread under load (${report.seconds} s profiled)`, '',
+    `Busy ${pct(report.busy_share)} of the sampled time (idle ${num(report.idle_ms, 0)} ms, garbage collector ${num(report.gc_ms, 0)} ms, program ${num(report.program_ms, 0)} ms).`, '',
+    '| # | function | where | self ms | share |', '|---:|---|---|---:|---:|'];
+  report.entries.slice(0, 10).forEach((e, i) => {
+    const where = e.original ? `${e.original.file}:${e.original.line}` : `${e.url}:${e.line}`;
+    lines.push(`| ${i + 1} | ${e.functionName} | ${where} | ${num(e.selfMs)} | ${pct(e.share)} |`);
+  });
+  const m = report.metrics;
+  if (m) lines.push('', `Performance.getMetrics over ${num(m.wall_s)} s: main-thread tasks ${pct(m.busy_share)}, script ${pct(m.script_share)}, layout ${pct(m.layout_share)}, style ${pct(m.style_share)}; ${num(m.layouts_per_s)} layouts and ${num(m.style_recalcs_per_s)} style recalculations a second.`);
+  const l = report.lag;
+  if (l) lines.push('', `Timer lateness (${l.n} ticks): median ${num(l.median)}, p95 ${num(l.p95)}, p99 ${num(l.p99)}, max ${num(l.max)} ms; ticks late by 16 ms or more: ${l.over_16}, by 50 ms or more: ${l.over_50}, over 100 ms: ${l.over_100}.`);
+  if (report.messages) {
+    lines.push('', '| window message | per second | no-op share |', '|---|---:|---:|');
+    for (const [event, r] of Object.entries(report.messages)) lines.push(`| ${event} | ${num(r.per_second)} | ${pct(r.noop_share)} |`);
+  }
+  if (report.calls) {
+    lines.push('', '| IPC command | per second | median ms | p95 ms |', '|---|---:|---:|---:|');
+    for (const [command, r] of Object.entries(report.calls)) lines.push(`| ${command} | ${num(r.per_second)} | ${num(r.median)} | ${num(r.p95)} |`);
+  }
+  return lines.join('\n');
 }
 
 // [summary key, statistic, budget, a value equal to the budget fails too]: PERF.md "M21 budgets", the five that M24 reopens.
@@ -456,11 +533,11 @@ if (process.argv.includes('--self-test')) {
     assert.deepEqual(r.entries.map(e => [e.functionName, e.url, e.line, e.column, e.selfMs]), [['render', 'app.js', 11, 3, 6], ['parse', 'app.js', 41, 1, 1]]);
     assert.equal(r.entries[0].share, .3);
   });
-  test('a source map finds the original file, line and name; no map or no entry gives null', () => {
+  test('a source map finds the original file and line; a script without a map gives null', () => {
     const map = new SourceMap({ version: 3, file: 'app.js', sources: ['src/a.ts'], names: ['go'], mappings: 'AAAAA;AACA' });
     const maps = new Map([['app.js', map]]);
-    assert.deepEqual(originalLocation({ url: 'app.js', line: 1, column: 1 }, maps), { file: 'src/a.ts', line: 1, column: 1, name: 'go' });
-    assert.deepEqual(originalLocation({ url: 'app.js', line: 2, column: 1 }, maps), { file: 'src/a.ts', line: 2, column: 1, name: null });
+    assert.deepEqual(originalLocation({ url: 'app.js', line: 1, column: 1 }, maps), { file: 'src/a.ts', line: 1, column: 1 });
+    assert.deepEqual(originalLocation({ url: 'app.js', line: 2, column: 1 }, maps), { file: 'src/a.ts', line: 2, column: 1 });
     assert.equal(originalLocation({ url: 'other.js', line: 1, column: 1 }, maps), null);
   });
   test('message rates count per second and call a payload equal to the previous one for the same key a no-op', () => {
@@ -501,11 +578,11 @@ if (process.argv.includes('--self-test')) {
   test('lag report counts the ticks that were 16, 50 and 100 ms late', () => {
     const r = lagReport([0, 1, 2, 15, 16, 40, 50, 99, 100, 300]);
     assert.equal(r.n, 10);
-    assert.deepEqual([r.over_16, r.over_50, r.over_100], [5, 4, 2]);
+    assert.deepEqual([r.over_16, r.over_50, r.over_100], [6, 4, 2]);
     assert.equal(r.max, 300);
   });
   test('the profile report names the top ten costs with their original place, the busy share and the rates', () => {
-    const entries = Array.from({ length: 12 }, (_, i) => ({ functionName: `fn${i}`, url: 'app.js', line: i + 1, column: 1, selfMs: 100 - i, share: (100 - i) / 1000, original: i === 0 ? { file: 'src/a.ts', line: 7, column: 3, name: 'fn0' } : null }));
+    const entries = Array.from({ length: 12 }, (_, i) => ({ functionName: `fn${i}`, url: 'app.js', line: i + 1, column: 1, selfMs: 100 - i, share: (100 - i) / 1000, original: i === 0 ? { file: 'src/a.ts', line: 7, column: 3 } : null }));
     const text = formatProfileReport({
       seconds: 20, busy_share: .93, idle_ms: 1400, gc_ms: 800, program_ms: 1200, entries,
       metrics: { wall_s: 20, task_s: 18, busy_share: .9, script_share: .45, layout_share: .1, style_share: .05, layouts_per_s: 10, style_recalcs_per_s: 20 },
