@@ -591,7 +591,9 @@ if (process.argv.includes('--self-test')) {
       lag: { n: 100, median: 2, p95: 90, p99: 120, max: 150, over_16: 30, over_50: 12, over_100: 4 },
       messages: { 'session-changed': { count: 600, per_second: 30, noop: 400, noop_share: 2 / 3 } },
       calls: { sessions_list: { count: 80, per_second: 4, n: 80, median: 30, p95: 500, p99: 600, max: 700 } },
+      channel: { count: 60000, per_second: 3000, bytes: 30000000, bytes_per_s: 1500000 },
     });
+    assert(text.includes('Channel messages') && text.includes('3000') && text.includes('1.5 MB'), 'the channel traffic (terminal output) line');
     assert(text.includes('fn0') && text.includes('src/a.ts:7'), 'the first cost with its original place');
     assert(text.includes('fn9') && !text.includes('fn10'), 'ten costs, no more');
     assert(/93(\.0)?%/.test(text), 'the busy share');
