@@ -329,9 +329,23 @@ Written by `node scripts/traceability.mjs` from `docs/product/SPEC.md` and the t
 | S-RS-24 | ui/src/features/chat/ChatView.test.tsx::card_does_not_take_the_cursor_from_a_box_in_use: %s<br>ui/src/features/chat/ChatView.test.tsx::card_does_not_take_the_cursor_during_ime_composition: %s<br>ui/src/features/chat/ChatView.test.tsx::card_takes_the_cursor_from_an_idle_empty_box: %s<br>ui/src/features/chat/ChatView.test.tsx::card_focus_counts_the_last_box_key: %s<br>ui/src/features/chat/ChatView.test.tsx::card_focus_resumes_after_the_box_is_idle<br>ui/src/features/chat/ChatView.test.tsx::card_does_not_take_another_chats_box<br>ui/src/features/chat/ChatView.test.tsx::question_focus_does_not_answer_an_older_permission: %s<br>ui/src/features/chat/ChatView.test.tsx::permission_keys_find_the_permission_beside_a_question_with_the_same_id<br>ui/src/features/chat/ChatView.test.tsx::resolved_question_leaves_the_pending_permission_reachable: %s |
 | S-RS-25 | crates/ac-core/src/sessions/terminal.rs::app_tmux_takes_no_prefix_key<br>crates/ac-core/src/sessions/terminal.rs::pane_shell_drops_the_app_tmux_variables |
 | S-RS-26 | crates/ac-core/src/sessions/terminal.rs::blank_pane_starts_the_users_login_shell<br>crates/ac-core/src/sessions/terminal.rs::blank_pane_falls_back_to_sh_without_a_usable_login_shell |
+| S-HI-1 | **ACCEPTED GAP**: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist. |
+| S-HI-2 | **ACCEPTED GAP**: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist. |
+| S-HI-3 | **ACCEPTED GAP**: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist. |
+| S-HI-4 | **ACCEPTED GAP**: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist. |
+| S-HI-5 | **ACCEPTED GAP**: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist. |
+| S-HI-6 | **ACCEPTED GAP**: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist. |
+| S-HI-7 | **ACCEPTED GAP**: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist. |
 
 ## Accepted gaps
 
+- S-HI-1: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
+- S-HI-2: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
+- S-HI-3: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
+- S-HI-4: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
+- S-HI-5: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
+- S-HI-6: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
+- S-HI-7: M25 (docs/plans/M25-session-history.md) is approved as plan text; its tests land with M25-T02 to T06, and this line goes when they exist.
 - S-BG-7: P2 background in progress 19/11; tests land with BG-R1..R4 / BG-U1..U5.
 - S-DB-4: agent tool is package DB-R3, not started.
 - S-DB-7: settings pane is package DB-U3, after DB-R3.
