@@ -49,6 +49,8 @@ test("a_session_opened_before_the_read_finishes_keeps_the_focus", async () => {
   await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
   expect(useUi.getState().currentSessionId).toBe("s-run");
   expect(useTabs.getState().tabs).toEqual(["s-a1", "s-run"]);
+  // and what the last run left is not overwritten by a list of one: the save of that first open waited for the read
+  await waitFor(async () => expect(await api.tabsGet()).toEqual({ tabs: [tab("s-a1"), tab("s-run")], focused: "s-run" }));
 });
 
 // S-SH-4: a failed read leaves the app usable with no tab, and says so

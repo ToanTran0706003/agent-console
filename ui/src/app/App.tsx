@@ -25,6 +25,7 @@ import { useHosts } from "../state/hosts";
 import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
 import { sessionsListReady, useSessions } from "../state/sessions";
+import { useTabs } from "../state/tabs";
 import { UI_SCALES, useSettings } from "../state/settings";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
@@ -173,6 +174,10 @@ function AppBody() {
     void useProjects.getState().load(api).catch(() => undefined);
     void useHosts.getState().load(api).catch(() => undefined);
     void useSessions.getState().load(api).catch(() => undefined);
+    // S-SH-4: the tabs of the last run, and the one that had the focus opens, unless the user already opened a session
+    void useTabs.getState().load(api).then(focused => {
+      if (live && focused !== null && useUi.getState().currentSessionId === null) useUi.getState().openSession(focused);
+    });
     return () => {
       live = false;
     };

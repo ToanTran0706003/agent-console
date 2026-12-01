@@ -12,6 +12,7 @@ import { flash } from "../ui/flash";
 import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
+import { useTabs } from "./tabs";
 import { useTranscript } from "./transcript";
 import { flushDrafts } from "./unsent";
 
@@ -212,8 +213,28 @@ export const useUi = create<UiState>()((set, get) => ({
       .getState()
       .fetch(currentApi(), id)
       .catch(e => flash(describeError(e)));
+    // S-SH-4: every way to open a session ends here, so every way opens or selects its tab and saves which one has the focus
+    useTabs.getState().open(id);
+    useTabs.getState().save(id);
   },
-  closeTab: () => {},
+  closeTab: id => {
+    const tabs = useTabs.getState();
+    const { currentSessionId, view } = get();
+    const next = tabs.close(id);
+    if (currentSessionId !== id) {
+      tabs.save(currentSessionId);
+      return;
+    }
+    // the open session's tab: its neighbour shows in the chat; elsewhere (Split view, Database) no screen changes
+    if (view === "chat" && next !== null) {
+      get().openSession(next);
+      return;
+    }
+    set({ currentSessionId: null, viewer: null });
+    // the home screen shows: no chat is on screen, and the core is told as `setView` tells it
+    if (view === "chat") currentApi().sessionFocus(null).catch(e => console.error("could not tell the core which chat is on screen", e));
+    tabs.save(null);
+  },
   toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
   selectRange: (toId, orderedIds, positions) => set(s => {
     const to = positions?.to ?? orderedIds.indexOf(toId);

@@ -883,6 +883,8 @@ export class FakeApi implements Api {
   }
   readonly seed: Seed;
   calls: { name: string; args: unknown[] }[] = [];
+  /** S-SH-4: the title bar's saved tabs. */
+  private tabsState: TabsState = { tabs: [], focused: null };
   keybindingsReloadResult: KeybindingsReload = { applied: 0, invalid: [] };
 
   async keybindingsPath(): Promise<string> {
@@ -1613,6 +1615,7 @@ export class FakeApi implements Api {
       }
     }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
+    this.tabsState = this.cleanTabs(this.tabsState); // a tab never outlives its session (ON DELETE CASCADE)
     this.teamBudgets.delete(id);
     this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
@@ -1744,12 +1747,27 @@ export class FakeApi implements Api {
 
   async tabsGet(): Promise<TabsState> {
     this.log("tabsGet");
-    return { tabs: [], focused: null };
+    return structuredClone(this.cleanTabs(this.tabsState));
   }
 
   async tabsSet(state: TabsState): Promise<TabsState> {
     this.log("tabsSet", state);
-    return state;
+    this.tabsState = this.cleanTabs(state);
+    return structuredClone(this.tabsState);
+  }
+
+  /** The core's rules for the saved tabs (crates/ac-core/src/tabs.rs): no duplicates, only sessions that exist, at most 200, a focus that is a tab. */
+  private cleanTabs(state: TabsState): TabsState {
+    const known = new Set(this.seed.sessions.map(session => session.id));
+    const seen = new Set<string>();
+    const tabs: TabsState["tabs"] = [];
+    for (const tab of state.tabs) {
+      if (tabs.length === 200) break;
+      if (seen.has(tab.session_id) || !known.has(tab.session_id)) continue;
+      seen.add(tab.session_id);
+      tabs.push({ session_id: tab.session_id });
+    }
+    return { tabs, focused: state.focused !== null && seen.has(state.focused) ? state.focused : null };
   }
 
   async sessionSleep(id: string): Promise<Session> {
