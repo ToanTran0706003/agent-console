@@ -101,6 +101,7 @@ import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import { cleanupEnabled } from "../features/cleanup/enabled";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
+import { periodDays } from "../features/usage/period";
 import { t } from "../i18n";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 import { describeError } from "./errorText";
@@ -2821,7 +2822,8 @@ export class FakeApi implements Api {
     const usage = this.seed.settings.usage;
     const metadata = { sessions_created: this.sessionsCreated, tracking_since: this.trackingSince };
     if (!usage.claude_enabled && !usage.codex_enabled) return { days: [], providers: [], scanned_at: "", ...metadata };
-    const count = { d7: 7, d30: 30, d90: 90, all: 120 }[range ?? usage.range];
+    // "All" has no window: the demo generates 120 days for it.
+    const count = periodDays(range ?? usage.range) ?? 120;
     const today = Date.parse(new Date().toISOString().slice(0, 10));
     const days = Array.from({ length: count }, (_, i) => (["claude", "codex"] as const)
       .filter(provider => usage[`${provider}_enabled`])
