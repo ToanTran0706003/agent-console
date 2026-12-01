@@ -167,6 +167,12 @@ so the cost is something both share, not the size of the answer:
     from the core).
 11. **Answer size (R4).** About 340 KB of JSON for `sessions_list`: serialisation in the core, the copy, the parse in the
     page (candidate 6).
+12. **A preflight for each invoke (R5).** Each `invoke` is a cross-origin `fetch` with custom headers, so the browser
+    first sends an OPTIONS preflight. Tauri's answer carries no `Access-Control-Max-Age`, so Chromium keeps it for only
+    5 s. At four calls a second about one call in twenty then pays a second trip through the app's main thread, which
+    is the rank of a p95. The handler is Tauri's, not ours: if T02b confirms it, the fix is the CEO's decision (an
+    upstream patch, a patched pin, which is a dependency change, or nothing). Believed from a stub page, not yet seen
+    in WebView2.
 
 ## Tasks
 
@@ -277,8 +283,9 @@ from main, and an ordinary heavy job.
   it.
   - The harness never enables Network in its own windows. This client does, outside them, in a run that is excluded from
     every baseline.
-  - The harness keeps durations only, so the capture runs its own probe in the page and aligns the clocks through
-    `performance.timeOrigin`.
+  - The harness keeps durations only, so the capture runs its own probe in the page (both commands at once every
+    250 ms, each request tagged with a header of its own) and aligns the clocks through `performance.timeOrigin`.
+  - It also counts the OPTIONS preflights and their times (candidate 12).
   - Host time is the gap from request to response; the window's own time is the rest (the request leaving the page, then
     the continuation waiting for the main thread). Host time minus the core's time from the probe is the app main
     thread's queue.
@@ -312,6 +319,7 @@ as tried, with its numbers.
 | R-d | 8 | The WAL checkpoint leaves the append path. |
 | R-e | 9 | `Settings::get` decodes once, not once per stored key. |
 | R-f | 11 | A smaller `sessions_list`. A contract change, so the CEO decides first. |
+| R-g | 12 | The preflight answer is cached longer. Tauri's handler, so an upstream patch or a patched pin (a dependency change): the CEO and the user decide first. |
 
 R-b and R-c change concurrency: the settings cache is replaced under the same lock as the write, the read connection is
 `query_only`, and tests use a `TempDir` and drop the Core before it.
