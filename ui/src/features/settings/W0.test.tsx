@@ -486,7 +486,7 @@ it("S-SE-2 useSettingsBlock writes a complete block and updates from the respons
 it("S-SE-2 C1 chrome and controls have fixed widths and the column is capped at 784px", () => {
   expect(css).toMatch(/\.settings-sidebar\s*\{[^}]*width:\s*280px/);
   expect(css).toMatch(/\.settings-column\s*\{[^}]*max-width:\s*784px/);
-  expect(css).toMatch(/\.settings-control\s*\{[^}]*width:\s*280px/);
+  expect(css).toMatch(/\.settings-control\s*\{[^}]*width:\s*270px/);
   expect(css).toContain("font-variant-numeric: tabular-nums");
   expect(css).toContain("scrollbar-gutter: stable");
   expect(css.startsWith("/* @scale-checked */")).toBe(true);

@@ -256,7 +256,7 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
         <div className="bg-image-main">
           <Thumbnail file={block.file} animated={block.animated} url={url} failed={decodeFailed} onFail={() => setUndecodable(block.file)} />
           <div className="bg-actions">
-            <button ref={chooseRef} type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} aria-busy={importing || undefined} onClick={() => void choose()}>
+            <button ref={chooseRef} type="button" className="btn btn-outline btn-sm bg-choose" disabled={busy !== null} aria-busy={importing || undefined} onClick={() => void choose()}>
               {importing ? t("settings.bg.importing") : retry ? t("settings.bg.chooseAnother") : t("settings.bg.choose")}
             </button>
             {has && <button type="button" className="btn btn-ghost btn-sm bg-remove" disabled={busy !== null} onClick={() => void remove()}>

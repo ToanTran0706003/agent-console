@@ -493,6 +493,10 @@ export class TauriApi implements Api {
     return invoke<void>("open_in_editor", { path });
   }
 
+  openInEditorAt(hostId: string, path: string, line: number, column?: number): Promise<void> {
+    return invoke<void>("open_in_editor_at", { hostId, path, line, column });
+  }
+
   openUrl(url: string): Promise<void> {
     return invoke<void>("open_url", { url });
   }

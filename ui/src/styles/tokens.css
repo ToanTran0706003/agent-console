@@ -177,14 +177,14 @@
   --radius-sm: 6px;   /* 0.6 x */
   --radius-md: 8px;   /* 0.8 x: buttons, inputs, rows, menu items, tabs */
   --radius-lg: 10px;  /* dialog, user message, option tile */
-  --radius-xl: 14px;  /* settings group, composer, permission card */
+  --radius-xl: 14px;  /* composer, permission card; settings groups use --radius-md */
   --radius-menu: 12px;/* Orca menu-surface */
   --radius-full: 9999px;
   /* spacing, 4 px base */
   --space-0: 0; --space-1: 4px; --space-1h: 6px; --space-2: 8px; --space-2h: 10px; --space-3: 12px;
   --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
   /* control heights */
-  --h-xs: 24px; --h-sm: 32px; --h-md: 36px; --h-lg: 40px; --h-field-compact: 28px;
+  --h-xs: 24px; --h-sm: 32px; --h-md: 36px; --h-field: 32px; --h-lg: 40px; --h-field-compact: 28px;
   /* layout */
   --chat-max: 46rem;          /* 736 px, Orca --chat-content-max-width */
   --settings-max: 49rem;      /* 784 px */

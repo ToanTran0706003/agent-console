@@ -325,3 +325,15 @@ it("first-detection failure leaves unknown agents neutral and allows retry", asy
   await user.click(within(screen.getByRole("region", { name: "Claude Code" })).getByRole("button", { name: "Detect again" }));
   expect(await screen.findByText("2.1.0")).toBeInTheDocument();
 });
+
+// S-VI-12: code-like values in both agent cards use mono without changing ordinary controls.
+it("agent_technical_fields_are_mono", async () => {
+  const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
+  await screen.findByText("2.1.0");
+  for (const agent of ["claude", "codex"]) {
+    for (const id of [`agents.${agent}`, `agents_launch.${agent}.args`, `agents_launch.${agent}.env`]) {
+      expect(container.querySelector(`[id="${id}"]`), id).toHaveClass("input-mono");
+    }
+  }
+  expect(screen.getByRole("combobox", { name: "Default agent" })).not.toHaveClass("input-mono");
+});

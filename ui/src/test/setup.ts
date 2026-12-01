@@ -15,6 +15,7 @@ vi.mock("@xterm/xterm", () => ({
     options = {};
     parser = { registerOscHandler: () => ({ dispose() {} }), registerCsiHandler: () => ({ dispose() {} }) };
     loadAddon() {}
+    registerLinkProvider() { return { dispose() {} }; }
     open() {}
     write() {}
     focus() {}

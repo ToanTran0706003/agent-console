@@ -110,7 +110,7 @@ test("add_project_submit_can_grow_for_the_full_vietnamese_label", () => {
 });
 
 // S-VI-1, S-GL-9: a segmented control is independent of underlined tabs (CEO R5).
-test.each(["light", "dark"] as const)("%s: settings_segments_keep_a_visible_selected_edge", theme => {
+test.each(["light", "dark"] as const)("%s: settings_segments_match_the_inset_track_and_selected_tile", theme => {
   document.documentElement.dataset.theme = theme;
   render(<><Segmented label="Theme" value="system" options={[{ value: "system", label: "Theo hệ thống" }, { value: "light", label: "Sáng" }]} onChange={() => {}} />
     <span data-testid="segment-colours" style={{ background: "var(--accent)", color: "var(--foreground)", border: "1px solid var(--input)" }} />
@@ -124,7 +124,10 @@ test.each(["light", "dark"] as const)("%s: settings_segments_keep_a_visible_sele
   expect(selected.backgroundColor).toBe(reference.backgroundColor);
   expect(selected.color).toBe(reference.color);
   const vars = themeTokens(theme);
-  for (const surface of ["--card", "--background"]) expect(contrast(selected.borderTopColor.replace(/,/g, ""), surface, vars)).toBeGreaterThanOrEqual(3);
+  expect(selected.borderTopColor).toBe(reference.borderTopColor);
+  expect(contrast(selected.color.replace(/,/g, ""), "--accent", vars)).toBeGreaterThanOrEqual(4.5);
+  expect(group.style.height || getComputedStyle(group).height).toBe("32px");
+  expect(selected.height).toBe("26px");
   const other = getComputedStyle(screen.getByRole("radio", { checked: false }));
   expect(other.borderTopColor).toBe("rgba(0, 0, 0, 0)");
   expect(other.color).toBe(getComputedStyle(screen.getByTestId("muted")).color);
@@ -213,13 +216,13 @@ test("only_needs_you_counts_use_primary", () => {
   expect(css).toMatch(/\.chip-count\.ncount\s*\{[^}]*background:\s*var\(--primary\);[^}]*color:\s*var\(--primary-foreground\)/);
 });
 
-test.each(["light", "dark"])("%s: select remains native, 36px, keyboard-operable and free of OS appearance", async theme => {
+test.each(["light", "dark"])("%s: select remains native, 32px, keyboard-operable and free of OS appearance", async theme => {
   document.documentElement.dataset.theme = theme;
   const user = userEvent.setup();
   render(<label>Language<span className="select-wrap"><select className="select" defaultValue="vi"><option value="vi">Vietnamese</option><option value="en">English</option></select></span></label>);
   const select = screen.getByRole("combobox", { name: "Language" });
   expect(select.tagName).toBe("SELECT");
-  expect(getComputedStyle(select).height).toBe("36px");
+  expect(getComputedStyle(select).height).toBe("32px");
   expect(getComputedStyle(select).appearance).toBe("none");
   await user.selectOptions(select, "en");
   expect(select).toHaveValue("en");

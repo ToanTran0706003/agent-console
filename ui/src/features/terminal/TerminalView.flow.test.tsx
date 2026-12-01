@@ -23,7 +23,7 @@ const term = vi.hoisted(() => ({
   reset: vi.fn(), clearTextureAtlas: vi.fn(),
   paste: vi.fn(),
   options: {},
-  parser: { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })), registerCsiHandler: vi.fn(() => ({ dispose: vi.fn() })) },
+  registerLinkProvider: () => ({ dispose() {} }), parser: { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })), registerCsiHandler: vi.fn(() => ({ dispose: vi.fn() })) },
   onBell: vi.fn(() => ({ dispose: vi.fn() })),
   cols: 80,
   rows: 24,

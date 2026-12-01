@@ -1043,7 +1043,7 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   - A refused remote path shows the existing VS Code Remote error. There is no new string.
   - Docker is best effort, as the host panel's VS Code is (`container_authority`).
 
-- [ ] **Failing tests** (`// S-VI-7`, `// S-TM-4`; the remote ones also `// S-VM-13`):
+- [x] **Failing tests** (`// S-VI-7`, `// S-TM-4`; the remote ones also `// S-VM-13`):
   - `finds_relative_and_absolute_file_lines` (a table);
   - `ignores_urls_and_times`;
   - `relative_path_resolves_in_worktree`;
@@ -1060,7 +1060,7 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   - `open_editor.rs::open_remote_in_editor_at_runs_code_with_goto_file_uri`: the stand-in sees exactly the three
     arguments;
   - `fake_api_records_open_at` (with `hostId`).
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features open::`
   - `cargo test -p ac-core --all-features --test open_editor`
   - `npm --prefix ui test -- src/features/terminal src/ipc`
@@ -1076,7 +1076,10 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   inside a Remote-WSL window.
 - Here agent output does the same from the Windows app, for this computer, WSL and SSH.
 
-### Task M20-T12 (U): Split view
+> VERIFIED NOTE (01/12/2026): CEO round 1 `work/ceo-phong-cach/m20-t11-review-r1.md` APPROVED product `d63018f4`, no required changes. Parser/provider/IPC and R1 UNC regressions observed RED before GREEN; Windows local disk prefix is checked before filesystem metadata, and the UI rejects UNC links. Final assigned focused run: 68 files/511 tests PASS (110.18s), typecheck 0, fmt 0, `cargo check -p agent-console --offline` 0; 18 `open::` tests and 2 stand-in-editor integration tests PASS. Headless FakeApi QA: 12 scenes, 24 personally viewed PNGs at 1440/1280/960, vi/en, dark/light; plain click 0 calls, Ctrl+click exact host/path/line/column, no JS errors or horizontal overflow. Notes and three self-review passes: `work/m21u/t11-review.md`, `t11-dev.md`; screenshots `01-12/M20/T11/round2`. Extra mock files `ui/src/test/setup.ts` and `ui/src/features/team/MeetingView.terminal.test.tsx` expose `registerLinkProvider` because they render the real TerminalView; T23 atlas/font changes are retained. Optional diagnostic-detail N1 is deferred; approved product remains unchanged. Interrupted Rust GREEN1 and failed first capture are excluded from proof. Accepted native gap (CEO R1): real VS Code WSL Ctrl+click moves to the user's first real-app run; no WSL/SSH/native app/real editor/IME/screen-reader test is claimed. If VS Code ignores the line, use `code --remote wsl+<distro> -g <path>:<line>` as the plan says. Docker remains best effort. Closure ticks record approval with this explicit gap; the full Rust/UI merge gate is pending and belongs to the CEO.
+
+### Task M20-T12 (U+R): Split view
+> NOTE (01/12/2026, CEO amendment `work/ceo-phong-cach/m20-t12-amendment.md`): T12 is now U+R. Add read-only `SessionPeek.last_turn_completed: Option<TranscriptItem>` (newest TurnCompleted unless a UserMessage is newer) and `terminal_tail: Vec<String>` (at most 3 nonblank lines, only Terminal/Blank shell sessions). `peek_from_items` sets the receipt and leaves the tail empty; `PtyManager::backlog_tail` copies a UTF-8-safe byte window without starting/resizing a PTY; `Core::session_peek` adds `screen_tail` from the last 8192 backlog bytes, and the Tauri command calls it. `screen_tail` strips CSI/OSC/BEL-or-ST/DCS/APC/PM/SOS/two-byte ESC, handles CRLF, bare CR and BS, drops other C0, trims trailing spaces, caps lines at 200 chars and returns the last requested nonblank lines. No VT parser or agent TUI tail. UI reuses TurnReceipt with zero command/file/diff counts; FakeApi seeds add both fields, a shell's three lines and a finished receipt. Additional files: `crates/ac-core/src/{model.rs,sessions/peek.rs,pty.rs,lib.rs}`, `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/seed.ts`, generated-only `ui/src/bindings/SessionPeek.ts`, and compiler-named struct literals (list in final NOTE). Tests add `peek_keeps_the_last_finished_turn`, `screen_tail_strips_escapes_and_keeps_last_three`, `backlog_tail_is_read_only_and_char_safe`, `session_peek_tail_only_for_shell_terminals`; UI tail/receipt tests read the new fields. Verify adds `cargo test -p ac-core --all-features peek`, `screen_tail`, and `export_bindings`; CEO Rust gate, C >= 15 GiB. Never call transcript paging (marks read) or ptyOpen (starts/resizes) to populate a pane. This NOTE records scope only; T12 is not started.
 
 **Files:**
 - `ui/src/features/grid/SplitView.tsx`, `GridPane.tsx`, `layout.ts` and `grid.css`.
@@ -1670,6 +1673,55 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 | `settings.look23.lacksMarks` | Phông này thiếu dấu tiếng Việt. Chữ thiếu sẽ hiện bằng {fallback}. | This font is missing some Vietnamese letters. They'll show in {fallback}. |
 | `settings.look23.notInstalled` | Máy này không có phông "{name}". Chữ sẽ hiện bằng {fallback}. | "{name}" isn't installed on this PC. Text will use {fallback}. |
 | `settings.look23.listError` | Không đọc được danh sách phông. Bạn vẫn gõ được tên phông. | Couldn't read the installed fonts. You can still type a font name. |
+
+### Task M20-T25 (U): Fields and frames as in the approved mocks
+
+> NOTE (CEO 01/12 10:12): the user saw the before/after preview and answered "cũng ổn á"; the product commit is allowed. Two added items: make the scale select fill the 270px column despite its reset control; make the background image tile inset (`--background`, 1px `--input`, radius6) and Choose image a field-height outline button, both inside the column. Also touch `ui/src/features/background/{BackgroundSettings.tsx,background-settings.css,BackgroundSettings.test.tsx}` for this explicit extension. Additional RED cases: `scale_select_fills_the_control_column` and `empty_background_tile_uses_the_field_style`. All six cases must be observed RED before product edits.
+
+> USER ORDER (CEO, 01/12 09:59; user accepted the measured plan): lane B, after T23 MERGED and before T17. Source: `work/ceo-phong-cach/m20-t25-fields-frames.md`. CEO before/after preview: `screenshots/01-12/M20/T25/preview/`. RED tests may run once assigned a slot; the product commit waits for the CEO line confirming the user has seen the preview.
+
+> NOTE (M20B 01/12): caller inventory saved in `work/m20b/t25-field-callers.txt`; compact fields in terminal find, permission/question cards, DB quick-filter/find, sidebar/files/team/watchdog keep 28px, existing fill and 3px focus. Composer uses its own textarea. Ordinary dialog fields follow the shared style; dialog/composer/permission/terminal/DB-grid frames are untouched. Changed guards: native-select 36→32px and segmented decorative input border plus selected-text contrast in `ui/src/ui/primitives.test.tsx`; fixed-column assertions in `ui/src/features/settings/panes/terminal/TerminalSettings.test.tsx` and `panes/shortcuts/shortcuts.test.tsx`; Background Fit wraps inside 270px instead of preserving obsolete 280/240px intrinsic-width rules. These extra test paths track the approved shared-column change. Background Fit keeps automatic height so wrapped options cannot overflow the 32px single-line track. Ordinary settings inputs also fill the column when an adjacent reset appears (the old flex1/128px rule shrank Agent paths); reset buttons wrap below and their tall rows align at the top, while number/color controls keep their existing sizing. The column regression was observed RED before changing this rule. The first 73-file verification observed four additional RED guards: W0 control width, Appearance scale flex, Background Choose variant and the wallpaper surface inventory. Update `ui/src/features/settings/W0.test.tsx`, `panes/appearance/Appearance.test.tsx` and the already-listed Background test to the approved values; add the five newly inset selectors to `ui/src/features/background/surfaces.ts` as opaque so wallpaper never makes fields/transitional tiles translucent. No wallpaper plate formula or override changes.
+
+> NOTE (M20B, CEO R1 CHANGES 01/12): the inline-button inventory found two shared-field mismatches: DB connection Fill (`ui/src/features/db/ConnectionDialog.tsx`) and Add Project's shared `FolderRow` (`ui/src/features/projects/AddProjectDialog.tsx`, clone destination and new-project location). Use existing `btn-sm` for those buttons, with a DB regression and a two-mode Add Project table test in their existing test files. Default footer/standalone/tile buttons keep 36px. Appearance's three shortcut/action pairs gain `.settings-hint-item` with nowrap, allowing breaks between pairs. The PowerShell option track also needs scoped automatic height with a 32px minimum in `panes/terminal/terminal-settings.css`; the shared 32px track, 26px buttons and 270px column stay unchanged. Add the wrapping regression to `styles/fields.test.ts`; its CSS contract still requires CEO browser capture to prove actual containment. R1: all 274 before/after images and 22 compare images personally viewed, reports have no failures; the PowerShell vertical overflow escaped the horizontal-overflow assertion. R2 tests/captures and approval are pending.
+
+**Goal:** match D5/D6/D7 field density and inset surfaces without changing settings behavior.
+**Depends:** T23 (MERGED `226afc77`).
+**Architecture:** reuse the existing field primitives and settings layout; no new component, dependency, setting, IPC or copy. Native selects and all existing save/validation/error handling remain. The approved shared-primitive route keeps ordinary forms consistent; per-pane duplicate rules would drift, and a component rewrite is unnecessary.
+
+**Files:**
+- `ui/src/styles/tokens.css`: add `--h-field: 32px` beside `--h-md` (buttons stay 36px).
+- `ui/src/ui/primitives.css`: inset fields, line/padding-sized inputs, 32px non-compact selects, 2px field focus halo, `.input-mono`.
+- `ui/src/features/settings/settings.css`: group radius, one control column, tall-row alignment, segmented track and tile.
+- `ui/src/features/settings/panes/agents/index.tsx` and `panes/terminal/contrib.tsx`: opt only the Agent path, arguments and environment fields into `input-mono`.
+- `ui/src/features/settings/controls.tsx` and `panes/terminal/fields.tsx`: pass an optional standard `className` through TextControl/TextRow to their input/textarea. These extra shared paths are required by the Agent pane's existing callers; other callers keep their classes and behavior.
+- Tests: new `ui/src/styles/fields.test.ts`, existing `ui/src/features/settings/panes/agents/AgentsSection.test.tsx` and `ui/src/ui/primitives.test.tsx`.
+- `docs/design/DESIGN_SYSTEM.md`: D6 field density, settings radius and field halo; existing historical tasks are not rewritten. Closure: this plan, ROADMAP and regenerated TRACEABILITY.
+
+**Interfaces:**
+- `.input`, `.textarea`, `.select`: `background-color: var(--background)`, `box-shadow: none`; field border stays `--input`.
+- `.input`: height remains auto, padding uses `--h-field` in the existing UI_AUDIT_4 formula (capital Vietnamese marks must not clip). Textarea keeps its multiline height; compact fields keep 28px and their existing fill/focus.
+- `.settings-group-card`: radius `var(--radius-md)` (8px). `.settings-control`: 270px at 1440 and 960, no old 52% cap/240px override; labels may wrap, fields must not overflow. Tall preview rows align at the top.
+- `.settings-segmented`: 32px `--background` track with 2px padding; selected tile 26px in `--accent`, border `--input`, no `--control-border`. Existing roles, keyboard navigation and focus remain.
+- `.input-mono { font-family: var(--font-mono); }` on the six technical fields in the two Agent cards only.
+
+**Out of scope:** composer, permission card, terminal, DB grid and dialogs' own frames keep their shapes. First inspect every input/select/textarea primitive caller. Preserve the compact fields in those surfaces with scoped rules if needed and record each exception in the NOTE. No new spacing system, colors, content or functionality.
+
+- [x] **Test first:**
+  - Inspect all primitive callers and guards; record reach and excluded surfaces before edits.
+  - `// S-VI-1, S-VI-3` `fields_are_inset_and_32px`: CSS-text assertions for `--h-field` 32px, all three field fills/shadow-none, line/padding input sizing, non-compact select height and 2px field focus halo. Preserve compact size/fill/focus.
+  - `// S-VI-1, S-VI-9` `settings_group_and_column_match_the_mocks`: radius-md, fixed 270px without the 52% cap/240px override, tall font-preview row top aligned.
+  - `// S-VI-1` `segmented_is_a_track_with_a_tile`: 32px background track, 2px padding, 26px tile, selected accent/input border rather than control-border.
+  - `// S-VI-12` `agent_technical_fields_are_mono`: render both cards and assert input-mono on each path/arguments/environment control; unrelated controls are unchanged.
+  - Run those tests in the CEO slot and observe actual RED against the unchanged product. Update the existing native-select test's expected 36px to32px only with the implementation; name that guard in the NOTE.
+- [x] **Implement:** minimal changes above; preserve disabled, invalid, keyboard focus, multiline save/Enter/IME handling, the compact sidebar filter and all excluded surface shapes. No product commit until the explicit preview-seen line.
+- [x] **Verify:**
+  - Assigned slot: `npm --prefix ui test -- src/ui src/styles src/features/settings src/features/fonts src/features/create` (`VITEST_MAX_WORKERS=2`), then `npm --prefix ui run typecheck` and TRACE check.
+  - CEO-only before/after shots: 1440 and960, vi/en, dark/light for Appearance, Agent, Terminal and Shortcuts settings, new-session dialog and one DB connection form. Personally view EVERY delivered image and report; crop a field and segmented control in each theme beside the D5 crop.
+  - CEO REVIEW; after approval one docs closure with VERIFIED NOTE naming all guard changes, scoped exceptions and evidence. `npm run check` belongs to the CEO gate. No self-merge/push/release.
+
+> VERIFIED NOTE (M20B, CEO APPROVED R2 01/12 12:26, product `638f13be`): the original six requested cases and the full-width reset regression were observed RED before implementation. Focused R1 verification: 73 files / 1205 PASS, typecheck and TRACE clean. R1 image review covered all 274 before/after PNGs plus 22 compare images; F1 inline button height, F2 hint grouping and B-found F3 PowerShell track containment then received six fresh expected RED cases before correction. R2: changed-file suite 65 PASS, UI/styles 239 PASS (299 distinct tests), typecheck/TRACE/diff check clean. All 40 R2 PNGs and the rows/tracks comparison were personally viewed: DB/FolderRow field=button32, each localized hint pair stays on one line, and PowerShell options stay inside the automatic-height track. `r2/report.json` retains 32 successful non-DB scenes and eight harness row-selection errors; corrected `r2/report-db.json` supplies eight successful DB replacements, giving 40 valid scenes, no product/JS/overflow failure. Guard changes, shared callers and compact exceptions are listed in the preceding NOTEs. CEO accepts Fit wrapping inside270, reset below full-width inputs and the decorative input-border/selected-text contrast guard. Evidence: `work/m20b/t25-review-r2.md`, `work/ceo-phong-cach/m20-t25-review-r2.md`, `screenshots/01-12/M20/T25/{before,after,compare,r2}`. Accepted gap: FakeApi browser evidence does not prove native IME, real-app or screen-reader behavior. Final UI/docs gate belongs to CEO; no Rust/IPC change and no Cargo gate required by CEO R1/R2.
+
+> NOTE (CEO R3 01/12 12:48, M20B verified 13:00): the first full UI/docs gate exposed one additional token pin in `ui/src/windows.test.ts:57` (313 files: 3,829 PASS / one FAIL). Update only the expected ordinary-input token from `--h-md` to `--h-field`; retain `height: auto`, line/padding sizing and the compact-field guard for S-GL-11. The gate log was inspected before this change. Assigned recovery run: Windows + UI/styles, 18 files / 250 PASS in37.08s. No product change or new native claim. The required path is named in the test-fix commit body; final full UI proof remains the CEO gate. Future shared-primitive/token tasks run full Vitest once before READY in an assigned exclusive slot.
 
 ### Task M20-T17 (U): Host tools out of Settings
 

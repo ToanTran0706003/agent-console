@@ -54,7 +54,7 @@ test("a clamp of several lines has to clip, so its box grows 3px up to hold the 
 
 // S-GL-11
 test("a single-line field is sized by its line and padding: a fixed height clipped its text at the font's ascent, under the marks", () => {
-  expect(rules.find(r => r.selector === ".input")?.body).toMatch(/height: auto; padding-block: calc\(\(var\(--h-md\) - 22px\) \/ 2\);/);
+  expect(rules.find(r => r.selector === ".input")?.body).toMatch(/height: auto; padding-block: calc\(\(var\(--h-field\) - 22px\) \/ 2\);/);
   // 16 px is still under the marks at 12 px; 18 px with 4 px padding keeps the 28 px box and the baseline
   expect(rules.find(r => r.selector === ".input.input-compact")?.body).toMatch(/height: auto; padding-block: calc\(\(var\(--h-field-compact\) - 20px\) \/ 2\); line-height: 18px;/);
 });

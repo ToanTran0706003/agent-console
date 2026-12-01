@@ -1,5 +1,5 @@
 //! `open_in_editor` and `open_remote_in_editor` against stand-ins for the `code` launcher: a `code.cmd` in a temp folder that
-//! is the only thing on the PATH besides `cmd`. One test function, because it changes the PATH of the whole process.
+//! is the only thing on the PATH besides `cmd`. Tests serialize their changes to the process PATH.
 #![cfg(windows)]
 
 use std::ffi::OsString;
@@ -9,7 +9,11 @@ use std::time::{Duration, Instant};
 
 use ac_core::error::ErrorCode;
 use ac_core::model::{Host, HostKind};
-use ac_core::open::{open_in_editor, open_remote_in_editor, remote_editor_command};
+use ac_core::open::{
+    open_in_editor, open_remote_in_editor, open_remote_in_editor_at, remote_editor_command,
+};
+
+static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn path_to(dirs: &[&Path]) {
     let system32 = Path::new(&std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()))
@@ -25,6 +29,7 @@ fn stub(dir: &Path, body: &str) {
 
 #[test]
 fn open_in_editor_runs_code_through_cmd() {
+    let _env = ENV.lock().unwrap();
     let temp = ac_core::testing::temp_dir();
     let bin = temp.path().join("bin");
     fs::create_dir(&bin).unwrap();
@@ -187,4 +192,56 @@ fn open_in_editor_runs_code_through_cmd() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("Install 'code' command in PATH"), "{error}");
+}
+
+// S-VI-7, S-TM-4, S-VM-13
+#[test]
+fn open_remote_in_editor_at_runs_code_with_goto_file_uri() {
+    let _env = ENV.lock().unwrap();
+    let temp = ac_core::testing::temp_dir();
+    let bin = temp.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let seen = temp.path().join("seen.txt");
+    std::env::set_var("CODE_STUB_OUT", &seen);
+    path_to(&[&bin]);
+    stub(
+        &bin,
+        concat!(
+            "echo %~1> \"%CODE_STUB_OUT%\"\r\n",
+            "echo %~2 >> \"%CODE_STUB_OUT%\"\r\n",
+            "echo %~3 >> \"%CODE_STUB_OUT%\"\r\n",
+            "echo [%~4] >> \"%CODE_STUB_OUT%\"\r\n",
+            "exit /b 0",
+        ),
+    );
+    let host = Host {
+        id: "wsl:fake-distro".into(),
+        kind: HostKind::Wsl,
+        name: "fake-distro".into(),
+        distro: Some("fake-distro".into()),
+        enabled: true,
+        target: None,
+        work_root: Some("/home/u/w".into()),
+    };
+    let path = "/home/u/w/x&md,injected %PATH% thư.ts";
+    open_remote_in_editor_at(&host, path, 42, Some(7)).unwrap();
+    let recorded = fs::read_to_string(&seen).unwrap();
+    assert_eq!(recorded.lines().map(str::trim_end).collect::<Vec<_>>(), [
+        "--goto", "--file-uri",
+        "vscode-remote://wsl+fake-distro/home/u/w/x%26md%2Cinjected%20%25PATH%25%20th%C6%B0.ts:42:7", "[]",
+    ]);
+    fs::remove_file(&seen).unwrap();
+    assert!(open_remote_in_editor_at(&host, "/etc/a.ts", 42, None).is_err());
+    assert!(!seen.exists(), "a refused path started the stand-in");
+    let long = format!("/home/u/w/{}", vec!["ự".repeat(80); 10].join("/"));
+    assert_eq!(
+        open_remote_in_editor_at(&host, &long, 42, None)
+            .unwrap_err()
+            .code(),
+        ErrorCode::VsCodeRemoteOpenFailed
+    );
+    assert!(
+        !seen.exists(),
+        "an oversized batch argument started the stand-in"
+    );
 }
