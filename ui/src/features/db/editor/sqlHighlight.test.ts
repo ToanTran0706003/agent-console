@@ -13,7 +13,7 @@ test("sql_highlight_uses_grey_tokens: every colour is one of the three greys and
   expect([...found].sort()).toEqual(["comment", "keyword", "number", "string"]);
   const coloured = specs.filter(spec => typeof spec.color === "string");
   expect(coloured.length).toBeGreaterThan(8);
-  for (const spec of coloured) expect(GREYS, JSON.stringify(spec)).toContain(spec.color);
+  for (const spec of coloured) expect(GREYS, `a style coloured ${String(spec.color)}`).toContain(spec.color);
   expect(specs.some(spec => /#|rgb|hsl|oklch|color-mix/i.test(String(spec.color ?? "")))).toBe(false);
   // keywords: the foreground, weight 600, and no other style is that heavy
   const keyword = colourOf(defaultHighlightStyle.specs, "#708");

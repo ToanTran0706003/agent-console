@@ -10,8 +10,9 @@
 .db-connection-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .db-connection-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .db-connection-row > .tooltip-trigger { flex: 1; min-width: 0; display: flex; }
-.db-connection-row .db-connection-select { justify-content: start; height: 28px; padding: 0 8px; gap: 8px; min-width: 0; width: 100%; text-align: start; }
-.db-connection-select[aria-pressed="true"] { background: var(--accent); }
+.db-connection-row .db-connection-select { justify-content: start; height: 28px; padding: 0 8px; gap: 8px; min-width: 0; width: 100%; text-align: start; border-color: transparent; }
+/* The selected connection looks like a selected row of the sidebar: the sidebar fill and the 2 px bar. */
+.db-connection-select[aria-pressed="true"] { background: var(--sidebar-accent); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground); }
 .db-connection-name { flex: 1; text-align: start; }
 /* The status of a connection is a shape, never a colour alone: a filled dot, a hollow dot, the failed cross, the working glyph. */
 .db-connection-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; }

@@ -229,6 +229,8 @@ test("connection_row_is_one_line_with_status_dot: the shape of each state, and i
   // One line: the two-line label, the status line and the colour dot of the old row are gone.
   expect(document.querySelector(".db-connection-label, .db-connection-status, .db-connection-dot")).toBeNull();
   expect(cssRule(".db-connection-row .db-connection-select")).toMatch(/height:\s*28px/);
+  expect(cssRule(".db-connection-row .db-connection-select")).toMatch(/border-color:\s*transparent/); // no outline on a row that is not selected
+  expect(cssRule('.db-connection-select[aria-pressed="true"]')).toMatch(/background:\s*var\(--sidebar-accent\)[^}]*box-shadow:\s*inset 2px 0 0 var\(--foreground\)/);
   expect(cssRule('.db-connection-mark[data-shape="filled"]::before')).toMatch(/background:\s*var\(--status-success\)/);
   expect(cssRule(".db-connection-mark-failed .state-glyph[data-visual=\"fail\"]")).toMatch(/color:\s*var\(--destructive-text\)/);
 });
