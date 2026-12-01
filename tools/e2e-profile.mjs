@@ -813,6 +813,20 @@ if (process.argv.includes('--self-test')) {
     assert.deepEqual(data.changes['session-changed'], { compared: 4, signatures: { updated_at: 2, '': 1, 'state,updated_at,usage': 1 } });
     assert.equal(data.changes['transcript-appended'], undefined, 'only the kinds that can be compared are compared');
   });
+  test('a message row stays small however big the payload is: it carries a fingerprint of the payload, not the payload', () => {
+    const { page, callbacks, registerCallback } = fakePage();
+    const listener = registerCallback(() => {});
+    assert.equal(installProbe(page), true);
+    const big = updatedAt => ({ id: 's1', title: 'x'.repeat(5000), updated_at: updatedAt });
+    for (const updatedAt of [1, 2, 2]) callbacks.get(listener)({ event: 'session-changed', id: 3, payload: big(updatedAt) });
+    const data = finishProbe(page);
+    assert(data.msgs.every(row => JSON.stringify(row).length < 200), `rows are small, the first is ${JSON.stringify(data.msgs[0]).length} bytes`);
+    // the no-op counts still work on the fingerprints
+    const strict = messageRates(data.msgs.map(m => ({ event: m.event, key: m.key, payload: m.strict })), 1);
+    const loose = messageRates(data.msgs.map(m => ({ event: m.event, key: m.key, payload: m.relaxed })), 1);
+    assert.deepEqual([strict['session-changed'].count, strict['session-changed'].noop], [3, 1], 'only the third equals the one before it');
+    assert.equal(loose['session-changed'].noop, 2, 'ignoring updated_at the second and the third do');
+  });
   test('callbacks made after the probe started are counted too: an invoke answer is "other", and once still means once', () => {
     const { page, callbacks, registerCallback } = fakePage();
     assert.equal(installProbe(page), true);
