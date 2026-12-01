@@ -2019,6 +2019,34 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ---
 
+### Task M20-T18a (U): The agent select keeps the last choice
+
+> Follow-up of T18's note N1 (CEO, 02/12/2026 03:50: "a tiny task: its own branch off main, one vitest file, one REVIEW"). Branch `m20/t18a-agent-select-race`, base main `51bdcf0a`.
+
+**Files:**
+- `ui/src/features/settings/panes/source-control/contrib.tsx` (`RecipeEditor.commit`).
+- Its test: `ui/src/features/settings/panes/source-control/source-control.test.tsx`.
+
+**Depends:** T18 (merged).
+
+**The defect.** The agent select of a recipe saves when it is chosen. The text fields are read-only while their save is held (T15c), but a select stays changeable, so a second choice can arrive while the first write is in flight. With A stored, choose B, then A again: `commit` sees `text === saved[field]` (`saved` is still A) and returns before it queues anything, so B's write lands and B is what is stored and shown, although A was the last choice. The window is one save's latency, so the race is rare in use; the test opens it by holding the save.
+
+**Interfaces.** None change. In `commit`:
+- A value equal to `saved[field]` means "nothing to save" only when no write of that field is in flight. Otherwise it is queued like any other change, behind the one in flight (`inOrder`), and it reads the block that write saved.
+- `inflight.current[field]` holds the newest write of the field as an object, and each write compares its own object with it. Only the newest write reports its end: it shows its error and clears `pending` only while it is still the newest. An older write that fails stays silent (the newest one decides what the user sees), and the field stays busy until the newest write ends. Without this, the first change alone would leave B's error on screen next to a stored A.
+- Unchanged: the early return for the same text as the one in flight (a blur after Enter), the core's limits, the read-only text fields, the order of the writes.
+
+- [ ] **Failing tests** (`// S-SE-1`, in the one test file):
+  - `agent_select_keeps_the_last_choice`: B, then the stored A again, while B's save is held. The second write runs after the first one landed, the field stays busy until it ends, and A is stored and shown;
+  - `superseded_agent_write_stays_silent`: B's save is refused while A, chosen after it, saves. No alert is shown, and A is stored and shown.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/settings/panes/source-control`
+  - `npm run check`
+
+**Not in this task:** pictures (no visual change), Rust, and any other control of the pane.
+
+---
+
 ### Task M20-T19 (U): Database screen
 
 **Files:**
