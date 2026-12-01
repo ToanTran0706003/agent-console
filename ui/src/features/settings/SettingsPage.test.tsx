@@ -8,7 +8,7 @@ import { paneEntries, SETTINGS_GROUPS, settingsRegistry, settingsPanes } from ".
 import { buildSettingsIndex, searchSettings } from "./filter";
 import { useUi } from "../../state/ui";
 import { useProjects } from "../../state/projects";
-import { PROJECT_COLORS } from "../sidebar/colors";
+import { PROJECT_COLORS, PROJECT_SWATCHES, projectDisplayColor } from "../sidebar/colors";
 import { ProjectRow } from "../sidebar/ProjectRow";
 import sidebarCss from "../sidebar/sidebar.css?raw";
 import tokens from "../../styles/tokens.css?raw";
@@ -331,7 +331,9 @@ it("a project row in the nav is a tile with the first letter of the project in i
     const tile = row.querySelector<HTMLElement>(".mono")!;
     expect(tile.textContent).toBe(letters[i]);
     expect(tile).toHaveAttribute("aria-hidden", "true");
-    expect(tile.style.getPropertyValue("--project-color")).toBe(project.color);
+    // M20-T18: the tile wears the colour the sidebar row is drawn with (a legacy stored colour maps to its new swatch)
+    expect(tile.style.getPropertyValue("--project-color")).toBe(projectDisplayColor(project.color));
+    expect((railTiles[i] as HTMLElement).style.getPropertyValue("--project-color")).toBe(projectDisplayColor(project.color));
     expect(row.querySelector("svg")).toBeNull();
     // the same project starts with the same letter in the sidebar
     expect(railTiles[i]!.textContent!.startsWith(letters[i]!)).toBe(true);
@@ -373,7 +375,8 @@ it("project tile text meets AA (4.5:1) on every project colour, light and dark",
   for (const mode of ["light", "dark"] as const) {
     const palette = theme(mode);
     const text = luminance(rgb(palette["--foreground"]!)), sidebar = rgb(palette["--sidebar"]!);
-    for (const color of PROJECT_COLORS) {
+    // M20-T18: the tile is tinted with the swatch it is drawn with, whatever the stored colour
+    for (const color of PROJECT_SWATCHES) {
       const fill = luminance(rgb(color).map((c, i) => c * tint + sidebar[i]! * (1 - tint)));
       expect((Math.max(text, fill) + 0.05) / (Math.min(text, fill) + 0.05), `${mode} ${color}`).toBeGreaterThanOrEqual(4.5);
     }

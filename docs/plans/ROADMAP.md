@@ -474,9 +474,10 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T25 Ô nhập và khung theo bản mẫu: khung bo 8 px, ô nhập lõm cao 32 px, một cột 270 px (lane B, sau T23; trước T17)
 - [x] M20-T26 Zoom bằng Ctrl + lăn chuột (cùng nấc với Ctrl+= / Ctrl+-), có nhãn 'Tỉ lệ giao diện 110% · Đặt lại' (lane C, sau T22; review: CEO, 1 vòng sửa)
 - [x] M20-T17 Công cụ quản lý máy (khoá SSH, WSL, sao lưu) chuyển ra khung Máy (lane B)
-- [ ] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B)
-- [ ] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09)
+- [x] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B; closure trước gate CEO, xem VERIFIED NOTE)
+- [x] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09; closure trước gate CEO, xem VERIFIED NOTE)
 - [ ] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600 (sau T13 và T19)
+- [x] M20-T27 Thanh tiêu đề thành dải tab phiên giống bản tham chiếu, giai đoạn 1: mỗi tab là một phiên đang mở (chấm trạng thái, biểu tượng agent, tiêu đề, ×), đóng tab = cho phiên ngủ, "+" và nút "Lệnh" (Ctrl+K), phải chỉ còn nút cửa sổ; tab và tab đang chọn được lõi Rust nhớ và mở lại; các giai đoạn sau (nhiều tab mỗi phiên, tab loại khác, chia ô, tiến trình nền giữ agent chạy) liệt kê trong kế hoạch (lane C, bạn yêu cầu 01/12 21:35 và sửa 21:50; sau T26, trước T19)
 - [ ] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
 
 ### M24 — Chống đơ đợt 2

@@ -40,8 +40,6 @@
   --destructive-foreground: #ffffff;
   --destructive-text: #bc2020;
   --status-success: #14713a;
-  --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
-  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
   --status-warning: #9a5d06;
   --status-warning-text: #9a5d06;
   --agent-working: #9a5d06;
@@ -119,8 +117,6 @@
   --destructive-foreground: #1f0606;
   --destructive-text: #f45b5b;
   --status-success: #3fcf8e;
-  --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
-  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
   --status-warning: #f2b84b;
   --status-warning-text: #f2b84b;
   --agent-working: #f2b84b;

@@ -468,3 +468,81 @@ it("FakeApi stores the cleanup failure detail in the receipt", async () => {
   expect(receipt.errors).toEqual([{ session_id: candidate!.session_id, error: "Worktree is dirty" }]);
   expect(api.seed.settings.cleanup.runs[0]).toEqual(receipt);
 });
+
+const statusRow = (container: HTMLElement) => within(container.querySelector('[data-row="cleanup.status"]') as HTMLElement);
+
+// S-SE-13, S-SE-1 (M20-T18): the master switch reads an old block as before and pauses without losing a rule.
+it("cleanup_master_switch_keeps_old_behaviour: an old block keeps its meaning and the switch pauses it", async () => {
+  const { api } = setup();
+  api.seed.settings.cleanup.confirmed_rules_hash = "confirmed-by-backend";
+  api.seed.settings.cleanup.confirmed_session_ids = ["s-a1"];
+  const before = structuredClone(api.seed.settings.cleanup);
+  expect(before.enabled ?? null).toBeNull();
+  const { user, container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const master = await screen.findByRole("switch", { name: "Clean up worktrees automatically" });
+  await waitFor(() => expect(master).toBeEnabled());
+  // merged is on, so the old meaning (any rule on) says on.
+  expect(master).toBeChecked();
+  expect(statusRow(container).getByText("Automatic cleanup is on")).toBeVisible();
+  // Off writes the whole block with enabled false; every rule and the server's confirmation fields stay.
+  await user.click(master);
+  await waitFor(() => expect(lastBlock(api)).toEqual({ ...before, enabled: false }));
+  await waitFor(() => expect(statusRow(container).getByText("Automatic cleanup is off")).toBeVisible());
+  expect(master).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Delete merged worktrees" })).toBeChecked();
+  expect(screen.queryByText(t("settings.wc.notice"))).toBeNull();
+  expect(screen.getByText("The rules you chose are paused.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Review worktrees" })).toBeEnabled();
+  // On again: the review that was valid stays valid, so there is nothing to confirm.
+  await user.click(master);
+  await waitFor(() => expect(lastBlock(api)).toEqual({ ...before, enabled: true }));
+  await waitFor(() => expect(statusRow(container).getByText("Automatic cleanup is on")).toBeVisible());
+  expect(screen.queryByText(t("settings.wc.notice"))).toBeNull();
+  expect(screen.queryByText("The rules you chose are paused.")).toBeNull();
+});
+
+// S-SE-13 (M20-T18): without a stored switch the first rule still turns cleanup on, and the switch is not written.
+it("an old block with no rule reads as off, and its first rule makes it on without writing the switch", async () => {
+  const { api } = setup();
+  api.seed.settings.cleanup.merged = false;
+  const before = structuredClone(api.seed.settings.cleanup);
+  const { user } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const master = await screen.findByRole("switch", { name: "Clean up worktrees automatically" });
+  await waitFor(() => expect(master).toBeEnabled());
+  expect(master).not.toBeChecked();
+  await user.click(screen.getByRole("switch", { name: "Delete unchanged worktrees" }));
+  await waitFor(() => expect(lastBlock(api)).toEqual({ ...before, unchanged: true }));
+  expect(lastBlock(api).enabled ?? null).toBeNull();
+  await waitFor(() => expect(master).toBeChecked());
+});
+
+// S-SE-13 (M20-T18): turning the switch on never skips the review.
+it("turning the switch on with rules nobody reviewed waits for the review and removes nothing", async () => {
+  const { api, cleanupRun } = setup();
+  Object.assign(api.seed.settings.cleanup, { enabled: false, merged: true, confirmed_rules_hash: null, confirmed_session_ids: [] });
+  const { user, container } = renderWithApi(<SettingsPage initialSection="cleanup" />, api);
+  const master = await screen.findByRole("switch", { name: "Clean up worktrees automatically" });
+  await waitFor(() => expect(master).toBeEnabled());
+  expect(master).not.toBeChecked();
+  expect(statusRow(container).getByText("Automatic cleanup is off")).toBeVisible();
+  await user.click(master);
+  await waitFor(() => expect(statusRow(container).getByText("Automatic cleanup is waiting for review")).toBeVisible());
+  expect(statusRow(container).getByRole("button", { name: "Review worktrees" })).toHaveClass("btn-default");
+  expect(lastBlock(api).enabled).toBe(true);
+  expect(lastBlock(api).confirmed_rules_hash).toBeNull();
+  expect(cleanupRun).not.toHaveBeenCalled();
+});
+
+// S-SE-13 (M20-T18): the fake keeps the core's meaning of "on".
+it("FakeApi mirrors the core: a next run exists only while automatic cleanup is on", async () => {
+  const api = new FakeApi();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, merged: true } });
+  expect((await api.cleanupPreview()).next_run_at).not.toBeNull();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, enabled: false } });
+  expect((await api.cleanupPreview()).next_run_at).toBeNull();
+  expect(api.seed.settings.cleanup.merged).toBe(true);
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, enabled: true } });
+  expect((await api.cleanupPreview()).next_run_at).not.toBeNull();
+  await api.settingsSet({ cleanup: { ...api.seed.settings.cleanup, enabled: null, merged: false } });
+  expect((await api.cleanupPreview()).next_run_at).toBeNull();
+});

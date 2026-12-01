@@ -10,7 +10,7 @@ export default {
   "settings.g2.customPrefix": "Tiền tố nhánh tuỳ chỉnh",
   "settings.g2.prefixInvalid": "Tiền tố nhánh không hợp lệ. Bỏ khoảng trắng, ký tự điều khiển và ký tự đặc biệt của Git.",
   "settings.g2.preview": "Nhánh sẽ có tên {example}",
-  "settings.g2.refresh": "Cập nhật nhánh chính cục bộ trước khi tạo",
+  "settings.g2.refresh": "Cập nhật nhánh gốc cục bộ trước khi tạo",
   "settings.g2.refreshDescription": "Tải thay đổi và cập nhật nhánh gốc trước khi tạo worktree.",
   "settings.g2.worktrees": "Worktree",
   "settings.g2.root": "Thư mục worktree",

@@ -1,0 +1,149 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { FakeApi } from "../../ipc/fake";
+import { useSessions } from "../../state/sessions";
+import { useTabs } from "../../state/tabs";
+import { useTranscript } from "../../state/transcript";
+import { useUi } from "../../state/ui";
+import { wireStores } from "../../state/wire";
+import { renderWithApi } from "../../test/render";
+import tabsCss from "./tabs.css?raw";
+import { SessionTabs } from "./SessionTabs";
+
+let off: (() => void) | undefined;
+afterEach(() => { off?.(); off = undefined; });
+
+/** The strip over the seeded sessions, with the events wired as the app wires them. */
+async function strip() {
+  const api = new FakeApi();
+  const result = renderWithApi(<SessionTabs />, api);
+  off = wireStores(api);
+  await useSessions.getState().load(api);
+  return { ...result, api };
+}
+const open = (...ids: string[]) => act(() => { for (const id of ids) useUi.getState().openSession(id); });
+const tabs = () => screen.queryAllByRole("tab");
+const names = () => tabs().map(tab => tab.getAttribute("data-tab-session"));
+const selected = () => tabs().filter(tab => tab.getAttribute("aria-selected") === "true").map(tab => tab.getAttribute("data-tab-session"));
+
+beforeEach(() => vi.restoreAllMocks());
+
+// S-SH-4: every route is `openSession`, and it opens or selects the tab
+test("every_open_path_opens_or_selects_its_tab", async () => {
+  await strip();
+  expect(tabs()).toHaveLength(0);
+  open("s-run");
+  expect(names()).toEqual(["s-run"]);
+  open("s-a1");
+  expect(names()).toEqual(["s-run", "s-a1"]);
+  open("s-run");
+  expect(names()).toEqual(["s-run", "s-a1"]);
+  expect(selected()).toEqual(["s-run"]);
+});
+
+// S-SH-4
+test("tab_shows_glyph_agent_title_unread_and_full_title_tooltip", async () => {
+  await strip();
+  open("s-run", "s-perm", "s-exit", "s-sleep");
+  const tab = (id: string) => tabs().find(item => item.getAttribute("data-tab-session") === id)!;
+  expect(tab("s-run").querySelector(".state-glyph")).toHaveAttribute("data-visual", "work");
+  expect(tab("s-perm").querySelector(".state-glyph")).toHaveAttribute("data-visual", "attention");
+  expect(tab("s-run")).toHaveAttribute("data-agent", "claude");
+  expect(tab("s-sleep")).toHaveAttribute("data-agent", "codex");
+  expect(tab("s-exit")).toHaveAttribute("data-agent", "blank");
+  expect(within(tab("s-run")).getByText("Tối ưu truy vấn")).toBeInTheDocument();
+  // an unread session reads bold; the others do not (opening a session marks it read, so the flag comes after)
+  expect(tab("s-perm")).not.toHaveClass("unread");
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-perm"]!, unread: true }));
+  expect(tab("s-perm")).toHaveClass("unread");
+  expect(tab("s-run")).not.toHaveClass("unread");
+  fireEvent.pointerEnter(tab("s-perm").parentElement!, { pointerType: "mouse" });
+  // the pointer's tooltip waits 500 ms; a loaded machine gets more than the default second
+  expect(await screen.findByRole("tooltip", {}, { timeout: 5000 })).toHaveTextContent("Đẩy nhánh lên remote");
+});
+
+// S-SH-4: a deleted session leaves the strip
+test("deleting_a_session_removes_its_tab", async () => {
+  const { api } = await strip();
+  open("s-a1", "s-run");
+  await act(async () => { await api.sessionDelete("s-a1", false); });
+  expect(names()).toEqual(["s-run"]);
+});
+
+// S-SH-4: the Split view and Database are screens, not tabs
+test("no_tab_is_selected_outside_chat_and_a_click_returns", async () => {
+  await strip();
+  open("s-a1", "s-run");
+  act(() => useUi.getState().setView("grid"));
+  expect(selected()).toEqual([]);
+  fireEvent.click(tabs()[0]!);
+  expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: "s-a1" });
+  expect(selected()).toEqual(["s-a1"]);
+});
+
+// S-SH-4, S-GL-6: one tab stop, arrows move the focus, Enter opens, Delete closes
+test("strip_is_a_tablist_with_one_tab_stop_and_manual_activation", async () => {
+  const { user } = await strip();
+  open("s-a1", "s-run", "s-perm");
+  const list = screen.getByRole("tablist", { name: "Phiên đang mở" });
+  expect(within(list).getAllByRole("tab")).toHaveLength(3);
+  expect(tabs().filter(tab => tab.tabIndex === 0).map(tab => tab.getAttribute("data-tab-session"))).toEqual(["s-perm"]);
+  tabs()[2]!.focus();
+  fireEvent.keyDown(tabs()[2]!, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(tabs()[0]); // wraps
+  expect(useUi.getState().currentSessionId).toBe("s-perm"); // moving the focus opens nothing
+  fireEvent.keyDown(document.activeElement!, { key: "End" });
+  expect(document.activeElement).toBe(tabs()[2]);
+  fireEvent.keyDown(document.activeElement!, { key: "Home" });
+  expect(document.activeElement).toBe(tabs()[0]);
+  await user.keyboard("{Enter}"); // the tab is a button: Enter is its click
+  expect(useUi.getState().currentSessionId).toBe("s-a1");
+  // with no tab selected (another screen) the first one is the tab stop
+  act(() => useUi.getState().setView("db"));
+  expect(tabs().filter(tab => tab.tabIndex === 0)).toHaveLength(1);
+  expect(tabs()[0]).toHaveAttribute("tabindex", "0");
+});
+
+// S-SH-4: 120-220 px, then the strip scrolls; the selected tab stays in view
+test("many_tabs_shrink_then_scroll_and_keep_the_selected_one_in_view", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const api = new FakeApi();
+  const ids = api.sessions.map(session => session.id);
+  renderWithApi(<SessionTabs />, api);
+  off = wireStores(api);
+  await useSessions.getState().load(api);
+  open(...ids);
+  expect(tabs()).toHaveLength(ids.length);
+  scroll.mockClear();
+  open(ids[2]!);
+  expect(scroll).toHaveBeenCalledWith({ inline: "nearest", block: "nearest" });
+  // a tab is 220 px wide, shrinks to 120 px, and then the strip scrolls sideways (no wrapping, no scrollbar)
+  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*flex:\s*0 1 220px[^}]*min-width:\s*120px[^}]*max-width:\s*220px/);
+  expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*overflow-x:\s*auto/);
+  expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*scrollbar-width:\s*none/);
+});
+
+// S-SH-4 (CEO N1): a streaming session changes its transcript and its usage, and the strip draws nothing again
+test("a_transcript_update_does_not_rerender_the_strip", async () => {
+  const api = new FakeApi();
+  const onRender = vi.fn();
+  renderWithApi(<Profiler id="strip" onRender={onRender}><SessionTabs /></Profiler>, api);
+  off = wireStores(api);
+  await useSessions.getState().load(api);
+  open("s-run", "s-a1");
+  await act(async () => {});
+  onRender.mockClear();
+  act(() => {
+    const running = useSessions.getState().byId["s-run"]!;
+    useSessions.getState().upsert({ ...running, updated_at: "2026-12-01T12:00:00Z", cost_usd: 1.5, context_usage: { used_tokens: 100, max_tokens: 1000, percent: 10 } });
+    useTranscript.getState().delta("s-run", "msg:1", "streaming text");
+    useTranscript.getState().delta("s-run", "msg:1", " more");
+  });
+  expect(onRender).not.toHaveBeenCalled();
+  // a change the strip shows does draw it again
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-run"]!, title: "Đổi tên" }));
+  await waitFor(() => expect(screen.getByText("Đổi tên")).toBeInTheDocument());
+  expect(onRender).toHaveBeenCalled();
+});

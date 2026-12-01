@@ -1887,6 +1887,8 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T18 (U+R): Settings pane fixes
 
+> NOTE (CEO scope rulings, 01/12/2026 21:00; full text `work/reviews/m20-t18-q1-q2-ruling.md` in the dossier): **Q1 YES.** `PROJECT_COLORS` (UI `colors.ts`) and its Rust mirror in `model.rs` stay untouched: they remain the legacy list and the database-connection palette (`pgclient/connect.rs:161` validates against it, and T19 works in `features/db/*`). `colors.ts` gains `PROJECT_SWATCHES` and `projectDisplayColor()`; `projects.rs` update accepts `""` as "no colour" and add stores `""`; the fake API follows. Extra paths approved, to be named in the commit message as the reason: `ui/src/features/sidebar/ProjectMenu.tsx`, `ui/src/features/sidebar/ProjectRow.tsx` and their tests, `crates/ac-core/src/projects.rs`, `crates/ac-core/tests/project_add.rs`, `ui/src/ipc/fake.ts` and `ui/src/ipc/fake.projects.test.ts`, SPEC S-SB-8 wording, and `docs/design/DESIGN.md` only if it repeats "6 swatches". Conditions: (1) every place that draws a project colour goes through the helper, listed in the execution plan; (2) the six hex values, their hue distance and their contrast are in the plan before the tests; (3) focused Rust tests, then `cargo test -p ac-core --all-features --lib` once in the own target; (4) the seed keeps the legacy colours and has one `""` project. **Q2 option C.** UI only. One window helper serves the cards and the fake's token days. The period select is always visible in the cards header, also before the opt-in. The lifetime counter is a muted footnote outside the period. **One REVIEW and one gate** (a full gate, because of Rust). Before READY: the whole `src/features/settings` and `src/features/sidebar`, and typecheck.
+
 **Files:**
 - Panes (`ui/src/features/settings/panes/`): `git/index.tsx`, `source-control/*`, `cleanup/index.tsx`, `stats/*`, `projects/*`, `accounts/*`, `about/index.tsx`, `session-search/*`.
 - Projects colours: `ui/src/features/sidebar/colors.ts`.
@@ -1914,7 +1916,80 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 - **Giới thiệu:** a "Sao chép thông tin" button copies the version, OS, CLI versions and the data folder.
 - **Lịch sử và tìm kiếm:** the sentence printed twice is printed once.
 
-- [ ] **Failing tests** (`// S-VI-12`, `// S-SE-1`):
+**Execution plan (W2, 01/12/2026, branch base `faddc4b7`).** Slices run in this order, each test first, each RED before its code. Product code waits for the CEO's gate END and a START line.
+
+**A. Where a project colour is drawn or written** (condition 1; `grep` of non-test `ui/src` for `project.color`, `--project-color`, `PROJECT_COLORS`, `monogram`):
+- `features/sidebar/ProjectRow.tsx:49`: the monogram sets `--project-color` and `has-project-color`.
+- `features/settings/registry.ts:39` → `features/settings/SettingsNav.tsx:20`: the Settings nav tile of a project.
+- `features/sidebar/ProjectMenu.tsx:31-40`: the ⋯ menu swatches (`aria-pressed`, write).
+- `features/settings/panes/projects/index.tsx:72`: the Settings › Dự án swatches (`aria-pressed`, write).
+- The only CSS that reads `--project-color` is `features/sidebar/sidebar.css:126-128`, shared by the first two.
+- No other component reads `project.color`: the session header, split view, palette, new-session dialog and title bar draw none.
+- Unchanged, still `PROJECT_COLORS`: database-connection colours (`db/ConnectionDialog.tsx`, `ConnectionList.tsx`, `DbView.tsx`, `ipc/fake.ts:282,3655`, `ipc/seed.ts:276-278`).
+- Data paths that follow the new rule: `ipc/fake.ts:1470` (update accepts `""`), `ipc/fake.ts:2522` (add stores `""`), `ipc/seed.ts:315` (seed), `crates/ac-core/src/projects.rs:232-239` and `:451`.
+- Test: `every_project_colour_goes_through_the_helper` renders the sidebar row, the Settings nav tile and both pickers with a legacy colour, a swatch, `""` and an unknown hex, and expects no raw stored value in any `--project-color` or swatch style.
+
+**B. The six swatches** (condition 2), measured by a Node script that reads `tokens.css` (the tests recompute every number):
+- State hues in `tokens.css` (HSL degrees): red 0 (window-close 355), orange "needs you" 17-27, amber 35 light and 39 dark, green 145 light and 153 dark, cyan, link and ring 194-197. Every swatch is at least 33° from all of them. The hues from 327° up through 72° (red, orange, amber) and from 112° through 230° (green, cyan, link) are closed; an olive above 14% saturation reads as green, so the warm neutral stays at 14%.
+- `glyph` is the monogram letter, 60% swatch + 40% `--foreground` (the mix in `sidebar.css:128`), on `--hover-fill`. The bar is the AA text ratio 4.5:1, above the CEO's 3:1 floor. `fill` is the swatch circle against the weakest of `--popover`, `--card`, `--background`, `--sidebar`, at least 3:1 (WCAG 1.4.11). The smallest OKLab distance between two swatches is 0.112.
+
+| # | Name | Hex | Hue | S / L | OKLCH C | Nearest state hue | Glyph light / dark | Fill light / dark |
+|---|---|---|---|---|---|---|---|---|
+| 1 | sage | `#818c69` | 79° | 14% / 48% | 0.052 | 39.7° | 6.05 / 7.59 | 3.24 / 4.98 |
+| 2 | slate | `#676a79` | 230° | 8% / 44% | 0.024 | 34.4° | 7.94 / 6.19 | 4.87 / 3.31 |
+| 3 | blue | `#7e86b4` | 231° | 26% / 60% | 0.070 | 35.6° | 6.00 / 7.63 | 3.20 / 5.04 |
+| 4 | indigo | `#6f56b3` | 256° | 38% / 52% | 0.142 | 60.6° | 8.33 / 5.88 | 5.22 / 3.10 |
+| 5 | orchid | `#ba6bbd` | 298° | 38% / 58% | 0.146 | 57.2° | 6.07 / 7.45 | 3.22 / 5.02 |
+| 6 | mauve | `#9c4f80` | 322° | 33% / 46% | 0.119 | 33.2° | 8.12 / 5.96 | 4.96 / 3.25 |
+
+- `projectDisplayColor(stored)`: `""` or an invalid string gives `""` (no colour, no tint); a swatch gives itself; a legacy hex gives its frozen swatch: `#b45309` → `#9c4f80`, `#2563eb` → `#6f56b3`, `#4d7c5f` → `#676a79`, `#7c3aed` → `#6f56b3`, `#be185d` → `#9c4f80`, `#475569` → `#676a79` (the nearest in OKLab); any other valid 3- or 6-digit hex gives the nearest swatch in OKLab. Comparison ignores case and expands `#rgb`. The picker order is "Không màu" then `Màu 1..6` in the table order. Nothing writes on render.
+
+**C. Slices, contracts and tests.**
+1. **Git** (`panes/source-control/contrib.tsx`, `source-control.css`, `source-control.test.tsx`).
+   - The recipe fields commit like `TextRow`: the agent select on change; the arguments field and the template textarea on blur or Enter. Shift+Enter is a newline in the textarea. No commit while an IME composes (`composing(e)`). An unchanged value writes nothing.
+   - While a field's write is pending it is `readOnly` and `aria-busy` and keeps focus. The fieldset is no longer `disabled`.
+   - Valid means the core's limits (`settings_blocks/source_control.rs:101-110`): template 1-8000 characters and not blank, arguments at most 2000. An invalid value shows a localised message, writes nothing and keeps the draft. A blank template is refused because autosave removes the deliberate Save click.
+   - Every write goes through one queue and reads the latest block at call time, changing only its own key: the two cards, the advanced template and the other controls never overwrite one another. A refused write keeps the draft and the error; the next blur or Enter retries; a success clears the error.
+   - Variable chips still insert at the caret and only change the draft.
+   - The Save, Discard, "Unsaved changes", "Saved" and "Saving…" controls go, with their keys `settings.g1.save`, `saving`, `saved`, `unsaved` and `discard`.
+   - Words (vi): "Cập nhật nhánh chính cục bộ trước khi tạo" becomes "nhánh gốc"; the recipe card title `settings.g1.branch_name` becomes "Đặt tên nhánh", so "Tên nhánh" is only the title of the prefix group.
+   - Tests: `git_templates_save_on_blur`, `invalid_template_is_not_saved`, `git_pane_names_the_base_branch_once` (vi), and the Save-button tests of `source-control.test.tsx` rewritten without losing a validation, retention or deep-link assertion.
+2. **Cleanup** (`settings_blocks/cleanup.rs`, `panes/cleanup/index.tsx`, `ui/src/features/cleanup/enabled.ts`, `ipc/seed.ts`, `ipc/fake.ts`, `bindings/CleanupSettings.ts` generated).
+   - `enabled: Option<bool>`, serde default `None`; `CleanupSettings::enabled()` becomes `self.enabled.unwrap_or(merged || unchanged || inactive)`. The scheduler, `preview` and `run` already call it, so one change gates every automatic run (`cleanup.rs:598,713,821,848`). `rules_hash()` and `only_narrows()` do not include `enabled`: turning the switch off or on never widens what a reviewed run removes, so it neither asks for nor invalidates a review. The server still keeps the confirmation fields on every block write. A manual review and cleanup stay available while the switch is off.
+   - UI: a switch row "Tự dọn worktree" (`cleanup.enabled`) opens the rules group. It writes the whole block with `enabled` set, never sets the "rules changed" notice, and rescans. Rule rows stay editable while it is off and a short line says the saved rules are paused. The pane, the fake preview and the fake confirmation use the one helper `cleanupEnabled(block)` (pane line 37, `fake.ts:1057` and `:1098`).
+   - Tests: Rust `cleanup_enabled_absent_means_any_rule` (absent or null with no, one and several rules; explicit true with no rule; explicit false with every rule keeps the rules through a JSON round trip; old JSON without the key; `rules_hash` unchanged by `enabled`) and `automatic_run_is_inert_while_the_master_switch_is_off` in `cleanup.rs` (a reviewed rule set removes nothing on an automatic run; a manual run still works). UI `cleanup_master_switch_keeps_old_behaviour`. Then `export_bindings` and a diff of every generated file.
+3. **Stats** (`panes/stats/index.tsx`, `stats.test.tsx`, new `ui/src/features/usage/period.ts` and `period.test.ts`, `ipc/fake.ts`).
+   - `periodStart(range, now)` returns the UTC midnight of the first day (today and the N-1 days before it, as the core's `collect`: 7 → 6, 30 → 29, 90 → 89) and `null` for "all". `ipc/fake.ts:2823` takes its day counts from the same module, so the fake's token days and the cards cannot disagree.
+   - The "Agents spawned" card counts the non-blank sessions in the store created on or after the start; "Time agents worked" adds the `updated_at - created_at` of that same set. A session created before the start counts in neither, even if it was active inside. The hint under Time says it counts the sessions started in the period and includes idle time. Both cards are "-" while the store is loading or failed; with no session, no lifetime count and no store data the first-run empty state stays.
+   - The Range select (`usage.range`, same setting, same id) leaves the opt-in group for the header of a new "Tổng quan" group that holds the two cards. It is always visible, also before the opt-in. The token group title names the same period. The lifetime counter and "Theo dõi từ" become one muted line outside the period that says deleted sessions are included.
+   - Tests: `stats_cards_share_one_period` (fixed clock; inside, outside, exactly on the first millisecond, one millisecond before, crossing; blank sessions; opt-in off; empty store; loading and failed; a range change updates both cards at once) and `usage_period_matches_the_core` in `period.test.ts`.
+4. **Projects** (`sidebar/colors.ts`, `ProjectMenu.tsx`, `ProjectRow.tsx`, `settings/registry.ts`, `SettingsNav.tsx`, `panes/projects/index.tsx`, `workflow.tsx`, `projects.rs`, `fake.ts`, `seed.ts`, their tests).
+   - Palette and helper as in B; both pickers show "Không màu" plus the six swatches; `aria-pressed` follows the display colour; the nav tile and the sidebar row draw the display colour and no tint for "".
+   - Rust: `projects.rs` update accepts `""`, still refuses a bad hex with `UnknownProjectColor`; add stores `""` and drops the `PROJECT_COLORS` import. Focused tests in `tests/project_update_remove.rs` and `tests/project_add.rs`, then `cargo test -p ac-core --all-features --lib` once.
+   - The fake follows the same two rules. The seed keeps the legacy colours for projects a and b and gives project c `""`.
+   - Cards: the paths and trust group is "Chia sẻ và tin cậy"; the ledger group is "Sổ công việc".
+   - "Mẫu ticket": a select "Không nhận diện", "ABC-123 (Jira, Linear)" = `\b[A-Z][A-Z0-9]{1,9}-\d+\b`, "#123 (GitHub)" = `#\d+`, "Tuỳ chỉnh". The regex field exists only under "Tuỳ chỉnh". A stored pattern equal to a preset shows that preset; any other stored pattern shows "Tuỳ chỉnh" with the text exactly as stored. Choosing a preset or "Không nhận diện" saves at once (`null` for none); the custom field saves on blur or Enter, keeps the draft and the core's error when refused, and keeps the sibling config (the existing latest-project writer).
+   - "Độ tin cậy": the inherit option reads "Kế thừa: tin cậy" or "Kế thừa: không tin cậy" from `agents_launch.trust_workspace`; the stored value stays `null`.
+   - Tests: `project_palette_has_no_state_hue` (recomputes B from `tokens.css`), `old_project_colour_maps_to_new`, `every_project_colour_goes_through_the_helper`, `project_pickers_offer_no_colour_and_six_swatches`, `project_colour_is_never_written_on_render`, `new_project_has_no_colour` (fake and Rust), `ticket_presets_fill_the_pattern`, `trust_inherit_names_the_global_value`, `project_cards_have_headings`. The monogram tests in `Sidebar.look06.test.tsx` and `SettingsPage.test.tsx` move from `PROJECT_COLORS` to `PROJECT_SWATCHES` with the same 4.5:1 bar.
+5. **About, Accounts, Search**.
+   - About: a "Sao chép thông tin" row copies lines `Termplex <version>`, the operating system, Git, Claude Code, Codex, WebView2 and the data folder, with the labels the pane already shows (`settings.about.*`) and the values it shows (`health`, `info`). A missing CLI reads `settings.health.notFound`; health that never answered reads "Không đọc được". The button waits for `info`. Success shows a status line for three seconds; a clipboard refusal or a missing clipboard shows an alert and never says "copied". The operating system comes from the WebView's own user-agent data (`userAgentData` and its `platformVersion` to tell Windows 11 from 10, else the `userAgent` text); there is no native call and none is added. The row says the data folder is included.
+   - Accounts: the "Liên kết" mark becomes plain muted status text (no fill, no border, no button role, no tab stop); the select, sign-in-again and remove buttons are unchanged.
+   - Search: the off sentence is printed once, in the status hint. The "Tìm nội dung phiên" row describes the button: "Tìm nội dung hội thoại trong bảng lệnh." when on, "Bật tìm kiếm ở trên để dùng." when off; `settings.s.searchOn` goes.
+   - Tests: `about_copies_diagnostics` (version, OS, CLI versions, data folder; missing-field wording; clipboard rejection and absence), `account_link_status_is_not_a_button`, `session_search_prints_its_state_once` (on, off, error).
+6. **Words.** New keys in `ui/src/i18n/settings/look18.{vi,en}.ts`, found by the existing glob. Texts that replace an old key are changed in place so no dead key stays. The glossary guard (`i18n.test.ts`) must pass.
+7. **Checks before READY.** The changed test files, then the whole `ui/src/features/settings` and `ui/src/features/sidebar`, `npm --prefix ui run typecheck`; `cargo fmt --all -- --check`, clippy, the focused Rust tests, `cargo test -p ac-core --all-features --lib` once and `export_bindings`, all in `D:/ac-targets/w2`; `node scripts/traceability.mjs`, then `--check`.
+8. **Screenshots for the review.** Settings › Git, Dọn dẹp, Thống kê, Dự án, Tài khoản, Giới thiệu and Lịch sử, plus the sidebar ⋯ colour menu; 1440×900 and 960×600 (1280×720 for Thống kê and Dự án); dark and light; vi and en; the loading, empty and error states of Thống kê. FakeApi on an own Vite port.
+
+**D. Files outside the T18 list, each with its reason for the commit message.** Approved by the CEO: the Q1 paths above. Consequential, no product behaviour of their own: `ui/src/ipc/seed.ts` and `ui/src/ipc/fake.ts` (the regenerated `CleanupSettings` needs `enabled`; the fake mirrors `enabled()`), `ui/src/features/cleanup/enabled.ts` (the one helper), `crates/ac-core/src/cleanup.rs` (a test only), `ui/src/features/usage/period.ts` (the one window helper), `ui/src/features/settings/registry.ts` and `SettingsNav.tsx` (the nav tile), the old tests that pin raw colours or Save buttons, and the keys changed in place in `g1`, `g2`, `s` and `look14`.
+
+**E. Known gaps and risks.**
+- The doc comment on `model.rs:88-90` and the header of `colors.ts` still say the six legacy colours are "the project colours"; `colors.ts` is corrected, `model.rs` is not touched, to keep the shared-path run out of T18.
+- The operating system is read from the WebView, not from the OS: no build number, and no native proof. FakeApi cannot prove the clipboard or the user-agent data of the real window.
+- IME, screen-reader and focus behaviour on the real window are not proved by jsdom; the tests send composition events and check roles and names only.
+- The legacy colours of existing projects stay stored as they are. Several legacy colours map to one swatch (three pairs collapse), so projects a user told apart by colour can look alike until they pick a new one. Nothing is migrated.
+- Wording of the Git base-branch names follows the plan line literally; any other "nhánh mặc định" is a Git term for the repo's default branch and is left.
+
+- [x] **Failing tests** (`// S-VI-12`, `// S-SE-1`):
   - `git_templates_save_on_blur`;
   - `cleanup_master_switch_keeps_old_behaviour`;
   - Rust `cleanup_enabled_absent_means_any_rule`;
@@ -1923,13 +1998,24 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - `old_project_colour_maps_to_new`;
   - `ticket_presets_fill_the_pattern`;
   - `about_copies_diagnostics`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/settings src/features/sidebar/colors`
   - `cargo test -p ac-core --all-features cleanup`
   - `cargo test -p ac-core --all-features export_bindings`
   - `npm run check`
 
 **Benchmark:** VS Code saves every setting the same way. "Copy diagnostics" in GitHub Desktop and Discord.
+
+> VERIFIED NOTE (W2; CEO R1 APPROVED 02/12 01:17 at `e114cda1`, no required change; review `work/reviews/m20-t18-review-r1.md`; product `e114cda1`):
+> - Every slice was RED for the stated reason before its code. Git and Cleanup (UI): 13 failed (cleanup 4 of 39, source-control 9 of 13). Cleanup (Rust): the two new core tests failed. Stats: 7 failed (`period` 2 of 2, `stats` 5 of 24). Projects (UI): `colors` 4 of 8, `ProjectColor` 4 of 4, `projects.look18` 11 of 11, and the fake test. Projects (Rust), against the original `projects.rs`: `project_add` 2 failed and `project_update_remove` 1 failed (cargo stops at the first red binary, so the second ran in its own RED). About, Accounts and Search, against the original product files: 9 failed (`os` 3, About 4, Accounts 1, session-search 1). All are GREEN now.
+> - Rust window (02/12 00:39-01:01): `project_add` 6 of 6, `project_update_remove` 10 of 10, `export_bindings` 290 passed with only `ui/src/bindings/CleanupSettings.ts` changed (the doc comment), `cargo clippy -p ac-core --all-targets -- -D warnings` 0, `cargo fmt --all -- --check` 0. The `ac-core` lib once: 1736 passed, 2 failed, 2 ignored. The two are timing tests of files T18 does not touch, `hosts::watchdog::tests::hung_tmux_socket_does_not_fail_the_scan` and `team::tests::cancel_releases_everything_as_before`; each passed alone 3 of 3. The CEO noted both as load-flake candidates (02/12 01:17): they are not T18's.
+> - UI window (01:02-01:14): slice 5 `os` 3/3, `AccountsSection` 7/7, `AboutSection` 9/9, `session-search` 15/15, the last two after fixing three bugs of my own in those tests (the first GREEN run found them; product code did not change). The folders `settings`, `sidebar`, `cleanup`, `usage` and `ipc`: 113 of 114 files (the failing file ran before its test fix). Typecheck 0, twice. 116 pictures (vi and en, dark and light, 1440x900, 1280x720, 960x600) with page overflow 0 and console errors 0. `npm run check` is the FULL gate's, as ordered (Rust is touched).
+> - The CEO accepted the seven decisions as made: a blank template is refused; the Range select is visible with both analytics switches off (Q2); the OS comes from the WebView, with no native call; "Copy info" succeeds through the toast and fails through an alert; legacy colours collapse (three pairs) and are never rewritten; the colour row reads "Color"; `settings.s.total` carries the period.
+> - **Accepted gaps and follow-ups:**
+>   - N1, the agent select race: choosing B and then the stored A again, within one save's latency, drops the change back to A, because `commit` returns early on `text === saved[field]` while B is still in flight. B stays stored and shown, so the user is not misled. Follow-up: skip the early return while a write of that field is in flight; test A to B to A with a held save stores A.
+>   - N2, two possible older overflows at 1440 light en: "Branch upstream" in "Default compare base" past its segmented control, and the "Worktree location" placeholder cut ("…beside the reposito"). T18 touches neither row: the markup is in files and en keys that T18 did not change (`settings.g1.compareBase`, `settings.g2.root*`; the only `g1.en.ts` change is the five removed Save keys). They are older and go to T20's small-window pass. Checked by the diff, not by a picture of main.
+>   - N3, the Stats lifetime line reads "0 sessions since <page load>" in the preview because FakeApi counts from its own start; in the real app it can show fewer sessions than the period cards when tracking began recently. The line says what it counts. Accepted.
+>   - Not proved by jsdom: IME, a screen reader, real-window focus, a native OS name.
 
 ---
 
@@ -1970,20 +2056,78 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - comments in `--meta-foreground`;
   - no cyan, orange, red or green in code.
 
-- [ ] **Failing tests** (`// S-VI-13`):
+**Execution plan (W2, 02/12/2026, branch base `050dbb27`).** Each slice runs test first, each RED before its code. Product code waits for the CEO's OK of this text and a START line. The mocks D7 and D8 win over DESIGN_SYSTEM.
+
+**A. What the screen is today** (main `050dbb27`):
+- Rail: `state/ui.ts:316` is `sidebarIsCollapsed = s.sidebarCollapsed || (s.sidebarNarrow && !s.sidebarPinnedOpen)`. Ctrl+B (`app/App.tsx:150`) calls `setSidebarCollapsed(!sidebarIsCollapsed(ui))`, which also sets `sidebarPinnedOpen` (`state/ui.ts:226`). The layout is a grid (`app/layout.css:13`, `.app.sidebar-collapsed { --railw: 60px }`), so an expanded sidebar pushes the content: nothing overlays.
+- `features/db/DbView.tsx:272-282`: the side panel holds `.db-controls` (the connection list, then the filter input) and `.db-tree-scroll` with `DbTree`. `DbTree.tsx:273-277` draws the header "Cây cơ sở dữ liệu" with the refresh button.
+- Tabs are `DbTabs` in the same file (`:345`). Each tab gets `style={connectionColor(connection)}` (`:33-35`, `:411`), which `db.css:67` turns into a 3 px top border; it shows the label, `EnvironmentTag` and the "Chỉ đọc" / red "GHI" badge. With no tab open the workspace prints one hint line, `db.choose` (`:452`). With no connection the view is the `main-empty` card (`:309`) around `ConnectionList`, which carries "Thêm kết nối PostgreSQL" and "Dán chuỗi kết nối".
+- `ConnectionList.tsx`: heading "Kết nối" with "+" (`:79`); rows of two lines, name and `EnvironmentTag`, then the status line "Đã kết nối" (`:93`); a coloured dot from `PROJECT_COLORS` (`:91`, `db.css:9`). `EnvironmentTag` (`:13`) is a `badge` with an alert icon for PROD; it is also used by `ConnectionDialog.tsx:366` and three times in `DbQuery.tsx` (`:330`, `:404`, `:424`), so one change makes the tag text only everywhere.
+- `db.css:26-29`: the tinted tags (`--diff-del-bg`, a staging mix, `--status-success-bg` for dev). `--status-success-bg` has no other user and `--status-success-border` has none at all (`styles/tokens.css:43-44` and `122-123`), so both tokens go.
+- `editor/SqlEditor.tsx:40-41`: `sqlHighlight` is CodeMirror's `defaultHighlightStyle` with each colour mixed 42% into `--foreground`, so blue, red, green and orange token hues survive.
+- The colour of a connection (`DbConnection.color`, one of `PROJECT_COLORS`, checked by `pgclient/connect.rs:161`) is drawn only by the dot and the tab border. After T19 the view draws it nowhere. The dialog's colour field (S-DB-1) is not touched.
+
+**B. Contracts** (S-VI-13 keeps its five lines; the plan below adds the tab and the rail rule to its text):
+- **Rail.** `sidebarIsCollapsed` becomes `s.sidebarCollapsed || ((s.sidebarNarrow || s.view === "db") && !s.sidebarPinnedOpen)`; its `Pick` type gains `view`. Ctrl+B in the database view pins the sidebar open exactly as it does in a narrow window (no new key), the grid pushes the panel to the right, and leaving the view gives back the choice the user had. `App.tsx` changes only if its test needs it.
+- **Connection list.** Heading "KẾT NỐI" in the nav-heading style, "+" at the right. Rows are one line of 28 px: a status mark at the left, never by colour alone (CEO 01:25): connected = a filled dot in `--status-success`; not connected and unknown = a hollow dot; failed = the ✕ glyph of `StateGlyph` in `--destructive-text`; loading = the working glyph of `StateGlyph`. Then the name, then "PROD" or "STAGING" at the right as text. The words of today's status line move to the row's accessible description (`aria-describedby` on an `.sr-only` span) and to the tooltip; the button's accessible name stays the connection's name, which the tests and the focus code use. The selected row looks like a selected row of the sidebar. No coloured dot.
+- **`EnvironmentTag`.** Text only: PROD in `--destructive-text`, STAGING in `--status-warning-text`, DEV and "none" draw nothing. No fill, no border, no icon. The `db-environment-*` class names stay for the tests; the three rules lose their background and the dev rule goes.
+- **Tabs.** No connection colour and no top border (`connectionColor` goes); the selected tab is underlined in the accent as T03 defines it; the environment shows as text. The mode badge: open point 3.
+- **Tree header.** The open connection's name, then the engine word, then the refresh button; the filter input sits right under it. The input moves from `.db-controls` into `DbTree`, which takes the filter value, its handler, its read-only flag and its ref as props; `db.tree` stays as the aria-label of the tree.
+- **Empty states.** No connection: "Chưa có kết nối" with the primary "Thêm kết nối" (the paste action stays as the secondary). Nothing open: the database icon, "Chọn một bảng ở cây bên trái", "Hoặc mở một tab SQL để viết truy vấn trên {connection}." and the primary "Mở SQL mới", which calls the same `openQuery(current)` as the "+" of the tab strip and is disabled the same way while disconnected.
+- **Editor.** A `HighlightStyle` of three greys: keywords `--foreground` at weight 600, strings and numbers `--muted-foreground`, comments `--meta-foreground`, everything else `--foreground`. It reuses the tags of `defaultHighlightStyle.specs`, found by their default colour, because `tags` live in `@lezer/highlight`, which ARCHITECTURE §1 does not list: no new dependency (AGENTS.md). A test pins the mapping, so a change of CodeMirror's palette fails it, and it also fails when any of the four expected tags (keyword, string, number, comment) is not found (CEO 01:25), so a palette change cannot silently drop a style.
+
+**C. Slices, contracts and tests** (all RED first; the six names of the list below stay, three more are added):
+1. **Rail** (`state/ui.ts`, `state/ui.test.ts`, `DbView.test.tsx` or the app test that mounts the view). `db_view_shows_app_sidebar_as_rail`: with `view` "db" and nothing pinned the predicate is true; pinned open it is false; Ctrl+B in the view pins it; going back to the chat gives the previous choice. The other callers of `sidebarIsCollapsed` (`sessionKeys.ts:50`, `Palette.tsx:132`, `DetailsPane.tsx:29`, `HostsSection.tsx`, `SetupGuideEntry.tsx`) are read for a change of meaning and each gets a line in the test or a note.
+2. **Tags and the connection list** (`ConnectionList.tsx`, `db.css`, `ConnectionList.test.tsx`, `ConnectionDialog.test.tsx`, `DbQuery.test.tsx`). `env_tag_is_text_only`: PROD and STAGING are text with the two colours, no `.badge`, no icon, no fill; DEV and none render nothing; the same in the list, the query status line and the delete confirmation. `connection_row_is_one_line_with_status_dot`: 28 px, the dot's state and its accessible name for connected, not connected, failed and loading. `no_connection_colour_is_drawn`: no `.db-connection-dot`, no `--db-connection-color` on a tab, no 3 px top border in `db.css`. `DbView.test.tsx:509` and `:519` (the tab's `--db-connection-color`) are rewritten for this, not deleted.
+3. **Tree header and filter** (`DbView.tsx`, `DbTree.tsx`, their tests). `tree_header_names_the_connection` (name and engine word, refresh button in the header) and `filter_sits_under_tree_header` (DOM order: header, filter, tree; the filter keeps its label, its read-only state while disconnected and the Ctrl+F style focus the tests use today).
+4. **Empty states** (`DbView.tsx`, `db.css`, `DbView.test.tsx`). `empty_states_offer_an_action`: both states have their primary button; "Mở SQL mới" opens a query tab on the open connection and is disabled while disconnected.
+5. **Editor** (`editor/SqlEditor.tsx`, a test beside it). `sql_highlight_uses_grey_tokens`: every colour of the exported style is one of the three greys; keywords weigh 600; the style carries no chromatic colour.
+6. **Tokens and CSS** (`styles/tokens.css`, `db.css`). Remove `--status-success-bg` and `--status-success-border` only after `grep` finds no user; `a11y.test.tsx` and the token tests still pass; the whole vitest runs once before READY because shared tokens change.
+7. **Words.** New keys in `ui/src/i18n/db/look19.{vi,en}.ts` (the folder is loaded by a glob). The glossary guard (`i18n.test.ts`) and the rule that no string names the reference app must pass.
+8. **Checks before READY.** The changed test files, then `npm --prefix ui test -- src/features/db src/state src/app src/styles src/a11y.test.tsx`, `npm --prefix ui run typecheck`, and the whole vitest once for the tokens; all in granted windows.
+9. **Pictures for the review.** The database screen with a connected connection (query open, the D7 view), with nothing open (D8), with no connection, and with a filtered tree; PROD, STAGING and a plain connection in the list; 1440×900 and 960×600, dark and light, vi and en. My own Vite on its own port with one headless Chromium, never port 1420.
+
+**D. Files outside the T19 list, each with its reason for the commit message.** `ui/src/state/ui.test.ts` (the rail rule). `ui/src/features/db/DbQuery.tsx` and `ConnectionDialog.tsx` only if their tests need a line (they use `EnvironmentTag`, whose look changes in one place). `docs/product/SPEC.md`: S-VI-13 gains the tab and the rail rule, and S-DB-5 loses "a colour stripe" (`docs/product/SPEC.md:249`). `ui/src/ipc/preview.ts`: three preview-only scenarios for the pictures (`db-envs`, `db-loading`, `db-none`). `docs/design/DESIGN_SYSTEM.md`: the two removed tokens and the `--ok-soft` alias row. `ui/src/state/ui.test.ts` also holds the unit test of the rail rule.
+
+**E. Known gaps and risks.**
+- The engine version: `DbConnectionState` is `{ id, status }`; `server_version` exists only in `DbServerInfo`, which `dbConnectionTest(input)` returns (`ipc/api.ts:516`). So the tree header carries the engine word and no version. Accepted gap (CEO 01:25): the version D7 shows ("PostgreSQL 17") needs a later core task.
+- After T19 nothing draws a connection's colour, while S-DB-1 still promises "one of 6 colours per connection" and the dialog still asks for it. Accepted gap for T19 (CEO 01:25): the field is not removed here. Removing it is a product choice that the CEO puts to the user in the morning (recommendation: remove it, since PROD and STAGING carry the warning and the approved mock draws no colour).
+- Jsdom proves layout through classes and DOM order, not pixels: the 28 px rows, the underline and the greys are proved by the tests of the CSS text and by the pictures.
+- Screen-reader and keyboard order of the new tree header are read from roles and names only.
+
+**Rulings (CEO, 02/12/2026 01:25, on this text; "OK to build"):**
+1. **Status:** the dot, never by colour alone: filled = connected, hollow = not connected or unknown, the ✕ glyph of `StateGlyph` in `--destructive-text` = failed, the working glyph = loading. The words stay in the accessible description and the tooltip. `connection_row_is_one_line_with_status_dot` checks the shape of each state, not only its class.
+2. **Engine and version:** the engine word only. The version is an accepted gap (E).
+3. **Tab mode badge:** "Chỉ đọc" and "GHI" stay, as text with no fill: S-DB-5's write warning wins over the mock.
+4. **Connection colour:** an accepted gap for T19; the field is not removed here.
+5. **Ctrl+B:** the existing push behaviour of the grid; D7 shows the rail in the view.
+- **Editor:** accepted, on the condition now written in B (the test fails when a tag is missing). **Tokens:** removed only after the `grep`, as written in C6.
+- **Slots:** code is written now with no job. One vitest file with one worker is the light exception, allowed only while no gate and no EXCLUSIVE slot is on the BOARD. The folder runs and the whole vitest of slice 8 need the CEO's SLOT line.
+
+- [x] **Failing tests** (`// S-VI-13`):
   - `db_view_shows_app_sidebar_as_rail`;
   - `env_tag_is_text_only`;
   - `filter_sits_under_tree_header`;
   - `tree_header_names_the_connection`;
   - `empty_states_offer_an_action`;
   - `sql_highlight_uses_grey_tokens`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/db src/state/ui.test.ts`
   - `npm run check`
 
 **Benchmark:**
 - DataGrip and TablePlus: one explorer column, red only for production, muted editor themes.
 - Beekeeper Studio: the empty state offers "New connection".
+
+> VERIFIED NOTE (W2; CEO R1 APPROVED 02/12 03:50 at `fc3118f0`, no required change; review `work/reviews/m20-t19-review-r1.md`; product `fc3118f0`):
+> - Every slice was RED for the stated reason before its code, one file at a time against the ORIGINAL product files of `050dbb27` (put back by a script afterwards; 0 paths differed): `state/ui.test.ts` 1 of 10 failed (`db_view_shows_app_sidebar_as_rail: the rule of sidebarIsCollapsed`); `ConnectionList.test.tsx` 3 of 14 (`env_tag_is_text_only` and both `connection_row_is_one_line_with_status_dot` tests); `DbView.test.tsx` 9 of 38 (both rail tests, `tree_header_names_the_connection`, `filter_sits_under_tree_header`, both `empty_states_offer_an_action` tests, `no_connection_colour_is_drawn`, `selected_tab_is_underlined_and_the_mode_is_text`, and the old tab-colour test, which was rewritten); `editor/sqlHighlight.test.ts` 2 of 2 (`greySqlStyle` did not exist). All are GREEN now: 10/10, 14/14, 38/38 and 2/2.
+> - UI window (02/12 03:29-03:48, main `51bdcf0a` merged first): the first GREEN run found two defects of mine, both fixed before the REVIEW. The failure message of `sql_highlight_uses_grey_tokens` stringified a style whose `tag` is circular, so it threw instead of reporting; and the pictures showed every connection row outlined (ghost buttons carry the field border) with the selected row no different (CSS: a transparent border, and the selected row takes the sidebar fill, weight 600 and the 2 px bar; two assertions added). The folders `src/features/db src/state src/app src/styles src/features/sidebar src/i18n src/a11y.test.tsx` with `--maxWorkers=2`: 81 files, 873 of 874 tests (the one failure was the message above; 2/2 alone after the fix); `src/styles` 72/72 after the last CSS change. `npm --prefix ui run typecheck` 0. 40 pictures in `agent-console-files/screenshots/2026-12-02/M20-T19/` (the screen with nothing open, a query open, the filter typed, no connection, and the status still being read; vi and en, dark and light, 1440x900 and 960x600) with page overflow 0 and console errors 0. The whole vitest and `npm run check` are the FAST gate's, as ordered: T19 touches `ui/` and `docs/` only.
+> - No decision was vetoed: the status words are the row's accessible description and tooltip while its name stays the connection's name; "Mở SQL mới" calls the same `openQuery` as the tab strip's "+" and waits while the connection is not connected; the reconnect notice keeps the tree header and the filter; `db.choose` is shortened in place; the editor's bracket and search match outlines use `--control-border`; `greySqlStyle` finds its roles by CodeMirror's default colours and its test fails when a role is missing.
+> - **Accepted gaps and follow-ups:**
+>   - The server version in the tree header (D7's "PostgreSQL 17"): `DbConnectionState` is `{ id, status }` and only `dbConnectionTest` returns a version, so it needs a later core task. The header shows the engine word.
+>   - A connection's colour is drawn nowhere now, while S-DB-1 still promises "one of 6 colours" and the connection dialog still asks for it. The field is not removed here; the CEO asks the user in the morning whether it goes.
+>   - Not proved by jsdom: pixels (the 28 px rows, the underline and the greys stand on the CSS-text tests and the pictures), and the screen-reader order of the new header and the row description (read from roles and names only).
+> - `docs/product/TRACEABILITY.md`: S-VI-13 and S-VI-1 leave "Accepted gaps", because their stated reason was T19 alone and T19's tests now cite them.
 
 ---
 
@@ -2322,6 +2466,136 @@ pub(crate) fn claude_state_settings() -> String;
 | key | vi | en |
 |---|---|---|
 | `settings.look24.stateGuessed` | đoán theo chữ terminal in ra | guessed from terminal output |
+
+### Task M20-T27 (U+R): The title bar becomes the session tab strip (phase 1 of "work like the reference")
+
+> USER ORDER (CEO 01/12 21:35, corrected 21:50; owner W3; after T26, before T19). The user: "make it like the reference, but ours is Rust and faster", and "also the other things like the reference, not only what I listed". The reference is another app: take its behaviour and its look, never its name or code, and keep its pictures out of the repo. The CEO reviews this text before any code.
+>
+> What the correction changes against the first draft:
+> - The tab behaviour (close, restore, keys) follows the reference, not defaults.
+> - The right side of the bar keeps only the window controls.
+> - State that must survive a restart lives in `ac-core`, through the Api, with a FakeApi in the same task; the page's storage is not used.
+> - The strip must not re-render on every agent event.
+
+**Goal (phase 1):** the sessions you opened are tabs in the title bar, with the reference's close and restore behaviour. The rest of the reference model is mapped below and listed as later phases; none of it is built here.
+**Depends:** T26 and T12 MERGED first (T26 and this task both edit `App.tsx`; T12 owns the Split view). The identity mocks (D1–D8, B3, B4) still show the old bar. This task is a user order after them, so T21 compares the title bar with the reference picture and everything else with the mocks.
+**Architecture:** a small `open_tabs` table in `ac-core` with two Api calls; one UI store that mirrors it; one strip in the title bar. Close reuses the Sleep flow that exists (S-SE-10). No dependency, no new setting.
+
+#### The reference model, mapped onto ours
+
+| Reference | Ours today | In this task |
+|---|---|---|
+| The **worktree** is the sidebar unit. **Each worktree owns its tabs** and its pane layout; switching worktree swaps them. | The **session** is the sidebar unit: one agent in one worktree (the Create dialog makes the worktree). | **Tab = session.** The strip lists the sessions you opened, from every project. |
+| A **tab holds one thing**: an agent or plain terminal, a diff, an editor file, a browser, a PR. | A session is a chat or a terminal. Diffs and files replace the chat (`useUi.viewer`). No browser or PR. | Session tabs only. |
+| **Tab groups**; drag a tab to a pane edge to split; boundaries are saved per worktree. | The Split view (T12) shows sessions side by side by state; the user arranges nothing. | Later (phase 4). |
+| **Closing a terminal tab ends the terminal and removes its saved history.** A running one asks first, offers "Sleep instead", and has "Don't ask again". | **Sleep** ends the agent process; the worktree and the transcript stay (S-CH-1). It asks first for a turn in flight, behind Settings › Chung "Cho ngủ agent đang chạy" (`general.confirm_close_running`: ask before putting an agent to sleep in the middle of a turn, S-SE-10). The core saves no scrollback across a restart today. | **× = Sleep, then the tab goes**, through the same flow and the same switch. A transcript is never removed. |
+| **Every launch restores** the open worktrees, tabs and splits, the focused tab and the scrollback. **Agents keep running across a quit**: a background daemon owns the PTYs. | Restart recovery re-launches agents and resumes their transcript (S-UB-4). Nothing remembers which sessions were open or which one was focused. | **Tabs, their order and the focused tab are saved in `ac-core` and restored.** Splits, scrollback and the background host are later (phases 4 to 6). |
+| Next / previous tab **Ctrl+Shift+] / [**; same type **Ctrl+Alt+] / [**; **Ctrl+Tab = previous recent tab**. | Ctrl+Tab and Ctrl+Shift+Tab leave a terminal (S-GL-6). | The first and the third. "Same type" waits for tab types. |
+| The bar: logo, ··· menu, sidebar toggle, back / forward, tabs, "+", Command, panel toggle, window controls. | Logo and name, search pill, needs pill, Settings, window controls. | Logo, tabs, "+", Command, window controls. The user wants the window controls alone on the right: the needs-you queue stays in the status bar (`<NeedsQueue trigger="ledger" />`) and Settings in the sidebar's footer, both already there. |
+| Agent tabs show a state glyph (spinner, amber question mark, green or red dot, grey dot) and unread. | `StateGlyph` with `statusVisual(session)` on cards. | The same glyph on the tab; an unread session's title is bold. |
+| A colour bar marks the focused tab. | The selected row is marked with the accent (DESIGN). | A 2 px accent bar under the selected tab. |
+
+#### Later phases (a new milestone; sizes in tasks of about a day; the CEO and the user settle the order)
+
+| # | Phase | Size | Notes |
+|---|---|---|---|
+| 1 | **Session tab strip** (this task) | M–L | Rust table + Api + FakeApi; strip; close = Sleep; restore of tabs and focus; the tab keys and the recent-tab order. |
+| 2 | **Bar and tab details** | M | Back / forward between visited sessions; ··· menu; sidebar toggle in the bar; tab context menu; pin; drag to reorder; the "+" omnibox that searches open tabs, files and agents. |
+| 3 | **Several tabs per session** (W4's R7a) | M–L | A session owns a list of tabs of four kinds: agent (chat or terminal), shell terminal, diff, file viewer. The diff and file viewers become tabs and replace `useUi.viewer`. "+" offers a new terminal, a new agent per kind, and shells; the strip shows the open session's tabs; the "same type" keys (Ctrl Alt ] / [). `open_tabs` becomes `(session_id, tab_id, kind)`. No browser tab: the SPEC has none, so only if the user asks. |
+| 4 | **Panes and splits** (R7b) | L | Drag a tab to the right edge for left / right, to the bottom edge for top / bottom; nested splits; ratios saved per session in `ac-core`. |
+| 5 | **Layout and scrollback restore** (R7c) | M | The layout tree in SQLite through the Api (with a FakeApi). Scrollback is a size-capped file per terminal, written by the core on a timer and at quit (the backlog is memory-only today); closing a terminal removes its file, as the reference does. |
+| 6 | **Agents keep running after a quit** (R8) | L | A host process from the same executable owns the PTYs and the chat agents over a named pipe; "Quit completely" stops everything. It needs the user's decision, because it reverses M16's quit, and it comes after phase 5 so tabs reattach. |
+
+Order of dependence: 3 → 4 → 5 → 6. Phase 2 is independent. Phases 2 and 3 make the strip as rich as the reference's; 5 and 6 make "restore" complete. The same list sits in W4's milestone plan as R7a–R7c and R8, which adds the Rust detail.
+
+#### Phase 1: what is built
+
+**What is there today (read in code)**
+- `app/TitleBar.tsx` and `titlebar.css`: a grid `1fr minmax(0, 460px) 1fr`, 40 px, `data-tauri-drag-region="deep"`: logo and name, the search pill (`.gsearch`, a literal "Ctrl+K"), `NeedsQueue`, Settings, `WindowControls`. The Settings screen hides the whole bar.
+- `useUi.currentSessionId` is the one open session (null shows `ShellEmpty`, the home screen). Every way to open a session ends in `useUi.openSession(id)` (sidebar card and menu, palette and session search, needs queue, Split view, team view, Details links, Database "ask an agent", Create dialog, toasts through `open-session`, Alt+1…9, Ctrl+Shift+↑/↓). The only other writer is `state/wire.ts`, which clears it on `session-removed`. One hook in `openSession` and one in `session-removed` cover every path.
+- The Sleep flow: `sessionSleep`, `CAN_SLEEP`, `BUSY = starting | working | needs_permission`, the shared `SleepConfirm` modal, the lead-with-workers question (S-TEAM-9), and `general.confirm_close_running`. The sidebar menu and the chat header both use them.
+- Pieces of a tab that exist: `StateGlyph` + `statusVisual`, `Icon` (`claude`, `codex`, `terminal`, `x`, `plus`), `Tooltip`, `Session.title`, `agent` (`claude | codex | blank`), `unread`.
+- Migrations end at `0026`; `PRAGMA foreign_keys = ON` is set, so `ON DELETE CASCADE` works.
+
+**Behaviour**
+1. **The bar:** 40 px, a flex row, one drag region: the logo glyph only (the name stays in the window title) | the strip | "+" | the Command button | empty space (still drags) | the window controls. Settings still hides the bar.
+2. **A tab is an open session.** Left to right: the state glyph in its state colour, the agent icon (`claude`, `codex`; `terminal` for a plain terminal), the title (one line, ellipsis; bold while the session is unread), and × on the selected tab, on hover and on keyboard focus. Tooltip: the full title. 120–220 px wide, 1 px separators. The selected tab is filled with `--background` over the bar's bottom border and carries a 2 px `--selection-mark` bar; the others use `--muted-foreground`, hover `--hover-fill`.
+3. **Opening.** Every `openSession(id)` adds the tab at the end when it is not there, selects it and makes it the focused tab; an open one is only selected. A tab is *selected* only while `view === "chat"` and it is the current session. On the Split view or Database no tab is selected, and a click on any tab returns to that session's chat.
+4. **Closing = Sleep (D2).** × (a pointer-only span), middle-click, Delete on a focused tab and the palette action "Đóng tab" all run one function:
+   - a session that `CAN_SLEEP` goes through the existing flow: `general.confirm_close_running` and `BUSY` ask with `SleepConfirm`; a lead with running workers asks about them; an idle agent sleeps at once; `sessionSleep` runs; the tab goes when it succeeded (cancelled or failed: the tab stays, the failure is toasted as today);
+   - any other state (starting, asleep, exited, failed, done, disconnected) has no process to end, so the tab just goes.
+   - Closing the selected tab selects its right neighbour, else the left one, else shows the home screen. The session stays in the sidebar, asleep and resumable with Wake. A transcript is never removed.
+   - Deleting a session (`session-removed`, also once per session of a removed project) removes its tab; when it was the current session the home screen shows, as today.
+5. **Restore.** `open_tabs` and the focused tab are written to `ac-core` on every change and read before the app is ready; `tabs_get` returns only tabs whose session exists. Once the sessions are loaded the focused tab is opened, as the reference "opens to the same view you closed". No scrollback or process is restored here: restart recovery brings the agents back as today (D3).
+6. **Many tabs** shrink from 220 to 120 px, then the strip scrolls sideways (no scrollbar; the wheel over the strip scrolls it; Ctrl + wheel stays T26's), and the selected tab is kept in view.
+7. **"+"** is today's Create flow, what Ctrl N does. **"Lệnh" / "Command"** opens today's palette; the search field goes. The button shows today's literal "Ctrl+K" hint from 1100 px up; its tooltip names the key. (S-UX-8's live-binding rule is already unmet by this hint, the palette footer and Create; this task does not widen that gap.)
+8. **Dragging.** The header keeps `data-tauri-drag-region="deep"`. Tabs and buttons are `<button>`s, which Tauri's drag script skips; the tablist, the gaps and the empty space are handles, and a double-click there maximizes, as today. A middle press on a tab is `preventDefault`ed (no autoscroll).
+9. **Split view (T12).** Tabs are the sessions you opened; the Split view is a screen, like Database. It never adds or removes a tab, closing a tab never changes its panes, and the selected pane marks no tab. Its "O" and every other way to open a session go through `openSession`.
+10. **Keys.**
+    - **Ctrl Shift ] / Ctrl Shift [**: next / previous tab, in strip order, wrapping, everywhere (a terminal included under `app_first`). Matched on the physical bracket keys (`code`), because Shift changes `key` to `}` and `{`.
+    - **Ctrl Tab / Ctrl Shift Tab**: previous / next *recent* tab (most recently used first), **outside a terminal**. Inside a terminal they keep leaving it (S-GL-6; D1).
+    - Three rows in Settings › Phím tắt ("Chuyển tab", "Về tab vừa dùng", and "Đóng tab", unbound by default), so they can be rebound and conflicts are flagged. Ctrl W is not taken. Alt 1–9 and Ctrl Shift ↑/↓ keep the sidebar order.
+11. **Accessibility.** `role="tablist"` ("Phiên đang mở" / "Open sessions") with `role="tab"` children, `aria-selected`, one tab stop (the selected tab, or the first when none is selected). ← → Home End move the focus with **manual activation** (Enter or Space opens; activating on every arrow press would load every transcript it passes). Delete closes. The state is spoken through `aria-describedby`. × is not focusable.
+12. **Cost (No-freeze).** The strip subscribes to the tabs store and to `view` and `currentSessionId`. Each tab selects only `{ title, agent, visual, unread }` of its session, with shallow equality, so a streaming session does not re-render the strip; a test pins it with a `Profiler`. Writing the tabs happens on a user action, never on an agent event; the writes are serialised and small. No effect or timer per tab.
+
+**Rust (`ac-core`, through the Api)**
+- Migration `0027_open_tabs.sql` (the next free number at merge time): `open_tabs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, position INTEGER NOT NULL, focused INTEGER NOT NULL DEFAULT 0 CHECK (focused IN (0, 1)))` and a unique partial index so at most one row is focused.
+- `model.rs` (ts-rs): `TabRef { session_id }` (a struct, so phase 3 adds `tab_id` and `kind` without breaking the Api) and `TabsState { tabs: Vec<TabRef>, focused: Option<String> }`.
+- `Core::tabs_get() -> TabsState`: rows in `position` order joined to existing sessions. `Core::tabs_set(TabsState) -> TabsState`: one transaction that replaces the rows; it drops duplicates, unknown sessions and a focus that is not a tab, caps the list at 200 and returns what it stored.
+- `src-tauri`: commands `tabs_get`, `tabs_set` (through `blocking`, like `session_focus`). `Api`: `tabsGet()`, `tabsSet(state)`; `TauriApi`; `FakeApi` (in memory, the same cleaning rules, `failNext` works); seed has no tabs.
+- No event: there is one writer, the UI. `ON DELETE CASCADE` keeps the table right when the core deletes a session.
+
+**Interfaces**
+```ts
+// ui/src/state/tabs.ts
+useTabs: { tabs: string[]; recent: string[]; loaded: boolean; load(api): Promise<void>; open(id): void; close(id): string | null /* the id to select next */; remove(id): void }
+// ui/src/state/ui.ts: openSession(id) calls useTabs.open(id); new closeTab(id) = the Sleep flow above, then useTabs.close
+// ui/src/ui/hotkeys.ts: option `outsideTerminal?: boolean` (the chord does not fire while a terminal has focus); `code` matching for [ and ]
+```
+
+**Files**
+- Rust: `crates/ac-core/src/db/migrations/0027_open_tabs.sql`, `db/mod.rs` (register), `crates/ac-core/src/tabs.rs` (new), `model.rs`, `lib.rs`, `src-tauri/src/commands/tabs.rs` (new) and `main.rs` (register), generated `ui/src/bindings/{TabRef,TabsState}.ts`, `docs/architecture/ARCHITECTURE.md` (a short section).
+- New UI: `ui/src/state/tabs.ts`; `ui/src/features/tabs/{SessionTabs.tsx,SessionTab.tsx,tabs.css,tabKeys.ts}`; `ui/src/i18n/settings/look27.{vi,en}.ts`; tests beside them.
+- Changed UI: `ui/src/app/TitleBar.tsx` and `titlebar.css` (grid to flex; `.brand` text, `.gsearch` and the title-bar `NeedsQueue` go); `ui/src/app/App.tsx` (restore, `<main id>` for `aria-controls`, the create helper Ctrl N and "+" share); `ui/src/state/ui.ts`; `ui/src/state/wire.ts`; `ui/src/ui/hotkeys.ts`; `ui/src/features/settings/shortcuts.ts` (three rows); `ui/src/ipc/{api,tauri,fake}.ts`; `ui/src/features/palette` (the "Đóng tab" action).
+- Tests that move with the bar: `app/P3Shell.test.tsx` (the grid pin), `spec.test.tsx` (S-SH-1: `.gsearch kbd`), `features/palette/Palette.test.tsx`, `Palette.files.test.tsx` and `ime.test.tsx` (they find the pill by `titlebar.search`), `features/needs/NeedsQueue.test.tsx` (its title-bar cases render the pill through `<NeedsQueue />` or the status bar), `features/settings/W0.test.tsx`, `features/statusbar/StatusBar.counts.test.tsx`, and the Settings › Phím tắt tests (three more rows).
+- Docs: SPEC (below), this plan, ROADMAP, TRACEABILITY.
+
+**SPEC text (draft)**
+- New **S-SH-4** Session tabs. The title bar (S-SH-1) shows the sessions you opened as tabs: state glyph, agent icon, title, and × on the selected or hovered tab. Opening a session by any route opens or selects its tab. Closing a tab (×, middle-click, Delete, or "Đóng tab") puts the session to sleep as Sleep does (S-CH-1, S-SE-10) and removes the tab; deleting a session removes it. The open tabs, their order and the focused tab are kept by the core and restored at launch. Ctrl Shift ] and [ switch tabs; Ctrl Tab and Ctrl Shift Tab go to the previous and next recent tab outside a terminal (S-GL-6 keeps them for leaving a terminal). Many tabs shrink, then scroll; the empty part of the bar drags the window.
+- **S-SH-1** becomes: a 40 px title bar: the logo; the session tabs (S-SH-4); "+" (new session); the Command button (Ctrl K, opens the palette); on the right the window controls. The bar is a drag region.
+- **S-TEAM-4**: the needs-you queue opens from the status bar. **S-GL-4** gains the tab keys. **S-GL-6** says that Ctrl Tab leaves a terminal only inside one.
+
+**Strings** (`look27`): `tabs.label`, `tabs.close` ("Đóng tab {title}"), `tabs.new` ("Phiên mới"), `titlebar.command` ("Lệnh" / "Command"), and the three `settings.shortcut.*` rows. Wording follows GLOSSARY ("phiên", "Cần bạn"); GLOSSARY gets one row, "the palette button → Lệnh".
+
+**Failing tests first** (`// S-SH-4`, `S-SH-1`, `S-GL-6`, `S-GL-4`, `S-SE-10`)
+- Rust (`crates/ac-core`): `tabs_set_then_get_keeps_order_and_focus`; `tabs_set_drops_duplicates_unknown_sessions_and_a_stray_focus`; `tabs_set_caps_the_list`; `deleting_a_session_removes_its_tab`; `tabs_get_returns_only_existing_sessions`.
+- FakeApi and Api: `fake_tabs_follow_the_core_rules`; `tabs_commands_run_through_blocking` (like `session_focus`).
+- State: `tabs_open_at_the_end_and_never_twice`; `closing_picks_the_right_neighbour_then_the_left_then_none`; `recent_order_follows_use`; `load_restores_tabs_and_opens_the_focused_one`; `every_change_is_saved_in_order`; `a_failed_save_is_toasted_and_the_next_one_still_runs`.
+- Strip: `every_open_path_opens_or_selects_its_tab`; `tab_shows_glyph_agent_title_unread_and_full_title_tooltip`; `deleting_a_session_removes_its_tab`; `no_tab_is_selected_outside_chat_and_a_click_returns`; `strip_is_a_tablist_with_one_tab_stop_and_manual_activation`; `many_tabs_shrink_then_scroll_and_keep_the_selected_one_in_view`; `a_transcript_update_does_not_rerender_the_strip`.
+- Close: `close_x_middle_click_and_delete_sleep_a_running_session_after_asking`; `an_idle_agent_sleeps_without_asking`; `a_cancelled_or_failed_sleep_keeps_the_tab`; `a_session_with_nothing_to_end_just_loses_its_tab`; `closing_the_selected_tab_selects_a_neighbour_or_shows_home`; `a_lead_with_running_workers_asks_about_them`.
+- Bar: `title_bar_order_logo_tabs_plus_command_window_controls`; `no_needs_pill_and_no_settings_button_in_the_bar`; `plus_opens_create_for_the_open_sessions_project`; `command_button_opens_the_palette`; `drag_region_is_deep_and_the_tabs_are_buttons`.
+- Keys: `ctrl_shift_brackets_cycle_tabs_in_strip_order_and_wrap` (by `code`); `ctrl_tab_goes_to_the_previous_recent_tab_outside_a_terminal`; `ctrl_tab_still_leaves_a_terminal`; `alt_digits_and_ctrl_shift_arrows_keep_sidebar_order`; `settings_lists_the_tab_rows_and_a_rebinding_is_followed`; `ctrl_w_is_never_taken`.
+
+**Verify**
+- Rust is changed (`model.rs` is a shared path), so before READY: `cargo test --workspace --all-features --no-fail-fast`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, the typecheck, and the **full** vitest once in an exclusive slot. It is a full gate. Rust builds use `D:/ac-targets/w3` with the four flags.
+- UI first: `npm --prefix ui test -- src/state src/features/tabs src/app src/features/needs src/features/palette src/features/settings src/features/grid src/features/terminal src/features/sidebar src/features/chat src/ui src/i18n src/a11y.test.tsx src/spec.test.tsx src/ime.test.tsx src/features/statusbar`.
+- `node scripts/traceability.mjs`, then `--check`.
+- **Shots** (headless, FakeApi, own port; tabs seeded through the FakeApi's `tabsSet`, which also exercises the restore): 1440×900, 1280×720 and 960×600, dark and light, vi and en, each with: no tab; 1 tab; 5 tabs; 20 tabs (the selected one scrolled into view); long titles; hover and keyboard focus on a tab; a needs-you tab beside a running one and an unread one; the Sleep confirmation opened from ×. One more shot of Settings › Phím tắt with the new rows.
+- **Accepted gaps:** the native window drag and the double-click maximize belong to Tauri and cannot run in a browser (the user checks them at the first real-app run); FakeApi proves no IME or screen reader; no scrollback, split or process survives a quit before phases 4 to 6.
+
+**Decisions (default in bold; the CEO or the user may change any)**
+- **D1 Ctrl Tab.** The reference binds Ctrl Tab to the previous recent tab everywhere. S-GL-6 reserves it inside a terminal as the keyboard way out. **Tabs take it outside a terminal; inside one it keeps leaving it; Ctrl Shift ] / [ switch tabs everywhere.** Taking it everywhere would remove an accessibility rule, so not without the user.
+- **D2 Close.** **× puts the session to sleep, as the reference ends the terminal; a transcript is never removed.** The reference also removes the terminal's saved history; the core saves none across a restart today (phase 5 adds it, and then close removes it). The existing switch "Cho ngủ agent đang chạy" (`general.confirm_close_running`) is the reference's "Don't ask again". Alternative: × only removes the tab and the session keeps running.
+- **D3 Startup.** **Open the focused tab, as the reference does.** Opening it marks that session as read, as opening any session does. Nothing else is started: restart recovery works as today.
+- **D4 Order.** **A new tab goes to the end; drag to reorder is phase 2.**
+- **D5 Wording.** **"Lệnh" / "Command"** for the palette button.
+- **D6 Bar.** **Needs queue (status bar) and Settings (sidebar footer) leave the bar, as the user asked.** The sidebar toggle, ··· menu and back / forward wait for phase 2.
+
+**Benchmark:** the reference's own tab strip (one row, selected brighter with a colour bar, × on hover or selection, middle-click closes, overflow scrolls instead of wrapping), and browser and editor tab strips.
+
+> NOTE (W3, 02/12/2026, facts the plan left open): (1) The close flow is one module, `features/tabs/closing.ts` (`requestCloseTab`, `sleepThenClose`, `stopLeadThenClose`); ×, middle-click, Delete, the palette's "Đóng tab" and the `close-tab` key all call `requestCloseTab`, and the strip renders its two dialogs. (2) "+" and Ctrl N share `app/newSession.ts` (`openCreateForOpenSession`), so `TitleBar` does not import `App`. (3) A tab carries `data-tab-session`, not `data-session-id`: `SessionMenu.tsx` finds its card as the first `[data-session-id]` in the document, and a tab in the bar would have been taken for it. (4) The selected tab's 2 px mark is drawn inside the tab (an inset shadow): a box in a scrolling strip cannot overlap the bar's bottom border. In Windows high contrast the global `[aria-selected="true"]` and `:focus-visible` rules of `styles/base.css` draw the selection and the ring. (5) `features/settings/panes/shortcuts/actions.ts` gains the search keywords of the three rows (a test asks for three per row), and `showSession` in `app/sessionKeys.ts` is exported for the tab keys. (6) The `tabs.close` string and `aria-controls` were not needed: × is pointer-only and `aria-hidden`, and there is no tab panel. `titlebar.search` is no longer used. (7) Old tests that moved with the bar: `P3Shell`, `Shell`, `spec`, `Palette`, `Palette.files`, `ime`, `NeedsQueue`, `StatusBar.counts` and `shortcuts` (the number of rows).
+
+> VERIFIED NOTE (02/12/2026, CEO R1 APPROVED 01:23 at 08d2bb9d, review `work/reviews/m20-t27-review-r1.md`; the follow-up commits e816854d, 8f4259f6, f2dddb9a, 49d84a7a and 2f3326ae were read and approved): Rust: migration `0027_open_tabs`, `tabs.rs` (6 tests, RED seen first), `tabs_get` / `tabs_set` through `blocking` with their guard test. UI: strip, tab, one closing function, tab keys, the bar, the Command button, the palette action, three Settings rows. Evidence at 10bb503d (main 51bdcf0a merged): ac-core lib 1745 passed and 1 load flake (`team::tests::cancel_releases_everything_as_before`, "release retries did not finish", in a file this task does not touch; green alone 3 of 3), the DB integration files green (core_open pins schema version 25, sessions, db_m13 to m17, accounts_review, ops_backup_scope, ipc_heads, agent_controls, session_modes, session_peek, settings_ui_scale), `agent-console` 89 passed, clippy and fmt exit 0, typecheck exit 0, the whole vitest 334 files and 4005 tests, 120 pictures in `agent-console-files/screenshots/2026-12-02/m20-t27-w3/`. The cascade test was shown red twice: without ON DELETE CASCADE (the delete itself fails) and without any foreign key (only the new count of `open_tabs` rows fails). Accepted gaps: the native window drag, the double-click maximize and the real Ctrl Tab belong to the first real-app run; FakeApi proves no IME or screen reader; no scrollback, split or process survives a quit (phases 4 to 6). Notes for later: N4 (deleting the open session) is Behaviour 13 of T28; N5 (the selected tab at 960 px) is a NOTE under T20.
 
 ### Task M20-T21: Close the milestone
 

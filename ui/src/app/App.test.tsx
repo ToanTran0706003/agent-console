@@ -1,24 +1,23 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import App from "./App";
-import { APP_NAME } from "./constants";
 import { renderWithApi } from "../test/render";
 import type { EventName, EventPayload } from "../ipc/api";
 import { FakeApi } from "../ipc/fake";
 import { useUi } from "../state/ui";
 
-// S-GL-3
-test("renders the product name", async () => {
+// S-GL-3, S-SH-1: the name is not in the title bar any more (the logo is a glyph, the name stays in the window title)
+test("renders the shell once the settings have loaded", async () => {
   renderWithApi(<App />);
   // the shell appears once the settings have loaded
-  expect(await screen.findByText(APP_NAME)).toBeInTheDocument();
+  expect(await screen.findByRole("banner")).toBeInTheDocument();
 });
 
 test.each(["plus", "option", "empty"] as const)("Add project from %s suspends one modal and cancel restores the entire draft and focus", async entry => {
   const api = new FakeApi();
   if (entry === "empty") { api.seed.projects = []; api.seed.sessions = []; }
   const { user } = renderWithApi(<App />, api);
-  await screen.findByText(APP_NAME);
+  await screen.findByRole("banner");
   act(() => useUi.getState().openCreate({ projectId: "a", agent: "codex" }));
   let create = await screen.findByRole("dialog", { name: "Phiên mới" });
   if (entry !== "empty") await user.selectOptions(within(create).getByLabelText("Dự án"), "b");
@@ -65,7 +64,7 @@ test.each(["plus", "option", "empty"] as const)("Add project from %s resumes a s
   };
   if (entry === "empty") { api.seed.projects = []; api.seed.sessions = []; }
   const { user } = renderWithApi(<App />, api);
-  await screen.findByText(APP_NAME);
+  await screen.findByRole("banner");
   act(() => useUi.getState().openCreate({ projectId: "a", agent: "codex" }));
   let create = await screen.findByRole("dialog", { name: "Phiên mới" });
   await user.click(within(create).getByRole("tab", { name: branchDraft ? "Nhánh" : "Tên" }));

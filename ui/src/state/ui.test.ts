@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { setCurrentApi } from "../ipc/context";
 import { FakeApi } from "../ipc/fake";
-import { useUi } from "./ui";
+import { sidebarIsCollapsed, useUi } from "./ui";
 
 let api: FakeApi;
 beforeEach(() => {
@@ -96,4 +96,19 @@ test("a viewer takes the main area for one file's diff; any session opened, or a
 test("the store has no chat tab any more: what a session shows follows its mode", () => {
   expect(useUi.getState()).not.toHaveProperty("chatTab");
   expect(useUi.getState()).not.toHaveProperty("setChatTab");
+});
+
+// S-VI-13, M20-T19: the database screen has one side panel, so the app sidebar is the rail while it is open unless the user pinned it open.
+test("db_view_shows_app_sidebar_as_rail: the rule of sidebarIsCollapsed", () => {
+  const base = { sidebarCollapsed: false, sidebarNarrow: false, sidebarPinnedOpen: false } as const;
+  expect(sidebarIsCollapsed({ ...base, view: "chat" })).toBe(false);
+  expect(sidebarIsCollapsed({ ...base, view: "grid" })).toBe(false);
+  expect(sidebarIsCollapsed({ ...base, view: "settings" })).toBe(false);
+  expect(sidebarIsCollapsed({ ...base, view: "db" })).toBe(true);
+  // Pinned open (Ctrl+B in the view) keeps it open; an explicit collapse wins over the pin.
+  expect(sidebarIsCollapsed({ ...base, view: "db", sidebarPinnedOpen: true })).toBe(false);
+  expect(sidebarIsCollapsed({ ...base, view: "db", sidebarCollapsed: true, sidebarPinnedOpen: true })).toBe(true);
+  // A narrow window keeps its own rule in every view.
+  expect(sidebarIsCollapsed({ ...base, view: "chat", sidebarNarrow: true })).toBe(true);
+  expect(sidebarIsCollapsed({ ...base, view: "chat", sidebarNarrow: true, sidebarPinnedOpen: true })).toBe(false);
 });

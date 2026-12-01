@@ -6,30 +6,34 @@
 .db-controls .db-picker { justify-content: flex-start; width: 100%; min-width: 0; }
 .db-picker .db-ellipsis { flex: 1; text-align: start; }
 .db-picker .i { flex: none; }
-.db-connection-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--db-connection-color); }
-.db-connection-list { display: grid; gap: 4px; min-width: 0; max-height: 40vh; overflow: auto; }
-.db-connection-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted-foreground); font-size: 12px; }
+.db-connection-list { display: grid; gap: 2px; min-width: 0; max-height: 40vh; overflow: auto; }
+.db-connection-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .db-connection-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .db-connection-row > .tooltip-trigger { flex: 1; min-width: 0; display: flex; }
-.db-connection-row .db-connection-select { justify-content: start; height: auto; padding: 8px; gap: 8px; min-width: 0; width: 100%; text-align: start; }
-.db-connection-select[aria-pressed="true"] { background: var(--accent); }
-.db-connection-label { flex: 1; display: grid; min-width: 0; gap: 4px; }
-.db-connection-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.db-connection-name > .db-ellipsis { flex: 1; }
-.db-connection-status { display: flex; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: 11px; line-height: 16px; }
-.db-connection-status > span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.db-connection-status-connected { color: var(--status-success); }
-.db-connection-status-failed { color: var(--destructive-text); }
+.db-connection-row .db-connection-select { justify-content: start; height: 28px; padding: 0 8px; gap: 8px; min-width: 0; width: 100%; text-align: start; border-color: transparent; }
+/* The selected connection looks like a selected row of the sidebar: the sidebar fill and the 2 px bar. */
+.db-connection-select[aria-pressed="true"] { background: var(--sidebar-accent); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground); }
+.db-connection-name { flex: 1; text-align: start; }
+/* The status of a connection is a shape, never a colour alone: a filled dot, a hollow dot, the failed cross, the working glyph. */
+.db-connection-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; }
+.db-connection-mark[data-shape="filled"]::before, .db-connection-mark[data-shape="hollow"]::before { content: ""; box-sizing: border-box; width: 8px; height: 8px; border-radius: 50%; }
+.db-connection-mark[data-shape="filled"]::before { background: var(--status-success); }
+.db-connection-mark[data-shape="hollow"]::before { border: 1.5px solid var(--muted-foreground); }
+.db-connection-mark-failed .state-glyph[data-visual="fail"] { color: var(--destructive-text); }
 .db-connection-empty, .db-prod-confirm { display: grid; gap: 8px; min-width: 0; }
 .db-prod-confirm p { margin: 0; overflow-wrap: anywhere; }
-.db-environment { flex: none; white-space: nowrap; }
-.db-environment-prod { color: var(--destructive-text); background: var(--diff-del-bg); }
-.db-environment-prod > .i { color: var(--destructive); }
-.db-environment-staging { color: var(--status-warning-text); background: color-mix(in srgb, var(--status-warning) 10%, transparent); }
-.db-environment-dev { color: var(--status-success); background: var(--status-success-bg); }
+/* The environment is text only (S-VI-13): PROD in red and STAGING in amber, no fill, no border, no icon. */
+.db-environment { flex: none; white-space: nowrap; font: 500 11px/16px var(--font-mono); }
+.db-environment-prod { color: var(--destructive-text); }
+.db-environment-staging { color: var(--status-warning-text); }
 .db-ellipsis { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .db-tree-scroll { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 4px 8px 12px; }
-.db-tree-header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; color: var(--muted-foreground); font-size: 12px; }
+.db-tree-header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: 8px; padding-block: 4px; color: var(--foreground); font-size: 13px; }
+.db-tree-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.db-tree-name { font-weight: 600; }
+.db-tree-engine { flex: none; color: var(--meta-foreground); font: 11px/16px var(--font-mono); }
+.db-tree-filter { flex-shrink: 0; padding-bottom: 8px; }
+.db-tree-filter > .input { width: 100%; }
 .db-tree-viewport { min-height: 80px; flex: 1; overflow: auto; }
 .db-virtual-tree { position: relative; }
 .db-virtual-tree .fl-row { height: 28px; box-sizing: border-box; }
@@ -55,8 +59,9 @@
 .db-resize:active { background-color: var(--active-fill); }
 .db-resize:focus-visible { outline: 1px solid var(--ring); box-shadow: 0 0 0 3px var(--ring-halo); }
 .db-workspace { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.db-tabs { display: flex; flex: none; overflow-x: auto; gap: 4px; padding: 0 8px 4px; border-bottom: 1px solid var(--border); }
+.db-tabs { display: flex; flex: none; overflow-x: auto; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--border); }
 .db-tab {
+  position: relative;
   display: flex;
   flex: 0 1 auto;
   align-items: center;
@@ -64,17 +69,16 @@
   max-width: 320px;
   gap: 4px;
   padding: 4px;
-  border-top: 3px solid var(--db-connection-color);
-  border-bottom: 1px solid var(--border);
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
 }
-.db-tab:has([aria-selected="true"]) { background: var(--accent); }
+/* The selected tab is underlined in the accent, as every tab strip is (T03); no connection colour is drawn (S-VI-13). */
+.db-tab:has([aria-selected="true"])::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--selection-mark); }
 .db-tab > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
 .db-tab > .tooltip-trigger:last-child { flex: none; }
 .db-tab .db-tab-button { display: flex; justify-content: space-between; width: 100%; min-width: 0; }
 .db-tab .db-mode { flex: none; justify-content: center; }
-.db-mode-write { color: var(--destructive-text); background: color-mix(in srgb, var(--danger, var(--destructive)) 10%, transparent); }
-.db-mode-write .i { color: var(--danger, var(--destructive)); }
+/* The mode is text (S-DB-5): muted for read-only, destructive and heavier for a connection that may write. */
+.db-mode { color: var(--muted-foreground); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.db-mode-write { color: var(--destructive-text); font-weight: 600; }
 .db-tab-panel { min-height: 0; overflow: auto; }
 .db-tab-panel:not([hidden]):has(.db-table-data),
 .db-table-data, .db-table-grid:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -83,11 +87,13 @@
 .db-table-grid > .db-query-content { overflow: hidden; }
 .db-data-filter { flex: 1 1 auto; min-width: 0; width: auto; max-width: 100%; }
 .db-subtabs { padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.db-table-meta, .db-comment, .db-hint { color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.db-table-meta, .db-comment { color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .db-table-meta { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 12px; font-variant-numeric: tabular-nums; }
 .db-table-meta > :first-child { color: var(--foreground); font-weight: 600; }
 .db-comment { margin: 0; padding: 0 12px 8px; overflow-wrap: anywhere; }
-.db-hint { margin: auto; padding: 16px; text-align: center; }
+.db-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; color: var(--muted-foreground); }
+.db-empty h2 { margin: 8px 0 0; color: var(--foreground); font-size: 14px; line-height: 20px; font-weight: 600; }
+.db-empty p { margin: 0; font-size: 13px; line-height: 20px; }
 .db-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .db-structure { display: grid; gap: 12px; padding: 4px 12px 12px; }
 .db-structure section { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-md); }
@@ -177,5 +183,5 @@
 .db-sql-editor .cm-editor .cm-tooltip, .db-sql-editor .cm-editor .cm-panels { background: var(--popover); color: var(--popover-foreground); border-color: var(--border); }
 .db-sql-editor .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected="true"] { background: var(--accent); color: var(--accent-foreground); }
 .db-sql-editor .cm-editor .cm-search :is(button, input:not([type="checkbox"])) { background: var(--muted); color: var(--foreground); border: 1px solid var(--control-border); border-radius: var(--radius-sm); }
-.db-sql-editor .cm-editor :is(.cm-searchMatch, .cm-matchingBracket) { background: var(--accent); outline: 1px solid var(--ring); }
+.db-sql-editor .cm-editor :is(.cm-searchMatch, .cm-matchingBracket) { background: var(--accent); outline: 1px solid var(--control-border); }
 .db-sql-error { text-decoration: underline wavy var(--destructive); text-underline-offset: 2px; }

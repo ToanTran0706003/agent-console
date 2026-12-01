@@ -17,8 +17,9 @@ test("project rows and colour change", async () => {
   expect(row).toHaveAttribute("aria-expanded", "true");
   await userEvent.click(screen.getByRole("button", { name: "Tuỳ chọn cho Project B" }));
   const menu = screen.getByRole("menu");
+  // M20-T18: the fourth swatch is the indigo of the new palette (the old fourth was #7c3aed).
   await userEvent.click(within(menu).getByRole("button", { name: "Màu 4" }));
-  expect(api.calls).toContainEqual({ name: "projectUpdate", args: [expect.any(String), { color: "#7c3aed" }] });
+  expect(api.calls).toContainEqual({ name: "projectUpdate", args: [expect.any(String), { color: "#6f56b3" }] });
 });
 
 // S-SB-8
@@ -99,8 +100,9 @@ test("Add project in the Workspaces header opens the dialog", async () => {
 test("show or hide finished sessions flips per project; the current colour is the pressed swatch", async () => {
   const { user } = renderWithApi(<App />);
   await user.click(await screen.findByRole("button", { name: "Tuỳ chọn cho Project A" }));
-  expect(screen.getByRole("button", { name: "Màu 1" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("button", { name: "Màu 2" })).toHaveAttribute("aria-pressed", "false");
+  // M20-T18: Project A stores the legacy amber; the pressed swatch is the one it is drawn with (the mauve, sixth).
+  expect(screen.getByRole("button", { name: "Màu 6" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Màu 1" })).toHaveAttribute("aria-pressed", "false");
   await user.click(screen.getByRole("menuitem", { name: "Hiện phiên đã xong" }));
   expect(useUi.getState().showDoneProjects.has("a")).toBe(true);
   await user.click(screen.getByRole("button", { name: "Tuỳ chọn cho Project A" }));

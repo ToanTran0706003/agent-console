@@ -18,6 +18,7 @@ pub mod projects;
 pub mod pty;
 pub mod sessions;
 pub mod system;
+pub mod tabs;
 pub mod team;
 pub mod ubuntu;
 pub mod usage;

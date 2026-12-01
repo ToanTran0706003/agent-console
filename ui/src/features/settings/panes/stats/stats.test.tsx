@@ -1,8 +1,10 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Session } from "../../../../bindings/Session";
 import type { UsageStats } from "../../../../bindings/UsageStats";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
+import { previewFake } from "../../../../ipc/preview";
 import { useSessions } from "../../../../state/sessions";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
@@ -11,11 +13,24 @@ import statsCss from "./stats.css?raw";
 import usageCss from "../../../usage/usage.css?raw";
 
 beforeEach(() => setLanguage("en"));
+afterEach(() => vi.useRealTimers());
 
 const metadata = { providers: [], scanned_at: "", sessions_created: 0, tracking_since: "2026-11-18T00:00:00Z" };
 
-// S-SE-14
-it("range loading and failure keep lifetime cards stable without presenting unknown usage as zero", async () => {
+/** The seed's first real session under another id and times: the cards read `agent`, `created_at` and `updated_at` only. */
+const base = new FakeApi().seed.sessions.find(s => s.agent !== "blank")!;
+const session = (id: string, created: string, updated: string, agent: Session["agent"] = "claude"): Session =>
+  ({ ...structuredClone(base), id, agent, created_at: created, updated_at: updated });
+/** The session store as the app fills it after a load; the pane reads it and never loads it. */
+const fillStore = (list: Session[], state: { loaded?: boolean; error?: { cause: unknown } | null } = {}) =>
+  act(() => useSessions.setState({ byId: Object.fromEntries(list.map(s => [s.id, s])), loaded: true, loading: false, error: null, ...state }));
+const clock = (iso: string) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(iso)); };
+const card = (name: string) => screen.getByRole("group", { name }).querySelector("strong");
+
+// S-SE-14, M20-T18: the period cards come from the session store, so a range change moves them at once and a held or
+// failed scan never touches them; only the token cards wait for the scan and show "-" instead of an unknown zero.
+it("range loading and failure keep the period cards stable without presenting unknown usage as zero", async () => {
+  clock("2026-12-01T10:00:00Z");
   const api = new FakeApi();
   api.seed.settings.usage = { ...api.seed.settings.usage, claude_enabled: true };
   let reject!: (error: Error) => void;
@@ -23,23 +38,88 @@ it("range loading and failure keep lifetime cards stable without presenting unkn
     .mockResolvedValueOnce({ ...metadata, sessions_created: 1234, days: [] })
     .mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
   const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
-  const lifetime = await screen.findByRole("group", { name: "Agents spawned" });
+  fillStore([session("a", "2026-11-30T09:00:00Z", "2026-11-30T10:30:00Z")]);
+  const agents = await screen.findByRole("group", { name: "Agents spawned" });
+  expect(agents.querySelector("strong")).toHaveTextContent(/^1$/);
   await user.selectOptions(screen.getByRole("combobox", { name: "Range" }), "d7");
-  expect(screen.getByRole("group", { name: "Agents spawned" })).toBe(lifetime);
-  expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,234$/);
-  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toHaveTextContent(/^-$/);
+  expect(screen.getByRole("group", { name: "Agents spawned" })).toBe(agents);
+  expect(agents.querySelector("strong")).toHaveTextContent(/^1$/);
+  expect(card("Time agents worked")).toHaveTextContent(/^1h 30m$/);
+  expect(card("Sessions")).toHaveTextContent(/^-$/);
   expect(screen.getByRole("button", { name: "Refresh usage" })).toBeDisabled();
   await act(async () => reject(new Error("Cannot scan local usage")));
   expect(screen.getByRole("alert")).toHaveTextContent("Cannot scan local usage");
   expect(screen.getByRole("alert").querySelector("svg")).not.toBeNull();
   expect(screen.getAllByText("Cannot scan local usage")).toHaveLength(1);
-  expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,234$/);
-  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toHaveTextContent(/^-$/);
+  expect(agents.querySelector("strong")).toHaveTextContent(/^1$/);
+  expect(card("Sessions")).toHaveTextContent(/^-$/);
   scan.mockResolvedValue({ ...metadata, sessions_created: 1235, days: [] });
   await user.click(screen.getByRole("button", { name: "Refresh usage" }));
-  await waitFor(() => expect(lifetime.querySelector("strong")).toHaveTextContent(/^1,235$/));
+  await waitFor(() => expect(screen.getByText(/including deleted sessions/)).toHaveTextContent("1,235"));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByRole("group", { name: "Sessions" }).querySelector("strong")).toHaveTextContent(/^0$/);
+  expect(agents.querySelector("strong")).toHaveTextContent(/^1$/);
+  expect(card("Sessions")).toHaveTextContent(/^0$/);
+});
+
+// S-SE-14, M20-T18: one period rules every card. The window is the one the token days use: today and the days before
+// it in UTC, so a session counts only if it was created on or after that midnight; "all" has no lower bound.
+it("stats_cards_share_one_period: both top cards follow the one selected period, to the millisecond", async () => {
+  clock("2026-12-01T10:00:00Z");
+  const api = new FakeApi();
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  fillStore([
+    session("exact", "2026-11-25T00:00:00.000Z", "2026-11-25T01:00:00.000Z"),   // the first millisecond of d7: inside, 1h
+    session("before", "2026-11-24T23:59:59.999Z", "2026-11-25T00:29:59.999Z"),  // one millisecond earlier: d30, 30m
+    session("crossing", "2026-11-24T20:00:00Z", "2026-11-25T02:00:00Z"),        // created before d7, active inside it: d30, 6h
+    session("recent", "2026-11-30T09:00:00Z", "2026-11-30T10:30:00Z"),          // inside, 1h30m
+    session("blank", "2026-11-29T00:00:00Z", "2026-11-29T10:00:00Z", "blank"),  // never counted
+    session("mid", "2026-11-10T00:00:00Z", "2026-11-10T02:00:00Z"),             // d30, 2h
+    session("old", "2026-09-10T00:00:00Z", "2026-09-10T03:00:00Z"),             // d90, 3h
+    session("older", "2026-08-01T00:00:00Z", "2026-08-01T04:00:00Z"),           // all, 4h
+  ]);
+  const range = await screen.findByRole("combobox", { name: "Range" });
+  // The opt-in is off and the period still shows, named by the select, over the cards it rules.
+  expect(range).toHaveValue("d30");
+  expect(screen.queryByRole("group", { name: "Input" })).not.toBeInTheDocument();
+  const expected = { d7: ["2", "2h 30m"], d30: ["5", "11h 0m"], d90: ["6", "14h 0m"], all: ["7", "18h 0m"] } as const;
+  const shown = () => [card("Agents spawned")?.textContent, card("Time agents worked")?.textContent];
+  await waitFor(() => expect(shown()).toEqual(expected.d30));
+  for (const value of ["d7", "d90", "all", "d30"] as const) {
+    await user.selectOptions(range, value);
+    await waitFor(() => expect(shown()).toEqual(expected[value]));
+  }
+  expect(api.seed.settings.usage.range).toBe("d30");
+  // The hint says what the time is: sessions started in the period, idle time included.
+  expect(screen.getByLabelText("Time agents worked")).toHaveTextContent(/started in (this|the selected) period/i);
+  expect(screen.getByLabelText("Time agents worked")).toHaveTextContent(/idle/i);
+});
+
+// S-SE-14, M20-T18: the same card in every state the store and the opt-in can be in.
+it("stats_cards_share_one_period: unknown is a dash, an empty store is zero, and the opt-in does not change the period", async () => {
+  clock("2026-12-01T10:00:00Z");
+  const api = new FakeApi();
+  vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, sessions_created: 1234, days: [] });
+  const { user } = renderWithApi(<SettingsPage initialSection="stats" />, api);
+  // Not loaded yet, then failed: a dash, never a zero.
+  act(() => useSessions.setState({ byId: {}, loaded: false, loading: true, error: null }));
+  await screen.findByRole("group", { name: "Agents spawned" });
+  expect(card("Agents spawned")).toHaveTextContent(/^-$/);
+  expect(card("Time agents worked")).toHaveTextContent(/^-$/);
+  act(() => useSessions.setState({ loading: false, error: { cause: new Error("offline") } }));
+  expect(card("Agents spawned")).toHaveTextContent(/^-$/);
+  // Loaded and empty, with sessions created in the past: zero in the period, and the lifetime line outside it.
+  fillStore([]);
+  expect(card("Agents spawned")).toHaveTextContent(/^0$/);
+  expect(card("Time agents worked")).toHaveTextContent(/^0h 0m$/);
+  expect(screen.queryByText("No agent sessions yet")).not.toBeInTheDocument();
+  // The opt-in adds the token cards and a title that names the same period; the top cards stay as they were.
+  fillStore([session("recent", "2026-11-30T09:00:00Z", "2026-11-30T10:30:00Z")]);
+  await user.click(screen.getByRole("switch", { name: "Enable Claude usage analytics" }));
+  await screen.findByRole("group", { name: "Input" });
+  expect(card("Agents spawned")).toHaveTextContent(/^1$/);
+  expect(screen.getByRole("heading", { name: /Total tokens.*Last 30 days/ })).toBeInTheDocument();
+  await user.selectOptions(screen.getByRole("combobox", { name: "Range" }), "d7");
+  await waitFor(() => expect(screen.getByRole("heading", { name: /Total tokens.*Last 7 days/ })).toBeInTheDocument());
 });
 
 // S-SE-14
@@ -147,15 +227,20 @@ it("session, turn, zero-cache and unique project cards follow provider, range an
   expect(value("Sessions")).toHaveTextContent(/^0$/);
 });
 
-// S-SE-14
-it("lifetime agents count and tracking date survive an empty session store with analytics off", async () => {
+// S-SE-14, M20-T18: the lifetime count is one muted line outside the period, and it keeps the pane from reading as a first run.
+it("the lifetime count and the tracking date are one line outside the period, with analytics off", async () => {
   const api = new FakeApi();
   vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, sessions_created: 1234, days: [] });
   renderWithApi(<SettingsPage initialSection="stats" />, api);
+  fillStore([]);
   const card = await screen.findByRole("group", { name: "Agents spawned" });
-  expect(card.querySelector("strong")).toHaveTextContent("1,234");
-  expect(card).toHaveTextContent(/Tracking since/);
-  expect(card).toHaveTextContent(/18\/11\/2026/);
+  expect(card.querySelector("strong")).toHaveTextContent(/^0$/);
+  expect(card).not.toHaveTextContent(/1,234|Tracking since/);
+  const line = await screen.findByText(/including deleted sessions/);
+  expect(line).toHaveTextContent("1,234");
+  expect(line).toHaveTextContent(/18\/11\/2026/);
+  expect(line).toHaveClass("settings-description");
+  expect(line.closest('[role="group"]')).toBeNull();
   expect(screen.queryByText("No agent sessions yet")).not.toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Input" })).not.toBeInTheDocument();
 });
@@ -282,7 +367,9 @@ it("S-SE-14 off loads lifetime metadata and shows the opt-in empty state without
   // the opt-in empty state is the totals card's own empty line; the switches above are the only way in
   expect(await screen.findByText("Turn on Claude or Codex above to see tokens from local transcripts.")).toHaveClass("settings-empty");
   expect(screen.getByRole("switch", { name: "Enable Claude usage analytics" })).not.toBeChecked();
-  expect(screen.queryByRole("combobox", { name: "Range" })).toBeNull(); // no consumer while both are off (UI review 02:27)
+  // M20-T18 (CEO ruling Q2): the period rules the two session cards, so its select shows with both switches off
+  // (it was hidden "while no consumer" in the UI review of 02:27, before those cards followed it).
+  expect(screen.getByRole("combobox", { name: "Range" })).toBeInTheDocument();
   await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole("group", { name: "Input" })).not.toBeInTheDocument();
 });
@@ -312,15 +399,19 @@ it("S-SE-14 opt-in renders localized tokens, daily fallback and model breakdown;
   expect(screen.getByText("No tokens found for this provider, range and scope.")).toBeInTheDocument();
 });
 
-it("S-SE-14 session time remains an estimate from the session store alongside the lifetime counter", async () => {
+it("S-SE-14 session time stays an estimate from the session store, and a session that arrives joins its period", async () => {
+  clock("2026-12-01T10:00:00Z");
   const api = new FakeApi();
   vi.spyOn(api, "usageStats").mockResolvedValue({ ...metadata, sessions_created: 8, days: [] });
   renderWithApi(<SettingsPage initialSection="stats" />, api);
+  fillStore([]);
   await screen.findByRole("group", { name: "Agents spawned" });
-  const base = api.seed.sessions.find(s => s.agent !== "blank")!;
-  act(() => useSessions.getState().upsert({ ...base, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T01:30:00Z" }));
-  expect(screen.getByLabelText("Agents spawned").querySelector("strong")).toHaveTextContent("8");
-  expect(screen.getByLabelText("Time agents worked")).toHaveTextContent("1h 30m");
+  act(() => useSessions.getState().upsert(session("late", "2026-11-30T00:00:00Z", "2026-11-30T01:30:00Z")));
+  expect(card("Agents spawned")).toHaveTextContent(/^1$/);
+  expect(card("Time agents worked")).toHaveTextContent(/^1h 30m$/);
+  expect(screen.getByLabelText("Time agents worked")).toHaveTextContent(/idle/i);
+  // The lifetime counter still counts its own way, outside the period.
+  expect(await screen.findByText(/including deleted sessions/)).toHaveTextContent("8");
   expect(screen.queryByText("No agent sessions yet")).not.toBeInTheDocument();
 });
 
@@ -361,4 +452,17 @@ it("S-SE-14 a failed opt-in keeps analytics off and reports the save error", asy
   expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
   expect(toggle).not.toBeChecked();
   expect(spy).toHaveBeenCalledTimes(1); // lifetime metadata only; failed opt-in does not start a scan
+});
+
+// M20-T18: the browser preview can hold or refuse the usage scan, so the pane's loading and error states can be pictured.
+it("the preview scenarios stats-loading and stats-error hold or refuse the scan with the Claude switch on", async () => {
+  const loading = previewFake("stats-loading");
+  expect(loading.seed.settings.usage.claude_enabled).toBe(true);
+  let answered = false;
+  void loading.usageStats().then(() => { answered = true; }, () => { answered = true; });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
+  expect(answered).toBe(false);
+  const failing = previewFake("stats-error");
+  expect(failing.seed.settings.usage.claude_enabled).toBe(true);
+  await expect(failing.usageStats()).rejects.toThrow("access is denied");
 });

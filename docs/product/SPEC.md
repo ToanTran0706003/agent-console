@@ -35,6 +35,7 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 - **S-SH-1** Custom title bar (42 px): app logo + name left; centred search pill showing "Ctrl K" that opens the palette; theme button; minimize / maximize / close buttons that work. The bar is a drag region. The language switch lives in Settings › Chung and the Ctrl K palette (decision D4).
 - **S-SH-2** Layout: sidebar (272 px, collapses to 60 px icon rail) | main area | optional details pane (340 px). Status bar (24 px) at the bottom.
 - **S-SH-3** Window size and position persist between runs.
+- **S-SH-4** Session tabs. The title bar (S-SH-1) shows the sessions you opened as tabs: state glyph, agent icon, title, and × on the selected, hovered or keyboard-focused tab. Opening a session by any route opens or selects its tab. Closing a tab (×, middle-click, Delete, or "Đóng tab") puts the session to sleep as Sleep does (S-CH-1, S-SE-10) and removes the tab; deleting a session removes it. The open tabs, their order and the focused tab are kept by the core and restored at launch, which opens the focused tab. Ctrl Shift ] and [ switch tabs; Ctrl Tab and Ctrl Shift Tab go to the previous and the least recent tab outside a terminal (S-GL-6 keeps them for leaving a terminal). Many tabs shrink, then scroll; the empty part of the bar drags the window.
 
 ## 3. Sidebar
 
@@ -45,7 +46,7 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 - **S-SB-5** Group by Project: one expandable row per project (colour monogram, name, needs-you count, hover ⋯ menu, + button). Group by Status: headers Todo / In progress / In review / Done with counts. None: flat list with a project chip on each card.
 - **S-SB-6** Session card (Detailed): status icon; line 1 = title (semibold + "Unread:" for screen readers when unread; accent when open; pin icon when pinned); line 2 = branch (monospace, ellipsis) + chips: ticket id, note icon (tooltip = note), "N children". Child sessions indent under their parent with a connector line. Pinned sessions sort first. Last activity and the last message: S-UX-14.
 - **S-SB-7** Right-click (or Menu key / Shift F10) on a card opens: Mark read/unread · Edit details… (title + note inline form) · Pin/Unpin · Move to status (4 radio items) · Open in VS Code · Copy path · Copy branch name · New child worktree… (opens the create dialog with Parent prefilled) · Sleep / Wake · Delete… (red, two-step, shows the worktree path; checkbox "also delete branch" in the confirm step).
-- **S-SB-8** Project ⋯ menu: Project settings · Icon colour (6 swatches) · Show/Hide finished sessions · Hide from sidebar ("Show N hidden projects" link appears) · Remove project (two-step; app only, disk untouched).
+- **S-SB-8** Project ⋯ menu: Project settings · Icon colour ("Không màu" and 6 muted swatches that avoid the state hues and cyan; a new project has none; an old stored colour is drawn as its nearest swatch and is never rewritten) · Show/Hide finished sessions · Hide from sidebar ("Show N hidden projects" link appears) · Remove project (two-step; app only, disk untouched).
 - **S-SB-9** Bottom pinned: Settings (with a dot when a health check fails) and Collapse. The middle scrolls.
 - **S-SB-10** Menus: arrow keys move, Enter activates, Esc closes, click outside closes, focus returns to the trigger.
 - **S-SB-11** Ctrl+click or Space toggles session selection, Shift+click selects a range in sidebar order, and Esc clears it. The bottom bar sleeps, marks read or deletes the selection with one delete confirmation, and the sidebar filter matches title, branch or ticket regardless of case or accents.
@@ -246,7 +247,7 @@ A light pgAdmin inside the app: browse and query PostgreSQL, read-only unless a 
 - **S-DB-2** Schema browser: databases → schemas → tables, views, materialized views, functions, sequences, loaded lazily with a filter; a table tab with Dữ liệu, Cấu trúc (columns, indexes, constraints, triggers), DDL, row estimate and size.
 - **S-DB-3** Query engine: a lexer splits scripts; read-only runs reject transaction and session control, COPY, CALL and DO before executing anything and always roll back; write mode runs all statements in one transaction after a confirm listing the statement kinds; limits, paging through a server-side cursor, cancel within 1 s, notices, errors with SQLSTATE and position, EXPLAIN, history, CSV/JSON export.
 - **S-DB-4** Agent tool: an MCP server over stdio (`db_list_tables`, `db_describe_table`, `db_query`), read-only with the agent limits, only for a project bound to a connection with agent access on; every call is logged.
-- **S-DB-5** UI shell: "Cơ sở dữ liệu" in the sidebar, Ctrl K and one shortcut; connection picker, filter and schema tree on the left; tabs with a colour stripe and a "Chỉ đọc" or red "GHI" badge; empty, loading and error states.
+- **S-DB-5** UI shell: "Cơ sở dữ liệu" in the sidebar, Ctrl K and one shortcut; connection picker, filter and schema tree on the left; tabs with the selected one underlined and the mode ("Chỉ đọc" or red "GHI") as text (amended 02/12/2026, M20-T19: the colour stripe is gone); empty, loading and error states.
 - **S-DB-6** Editor and results grid: CodeMirror with PostgreSQL autocomplete; a virtualized grid (100k rows at 60 fps) with typed headers, muted NULL, selection and copy as TSV, CSV, JSON or Markdown, and "Gửi cho agent…".
 - **S-DB-7** Settings pane "Cơ sở dữ liệu": rows per fetch, user statement timeout, editor font size; the agent limits shown read-only.
 - **S-DB-8** Project settings: "Kết nối cho agent", default none, with the role warning when the role is unsafe.
@@ -657,8 +658,10 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - Tools for managing a host (SSH key, WSL distros, backups) live in the host's panel.
   - Agent shows one card per CLI, and Phím tắt is a table.
 - **S-VI-13** Database screen.
-  - While the screen is open, the app sidebar is a rail, so the screen has one side panel.
+  - While the screen is open, the app sidebar is a rail, so the screen has one side panel. Ctrl+B pins the sidebar open there, as in a narrow window, and leaving the screen gives back what the user had.
+  - A connection's status is a shape, never a colour alone: a filled dot is connected, a hollow dot is not connected or not known, the failed cross is a failure, the working glyph is a status being read. The words stay in the row's description and its tooltip.
   - Environment tags are text only: PROD in red, STAGING in amber, none for dev.
+  - Tabs draw no connection colour; the selected tab is underlined in the accent; the mode ("Chỉ đọc", or "GHI" in red) is text with no fill.
   - The tree's header names the connection, and the filter sits under it.
   - Each empty state offers its action.
   - The SQL editor colours are grey tones only.
@@ -696,9 +699,11 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - A terminal block stored before this change is upgraded once: "Cascadia Mono, Consolas, monospace" becomes JetBrains Mono, and line height 1.0 becomes the new default. Every other value is kept. After the upgrade, an explicit choice of the old values is kept.
 
 Amended by this section:
-- S-SH-1: the title bar of M20-T05: 40px; the command box with Ctrl+K; on the right the needs pill, Settings and the window controls; the theme is changed in Settings › Giao diện and the palette.
+- S-SH-1: the title bar of M20-T27 (it replaces M20-T05's): 40px; the logo glyph; the session tabs (S-SH-4); "+" for a new session; the Command button ("Lệnh", Ctrl+K opens the palette); on the right only the window controls. Settings is the sidebar's and the needs queue the status bar's; the theme is changed in Settings › Giao diện and the palette.
 - S-SH-2: the top bar is 40px.
-- S-TEAM-4: the title-bar pill reads 'n cần bạn' (the words of S-VI-6).
+- S-TEAM-4: the queue opens from the status bar and reads 'n cần bạn' (the words of S-VI-6); the title bar has no pill (M20-T27).
+- S-GL-4: Ctrl Shift ] / [ go to the next / previous session tab (S-SH-4), wrapping, matched on the physical bracket keys; Ctrl Tab / Ctrl Shift Tab go to the previous / the least recent tab outside a terminal; "Đóng tab" has no default key (Ctrl W stays the shell's). The three are rows of Settings › Phím tắt (M20-T27).
+- S-GL-6: Ctrl Tab and Ctrl Shift Tab leave a terminal only inside one; outside it they are the tab keys of S-GL-4 (M20-T27).
 - S-GL-7: the glyphs of S-VI-2; grey while a lost connection reconnects by itself (M20-T10); a guessed state says so in its tooltip (M20-T24).
 - S-CH-1: the header of S-VI-10.
 - S-CH-2:
