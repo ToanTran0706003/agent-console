@@ -812,3 +812,33 @@ the freeze load as well.
   host, and so **Terminal nhanh**, starts the user's login shell from the host's user database (bash, zsh, …) in the
   session's work folder, as `ssh` does, so their history, Tab completion, aliases and PATH work. Without a usable one
   (none, `nologin`, `false`) it starts `/bin/sh`. Claude and Codex sessions and the app's own commands are unchanged.
+
+## 28. Session history (M25, approved by the CEO on 02/12/2026 under the user's direction of 01/12/2026)
+
+Asked by the user on 01/12/2026 ("also the other things like the reference"). Plan
+`docs/plans/M25-session-history.md`. Termplex lists the conversations the agent CLIs stored on this computer and
+resumes one as an ordinary session. It reads the CLIs' files and never changes them.
+
+- **S-HI-1** The History panel lists the conversations that Claude Code and Codex stored on this computer, under the
+  default folders and every managed account's login folder, Termplex's own included. Each row shows the title (the
+  first prompt's first line), the agent, the folder, the branch, the model, the message count and the time it was last
+  updated.
+- **S-HI-2** Scope: this session's folder, this project, or all; All the first time, then the last one used. The panel
+  opens from the palette ("History") and from a sidebar button next to search. Search matches title, folder, branch,
+  model and the text of the first and last turns. Sort by updated or created. Group by project, folder or agent. Empty
+  conversations are hidden unless the user shows them.
+- **S-HI-3** Details: the folder (copy), branch, model, account, message count, created and updated times, the full
+  first prompt (copy), and the last 3 turns as text.
+- **S-HI-4** Actions: Resume, Copy resume command, Copy session id, Copy log path, Reveal log in Explorer.
+- **S-HI-5** Resume opens a Termplex session in the conversation's own folder and account: into the session that owns
+  that folder (asking first if its agent is running), else a new session in the folder project that holds it, else a new
+  session on that existing folder, which delete and cleanup never remove. It opens as Chat, or as Terminal from the
+  button's menu, and the agent continues the same conversation. A Codex conversation resumes as Terminal only if M25-T01
+  proves `codex resume <id>`. A conversation from a login folder that is no longer an account says so and offers only
+  Copy resume command.
+- **S-HI-6** Termplex reads only the CLIs' session files (`projects\**\*.jsonl`, `sessions\**\*.jsonl`), never a
+  credential file, and never changes, moves or deletes anything there. A file it cannot read is listed as such, with its
+  path. A file that is gone takes its row and its text out of the index at the next scan, and no export carries the
+  index.
+- **S-HI-7** The list opens from the index. Refresh reads only what changed. The first scan runs in the background 30 s
+  after the window shows, at below-normal priority, with a progress bar, and the app stays usable.

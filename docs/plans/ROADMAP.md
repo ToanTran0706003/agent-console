@@ -58,6 +58,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M20 | Giao diện mới & chỉn chu toàn app (nhận diện B "Terminal" duyệt 26/11/2026): màu theo vai trò, ký hiệu trạng thái theo hình, chữ mono cho dữ liệu, dấu "›", dòng máy · thư mục · nhánh dưới mỗi phiên, thanh trạng thái kiểu tmux, 6 điểm bố cục B5, Cài đặt 5 nhóm, bảng thuật ngữ + khoảng 150 chuỗi, màn Cơ sở dữ liệu, chủ đề sáng; tên hiển thị Termplex (người dùng chốt 27/11/2026) | M21 ở các tệp chung (task M21 đi trước) | với M21; trong M20 hai lane (xem plan) | [M20-new-look.md](M20-new-look.md) |
 | M24 | **Chống đơ đợt 2** (người dùng yêu cầu 01/12/2026: app cạnh tranh đơ quá nhiều, Termplex phải tối ưu để thắng): mở lại 5 ngân sách tốc độ S-RS-11 mà M21-T10b chưa đạt (phím trong ô soạn tin dưới 16 ms, khung hình giữa ≤ 17 ms, chữ của agent p95 ≤ 50 ms, `settings_get` và `sessions_list` p95 ≤ 100 ms) trong soak "đơ" 60 phút; đo lại trên máy mới cùng bộ đo cũ, lấy hồ sơ CPU của cửa sổ, sửa từng bước có test đỏ trước và một lần đo sau, không số nào xấu đi; không thêm tính năng | M21 (đã đóng), M20-T12 (đã merge) | với M20, việc nặng chỉ chạy khi cổng gộp rảnh | [M24-no-freeze-2.md](M24-no-freeze-2.md) |
 | M22 | Phát hành bản đầu Termplex 0.3.0: số phiên bản, bộ cài NSIS chưa ký số, kiểm bản build trên dữ liệu riêng, bạn thử bộ cài thật, GitHub Release (nháp trước, bạn duyệt rồi mới công bố) | M21, M20, M24 (đã đóng) | – | [M22-first-release.md](M22-first-release.md) |
+| M25 | **Lịch sử phiên** (CEO duyệt 02/12/2026 theo hướng người dùng 01/12: "làm như app tham chiếu, bằng Rust, nhanh hơn"): xem mọi hội thoại Claude Code và Codex đã lưu trên máy, kể cả hội thoại mở ngoài Termplex (tìm, sắp xếp, nhóm, xem lời nhắn đầu), và Tiếp tục một hội thoại thành phiên Termplex bình thường đúng thư mục và tài khoản của nó; chỉ đọc tệp của CLI, không bao giờ mở tệp đăng nhập; chỉ mục SQLite đọc phần mới, quét nền ưu tiên thấp | M24 (giữ ưu tiên), thời điểm phát hành do người dùng chốt | – | [M25-session-history.md](M25-session-history.md) |
 
 ## TODO theo task
 
@@ -501,6 +502,16 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M23-after-first-release.md`.
 - [ ] M23-T01 Agent phụ của Codex hiện như Claude (nhóm và dòng của M20-T22)
 - [ ] M23-T02 Phiên tmux của bạn mở trong Termplex: Ctrl K liệt kê, gắn vào mà không chiếm quyền, cửa sổ tmux thành tab, chữ của thanh tmux hiện màu xám ở dòng dưới (bạn duyệt bản nháp 2 ngày 30/11)
+
+### M25 — Lịch sử phiên
+CEO duyệt 02/12/2026 (theo hướng người dùng 01/12/2026). Plan: `docs/plans/M25-session-history.md`. Tên app tham chiếu không ghi vào repo.
+- [x] M25-T00 Plan, mục §28 S-HI-1…7 trong SPEC, ROADMAP, dòng chấp nhận trong TRACEABILITY (L)
+- [ ] M25-T01 Thử thật: định dạng tệp phiên trên đĩa của hai CLI, fixture đã làm sạch, quy tắc tiếp tục (thư mục khác, `codex resume`) ghi vào PROTOCOLS (R)
+- [ ] M25-T02 Chỉ mục: quét chỉ đọc, đọc phần mới theo offset, SQLite + FTS5, ưu tiên thấp, sự kiện tiến độ ≤ 4/giây (R)
+- [ ] M25-T03 Lệnh, Api và FakeApi (R)
+- [ ] M25-T04 Tiếp tục: đúng tài khoản, đúng thư mục, phiên trên thư mục có sẵn không bao giờ bị xoá (R)
+- [ ] M25-T05 Bảng Lịch sử: danh sách ảo, tìm, phạm vi, sắp xếp, nhóm, chi tiết, các nút (U)
+- [ ] M25-T06 Đo tốc độ và đóng milestone (R+U)
 
 ## Sau v1 (chưa lập plan)
 
