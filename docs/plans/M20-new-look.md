@@ -1989,7 +1989,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 - The legacy colours of existing projects stay stored as they are. Several legacy colours map to one swatch (three pairs collapse), so projects a user told apart by colour can look alike until they pick a new one. Nothing is migrated.
 - Wording of the Git base-branch names follows the plan line literally; any other "nhánh mặc định" is a Git term for the repo's default branch and is left.
 
-- [ ] **Failing tests** (`// S-VI-12`, `// S-SE-1`):
+- [x] **Failing tests** (`// S-VI-12`, `// S-SE-1`):
   - `git_templates_save_on_blur`;
   - `cleanup_master_switch_keeps_old_behaviour`;
   - Rust `cleanup_enabled_absent_means_any_rule`;
@@ -1998,13 +1998,24 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - `old_project_colour_maps_to_new`;
   - `ticket_presets_fill_the_pattern`;
   - `about_copies_diagnostics`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/settings src/features/sidebar/colors`
   - `cargo test -p ac-core --all-features cleanup`
   - `cargo test -p ac-core --all-features export_bindings`
   - `npm run check`
 
 **Benchmark:** VS Code saves every setting the same way. "Copy diagnostics" in GitHub Desktop and Discord.
+
+> VERIFIED NOTE (W2; CEO R1 APPROVED 02/12 01:17 at `e114cda1`, no required change; review `work/reviews/m20-t18-review-r1.md`; product `e114cda1`):
+> - Every slice was RED for the stated reason before its code. Git and Cleanup (UI): 13 failed (cleanup 4 of 39, source-control 9 of 13). Cleanup (Rust): the two new core tests failed. Stats: 7 failed (`period` 2 of 2, `stats` 5 of 24). Projects (UI): `colors` 4 of 8, `ProjectColor` 4 of 4, `projects.look18` 11 of 11, and the fake test. Projects (Rust), against the original `projects.rs`: `project_add` 2 failed and `project_update_remove` 1 failed (cargo stops at the first red binary, so the second ran in its own RED). About, Accounts and Search, against the original product files: 9 failed (`os` 3, About 4, Accounts 1, session-search 1). All are GREEN now.
+> - Rust window (02/12 00:39-01:01): `project_add` 6 of 6, `project_update_remove` 10 of 10, `export_bindings` 290 passed with only `ui/src/bindings/CleanupSettings.ts` changed (the doc comment), `cargo clippy -p ac-core --all-targets -- -D warnings` 0, `cargo fmt --all -- --check` 0. The `ac-core` lib once: 1736 passed, 2 failed, 2 ignored. The two are timing tests of files T18 does not touch, `hosts::watchdog::tests::hung_tmux_socket_does_not_fail_the_scan` and `team::tests::cancel_releases_everything_as_before`; each passed alone 3 of 3. The CEO noted both as load-flake candidates (02/12 01:17): they are not T18's.
+> - UI window (01:02-01:14): slice 5 `os` 3/3, `AccountsSection` 7/7, `AboutSection` 9/9, `session-search` 15/15, the last two after fixing three bugs of my own in those tests (the first GREEN run found them; product code did not change). The folders `settings`, `sidebar`, `cleanup`, `usage` and `ipc`: 113 of 114 files (the failing file ran before its test fix). Typecheck 0, twice. 116 pictures (vi and en, dark and light, 1440x900, 1280x720, 960x600) with page overflow 0 and console errors 0. `npm run check` is the FULL gate's, as ordered (Rust is touched).
+> - The CEO accepted the seven decisions as made: a blank template is refused; the Range select is visible with both analytics switches off (Q2); the OS comes from the WebView, with no native call; "Copy info" succeeds through the toast and fails through an alert; legacy colours collapse (three pairs) and are never rewritten; the colour row reads "Color"; `settings.s.total` carries the period.
+> - **Accepted gaps and follow-ups:**
+>   - N1, the agent select race: choosing B and then the stored A again, within one save's latency, drops the change back to A, because `commit` returns early on `text === saved[field]` while B is still in flight. B stays stored and shown, so the user is not misled. Follow-up: skip the early return while a write of that field is in flight; test A to B to A with a held save stores A.
+>   - N2, two possible older overflows at 1440 light en: "Branch upstream" in "Default compare base" past its segmented control, and the "Worktree location" placeholder cut ("…beside the reposito"). T18 touches neither row: the markup is in files and en keys that T18 did not change (`settings.g1.compareBase`, `settings.g2.root*`; the only `g1.en.ts` change is the five removed Save keys). They are older and go to T20's small-window pass. Checked by the diff, not by a picture of main.
+>   - N3, the Stats lifetime line reads "0 sessions since <page load>" in the preview because FakeApi counts from its own start; in the real app it can show fewer sessions than the period cards when tracking began recently. The line says what it counts. Accepted.
+>   - Not proved by jsdom: IME, a screen reader, real-window focus, a native OS name.
 
 ---
 
