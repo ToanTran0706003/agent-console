@@ -1559,9 +1559,26 @@ mod tests {
             )
             .unwrap();
         assert_eq!(finished(&s, &job).phase, JobPhase::Done);
+        // wsl.exe gets resolved paths: a temp folder with 8.3 short names (as on CI runners) arrives expanded.
+        let resolved = |path: &std::path::Path| {
+            absolute_path(path.canonicalize().unwrap())
+                .unwrap()
+                .into_os_string()
+        };
         let calls = s.runner.calls.lock().unwrap();
-        assert!(
-            matches!(calls.last(),Some(RecordedCall::Spawn(_,args,_,_)) if args == &vec![OsString::from("--import"),OsString::from("new-demo"),folder.into_os_string(),tar.into_os_string(),OsString::from("--version"),OsString::from("2")])
+        let Some(RecordedCall::Spawn(_, args, _, _)) = calls.last() else {
+            panic!("no spawn recorded: {calls:?}");
+        };
+        assert_eq!(
+            args,
+            &vec![
+                OsString::from("--import"),
+                OsString::from("new-demo"),
+                resolved(&folder),
+                resolved(&tar),
+                OsString::from("--version"),
+                OsString::from("2")
+            ]
         );
     }
     // S-OPS-5
