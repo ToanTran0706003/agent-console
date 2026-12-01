@@ -591,11 +591,14 @@ if (process.argv.includes('--self-test')) {
       seconds: 20, busy_share: .93, idle_ms: 1400, gc_ms: 800, program_ms: 1200, entries,
       metrics: { wall_s: 20, task_s: 18, busy_share: .9, script_share: .45, layout_share: .1, style_share: .05, layouts_per_s: 10, style_recalcs_per_s: 20 },
       lag: { n: 100, median: 2, p95: 90, p99: 120, max: 150, over_16: 30, over_50: 12, over_100: 4 },
-      messages: { 'session-changed': { count: 600, per_second: 30, noop: 400, noop_share: 2 / 3 } },
+      messages: { 'session-changed': { count: 600, per_second: 30, noop: 400, noop_share: 2 / 3, noop_share_ignoring_updated_at: .8 } },
+      probe: { ms: 120, seconds: 20 },
       calls: { sessions_list: { count: 80, per_second: 4, n: 80, median: 30, p95: 500, p99: 600, max: 700 } },
       channel: { count: 60000, per_second: 3000, bytes: 30000000, bytes_per_s: 1500000 },
     });
     assert(text.includes('Channel messages') && text.includes('3000') && text.includes('1.5 MB'), 'the channel traffic (terminal output) line');
+    assert(/80%/.test(text), 'the no-op share that ignores updated_at');
+    assert(text.includes('Probe overhead') && /0\.6%/.test(text), 'the cost of the probe itself, 120 ms in 20 s');
     assert(text.includes('fn0') && text.includes('src/a.ts:7'), 'the first cost with its original place');
     assert(text.includes('fn9') && !text.includes('fn10'), 'ten costs, no more');
     assert(/93(\.0)?%/.test(text), 'the busy share');
@@ -643,9 +646,10 @@ const TERMINAL_MARKERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123';
 
 /** Raw page CDP as tools/e2e-soak.mjs does it: Runtime.evaluate and Input only; no Network, Runtime or Log domain enabled. */
 async function cdpConnection() {
-  const targets = await (await fetch('http://127.0.0.1:9333/json/list')).json();
+  const port = Number(env.CDP_PORT ?? 9333); // 9333 is the E2E app's; another port only for a stub page under test
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   const target = targets.find(t => t.type === 'page' && /localhost|tauri/.test(t.url));
-  assert(target, 'isolated E2E page on CDP 9333');
+  assert(target, `isolated E2E page on CDP ${port}`);
   const socket = new WebSocket(target.webSocketDebuggerUrl), pending = new Map();
   let serial = 0;
   await new Promise((resolveOpen, rejectOpen) => { socket.onopen = resolveOpen; socket.onerror = rejectOpen; });
