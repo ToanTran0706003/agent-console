@@ -1819,6 +1819,18 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - In the browser, the page's own Ctrl + wheel zoom is blocked by our `preventDefault`. That is checked in Edge.
   - The native WebView2 behaviour is checked by the user at the first real-app run.
 
+> VERIFIED NOTE (W3; CEO R1 01/12 21:47, fixed in `6e245d76`; product `31bba722`):
+> - The eleven staged tests were RED for the stated reasons (no listener, no toast, no `data-wheel-zoom`, no hint). The terminal test first proves that the plain wheel still scrolls tmux. They are GREEN now.
+> - Three mutation checks each flip exactly the intended test: no image exception flips the image test; no `stopPropagation` flips the terminal test; an idle window that never resets flips `small_deltas_add_up_to_one_step`.
+> - Two old tests moved, with their reasons in `3cfb020a`: `uiScale.test.tsx` (the level toast of the earlier steps is also a status, so the save error is found by its text) and `Appearance.test.tsx` (the hint).
+> - R1, the hint as `<kbd>Ctrl</kbd> + key` like the three items above it, was RED in seven tests and is GREEN: 8 files, 71 tests, typecheck clean.
+> - Targeted run before R1: 82 files, 1,235 tests (the whole Settings folder, i18n, app, files, terminal, chat images, ui, a11y, sidebar perf and select, PendingSend, BackgroundSettings, bindings).
+> - The CEO's own 48 shots (the toast at three sizes, the 150 end, Reset to 100, the empty scenario, the hint; dark and light, vi and en) were clean.
+> - **Accepted gaps:**
+>   - Native WebView2 wheel deltas are the user's first real-app check: one notch must make one step at Windows display scale 100% and 150% and at the app's 150%. If the app's own zoom changes the CSS-px delta, the counter should count one step per notch-sized event.
+>   - The window listener is non-passive, so the start of every wheel scroll waits for the main thread. It goes to M24 as a candidate cause, to be measured under load before any change.
+>   - FakeApi proves no IME or screen reader.
+
 ---
 
 ### Task M20-T17 (U): Host tools out of Settings
