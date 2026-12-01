@@ -39,3 +39,11 @@ test("posix_paths_only_in_remote_sessions", () => {
   ]);
   expect(fileLinks(text, false).map(link => link.path)).toEqual(["C:\\work\\a.ts", "C:/work/b.ts", "src/relative.ts"]);
 });
+
+// S-VI-7, S-TM-4
+test("ignores_unc_paths", () => {
+  for (const text of [String.raw`\\host\share\a.ts:3`, String.raw`\\?\UNC\host\share\a.ts:3`, String.raw`\\.\pipe\x:3`]) {
+    expect(fileLinks(text, false), text).toEqual([]);
+    expect(fileLinks(text, true), text).toEqual([]);
+  }
+});

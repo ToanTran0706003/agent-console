@@ -152,9 +152,14 @@ fn goto_args(path: &Path, line: u32, column: Option<u32>) -> Result<Vec<OsString
     ])
 }
 
+fn local_disk_path(path: &Path) -> bool {
+    matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+}
+
 /// Opens an existing absolute file at a 1-based line/column, through the same launcher and errors as `open_in_editor`.
 pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<()> {
-    if !path.is_absolute() || !path.is_file() {
+    if !local_disk_path(path) || !path.is_absolute() || !path.is_file() {
         return Err(CoreError::coded(
             ErrorCode::PathMissing,
             "Path does not exist",
@@ -520,6 +525,22 @@ mod tests {
         assert!(open_in_editor_at(Path::new("src/main.rs"), 3, None).is_err());
         assert!(open_in_editor_at(temp.path(), 3, None).is_err());
         assert!(open_in_editor_at(&temp.path().join("missing.rs"), 3, None).is_err());
+    }
+
+    // S-VI-7, S-TM-4
+    #[cfg(windows)]
+    #[test]
+    fn local_disk_path_refuses_network_and_device_paths() {
+        for (path, expected) in [
+            (r"C:\a.rs", true),
+            (r"\\?\C:\a.rs", true),
+            (r"\\host\share\a.rs", false),
+            (r"\\?\UNC\host\share\a.rs", false),
+            (r"\\.\pipe\x", false),
+            (r"src\a.rs", false),
+        ] {
+            assert_eq!(local_disk_path(Path::new(path)), expected, "{path}");
+        }
     }
 
     // S-VI-7, S-TM-4, S-VM-13

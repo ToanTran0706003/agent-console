@@ -258,6 +258,7 @@ fn main() {
             commands::pty::pty_kill,
             commands::pty::pty_kill_all,
             commands::system::open_in_editor,
+            commands::system::open_in_editor_at,
             commands::system::open_in,
             commands::system::app_command_check,
             commands::system::fonts_installed,

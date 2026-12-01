@@ -2094,6 +2094,10 @@ export class FakeApi implements Api {
     this.log("openInEditor", path);
   }
 
+  async openInEditorAt(hostId: string, path: string, line: number, column?: number): Promise<void> {
+    this.log("openInEditorAt", hostId, path, line, column);
+  }
+
   async openUrl(url: string): Promise<void> {
     this.log("openUrl", url);
   }

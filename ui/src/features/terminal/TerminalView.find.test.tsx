@@ -276,7 +276,7 @@ test("remote_relative_path_joins_worktree_with_slash", () => {
 // S-VI-7, S-TM-4, S-VM-13
 test("refused_file_link_uses_existing_error_feedback", async () => {
   const { api } = renderTerminal();
-  api.failNext("openInEditorAt", "[vscode_remote_open_failed] not opened in VS Code Remote");
+  api.failNext("openInEditorAt", "[vs_code_remote_open_failed] not opened in VS Code Remote");
   const [link] = providedFileLinks();
   link!.activate(new MouseEvent("click", { ctrlKey: true }), link!.text);
   await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ detail: "not opened in VS Code Remote" }));
@@ -294,4 +294,33 @@ test("file_link_can_cross_a_wrapped_terminal_line", () => {
   mocks.wrappedLines = [" ".repeat(74) + "src/a.", "ts:3"];
   renderTerminal();
   expect(providedFileLinks()[0]).toMatchObject({ text: "src/a.ts:3", range: { start: { x: 75, y: 1 }, end: { x: 4, y: 2 } } });
+});
+// S-VI-7, S-TM-4, S-VM-13
+test.each([
+  ["local", "C:\\cwd", "C:\\cwd\\src\\a.ts"],
+  ["wsl:Ubuntu", "/home/u/cwd", "/home/u/cwd/src/a.ts"],
+])("relative_file_links_use_cwd_without_worktree_on_%s", (hostId, cwd, path) => {
+  const { api } = renderWithApi(<TerminalView session={mkSession({ id: "s1", mode: "terminal", host_id: hostId, cwd, worktree: null })} />);
+  const [link] = providedFileLinks();
+  link!.activate(new MouseEvent("click", { ctrlKey: true }), link!.text);
+  expect(api.calls.filter(call => call.name === "openInEditorAt")).toEqual([{ name: "openInEditorAt", args: [hostId, path, 3, undefined] }]);
+});
+
+// S-VI-7, S-TM-4
+test("relative_file_links_cannot_leave_the_worktree", async () => {
+  mocks.line = "../a.ts:3";
+  const { api } = renderTerminal();
+  const [link] = providedFileLinks();
+  link!.activate(new MouseEvent("click", { ctrlKey: true }), link!.text);
+  expect(api.calls.filter(call => call.name === "openInEditorAt")).toEqual([]);
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ detail: "Path must stay inside the worktree" }));
+});
+
+// S-VI-7, S-TM-4
+test("relative_file_links_normalize_dots_inside_the_worktree", () => {
+  mocks.line = "src/../a.ts:3";
+  const { api } = renderWithApi(<TerminalView session={mkSession({ id: "s1", mode: "terminal", worktree: mkWorktree({ path: "C:\\work" }) })} />);
+  const [link] = providedFileLinks();
+  link!.activate(new MouseEvent("click", { ctrlKey: true }), link!.text);
+  expect(api.calls.filter(call => call.name === "openInEditorAt")).toEqual([{ name: "openInEditorAt", args: ["local", "C:\\work\\a.ts", 3, undefined] }]);
 });
