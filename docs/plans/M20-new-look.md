@@ -2414,10 +2414,22 @@ pub(crate) fn claude_state_settings() -> String;
 **Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
 
 - [ ] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
-- [ ] **Traceability:** no accepted gap is left for S-VI-1..15.
-- [ ] **Later UI tasks:** every open M15 and M18 UI task that touches a restyled file gets a NOTE naming the M20 piece it must use (`StateGlyph`, `PromptLine`, `.section-label`, the ledger). That is M18-T01..T05, T07, T08, T10, T11, T13–T16, the M21 lane R UI tasks still open (T04a, T04b, T05c), T21 and T22.
+- [ ] **Traceability:** no accepted gap is left for S-VI-1..15, except S-VI-15's Codex half, which M23-T01 closes (CEO, 02/12/2026 04:17: the SPEC id is not split, and that one gap stays, by name).
+- [x] **Later UI tasks:** every open M15 and M18 UI task that touches a restyled file gets a NOTE naming the M20 piece it must use (`StateGlyph`, `PromptLine`, `.section-label`, the ledger). That is M18-T01..T05, T07, T08, T10, T11, T13–T16, the M21 lane R UI tasks still open (T04a, T04b, T05c), T21 and T22.
+  - Done 02/12/2026 (W2, plan edits only): 15 NOTEs in `docs/plans/M18-work-ux.md`, one under each of M18-T01 to T05, T07, T08, T10, T11, T13 to T16, T21 and T22, each naming the M20 piece and the SPEC rule it must follow (the T21 and T22 of this box are M18's). M15 has no open task (its T18 was dropped), and M21's T04a, T04b and T05c are closed in ROADMAP, so they get none.
 - [ ] **Score:** the C1 scores (layout, colour, settings layout, wording, consistency) are measured again and written in the NOTE.
 - [ ] **Checks:** `npm run check` and `node scripts/traceability.mjs --check` pass.
+
+**Inherited from earlier notes (audit items; each is decided when the pictures are looked at, and the decision is written in the NOTE):**
+- T05's note (30/11/2026 10:07), also in `docs/ideas/IDEAS.md`: a crashed collapsed sidebar keeps its 272px fallback, so a docked Details leaves 1280 − 272 − 340 = 668px. A bounded fix exists (App tracks the Sidebar boundary's `onError`, an optional `onRetry` clears the layout flag): do it, or leave it in IDEAS with the reason.
+- T15's note (30/11/2026 11:06): the visibility of an alert at the bottom edge, the alignment of the shared error icon, and the select chevrons under forced colours.
+- The S-VI-11 line of "Accepted gaps" is a CEO-ruled verification gap (M20-T12: native PTY rendering, IME and screen reader), written into the SPEC itself; it stays by name like S-VI-15's, unless the CEO says otherwise.
+
+**Execution plan (W2, 02/12/2026).**
+1. Docs half, done with no job: the NOTEs above, the S-VI-15 wording, and the S-VI-10 ids moved right above their tests (`ChatHeader.look09.test.tsx` and `DetailsPane.look09.test.tsx` cited S-VI-10 only in a first-line comment, which the generator does not count).
+2. After T19 and T20 are merged: remove the stale "planned in M20-Tnn" lines for S-VI-4, S-VI-5, S-VI-7, S-VI-9, S-VI-10 and S-VI-12 from "Accepted gaps" (their rows already list tests; S-VI-7 and S-VI-9 wait for T20's tests), then `node scripts/traceability.mjs` and `--check`.
+3. With a slot: the Appendix E set at 1440×900 and 960×600 (and 1280×720 for T05, T08 and T12), dark and light, vi and en, next to the mocks; the differences go in the NOTE with the C10 after-images in `docs/design/DESIGN_SYSTEM.md`.
+4. The C1 scores, measured again from those pictures, and the final checks (`npm run check`, the traceability check), run by the gate.
 
 ---
 

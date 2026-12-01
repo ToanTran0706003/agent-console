@@ -91,6 +91,7 @@ test("no_dev_server_no_link", async () => {
   expect(container.querySelector(".ch-dev")).toBeNull();
 });
 
+// S-VI-10, S-DT-2: the Details toggle opens the pane on Thay đổi and keeps a tab the user picked.
 test("details_opens_on_changes_and_preserves_a_picked_tab", async () => {
   const { user } = renderWithApi(<ChatHeader session={mkSession()} />);
   await user.click(screen.getByRole("button", { name: "Details" }));
@@ -131,6 +132,7 @@ test.each([
   expect(vi.getTimerCount()).toBe(0);
 });
 
+// S-VI-10, S-CH-1: one header row of glyph, title and mono meta.
 test("header_has_one_row_of_glyph_title_and_mono_agent_model", () => {
   const { container } = renderWithApi(<ChatHeader session={mkSession({ model: "sonnet-test" })} />);
   expect(container.querySelector(".cst")).toHaveTextContent(/Claude.*sonnet-test/);

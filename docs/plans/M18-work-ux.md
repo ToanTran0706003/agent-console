@@ -274,6 +274,8 @@ serial within the M18 UI lane.
 
 ### Task M18-T01 (U): Shortcut hints from the live binding
 
+> NOTE (M20-T21, 02/12/2026): M20 restyled every spot this task changes: the command box of the title bar (T05), the empty state, the create footer and the palette (T13). A hint is a `.kbd` cap (T03 tokens `--kbd-bg`, `--kbd-border`), never a new chip, and a combo is written `Ctrl+K` (S-VI-8: the guard in `i18n.test.ts` fails on `Ctrl K`). So `no_hardcoded_shortcut_text` looks for the `Ctrl+X` spelling that M20-T01 and T13 left in the strings (`p4.empty.shortcut`, the create button's `Ctrl+Enter`), not for the old spaced one.
+
 **Files:** `ui/src/ui/shortcutLabel.ts` (new: `useShortcutLabel`), `ui/src/ui/shortcutLabel.test.tsx` (new),
 `ui/src/app/TitleBar.tsx`, `ui/src/app/App.tsx` (empty state hint), `ui/src/features/create/CreateWorktreeDialog.tsx`
 (footer), `ui/src/features/palette/Palette.tsx`, `ui/src/features/settings/panes/appearance/index.tsx`,
@@ -298,6 +300,8 @@ export function useShortcutLabel(actionId: ShortcutActionId): string | null;   /
 Code shows live keybindings in tooltips; ours does it everywhere and a test keeps it so.
 
 ### Task M18-T02 (U): ↑ / ↓ prompt history
+
+> NOTE (M20-T21, 02/12/2026): `Composer.tsx` is T08's. Its first line is `PromptLine`, whose right side takes the live activity, "ngữ cảnh n%" or one state message at a time, and the key-hint line shows only while the input has text. If the recall position ("2/14") is also shown on screen, it goes in that right side like the other state messages, not in a new strip, and the resting composer stays within 128px at 1440×900 (S-VI-9).
 
 **Files:** `ui/src/features/chat/history.ts` (new), `ui/src/features/chat/history.test.ts` (new),
 `ui/src/features/chat/Composer.tsx`, `ui/src/features/chat/Composer.history.test.tsx` (new),
@@ -325,6 +329,8 @@ export function step(state: HistoryState, dir: "up" | "down", draft: string): Hi
 text and announces the position.
 
 ### Task M18-T03 (R): Toasts that replace, say what is asked, flash, sound and keep quiet
+
+> NOTE (M20-T21, 02/12/2026): No UI file. The overlay count (1 to 9, "9+") has the definition that M20-T05 fixed for every surface: `needsCount(sessions, requests)` in `features/needs/needs.ts`, errors included (S-TEAM-4), the same number as the title-bar pill and the status ledger's "◆ n cần bạn" block (S-UX-9). The Rust side counts the same way. The OS toast itself is outside the app's look.
 
 **Files:** `src-tauri/src/notify.rs`, `crates/ac-core/src/notify_rules.rs`,
 `crates/ac-core/src/settings_blocks/notifications.rs`, `crates/ac-core/tests/notify_rules.rs` (new),
@@ -367,6 +373,8 @@ Codex app toast per event and pile up; ours keeps one per session and says what 
 
 ### Task M18-T04 (U): Notification settings and the "Mở phiên" pill
 
+> NOTE (M20-T21, 02/12/2026): The pill sits in T05's title bar beside the "◆ n cần bạn" pill: grey text, no fill (S-VI-1: the one solid block is the needs-you one), "Enter" as a `.kbd` cap, and no colour of its own for "↩". The notifications pane is T14's: rows save on change, and the quiet-hours times on blur or Enter like every text setting (S-VI-12, S-SE-1); no heading repeats the pane title.
+
 **Files:** `ui/src/features/settings/panes/notifications/index.tsx`,
 `ui/src/features/settings/panes/notifications/notifications.test.tsx`, `src-tauri/src/notify.rs` (focus no longer
 opens a session; emits `toast-focus` with the session id instead of `open-session`), `src-tauri/src/main.rs:55-56`,
@@ -390,6 +398,8 @@ a one-key return without stealing a normal Alt-Tab. Real click activation: Later
 `tauri-plugin-deep-link`).
 
 ### Task M18-T05 (U): Ctrl K fuzzy scoring + highlight
+
+> NOTE (M20-T21, 02/12/2026): `Palette.tsx` and `palette.css` are T13's: rows 32px, the selected option has "›" and a fill, group headings are `.section-label`, session rows show `StateGlyph`, shortcut keys are `.kbd`. A matched character is a `<mark>` in `--foreground` at weight 600: no tinted background and no accent colour (S-VI-1 keeps cyan for the selection, links and focus). A hit must not change a row's height or the place of its "›".
 
 **Files:** `ui/src/features/palette/fuzzy.ts` (new), `ui/src/features/palette/fuzzy.test.ts` (new),
 `ui/src/features/palette/search.ts`, `ui/src/features/palette/Palette.tsx`, `ui/src/features/palette/palette.css`.
@@ -434,6 +444,8 @@ the place where each count is answered.
 
 ### Task M18-T07 (R+U): Create progress steps
 
+> NOTE (M20-T21, 02/12/2026): `CreateWorktreeDialog.tsx` is T13's: a "Dạng phiên" segmented control and, at the bottom, a `PromptLine` preview of where the session will live. Each of the three steps is a `StateGlyph` with its words: the spinner while it runs, ✓ when done, the idle ring for a skipped step, ✕ for a failed one, with the setup tail in mono on `--code-surface`. No spinner or colour of its own (S-VI-2). The steps replace "Đang tạo…" in place and leave the `PromptLine` preview where it is (no layout jump).
+
 **Files:** `crates/ac-core/src/sessions/mod.rs` (`create` reports steps), `src-tauri/src/commands/sessions.rs`
 (`session_create` takes a `Channel<CreateStep>`), `crates/ac-core/tests/sessions.rs`, `ui/src/ipc/{api,tauri,fake}.ts`,
 `ui/src/ipc/fake.create-steps.test.ts` (new), `ui/src/features/create/CreateSteps.tsx` (new),
@@ -468,6 +480,8 @@ step that failed and keeps the session usable.
 ## Wave 2
 
 ### Task M18-T08 (U): Terminal drawer on a chat session
+
+> NOTE (M20-T21, 02/12/2026): The drawer hosts `TerminalView`, which T10 gave one bar above and one `PromptLine` below (S-VI-9), on `--terminal-bg` with no border or radius: add no second bar, banner or frame. "Process exited (code N) · Restart" is T10's exit message in the right side of that line (`StateGlyph` fail or idle, its words and a button, one message at a time). The composer above the drawer already shows the same host · folder · branch: decide here whether the drawer's line repeats it, and say which in the REVIEW. The header button "Terminal" is a plain action of T09's 48px header, and its hint is a `.kbd` cap.
 
 **Files:** `ui/src/features/chat/ChatView.tsx`, `ui/src/features/terminal/TerminalDrawer.tsx` (new),
 `ui/src/features/terminal/TerminalDrawer.test.tsx` (new), `ui/src/features/terminal/TerminalView.tsx` (a `shell` prop
@@ -525,6 +539,8 @@ table.
 
 ### Task M18-T10 (U): First message field + pending card
 
+> NOTE (M20-T21, 02/12/2026): The field sits in T13's New session dialog under the agent rows, above the `PromptLine` preview. The queued first message is `PendingSend` (T07: the same "›" prompt block, dimmed); its Pending and Uncertain states and their buttons (Sao chép, Gửi lại, Sửa) take the `PromptLine` right side that T08 gave the pending-send states (M21-T06b), one state at a time with at most two buttons (S-VI-5), not a new card.
+
 **Files:** `ui/src/features/create/CreateWorktreeDialog.tsx`, `ui/src/features/create/CreateWorktreeDialog.first.test.tsx`
 (new), `ui/src/features/chat/QueueCards.tsx` (pending / uncertain labels),
 `ui/src/i18n/settings/ux10.{vi,en}.ts` (new).
@@ -544,6 +560,8 @@ table.
 Cursor and the Codex app take the task at create; ours shows it waiting and never loses or doubles it.
 
 ### Task M18-T11 (R+U): Card: last activity and last message
+
+> NOTE (M20-T21, 02/12/2026): `SessionCard.tsx` and `Sidebar.tsx` are T06's: a row is 28px with a `StateGlyph`, the title and a mono time, the selected session has `--sidebar-accent` and a "›" in `--selection-mark`, and group headings are `.section-label`. The relative time is mono in `--meta-foreground` (S-VI-3). The third line (last text) exists only in the detailed card, muted and on one line, so the 28px row stays one line (S-VI-9). "Cần bạn: <tool>" is plain text beside the ◆ glyph, with no tint (S-VI-1).
 
 **Files:** `crates/ac-core/src/db/migrations/00NN_session_last.sql` (new; next free number), `crates/ac-core/src/db/mod.rs`,
 `crates/ac-core/src/model.rs` (`Session.last_activity_at`, `Session.last_text`), `crates/ac-core/src/sessions/runtime_chat/mod.rs`,
@@ -602,6 +620,8 @@ to the lead too.
 
 ### Task M18-T13 (U): Settings search in both languages
 
+> NOTE (M20-T21, 02/12/2026): The index (`buildSettingsIndex`) is built from T14's registry: five groups (S-VI-12), one entry per row, including the rows that T15 to T18 added or moved. `tIn` reads both languages of those entries from the same fragments (`settings/*` is loaded by a glob), not from a copy of the old list, and the glossary guard still applies to both.
+
 **Files:** `ui/src/features/settings/filter.ts`, `ui/src/features/settings/filter.test.ts`,
 `ui/src/features/settings/SettingsPage.tsx`, `ui/src/i18n/index.ts` (a `tIn(lang, key)` helper).
 
@@ -617,6 +637,8 @@ to the lead too.
 **Review:** no index rebuild per keystroke. **Benchmark:** VS Code searches English only; ours both.
 
 ### Task M18-T14 (R+U): Settings: modified dot and reset per row
+
+> NOTE (M20-T21, 02/12/2026): `SettingsRow.tsx` and the panes are T14 to T18's (no heading repeats its pane title; every field saves on change, or on blur or Enter for text, S-VI-12). The "Đã đổi" mark is a small neutral mark with words for a screen reader, never `--primary`, `--selection-mark` or a state colour (S-VI-1); "Về mặc định" is a ghost icon button with a tooltip; the pane's "N cài đặt đã đổi" line is mono meta text (S-VI-3). A reset writes through the same path as the field: for the Git recipes that is T18's queue in `panes/source-control/contrib.tsx` (the block is replaced whole), so a reset during a held save loses neither write. T18's cleanup switch stores `enabled: Option<bool>`, where `None` is the default and reads as "any rule on" (`features/cleanup/enabled.ts`): "modified" compares the effective value, and a reset writes the default as `settings_defaults` returns it.
 
 **Files:** `crates/ac-core/src/settings.rs`, `src-tauri/src/commands/app.rs`,
 `src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/ipc/fake.settings-defaults.test.ts` (new),
@@ -650,6 +672,8 @@ export function useDefault<T>(path: SettingPath): { modified: boolean; reset(): 
 
 ### Task M18-T15 (U): Transcript: Ctrl F, copy, edit and resend
 
+> NOTE (M20-T21, 02/12/2026): `Transcript.tsx` and `MessageBubble.tsx` are T07's: the user's prompt is a full-width `--card` block with the "›" caret (S-VI-4 reserves that mark for the prompt, so the hover actions add none), agent text is full width without a bubble, and a collapsed tool group is one 32px mono row. Hover actions (Sao chép, Sửa và gửi lại) are ghost buttons in `--muted-foreground` that do not change the block's height. The find bar is T25's field (32px, inset) with its count in mono ("3/12"), and a match is marked in grey, not in a hue (S-VI-1). Ctrl+F in a Terminal is T10's "Tìm Ctrl+F" on the `PromptLine`, another surface that this task leaves alone.
+
 **Files:** `ui/src/features/chat/TranscriptFind.tsx` (new), `ui/src/features/chat/TranscriptFind.test.tsx` (new),
 `ui/src/features/chat/Transcript.tsx`, `ui/src/features/chat/MessageBubble.tsx` (hover actions),
 `ui/src/features/chat/MessageActions.test.tsx` (new), `ui/src/features/settings/shortcuts.ts` (`chat.find`, Ctrl+F),
@@ -672,6 +696,8 @@ export function useDefault<T>(path: SettingPath): { modified: boolean; reset(): 
 copy and edit. Ours finds across tool commands too.
 
 ### Task M18-T16 (U): Ctrl K: session commands, recent actions, Theme System, project jump
+
+> NOTE (M20-T21, 02/12/2026): `Palette.tsx` is T13's: rows 32px, the selected option has "›" and a fill, group headings are `.section-label` ("Phiên này", "Gần đây" and the Theme group too), session rows show `StateGlyph`, and shortcut keys are `.kbd` (the live binding, M18-T01). The checked Theme option is a ✓ in text colour, not a coloured mark. In `Sidebar.tsx` the project jump keeps T06's "›" on the selected row; from the database screen the app sidebar is a rail (T19), so un-collapsing it for the jump pins it open, as Ctrl+B does.
 
 **Files:** `ui/src/features/palette/Palette.tsx`, `ui/src/features/palette/search.ts`,
 `ui/src/features/palette/sessionCommands.ts` (new), `ui/src/features/palette/recent.ts` (new),
@@ -807,6 +833,8 @@ workspace with one click; ours checks the lead's tree and the head first, and th
 
 ### Task M18-T21 (R+U): Today's cost
 
+> NOTE (M20-T21, 02/12/2026): The chip is one more segment of T05's status ledger, which left room for it (S-VI-6 puts keep-awake, then CPU and RAM, then the S-UX-9 counts, then the solid needs-you block on the right: amend that line in the SPEC with the chip's place in this task). It is mono text separated by the `--border` rules, hidden at 0 like every empty segment, with no tint or fill (S-VI-1). The day here is local, while T18 made the Stats pane count UTC days (`features/usage/period.ts`) and the chip's click opens that pane: say in the tooltip which day "hôm nay" is, or the chip and the pane's newest day can disagree.
+
 **Files:** `crates/ac-core/src/db/migrations/00NN_cost_days.sql` (new; next free number), `crates/ac-core/src/db/mod.rs`,
 `crates/ac-core/src/cost_days.rs` (new), `crates/ac-core/src/sessions/mod.rs` (record on cost change),
 `crates/ac-core/tests/cost_days.rs` (new), `src-tauri/src/commands/usage.rs`, `src-tauri/src/main.rs`,
@@ -842,6 +870,8 @@ cost_today() -> CostToday;
 adds the day across sessions.
 
 ### Task M18-T22 (U): Changes: "Xem tất cả" and line comments to the agent
+
+> NOTE (M20-T21, 02/12/2026): The Changes tab is inside T09's Details pane (it opens on Thay đổi; its sections have `.section-label` headings), and "Xem tất cả" sits there. The stacked review keeps T07's file-card look for each header (the A/M/D letter, the mono path, `+n` green and `−n` red) and draws diff rows on `--diff-add-bg` / `--diff-del-bg` only, with no syntax colours (S-VI-1). "Đã xem" is a T03 checkbox, "4/9 file đã xem" is mono, and "Gửi cho agent" is the one primary button of the bar (cyan means the primary action). A comment goes into the composer draft, which is T08's: it grows only as the user types and keeps the resting 128px budget (S-VI-9).
 
 **Files:** `ui/src/features/changes/ReviewAll.tsx` (new), `ui/src/features/changes/ReviewAll.test.tsx` (new),
 `ui/src/features/changes/ChangesView.tsx` (button), `ui/src/features/changes/DiffView.tsx` (line gutter action),

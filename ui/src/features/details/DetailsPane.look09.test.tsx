@@ -7,6 +7,7 @@ import { renderWithApi } from "../../test/render";
 import { DetailsPane } from "./DetailsPane";
 import css from "./details.css?raw";
 
+// S-VI-10, S-DT-2: the Details pane opens on Thay đổi.
 test("details_opens_on_changes", async () => {
   const { api } = renderWithApi(<DetailsPane sessionId="s-run" />);
   await act(async () => useSessions.getState().load(api));
