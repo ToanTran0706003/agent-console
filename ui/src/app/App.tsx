@@ -35,6 +35,7 @@ import { Icon } from "../ui/Icon";
 import { TitleBar } from "./TitleBar";
 import { useSessionKeys } from "./sessionKeys";
 import { applyTheme } from "./theme";
+import { useWheelZoom } from "./wheelZoom";
 import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { SettingsEffects } from "../features/settings/SettingsEffects";
@@ -53,6 +54,7 @@ function AppBody() {
   const api = useApi();
   const theme = useUi(s => s.theme);
   const language = useUi(s => s.language);
+  const t = useT();
   const collapsed = useUi(sidebarIsCollapsed);
   const sidebarWidth = useUi(s => s.sidebarWidth);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
@@ -98,11 +100,15 @@ function AppBody() {
       const index = UI_SCALES.indexOf(settings.ui_scale);
       const next = direction === 0 ? 100 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, index + direction))]!;
       if (next !== settings.ui_scale) useSettings.getState().set(await api.settingsSet({ ui_scale: next }));
+      // M20-T26: keys, wheel and Reset show the level in one toast and the next step replaces it. Only after a save that worked;
+      // at an end nothing is saved and the level still shows.
+      flash(t("zoom.level", { n: next }), { key: "ui-scale", action: next === 100 ? undefined : { label: t("settings.uiScaleReset"), onClick: () => changeScale(0) } });
     }).catch(e => flash(describeError(e)));
   };
   useHotkey("mod+=", () => changeScale(1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+-", () => changeScale(-1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+0", () => changeScale(0), { enabled: phase.name === "ready", allowInInput: true });
+  useWheelZoom(phase.name === "ready", changeScale);
   useSessionKeys(phase.name === "ready", view === "settings");
 
   useEffect(() => applyTheme(theme), [theme]);
