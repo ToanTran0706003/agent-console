@@ -324,7 +324,7 @@ message is written exactly as recorded. Only `fake_agent.rs` and `tools/e2e-soak
 meaning, and `tools/e2e-soak.mjs` stays byte-identical. The number, order and timing of the events of a turn do not change.
 
 **Tests, each marked `// S-RS-11`, red first.** `stamp_gives_every_replay_its_own_tool_ids`, `stamp_keeps_a_result_paired_with_its_call`,
-`stamp_tool_ids_leaves_other_messages_exactly_as_they_were`.
+`stamp_tool_ids_changes_the_ids_and_nothing_else`.
 
 **What it does to the numbers.** The runs taken before it, with the repeated ids (the light run and the profiled soak of 02/12), stay in
 PERF.md as "before: repeated ids". The baseline D is taken after it, on the same app build (main `6de843cb`) with the new

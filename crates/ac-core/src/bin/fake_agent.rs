@@ -289,9 +289,15 @@ mod tests {
         );
     }
 
-    // S-RS-11: anything that is not a tool call or its result is written exactly as recorded (no key is added).
+    // S-RS-11: a call changes its id and nothing else; anything that is not a tool call or its result is written exactly as
+    // recorded (no key is added).
     #[test]
-    fn stamp_tool_ids_leaves_other_messages_exactly_as_they_were() {
+    fn stamp_tool_ids_changes_the_ids_and_nothing_else() {
+        let mut message = json!({"type":"assistant","message":{"content":[{"type":"text","text":"x"},{"type":"tool_use","id":"freeze-tool-3","name":"Write","input":{"file_path":"a"}}]}});
+        let mut expected = message.clone();
+        expected["message"]["content"][1]["id"] = json!("freeze-tool-3-r2");
+        stamp_tool_ids(&mut message, 2);
+        assert_eq!(message, expected);
         for original in [
             json!({"type":"control_request","request":{"subtype":"can_use_tool","tool_use_id":"freeze-tool-3"}}),
             json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}),
