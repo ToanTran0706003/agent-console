@@ -1982,7 +1982,7 @@ every S-CH-12 test green.
 - **FakeApi:** a message with "subagents" in it, sent to a Claude session, runs three parallel subagents with usage,
   `last_tool` and a model, so the fake UI and the screenshots show a group.
 
-- [ ] **Failing tests** (`// S-VI-15`, `// S-CH-12`):
+- [x] **Failing tests** (`// S-VI-15`, `// S-CH-12`):
   - Rust:
     - `claude_task_progress_maps_usage_and_last_tool`;
     - `claude_task_notification_maps_usage`;
@@ -1998,7 +1998,7 @@ every S-CH-12 test green.
     - `row_opens_its_card_with_keyboard`;
     - `format_tokens_vi_and_en`;
     - `model_short_name`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features claude_task`, then `export_bindings`
   - `npm --prefix ui test -- src/features/chat`
   - `npm run check`
@@ -2010,6 +2010,8 @@ every S-CH-12 test green.
 **Benchmark:** Orca's subagent panel has one header with the count, running, time and tokens, and one row per
 subagent with its model, current tool and tokens. Claude Code lists its tasks the same way. Here a row also opens the
 full card with its steps.
+
+> VERIFIED NOTE (M20C, 01/12/2026): product `12ba5fee`, CEO R1 review `work/ceo-phong-cach/m20-t22-review-r1.md`; all grouping, mapping, identity, accessibility, CSS and extra paths approved, with formatter fixes `b0b197d4` (F1/N1) and `ab51ed4a` (F1b, major-only dated ids). Actual Rust RED had 4 expected assertion failures/1 baseline PASS; GREEN Claude adapter 55 PASS, generated bindings 290 PASS, fmt and all integration-test compilation PASS. Final focused UI: 47 files/607 tests PASS (123.55s), typecheck 0, preserving M16/M21 performance and S-CH-12 stop/reload guards. Review fixes each had inspected assertion RED before code; final TaskGroup 8 PASS (1.76s) and typecheck 0 after integrating main `6eadd289` in `08157440`. TRACE generator/check: all 323 requirements covered or accepted. Final full Rust/UI merge gate belongs to CEO, pending here; these ticks record the authorized pre-gate closure, not a full-gate PASS claim. All 48 final font-ready FakeApi photos personally reviewed: running/done/single, 1440/960, vi/en, dark/light and forced colours; 32px rows, keyboard focus, no overflow, covered rows or JS errors. Three code/copy/UX self-reviews and raw evidence in `work/m20c/t22-dev.md`; failed capture harness attempts are explicitly excluded. S-CH-12 now opens the initially closed stopped/completed rows and retains progress, exact summary, no-spinner and exit/reload assertions. Extra paths: TurnReceipt extracts the existing duration formatter; team/hooks.rs, team_hooks.rs and ledger_draft.rs supply None for new optional constructor fields. Canonical ts-rs AgentEvent whitespace is retained (baseline/current both 3 trailing-space lines); authored diff check is clean. Codex grouping remains M23-T01. Native app, real CLIs, WSL/SSH, IME and screen-reader speech were not run; forced colours are browser emulation. No new dependency.
 
 ---
 
