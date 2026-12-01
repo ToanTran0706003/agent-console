@@ -417,7 +417,8 @@ export function defaultSeed(): Seed {
   const projects = [
     project("a", "Project A", "group", 0, [["a-api", "api"], ["a-mobile", "mobile"]]),
     project("b", "Project B", "repo", 1, [["b-main", "project-b"]]),
-    project("c", "Project C", "repo", 2, [["c-main", "project-c"]]),
+    // M20-T18: a and b keep legacy colours, so the screens show the old-to-new mapping; c has none, like a new project.
+    { ...project("c", "Project C", "repo", 2, [["c-main", "project-c"]]), color: "" },
   ];
   // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
   projects[2]!.config = {

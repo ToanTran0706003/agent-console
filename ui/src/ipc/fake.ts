@@ -100,7 +100,7 @@ import type { SwitchBlock } from "../bindings/SwitchBlock";
 import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import { cleanupEnabled } from "../features/cleanup/enabled";
-import { PROJECT_COLORS } from "../features/sidebar/colors";
+import { normalizeHexColor, PROJECT_COLORS } from "../features/sidebar/colors";
 import { periodDays } from "../features/usage/period";
 import { t } from "../i18n";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
@@ -1469,11 +1469,11 @@ export class FakeApi implements Api {
     if (name !== undefined && this.seed.projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
       throw new Error(`[project_name_taken] A project named "${name}" already exists`);
     }
-    if (patch.color !== undefined && !(PROJECT_COLORS as readonly string[]).includes(patch.color)) {
-      throw new Error(`[unknown_project_color] Unknown project colour: ${patch.color}`);
-    }
+    // The core's rule (`projects.rs`): "" is "no colour"; anything else is a 3- or 6-digit hex, stored as #rrggbb in lower case.
+    const color = patch.color === undefined || patch.color === "" ? patch.color : normalizeHexColor(patch.color);
+    if (color === null) throw new Error(`[unknown_project_color] Unknown project colour: ${patch.color}`);
     if (name !== undefined) project.name = name;
-    if (patch.color !== undefined) project.color = patch.color;
+    if (color !== undefined) project.color = color;
     if (patch.hidden !== undefined) project.hidden = patch.hidden;
     if (patch.sort !== undefined) project.sort = patch.sort;
     if (patch.config !== undefined) project.config = structuredClone(patch.config);
@@ -2521,7 +2521,7 @@ export class FakeApi implements Api {
         name: d.name,
         root_path: d.root_path,
         kind: d.kind,
-        color: PROJECT_COLORS[(this.seed.projects.length + i) % PROJECT_COLORS.length]!,
+        color: "",
         hidden: false,
         sort: Math.max(-1, ...this.seed.projects.map(p => p.sort)) + 1 + i,
         repos: d.repos.map(r => ({ id: `${id}-${r.name}`, project_id: id, name: r.name, path: r.path, default_branch: r.default_branch })),

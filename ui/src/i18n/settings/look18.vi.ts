@@ -8,4 +8,13 @@ export default {
   "settings.look18.overview": "Tổng quan",
   "settings.look18.agentsDescription": "Số phiên khởi chạy trong khoảng thời gian đã chọn.",
   "settings.look18.lifetime": "Từ {date}, ứng dụng đã tạo {count} phiên, kể cả phiên đã xoá.",
+  "settings.look18.noColor": "Không màu",
+  "settings.look18.ticket.none": "Không nhận diện",
+  "settings.look18.ticket.jira": "ABC-123 (Jira, Linear)",
+  "settings.look18.ticket.github": "#123 (GitHub)",
+  "settings.look18.ticketRegex": "Biểu thức chính quy",
+  "settings.look18.sharing": "Chia sẻ và tin cậy",
+  "settings.look18.ledger": "Sổ công việc",
+  "settings.look18.inheritTrusted": "Kế thừa: tin cậy",
+  "settings.look18.inheritUntrusted": "Kế thừa: không tin cậy",
 };

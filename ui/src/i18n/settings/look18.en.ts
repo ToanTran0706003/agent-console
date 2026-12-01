@@ -8,4 +8,13 @@ export default {
   "settings.look18.overview": "Overview",
   "settings.look18.agentsDescription": "Sessions started in the selected period.",
   "settings.look18.lifetime": "Since {date}, the app has created {count} sessions, including deleted sessions.",
+  "settings.look18.noColor": "No color",
+  "settings.look18.ticket.none": "Off",
+  "settings.look18.ticket.jira": "ABC-123 (Jira, Linear)",
+  "settings.look18.ticket.github": "#123 (GitHub)",
+  "settings.look18.ticketRegex": "Regular expression",
+  "settings.look18.sharing": "Sharing and trust",
+  "settings.look18.ledger": "Ledger",
+  "settings.look18.inheritTrusted": "Inherit: trust",
+  "settings.look18.inheritUntrusted": "Inherit: don't trust",
 };
