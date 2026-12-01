@@ -1,4 +1,5 @@
 import type { TaskStatus } from "../../bindings/TaskStatus";
+import type { TaskUsage } from "../../bindings/TaskUsage";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import type { Key } from "../../i18n";
 
@@ -135,10 +136,53 @@ export type TaskBlock = {
   progress: string | null;
   status: "running" | TaskStatus;
   summary: string | null;
+  usage: TaskUsage | null;
+  tool: string | null;
+  model: string | null;
+  startedAt: string;
+  endedAt: string | null;
   steps: { id: string; tool: string | null; text: string; ok: boolean | null }[];
 };
+export type TaskGroupBlock = { kind: "task-group"; tasks: TaskBlock[] };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | ReceiptBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock;
+
+export function isBackgroundCommand(block: TaskBlock): boolean {
+  const source = block.item.event;
+  return block.background && block.agentType === null
+    && !(source.type === "tool_started" && (source.name === "Agent" || source.name === "Task"));
+}
+
+const taskGroups = new WeakMap<TaskBlock, TaskGroupBlock>();
+
+/** Fold after grouping so the incremental history and its checkpoints stay untouched. */
+export function foldSubagentRuns(blocks: Block[]): Block[] {
+  const result: Block[] = [];
+  for (let index = 0; index < blocks.length;) {
+    const first = blocks[index]!;
+    if (first.kind !== "task" || isBackgroundCommand(first)) {
+      result.push(first);
+      index++;
+      continue;
+    }
+    const tasks = [first];
+    while (++index < blocks.length) {
+      const next = blocks[index]!;
+      if (next.kind !== "task" || isBackgroundCommand(next)) break;
+      tasks.push(next);
+    }
+    if (tasks.length === 1) result.push(first);
+    else {
+      let group = taskGroups.get(first);
+      if (!group || group.tasks.length !== tasks.length || tasks.some((task, i) => group!.tasks[i] !== task)) {
+        group = { kind: "task-group", tasks };
+        taskGroups.set(first, group);
+      }
+      result.push(group);
+    }
+  }
+  return result;
+}
 
 /** Count hunk lines only: headers are not edits, and a hunk's `+++text` is still an added line. */
 function lineCounts(diff: string | null): { added: number | null; removed: number | null } {
@@ -220,6 +264,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
     const block: TaskBlock = {
       kind: "task", id, item, latestSeq: item.seq, description: "", agentType: null, background: false,
       status: "running", progress: null, summary: null, steps: [],
+      usage: null, tool: null, model: null, startedAt: item.at, endedAt: null,
     };
     tasks.set(id, block);
     running.add(id);
@@ -264,6 +309,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
           if (ended !== null && taskRun.get(task) !== ended) continue;
           if (task.status === "running") {
             task.status = "stopped";
+            task.tool = null;
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
           tasks.delete(task.id);
@@ -308,6 +354,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
           // Older transcripts may only have the tool pair. With lifecycle events, the task owns its status.
           if (task && !lifecycleTaskIds.has(e.id)) {
             task.status = e.ok ? "completed" : "failed";
+            task.tool = null;
             running.delete(task.id);
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
@@ -325,9 +372,13 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         task.background = e.background;
         break;
       }
-      case "task_progress":
-        taskAt(e.id, item).progress = e.description;
+      case "task_progress": {
+        const task = taskAt(e.id, item);
+        task.progress = e.description;
+        if (e.usage != null) task.usage = e.usage;
+        if (task.status === "running") task.tool = e.last_tool ?? task.steps.at(-1)?.tool ?? task.tool;
         break;
+      }
       case "task_step": {
         const index = taskIndices.get(e.task_id) ?? prefix?.taskIndices.get(e.task_id);
         let task = index === undefined ? taskAt(e.task_id, item) : blocks[index] as TaskBlock;
@@ -340,6 +391,8 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
           task = copy;
         }
         task.latestSeq = Math.max(task.latestSeq, item.seq);
+        if (e.model != null) task.model = e.model;
+        if (task.status === "running" && e.tool !== null) task.tool = e.tool;
         const step = task.steps.find(step => step.id === e.id);
         if (step) {
           if (step.tool === null && e.tool !== null) {
@@ -358,6 +411,9 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         task.status = e.status;
         running.delete(e.id);
         task.summary = e.summary;
+        if (e.usage != null) task.usage = e.usage;
+        task.tool = null;
+        task.endedAt = item.at;
         break;
       }
       case "file_changed": {

@@ -1,17 +1,17 @@
-import { ErrorMessage } from "../../../../ui/ErrorState";
+import { ErrorMessage } from "../../ui/ErrorState";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { Distro } from "../../../../bindings/Distro";
-import type { Host } from "../../../../bindings/Host";
-import type { OpJob } from "../../../../bindings/OpJob";
-import type { Session } from "../../../../bindings/Session";
-import { useT } from "../../../../i18n";
-import { useApi } from "../../../../ipc/context";
-import { describeError, type DescribedError } from "../../../../ipc/errorText";
-import { Modal } from "../../../../ui/Modal";
-import { JobProgress, describeOpsError } from "../../../ops/JobProgress";
-import { BackupStep, type BackupStepHandle } from "../../../ops/BackupStep";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { SettingsRow } from "../../primitives/SettingsRow";
+import type { Distro } from "../../bindings/Distro";
+import type { Host } from "../../bindings/Host";
+import type { OpJob } from "../../bindings/OpJob";
+import type { Session } from "../../bindings/Session";
+import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { describeError, type DescribedError } from "../../ipc/errorText";
+import { Modal } from "../../ui/Modal";
+import { JobProgress, describeOpsError } from "../ops/JobProgress";
+import { BackupStep, type BackupStepHandle } from "../ops/BackupStep";
+import { SettingsGroup } from "../settings/primitives/SettingsGroup";
+import { SettingsRow } from "../settings/primitives/SettingsRow";
 
 type Action = { kind: "stop" | "export" | "clone" | "import"; distro?: string };
 export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactNode; visible?: boolean } = {}) {

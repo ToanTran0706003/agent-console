@@ -49,6 +49,17 @@ pub enum TaskStatus {
     Stopped,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TaskUsage {
+    #[ts(type = "number | null")]
+    pub total_tokens: Option<u64>,
+    #[ts(type = "number | null")]
+    pub tool_uses: Option<u64>,
+    #[ts(type = "number | null")]
+    pub duration_ms: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
@@ -100,6 +111,12 @@ pub enum AgentEvent {
     TaskProgress {
         id: String,
         description: String,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        usage: Option<TaskUsage>,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        last_tool: Option<String>,
     },
     /// One step inside a running sub-agent (S-TEAM-2). `task_id` is the parent Agent tool-use id (= TaskStarted.id).
     TaskStep {
@@ -108,11 +125,17 @@ pub enum AgentEvent {
         tool: Option<String>,
         text: String,
         ok: Option<bool>,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        model: Option<String>,
     },
     TaskFinished {
         id: String,
         status: TaskStatus,
         summary: Option<String>,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        usage: Option<TaskUsage>,
     },
     FileChanged {
         id: String,
@@ -301,7 +324,7 @@ mod tests {
             (None, Some(false)),
         ] {
             let value = json!({"type":"task_step","task_id":"parent","id":"tool",
-                "tool":tool,"text":"ls -la","ok":ok});
+                "tool":tool,"text":"ls -la","ok":ok,"model":null});
             let event: AgentEvent = serde_json::from_value(value.clone()).unwrap();
             assert_eq!(serde_json::to_value(&event).unwrap(), value);
             assert_eq!(serde_json::from_value::<AgentEvent>(value).unwrap(), event);

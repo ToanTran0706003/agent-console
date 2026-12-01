@@ -1,6 +1,7 @@
 import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useRef, useState } from "react";
 import type { Host } from "../../../../bindings/Host";
+import type { HostInfo } from "../../../../bindings/HostInfo";
 import type { Preflight } from "../../../../bindings/Preflight";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
@@ -11,10 +12,8 @@ import type { SectionProps } from "../../controls";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsPane } from "../../registry";
-import { WslDistros } from "./WslDistros";
-import { Backups } from "./Backups";
+import { HostPanel, type HostTab } from "../../../hosts/HostPanel";
 import { WatchdogRules } from "../../../hosts/Watchdog";
-import { SshKeys } from "./SshKeys";
 
 type AddKind = "ssh" | "docker";
 type Run = (action: () => Promise<void>) => void;
@@ -48,18 +47,29 @@ function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run
   const api = useApi();
   const t = useT();
   const [folder, setFolder] = useState(host.work_root ?? "");
+  const [folderError, setFolderError] = useState("");
   const [check, setCheck] = useState<Preflight>();
-  useEffect(() => { setFolder(host.work_root ?? ""); }, [host.work_root]);
+  useEffect(() => { setFolder(host.work_root ?? ""); setFolderError(""); }, [host.work_root]);
   useEffect(() => { setCheck(undefined); }, [host.work_root, host.enabled]);
 
   function replaceHost(updated: Host) {
     useHosts.setState(state => ({ hosts: state.hosts.map(item => item.id === updated.id ? updated : item) }));
   }
   if (host.kind === "local") return <SettingsRow label={host.name} description={t("settings.hosts.localDescription")}>
-    <span className="badge badge-outline">{t("settings.hosts.enabled")}</span>
+    <label><input type="checkbox" className="checkbox" checked disabled /> {t("settings.hosts.enabled")}</label>
   </SettingsRow>;
 
   const folderChanged = folder !== (host.work_root ?? "");
+  function saveFolder() {
+    if (busy) return;
+    const valid = !folder || folder.startsWith("/") && new TextEncoder().encode(folder).length <= 4096
+      && !/[\x00-\x1f\x7f-\x9f]/.test(folder) && !folder.split("/").includes("..")
+      && folder.split("/").some(part => part !== "" && part !== ".");
+    setFolderError(valid ? "" : t("settings.look17.invalidFolder"));
+    if (valid && folderChanged) run(async () => {
+      replaceHost(await api.hostUpdate(host.id, { work_root: folder || null }));
+    });
+  }
   return <div role="group" aria-label={host.name}>
     <SettingsRow label={host.name} description={t(`vm21.kind.${host.kind}`)} hint={host.kind === "wsl" ? t("vm21.experimental") : undefined}>
       <label><input type="checkbox" className="checkbox" checked={host.enabled} disabled={busy} onChange={e => {
@@ -69,11 +79,10 @@ function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run
     </SettingsRow>
     <form onSubmit={e => {
       e.preventDefault();
-      if (folderChanged) run(async () => replaceHost(await api.hostUpdate(host.id, { work_root: folder || null })));
+      saveFolder();
     }}>
-      <SettingsRow label={t("vm21.workFolder")} description={t("vm21.workFolderDescription")}>
-        <input aria-label={t("vm21.workFolder")} value={folder} disabled={busy} onChange={e => setFolder(e.currentTarget.value)} />
-        <button type="submit" className="btn btn-outline btn-sm" disabled={busy || !folderChanged}>{t("vm21.saveFolder")}</button>
+      <SettingsRow label={t("vm21.workFolder")} description={t("vm21.workFolderDescription")} error={folderError}>
+        <input aria-label={t("vm21.workFolder")} value={folder} readOnly={busy} aria-busy={busy} onBlur={saveFolder} onChange={e => { if (!busy) { setFolder(e.currentTarget.value); setFolderError(""); } }} />
       </SettingsRow>
     </form>
     <SettingsRow label={t("vm21.preflight")} description={t("vm21.preflightDescription")}>
@@ -97,9 +106,14 @@ export function HostsSection({ visible }: SectionProps) {
   const active = useRef(false);
   const [picker, setPicker] = useState<{ kind: AddKind; targets: string[] }>();
   const [target, setTarget] = useState("");
+  const [panel, setPanel] = useState<HostTab | null>(null);
+  const [localInfo, setLocalInfo] = useState<HostInfo | null>(null);
+  const local = hosts.find(host => host.kind === "local");
+  const hasWsl = hosts.some(host => host.kind === "wsl") || !!localInfo?.wsl_version;
   useEffect(() => {
     let live = true;
     api.hostsList().then(h => { if (live) useHosts.setState({ hosts: h }); }, e => { if (live) setError(describeError(e)); });
+    api.hostInfo("local").then(info => { if (live) setLocalInfo(info); }, e => { if (live) setError(describeError(e)); });
     return () => { live = false; };
   }, [api]);
 
@@ -154,7 +168,16 @@ export function HostsSection({ visible }: SectionProps) {
       </form>}
     </div>}
     {error && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
-  </SettingsGroup>{visible("hosts.ssh-keys") && <SshKeys />}{visible("hosts.wsl") && <WslDistros />}{visible("hosts.backups") && <Backups />}{visible("hosts.watchdog") && <WatchdogRules />}</>;
+  </SettingsGroup>
+    <SettingsGroup>
+      {([["hosts.ssh-keys", "ssh", "ub25.title", "ub25.description"], ["hosts.wsl", "wsl", "op15.title", "op15.description"], ["hosts.backups", "backups", "op16.title", "op16.description"]] as const).map(([id, tab, title, description]) => visible(id) &&
+        <SettingsRow key={id} id={id} label={t(title)} description={t(description)} hint={tab === "wsl" && localInfo && !hasWsl ? t("settings.look17.wslNotDetected") : undefined}>
+          <button id={id} type="button" className="btn btn-ghost btn-sm" aria-label={t(`settings.look17.manage.${tab}`)} disabled={!local || tab === "wsl" && !hasWsl} onClick={() => setPanel(tab)}>{t(`settings.look17.manage.${tab}`)}<span aria-hidden="true"> ›</span></button>
+        </SettingsRow>)}
+    </SettingsGroup>
+    {visible("hosts.watchdog") && <WatchdogRules />}
+    {panel && local && <HostPanel hostId={local.id} name={local.name} initialTab={panel} onClose={() => setPanel(null)} />}
+  </>;
 }
 
 export const pane = {
