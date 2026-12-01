@@ -58,7 +58,7 @@ test.each([
 
 async function open() {
   const result = renderWithApi(<App />);
-  await screen.findByRole("button", { name: new RegExp(t("titlebar.search")) });
+  await screen.findByRole("button", { name: new RegExp(t("titlebar.command")) });
   await result.user.keyboard("{Control>}k{/Control}");
   return { ...result, input: screen.getByRole("combobox") };
 }
@@ -99,9 +99,9 @@ test("esc_closes_and_ctrl_n_blocked_while_open", async () => {
   expect(anyOpen()).toBe(false);
 });
 
-test("search_pill_obeys_overlay_guard_and_ctrl_k_works_in_input", async () => {
+test("command_button_obeys_overlay_guard_and_ctrl_k_works_in_input", async () => {
   const { user } = renderWithApi(<App />);
-  const pill = await screen.findByRole("button", { name: new RegExp(t("titlebar.search")) });
+  const pill = await screen.findByRole("button", { name: new RegExp(t("titlebar.command")) });
   await user.keyboard("{Control>}n{/Control}");
   const box = within(screen.getByRole("dialog")).getByPlaceholderText(t("create.phSmart"));
   await user.click(box);

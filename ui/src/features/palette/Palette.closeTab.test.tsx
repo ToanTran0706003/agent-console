@@ -1,5 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { t } from "../../i18n";
 import App from "../../app/App";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
@@ -30,5 +31,6 @@ test("no_close_action_without_an_open_tab", async () => {
   const { user } = await ready();
   await user.keyboard("{Control>}k{/Control}");
   await user.type(screen.getByRole("combobox"), "dong tab");
-  expect(screen.queryByRole("option", { name: /Đóng tab/ })).toBeNull();
+  // the Settings row of the same name is found (the key can be bound); the action is not
+  expect(screen.queryAllByRole("option").filter(option => option.getAttribute("aria-label")?.includes(`${t("palette.action")} › ${t("palette.closeTab")}`))).toEqual([]);
 });

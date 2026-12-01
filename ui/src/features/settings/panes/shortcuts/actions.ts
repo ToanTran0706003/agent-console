@@ -32,6 +32,9 @@ const keywords: Record<string, string[]> = {
   "new-claude-session": ["create Claude worktree", "new agent session", "tạo phiên Claude"],
   "new-codex-session": ["create Codex worktree", "new agent session", "tạo phiên Codex"],
   "open-database": ["open database", "mở cơ sở dữ liệu", "postgresql"],
+  "tab-cycle": ["switch tab", "next previous tab", "chuyển tab trước sau"],
+  "tab-recent": ["previous recent tab", "recently used tab", "về tab vừa dùng"],
+  "close-tab": ["close tab", "end session tab", "đóng tab phiên"],
   "settings.search": ["search settings", "find settings", "tìm cài đặt", "tìm trong cài đặt"],
 };
 

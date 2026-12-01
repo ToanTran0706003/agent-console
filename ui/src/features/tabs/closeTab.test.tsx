@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { teamSeed } from "../../ipc/seed";
 import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
 import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
 import { wireStores } from "../../state/wire";
@@ -18,10 +19,11 @@ async function strip(api = new FakeApi()) {
   renderWithApi(<SessionTabs />, api);
   off = wireStores(api);
   await useSessions.getState().load(api);
+  useSettings.getState().set(await api.settingsGet()); // the app reads them at startup: the switch of Settings › Chung is read from here
   return api;
 }
 const open = (...ids: string[]) => act(() => { for (const id of ids) useUi.getState().openSession(id); });
-const tab = (id: string) => screen.queryAllByRole("tab").find(item => item.getAttribute("data-session-id") === id) ?? null;
+const tab = (id: string) => screen.queryAllByRole("tab").find(item => item.getAttribute("data-tab-session") === id) ?? null;
 const cross = (id: string) => tab(id)!.querySelector(".session-tab-close")!;
 const slept = (api: FakeApi) => api.calls.filter(call => call.name === "sessionSleep").map(call => call.args[0]);
 const middle = (id: string) => fireEvent(tab(id)!, new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));

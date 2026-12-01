@@ -24,8 +24,8 @@ async function strip() {
 }
 const open = (...ids: string[]) => act(() => { for (const id of ids) useUi.getState().openSession(id); });
 const tabs = () => screen.queryAllByRole("tab");
-const names = () => tabs().map(tab => tab.getAttribute("data-session-id"));
-const selected = () => tabs().filter(tab => tab.getAttribute("aria-selected") === "true").map(tab => tab.getAttribute("data-session-id"));
+const names = () => tabs().map(tab => tab.getAttribute("data-tab-session"));
+const selected = () => tabs().filter(tab => tab.getAttribute("aria-selected") === "true").map(tab => tab.getAttribute("data-tab-session"));
 
 beforeEach(() => vi.restoreAllMocks());
 
@@ -45,19 +45,21 @@ test("every_open_path_opens_or_selects_its_tab", async () => {
 // S-SH-4
 test("tab_shows_glyph_agent_title_unread_and_full_title_tooltip", async () => {
   await strip();
-  open("s-run", "s-wait", "s-exit", "s-sleep");
-  const tab = (id: string) => tabs().find(item => item.getAttribute("data-session-id") === id)!;
+  open("s-run", "s-perm", "s-exit", "s-sleep");
+  const tab = (id: string) => tabs().find(item => item.getAttribute("data-tab-session") === id)!;
   expect(tab("s-run").querySelector(".state-glyph")).toHaveAttribute("data-visual", "work");
-  expect(tab("s-wait").querySelector(".state-glyph")).toHaveAttribute("data-visual", "attention");
+  expect(tab("s-perm").querySelector(".state-glyph")).toHaveAttribute("data-visual", "attention");
   expect(tab("s-run")).toHaveAttribute("data-agent", "claude");
   expect(tab("s-sleep")).toHaveAttribute("data-agent", "codex");
   expect(tab("s-exit")).toHaveAttribute("data-agent", "blank");
   expect(within(tab("s-run")).getByText("Tối ưu truy vấn")).toBeInTheDocument();
-  // an unread session reads bold; the others do not
-  expect(tab("s-wait")).toHaveClass("unread");
+  // an unread session reads bold; the others do not (opening a session marks it read, so the flag comes after)
+  expect(tab("s-perm")).not.toHaveClass("unread");
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-perm"]!, unread: true }));
+  expect(tab("s-perm")).toHaveClass("unread");
   expect(tab("s-run")).not.toHaveClass("unread");
-  fireEvent.pointerEnter(tab("s-wait").parentElement!, { pointerType: "mouse" });
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("UAT-95 làm tròn tiền");
+  fireEvent.pointerEnter(tab("s-perm").parentElement!, { pointerType: "mouse" });
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Đẩy nhánh lên remote");
 });
 
 // S-SH-4: a deleted session leaves the strip
@@ -81,11 +83,11 @@ test("no_tab_is_selected_outside_chat_and_a_click_returns", async () => {
 
 // S-SH-4, S-GL-6: one tab stop, arrows move the focus, Enter opens, Delete closes
 test("strip_is_a_tablist_with_one_tab_stop_and_manual_activation", async () => {
-  await strip();
+  const { user } = await strip();
   open("s-a1", "s-run", "s-perm");
   const list = screen.getByRole("tablist", { name: "Phiên đang mở" });
   expect(within(list).getAllByRole("tab")).toHaveLength(3);
-  expect(tabs().filter(tab => tab.tabIndex === 0).map(tab => tab.getAttribute("data-session-id"))).toEqual(["s-perm"]);
+  expect(tabs().filter(tab => tab.tabIndex === 0).map(tab => tab.getAttribute("data-tab-session"))).toEqual(["s-perm"]);
   tabs()[2]!.focus();
   fireEvent.keyDown(tabs()[2]!, { key: "ArrowRight" });
   expect(document.activeElement).toBe(tabs()[0]); // wraps
@@ -94,7 +96,7 @@ test("strip_is_a_tablist_with_one_tab_stop_and_manual_activation", async () => {
   expect(document.activeElement).toBe(tabs()[2]);
   fireEvent.keyDown(document.activeElement!, { key: "Home" });
   expect(document.activeElement).toBe(tabs()[0]);
-  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  await user.keyboard("{Enter}"); // the tab is a button: Enter is its click
   expect(useUi.getState().currentSessionId).toBe("s-a1");
   // with no tab selected (another screen) the first one is the tab stop
   act(() => useUi.getState().setView("db"));
