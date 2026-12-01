@@ -798,3 +798,95 @@ gaps; that decision gates T11's closure, and performance fixes take priority if 
 closure, and no budget is raised. M22-T03 measures again on the release build: the 3-minute freeze run may be no worse
 than this one, and a light run (`CHATS=3 TERMS=1`) must meet every budget; a budget missed there is fixed before the
 release.
+
+## M24 baseline on this machine (02/12/2026)
+
+Part of M24-T01 (`docs/plans/M24-no-freeze-2.md`). The old machine's numbers (M21-T10b, above) say nothing here: the hardware, the
+display and the hour differ, so M24 judges "not worse" only against the runs of this section. **Status: floor and light run
+done; the three 10-minute baseline runs and the frame distribution of each follow in a later exclusive slot.**
+
+### Instrument and build
+
+| Item | Value |
+|---|---|
+| Machine | 14 cores / 20 threads (i7-12700H), 15.6 GB RAM, Windows 11, display 144 Hz (frame 6.9 ms). The old machine's 16.7 ms frame median in M21's light run says 60 Hz (unverified) |
+| Build | main `6de843cb` (T12, T26, the junction and CI fixes, the M24 plan), release, embedded assets, identifier `com.agentconsole.e2e`, GPU off, four Cargo jobs, incremental off, release debug info off |
+| `agent-console.exe` | SHA-256 `58F89ABE409BD7C56A113D95A3543AE69940C5FC9E706166F3458F0FA263BC82` |
+| `fake-agent.exe` | SHA-256 `CA13BFD1977DEADDD9A80E329533D6777FBC9796B947AA3B262CE4A657C3F1F8` |
+| `tools/e2e-soak.mjs` | SHA-256 `D645E101EAF1037AE95ABD168E00FD0C3E816C482733C9E0D198F3C4C12CD298`, **the value M21-T10b recorded**: the harness is byte-identical |
+| Profile | the perf seed (`perf_seed_app_data`: one folder project, 500 chat sessions, `perf-5k` with 5 000 events); a pristine copy is restored before every run |
+| Slot | EXCLUSIVE: no gate and no other heavy job during a run. The machine entered Modern Standby from 23:01 to 00:16 on the night of 01/12 (a 5-minute sleep timer); nothing measured then counts, and every run below was taken after 01:47 with a keep-awake request in place |
+| Windows | three launch modes were measured, because the window state changes the input timings (below): **Hidden** (how lane R launched the app, `Start-Process -WindowStyle Hidden`), **Shown** (the same window shown without the focus) and **Activated** (launched normally, so it is the foreground window). In all three `document.visibilityState` was `visible` with focus before and after |
+
+### Idle floor
+
+The app is up with no load; `tools/e2e-profile.mjs MODE=floor` (the harness's own method: the page's clocks, trusted keys through
+raw CDP, Event Timing with a 16 ms threshold) measures each budget statistic once, with one paced chat for the stream part.
+Raw: `floor-main-6de843cb-{hidden,shown,active}.json`.
+
+| Statistic | Hidden | Shown | Activated |
+|---|---:|---:|---:|
+| rAF interval at idle, median / p95 ms | 7 / 7.5 | 6.9 / 7.6 | 6.9 / 7.6 |
+| `settings_get` p95 ms (median) | 9.9 (5.3) | 9.8 (5.4) | 9.6 (5) |
+| `sessions_list` p95 ms (median) | 17.6 (11) | 18.6 (12) | 17.3 (11.7) |
+| Terminal echo, median / p95 ms (n 30) | 7 / 24.6 | 7.5 / 13.5 | 10.8 / 18.4 |
+| Send, median / max ms (n 10) | 5.1 / 22.4 | 7.2 / 25.6 | 11.9 / 26 |
+| Agent text, median / p95 ms (n 400, budget 50) | 29 / 37 | 29 / 37 | 29 / 38 |
+| Stream frames, median / p95 ms (budget 17) | 6.9 / 11.8 | 6.9 / 12.7 | 6.9 / 12.1 |
+
+**Composer.** 100 trusted keys at 20 a second. The control is a bare `textarea` that the tool injects into the same page outside
+React, typed and observed in the same way: whatever it shows is the window's own key-to-presentation latency.
+
+| Composer keys (budget: under 5% at or over 16 ms) | Hidden | Shown | Activated |
+|---|---:|---:|---:|
+| Composer: keys at or over 16 ms | 100 of 100 | 33 of 100 | 54 of 100 |
+| Bare textarea (control): keys at or over 16 ms | 100 of 100 | 18 of 100 | 37 of 100 |
+| Composer: input delay / handler / presentation, median ms (keys at or over 16) | 14.8 / 0.5 / 8.7 | 2.1 / 0.4 / 13.5 | 5.4 / 0.4 / 10.3 |
+| Control: input delay / handler / presentation, median ms | 14.8 / 0.3 / 8.8 | 2.2 / 0.5 / 13.3 | 5.3 / 0.3 / 10.7 |
+| Keydown to the next frame, composer, median / p95 ms | 16.5 / 18.5 | 3.3 / 4.8 | 6.7 / 8 |
+| Keydown to the next frame, control, median / p95 ms | 15.6 / 16.7 | 2.8 / 4.6 | 5.9 / 6.6 |
+
+Reading (proved: the numbers; believed: the cause of the input delay, which I did not investigate):
+- **The composer budget is below the platform's floor in every mode.** The bare textarea, which runs none of our code, has 18% to
+  100% of its keys at or over 16 ms. Event Timing rounds to 8 ms, so a key whose whole path takes 12 to 20 ms reads 16, and one
+  frame at 144 Hz plus the presentation already costs about that. No code change can bring the share under 5%.
+- **A Hidden window inflates input timings.** The input delay (from the key's timestamp to the start of its handler) is 14.8 ms in
+  a Hidden window and 2 to 5 ms in a shown one, for the composer and the control alike, with our handler at 0.3 to 0.5 ms. So the
+  "composer 100%" of M21-T10b, and of every old run, measured how lane R launched the app, not the composer.
+- **A foreground window is slower than a shown one** (54% against 33%; the gap is about three standard errors for the composer
+  and for the control), so a shown window is not an upper bound for a user who is typing in the foreground.
+- **Our composer costs about 15 to 17 points over the control** (33 against 18 shown, 54 against 37 activated). That part is ours
+  and code can lower it, but it can never go below the control's share.
+- Keydown to the next frame is 6.7 ms median and 8 ms p95 for the composer in the activated window. That figure, which the M21
+  light run quoted as 14.8 ms p95 on the old machine, would meet a 16 ms p95 budget with room to spare.
+- Every other budget statistic is far inside its budget at idle, in all three modes (frames 6.9 ms, `settings_get` and
+  `sessions_list` p95 under 20 ms, agent text p95 37 to 38 ms). The agent text has the least room: the 30 ms delta pacing
+  (CEO ruling 6) is already 29 ms of the 50.
+
+### Light run (M22-T03's light load)
+
+One 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1 TOOLS=20 PACE_MS=0` on the unchanged harness, window activated, without
+`CHECK`. Raw: `light-main-6de843cb.json`. It is context, and a warning:
+
+| Metric (n / median / p95 / max, ms) | Light run, 3 chats and 1 terminal |
+|---|---:|
+| settings_get | 559 / 75.3 / 681.6 / 994.9 |
+| sessions_list | 559 / 79.5 / 715 / 1133.8 |
+| terminal | 30 / 15.8 / 20 / 27.3 |
+| send | 30 / 4.3 / 5.5 / 5.8 |
+| agent | 1095 / 49 / 169 / 394 |
+| frames | 1147 / 105.6 / 113 / 138.5 |
+| switch | 36 / 140.9 / 191.2 / 195.7 |
+| composer keys at or over 16 ms | 90 of 90 (median 32, p95 40, max 128) |
+| IPC answers over 2 s, failed emits | 0, 0 |
+
+**The old signature is already there under a light load.** Three streaming chats and one flooding terminal take the window to a
+105.6 ms frame, on a machine whose idle frame is 6.9 ms; the old machine's heavy run said 104.4 ms with ten chats and three
+terminals. So the cost is not proportional to the load: it behaves like a fixed cadence once anything streams unpaced. M22-T03's
+rule "a light run must meet every budget" would fail on five of the seven gated statistics today. T02a must explain this.
+
+### Baseline: three 10-minute freeze runs, and the frame distribution
+
+Pending: one exclusive block, the window activated, `MODE=freeze MINUTES=10` three times back to back on the saved
+`exe-main-6de843cb`, assembled into `baseline.json`, with the frame-interval distribution of each run and the bimodality verdict
+(CEO F1) before any step targets frames.
