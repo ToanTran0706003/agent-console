@@ -117,7 +117,7 @@ export function GridPane(props: {
             {selected ? <span className="gp-pointer" aria-hidden="true">›</span> : null}<span>{s.title}</span>
           </button>
         </Tooltip>
-        <span className="gp-meta"><Icon name={s.agent === "blank" ? "terminal" : "bot"} size={12} />
+        <span className="gp-meta"><Icon name={s.agent === "blank" ? "terminal" : s.agent} size={12} />
           {t(s.agent === "blank" ? "look12.shell" : s.agent === "claude" ? "status.provider.claude" : "status.provider.codex")} · {project ?? s.project_id}
           {s.host_id === "local" ? null : <> · {host ?? s.host_id}</>}
         </span>
