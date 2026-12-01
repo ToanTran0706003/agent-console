@@ -712,7 +712,11 @@ if (process.argv.includes('--self-test')) {
       calls: { sessions_list: { count: 80, per_second: 4, n: 80, median: 30, p95: 500, p99: 600, max: 700 } },
       channel: { count: 60000, per_second: 3000, bytes: 30000000, bytes_per_s: 1500000 },
       answers: { count: 400, per_second: 20 },
+      changes: { 'session-changed': { compared: 1000, signatures: { updated_at: 900, 'state,updated_at': 80, '': 20 } } },
     });
+    assert(text.includes('Changed fields between two `session-changed` events of one session (1000 compared)'), 'the heading of the changed-fields table');
+    assert(/\| updated_at \| 900 \| 90% \|/.test(text) && /\| state, updated_at \| 80 \| 8% \|/.test(text), 'a signature with its count and share, the biggest first');
+    assert(/\| \(nothing\) \| 20 \| 2% \|/.test(text), 'an event that changed nothing is named');
     assert(text.includes('Events delivered to the window: 30 a second in total'), 'the events of every kind added up (M-R3 asks for this number)');
     assert(text.includes('Answers delivered to invoke callbacks: 20 a second'), 'the completed IPC calls, seen from the callbacks side');
     assert(text.includes('Channel messages') && text.includes('3000') && text.includes('1.5 MB'), 'the channel traffic (terminal output) line');
@@ -764,6 +768,24 @@ if (process.argv.includes('--self-test')) {
     assert.equal(data.msgs[0].relaxed, data.msgs[1].relaxed, 'and nothing else does');
     assert.deepEqual(data.channel, { count: 2, bytes: 8 }, 'two channel messages (the end marker is not one), the text of a PtyChunk counted');
     assert.equal(data.other, 0);
+  });
+  test('the probe names the fields that changed between two events of the same session', () => {
+    const { page, callbacks, registerCallback } = fakePage();
+    const listener = registerCallback(() => {});
+    assert.equal(installProbe(page), true);
+    const send = payload => callbacks.get(listener)({ event: 'session-changed', id: 3, payload });
+    const base = { id: 's1', state: 'working', title: 'A', updated_at: 1, usage: { tokens: 10 } };
+    send(base); // the first of s1: nothing to compare with
+    send({ ...base, updated_at: 2 });
+    send({ ...base, updated_at: 3 });
+    send({ ...base, updated_at: 3 }); // nothing at all changed
+    send({ ...base, updated_at: 4, state: 'waiting_input', usage: { tokens: 20 } });
+    send({ id: 's2', state: 'working', title: 'B', updated_at: 1, usage: { tokens: 1 } }); // the first of s2
+    callbacks.get(listener)({ event: 'transcript-appended', id: 4, payload: { session_id: 's1', item: { seq: 1 } } });
+    const data = finishProbe(page);
+    assert(data.changes, 'the probe hands back what changed');
+    assert.deepEqual(data.changes['session-changed'], { compared: 4, signatures: { updated_at: 2, '': 1, 'state,updated_at,usage': 1 } });
+    assert.equal(data.changes['transcript-appended'], undefined, 'only the kinds that can be compared are compared');
   });
   test('callbacks made after the probe started are counted too: an invoke answer is "other", and once still means once', () => {
     const { page, callbacks, registerCallback } = fakePage();
