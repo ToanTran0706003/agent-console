@@ -283,7 +283,7 @@ pub async fn session_permission(
 #[tauri::command]
 pub async fn session_peek(app: AppHandle, session_id: String) -> Result<SessionPeek, String> {
     let core = state::core(&app)?;
-    blocking(move || core.sessions.peek(&session_id)).await
+    blocking(move || core.session_peek(&session_id)).await
 }
 
 /// The slash commands the session's agent offers (S-CH-10): `[]` for an agent that has none (Codex) and until its

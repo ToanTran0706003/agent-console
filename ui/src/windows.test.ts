@@ -57,6 +57,10 @@ test("a single-line field is sized by its line and padding: a fixed height clipp
   expect(rules.find(r => r.selector === ".input")?.body).toMatch(/height: auto; padding-block: calc\(\(var\(--h-field\) - 22px\) \/ 2\);/);
   // 16 px is still under the marks at 12 px; 18 px with 4 px padding keeps the 28 px box and the baseline
   expect(rules.find(r => r.selector === ".input.input-compact")?.body).toMatch(/height: auto; padding-block: calc\(\(var\(--h-field-compact\) - 20px\) \/ 2\); line-height: 18px;/);
+  const reply = rules.find(r => r.selector === ".gp-reply-line")?.body ?? "";
+  expect(reply).toMatch(/height:\s*auto/);
+  expect(reply).toMatch(/padding-block:\s*calc\(\(var\(--h-field-compact\) - 20px\) \/ 2\)/);
+  expect(reply).toMatch(/font:\s*400 12px\/18px var\(--font-sans\)/);
 });
 
 // S-GL-11
@@ -104,6 +108,9 @@ test("high contrast: every dot or bar drawn in a status colour keeps that colour
   expect(marks).toEqual(expect.arrayContaining([".usage-dot", ".fl-dot", ".gf .d"]));
   // a status or agent colour as a fill (not the -bg or -border tint of a badge with text in it)
   const painted = rules.filter(r => /background(?:-color)?:\s*var\(--(?:status|agent)-(?![a-z-]*-(?:bg|border)\))[a-z-]+\)/.test(r.body));
-  expect(painted.length).toBeGreaterThan(5);
+  // Split-view pills are monochrome now; keep every remaining coloured feature and its protection.
+  expect(painted.map(r => r.selector)).toEqual(expect.arrayContaining([
+    ".fl-dot", ".sd.ok", ".provider-track i.warn, .provider-track i.bad", ".ub i", ".ub i.warn",
+  ]));
   expect(painted.flatMap(r => r.selector.split(",").map(s => s.trim())).filter(s => !marks.some(m => s.startsWith(m)))).toEqual([]);
 });

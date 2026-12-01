@@ -244,14 +244,14 @@ test("split_view_hides_title_and_team_counts_until_sessions_are_ready", async ()
   const leadPane = within(grid.getByRole("group", { name: lead.title }));
   const total = "2 phiên đang hoạt động cùng lúc";
   const team = "1 worker";
-  expect.soft(grid.queryByText(total), "numeric title while loading").toBeNull();
+  expect.soft(grid.queryByLabelText(total), "numeric title while loading").toBeNull();
   expect.soft(leadPane.queryByText(team), "team count while loading").toBeNull();
   await act(async () => { pending.reject("[io] Could not read saved sessions"); });
-  expect.soft(grid.queryByText(total), "numeric title after failure").toBeNull();
+  expect.soft(grid.queryByLabelText(total), "numeric title after failure").toBeNull();
   expect.soft(leadPane.queryByText(team), "team count after failure").toBeNull();
 
   await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: "Thử lại" }));
-  expect(grid.getByText(total)).toBeVisible();
+  expect(grid.getByLabelText(total)).toBeVisible();
   expect(leadPane.getByText(team)).toBeVisible();
 });
 

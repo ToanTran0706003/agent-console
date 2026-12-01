@@ -14,7 +14,7 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { teamCounts } from "../sidebar/status";
 import { GridPane } from "./GridPane";
-import { filterGrid, GRID_FILTERS, GRID_PAGE, gridColumns, type GridFilter } from "./layout";
+import { filterGrid, GRID_FILTERS, GRID_PAGE, gridColumns, gridColumnsFor, type GridFilter } from "./layout";
 import "./grid.css";
 
 /** How long a burst of events of a session is waited out before its pane reads it again. */
@@ -100,6 +100,16 @@ export function SplitView() {
   const [limit, setLimit] = useState(GRID_PAGE);
   const [pageHost, setPageHost] = useState(hostId);
   const section = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const node = section.current;
+    if (!node) return;
+    const measure = () => setWidth(Math.max(0, node.clientWidth - 32));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const focusId = useRef<string | null>(null);
   // the ring sits on a session (so it stays on it when the panes change places); `index` is where it goes when that session leaves
   const [cursor, setCursor] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
@@ -135,7 +145,7 @@ export function SplitView() {
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const answered = useRef(new Set<string>());
 
-  const columns = gridColumns(visible.length);
+  const columns = width > 0 ? gridColumnsFor(visible.length, width) : gridColumns(visible.length);
   const found = cursor.id === null ? -1 : visible.findIndex(s => s.id === cursor.id);
   const index = Math.max(0, Math.min(found >= 0 ? found : cursor.index, visible.length - 1));
   const current: Session | undefined = visible[index];
@@ -194,18 +204,24 @@ export function SplitView() {
   return (
     <section ref={section} className="split" aria-label={t("sidebar.splitView")}>
       <div className="gbar">
-        <div className="gcount">
-          <Icon name="terminal" size={16} />
-          <span>{sessionsReady ? t("grid.title", { n: counts.all }) : t("sidebar.splitView")}</span>
+        <div className="gcount" aria-label={sessionsReady ? t("grid.title", { n: counts.all }) : undefined}>
+          <span>{t("look12.title")}</span>
+          {sessionsReady ? <b>{counts.all}</b> : null}
         </div>
         <div className="gfs">
           {GRID_FILTERS.map(f => (
             <button key={f} type="button" className={`btn btn-ghost btn-xs gf${filter === f ? " on" : ""}`} aria-pressed={filter === f} onClick={() => choose(f)}>
-              {f === "all" ? null : <i className={`d ${f}`} aria-hidden="true" />}
               {t(`grid.${f}`)} {sessionsReady && <b>{counts[f]}</b>}
             </button>
           ))}
         </div>
+        <span className="gkey-hints" aria-hidden="true">
+          <span className="gkey"><kbd className="kbd">J K</kbd><span className="gkey-word">{t("look12.keySelect")}</span></span>
+          <span className="gkey"><kbd className="kbd">A</kbd><span className="gkey-word">{t("look12.keyAllow")}</span></span>
+          <span className="gkey"><kbd className="kbd">D</kbd><span className="gkey-word">{t("look12.keyDeny")}</span></span>
+          <span className="gkey"><kbd className="kbd">R</kbd><span className="gkey-word">{t("look12.keyReply")}</span></span>
+          <span className="gkey"><kbd className="kbd">O</kbd><span className="gkey-word">{t("look12.keyOpen")}</span></span>
+        </span>
         <Tooltip content={t("grid.keys")}><button type="button" className="btn btn-ghost btn-icon-sm gkeyb" aria-label={t("grid.shortcuts")} onClick={() => flash(t("grid.keys"))}>
           <Icon name="info" size={16} />
         </button></Tooltip>
