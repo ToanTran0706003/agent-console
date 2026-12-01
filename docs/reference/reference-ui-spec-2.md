@@ -1,13 +1,15 @@
-# Orca desktop UI spec, part 2 (areas not covered by part 1)
+# Reference-app desktop UI spec, part 2 (areas not covered by part 1)
 
-Companion to `~/.claude/dossiers/trial/2026-11-16-quantity-truncate-1e21/orca-ui-spec.md`; nothing from there is repeated.
+> Naming: `Ref`, `REF_` and `ref` stand for the reference app's own name wherever it is part of its identifiers, commands, paths or quoted UI copy. The prose says "the reference app".
+
+Companion to `reference-ui-spec.md` (same folder); nothing from there is repeated.
 Source: the installed renderer (`out/renderer/assets`: `NativeChatComposer-DaOab8pp.js`, `StatusBar-Bob0zLXo.js`,
 `StatusIndicator-*.js`, `worktree-status-*.js`, `WorktreeJumpPalette-*.js`, `QuickOpen-*.js`, `AiVaultPanel-*.js`,
 `Settings-*.js`, `useSettingsNavigationMetadata-*.js`, `App-CvjMampp.js`, `client-*.css`) and `out/shared/*.js`
 (`default-global-settings.js`, `keybindings/definitions-core-*.js`, `ui-language.js`, `ui-locale.js`,
 `status-bar-defaults.js`, `notification-settings-defaults.js`, `native-chat/native-chat-idle-stop.js`).
-Read on 16/11/2026. Two i18n key families exist: `auto.components.*` (in `orca-strings.txt`) and plain keys such as
-`components.native-chat.*`, `settings.*`, `sidebar.agentSummary.*` (extracted to `orca-strings-nonauto.txt`, 4,362 pairs).
+Read on 16/11/2026. Two i18n key families exist: `auto.components.*` and plain keys such as
+`components.native-chat.*`, `settings.*`, `sidebar.agentSummary.*`.
 Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl on Windows/Linux and ⌘ on macOS.
 
 ---
@@ -30,7 +32,7 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
   expand (Mod+Shift+Enter), get a custom title ("Pane title", "Set Title…").
 - **Terminal right-click menu**, in order: Copy · Paste · Copy Context · (Quick Commands ▸ "Add Quick Command…", "No quick commands", Global) ·
   Split Terminal Right · Split Terminal Down · Expand Pane / Collapse Pane · Equalize Pane Sizes · Set Title… · Clear Screen ·
-  **Fork Agent Session…** · Copy Session ID · Copy Orca Session ID · Copy Pane ID · Close Pane. The order is partly **(inferred)**.
+  **Fork Agent Session…** · Copy Session ID · Copy Ref Session ID · Copy Pane ID · Close Pane. The order is partly **(inferred)**.
 - **Leading icon on the tab** (`TerminalTabLeadingIcon`):
   - When there is an unread completion, the icon is amber (`size-3 text-amber-500 drop-shadow-sm`) with aria label **"Unread agent completion"**.
   - Otherwise it shows the live status glyph (see 1.5).
@@ -72,7 +74,7 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
 - **Interrupted / limit states**:
   - "Continue" ("Continue, and the agent first checks whether its last step finished.").
   - Usage-limit actions: "Continue this chat without waiting:" **Continue Now**, **Switch Account**, **Add Account…**,
-    "Orca will continue this chat at {time}." / "Don't continue".
+    "Ref will continue this chat at {time}." / "Don't continue".
 - Scroll helpers: **"Jump to latest"**, "New" marker plus the announcement "New messages arrived while you were away", "Load earlier messages".
 - **Message rail** ("Your messages") along the edge: one marker per prompt; hover previews it, click jumps to it.
 - Empty / sign-in states: "Loading chat", "Sign in to {agent} to start chatting".
@@ -82,7 +84,7 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
 - **Pickers inside the text**:
   - `@` opens a file mention ("Loading files...", "No matching files").
   - `/` opens a command and skill menu, with sections **"Commands"** and **"Skills"**. Skill scope tags: Project / Personal / Built-in / Plugin.
-    Orca-native commands include /fork, /btw (side chat), /resume ("Open Agent Session History"), /goal, /clear, /compact, /model, /effort, /plan.
+    Reference-native commands include /fork, /btw (side chat), /resume ("Open Agent Session History"), /goal, /clear, /compact, /model, /effort, /plan.
     Agent-owned commands pass through to the agent.
 - **Attachments**:
   - Paperclip button **"Attach file"**, drag-drop ("Drop to attach to this chat" / "…this message"; subtitle "Files are added to your message as paths the agent can read."), paste.
@@ -177,7 +179,7 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
 - **Checks panel** (git; "PR Checks" for folder workspaces):
   - PR header + "More PR actions" (merge, close/reopen, "Link another PR", Delete Workspace; stack merge "Queue through #{pr}"), "Refresh".
   - Lists: "Failed jobs", Jobs, Annotations, "Log excerpt" (Copy), "Open check details", "No checks configured".
-  - Auto-refresh while open: "Orca will refresh checks while this panel stays open."
+  - Auto-refresh while open: "Ref will refresh checks while this panel stays open."
   - **Fix With AI** ("Inspect details or start an AI fix pass.").
   - Comments: Timeline / Grouped, Reply, Resolve / Unresolve, "Mark author as bot", **"Queue for agent"** / Queued,
     **"Resolve {n} Comments With AI"**, "Send unresolved {n} comments".
@@ -248,10 +250,10 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
      Auto "Stay awake while an agent is working" / Off "Allow normal system sleep behavior". Setting `keepComputerAwakeWhileAgentsRun` defaults to false.
   4. Skill updates ("Updating skills", "Skills need attention").
   5. **Chats to resume** ("{n} chats to resume"; tooltip "Open interrupted chats available to resume"), one per host.
-  6. **App update** ("Orca v{x} downloading… {p}%", "Update ready", "Update failed").
+  6. **App update** ("Ref v{x} downloading… {p}%", "Update ready", "Update failed").
   7. **Pet** (experimental, off).
   8. **Resource Manager**: CPU / memory / sessions / workspace disk.
-     - Popover rows: Orca → repo → workspace → sessions, with "Kill session", "Restart", "Resume workspace", "Delete workspace", "Clean up workspaces".
+     - Popover rows: Ref → repo → workspace → sessions, with "Kill session", "Restart", "Resume workspace", "Delete workspace", "Clean up workspaces".
      - Contains the **Space** panel (Beta): "Scan" workspace sizes. Its manager page shows Name/Size/State columns, "Show only deletable workspaces",
        keep-reasons ("Keep: main", "Keep: unsaved edits", "Keep: active", "Keep: changed files"), and "Delete selected".
   9. **Ports** ("{n} workspace · {m} external"; rows Open in Browser / Stop Process / Go to Worktree).
@@ -268,11 +270,11 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
 
 - **Sidebar groups and pages**, in order:
   - **AI Capabilities**: Agents · AI Provider Accounts ("Optional") · Orchestration · Linear (if connected) · Computer Use · Voice.
-  - **Set Up**: Orca Account · Onboarding checklist · General · Workspace Cleanup · Integrations · Mobile.
+  - **Set Up**: Ref Account · Onboarding checklist · General · Workspace Cleanup · Integrations · Mobile.
   - **Workflows**: Automations · Artifacts · Share Skills · Agent Session Search · Git & Source Control · Task Sources · Terminal · Quick Commands · Browser ·
     Mobile Emulator · Floating Workspace.
   - **Interface**: Appearance · Chat UI · Input & Editing · Notifications · Shortcuts · Stats & Usage.
-  - **Remote Hosts**: SSH Hosts · Remote Orca Servers.
+  - **Remote Hosts**: SSH Hosts · Remote Ref Servers.
   - **Privacy & Security**: macOS Permissions · Privacy & Telemetry.
   - **Advanced**. **Experimental** (+ Plugins).
   - Then **Projects** (per-repo pages; "No projects added yet.").
@@ -287,7 +289,7 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
     Inline visuals, Link previews, Opened pull requests, Turn diffs, CI result lines, Turn activity, Scroll to latest when sending, Mark new messages when returning.
   - Appearance: Text size, Code text size, Font family ("Same as IDE font"), Contrast (Softer…Sharper), Width (Comfortable/Wide/Full), "Match terminal interface".
 - **General → Workspaces**: Workspace directory, **Nest workspaces** (on), Default project runtime, Open in apps, Tab order, Auto save, Preview tabs, Confirmations,
-  Command line (Orca CLI), Agent skill, About / "Check for updates".
+  Command line (Ref CLI), Agent skill, About / "Check for updates".
 - **Git & Source Control**: branch prefix (git-username / custom / none), auto-rename branch from work (on), base refs, **Source Control AI**
   (commit-message agent + model + custom prompt; recipes "Save as default for all repositories").
 - **Notifications**: "Enable notifications" (on), Agent task complete (on), Agent needs input (on), Terminal bell (off), Suppress while focused (on),
@@ -295,11 +297,11 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
   - Notification sound: System Default · Sonar · Clack · Thump · Blop · Blip · Ding · Two Tone · Bong · Beep, or a custom file. Volume 100. "Send test notification".
 - **SSH Hosts**: "Add SSH target" form (Label, "Host or alias *", Port, Username, Identity file, Jump Host, Proxy Command,
   "Reuse SSH connection for faster setup"), "Import from SSH config", "Test connection".
-  **Remote Orca Servers**: pair another Orca runtime ("Its sessions keep running there when this computer sleeps").
+  **Remote Ref Servers**: pair another reference-app runtime ("Its sessions keep running there when this computer sleeps").
 - **Appearance**:
   - **Theme** System (default) / Light / Dark, Editor theme (light/dark, "Same as app theme"), **Language**, UI zoom, IDE font, App icon.
-  - Window & sidebar: "Titlebar app name" ("Show Orca in the titlebar."), "Minimize to tray on close", Sidebar tint, Workspace card layout,
-    Show tasks / automations / Orca Mobile buttons.
+  - Window & sidebar: "Titlebar app name" ("Show Ref in the titlebar."), "Minimize to tray on close", Sidebar tint, Workspace card layout,
+    Show tasks / automations / Ref Mobile buttons.
   - Status bar toggles per item. Usage % used/remaining.
 - **Shortcuts**: a searchable list grouped as Global · Tabs · Tab Navigation · Quick Commands · Browser · Editors · File Explorer · Settings · Terminal Panes · Chat.
   Rebindable, plus a keybindings file. Key defaults (Win): Mod+K palette, Mod+P file, Mod+N create, Mod+B / Mod+L sidebars, Mod+Shift+E/F/G Explorer/Search/SC,
@@ -320,7 +322,7 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
   - It stops idle *completed background* agent terminals and resumes them when opened.
   - The public docs call it "Hibernate after"; the shipped UI says **Sleep**.
 - **Chat idle stop** (separate, on by default): Chat UI agents stop after 30 idle minutes.
-  - After a restart, the status-bar segment "{n} chats to resume" shows. Its tooltips are "Restoring interrupted chats and asking them to carry on…" and "Chats Orca resumed after the restart."
+  - After a restart, the status-bar segment "{n} chats to resume" shows. Its tooltips are "Restoring interrupted chats and asking them to carry on…" and "Chats Ref resumed after the restart."
     The setting `nativeChatResumeWorkOnRestart` is on.
 - **VM workspaces**: "Suspend VM" / "Resume VM", hint "Asleep to save cost. Opening the workspace wakes it."
 - **Usage tracking**: see §5. Also:
@@ -334,8 +336,8 @@ Anything not read directly from code is marked **(inferred)**. "Mod" means Ctrl 
 
 - **Title bar** (`.titlebar`): 36 px, `bg-titlebar`, bottom border, draggable. Left to right:
   1. macOS traffic-light pad.
-  2. **Orca logo** button (aria "Application menu"; on Windows it is the app menu) **(Windows behaviour inferred)**.
-  3. App name **"Orca"** (right-click "Hide App Name"; setting `showTitlebarAppName` on).
+  2. **Reference-app logo** button (aria "Application menu"; on Windows it is the app menu) **(Windows behaviour inferred)**.
+  3. App name **"Ref"** (right-click "Hide App Name"; setting `showTitlebarAppName` on).
   4. **Toggle sidebar** button.
   5. **Go back** / **Go forward** (worktree history).
   6. Workspace header region (`border-l px-3`, name/branch) and the tab strip (`titlebar-tabs`, "Collapse pane").

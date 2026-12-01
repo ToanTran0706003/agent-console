@@ -88,7 +88,7 @@ test("System follows languagechange live but an explicit choice ignores it and u
 test("palette language action switches strings and persists (D4)", async () => {
   const { api } = renderWithApi(<App />);
   await screen.findByText("Xem song song");
-  await userEvent.click(screen.getByRole("button", { name: /Tìm phiên/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^Lệnh\s*Ctrl\+K$/ }));
   await userEvent.click(screen.getByRole("option", { name: /Chuyển sang tiếng Anh/ }));
   expect(await screen.findByText("Split view")).toBeInTheDocument();
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
@@ -137,10 +137,11 @@ test("saved settings apply on start: language, theme and collapsed sidebar", asy
 });
 
 // S-GL-2, S-SH-1
-test("titlebar opens Settings and Appearance saves each theme choice", async () => {
+test("the sidebar opens Settings and Appearance saves each theme choice", async () => {
   const { api, user } = renderWithApi(<App />);
-  const titlebar = await screen.findByRole("banner");
-  await user.click(within(titlebar).getByRole("button", { name: "Cài đặt" }));
+  // M20-T27: Settings left the title bar; its button is the sidebar's
+  const sidebar = await screen.findByRole("navigation", { name: "Thanh bên" });
+  await user.click(within(sidebar).getByRole("button", { name: "Cài đặt" }));
   await user.click(await screen.findByRole("button", { name: "Giao diện" }));
   const themes = await screen.findByRole("radiogroup", { name: "Chủ đề" });
   await user.click(within(themes).getByRole("radio", { name: "Sáng" }));
@@ -154,9 +155,9 @@ test("titlebar opens Settings and Appearance saves each theme choice", async () 
 });
 
 // S-SB-1
-test("search pill opens the palette; Split view and Settings switch the view", async () => {
+test("the Command button opens the palette; Split view and Settings switch the view", async () => {
   const { user } = renderWithApi(<App />);
-  await user.click(await screen.findByRole("button", { name: /Tìm phiên/ }));
+  await user.click(await screen.findByRole("button", { name: /^Lệnh\s*Ctrl\+K$/ }));
   expect(useUi.getState().paletteOpen).toBe(true);
   await user.click(screen.getByRole("button", { name: "Xem song song" }));
   expect(useUi.getState().view).toBe("grid");

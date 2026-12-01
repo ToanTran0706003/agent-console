@@ -28,6 +28,10 @@ function slowPreview(fake: FakeApi): FakeApi {
  * `?scenario=watchdog` adds build-box with watchdog findings, a session over its CPU limit and a frozen session (M13-T23).
  * `?scenario=placement` adds build-box, each host's load with one suggestion, and dev servers with owners (M14-T17).
  * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
+ * `?scenario=stats-loading` and `stats-error` turn the Claude usage switch on and hold or refuse its scan (Settings › Thống kê).
+ * `?scenario=stats-empty` has no project and no session, with the app already set up, so Settings › Thống kê shows its first-run state.
+ * `?scenario=db-envs` (M20-T19) lists a PROD, a STAGING, a development and an unnamed connection, one in each status: connected, not connected, failed.
+ * `?scenario=db-loading` never answers the status read (the working glyph); `?scenario=db-none` has no connection.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
@@ -73,6 +77,21 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
       return databases(connectionId);
     };
   }
+  // M20-T19: the connection list of the review pictures. Preview only; the statuses are the fake's own answers, replaced.
+  if (scenario === "db-envs" && seed.dbConnections[0] && seed.dbConnections[1]) {
+    const [production, local] = seed.dbConnections;
+    seed.dbConnections.push(
+      { ...production!, id: "db-staging", name: "Kho bán hàng (staging)", environment: "staging", write_enabled: false },
+      { ...local!, id: "db-reports", name: "Báo cáo nội bộ", environment: "none", write_enabled: false },
+    );
+    for (const id of ["db-staging", "db-reports"]) seed.dbCatalog.set(id, seed.dbCatalog.get(production!.id)!);
+    fake.dbConnectionStatus = async () => [
+      { id: "db-production", status: "connected" }, { id: "db-staging", status: "idle" },
+      { id: "db-local", status: { failed: { kind: "connect" } } }, { id: "db-reports", status: "idle" },
+    ];
+  }
+  if (scenario === "db-loading") fake.dbConnectionStatus = () => new Promise(() => {});
+  if (scenario === "db-none") { seed.dbConnections = []; seed.dbCatalog.clear(); }
   if (scenario === "onboarding") seed.settings.onboarding_done = false;
   // M19-T07: two pictures and a text file to attach with "Đính kèm file", drawn here so the preview needs no file.
   if (scenario === "images") {
@@ -209,6 +228,14 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     (seed.filesBySession["s-run"] ??= {})["Tài liệu/ẢNH ĐẶT HÀNG Ỡ.md"] = "# ĐẶT LẠI MẪU\n\nỔn định Ứng dụng: Ẩn Ấn phẩm\n";
     seed.gitStatusBySession["s-run"]?.files.push({ path: "Tài liệu/ẢNH ĐẶT HÀNG Ỡ.md", index: "?", worktree: "?", renamed_from: null });
   }
+  // M20-T18: the Stats pane's two unsteady states for the review pictures, with the Claude switch already on: the scan never answers, or is refused.
+  if (scenario === "stats-loading" || scenario === "stats-error") {
+    seed.settings.usage = { ...seed.settings.usage, claude_enabled: true };
+    fake.usageStats = scenario === "stats-loading"
+      ? () => new Promise(() => {})
+      : async () => { throw new Error("[io] Cannot read the Claude usage folder: access is denied (os error 5)"); };
+  }
+  if (scenario === "stats-empty") { seed.projects = []; seed.sessions = []; }
   if (scenario === "error") {
     seed.appInfo.claude_version = null; seed.appInfo.git_version = null;
     for (const s of seed.sessions.slice(0, 3)) s.state = "error";

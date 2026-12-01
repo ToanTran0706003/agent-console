@@ -2,7 +2,7 @@ import { useImperativeHandle, useLayoutEffect, useRef, type MutableRefObject, ty
 import { autocompletion, closeCompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, toggleComment } from "@codemirror/commands";
 import { PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
-import { bracketMatching, defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { bracketMatching, defaultHighlightStyle, HighlightStyle, syntaxHighlighting, type TagStyle } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
@@ -37,8 +37,26 @@ function queryShortcut(event: KeyboardEvent): "statement" | "all" | "explain" | 
 // On Windows Ctrl+Enter belongs to the query shortcuts, including when they yield to IME.
 const editorKeymap = defaultKeymap.map(binding =>
   binding.key === "Mod-Enter" ? { ...binding, key: undefined, mac: "Cmd-Enter" } : binding);
-const sqlHighlight = HighlightStyle.define(defaultHighlightStyle.specs.map(spec =>
-  typeof spec.color === "string" ? { ...spec, color: `color-mix(in srgb, ${spec.color} 42%, var(--foreground))` } : spec));
+/**
+ * The editor draws code in greys only (S-VI-1, S-VI-13): keywords in `--foreground` at weight 600, strings and numbers in
+ * `--muted-foreground`, comments in `--meta-foreground`, everything else in `--foreground`. The styles are CodeMirror's own, so the
+ * tags are found by their default colour: `tags` live in `@lezer/highlight`, which ARCHITECTURE §1 does not list. `found` names the
+ * roles that were seen; the test fails when one is missing, so a change of CodeMirror's palette cannot silently drop a style.
+ */
+const DEFAULT_COLOUR_ROLE = { "#708": "keyword", "#a11": "string", "#164": "number", "#940": "comment" } as const;
+type Role = (typeof DEFAULT_COLOUR_ROLE)[keyof typeof DEFAULT_COLOUR_ROLE];
+export function greySqlStyle(specs: readonly TagStyle[]): { specs: TagStyle[]; found: Set<Role> } {
+  const found = new Set<Role>();
+  const greyed = specs.map((spec): TagStyle => {
+    if (typeof spec.color !== "string") return spec;
+    const role = (DEFAULT_COLOUR_ROLE as Record<string, Role | undefined>)[spec.color];
+    if (role) found.add(role);
+    const color = role === "string" || role === "number" ? "var(--muted-foreground)" : role === "comment" ? "var(--meta-foreground)" : "var(--foreground)";
+    return role === "keyword" ? { ...spec, color, fontWeight: "600" } : { ...spec, color };
+  });
+  return { specs: greyed, found };
+}
+const sqlHighlight = HighlightStyle.define(greySqlStyle(defaultHighlightStyle.specs).specs);
 const errorMark = Decoration.mark({ class: "db-sql-error" });
 const errors = StateField.define<DecorationSet>({
   create: () => Decoration.none,

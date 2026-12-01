@@ -96,7 +96,8 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
             <span className="account-title">{email}</span><span className="settings-description">{provider === "claude" && needsSignIn ? t("accounts.signInNeeded") : detail}</span>
           </button>
           <div className="account-actions">
-            {a.source === "orca" && <span className="badge badge-secondary">{t("accounts.import.badge")}</span>}
+            {/* a status beside real buttons: plain muted text with a glyph, never a filled chip (M20-T18) */}
+            {a.source === "orca" && <span className="badge account-linked"><Icon name="link" size={12} />{t("accounts.import.badge")}</span>}
             {needsReauth && <span className="badge badge-destructive">{t("accounts.codex.needsReauth")}</span>}
             {a.is_default && <span className="badge badge-outline">{t("accounts.active")}</span>}
             <Tooltip content={again}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={again} disabled={disabled || !installed} onClick={() => void run(() => useAccounts.getState().login(provider, a.id))}>

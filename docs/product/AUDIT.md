@@ -4,7 +4,7 @@ Audited on 2026-11-16 against `docs/design/mockup.html` (about 3,700 lines, fake
 
 **Sources**
 - Control-by-control inventory: [`mockup-inventory.md`](mockup-inventory.md). It counts about 250 controls, of which about 116 were placeholders before the 16/11 redesign.
-- Orca comparison: [`../design/ORCA_PARITY.md`](../design/ORCA_PARITY.md).
+- Reference-app comparison: [`../design/REFERENCE_PARITY.md`](../design/REFERENCE_PARITY.md).
 
 **Decisions**
 - **Build**: in v1, with the SPEC id and the milestone.
@@ -46,7 +46,7 @@ The mockup was a throwaway HTML file. Port its look (tokens, spacing, components
 
 | Mockup element | Decision |
 |---|---|
-| Whole dialog (1:1 with Orca) | Build S-CW-*, M2-T06 |
+| Whole dialog (1:1 with the reference app) | Build S-CW-*, M2-T06 |
 | "Agent team" option | **Drop**: no multi-role orchestration in v1. Claude Code's own subagents show as tool runs |
 | Tabs Smart / ticket source / Branch / Name | Build Smart / Branch / Name; **Later**: ticket-source tab (needs GitHub/Linear) |
 | Creature names, first-message rename | Build S-CW-6/9 |

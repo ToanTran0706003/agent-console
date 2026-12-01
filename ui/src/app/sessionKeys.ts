@@ -19,7 +19,7 @@ function sessionCards(container: ParentNode | null) {
 }
 
 /** Show a session. Its message box is keyed by session, so the one holding the cursor is gone after the switch: the new one gets the cursor. */
-function showSession(id: string) {
+export function showSession(id: string) {
   const typing = document.activeElement?.matches(COMPOSER);
   flushSync(() => useUi.getState().openSession(id)); // mount the new box now, so it can take the cursor in this same key press
   if (typing) document.querySelector<HTMLTextAreaElement>(COMPOSER)?.focus();
