@@ -26,6 +26,8 @@ const term = vi.hoisted(() => ({
   attachCustomKeyEventHandler: vi.fn(),
   focus: vi.fn(),
   reset: vi.fn(),
+  clearTextureAtlas: vi.fn(),
+  refresh: vi.fn(),
   paste: vi.fn(),
   options: {},
   registerLinkProvider: () => ({ dispose() {} }), parser: { registerOscHandler: vi.fn((_id: number, _handler: (data: string) => boolean) => ({ dispose: vi.fn() })), registerCsiHandler: vi.fn(() => ({ dispose: vi.fn() })) },
@@ -80,6 +82,26 @@ beforeEach(() => {
 const terminalSession = (partial: Partial<Session> = {}) => mkSession({ id: "s1", mode: "terminal", ...partial });
 const exitItem = (seq: number, code: number | null): TranscriptItem => ({ seq, at: "t", event: { type: "exited", code } });
 
+// S-VI-17: the first mount must await the Vietnamese subset; a disposed mount must not clear the atlas.
+test("terminal_redraws_after_bundled_font_loads", async () => {
+  const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+  let finish!: () => void;
+  const load = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+  try {
+    const first = renderWithApi(<TerminalView session={terminalSession()} />);
+    await waitFor(() => expect(load).toHaveBeenCalledExactlyOnceWith('13px "JetBrains Mono"', "aĂẪ"));
+    expect(term.clearTextureAtlas).not.toHaveBeenCalled();
+    first.unmount();
+    renderWithApi(<TerminalView session={terminalSession()} />);
+    await act(async () => finish());
+    await waitFor(() => expect(term.clearTextureAtlas).toHaveBeenCalledTimes(1));
+    expect(load).toHaveBeenCalledTimes(1);
+  } finally {
+    if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
+    else Reflect.deleteProperty(document, "fonts");
+  }
+});
 // S-RS-18: the existing xterm mock exposes its writable options, as the GPU mock does.
 test("root_style_change_without_colour_change_keeps_the_theme", async () => {
   renderWithApi(<TerminalView session={terminalSession()} />);
@@ -151,14 +173,14 @@ test("the terminal has 10 000 lines of scrollback, the app's monospace font and 
       fontSize: 13,
       fontWeight: 400,
       fontWeightBold: 700,
-      lineHeight: 1,
+      lineHeight: 1.2,
       cursorStyle: "block",
       cursorBlink: false,
       scrollSensitivity: 1,
       fastScrollSensitivity: 5,
       scrollOnUserInput: true,
       minimumContrastRatio: 4.5,
-      fontFamily: "Cascadia Mono, Consolas, monospace",
+      fontFamily: '"JetBrains Mono", monospace',
       theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc", cursorAccent: "#000000" }),
     }),
   );
@@ -338,7 +360,7 @@ test("settings map to xterm and update the live instance without reopening the p
     fast_scroll_sensitivity: 8, scroll_on_input: false, word_separator: "/", min_contrast: 7,
     color_overrides: { background: "#123456" }, padding_x: 8, padding_y: 4 };
   act(() => useSettings.getState().set({ ...api.seed.settings, terminal: block }));
-  await waitFor(() => expect(term.options).toMatchObject({ fontSize: 18, fontFamily: "Consolas", fontWeight: 500, fontWeightBold: 600,
+  await waitFor(() => expect(term.options).toMatchObject({ fontSize: 18, fontFamily: '"Consolas", "JetBrains Mono", monospace', fontWeight: 500, fontWeightBold: 600,
     lineHeight: 1.5, cursorStyle: "bar", cursorBlink: true, scrollback: 25000, scrollSensitivity: 2, fastScrollSensitivity: 8,
     scrollOnUserInput: false, wordSeparator: "/", minimumContrastRatio: 7, theme: expect.objectContaining({ background: "#123456" }) }));
   expect(Terminal).toHaveBeenCalledTimes(1);

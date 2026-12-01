@@ -6,6 +6,7 @@ import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { AvailableShells } from "../bindings/AvailableShells";
+import type { FontInfo } from "../bindings/FontInfo";
 import type { BackgroundError } from "../bindings/BackgroundError";
 import { BACKGROUND_CHECKER, BACKGROUND_GRADIENT, BACKGROUND_ANIMATED } from "../test/backgroundFixtures";
 import type { PtyAttach } from "../bindings/PtyAttach";
@@ -2098,6 +2099,11 @@ export class FakeApi implements Api {
   }
 
   availableShells: AvailableShells = { windows_powershell: true, powershell7: true, git_bash: true, cmd: true };
+
+  async fontsInstalled(): Promise<FontInfo[]> {
+    this.log("fontsInstalled");
+    return structuredClone(this.seed.fonts);
+  }
 
   async terminalAvailableShells(): Promise<AvailableShells> {
     this.log("terminalAvailableShells");

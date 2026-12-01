@@ -192,6 +192,7 @@
 .chip-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 var(--space-1); border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); font: 500 11px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
 .chip-count.ncount { background: var(--primary); color: var(--primary-foreground); }
 .kbd { display: inline-flex; align-items: center; justify-content: center; height: 18px; min-width: 18px; padding: 0 var(--space-1h); border: 1px solid var(--kbd-border); border-radius: 4px; background: var(--kbd-bg); color: var(--muted-foreground); font: 500 11px/16px var(--font-mono); white-space: nowrap; }
+:is(.btn-default, .btn-destructive) .kbd { color: inherit; background: transparent; border-color: color-mix(in srgb, currentColor 40%, transparent); }
 .section-label { padding-top: 2px; color: var(--meta-foreground); font: 500 11px/16px var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
 
 .tabs { display: inline-flex; align-items: stretch; height: var(--h-md); padding: 0; border-bottom: 1px solid var(--border); background: transparent; }

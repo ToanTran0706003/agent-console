@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@xterm/xterm", () => ({
   Terminal: Object.assign(vi.fn(function (_options: ITerminalOptions) {
     return {
-      cols: 80, rows: 24, options: {}, loadAddon() {}, open() {}, write() {}, dispose() {}, clearSelection() {},
+      cols: 80, rows: 24, options: {}, loadAddon() {}, open() {}, write() {}, dispose() {}, clearTextureAtlas() {}, clearSelection() {},
       focus: mocks.focus, attachCustomKeyEventHandler: mocks.keyHandler, onData() {},
       onSelectionChange: mocks.selectionChange, getSelection: mocks.getSelection,
       registerLinkProvider: mocks.fileProvider,

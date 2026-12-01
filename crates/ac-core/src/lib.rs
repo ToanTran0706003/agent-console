@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod error;
 pub mod events;
 pub mod files;
+pub mod fonts;
 pub mod git;
 pub mod health;
 pub mod hosts;

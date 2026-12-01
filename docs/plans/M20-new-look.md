@@ -1126,6 +1126,12 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
 
 ### Task M20-T13 (U): New session dialog, palette, onboarding, confirm dialogs
 
+> VERIFIED NOTE (01/12/2026): CEO round 1 `work/ceo-phong-cach/m20-t13-review-r1.md` requested N1–N4; round 2 `work/ceo-phong-cach/m20-t13-review-r2.md` APPROVED product `045c32bc`. Clean final focused run: 46/46 files, 511/511 tests PASS (72.82s), typecheck 0. Earlier full UI-only check at `ee8a7971`: 303/303 tracked files, 3753 tests PASS (188.97s), scripts 18 PASS, TRACE 323; final full check after review fixes belongs to the CEO UI gate, not claimed here. All 120 round-1 font-ready photos and 40 round-2 crops personally viewed; 1440/960, vi/en, light/dark, with round-1 forced-colour/mode-focus coverage. Round-2 chip contrast is at least 7.725:1; 0 JS errors, no horizontal overflow. RED, clean GREEN4, excluded overlapping runs and code/copy/UX self-reviews: `work/m20c/t13-dev.md`, `t13-review-r2.md`. Extra paths required by review: shared `ui/src/ui/primitives.css` fixes Create/Permission key chips once; `ui/src/i18n/vi.ts` and `en.ts` remove three unused delete keys; `ui/src/app/sessionKeys.test.tsx` follows dialog names with all safety/focus assertions retained. Worktree sessions say Delete session/Xoá phiên; folder sessions say Remove session/Gỡ phiên and preserve the folder. Native IME/screen-reader speech/real app/WSL/SSH/agent CLIs were not tested. No Rust or new dependency.
+
+> NOTE (30/11/2026 caller integration): extra path `ui/src/app/sessionKeys.test.tsx` updates only three exact delete-button selectors after the required explicit action label becomes "Xoá phiên". The confirmation, pending-deletion and focus-restoration assertions remain; the exact task verification first failed at all three selectors. Other "Xoá" actions, including account removal, are unchanged.
+
+> NOTE (CEO ruling 30/11/2026 20:39, BOARD): UI-only preview A. A git project shows the known worktree root plus `/…`, never a predicted slug or unique leaf. The existing Tooltip says `look13.whereHint` (vi: "Phiên có thư mục riêng trong {root}; tên thư mục được đặt khi tạo."; en: "The session gets its own folder in {root}; the folder is named when it is created."). Folder projects show their exact folder with no unknown leaf or explanatory tooltip. Branch comes from the current BranchPlan only while a name or branch is entered; stale plans never carry across host/field changes. No Rust change or automatic remote preflight. Local CLI versions come from AppInfo; remote versions stay explicitly unknown. Existing Modal confirmations and onboarding keep their behavior; the single-session delete action becomes "Xoá phiên" / "Delete session".
+
 > NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (dialog Back). T03 does not add a variant.
 
 > NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The create button's chip hard-codes `Ctrl Enter` (`CreateWorktreeDialog.tsx:407`). Write `Ctrl+Enter`.
@@ -1154,12 +1160,12 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   - shortcut keys as `.kbd` on the right.
 - **Onboarding and confirm dialogs** use the T03 primitives. A destructive confirm button names the action ("Xoá phiên", "Dừng cả nhóm"), never "Có" / "Không".
 
-- [ ] **Failing tests** (`// S-VI-4`, `// S-VI-5`, `// S-VI-8`):
+- [x] **Failing tests** (`// S-VI-4`, `// S-VI-5`, `// S-VI-8`):
   - `create_shows_where_the_session_lives`;
   - `create_mode_is_chat_or_terminal`;
   - `palette_marks_selected_option`;
   - `confirm_buttons_name_the_action`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/create src/features/palette src/features/onboarding src/features/sidebar src/app`
   - `npm run check`
 
@@ -1347,6 +1353,18 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 ---
 
 ### Task M20-T23 (U+R): Font picker with Vietnamese first
+
+> VERIFIED NOTE (01/12, CEO reviews and probes accepted 09:23): `work/ceo-phong-cach/m20-t23-review-r1.md` and `m20-t23-review-r2.md` reviewed the Rust and UI. Product `e3091841` fixes popup heading/scrollbar clicks saving unfinished text: observed RED saving `o`, then fonts GREEN 2 files/24 tests and CEO real 8 px scrollbar probes PASS (track and thumb scroll, draft/focus/list retained without saving; option selection still saves). Main `150beb07` is integrated by merge `084802e2`, keeping T10 reduced-motion cursor/minimum contrast 4.5 and T23 fontStack. Its new T10 fixture needed `clearTextureAtlas` (`a82294d5`): first integrated run exposed 19 unhandled rejections; clean rerun passed 108 files/1215 tests in 129.49 s with no errors, plus typecheck and TRACE check. Lane B personally viewed all 41 round-1 and all 145 round-2 PNGs; round-2 report has 0 failures, all popup/switch/error hit-tests true, eight actual terminal rows at 20 px and 48 JetBrains Mono previews at 20 px. Windows GDI fonts test passed before N1; CEO reruns it and the full Rust/UI merge gate after READY. S-VI-17/S-VI-18 requirement-level Accepted gaps are removed and TRACE regenerated. Accepted native gap: the user checks Lucida Console with `Ẫỗữặ` falling back to JetBrains Mono at the next build (CEO 30/11 21:17); no native app, IME or screen-reader QA is claimed. Typed symbol names remain accepted with the not-installed hint. Closure ticks record approval with these explicit gaps; the CEO merge gate remains pending.
+
+> NOTE (CEO round 1, 01/12 08:46): omit GDI `SYMBOL_CHARSET` entries, which map letters to pictures; another text-charset entry for the same family remains eligible. The fake proportional missing-marks family is Impact instead of Wingdings. Typed symbol names remain accepted with the not-installed hint (accepted gap). FontPicker uses a fixed body portal positioned against the entire field block, including its wrapped Show all switch and list error; placement follows Menu without changing Menu or settings.css. Terminal previews remeasure after the selected font loads. Round 2 capture adds hit-testing assertions and repeats every scene in all eight variants.
+
+> NOTE (copy, 30/11): `look23.bundled` uses “Đi kèm ứng dụng”. CEO's 30/11 09:46 ruling establishes that words come from GLOSSARY.md (AGENTS.md, SPEC S-VI-8); its app → ứng dụng rule takes precedence over the old table wording. The existing glossary guard stays unchanged. Full check 1 exposed this one assertion failure before the correction; fresh validation follows.
+
+> NOTE (CEO QA boundary, 30/11 21:17): no native app is opened, because tauri dev would use the user's real data. Real Windows GDI is verified by the native cargo fonts test; browser QA is run by the CEO in Edge. The in-app Lucida Console / Ẫỗữặ fallback check is an accepted gap for the user at the next build. This does not claim native IME or screen-reader testing.
+> NOTE (T23 reach, 30/11): the conditional atlas refresh needs test-only `clearTextureAtlas` mocks in `ui/src/test/setup.ts`, `features/terminal/TerminalView.{input,tmux,flow,recover,find,gpu}.test.tsx` and `features/team/MeetingView.terminal.test.tsx` (eight files; original assertions retained). `TerminalSettings.test.tsx` verifies only the removed attention row. The Appearance input fixture clears the new visible Geist default before typing; its existing save assertions remain. FontPicker additionally tests keyboard visibility and committing a draft after focus passes through Show all.
+
+> NOTE (step 1, 30/11 20:40, before any test): spike completed in 14 minutes. CEO report work/ceo-phong-cach/t23-spike.md; lane B notes work/m20b/t23-spike.md. GDI prototype: 212 families, all seven checked names match CSS; Lucida Console lacks Vietnamese letters. DOM and WebGL at DPR 1 give 17/19/20/21px for line height 1.0/1.15/1.2/1.25: DEFAULT_LINE_HEIGHT = 1.2. Scaling 125% gives 20.8px and 150% gives 20.65px at 1.2 (accepted; no DPR parameter). Cold WebGL keeps fallback glyphs after the bundled subset loads: CEO 20:38 requires preloadBundledFonts plus clearTextureAtlas after loading, guarded against disposal, and terminal_redraws_after_bundled_font_loads. All seven spike images personally viewed. Actual Rust installed_fonts test and native-app verification remain pending.
+
 
 > Asked by the user on 30/11/2026: "thêm chức năng đổi font chữ nữa nhé, nhớ ưu tiên có apply cho Tiếng Việt được".
 > Lane B, after T15c.
@@ -1566,7 +1584,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   `fontFamily: fontStack(…font_family, "terminal")`. `HostTerminal` also gets `lineHeight: options.line_height`; it
   passes none today.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - Rust `// S-VI-18`:
     - `terminal_defaults_and_serde_contract` (existing; its `// S-SE-3` tag stays):
       - the new font, `json!(DEFAULT_LINE_HEIGHT)` and `"defaults_version":1`;
@@ -1615,7 +1633,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - Allowed expected-value-only changes: `TerminalView.test.tsx:161` and `:341`, and any test that pins the old font
     string or line height 1.0. Name each one in the commit.
   - In the T23 commit, delete the `- S-VI-17:` and `- S-VI-18:` lines under "Accepted gaps", then regenerate the table.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features terminal_` and `cargo test -p ac-core --all-features fonts`
   - `cargo test -p agent-console fonts` (src-tauri; the CEO reruns it at review, because the gate runs ac-core only)
   - `cargo test -p ac-core --all-features export_bindings`
@@ -1643,7 +1661,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 | `settings.look23.full` | Đủ dấu tiếng Việt | Full Vietnamese |
 | `settings.look23.missing` | Thiếu dấu tiếng Việt | Missing Vietnamese marks |
 | `settings.look23.showAll` | Hiện mọi phông | Show all fonts |
-| `settings.look23.bundled` | Đi kèm app | Bundled |
+| `settings.look23.bundled` | Đi kèm ứng dụng | Bundled |
 | `settings.look23.preview` | Xem trước | Preview |
 | `settings.look23.sampleMarks` | Ẫ ỗ ữ ặ · tiếng Việt đủ dấu | Ẫ ỗ ữ ặ · Vietnamese marks |
 | `settings.look23.sampleCode` | 0O 1lI {} [] => != | 0O 1lI {} [] => != |
