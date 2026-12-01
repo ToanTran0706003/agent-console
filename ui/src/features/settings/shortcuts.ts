@@ -19,5 +19,9 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   { combo: "", labelKey: "settings.shortcut.new-claude-session" },
   { combo: "", labelKey: "settings.shortcut.new-codex-session" },
   { combo: "Ctrl Shift D", labelKey: "settings.shortcut.open-database" },
+  // S-GL-4, S-SH-4 (M20-T27): the session tabs. Ctrl Tab is the previous recent tab outside a terminal; inside one it leaves it (S-GL-6).
+  { combo: "Ctrl Shift ] / Ctrl Shift [", labelKey: "settings.shortcut.tab-cycle" },
+  { combo: "Ctrl Tab / Ctrl Shift Tab", labelKey: "settings.shortcut.tab-recent" },
+  { combo: "", labelKey: "settings.shortcut.close-tab" },
   { combo: "Ctrl F", labelKey: "settings.shortcut.settings.search" },
 ];

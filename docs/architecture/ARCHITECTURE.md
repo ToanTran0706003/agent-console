@@ -394,6 +394,8 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_open` | `id` | `Vec<TranscriptItem>` (marks seen, focuses) | M2 |
 | `session_mark_read` / `session_mark_unread` | `id` | `()` | M2 |
 | `session_focus` | `id: Option<String>` | `()` (the session on screen; events for it stay read) | M2 |
+| `tabs_get` | – | `TabsState` (the open tabs in order, and the focused one; only sessions that exist) | M20-T27 |
+| `tabs_set` | `tabs: TabsState` | `TabsState` (what was stored: no duplicates, no unknown session, a focus that is a tab, at most 200 tabs) | M20-T27 |
 | `session_send` | `id, text, attachments: Vec<String>, steer: bool` | `SendOutcome` (`Sent` \| `Queued { queued: QueuedMessage }`) | M4 |
 | `session_queue_list` / `session_queue_remove` / `session_queue_send_now` / `session_queue_clear` | `id`, `queued_id` | `Vec<QueuedMessage>` | M4 |
 | `session_stop` | `id` | `()` | M4 |
@@ -1335,3 +1337,27 @@ files are the JetBrains Mono woff2 subsets and their licence, bundled like Geist
   and `productName` in `tauri.conf.json`. The identifier `com.agentconsole.app` and every name on disk stay.
 - **Words.** `i18n.test.ts::vi_strings_follow_the_glossary` and `source_guards.rs::notice_keys_are_translated` keep the
   wording and the core's notice keys in line with the glossary.
+
+## 23. Session tabs in the title bar (S-SH-4, decided 2026-12-01)
+
+Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one tab per session). No new dependency, plugin or capability.
+
+- **Data.** Migration `0027_open_tabs.sql`: `open_tabs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL, focused INTEGER NOT NULL DEFAULT 0 CHECK (focused IN (0, 1)))` and a unique partial index on
+  `focused = 1`, so at most one row has the focus. Deleting a session deletes its tab.
+- **Types.** `TabRef { session_id }` (a struct, so a later phase adds a tab id and a kind) and
+  `TabsState { tabs: Vec<TabRef>, focused: Option<String> }`, in `model.rs`.
+- **Core.** `Core::tabs_get()` reads the rows in `position` order joined to the sessions that exist; `Core::tabs_set(state)`
+  replaces them in one transaction after dropping duplicates and unknown sessions, keeping a focus only when it is a tab,
+  and capping the list at 200. It returns what it stored. There is no event: the UI is the one writer.
+- **IPC.** `tabs_get` and `tabs_set` run through `blocking`, like `session_focus`. `Api.tabsGet()` / `tabsSet(state)` have
+  a `FakeApi` with the same cleaning rules.
+- **UI.** `ui/src/state/tabs.ts` (`useTabs`: `tabs`, `recent`, `loaded`; `load` reads before anything is drawn from it and
+  merges the tabs opened meanwhile; `save` is fire-and-forget, one write after the other, and waits for a read in flight).
+  `useUi.openSession` opens or selects the tab and saves the focus; `useUi.closeTab` picks the neighbour.
+  `ui/src/features/tabs/` holds the strip (`SessionTabs`, `SessionTab`), the one closing function every way of closing runs
+  (`closing.ts`: the Sleep questions, then `sessionSleep`, then the tab goes) and the tab keys (`tabKeys.ts`).
+- **Cost.** Each tab selects only primitives of its session, so a streaming session does not draw the strip again; a
+  `Profiler` test pins it. Nothing is written on an agent event.
+- **Later phases** (not built): bar and tab details, several tabs per session, splits, layout and scrollback restore,
+  agents that survive a quit.
