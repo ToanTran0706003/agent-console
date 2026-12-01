@@ -1,22 +1,69 @@
 //! The open tabs of the title bar (S-SH-4, M20-T27 phase 1): which sessions the user opened as tabs, in what order, and which
 //! one has the focus. The UI keeps the truth while it runs and writes the whole state after every user action; the core keeps
 //! it for the next launch. A tab never outlives its session (`ON DELETE CASCADE`).
+use std::collections::HashSet;
+
+use rusqlite::params;
+
 use crate::db::Db;
-use crate::model::TabsState;
+use crate::model::{TabRef, TabsState};
 use crate::Result;
 
 /// More tabs than this are cut from the end: a guard against a runaway client, not a limit a user meets.
 pub const MAX_TABS: usize = 200;
 
 /// The saved tabs in order, only those whose session exists.
-pub fn get(_db: &Db) -> Result<TabsState> {
-    Ok(TabsState::default())
+pub fn get(db: &Db) -> Result<TabsState> {
+    let conn = db.conn();
+    let mut statement = conn.prepare(
+        "SELECT t.session_id, t.focused FROM open_tabs t JOIN sessions s ON s.id = t.session_id ORDER BY t.position",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? == 1))
+    })?;
+    let mut state = TabsState::default();
+    for row in rows {
+        let (session_id, focused) = row?;
+        if focused {
+            state.focused = Some(session_id.clone());
+        }
+        state.tabs.push(TabRef { session_id });
+    }
+    Ok(state)
 }
 
 /// Replaces the saved tabs with `state`, cleaned of duplicates, unknown sessions and a focus that is not a tab, and returns
 /// what it saved.
-pub fn set(_db: &Db, state: TabsState) -> Result<TabsState> {
-    Ok(state)
+pub fn set(db: &Db, state: TabsState) -> Result<TabsState> {
+    let mut conn = db.conn();
+    let transaction = conn.transaction()?;
+    let mut seen = HashSet::new();
+    let mut tabs = Vec::new();
+    {
+        let mut exists = transaction.prepare("SELECT 1 FROM sessions WHERE id = ?1")?;
+        for tab in state.tabs {
+            if tabs.len() == MAX_TABS {
+                break;
+            }
+            if seen.contains(&tab.session_id) || !exists.exists([&tab.session_id])? {
+                continue;
+            }
+            seen.insert(tab.session_id.clone());
+            tabs.push(tab);
+        }
+    }
+    let focused = state.focused.filter(|id| seen.contains(id));
+    transaction.execute("DELETE FROM open_tabs", [])?;
+    {
+        let mut insert = transaction
+            .prepare("INSERT INTO open_tabs(session_id, position, focused) VALUES (?1, ?2, ?3)")?;
+        for (position, tab) in tabs.iter().enumerate() {
+            let focus = i64::from(focused.as_deref() == Some(tab.session_id.as_str()));
+            insert.execute(params![tab.session_id, position as i64, focus])?;
+        }
+    }
+    transaction.commit()?;
+    Ok(TabsState { tabs, focused })
 }
 
 #[cfg(test)]
@@ -144,9 +191,10 @@ mod tests {
         assert_eq!(columns, ["session_id", "position", "focused"]);
         set(&db, state(&["a", "b"], Some("a"))).unwrap();
         // the unique partial index refuses a second focused tab
-        let second = db
-            .conn()
-            .execute("UPDATE open_tabs SET focused = 1 WHERE session_id = 'b'", []);
+        let second = db.conn().execute(
+            "UPDATE open_tabs SET focused = 1 WHERE session_id = 'b'",
+            [],
+        );
         assert!(second.is_err(), "two tabs were focused at once");
     }
 }
