@@ -74,7 +74,7 @@ export function RebootBanner({ hostId }: { hostId: string }) {
   const m = useReboots(s => s.byHost[hostId]);
   const seconds = useSeconds(m, m?.phase === "waiting" ? m.waitedS : m?.sinceSendS ?? 0);
   if (!m || !isActive(m)) return null;
-  return <div className="term-exit" role="status">
+  return <div className="term-reboot" role="status">
     <span>{t(m.phase === "waiting" ? "ub22.bannerWaiting" : "ub22.bannerRebooting", { time: clock(seconds ?? 0) })}</span>
   </div>;
 }
