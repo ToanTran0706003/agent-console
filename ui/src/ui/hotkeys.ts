@@ -16,6 +16,8 @@ export type HotkeyOptions = {
   priority?: boolean;
   /** `false` switches the shortcut off without unregistering it. */
   enabled?: boolean;
+  /** The chord never fires while a terminal has focus, whatever the policy: S-GL-6 keeps Ctrl+Tab there as the way out of it. */
+  outsideTerminal?: boolean;
 };
 
 type Combo = { mod: boolean; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean; key: string };
@@ -59,6 +61,11 @@ function matches(c: Combo, e: KeyboardEvent): boolean {
     // The top row is physical. Use the key value for keypad digits without Alt and events without a physical code.
     const byKey = !e.code || (!e.altKey && /^Numpad[0-9]$/.test(e.code));
     if (byKey ? e.key !== c.key : e.code !== `Digit${c.key}`) return false;
+  } else if (c.key === "[" || c.key === "]") {
+    // Shift turns the printed `[` into `{` and `]` into `}`, so these two go by the physical key (S-GL-4, S-SH-4).
+    // An event without a physical code falls back to the character, with or without Shift.
+    const open = c.key === "[";
+    if (e.code ? e.code !== (open ? "BracketLeft" : "BracketRight") : e.key !== c.key && e.key !== (open ? "{" : "}")) return false;
   } else if (e.key.toLowerCase() !== c.key) return false;
   if (c.mod ? !(e.ctrlKey || e.metaKey) : e.ctrlKey !== c.ctrl || e.metaKey !== c.meta) return false;
   if (e.altKey !== c.alt) return false;
@@ -107,6 +114,7 @@ function onKeyDown(e: KeyboardEvent) {
     const { handler, opts } = latest.current;
     if (opts.enabled === false) continue;
     if (overlay && !opts.allowWithOverlay) continue;
+    if (terminal && opts.outsideTerminal) continue;
     if (typing && !terminal && !opts.allowInInput) continue;
     if (terminal && terminalOwned && !opts.inTerminal) continue;
     if (!matchesHotkey(combo, e, opts.actionId)) continue;
