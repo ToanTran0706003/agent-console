@@ -216,7 +216,14 @@ export function composerSummary(keyTimes, entries) {
 
 /** Where the Event Timing duration of keydowns goes: input delay, our handler, and presentation (the rest). */
 export function eventPhases(entries) {
-  return null;
+  const rows = entries.filter(e => e.name === 'keydown' && Number.isFinite(e.processingStart) && Number.isFinite(e.processingEnd));
+  const part = pick => statistics(rows.map(e => Math.max(0, pick(e))));
+  return {
+    n: rows.length,
+    input_delay: part(e => e.processingStart - e.start),
+    processing: part(e => e.processingEnd - e.processingStart),
+    presentation: part(e => e.start + e.duration - e.processingEnd),
+  };
 }
 
 // [summary key, statistic, budget, a value equal to the budget fails too]: PERF.md "M21 budgets", the five that M24 reopens.
@@ -538,7 +545,7 @@ async function floor() {
       m.eventObserver = new PerformanceObserver(list => {
         for (const e of list.getEntries()) {
           if (!['keydown', 'input'].includes(e.name) || !e.target?.matches?.('.composer textarea')) continue;
-          m.entries.push({ name: e.name, duration: e.duration, start: e.startTime, key: m.keys.findLastIndex(t => t <= e.startTime + .1), interaction: e.interactionId });
+          m.entries.push({ name: e.name, duration: e.duration, start: e.startTime, processingStart: e.processingStart, processingEnd: e.processingEnd, key: m.keys.findLastIndex(t => t <= e.startTime + .1), interaction: e.interactionId });
         }
       });
       m.eventObserver.observe({ type: 'event', durationThreshold: 16 });
@@ -551,6 +558,38 @@ async function floor() {
     await sleep(500);
     const composerRaw = await cdp.evaluate(() => ({ keys: window.__floor.keys, entries: window.__floor.entries }));
     out.raw.composer = composerRaw;
+
+    // 3b. the control: a bare textarea outside React in the same page, the same trusted keys and the same observer. If it
+    // shows the same share of keys at or over 16 ms, that share is the window's own key-to-presentation latency.
+    await cdp.evaluate(() => {
+      const m = window.__floor;
+      const el = document.createElement('textarea');
+      el.id = 'floor-control'; el.setAttribute('aria-hidden', 'true');
+      el.style.cssText = 'position:fixed;right:8px;bottom:8px;width:200px;height:36px;z-index:2147483647';
+      document.body.appendChild(el); el.focus();
+      m.control = { keys: [], entries: [] };
+      m.onControlKey = e => { if (e.isTrusted && e.target === el && e.key.length === 1) m.control.keys.push(e.timeStamp); };
+      document.addEventListener('keydown', m.onControlKey, true);
+      m.controlObserver = new PerformanceObserver(list => {
+        for (const e of list.getEntries()) {
+          if (!['keydown', 'input'].includes(e.name) || e.target !== el) continue;
+          m.control.entries.push({ name: e.name, duration: e.duration, start: e.startTime, processingStart: e.processingStart, processingEnd: e.processingEnd, key: m.control.keys.findLastIndex(t => t <= e.startTime + .1), interaction: e.interactionId });
+        }
+      });
+      m.controlObserver.observe({ type: 'event', durationThreshold: 16 });
+    });
+    const controlStart = Date.now(), controlTyped = [];
+    for (let i = 0; i < 100; i++) { await sleep(Math.max(0, controlStart + i * 50 - Date.now())); controlTyped.push(key('a', 'a').catch(error => error)); }
+    const controlError = (await Promise.all(controlTyped)).find(result => result instanceof Error);
+    if (controlError) throw controlError;
+    await sleep(500);
+    const controlRaw = await cdp.evaluate(() => {
+      const m = window.__floor;
+      m.controlObserver.disconnect(); document.removeEventListener('keydown', m.onControlKey, true);
+      document.getElementById('floor-control')?.remove();
+      return m.control;
+    });
+    out.raw.control = controlRaw;
 
     // 4. Send at idle: 10 clicks, each until the own message row is committed
     for (let i = 0; i < 10; i++) {
@@ -645,7 +684,8 @@ async function floor() {
     out.summary = {
       raf_idle: frameDistribution(out.raw.raf_idle),
       settings_get: statistics(out.raw.ipc.settings_get), sessions_list: statistics(out.raw.ipc.sessions_list),
-      composer: composerSummary(composerRaw.keys, composerRaw.entries),
+      composer: composerSummary(composerRaw.keys, composerRaw.entries), composer_phases: eventPhases(composerRaw.entries),
+      control: composerSummary(controlRaw.keys, controlRaw.entries), control_phases: eventPhases(controlRaw.entries),
       send: statistics(out.raw.send), terminal: statistics(out.raw.terminal),
       agent: statistics(out.raw.agent.map(v => v.ms)), frames: statistics(out.raw.frames),
       stream_frames: frameDistribution(out.raw.frames),
