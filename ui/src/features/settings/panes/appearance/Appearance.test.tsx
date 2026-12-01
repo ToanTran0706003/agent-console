@@ -182,7 +182,7 @@ it("hides scale Reset at 100, shows it at 110, and saves 100 when clicked", asyn
   const resetSlot = container.querySelector(".settings-scale-reset")!;
   expect(resetSlot).toBeInTheDocument();
   expect(getComputedStyle(resetSlot).visibility).toBe("hidden");
-  expect(getComputedStyle(scale.parentElement!).flex).toBe("1 1 0%");
+  expect(getComputedStyle(scale.parentElement!).flex).toBe("0 0 100%");
   expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   await user.selectOptions(scale, "110");
   const reset = await screen.findByRole("button", { name: "Reset" });
@@ -216,6 +216,21 @@ it.each(["en", "vi"] as const)("shows scale shortcuts in the description with lo
   const description = container.querySelector('[data-row="general.scale"] .settings-label')!;
   expect([...description.querySelectorAll("kbd.kbd")].map(kbd => kbd.textContent)).toEqual(["Ctrl+=", "Ctrl+-", "Ctrl+0"]);
   for (const word of language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"]) expect(description).toHaveTextContent(word);
+});
+
+// S-SE-8, S-VI-9
+it.each(["en", "vi"] as const)("keeps each scale shortcut with its action when wrapping in %s", async language => {
+  setLanguage(language);
+  const { container } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  await screen.findByLabelText(t("settings.uiScale"));
+  const items = container.querySelectorAll('[data-row="general.scale"] .settings-hint-item');
+  expect(items).toHaveLength(3);
+  const words = language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"];
+  ["Ctrl+=", "Ctrl+-", "Ctrl+0"].forEach((shortcut, index) => {
+    expect(items[index]!.querySelector("kbd")!).toHaveTextContent(shortcut);
+    expect(items[index]!).toHaveTextContent(words[index]!);
+  });
+  expect(settingsCss).toMatch(/\.settings-hint-item\s*\{[^}]*white-space:\s*nowrap/);
 });
 
 // S-SE-8

@@ -268,7 +268,7 @@ function FolderRow(props: { id: string; value: string; button: string; busy: boo
   return (
     <div className="ap-row">
       <input id={props.id} className="input" readOnly value={props.value} placeholder={t("addProject.noFolder")} spellCheck={false} />
-      <button type="button" className="btn btn-outline" disabled={props.busy} onClick={props.onPick}>
+      <button type="button" className="btn btn-outline btn-sm" disabled={props.busy} onClick={props.onPick}>
         <Icon name="folder" />
         {props.button}
       </button>

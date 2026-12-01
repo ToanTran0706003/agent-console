@@ -258,7 +258,7 @@ function ConnectionForm({ connection: original, startWithUri, onClose, onSaved, 
               onKeyDown={event => {
                 if (event.key === "Enter" && !composing(event)) { event.preventDefault(); parseUri(uri); }
               }} />
-            <button type="button" className="btn btn-outline" disabled={!uri.trim()} aria-busy={pending === "parse"} onClick={() => parseUri(uri)}>
+            <button type="button" className="btn btn-outline btn-sm" disabled={!uri.trim()} aria-busy={pending === "parse"} onClick={() => parseUri(uri)}>
               <Icon name="link" />{t("db.conn.fill")}
             </button>
           </div>

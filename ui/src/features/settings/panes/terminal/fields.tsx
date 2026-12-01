@@ -54,9 +54,9 @@ export function useBlockEditor<K extends "terminal" | "network" | "agents_launch
 }
 
 /** Commit on blur/Enter, retaining the draft after a refused save. Shift+Enter adds an env line. */
-export function TextRow({ id, label, description, value, error, multiline = false, onCommit, disabled }: {
+export function TextRow({ id, label, description, value, error, multiline = false, onCommit, disabled, className = "" }: {
   id: string; label: string; description?: string; value: string; error?: string | DescribedError; multiline?: boolean;
-  onCommit: (text: string) => Promise<boolean>; disabled?: boolean;
+  onCommit: (text: string) => Promise<boolean>; disabled?: boolean; className?: string;
 }) {
   const [draft, setDraft] = useState(value);
   const [pending, setPending] = useState(false);
@@ -73,6 +73,6 @@ export function TextRow({ id, label, description, value, error, multiline = fals
       if (e.key === "Enter" && !composing(e) && !(multiline && e.shiftKey)) { e.preventDefault(); void commit(); }
     } };
   return <SettingsRow id={id} label={label} description={description} error={error}>
-    {multiline ? <textarea className="textarea" rows={3} {...props} /> : <input className="input" {...props} />}
+    {multiline ? <textarea className={`textarea ${className}`.trim()} rows={3} {...props} /> : <input className={`input ${className}`.trim()} {...props} />}
   </SettingsRow>;
 }

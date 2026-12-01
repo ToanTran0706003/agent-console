@@ -43,7 +43,7 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
     <SettingsGroup>
       {row("general.theme", "settings.theme", <Segmented label={t("settings.theme")} value={s.theme} options={(["system", "light", "dark"] as const).map(value => ({ value, label: t(`theme.${value}`) }))} onChange={theme => void save("general.theme", { theme })} />)}
       {visible("general.scale") && <SettingsRow id="general.scale" label={t("settings.uiScale")} description={t("settings.uiScaleDescription")} error={errors["general.scale"]} hint={<>
-        <kbd className="kbd">Ctrl+=</kbd> {t("settings.uiScaleLarger")} / <kbd className="kbd">Ctrl+-</kbd> {t("settings.uiScaleSmaller")} / <kbd className="kbd">Ctrl+0</kbd> {t("settings.uiScaleResetHint")}
+        <span className="settings-hint-item"><kbd className="kbd">Ctrl+=</kbd> {t("settings.uiScaleLarger")}</span> / <span className="settings-hint-item"><kbd className="kbd">Ctrl+-</kbd> {t("settings.uiScaleSmaller")}</span> / <span className="settings-hint-item"><kbd className="kbd">Ctrl+0</kbd> {t("settings.uiScaleResetHint")}</span>
       </>}>
         <select id="general.scale" value={s.ui_scale} onChange={e => void save("general.scale", { ui_scale: Number(e.target.value) })}>
           {UI_SCALES.map(value => <option key={value} value={value}>{value}%</option>)}
