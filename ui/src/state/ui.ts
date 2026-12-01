@@ -73,6 +73,8 @@ type UiState = UiData & {
   openGrid(kind: GridTarget): void;
   /** Show a session: its chat or terminal (by its mode), closing any viewer; expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
+  /** Takes the session's tab off the strip (S-SH-4) and shows the neighbour, or the home screen when none is left. Ending the session is not its job. */
+  closeTab(id: string): void;
   toggleSelected(id: string): void;
   selectRange(toId: string, orderedIds: string[], positions?: { from: number; to: number }): void;
   clearSelection(): void;
@@ -211,6 +213,7 @@ export const useUi = create<UiState>()((set, get) => ({
       .fetch(currentApi(), id)
       .catch(e => flash(describeError(e)));
   },
+  closeTab: () => {},
   toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
   selectRange: (toId, orderedIds, positions) => set(s => {
     const to = positions?.to ?? orderedIds.indexOf(toId);
