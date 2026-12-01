@@ -14,7 +14,8 @@ beforeEach(() => setLanguage("en"));
 // S-SE-14, M20-T18: the state is said once, in the status line; the palette row says what its button does.
 it("session_search_prints_its_state_once: off, on and failing", async () => {
   const api = new FakeApi();
-  const { user } = renderWithApi(<SettingsPage initialSection="session-search" />, api);
+  const first = renderWithApi(<SettingsPage initialSection="session-search" />, api);
+  const { user } = first;
   const toggle = await screen.findByRole("switch");
   const off = "Search is off. No conversation text is indexed for search.";
   expect(screen.getAllByText(off)).toHaveLength(1);
@@ -28,7 +29,8 @@ it("session_search_prints_its_state_once: off, on and failing", async () => {
   expect(screen.queryByText("Turn search on above to use this.")).toBeNull();
   await user.click(toggle);
   await waitFor(() => expect(screen.getAllByText(off)).toHaveLength(1));
-  // An unreadable index reports itself once, and the row below it does not repeat it.
+  // An unreadable index reports itself once, and the row below it does not repeat it. The first pane goes away first, so there is one status line to find.
+  first.unmount();
   const failing = new FakeApi();
   failing.seed.settings.usage = { ...failing.seed.settings.usage, session_search: true };
   vi.spyOn(failing, "sessionSearchStatus").mockRejectedValue(new Error("index unreadable"));

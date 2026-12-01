@@ -29,6 +29,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * `?scenario=placement` adds build-box, each host's load with one suggestion, and dev servers with owners (M14-T17).
  * `?scenario=slow` adds 800 ms to fake command results and leaves events on their normal schedule.
  * `?scenario=stats-loading` and `stats-error` turn the Claude usage switch on and hold or refuse its scan (Settings › Thống kê).
+ * `?scenario=stats-empty` has no project and no session, with the app already set up, so Settings › Thống kê shows its first-run state.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
@@ -217,6 +218,7 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
       ? () => new Promise(() => {})
       : async () => { throw new Error("[io] Cannot read the Claude usage folder: access is denied (os error 5)"); };
   }
+  if (scenario === "stats-empty") { seed.projects = []; seed.sessions = []; }
   if (scenario === "error") {
     seed.appInfo.claude_version = null; seed.appInfo.git_version = null;
     for (const s of seed.sessions.slice(0, 3)) s.state = "error";

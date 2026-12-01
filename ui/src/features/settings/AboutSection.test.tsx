@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
+import { useAccounts } from "../../state/accounts";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { SettingsPage } from "./SettingsPage";
@@ -64,9 +65,9 @@ function webview(userAgentData: unknown = WINDOWS_11, userAgent = WINDOWS_UA) {
   Object.defineProperty(navigator, "userAgentData", { configurable: true, value: userAgentData });
 }
 afterEach(() => { vi.restoreAllMocks(); Reflect.deleteProperty(navigator, "userAgentData"); });
-async function copyButton(api: FakeApi) {
+async function copyButton(api: FakeApi, name = "Copy info") {
   const view = renderWithApi(<SettingsPage initialSection="about" />, api);
-  const copy = await screen.findByRole("button", { name: "Copy info" });
+  const copy = await screen.findByRole("button", { name });
   await waitFor(() => expect(copy).toBeEnabled());
   return { ...view, copy };
 }
@@ -94,7 +95,7 @@ it("about_copies_diagnostics: Copy info puts the version, OS, CLI versions and d
 });
 
 it("a missing CLI reads Not found, and health that never answered reads Unavailable, never a blank", async () => {
-  webview(undefined, "jsdom");
+  webview(null, "jsdom"); // null, not undefined: undefined would pick the default Windows 11 data
   const api = new FakeApi();
   api.health = { git: "git version 2.54.0", claude: null, codex: null, webview: "157.0" };
   const first = await copyButton(api);
@@ -141,9 +142,19 @@ it("a refused or missing clipboard shows an alert and never says Info copied; th
 it("Copy info is waiting for the app info, and its labels follow the language", async () => {
   webview();
   setLanguage("vi");
+  // The app info is the first line of the text, so the button waits for it: held back here, then let through.
+  useAccounts.setState({ appInfo: null });
   const api = new FakeApi();
-  const { user, copy } = await copyButton(api);
+  const known = await api.appInfo();
+  let arrive: () => void = () => undefined;
+  vi.spyOn(api, "appInfo").mockImplementation(() => new Promise<typeof known>(resolve => { arrive = () => resolve(known); }));
+  const view = renderWithApi(<SettingsPage initialSection="about" />, api);
+  const copy = await screen.findByRole("button", { name: "Sao chép thông tin" });
+  expect(copy).toBeDisabled();
+  arrive();
+  await waitFor(() => expect(copy).toBeEnabled());
   expect(copy).toHaveAccessibleName("Sao chép thông tin");
+  const { user } = view;
   await user.click(copy);
   const lines = (await navigator.clipboard.readText()).split("\n");
   expect(lines[0]).toBe("Termplex 0.1.0");
