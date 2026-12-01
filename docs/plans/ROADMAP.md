@@ -469,7 +469,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)
 - [x] M20-T16 Cài đặt › Phím tắt dạng bảng (lane B)
 - [x] M20-T23 Chọn phông chữ từ các phông có trên máy, phông đủ dấu tiếng Việt lên đầu (nhóm "Thiếu dấu tiếng Việt" xếp sau); terminal chỉ hiện phông đơn cách trừ khi bật "Hiện mọi phông"; xem trước Ẫ ỗ ữ ặ, 0O 1lI; mặc định mới JetBrains Mono, hàng cao 20 px ở cỡ 13 (lane B, sau T15c; bạn yêu cầu 30/11)
-- [ ] M20-T25 Ô nhập và khung theo bản mẫu: khung bo 8 px, ô nhập lõm cao 32 px, một cột 270 px (lane B, sau T23; trước T17)
+- [x] M20-T25 Ô nhập và khung theo bản mẫu: khung bo 8 px, ô nhập lõm cao 32 px, một cột 270 px (lane B, sau T23; trước T17)
 - [ ] M20-T17 Công cụ quản lý máy (khoá SSH, WSL, sao lưu) chuyển ra khung Máy (lane B)
 - [ ] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B)
 - [ ] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09)

@@ -1703,18 +1703,20 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 **Out of scope:** composer, permission card, terminal, DB grid and dialogs' own frames keep their shapes. First inspect every input/select/textarea primitive caller. Preserve the compact fields in those surfaces with scoped rules if needed and record each exception in the NOTE. No new spacing system, colors, content or functionality.
 
-- [ ] **Test first:**
+- [x] **Test first:**
   - Inspect all primitive callers and guards; record reach and excluded surfaces before edits.
   - `// S-VI-1, S-VI-3` `fields_are_inset_and_32px`: CSS-text assertions for `--h-field` 32px, all three field fills/shadow-none, line/padding input sizing, non-compact select height and 2px field focus halo. Preserve compact size/fill/focus.
   - `// S-VI-1, S-VI-9` `settings_group_and_column_match_the_mocks`: radius-md, fixed 270px without the 52% cap/240px override, tall font-preview row top aligned.
   - `// S-VI-1` `segmented_is_a_track_with_a_tile`: 32px background track, 2px padding, 26px tile, selected accent/input border rather than control-border.
   - `// S-VI-12` `agent_technical_fields_are_mono`: render both cards and assert input-mono on each path/arguments/environment control; unrelated controls are unchanged.
   - Run those tests in the CEO slot and observe actual RED against the unchanged product. Update the existing native-select test's expected 36px to32px only with the implementation; name that guard in the NOTE.
-- [ ] **Implement:** minimal changes above; preserve disabled, invalid, keyboard focus, multiline save/Enter/IME handling, the compact sidebar filter and all excluded surface shapes. No product commit until the explicit preview-seen line.
-- [ ] **Verify:**
+- [x] **Implement:** minimal changes above; preserve disabled, invalid, keyboard focus, multiline save/Enter/IME handling, the compact sidebar filter and all excluded surface shapes. No product commit until the explicit preview-seen line.
+- [x] **Verify:**
   - Assigned slot: `npm --prefix ui test -- src/ui src/styles src/features/settings src/features/fonts src/features/create` (`VITEST_MAX_WORKERS=2`), then `npm --prefix ui run typecheck` and TRACE check.
   - CEO-only before/after shots: 1440 and960, vi/en, dark/light for Appearance, Agent, Terminal and Shortcuts settings, new-session dialog and one DB connection form. Personally view EVERY delivered image and report; crop a field and segmented control in each theme beside the D5 crop.
   - CEO REVIEW; after approval one docs closure with VERIFIED NOTE naming all guard changes, scoped exceptions and evidence. `npm run check` belongs to the CEO gate. No self-merge/push/release.
+
+> VERIFIED NOTE (M20B, CEO APPROVED R2 01/12 12:26, product `638f13be`): the original six requested cases and the full-width reset regression were observed RED before implementation. Focused R1 verification: 73 files / 1205 PASS, typecheck and TRACE clean. R1 image review covered all 274 before/after PNGs plus 22 compare images; F1 inline button height, F2 hint grouping and B-found F3 PowerShell track containment then received six fresh expected RED cases before correction. R2: changed-file suite 65 PASS, UI/styles 239 PASS (299 distinct tests), typecheck/TRACE/diff check clean. All 40 R2 PNGs and the rows/tracks comparison were personally viewed: DB/FolderRow field=button32, each localized hint pair stays on one line, and PowerShell options stay inside the automatic-height track. `r2/report.json` retains 32 successful non-DB scenes and eight harness row-selection errors; corrected `r2/report-db.json` supplies eight successful DB replacements, giving 40 valid scenes, no product/JS/overflow failure. Guard changes, shared callers and compact exceptions are listed in the preceding NOTEs. CEO accepts Fit wrapping inside270, reset below full-width inputs and the decorative input-border/selected-text contrast guard. Evidence: `work/m20b/t25-review-r2.md`, `work/ceo-phong-cach/m20-t25-review-r2.md`, `screenshots/01-12/M20/T25/{before,after,compare,r2}`. Accepted gap: FakeApi browser evidence does not prove native IME, real-app or screen-reader behavior. Final UI/docs gate belongs to CEO; no Rust/IPC change and no Cargo gate required by CEO R1/R2.
 
 ### Task M20-T17 (U): Host tools out of Settings
 
