@@ -15,6 +15,7 @@ pub mod files;
 pub mod fonts;
 pub mod git;
 pub mod health;
+pub mod history;
 pub mod hosts;
 pub mod ids;
 pub mod keybindings_file;
@@ -105,6 +106,8 @@ pub struct Core {
     pub ledger: Arc<LedgerService>,
     pub login: Arc<LoginService>,
     pub pg: Arc<pgclient::PgClient>,
+    /// M25: the index of the conversations the agent CLIs stored on this computer (S-HI-1 to S-HI-7).
+    pub history: history::HistoryService,
     /// S-SW-*: made here, not lazily, so persisted scheduled sends and offers fire after a restart (ARCHITECTURE §17.1).
     pub switch: Arc<agent_switch::service::SwitchService>,
     pub power: Arc<Mutex<KeepAwakeGuard>>,
@@ -160,6 +163,25 @@ impl Core {
             terminals: self.pty.list().len() as u32,
             uncounted,
         }
+    }
+
+    /// One page of the History panel, from the index only (S-HI-2).
+    pub fn history_list(&self, query: &model::HistoryQuery) -> Result<model::HistoryPage> {
+        self.history.list(query)
+    }
+
+    /// The details of one indexed conversation (S-HI-3).
+    pub fn history_detail(&self, id: &str) -> Result<model::HistoryDetail> {
+        self.history.detail(id)
+    }
+
+    /// Starts a background scan of the CLIs' session files and returns at once (S-HI-7).
+    pub fn history_rescan(&self) -> Result<()> {
+        self.history.rescan()
+    }
+
+    pub fn history_scan_status(&self) -> model::HistoryScanStatus {
+        self.history.status()
     }
 
     pub fn ops(&self) -> &ops::OpsService {
@@ -392,6 +414,20 @@ impl Core {
         let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
         let accounts = Arc::new(AccountService::new(db.clone()));
         terminal.set_accounts(accounts.clone());
+        let history = {
+            let accounts = accounts.clone();
+            history::HistoryService::new(
+                db.clone(),
+                sink.clone(),
+                Arc::new(move || {
+                    let listed = accounts.list().unwrap_or_else(|error| {
+                        tracing::warn!(%error, "could not list the accounts for the history scan");
+                        Vec::new()
+                    });
+                    history::roots(history::default_roots(), &listed)
+                }),
+            )
+        };
         let router = Arc::new(
             RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime))
                 .with_accounts(accounts.clone()),
@@ -492,6 +528,7 @@ impl Core {
             ledger,
             login,
             pg,
+            history,
             switch: Arc::default(),
             power,
             rt: Some(rt),

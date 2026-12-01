@@ -93,6 +93,7 @@ fn merge_key(ev: &CoreEvent) -> Option<(&'static str, String)> {
         CoreEvent::SettingsChanged(_)
         | CoreEvent::UsageChanged(_)
         | CoreEvent::ProjectsChanged(_)
+        | CoreEvent::HistoryScan(_)
         | CoreEvent::LostChanged => String::new(),
         CoreEvent::LedgerChanged(_)
         | CoreEvent::TerminalBell(_)

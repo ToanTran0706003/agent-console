@@ -56,6 +56,8 @@ pub enum CoreEvent {
     },
     /// A team's queue, spawn requests or worker count changed (S-TEAM-8): the lead's whole view.
     TeamChanged(crate::team::TeamView),
+    /// Where the history scan is (S-HI-7): at most 4 a second while a scan runs, and one at its end.
+    HistoryScan(crate::model::HistoryScanStatus),
 }
 
 impl CoreEvent {
@@ -78,6 +80,7 @@ impl CoreEvent {
             CoreEvent::LoginEnded { .. } => "login-ended",
             CoreEvent::ModelsChanged { .. } => "models-changed",
             CoreEvent::TeamChanged(_) => "team-changed",
+            CoreEvent::HistoryScan(_) => "history-scan",
         }
     }
 
@@ -119,6 +122,7 @@ impl CoreEvent {
                 serde_json::json!({ "session_id": session_id, "models": models })
             }
             CoreEvent::TeamChanged(view) => to_json(view),
+            CoreEvent::HistoryScan(status) => to_json(status),
         }
     }
 }
@@ -241,6 +245,23 @@ mod tests {
                 "spawn_requests": [], "running": 1, "per_session_limit": 4,
                 "tokens_used": 0, "token_budget": 0, "budget_custom": false, "paused": false
             })
+        );
+    }
+
+    // S-HI-7
+    #[test]
+    fn history_scan_has_the_name_and_the_status_as_payload() {
+        let event = CoreEvent::HistoryScan(crate::model::HistoryScanStatus {
+            running: true,
+            files_done: 2,
+            files_total: 5,
+            sessions: 2,
+            unreadable: 1,
+        });
+        assert_eq!(event.name(), "history-scan");
+        assert_eq!(
+            event.payload(),
+            serde_json::json!({ "running": true, "files_done": 2, "files_total": 5, "sessions": 2, "unreadable": 1 })
         );
     }
 }

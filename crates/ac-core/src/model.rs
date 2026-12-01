@@ -1280,6 +1280,105 @@ pub struct TabsState {
     pub focused: Option<String>,
 }
 
+/// Which conversations the History panel lists (S-HI-2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HistoryScope {
+    Folder,
+    Project,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HistorySort {
+    Updated,
+    Created,
+}
+
+/// One page request of the History panel (S-HI-2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HistoryQuery {
+    /// `None` = All.
+    pub scope: Option<HistoryScope>,
+    /// The folder of the Folder scope.
+    pub folder: Option<String>,
+    /// The project of the Project scope.
+    pub project_id: Option<String>,
+    /// `""` = no search.
+    pub text: String,
+    /// `None` = Updated.
+    pub sort: Option<HistorySort>,
+    pub show_empty: bool,
+    /// The paging cursor the previous page returned in `next`.
+    pub before: Option<String>,
+    /// Capped at 200.
+    pub limit: u32,
+}
+
+/// One conversation an agent CLI stored on this computer (S-HI-1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HistoryRow {
+    /// `"<agent>:<cli session id>:<root id>"`.
+    pub id: String,
+    pub agent: AgentKind,
+    pub cli_session_id: String,
+    pub title: String,
+    pub folder: String,
+    pub branch: Option<String>,
+    pub model: Option<String>,
+    /// `None` = the system default folder.
+    pub account_id: Option<String>,
+    pub messages: u32,
+    pub created_at: String,
+    pub updated_at: String,
+    /// `false` when the file has no line the parser can read (S-HI-6): the panel lists it with its path.
+    pub readable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HistoryPage {
+    pub rows: Vec<HistoryRow>,
+    pub next: Option<String>,
+}
+
+/// The details of one conversation (S-HI-3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HistoryDetail {
+    pub row: HistoryRow,
+    pub first_prompt: String,
+    /// At most 3.
+    pub last_turns: Vec<HistoryTurn>,
+    pub log_path: String,
+    /// For example `claude --resume <id>`, run in `row.folder`.
+    pub resume_command: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HistoryTurn {
+    pub role: String,
+    pub text: String,
+    pub at: String,
+}
+
+/// Where the history scan is (S-HI-7).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HistoryScanStatus {
+    pub running: bool,
+    pub files_done: u32,
+    pub files_total: u32,
+    pub sessions: u32,
+    pub unreadable: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
