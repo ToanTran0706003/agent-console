@@ -9,6 +9,32 @@ import { FontPicker } from "./FontPicker";
 
 beforeEach(() => setLanguage("en"));
 const props = { id: "test-font", label: "Terminal font", kind: "terminal" as const, value: "JetBrains Mono", size: 13, lineHeight: 1.2, onCommit: vi.fn() };
+// S-VI-17: a cold fallback measurement must be replaced when the chosen font arrives.
+test("preview_remeasures_after_font_loads", async () => {
+  let loaded = false;
+  let finish!: () => void;
+  const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+  vi.stubGlobal("OffscreenCanvas", class {
+    getContext() {
+      return { font: "", measureText: () => ({ fontBoundingBoxAscent: loaded ? 13 : 12, fontBoundingBoxDescent: loaded ? 4 : 3 }) };
+    }
+  });
+  Object.defineProperty(document, "fonts", { configurable: true, value: {
+    load: () => new Promise<void>(resolve => { finish = () => { loaded = true; resolve(); }; }),
+  } });
+  try {
+    renderWithApi(<FontPicker {...props} />);
+    const preview = screen.getByRole("region", { name: "Preview" });
+    expect(preview).toHaveStyle({ lineHeight: "18px" });
+    // Let the simulated platform finish loading even when the broken picker never requested it.
+    await act(async () => { loaded = true; finish?.(); });
+    await waitFor(() => expect(preview).toHaveStyle({ lineHeight: "20px" }));
+  } finally {
+    vi.unstubAllGlobals();
+    if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
+    else Reflect.deleteProperty(document, "fonts");
+  }
+});
 async function open() {
   const input = screen.getByRole("combobox", { name: props.label });
   fireEvent.focus(input);

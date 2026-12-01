@@ -1346,6 +1346,8 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T23 (U+R): Font picker with Vietnamese first
 
+> NOTE (CEO round 1, 01/12 08:46): omit GDI `SYMBOL_CHARSET` entries, which map letters to pictures; another text-charset entry for the same family remains eligible. The fake proportional missing-marks family is Impact instead of Wingdings. Typed symbol names remain accepted with the not-installed hint (accepted gap). FontPicker uses a fixed body portal positioned against the entire field block, including its wrapped Show all switch and list error; placement follows Menu without changing Menu or settings.css. Terminal previews remeasure after the selected font loads. Round 2 capture adds hit-testing assertions and repeats every scene in all eight variants.
+
 > NOTE (copy, 30/11): `look23.bundled` uses “Đi kèm ứng dụng”. CEO's 30/11 09:46 ruling establishes that words come from GLOSSARY.md (AGENTS.md, SPEC S-VI-8); its app → ứng dụng rule takes precedence over the old table wording. The existing glossary guard stays unchanged. Full check 1 exposed this one assertion failure before the correction; fresh validation follows.
 
 > NOTE (CEO QA boundary, 30/11 21:17): no native app is opened, because tauri dev would use the user's real data. Real Windows GDI is verified by the native cargo fonts test; browser QA is run by the CEO in Edge. The in-app Lucida Console / Ẫỗữặ fallback check is an accepted gap for the user at the next build. This does not claim native IME or screen-reader testing.

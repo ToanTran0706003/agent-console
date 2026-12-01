@@ -428,7 +428,7 @@ export function defaultSeed(): Seed {
     ...demoDbSeed(),
     fonts: [
       ...["Arial", "Calibri", "Segoe UI", "Tahoma", "Verdana"].map(family => ({ family, monospace: false, vietnamese: true })),
-      { family: "Wingdings", monospace: false, vietnamese: false },
+      { family: "Impact", monospace: false, vietnamese: false },
       ...["Cascadia Code", "Cascadia Mono", "Consolas", "Courier New"].map(family => ({ family, monospace: true, vietnamese: true })),
       { family: "Lucida Console", monospace: true, vietnamese: false },
     ],

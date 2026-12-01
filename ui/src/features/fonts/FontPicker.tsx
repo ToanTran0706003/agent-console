@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { FontInfo } from "../../bindings/FontInfo";
 import type { Api } from "../../ipc/api";
 import { useApi } from "../../ipc/context";
@@ -27,6 +28,8 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
   const api = useApi();
   const listId = useId();
   const root = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const saved = useRef(value);
   const saving = useRef(false);
@@ -39,6 +42,7 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
   const [listError, setListError] = useState(false);
   const [saveError, setSaveError] = useState<DescribedError | null>(null);
   const [pending, setPending] = useState(false);
+  const [fontLoadVersion, setFontLoadVersion] = useState(0);
   const displayed = value || (kind === "ui" ? BUNDLED.ui : "");
   useEffect(() => { saved.current = value; setDraft(displayed); }, [value, displayed]);
   useEffect(() => {
@@ -56,6 +60,14 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
   }, [open, active, listId]);
   const previewName = highlighted?.family ?? value;
   const stack = fontStack(previewName, kind);
+  useEffect(() => {
+    if (kind !== "terminal") return;
+    let live = true;
+    void document.fonts?.load(`${size}px ${stack}`, "WẪ").then(() => {
+      if (live) setFontLoadVersion(version => version + 1);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [kind, size, stack]);
   const measured = useMemo(() => {
     if (kind !== "terminal" || typeof OffscreenCanvas === "undefined") return size * 1.32;
     const context = new OffscreenCanvas(1, 1).getContext("2d");
@@ -64,7 +76,36 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
     const metrics = context.measureText("W");
     const height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
     return Number.isFinite(height) && height > 0 ? height : size * 1.32;
-  }, [kind, size, stack]);
+  }, [kind, size, stack, fontLoadVersion]);
+  // shortcut: placement mirrors ui/Menu.tsx; keep the rules aligned until a shared anchored popup is needed.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = list.current!;
+    const field = anchor.current!;
+    function position() {
+      const rect = field.getBoundingClientRect();
+      el.style.width = `${Math.min(rect.width, Math.max(0, window.innerWidth - 16))}px`;
+      const below = window.innerHeight - rect.bottom - 4 - 8;
+      const aboveSpace = rect.top - 4 - 8;
+      const desiredHeight = Math.min(240, Math.max(el.scrollHeight, el.offsetHeight));
+      const above = below < desiredHeight && aboveSpace > below;
+      el.style.maxHeight = `${Math.max(0, Math.min(240, above ? aboveSpace : below))}px`;
+      const y = above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4;
+      el.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - el.offsetWidth - 8))}px`;
+      el.style.top = `${Math.max(8, Math.min(y, window.innerHeight - el.offsetHeight - 8))}px`;
+    }
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(position);
+    observer?.observe(el);
+    observer?.observe(field);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      observer?.disconnect();
+    };
+  });
   const chosen = fonts?.find(font => font.family.toLowerCase() === (value || BUNDLED[kind]).toLowerCase());
   const bundled = (value || BUNDLED[kind]).toLowerCase() === BUNDLED[kind].toLowerCase();
   const hint = !bundled && chosen?.vietnamese === false ? t("settings.look23.lacksMarks", { fallback: BUNDLED[kind] })
@@ -90,6 +131,7 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
   let optionIndex = 0;
   return <div className="font-picker" ref={root} data-local-escape={open || draft !== displayed ? "" : undefined}
     onBlur={event => { if (!root.current?.contains(event.relatedTarget as Node | null)) void commit(draft); }}>
+    <div className="font-picker-anchor" ref={anchor}>
     <div className="font-picker-field">
       <input ref={input} id={id} className="input" role="combobox" aria-label={label} aria-autocomplete="list"
         aria-expanded={open} aria-controls={open ? listId : undefined} aria-activedescendant={highlighted ? `${listId}-${active}` : undefined}
@@ -118,7 +160,9 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
         }} />
       {kind === "terminal" && <label className="font-picker-all"><Switch aria-label={t("settings.look23.showAll")} checked={showAll} onCheckedChange={next => { setShowAll(next); setActive(-1); }} />{t("settings.look23.showAll")}</label>}
     </div>
-    {open && <div className="font-picker-list" id={listId} role="listbox" aria-label={label}>
+    {listError && <p className="settings-error" role="alert">{t("settings.look23.listError")}</p>}
+    </div>
+    {open && createPortal(<div ref={list} className="font-picker-list" id={listId} role="listbox" aria-label={label}>
       {(["full", "missing"] as const).map(group => groups[group].length > 0 && <div key={group} role="group" aria-label={t(`settings.look23.${group}`)}>
         <div className="font-picker-heading" aria-hidden="true">{t(`settings.look23.${group}`)}</div>
         {groups[group].map(font => {
@@ -131,8 +175,7 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
         })}
       </div>)}
       {!options.length && <div className="font-picker-heading">{t("settings.look23.noMatch")}</div>}
-    </div>}
-    {listError && <p className="settings-error" role="alert">{t("settings.look23.listError")}</p>}
+    </div>, document.body)}
     {saveError && <div className="settings-error" role="alert"><ErrorMessage error={saveError} /></div>}
     {hint && <p id={`${listId}-hint`} className="settings-description">{hint}</p>}
     <div className="font-picker-preview" role="region" aria-label={t("settings.look23.preview")}

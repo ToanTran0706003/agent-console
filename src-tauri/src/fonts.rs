@@ -13,7 +13,7 @@ mod win {
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateFontIndirectW, DeleteDC, DeleteObject, EnumFontFamiliesExW,
         GetFontUnicodeRanges, GetTextFaceW, SelectObject, DEFAULT_CHARSET, GLYPHSET, HDC, HGDIOBJ,
-        LOGFONTW, RASTER_FONTTYPE, TEXTMETRICW, TMPF_FIXED_PITCH, WCRANGE,
+        LOGFONTW, RASTER_FONTTYPE, SYMBOL_CHARSET, TEXTMETRICW, TMPF_FIXED_PITCH, WCRANGE,
     };
 
     // ponytail: GDI family names (31-char LF_FACESIZE cut; weight families folded by
@@ -91,6 +91,10 @@ mod win {
         // SAFETY: EnumFontFamiliesExW supplies valid LOGFONTW/TEXTMETRICW pointers for this
         // callback and data points at its caller's live Vec until enumeration returns.
         unsafe {
+            // shortcut: legacy symbol fonts map letters to pictures; typed names still work, revisit if a safe symbol preview is added.
+            if (*logical).lfCharSet == SYMBOL_CHARSET {
+                return 1;
+            }
             let families = &mut *(data.0 as *mut Vec<(LOGFONTW, bool)>);
             families.push((
                 *logical,
@@ -171,6 +175,18 @@ mod tests {
             );
         }
         assert!(fonts.iter().all(|font| !font.family.starts_with('@')));
+        for family in [
+            "Wingdings",
+            "Webdings",
+            "Symbol",
+            "Marlett",
+            "Bookshelf Symbol 7",
+        ] {
+            assert!(
+                fonts.iter().all(|font| font.family != family),
+                "symbol font {family} must not be offered"
+            );
+        }
         assert!(fonts
             .windows(2)
             .all(|pair| pair[0].family.to_lowercase() < pair[1].family.to_lowercase()));
