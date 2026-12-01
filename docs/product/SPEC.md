@@ -36,6 +36,10 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 - **S-SH-2** Layout: sidebar (272 px, collapses to 60 px icon rail) | main area | optional details pane (340 px). Status bar (24 px) at the bottom.
 - **S-SH-3** Window size and position persist between runs.
 - **S-SH-4** Session tabs. The title bar (S-SH-1) shows the sessions you opened as tabs: state glyph, agent icon, title, and × on the selected, hovered or keyboard-focused tab. Opening a session by any route opens or selects its tab. Closing a tab (×, middle-click, Delete, or "Đóng tab") puts the session to sleep as Sleep does (S-CH-1, S-SE-10) and removes the tab; deleting a session removes it. The open tabs, their order and the focused tab are kept by the core and restored at launch, which opens the focused tab. Ctrl Shift ] and [ switch tabs; Ctrl Tab and Ctrl Shift Tab go to the previous and the least recent tab outside a terminal (S-GL-6 keeps them for leaving a terminal). Many tabs shrink, then scroll; the empty part of the bar drags the window.
+- **S-SH-5** Navigation history (M20-T28). Back and forward buttons in the title bar move between the sessions you visited whose tabs are open, skipping closed tabs and deleted sessions; the history keeps 50 entries and is not kept across launches. The mouse's back and forward buttons do the same outside a terminal.
+- **S-SH-6** Tab omnibox (M20-T28). "+" opens one search field over the open tabs, the sessions that have none, the files of the open session and new agents (Claude, Codex, terminal), with "Phiên mới..." last. A session that has a tab appears as that tab and never twice. Ctrl N still opens the Create dialog.
+- **S-SH-7** Tab details (M20-T28). A tab's right-click menu offers close, close others, close to the right, close all, pin, move left and right, show in the sidebar, and copy path. Pinned tabs sit first, are compact, have no ×, and are kept by the bulk closes; the core keeps which tabs are pinned. Tabs can be reordered by dragging within their group. Closing several tabs asks once about the running turns (S-SE-10) and once about a lead's workers (S-TEAM-9).
+- **S-SH-8** Bar menu and sidebar toggle (M20-T28). The ··· button opens a menu of the application's actions (new session, add project, Split view, Database, Settings, reload, quit) with their live keys, from the same list as the palette. The toggle shows and hides the sidebar as Ctrl B does.
 
 ## 3. Sidebar
 
@@ -704,6 +708,8 @@ Amended by this section:
 - S-TEAM-4: the queue opens from the status bar and reads 'n cần bạn' (the words of S-VI-6); the title bar has no pill (M20-T27).
 - S-GL-4: Ctrl Shift ] / [ go to the next / previous session tab (S-SH-4), wrapping, matched on the physical bracket keys; Ctrl Tab / Ctrl Shift Tab go to the previous / the least recent tab outside a terminal; "Đóng tab" has no default key (Ctrl W stays the shell's). The three are rows of Settings › Phím tắt (M20-T27).
 - S-GL-6: Ctrl Tab and Ctrl Shift Tab leave a terminal only inside one; outside it they are the tab keys of S-GL-4 (M20-T27).
+- S-SH-1 (M20-T28): the bar also has the ··· menu, the sidebar toggle and back / forward before the strip, and "+" opens the tab omnibox (S-SH-6, S-SH-8).
+- S-GL-4 (M20-T28): six more rows in Settings › Phím tắt, all unbound by default: back, forward, pin tab, move tab left, move tab right, new tab (the omnibox).
 - S-GL-7: the glyphs of S-VI-2; grey while a lost connection reconnects by itself (M20-T10); a guessed state says so in its tooltip (M20-T24).
 - S-CH-1: the header of S-VI-10.
 - S-CH-2:
