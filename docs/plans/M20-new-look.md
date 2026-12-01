@@ -2104,20 +2104,30 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 - **Editor:** accepted, on the condition now written in B (the test fails when a tag is missing). **Tokens:** removed only after the `grep`, as written in C6.
 - **Slots:** code is written now with no job. One vitest file with one worker is the light exception, allowed only while no gate and no EXCLUSIVE slot is on the BOARD. The folder runs and the whole vitest of slice 8 need the CEO's SLOT line.
 
-- [ ] **Failing tests** (`// S-VI-13`):
+- [x] **Failing tests** (`// S-VI-13`):
   - `db_view_shows_app_sidebar_as_rail`;
   - `env_tag_is_text_only`;
   - `filter_sits_under_tree_header`;
   - `tree_header_names_the_connection`;
   - `empty_states_offer_an_action`;
   - `sql_highlight_uses_grey_tokens`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/db src/state/ui.test.ts`
   - `npm run check`
 
 **Benchmark:**
 - DataGrip and TablePlus: one explorer column, red only for production, muted editor themes.
 - Beekeeper Studio: the empty state offers "New connection".
+
+> VERIFIED NOTE (W2; CEO R1 APPROVED 02/12 03:50 at `fc3118f0`, no required change; review `work/reviews/m20-t19-review-r1.md`; product `fc3118f0`):
+> - Every slice was RED for the stated reason before its code, one file at a time against the ORIGINAL product files of `050dbb27` (put back by a script afterwards; 0 paths differed): `state/ui.test.ts` 1 of 10 failed (`db_view_shows_app_sidebar_as_rail: the rule of sidebarIsCollapsed`); `ConnectionList.test.tsx` 3 of 14 (`env_tag_is_text_only` and both `connection_row_is_one_line_with_status_dot` tests); `DbView.test.tsx` 9 of 38 (both rail tests, `tree_header_names_the_connection`, `filter_sits_under_tree_header`, both `empty_states_offer_an_action` tests, `no_connection_colour_is_drawn`, `selected_tab_is_underlined_and_the_mode_is_text`, and the old tab-colour test, which was rewritten); `editor/sqlHighlight.test.ts` 2 of 2 (`greySqlStyle` did not exist). All are GREEN now: 10/10, 14/14, 38/38 and 2/2.
+> - UI window (02/12 03:29-03:48, main `51bdcf0a` merged first): the first GREEN run found two defects of mine, both fixed before the REVIEW. The failure message of `sql_highlight_uses_grey_tokens` stringified a style whose `tag` is circular, so it threw instead of reporting; and the pictures showed every connection row outlined (ghost buttons carry the field border) with the selected row no different (CSS: a transparent border, and the selected row takes the sidebar fill, weight 600 and the 2 px bar; two assertions added). The folders `src/features/db src/state src/app src/styles src/features/sidebar src/i18n src/a11y.test.tsx` with `--maxWorkers=2`: 81 files, 873 of 874 tests (the one failure was the message above; 2/2 alone after the fix); `src/styles` 72/72 after the last CSS change. `npm --prefix ui run typecheck` 0. 40 pictures in `agent-console-files/screenshots/2026-12-02/M20-T19/` (the screen with nothing open, a query open, the filter typed, no connection, and the status still being read; vi and en, dark and light, 1440x900 and 960x600) with page overflow 0 and console errors 0. The whole vitest and `npm run check` are the FAST gate's, as ordered: T19 touches `ui/` and `docs/` only.
+> - No decision was vetoed: the status words are the row's accessible description and tooltip while its name stays the connection's name; "Mở SQL mới" calls the same `openQuery` as the tab strip's "+" and waits while the connection is not connected; the reconnect notice keeps the tree header and the filter; `db.choose` is shortened in place; the editor's bracket and search match outlines use `--control-border`; `greySqlStyle` finds its roles by CodeMirror's default colours and its test fails when a role is missing.
+> - **Accepted gaps and follow-ups:**
+>   - The server version in the tree header (D7's "PostgreSQL 17"): `DbConnectionState` is `{ id, status }` and only `dbConnectionTest` returns a version, so it needs a later core task. The header shows the engine word.
+>   - A connection's colour is drawn nowhere now, while S-DB-1 still promises "one of 6 colours" and the connection dialog still asks for it. The field is not removed here; the CEO asks the user in the morning whether it goes.
+>   - Not proved by jsdom: pixels (the 28 px rows, the underline and the greys stand on the CSS-text tests and the pictures), and the screen-reader order of the new header and the row description (read from roles and names only).
+> - `docs/product/TRACEABILITY.md`: S-VI-13 and S-VI-1 leave "Accepted gaps", because their stated reason was T19 alone and T19's tests now cite them.
 
 ---
 
