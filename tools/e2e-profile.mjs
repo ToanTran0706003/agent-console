@@ -754,8 +754,15 @@ async function floor() {
 
     // 3. composer keys at idle: Event Timing with the harness's threshold, 100 trusted keys at 20 a second
     await cdp.evaluate(() => {
-      const m = window.__floor = { keys: [], entries: [], terminal: [], send: [], frames: [], agent: [], streamSeen: new Set(), started: Date.now() };
-      m.onKey = e => { if (e.isTrusted && e.target.matches?.('.composer textarea') && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) m.keys.push(e.timeStamp); };
+      const m = window.__floor = { keys: [], keyRaf: [], entries: [], terminal: [], send: [], frames: [], agent: [], streamSeen: new Set(), started: Date.now() };
+      // keyRaf: from each key's timestamp to the next frame callback, the "keydown to rAF" figure the M21 light run quoted
+      m.onKey = e => {
+        if (e.isTrusted && e.target.matches?.('.composer textarea') && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          m.keys.push(e.timeStamp);
+          const t0 = e.timeStamp;
+          requestAnimationFrame(() => m.keyRaf.push(Math.max(0, performance.now() - t0)));
+        }
+      };
       document.addEventListener('keydown', m.onKey, true);
       m.eventObserver = new PerformanceObserver(list => {
         for (const e of list.getEntries()) {
@@ -771,7 +778,7 @@ async function floor() {
     const typingError = (await Promise.all(typed)).find(result => result instanceof Error);
     if (typingError) throw typingError;
     await sleep(500);
-    const composerRaw = await cdp.evaluate(() => ({ keys: window.__floor.keys, entries: window.__floor.entries }));
+    const composerRaw = await cdp.evaluate(() => ({ keys: window.__floor.keys, keyRaf: window.__floor.keyRaf, entries: window.__floor.entries }));
     out.raw.composer = composerRaw;
 
     // 3b. the control: a bare textarea outside React in the same page, the same trusted keys and the same observer. If it
@@ -782,8 +789,14 @@ async function floor() {
       el.id = 'floor-control'; el.setAttribute('aria-hidden', 'true');
       el.style.cssText = 'position:fixed;right:8px;bottom:8px;width:200px;height:36px;z-index:2147483647';
       document.body.appendChild(el); el.focus();
-      m.control = { keys: [], entries: [] };
-      m.onControlKey = e => { if (e.isTrusted && e.target === el && e.key.length === 1) m.control.keys.push(e.timeStamp); };
+      m.control = { keys: [], keyRaf: [], entries: [] };
+      m.onControlKey = e => {
+        if (e.isTrusted && e.target === el && e.key.length === 1) {
+          m.control.keys.push(e.timeStamp);
+          const t0 = e.timeStamp;
+          requestAnimationFrame(() => m.control.keyRaf.push(Math.max(0, performance.now() - t0)));
+        }
+      };
       document.addEventListener('keydown', m.onControlKey, true);
       m.controlObserver = new PerformanceObserver(list => {
         for (const e of list.getEntries()) {
@@ -899,8 +912,8 @@ async function floor() {
     out.summary = {
       raf_idle: frameDistribution(out.raw.raf_idle),
       settings_get: statistics(out.raw.ipc.settings_get), sessions_list: statistics(out.raw.ipc.sessions_list),
-      composer: composerSummary(composerRaw.keys, composerRaw.entries), composer_phases: eventPhases(composerRaw.entries),
-      control: composerSummary(controlRaw.keys, controlRaw.entries), control_phases: eventPhases(controlRaw.entries),
+      composer: composerSummary(composerRaw.keys, composerRaw.entries), composer_phases: eventPhases(composerRaw.entries), composer_key_to_frame: statistics(composerRaw.keyRaf),
+      control: composerSummary(controlRaw.keys, controlRaw.entries), control_phases: eventPhases(controlRaw.entries), control_key_to_frame: statistics(controlRaw.keyRaf),
       send: statistics(out.raw.send), terminal: statistics(out.raw.terminal),
       agent: statistics(out.raw.agent.map(v => v.ms)), frames: statistics(out.raw.frames),
       stream_frames: frameDistribution(out.raw.frames),
