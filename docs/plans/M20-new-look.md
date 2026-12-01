@@ -2784,10 +2784,10 @@ S4 drag to reorder. S5 the omnibox. S6 SPEC, TRACEABILITY, shots, closure. Slots
 - [ ] **Score:** the C1 scores (layout, colour, settings layout, wording, consistency) are measured again and written in the NOTE.
 - [ ] **Checks:** `npm run check` and `node scripts/traceability.mjs --check` pass.
 
-**Inherited from earlier notes (audit items; each is decided when the pictures are looked at, and the decision is written in the NOTE):**
+**Inherited from earlier notes (audit items).** CEO ruling, 02/12/2026 06:13: look at the first two in T21's pictures first; fix in T21 what is small and inside UI code, with the reason in the commit; send the rest to `docs/ideas/IDEAS.md` with one line each. The decision for each is written in the NOTE.
 - T05's note (30/11/2026 10:07), also in `docs/ideas/IDEAS.md`: a crashed collapsed sidebar keeps its 272px fallback, so a docked Details leaves 1280 − 272 − 340 = 668px. A bounded fix exists (App tracks the Sidebar boundary's `onError`, an optional `onRetry` clears the layout flag): do it, or leave it in IDEAS with the reason.
 - T15's note (30/11/2026 11:06): the visibility of an alert at the bottom edge, the alignment of the shared error icon, and the select chevrons under forced colours.
-- The S-VI-11 line of "Accepted gaps" is a CEO-ruled verification gap (M20-T12: native PTY rendering, IME and screen reader), written into the SPEC itself; it stays by name like S-VI-15's, unless the CEO says otherwise.
+- The S-VI-11 line of "Accepted gaps" is a CEO-ruled verification gap (M20-T12: native PTY rendering, IME and screen reader), written into the SPEC itself; it stays by name like S-VI-15's (CEO, 02/12/2026 06:13: yes).
 
 **Execution plan (W2, 02/12/2026).**
 1. Docs half, done with no job: the NOTEs above, the S-VI-15 wording, and the S-VI-10 ids moved right above their tests (`ChatHeader.look09.test.tsx` and `DetailsPane.look09.test.tsx` cited S-VI-10 only in a first-line comment, which the generator does not count).
