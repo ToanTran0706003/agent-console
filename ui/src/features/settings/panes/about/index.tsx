@@ -8,8 +8,11 @@ import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useAccounts } from "../../../../state/accounts";
+import { flash } from "../../../../ui/flash";
+import { Icon } from "../../../../ui/Icon";
 import { Field } from "../../Field";
 import type { SectionProps } from "../../controls";
+import { describeOs } from "./os";
 
 export function AboutSection({ visible }: SectionProps) {
   const api = useApi();
@@ -33,6 +36,24 @@ export function AboutSection({ visible }: SectionProps) {
     return () => { live = false; };
   }, [api]);
   const openFolder = (path: string) => { void api.openFolder(path).catch(e => setError(describeError(e))); };
+  /** The values the pane shows, one line each, for a bug report. Says "copied" only after the clipboard accepted it. */
+  const copyInfo = async () => {
+    if (!info) return;
+    setError("");
+    const unavailable = t("settings.look18.unavailable");
+    const tool = (name: "git" | "claude" | "codex" | "webview") => health ? health[name] ?? t("settings.health.notFound") : unavailable;
+    const text = [
+      `${t("app.name")} ${info.version}`,
+      `${t("settings.look18.os")}: ${await describeOs() ?? unavailable}`,
+      ...(["git", "claude", "codex", "webview"] as const).map(name => `${t(`settings.about.${name}`)}: ${tool(name)}`),
+      `${t("settings.about.data")}: ${info.data_dir}`,
+    ].join("\n");
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(text);
+      flash(t("settings.look18.copied"), { kind: "success" });
+    } catch { setError(t("settings.look18.copyFailed")); }
+  };
   return <>
     {error && <div role="alert"><ErrorMessage error={error} /></div>}
     {info?.version && visible("about.version") && <Field id="about.version" label={t("settings.about.version")} description={t("settings.about.versionDescription")}><output id="about.version">{t("app.name")} {info.version}</output></Field>}
@@ -46,6 +67,7 @@ export function AboutSection({ visible }: SectionProps) {
     </Field>)}
     {visible("about.privacy") && <Field id="about.privacy" label={t("settings.about.privacy")} description={t("settings.about.privacyDescription")}><output id="about.privacy">{t("settings.about.privacyText", { app: APP_NAME })}</output></Field>}
     {visible("about.logs") && <Field id="about.logs" label={t("settings.about.logs")} description={t("settings.about.logsDescription")}><input id="about.logs" readOnly value={logs ?? ""} /><button type="button" className="btn btn-outline btn-sm" aria-label={t("settings.about.openLogs")} disabled={!logs} onClick={() => logs && openFolder(logs)}>{t("settings.about.open")}</button></Field>}
+    {visible("about.copy") && <Field id="about.copy" label={t("settings.look18.copyInfo")} description={t("settings.look18.copyInfoDescription")}><button id="about.copy" type="button" className="btn btn-outline btn-sm" aria-label={t("settings.look18.copyInfo")} disabled={!info} onClick={() => void copyInfo()}><Icon name="copy" size={14} />{t("settings.look18.copyInfo")}</button></Field>}
   </>;
 }
 
@@ -61,6 +83,7 @@ export const pane = {
     { id: "about.webview", titleKey: "settings.about.webview", descKey: "settings.about.webviewDescription", keywords: ["health", "version"] },
     { id: "about.privacy", titleKey: "settings.about.privacy", descKey: "settings.about.privacyDescription", keywords: ["privacy", "telemetry", "tracking", "data"] },
     { id: "about.logs", titleKey: "settings.about.logs", descKey: "settings.about.logsDescription", keywords: ["logs", "folder", "path"] },
+    { id: "about.copy", titleKey: "settings.look18.copyInfo", descKey: "settings.look18.copyInfoDescription", keywords: ["diagnostics", "report", "bug", "clipboard", "copy", "sao chép", "báo lỗi"] },
   ],
   Component: props => <SettingsGroup><AboutSection {...props} /></SettingsGroup>,
 } satisfies SettingsPane;
