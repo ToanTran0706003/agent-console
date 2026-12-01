@@ -344,6 +344,8 @@ export function formatProfileReport(report) {
     lines.push('', '| IPC command | per second | median ms | p95 ms |', '|---|---:|---:|---:|');
     for (const [command, r] of Object.entries(report.calls)) lines.push(`| ${command} | ${num(r.per_second)} | ${num(r.median)} | ${num(r.p95)} |`);
   }
+  const c = report.channel;
+  if (c) lines.push('', `Channel messages (terminal output and other channels, no event name): ${num(c.per_second, 0)} a second, ${num(c.bytes_per_s / 1e6)} MB a second.`);
   return lines.join('\n');
 }
 
@@ -959,7 +961,7 @@ async function profile() {
     out.window = await cdp.evaluate(() => ({ visibility: document.visibilityState, focus: document.hasFocus(), dpr: devicePixelRatio, inner: [innerWidth, innerHeight] }));
     // 2. the probes of the page
     await cdp.evaluate(() => {
-      const p = window.__prof = { lag: [], msgs: [], calls: [], longtask: [], loaf: [], counting: true, observers: [] };
+      const p = window.__prof = { lag: [], msgs: [], calls: [], longtask: [], loaf: [], counting: true, observers: [], channel: { count: 0, bytes: 0 } };
       let last = performance.now();
       p.timer = setInterval(() => { const now = performance.now(); p.lag.push(Math.max(0, now - last - 4)); last = now; }, 4);
       for (const type of ['longtask', 'long-animation-frame']) {
@@ -988,6 +990,11 @@ async function profile() {
               const event = arg.event, row = { event, key: keyOf(event, arg.payload) };
               if (comparable.has(event)) { row.strict = JSON.stringify(arg.payload); row.relaxed = relaxed(event, arg.payload); }
               p.msgs.push(row);
+            } else if (p.counting) {
+              // a Channel message (terminal output, a login terminal, ...): no event name, count it and its size
+              p.channel.count++;
+              const body = arg?.message ?? arg;
+              p.channel.bytes += typeof body === 'string' ? body.length : (body?.byteLength ?? 0);
             }
           } catch { /* counting must never break the app */ }
           return original.apply(this, arguments);
@@ -1017,7 +1024,7 @@ async function profile() {
     const page = await cdp.evaluate(() => {
       const p = window.__prof;
       p.counting = false; clearInterval(p.timer); for (const o of p.observers) o.disconnect(); p.restoreInvoke();
-      return { lag: p.lag, msgs: p.msgs, calls: p.calls, longtask: p.longtask, loaf: p.loaf };
+      return { lag: p.lag, msgs: p.msgs, calls: p.calls, longtask: p.longtask, loaf: p.loaf, channel: p.channel };
     });
     await cdp.call('Profiler.disable');
     await cdp.call('Performance.disable');
@@ -1040,6 +1047,7 @@ async function profile() {
     out.report = {
       seconds, busy_share: times.busyShare, idle_ms: times.idleMs, gc_ms: times.gcMs, program_ms: times.programMs, script_ms: times.scriptMs, samples: times.samples,
       entries, metrics: metricsDelta(before, after), lag: lagReport(page.lag), messages: strict, calls: callRates(page.calls, seconds),
+      channel: { count: page.channel.count, per_second: page.channel.count / seconds, bytes: page.channel.bytes, bytes_per_s: page.channel.bytes / seconds },
       long_tasks: page.longtask.length, long_animation_frames: page.loaf.length,
       slowest_frames: [...page.loaf].sort((a, b) => b.duration - a.duration).slice(0, 5),
     };
