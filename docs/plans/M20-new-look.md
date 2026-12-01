@@ -1734,6 +1734,116 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 > NOTE (CEO R3 01/12 12:48, M20B verified 13:00): the first full UI/docs gate exposed one additional token pin in `ui/src/windows.test.ts:57` (313 files: 3,829 PASS / one FAIL). Update only the expected ordinary-input token from `--h-md` to `--h-field`; retain `height: auto`, line/padding sizing and the compact-field guard for S-GL-11. The gate log was inspected before this change. Assigned recovery run: Windows + UI/styles, 18 files / 250 PASS in37.08s. No product change or new native claim. The required path is named in the test-fix commit body; final full UI proof remains the CEO gate. Future shared-primitive/token tasks run full Vitest once before READY in an assigned exclusive slot.
 
+### Task M20-T26 (U): Ctrl + mouse wheel changes the interface scale
+
+> USER ORDER (CEO 01/12): lane C, after T22 MERGED. Approved specification: `work/ceo-phong-cach/m20-t26-wheel-zoom.md`. CEO15:23 permits LIGHT preparation before T22 MERGED, code/tests authoring only, no runs. No find, prompt recall, drag-and-drop or file links in this task.
+
+> NOTE (CEO ruling 01/12 15:25): the ctrl_wheel_steps test is a sequence from 100: -100 gives110, +100 gives100, +100 gives90. The earlier line "two +100 events from100 give90" was a specification error; one step per100px remains. Tests are staged UNRUN under the LIGHT-prep exception; product edits wait for actual RED in an assigned slot.
+
+> NOTE (W3 01/12 21:05, execution plan; nothing in it needs a CEO ruling): `origin/main` `faddc4b7` is merged into the branch (`e5797a63`); the only conflict was the ROADMAP list (T26 line kept, T17 ticked as on main). Order:
+> 1. Run `ui/src/app/wheelZoom.test.tsx` alone and read every failure. Only a fixture mistake may change the test; each one is named in its commit.
+> 2. Strings: `ui/src/i18n/settings/zoom.{vi,en}.ts` and `settings.uiScaleWheel` in `u.{vi,en}.ts`.
+> 3. `data-wheel-zoom` on the `ImageView` stage.
+> 4. New `ui/src/app/wheelZoom.ts`: the pure step counter and the window listener.
+> 5. `App.tsx`: the toast inside `changeScale`, and the listener, on while the app is ready (the condition of Ctrl+= and Ctrl+-).
+> 6. The Appearance hint item.
+> 7. The checks under **Verify**, then the shots.
+>
+> Choices the spec leaves open:
+> - **The counter** sums `deltaY` in px. A wheel in line or page mode counts 100 px per line or page, so one line is one step. A step keeps the remainder, so 150 px then 50 px is two steps. The sum starts again after 300 ms without an event. Wheel up (negative) makes the interface larger. One event can give several steps (200 px is two).
+> - **The listener** ignores events without Ctrl and events inside `[data-wheel-zoom]`. For every other Ctrl + wheel it calls `preventDefault()` and `stopPropagation()`, also while no step is due yet, so a pinch never reaches the terminal.
+> - **The toast** is shown after the save has succeeded. At 80 and 150 nothing is saved, but the toast still shows the level. A failed save keeps today's error toast and shows no level.
+> - **The hint** (CEO R1 01/12 21:47) is `<kbd>Ctrl</kbd> + {key}` in a `.settings-hint-item` span, like the three items above it. `settings.uiScaleWheel` is only the key, "lăn chuột" / "mouse wheel"; the key name stays out of the translation. The test checks the item's `textContent` ("Ctrl + lăn chuột") and the `kbd` inside it. (The first draft was a plain span because the staged test read the span's own text; a test must follow the design.)
+> - **Extra Verify** (any Settings pane means the whole folder): `npm --prefix ui test -- src/features/settings src/i18n src/app src/features/files src/features/terminal`.
+> - **Cost to watch** (for No-freeze round 2, not for this task): a non-passive wheel listener on `window` can make every wheel scroll wait for the main thread under load. The terminal and the image stage already do this on their own elements.
+
+**Goal:** Ctrl + wheel reuses interface scale steps and shows a translated toast with Reset.
+**Depends:** T22 MERGED before normal execution; LIGHT prep exception above.
+**Architecture:** reuse App.changeScale, UI_SCALES and flash. Keep native image zoom and terminal scrolling semantics. No new dependency, setting, IPC, or backend change.
+**Scope:** listed UI files/tests plus this plan and ROADMAP; i18n split fragments auto-register through the existing glob.
+**What is there today (read in code)**
+
+- `App.tsx:93-105`:
+  - `changeScale(-1 | 0 | 1)` steps `ui_scale` through `UI_SCALES` = 80, 90, 100, 110, 125, 150;
+  - it serialises the saves;
+  - `api.setZoom(scale / 100)` applies the scale;
+  - keys: `mod+=`, `mod+-`, `mod+0`.
+- No code listens for Ctrl + wheel, and the app shows nothing when the scale changes.
+- Two wheel handlers exist:
+  - `ImageView.tsx:84`: Ctrl + wheel zooms the image, with `preventDefault`;
+  - `TerminalView.tsx:539`: the wheel scrolls tmux history, with `preventDefault` + `stopImmediatePropagation`.
+
+**Behaviour**
+
+- Ctrl + wheel anywhere in the window calls the same `changeScale`: wheel up is +1, wheel down is −1.
+- **One step per 100 px of summed `deltaY`.**
+  - With `deltaMode` 1 (lines), one line is one step.
+  - A Windows touchpad pinch sends Ctrl + wheel with small deltas, so they add up.
+  - The sum resets after 300 ms without a wheel event.
+- **The listener.** It is on `window` in the capture phase (`{ capture: true, passive: false }`). On Ctrl + wheel it
+  calls `preventDefault()` and `stopPropagation()`. So over the terminal it changes the scale and never scrolls the
+  terminal or tmux.
+- **Exception:** over the image viewer, Ctrl + wheel still zooms the image. `ImageView`'s stage gets
+  `data-wheel-zoom`, and the window listener does nothing when `event.target` is inside `[data-wheel-zoom]`.
+- **Feedback.** Every scale change, from the wheel or from the keys, shows one toast:
+  - `flash(t("zoom.level", { n }), { key: "ui-scale", action: n === 100 ? undefined : { label: t("settings.uiScaleReset"), onClick: () => changeScale(0) } })`;
+  - stepping replaces the same toast (the same `key`);
+  - strings, new file `ui/src/i18n/settings/zoom.{vi,en}.ts`: `"zoom.level"` = vi "Tỉ lệ giao diện {n}%" / en
+    "Interface scale {n}%".
+- **Settings › Giao diện:** the hint under "Tỉ lệ giao diện" gets one more item, "Ctrl + lăn chuột". This is a new key
+  `settings.uiScaleWheel` = vi "Ctrl + lăn chuột" / en "Ctrl + mouse wheel", drawn like the others.
+
+**Files**
+
+- `ui/src/app/App.tsx`: the listener and the toast inside `changeScale`.
+  - You may put the listener in a new `ui/src/app/wheelZoom.ts` (a function taking `changeScale`), if `App.tsx` gets
+    long.
+- `ui/src/features/files/ImageView.tsx`: only the `data-wheel-zoom` attribute on the stage.
+- `ui/src/features/settings/panes/appearance/index.tsx`: the hint item.
+- `ui/src/i18n/settings/zoom.{vi,en}.ts` (registered like the other split files), plus `settings.uiScaleWheel` in
+  `u.{vi,en}.ts`.
+- Tests: new `ui/src/app/wheelZoom.test.tsx`.
+
+**Failing tests first (`// S-…` of the UI scale requirement)**
+
+- `ctrl_wheel_steps_the_interface_scale`, checked on a chat element:
+  - `deltaY` −100 with Ctrl gives `settingsSet({ ui_scale: 110 })`;
+  - after that110, two separate +100 events give100 then90 (CEO ruling above);
+  - without Ctrl there is no call.
+- `small_deltas_add_up_to_one_step`: four Ctrl wheels of −25 give exactly one step. After 300 ms the sum starts again.
+- `ctrl_wheel_over_the_terminal_scales_and_does_not_scroll`: on a tmux terminal, `sessionScroll` is not called and the
+  scale changes.
+- `image_viewer_keeps_its_own_ctrl_wheel_zoom`: inside `[data-wheel-zoom]`, the scale is not saved.
+- `scale_change_shows_level_and_reset`:
+  - after one step, the toast "Tỉ lệ giao diện 110%" has "Đặt lại", and clicking it saves 100;
+  - at 100 there is no action;
+  - three quick steps leave one toast.
+- The ends: at 150 a further step up saves nothing; at 80 a further step down saves nothing. The toast still shows the
+  level.
+
+**Verify**
+
+- `npm --prefix ui test -- src/app src/features/files src/features/settings/panes/appearance src/features/terminal`
+  (tiny or exclusive, by size), typecheck.
+- **Shots:** the toast at 1440 and 960, vi/en, dark/light (8). One shot of the Appearance hint line.
+- **Accepted gap:**
+  - In the browser, the page's own Ctrl + wheel zoom is blocked by our `preventDefault`. That is checked in Edge.
+  - The native WebView2 behaviour is checked by the user at the first real-app run.
+
+> VERIFIED NOTE (W3; CEO R1 01/12 21:47, fixed in `6e245d76`; product `31bba722`):
+> - The eleven staged tests were RED for the stated reasons (no listener, no toast, no `data-wheel-zoom`, no hint). The terminal test first proves that the plain wheel still scrolls tmux. They are GREEN now.
+> - Three mutation checks each flip exactly the intended test: no image exception flips the image test; no `stopPropagation` flips the terminal test; an idle window that never resets flips `small_deltas_add_up_to_one_step`.
+> - Two old tests moved, with their reasons in `3cfb020a`: `uiScale.test.tsx` (the level toast of the earlier steps is also a status, so the save error is found by its text) and `Appearance.test.tsx` (the hint).
+> - R1, the hint as `<kbd>Ctrl</kbd> + key` like the three items above it, was RED in seven tests and is GREEN: 8 files, 71 tests, typecheck clean.
+> - Targeted run before R1: 82 files, 1,235 tests (the whole Settings folder, i18n, app, files, terminal, chat images, ui, a11y, sidebar perf and select, PendingSend, BackgroundSettings, bindings).
+> - The CEO's own 48 shots (the toast at three sizes, the 150 end, Reset to 100, the empty scenario, the hint; dark and light, vi and en) were clean.
+> - **Accepted gaps:**
+>   - Native WebView2 wheel deltas are the user's first real-app check: one notch must make one step at Windows display scale 100% and 150% and at the app's 150%. If the app's own zoom changes the CSS-px delta, the counter should count one step per notch-sized event.
+>   - The window listener is non-passive, so the start of every wheel scroll waits for the main thread. It goes to M24 as a candidate cause, to be measured under load before any change.
+>   - FakeApi proves no IME or screen reader.
+
+---
+
 ### Task M20-T17 (U): Host tools out of Settings
 
 > NOTE (CEO DECISION 30/11 15:03, recorded by M20B 01/12): Backups moves unchanged to one global tab on this computer only. Its per-host backup actions and complete local history remain available, including history without a configured host; Settings opens that local tab. WSL/SSH panels do not repeat the global component. A per-host tab with a filtered list is a later improvement.
