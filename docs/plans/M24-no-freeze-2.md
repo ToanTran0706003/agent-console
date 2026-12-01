@@ -208,31 +208,31 @@ FAKE=<fake-agent.exe> FOLDER=<empty folder> LOG_DIR=<E2E logs>` needs the E2E ap
 `MODE=frames IN=<run.json>` reads a finished soak run offline and prints the frame distribution and the bimodality
 verdict of the "Frame distribution" bullet below.
 
-- [ ] **Floor tool, test first.** `--self-test` fails for the stated reason (a missing statistic), then passes.
-- [ ] **Build** from main in a worktree: `npm --prefix ui ci`, `npm --prefix ui run build`, then
+- [x] **Floor tool, test first.** `--self-test` fails for the stated reason (a missing statistic), then passes. *Done:* four red and green pairs, each red for its stated reason (`b4f9f19c`/`de1a58a9`, `c1835aad`/`c94d7560`, `9d3f7b62`/`b97edca8`, `f12fa795`/`d2702c81`), then `d523dd44`.
+- [x] **Build** from main in a worktree: `npm --prefix ui ci`, `npm --prefix ui run build`, then
   `cargo build --release -p agent-console --features tauri/custom-protocol` with the E2E `TAURI_CONFIG` of PERF.md
   Method, and `cargo build --release -p ac-core --bin fake-agent`. Copy both exes to `D:/ac-targets/w1/exe-main/`.
-  Record the SHA-256 of both exes and of `tools/e2e-soak.mjs`.
-- [ ] **E2E profile:** `perf_seed_app_data` (`crates/ac-core/tests/perf_budget.rs`) into the E2E identifier's data
+  Record the SHA-256 of both exes and of `tools/e2e-soak.mjs`. *Done:* main `6de843cb`, 9.2 minutes, exit 0 (the first build, on `faddc4b7`, took 7.2); `agent-console.exe` `58F89ABE…BC82`, `fake-agent.exe` `CA13BFD1…F1F8` (and `2E9E3AF7…3132` after M24-T02c), `tools/e2e-soak.mjs` `D645E101…2CD298`; copies in `D:/ac-targets/w1/exe-main-6de843cb/`.
+- [x] **E2E profile:** `perf_seed_app_data` (`crates/ac-core/tests/perf_budget.rs`) into the E2E identifier's data
   folder, with fixture folders for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the project folder. Check the session count and
-  the 5 000-event transcript.
-- [ ] **Idle floor:** the app up, ten chats asleep, nothing streaming. rAF interval (n ≥ 600), 100 composer keys with the
+  the 5 000-event transcript. *Done:* a pristine copy is restored before every run; each run records its start session count.
+- [x] **Idle floor:** the app up, ten chats asleep, nothing streaming. rAF interval (n ≥ 600), 100 composer keys with the
   harness's Event Timing settings (threshold 16 ms, 8 ms granularity), 30 quiet-terminal echoes, `settings_get` and
   `sessions_list` (n ≥ 100 each), 10 Send clicks. Also `visibilityState`, focus, refresh rate. Written as a PERF.md
-  table. A budget at or below its floor is flagged here, before any fix.
-- [ ] **Light run:** one 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1` without `CHECK` (the M22-T03 light load), for
-  context.
-- [ ] **Baseline:** three 10-minute `MODE=freeze` soaks on the unchanged harness, one app start each, back to back in one
+  table. A budget at or below its floor is flagged here, before any fix. *Done in three window modes (Hidden, Shown, Activated); the composer budget is flagged as below its platform floor (PERF.md).*
+- [x] **Light run:** one 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1` without `CHECK` (the M22-T03 light load), for
+  context. *Done, with the load as designed (repeated tool ids); labelled "before" in PERF.md.*
+- [x] **Baseline:** three 10-minute `MODE=freeze` soaks on the unchanged harness, one app start each, back to back in one
   slot, judged by `judge3.js`. `baseline.json` is `{ "runs": [run1, run2, run3] }`. The CEO's resource sampler
-  (responding flag, working set, CPU every 2 s) runs beside each run if asked.
-- [ ] **Frame distribution (CEO F1).** The old machine's lesson of 27/11 was that `frames.median` is bimodal whatever the
+  (responding flag, working set, CPU every 2 s) runs beside each run if asked. *Done 02/12 04:49-05:21 on the unique-id fake agent (M24-T02c), the window activated, no observer; the judge reads the baseline valid and reports composer, agent text, `settings_get` and `sessions_list` missed.*
+- [x] **Frame distribution (CEO F1).** The old machine's lesson of 27/11 was that `frames.median` is bimodal whatever the
   build (23–52 ms in some runs, 103–107 ms in others), so it was not a signal. For each baseline run, report the
   distribution of the rAF intervals the harness keeps in `raw.frames`: a histogram, p5, p25, p50, p75, p95 and p99, the
   two clusters of a 2-means split of the log intervals (their means and weights) and their separation (Ashman's D).
   Flag in PERF.md and on the BOARD whether `frames.median` is bimodal on this machine **before any fix step targets
-  frames**. The budget and the statistic do not change without the user's word.
-- [ ] PERF.md "M24 baseline, this machine": the statistics of PERF.md's M21 table, the floor table, the frame
-  distributions and their verdict, the hour of each run, the SHA-256 values and the spread (max − min) of each statistic.
+  frames**. The budget and the statistic do not change without the user's word. *Done:* no run is bimodal, median sensitivity 0.10 to 0.12, run medians within 4%; the verdict was posted on the BOARD at 05:22, before any step targeted frames.
+- [x] PERF.md "M24 baseline, this machine": the statistics of PERF.md's M21 table, the floor table, the frame
+  distributions and their verdict, the hour of each run, the SHA-256 values and the spread (max − min) of each statistic. *Done (`docs/reviews/PERF.md`, "M24 baseline on this machine", with "The load changed" and the frame table).*
 
 **Verify:** each run has `complete: true` and no errors, `node tools/e2e-soak.mjs --self-test` passes, the dossier holds
 the raw files, and no owned process survives.

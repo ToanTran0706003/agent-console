@@ -802,8 +802,9 @@ release.
 ## M24 baseline on this machine (02/12/2026)
 
 Part of M24-T01 (`docs/plans/M24-no-freeze-2.md`). The old machine's numbers (M21-T10b, above) say nothing here: the hardware, the
-display and the hour differ, so M24 judges "not worse" only against the runs of this section. **Status: floor and light run
-done; the three 10-minute baseline runs and the frame distribution of each follow in a later exclusive slot.**
+display and the hour differ, so M24 judges "not worse" only against the runs of this section. **Status: complete.
+The floor and the light run were taken with the load as designed (the same twenty tool ids in every turn); the baseline of three
+10-minute runs, the last subsection, was taken after the fake agent was changed to write unique tool ids, and "The load changed" says why.**
 
 ### Instrument and build
 
@@ -812,7 +813,7 @@ done; the three 10-minute baseline runs and the frame distribution of each follo
 | Machine | 14 cores / 20 threads (i7-12700H), 15.6 GB RAM, Windows 11, display 144 Hz (frame 6.9 ms). The old machine's 16.7 ms frame median in M21's light run says 60 Hz (unverified) |
 | Build | main `6de843cb` (T12, T26, the junction and CI fixes, the M24 plan), release, embedded assets, identifier `com.agentconsole.e2e`, GPU off, four Cargo jobs, incremental off, release debug info off |
 | `agent-console.exe` | SHA-256 `58F89ABE409BD7C56A113D95A3543AE69940C5FC9E706166F3458F0FA263BC82` |
-| `fake-agent.exe` | SHA-256 `CA13BFD1977DEADDD9A80E329533D6777FBC9796B947AA3B262CE4A657C3F1F8` |
+| `fake-agent.exe` | SHA-256 `CA13BFD1977DEADDD9A80E329533D6777FBC9796B947AA3B262CE4A657C3F1F8` for the floor and the light run (the load as designed); `2E9E3AF7FF1F88C5F0B0D49E02A94ADDCDD25117D03022325457E38320BA3132` for the baseline (M24-T02c: it stamps its tool ids) |
 | `tools/e2e-soak.mjs` | SHA-256 `D645E101EAF1037AE95ABD168E00FD0C3E816C482733C9E0D198F3C4C12CD298`, **the value M21-T10b recorded**: the harness is byte-identical |
 | Profile | the perf seed (`perf_seed_app_data`: one folder project, 500 chat sessions, `perf-5k` with 5 000 events); a pristine copy is restored before every run |
 | Slot | EXCLUSIVE: no gate and no other heavy job during a run. The machine entered Modern Standby from 23:01 to 00:16 on the night of 01/12 (a 5-minute sleep timer); nothing measured then counts, and every run below was taken after 01:47 with a keep-awake request in place |
@@ -863,7 +864,7 @@ Reading (proved: the numbers; believed: the cause of the input delay, which I di
   `sessions_list` p95 under 20 ms, agent text p95 37 to 38 ms). The agent text has the least room: the 30 ms delta pacing
   (CEO ruling 6) is already 29 ms of the 50.
 
-### Light run (M22-T03's light load)
+### Light run (M22-T03's light load), before: repeated tool ids
 
 One 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1 TOOLS=20 PACE_MS=0` on the unchanged harness, window activated, without
 `CHECK`. Raw: `light-main-6de843cb.json`. It is context, and a warning:
@@ -885,11 +886,82 @@ One 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1 TOOLS=20 PACE_MS=0` on the u
 terminals. So the cost is not proportional to the load: it behaves like a fixed cadence once anything streams unpaced. M22-T03's
 rule "a light run must meet every budget" would fail on five of the seven gated statistics today. T02a must explain this.
 
-### Baseline: three 10-minute freeze runs, and the frame distribution
+### The load changed on 02/12: tool ids (and why the baseline below is not the old load)
 
-Pending: one exclusive block, the window activated, `MODE=freeze MINUTES=10` three times back to back on the saved
-`exe-main-6de843cb`, assembled into `baseline.json`, with the frame-interval distribution of each run and the bimodality verdict
-(CEO F1) before any step targets frames.
+The freeze load replays one recorded turn for every message of a chat (`AC_FAKE_LOOP`) with the same twenty tool ids
+(`freeze-tool-0` to `freeze-tool-19`) in every turn of every chat. No real agent repeats a tool id (Claude's `toolu_…` and the uuid-like ids
+of the recorded Codex turn are unique), and the window's `groupIncremental` reads a repeated id as a link back to an earlier turn and groups
+the whole transcript again at every appended item: on the real `group.ts`, 0.1% of the earlier blocks are rebuilt per appended item with
+unique ids and 100% with the load's (`docs/reviews/PERF.md`, "M24 profile", "Why the rows render at every event"). So under the old load the
+open chat's rows rendered again at every event, which real use never does.
+
+M24-T02c (CEO decision of 02/12 02:52) makes the fake agent stamp its tool ids per replay under `AC_FAKE_STAMP=1`, which the harness already
+sets (`freeze-tool-3` becomes `freeze-tool-3-r<replay>`; the call, its result and its meta stay paired; `tools/e2e-soak.mjs` is byte-identical
+and the number, order and timing of the events of a turn are unchanged). The old numbers of this machine stay below as "before". The
+comparison, with the caveat that the two middle columns carried my profile tool for 20 to 25 seconds (in the 3-minute run it overlapped the
+harness's own probe window) and the light run carried none and has only 3 chats, so it is rough; the last column is the clean baseline:
+
+| Statistic (budget) | Light run, 3 chats, repeated ids | 3 minutes, repeated ids, observer | 5 minutes, unique ids, observer | Baseline median of 3 clean runs, unique ids |
+|---|---:|---:|---:|---:|
+| `settings_get` p95 ms (100) | 682 | 1 446 | 502 | 203 |
+| `sessions_list` p95 ms (100) | 715 | 1 467 | 522 | 226 |
+| agent text p95 ms (50) | 169 | 951 | 580 | 227 |
+| frames median ms (17) | 105.6 | 21.8 | 15.4 | 15.7 |
+| terminal p95 ms (50) | 20.0 | 57.8 | 30.1 | 31.4 |
+| IPC answers over 2 s | 0 | 25 | 0 | 0 |
+| turns a second (cap 40) | 3.9 | 6.1 | 7.2 | 7.4 |
+
+Not a product gain: the change makes the load one a real agent could write, and a pass reached through it says nothing about real use with
+the old data. `MODE=soak` does not set `AC_FAKE_STAMP`, so the 20-minute soak keeps its ids; whether its fixture repeats tool ids is open.
+
+### Baseline D: three 10-minute freeze runs on the unique-id load, and the frame distribution
+
+Taken 02/12 04:49 to 05:21 in one EXCLUSIVE block, the window activated (page `visible`, focus true before and after, rAF 6.9 ms), `MODE=freeze
+MINUTES=10 CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`, a fresh seeded profile for each run, no observer in them. App main `6de843cb`
+(`agent-console.exe` as above), `fake-agent.exe` `2E9E3AF7…3132`, harness unchanged. Raw: `base-ids-{1,2,3}.json` and `baseline-base-ids.json`
+(SHA-256 `740924DD…E4B4`) in the dossier.
+
+| Metric (n / median / p95 / max, ms) | Run 1 | Run 2 | Run 3 | Budget |
+|---|---:|---:|---:|---:|
+| `settings_get` | 2 383 / 56.4 / **203** / 1 015.5 | 2 388 / 54 / **210.5** / 903.5 | 2 383 / 53.1 / **199** / 1 492.7 | p95 100 |
+| `sessions_list` | 2 383 / 65.8 / **225.5** / 1 020.7 | 2 388 / 64.8 / **233.4** / 903 | 2 383 / 62.1 / **219** / 1 492.3 | p95 100 |
+| terminal echo | 30 / 15.7 / **31.4** / 32.9 | 30 / 18.6 / **30.8** / 44.9 | 30 / 16.6 / **48.7** / 60.4 | p95 50 |
+| send | 30 / 5 / 7.3 / **7.5** | 30 / 5 / 6.5 / **6.6** | 30 / 5.1 / 6 / **9.5** | max 100 |
+| agent text | 2 125 / 50 / **227** / 1 717 | 2 135 / 49 / **217** / 1 422 | 2 210 / 47 / **238** / 1 201 | p95 50 |
+| stream frames | 26 381 / **16** / 39.8 / 165.8 | 27 178 / **15.7** / 40.5 / 162.2 | 27 978 / **15.4** / 38.4 / 161.8 | median 17 |
+| switch | 36 / 170.1 / 195.9 / **199.8** | 36 / 163.6 / 190.8 / **197** | 36 / 164.2 / 194.2 / **200.2** | max 300 |
+| composer keys at or over 16 ms | 300 of 300 | 300 of 300 | 300 of 300 | under 5% |
+| IPC answers over 2 s / failed emits | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| turns a second | 7.3 | 7.4 | 7.5 | |
+
+**Reading (proved: the numbers; the judge's words are `leads/judge3.js`).** Missed in every run: `settings_get` p95 (2.0 to 2.1 times its
+budget), `sessions_list` p95 (2.2 to 2.3 times), agent text p95 (4.3 to 4.8 times) and the composer share (every key was at or over 16 ms; the bare textarea alone is
+37% in an activated window, measured above, so the budget is under the platform's floor). Met in every run: terminal p95 (run 3 is 1.3 ms under its 50 ms), send, switch, the frame median (1.0 to 1.6 ms
+under 17), no IPC answer over 2 s, no failed emit. The judge says the baseline is valid and reads "missed: composer.p95, agent.p95,
+settings_get.p95, sessions_list.p95". The runs agree closely, which is what a step has to beat:
+
+| Spread across the three runs | ms |
+|---|---:|
+| `settings_get` p95 | 11.5 |
+| `sessions_list` p95 | 14.4 |
+| agent text p95 | 21 |
+| terminal p95 | 17.9 |
+| send max | 2.9 |
+| switch max | 3.2 |
+| frames median | 0.6 |
+
+**Frame intervals (CEO F1: the distribution of each run, before any step targets frames).** `MODE=frames` on the three runs:
+
+| Run | p5 | p25 | median | p75 | p95 | p99 | max | median sensitivity | bimodal |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 | 2.4 | 8.8 | 16.0 | 20.3 | 39.8 | 71.6 | 165.8 | 0.10 | no (D 3.6, valley 1.04) |
+| 2 | 2.3 | 7.6 | 15.7 | 20.0 | 40.5 | 71.4 | 162.2 | 0.11 | no (D 3.5, valley 1.01) |
+| 3 | 2.3 | 7.2 | 15.4 | 19.6 | 38.4 | 69.8 | 161.8 | 0.12 | no (D 3.5, valley 0.87) |
+
+No run is bimodal and the median is not fragile (sensitivity 0.10 to 0.12 against 0.5, run medians within 4%), so a step may be judged on the
+frame median. It is the figure with the least room: the first quarter of the intervals is under 9 ms and the median sits just under the
+budget, so a step that makes the frames 1 ms slower fails it. The runs under the old load were not like this: of three runs with repeated
+ids, 74%, 56% and 29% of the intervals were between 90 and 130 ms, and the median read 105.6, 103.6 and 21.8 ms.
 
 ## M24 profile of the window under the freeze load (02/12/2026)
 
