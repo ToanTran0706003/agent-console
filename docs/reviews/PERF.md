@@ -971,10 +971,11 @@ inclusive (the size of the answers: candidates 6 and 11), garbage collection 1.2
 2. **The cost of an event is not the event.** The handler is 0.69 ms; the flush it triggers is 4.9 ms. Whatever reads every session redoes its
    work in each flush: the sidebar (8.5%), the needs queue (3.0%), the status bar (2.8%), the Announcer (2.3%), the store's copy of a 500-entry
    map (2.6%). This is candidate 1 with its cost: about a quarter of the thread.
-3. **The open chat's rows render far more often than their content changes (believed).** `TurnReceipt` is the largest self time and builds an
-   `Intl.NumberFormat` in each render (12.3 µs each, 0.6 µs for a `format` on a kept one, measured in Node's V8); `BlockView` is `memo`, so
-   the rows should not render again when nothing in them changed, and the profile says they do. The cause is not read yet: a red test that counts
-   the rows rendered when one item is appended will say (candidate 2).
+3. **The open chat's rows render at every event, and the load's own data makes them (proved on `group.ts` itself, see the next section).**
+   `TurnReceipt` is the largest self time and builds an `Intl.NumberFormat` in each render (12.3 µs each, 0.6 µs for a `format` on a kept one,
+   measured in Node's V8). `BlockView` is `memo`, so a row should not render again when nothing in it changed, and the profile says they do:
+   the freeze load replays one scripted turn with the same twenty tool ids in every turn, and `groupIncremental` then rebuilds every block on
+   every appended item, which defeats the memo. With unique ids (the real case for Claude) the blocks keep their identity.
 4. **The cadence of about 105 ms is the same at every load and on both machines (believed to be the browser's, not ours).** The long frames
    have a median of 104 ms here, the light run's frames 105.6 ms (3 chats, 1 terminal), M21-T10b's heavy run on the old machine 104.4 ms.
    A cost that does not move with the load or the CPU looks like a scheduling limit: rendering waits until the task queue has been busy for
@@ -989,9 +990,33 @@ inclusive (the size of the answers: candidates 6 and 11), garbage collection 1.2
 |---:|---|---|---|---|---|
 | 1 | one synchronous flush per window event: 151 flushes a second = 74% | 4, 10, and 1 | **R-a (joint, bridge and window): one window message per bridge flush, applied in order**, so the events of a flush share one React flush. UI-only alternative: a short queue in `tauri.ts` (32 ms or more), which delays every event | flushes fall from one per event to at most one per bridge flush (62 a second at most; fewer when idle); the main thread should leave saturation: 4.9 ms × 62 = 30% against 74% | a joint step (W4's Rust half, my window half, one review); order of events and the S-RS-1 resync path must stay exactly as they are |
 | 2 | work for every session in every flush: `sessions.ts:98` 6.2%, Announcer 2.3%, Sidebar 8.5%, `LoadedNeedsQueue` 3.0%, `StatusBar` 2.8% | 1 | three small UI steps: the Announcer looks at the changed session only; the status bar and the needs queue select numbers, not the map; the sidebar's lists are memoised on what they show | up to 15 points of the thread, of what remains per flush after rank 1 | the sidebar's order and the needs-you count must not change |
-| 3 | rows of the open chat render without a change: `TurnReceipt` 8.9% (7.1% self), `ToolRunGroup` 4.7% (`toolRows` 2.6%), `t()` 4.3%, `Tooltip` 2.5%, the transcript's layout effect 2.0% | 2 and a new one (a formatter built per render) | first a red test that counts rows rendered per appended item, then the fix of what the test finds; the receipt keeps its currency formatter | up to 10 to 15 points | the transcript's scroll-anchor and deferral rules (S-RS-1, S-CH-*) |
+| 3 | rows of the open chat render at every event because the load repeats tool ids: `TurnReceipt` 8.9% (7.1% self), `ToolRunGroup` 4.7% (`toolRows` 2.6%), most of `t()` 4.3%, `groupIncremental` 2.3%, part of `Tooltip` 2.5% and of the commit | 2 and a new one (ids that repeat) | **a decision first** (next section): make `groupIncremental` robust to a repeated id (UI, red test from the experiment below), or make the fake agent stamp its tool ids (the instrument's data changes, D would wait), or both | 20 to 30 points of the thread in this load; **almost none in real use with unique ids** | the grouping's links between a task's steps and its tool (the guard `linksBeforeCut` exists for them); the pass must not be read as a gain in real use |
 | – | `(program)` 14.3% native, −25 311 DOM nodes | none yet | the counts run first; no step | unknown | a native trace is a CEO decision |
 
 The five budgets move together, because all five wait for the same queue: the frame median, the agent text, `settings_get` and
 `sessions_list` fall when the thread leaves saturation, and not before. The composer budget stays below the platform's floor (see the idle floor
 above) and needs its own decision.
+
+### Why the rows render at every event: the load's tool ids repeat
+
+- `tools/e2e-soak.mjs:194` writes the turn with the tool ids `freeze-tool-0` to `freeze-tool-19`; the fake agent (`AC_FAKE_LOOP`) plays that
+  turn again for every message of a chat, so every turn of every chat uses the same twenty ids. `AC_FAKE_STAMP` stamps only the text deltas
+  (`crates/ac-core/src/bin/fake_agent.rs`; its test `stamp_leaves_tool_and_control_messages_unchanged`).
+- `groupIncremental` keeps the blocks before a cut and groups only the new items, unless a new item links back to an id found before the cut
+  (`linksBeforeCut`). A repeated id always does, so the grouping starts again from the first item and returns new block objects.
+- Experiment on the real `ui/src/features/chat/group.ts` (node, `work/w1/analysis/group-identity.mjs`): 30 turns of 20 tools, one item appended
+  at a time, the blocks of earlier turns compared by identity after each append.
+
+| Tool ids | Appends | Earlier blocks seen | Kept | Rebuilt | Receipts rebuilt |
+|---|---:|---:|---:|---:|---:|
+| unique per call (`toolu_<turn>_<i>`, what Claude produces) | 1 288 | 74 763 | 74 675 | 88 (0.1%) | 0 |
+| the load's (`freeze-tool-<i>`, the same in every turn) | 1 288 | 74 763 | 0 | 74 763 (100%) | 18 647 |
+
+  With turn diffs on and a `file_changed` event after each tool the figures are the same in kind: 136 968 blocks seen, 0.1% rebuilt against 100%.
+- So in this load every appended item renders every row of the open chat again (up to a page of 200 blocks), and the transcript's cost per
+  event grows with the length of the chat: the 60-minute run pays more per event than the 10-minute one. A real Claude `tool_use` id is
+  unique (`toolu_…`), and then `BlockView`'s memo holds. Codex's ids were not checked.
+- Consequence: ranks 1 and 2 do not depend on this; rank 3 is mostly the load's own data. Options for the CEO: (1) keep the instrument as it
+  is and make the grouping robust to a repeated id (UI only, test first); (2) make the fake agent stamp its tool ids per replay (a test binary;
+  `tools/e2e-soak.mjs` stays byte-identical, but the instrument's data changes, so the baselines would be taken after it); (3) both. A pass
+  reached by (1) alone says nothing about real use with unique ids, and PERF.md must say so.
