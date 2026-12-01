@@ -116,6 +116,11 @@ pub struct Core {
 }
 
 impl Core {
+    // Neutral T12 RED seam: existing read-only peek until tail behaviour is implemented.
+    pub fn session_peek(&self, id: &str) -> Result<model::SessionPeek> {
+        self.sessions.peek(id)
+    }
+
     pub fn running_work(&self) -> RunningWork {
         let mut uncounted = false;
         let sessions = self

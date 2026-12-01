@@ -623,6 +623,11 @@ pub struct PtyManager {
 type SpawnHook = Box<dyn FnOnce(&str) + Send>;
 
 impl PtyManager {
+    // Neutral T12 RED seam; no PTY may be opened by a read.
+    pub fn backlog_tail(&self, _key: &str, _max_bytes: usize) -> Option<String> {
+        None
+    }
+
     pub fn new() -> Arc<PtyManager> {
         Arc::new(Self {
             entries: Mutex::new(HashMap::new()),
@@ -2368,4 +2373,50 @@ mod tests {
         }
         pty.manager.kill_all();
     }
-}
+
+    // S-VI-11, S-SV-3
+    #[cfg(windows)]
+    #[test]
+    fn backlog_tail_is_read_only_and_char_safe() {
+        let (manager, entry) = ended_pty("t12-tail");
+        *entry.backlog.lock().unwrap() = Backlog::new(BACKLOG_CAP);
+        entry.backlog.lock().unwrap().push("aẫb");
+        let before = manager.list();
+        assert_eq!(manager.backlog_tail("t12-tail", 3).as_deref(), Some("b"));
+        assert_eq!(manager.backlog_tail("t12-tail", 4).as_deref(), Some("ẫb"));
+        assert_eq!(manager.backlog_tail("t12-tail", 0).as_deref(), Some(""));
+        assert_eq!(manager.backlog_tail("missing", 3), None);
+        assert_eq!(entry.backlog.lock().unwrap().snapshot(), "aẫb");
+        assert_eq!(serde_json::to_value(manager.list()).unwrap(), serde_json::to_value(before).unwrap());
+        assert!(!manager.is_alive("t12-tail"));
+    }
+
+    // S-VI-11, S-SV-3
+    #[cfg(windows)]
+    #[test]
+    fn session_peek_tail_only_for_shell_terminals() {
+        use crate::model::{AddMode, AddProjectInput, AgentKind, CreateSessionInput, SessionMode};
+        let dir = crate::testing::temp_dir();
+        let mut core = crate::Core::open_with_runtime(dir.path(), crate::events::RecordingSink::new(), Arc::new(crate::sessions::runtime::NoopRuntime)).unwrap();
+        let folder = dir.path().join("project");
+        std::fs::create_dir(&folder).unwrap();
+        let project = core.projects.add(AddProjectInput { path: folder.to_string_lossy().into_owned(), mode: AddMode::Folder }).unwrap().remove(0);
+        let (manager, entry) = ended_pty("t12-source");
+        core.pty = manager;
+        *entry.backlog.lock().unwrap() = Backlog::new(BACKLOG_CAP);
+        entry.backlog.lock().unwrap().push("old\n\x1b[32mone\x1b[0m\ntwo\nthree\n");
+        for (agent, mode, expected) in [
+            (AgentKind::Blank, SessionMode::Terminal, serde_json::json!(["one", "two", "three"])),
+            (AgentKind::Claude, SessionMode::Terminal, serde_json::json!([])),
+            (AgentKind::Claude, SessionMode::Chat, serde_json::json!([])),
+        ] {
+            let session = core.sessions.create(CreateSessionInput { project_id: project.id.clone(), agent, mode, ..Default::default() }).unwrap();
+            let key = crate::sessions::terminal::terminal_key(&session);
+            core.pty.entries.lock().unwrap().insert(key, Slot::Ready(entry.clone()));
+            let before = core.sessions.get(&session.id).unwrap();
+            let peek = serde_json::to_value(core.session_peek(&session.id).unwrap()).unwrap();
+            assert_eq!(peek["terminal_tail"], expected, "agent={agent:?}/mode={mode:?}");
+            let after = core.sessions.get(&session.id).unwrap();
+            assert_eq!((after.unread, after.state), (before.unread, before.state));
+        }
+    }}

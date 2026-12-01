@@ -275,6 +275,10 @@ pub(crate) fn truncate_summary(text: &str) -> String {
 /// - `last_notice` is the text of the newest notice, whatever came after it, except that a notice that the worker waited for
 ///   the user (`notice.team_trust`, `notice.team_open_terminal`) is stale once a request for a permission or a message of
 ///   the user follows it: it is skipped, and an older notice shows as it would without it.
+// Neutral T12 RED seam; implementation follows the observed assertion failure.
+pub fn screen_tail(_raw: &str, _max: usize) -> Vec<String> {
+    Vec::new()
+}
 pub fn peek_from_items(session_id: &str, cwd: &Path, items: &[TranscriptItem]) -> SessionPeek {
     let mut answered = HashSet::new();
     let mut pending_permission = None;
@@ -1119,4 +1123,42 @@ mod tests {
         assert_eq!(summary(json!({"command":"a".repeat(200)})).len(), 200);
         assert_eq!(summary(json!({"command":"a".repeat(201)})).len(), 200);
     }
-}
+
+    // S-VI-11, S-SV-3
+    #[test]
+    fn peek_keeps_the_last_finished_turn() {
+        let first = item(1, AgentEvent::TurnCompleted {
+            duration_ms: Some(112000), input_tokens: Some(18000), output_tokens: Some(412), cost_usd: Some(0.09),
+        });
+        let second = item(2, AgentEvent::TurnCompleted {
+            duration_ms: None, input_tokens: None, output_tokens: Some(10), cost_usd: None,
+        });
+        let items = vec![first, second.clone()];
+        let peek = serde_json::to_value(peek_from_items("s", Path::new(r"C:\W"), &items)).unwrap();
+        assert_eq!(peek["last_turn_completed"], serde_json::to_value(&second).unwrap());
+        assert_eq!(peek["terminal_tail"], serde_json::json!([]));
+        let mut newer_user = items;
+        newer_user.push(item(3, AgentEvent::UserMessage { text: "next".into(), attachments: vec![], steered: false }));
+        let peek = serde_json::to_value(peek_from_items("s", Path::new(r"C:\W"), &newer_user)).unwrap();
+        assert!(peek["last_turn_completed"].is_null());
+        assert!(serde_json::to_value(peek_from_items("s", Path::new(r"C:\W"), &[])).unwrap()["last_turn_completed"].is_null());
+    }
+
+    // S-VI-11, S-SV-3
+    #[test]
+    fn screen_tail_strips_escapes_and_keeps_last_three() {
+        let cases: Vec<(String, usize, Vec<String>)> = vec![
+            ("old\n\x1b[31mred\x1b[0m\nsecond\r\nlast  \n".into(), 3, vec!["red".into(), "second".into(), "last".into()]),
+            ("\x1b]0;title\x07one\n\x1b]0;title\x1b\\two".into(), 3, vec!["one".into(), "two".into()]),
+            ("\x1bPsecret\x1b\\\x1b_hidden\x1b\\\x1b^private\x1b\\\x1bXignored\x1b\\visible".into(), 3, vec!["visible".into()]),
+            ("10%\r100%\nabc\x08d\n\n \nlast\x00\x07".into(), 3, vec!["100%".into(), "abd".into(), "last".into()]),
+            ("\x1b7saved\x1b8\nẫm\nend".into(), 3, vec!["saved".into(), "ẫm".into(), "end".into()]),
+            (format!("{}\nlast", "ẫ".repeat(205)), 3, vec!["ẫ".repeat(200), "last".into()]),
+            ("one\ntwo\nthree\nfour".into(), 3, vec!["two".into(), "three".into(), "four".into()]),
+            ("\n  \n".into(), 3, vec![]),
+            ("one".into(), 0, vec![]),
+        ];
+        for (raw, max, expected) in cases {
+            assert_eq!(screen_tail(&raw, max), expected, "raw={raw:?}");
+        }
+    }}
