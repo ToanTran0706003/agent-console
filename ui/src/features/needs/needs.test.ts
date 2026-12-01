@@ -35,7 +35,7 @@ test("question_without_pending_permission", () => {
   const session = new FakeApi().sessions.find(s => s.id === "s-perm")!;
   const expected = [{ sessionId: session.id, projectId: session.project_id, kind: "question" }];
   expect(needsQueue([session], {})).toEqual(expected);
-  expect(needsQueue([session], { [session.id]: { session_id: session.id, pending_permission: null, last_agent_text: null, last_error: null, last_notice: null } })).toEqual(expected);
+  expect(needsQueue([session], { [session.id]: { session_id: session.id, pending_permission: null, last_agent_text: null, last_error: null, last_notice: null, last_turn_completed: null, terminal_tail: [] } })).toEqual(expected);
 });
 
 test("equal_timestamps_sort_by_id_without_mutating_sessions", () => {

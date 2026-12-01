@@ -1,5 +1,7 @@
 /* @scale-checked */
 .split {
+  container-type: inline-size;
+  container-name: split;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -14,14 +16,13 @@
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 12px 16px 0;
 }
 .gcount {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 208px;
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
@@ -34,31 +35,33 @@
 }
 .gf {
   width: 104px;
+  border-color: transparent;
+  background: transparent;
 }
+.gf:hover { background: var(--hover-fill); }
 .gf b {
   min-width: 24px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .gf[aria-pressed="true"] {
-  background: var(--accent);
+  background: var(--hover-fill);
+  box-shadow: inset 0 0 0 1px var(--ring);
   font-weight: 600;
 }
-.gf .d {
-  display: inline-block;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.gkey-hints {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font: 400 11px/16px var(--font-mono);
+  white-space: nowrap;
 }
-.gf .d.need {
-  background: var(--agent-question);
-}
-.gf .d.running {
-  background: var(--agent-working);
-}
-.gf .d.sleeping {
-  background: var(--muted-foreground);
+.gkey { display: inline-flex; align-items: center; gap: 4px; }
+.gkey + .gkey::before { content: "·"; margin-right: 2px; }
+@container split (max-width: 1100px) {
+  .gkey-word { display: none; }
+  .gkey + .gkey::before { display: none; }
 }
 .gbar > .tooltip-trigger {
   margin-left: auto;
@@ -68,9 +71,12 @@
   display: grid;
   grid-auto-rows: min-content;
   flex: none;
-  gap: 12px;
+  gap: 0;
   min-height: 0;
-  padding: 16px;
+  margin: 16px;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
 }
 .gmore { flex: none; align-self: center; margin: 0 0 16px; }
 .gnone {
@@ -86,26 +92,29 @@
   min-height: 88px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-width: 0 1px 1px 0;
+  border-radius: 0;
   background: var(--card);
   color: var(--card-foreground);
 }
 .gp.sel {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  background: var(--sidebar-accent);
+  box-shadow: inset 0 0 0 1px var(--ring);
 }
-/* the title has the whole first line and the state the line under it, so a narrow pane still tells sessions apart (C1);
-   the ghost title button reaches into the padding, so its text lines up with the state, the preview and the reply box */
+/* Title and metadata share the first row; the state spans the row below. */
 .gp-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   flex: none;
-  flex-direction: column;
-  padding: 8px 4px 4px;
+  padding: 8px 12px;
 }
 .gp-head > .tooltip-trigger {
   min-width: 0;
 }
 .btn.gp-title { /* .btn centres its content; a card title reads from the left edge */
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 0;
   justify-content: flex-start;
   width: 100%;
   min-width: 0;
@@ -113,6 +122,7 @@
   line-height: 18px;
   font-weight: 600;
 }
+.btn.gp-title:hover { background: transparent; }
 .gp-title > span {
   min-width: 0;
   overflow-x: clip;
@@ -120,31 +130,51 @@
   white-space: nowrap;
 }
 .gp-chip {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 8px;
+  padding: 0;
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
 }
-.gp-chip.work {
-  color: var(--agent-working);
+.gp-chip time {
+  margin-left: auto;
+  font: 400 11px/16px var(--font-mono);
 }
-.gp-chip.attention {
-  color: var(--agent-question-text);
+.gp-meta {
+  align-self: center;
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 0;
+  color: var(--muted-foreground);
+  font: 400 11px/16px var(--font-mono);
 }
-.gp-chip.fail {
-  color: var(--destructive-text);
+.gp-meta svg { vertical-align: -2px; margin-right: 4px; }
+.gp-pointer { color: var(--foreground); flex: none; }
+.gp > .turn-receipt {
+  margin: 8px 12px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.gp-chip.done {
-  color: var(--status-success);
+.gp-terminal {
+  margin: 4px 12px;
+  padding: 6px 8px;
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
+  font: 400 12px/18px var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 /* a lead's "n worker · m cần bạn": one more 16 px line under the state, which ellipsizes instead of wrapping */
 .gp-team {
+  grid-column: 1 / -1;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0;
   overflow-x: clip;
   color: var(--muted-foreground);
   font-size: 12px;
@@ -179,6 +209,9 @@
   overflow-wrap: anywhere;
 }
 .gp-err {
+  display: block;
+  border-left: 2px solid var(--destructive);
+  padding-left: 8px;
   color: var(--destructive-text);
 }
 .gp-tool {
@@ -196,7 +229,7 @@
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--muted);
+  background: var(--code-surface);
   font: 400 12px/18px var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -216,6 +249,18 @@
 .gp-reply {
   width: 100%;
 }
+.gp-reply-line {
+  height: auto;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding-inline: var(--space-2);
+  padding-block: calc((var(--h-field-compact) - 20px) / 2);
+  background: transparent;
+  color: var(--foreground);
+  font: 400 12px/18px var(--font-sans);
+}
+.gp-reply-line::placeholder { color: var(--muted-foreground); }
 /* in the reply box's place, as wide and as tall, reading from the left like the box: the two kinds of pane line up */
 .btn.gp-open {
   width: 100%;
@@ -224,4 +269,10 @@
   justify-content: flex-start;
   font-size: 12px;
   line-height: 16px;
+}
+@media (forced-colors: active) {
+  .gp.sel, .gf[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }

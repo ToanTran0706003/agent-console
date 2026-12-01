@@ -147,6 +147,8 @@ export type Seed = {
   sshKeys?: import("../bindings/SshKey").SshKey[];
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
+  /** Read-only shell preview; agent terminals never expose a screen tail. */
+  terminalTails?: Record<string, string[]>;
   accounts: Account[];
   /** What `authStatus` returns per login folder (`statusKey`): who is logged in. A folder with no entry has nobody. */
   auth: Record<string, AuthStatus>;
@@ -600,6 +602,7 @@ export function defaultSeed(): Seed {
     // Every chat session has something to read; `s-start` has not started and the two terminal sessions keep their
     // exits in the transcript, so they begin empty. `s-run` has exactly one fenced code block and no inline code (a
     // test finds it by role); `s-wait` has a table, inline code, a failed tool, a diff and a notice.
+    terminalTails: { "s-exit": ["PS C:\\code\\project-c> git status", "On branch main", "nothing to commit, working tree clean"] },
     transcripts: {
       "s-a1": [
         item(1, 0, { type: "session_started", agent_ref: "ref-a1", model: "claude-opus" }),

@@ -3367,10 +3367,15 @@ export class FakeApi implements Api {
     this.log("sessionPeek", id);
     const session = this.sessionById(id);
     const answered = new Set<string>();
-    const peek: SessionPeek = { session_id: id, pending_permission: null, last_agent_text: null, last_error: null, last_notice: null };
+    const peek: SessionPeek = { session_id: id, pending_permission: null, last_agent_text: null, last_error: null, last_notice: null,
+      last_turn_completed: null,
+      terminal_tail: session.mode === "terminal" && session.agent === "blank"
+        ? (this.seed.terminalTails?.[id] ?? []).filter(line => line.trim() !== "").slice(-3).map(line => Array.from(line.trimEnd()).slice(0, 200).join("")) : [],
+    };
     let userSpoke = false; // looking back from the newest: a message of the user is newer than what is left to see
     let turnAfter = false; // a request for a permission or a message of the user is newer than what is looked at
-    for (const { event: e } of (this.seed.transcripts[id] ?? []).slice(-200).reverse()) {
+    for (const item of (this.seed.transcripts[id] ?? []).slice(-200).reverse()) {
+      const e = item.event;
       if (e.type === "permission_resolved") answered.add(e.request_id);
       else if (e.type === "permission_requested" && peek.pending_permission === null && !answered.has(e.request_id)) {
         const input = e.input as Record<string, unknown> | null;
@@ -3410,6 +3415,7 @@ export class FakeApi implements Api {
       else if (e.type === "error" && peek.last_error === null && !userSpoke) peek.last_error = e.message;
       // the core's rule: a notice that the worker waited for the user is stale once a request or a message of the user follows
       else if (e.type === "notice" && peek.last_notice === null && !(turnAfter && (e.text === "notice.team_trust" || e.text === "notice.team_open_terminal"))) peek.last_notice = e.text;
+      else if (e.type === "turn_completed" && peek.last_turn_completed === null && !userSpoke) peek.last_turn_completed = item;
       else if (e.type === "user_message") userSpoke = true;
       turnAfter ||= e.type === "permission_requested" || e.type === "user_message";
     }

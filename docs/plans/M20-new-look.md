@@ -1079,7 +1079,18 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
 > VERIFIED NOTE (01/12/2026): CEO round 1 `work/ceo-phong-cach/m20-t11-review-r1.md` APPROVED product `d63018f4`, no required changes. Parser/provider/IPC and R1 UNC regressions observed RED before GREEN; Windows local disk prefix is checked before filesystem metadata, and the UI rejects UNC links. Final assigned focused run: 68 files/511 tests PASS (110.18s), typecheck 0, fmt 0, `cargo check -p agent-console --offline` 0; 18 `open::` tests and 2 stand-in-editor integration tests PASS. Headless FakeApi QA: 12 scenes, 24 personally viewed PNGs at 1440/1280/960, vi/en, dark/light; plain click 0 calls, Ctrl+click exact host/path/line/column, no JS errors or horizontal overflow. Notes and three self-review passes: `work/m21u/t11-review.md`, `t11-dev.md`; screenshots `01-12/M20/T11/round2`. Extra mock files `ui/src/test/setup.ts` and `ui/src/features/team/MeetingView.terminal.test.tsx` expose `registerLinkProvider` because they render the real TerminalView; T23 atlas/font changes are retained. Optional diagnostic-detail N1 is deferred; approved product remains unchanged. Interrupted Rust GREEN1 and failed first capture are excluded from proof. Accepted native gap (CEO R1): real VS Code WSL Ctrl+click moves to the user's first real-app run; no WSL/SSH/native app/real editor/IME/screen-reader test is claimed. If VS Code ignores the line, use `code --remote wsl+<distro> -g <path>:<line>` as the plan says. Docker remains best effort. Closure ticks record approval with this explicit gap; the full Rust/UI merge gate is pending and belongs to the CEO.
 
 ### Task M20-T12 (U+R): Split view
-> NOTE (01/12/2026, CEO amendment `work/ceo-phong-cach/m20-t12-amendment.md`): T12 is now U+R. Add read-only `SessionPeek.last_turn_completed: Option<TranscriptItem>` (newest TurnCompleted unless a UserMessage is newer) and `terminal_tail: Vec<String>` (at most 3 nonblank lines, only Terminal/Blank shell sessions). `peek_from_items` sets the receipt and leaves the tail empty; `PtyManager::backlog_tail` copies a UTF-8-safe byte window without starting/resizing a PTY; `Core::session_peek` adds `screen_tail` from the last 8192 backlog bytes, and the Tauri command calls it. `screen_tail` strips CSI/OSC/BEL-or-ST/DCS/APC/PM/SOS/two-byte ESC, handles CRLF, bare CR and BS, drops other C0, trims trailing spaces, caps lines at 200 chars and returns the last requested nonblank lines. No VT parser or agent TUI tail. UI reuses TurnReceipt with zero command/file/diff counts; FakeApi seeds add both fields, a shell's three lines and a finished receipt. Additional files: `crates/ac-core/src/{model.rs,sessions/peek.rs,pty.rs,lib.rs}`, `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/seed.ts`, generated-only `ui/src/bindings/SessionPeek.ts`, and compiler-named struct literals (list in final NOTE). Tests add `peek_keeps_the_last_finished_turn`, `screen_tail_strips_escapes_and_keeps_last_three`, `backlog_tail_is_read_only_and_char_safe`, `session_peek_tail_only_for_shell_terminals`; UI tail/receipt tests read the new fields. Verify adds `cargo test -p ac-core --all-features peek`, `screen_tail`, and `export_bindings`; CEO Rust gate, C >= 15 GiB. Never call transcript paging (marks read) or ptyOpen (starts/resizes) to populate a pane. This NOTE records scope only; T12 is not started.
+
+> VERIFIED NOTE (01/12/2026, CEO R2 APPROVED 16:22): product `a46d5720c8d54f12e4f592fe861edd7fc46f4054`, review `work/ceo-phong-cach/m20-t12-review-r2.md`, evidence `work/m21u/t12-review-r2.md`. Assertion RED preceded implementation: R2 UI 7 expected failures/58 pass and Rust charset row 1 expected failure; GREEN UI 7 files/110 pass and peek 21 pass. Full Rust workspace `--all-features --no-fail-fast --offline`: 81 result blocks, 2588 pass, 0 fail, 32 ignored, no warnings; unchanged db_steps 50 ms bound passed. Full Vitest: 314 files/3843 pass (245.00 s, 4 workers after fresh mem_ok 12 under USER speedup order); typecheck, fmt and diff check exit 0. All 20 round4-retry1 original images personally viewed: 1440x900/1280x720/960x600, vi/en, light/dark, plus loading/error at 960. Header centre spread 0; no JS errors, horizontal overflow, PTY open/resize or transcript paging; minimum measured pane width 378 px and 12 forced-colour outline probes passed. Failed round4 arbitrary 40 px header guard is excluded and preserved; CEO 16:02 approved the centre-alignment harness correction. Code, wording and UX self-reviews are in `work/m21u/t12-dev.md`. Extra compiler/caller paths: `crates/ac-core/src/team/wait.rs`, `ui/src/ipc/fake.ts`, `ui/src/ipc/fake.peek.test.ts`, `ui/src/features/needs/needs.test.ts`, `ui/src/app/App.startup.test.tsx`, `ui/src/spec.test.tsx`, `ui/src/windows.test.ts`; generated `SessionPeek.ts` came only from Rust export. Accepted gap: browser FakeApi evidence does not establish native PTY rendering, IME or screen-reader behaviour; no real app, agent CLI, WSL/SSH or real editor was run. Main `d2d85314` (T22 and T17 merged) integrated without conflicts at `fa4a5925`; closure docs restored from owned stash. Post-integration TRACE generator and check both exit 0: 323 requirements, 0 missing, 79 accepted gaps (16.49 s, CEO-authorized tiny slot). CEO full merge gate remains pending; lane verification is not a gate claim.
+
+> NOTE (CEO R1, BOARD 01/12 13:48 and review `work/ceo-phong-cach/m20-t12-review-r1.md`): GAP is the 1 px line (D3), CEO R1. This supersedes GAP12 below: touching square cells use grid gap 0 and single 1px divider lines; `layout.ts` uses `GAP = 1` with the same formula and 340px minimum. Titles are plain text buttons with transparent border/fill and zero inline padding, retaining focus rings. Only the selected filter is boxed; other filters are transparent with hover fill. Key hints add localized action words for J/K, A, D, R and O; a split-container query hides words at 1100px or narrower. Optional N1 is accepted: consume ESC intermediate bytes before their final byte, covered by a charset-designation test row. Observe assertion RED before these fixes. Before R2, one CEO slot runs the full Rust workspace with `--all-features --no-fail-fast`, typecheck, full Vitest (2 workers), then round4 photos at 1440x900/1280x720/960x600 in vi/en light/dark plus loading/error. Full-suite verification is required because model.rs is shared. No main writes/push/self-merge/native app/WSL/SSH.
+
+> NOTE (01/12/2026, CEO amendment `work/ceo-phong-cach/m20-t12-amendment.md`): T12 is now U+R. Add read-only `SessionPeek.last_turn_completed: Option<TranscriptItem>` (newest TurnCompleted unless a UserMessage is newer) and `terminal_tail: Vec<String>` (at most 3 nonblank lines, only Terminal/Blank shell sessions). `peek_from_items` sets the receipt and leaves the tail empty; `PtyManager::backlog_tail` copies a UTF-8-safe byte window without starting/resizing a PTY; `Core::session_peek` adds `screen_tail` from the last 8192 backlog bytes, and the Tauri command calls it. `screen_tail` strips CSI/OSC/BEL-or-ST/DCS/APC/PM/SOS/two-byte ESC, handles CRLF, bare CR and BS, drops other C0, trims trailing spaces, caps lines at 200 chars and returns the last requested nonblank lines. No VT parser or agent TUI tail. UI reuses TurnReceipt with zero command/file/diff counts; FakeApi seeds add both fields, a shell's three lines and a finished receipt. Additional files: `crates/ac-core/src/{model.rs,sessions/peek.rs,pty.rs,lib.rs}`, `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/seed.ts`, generated-only `ui/src/bindings/SessionPeek.ts`, and compiler-named struct literals (list in final NOTE). Tests add `peek_keeps_the_last_finished_turn`, `screen_tail_strips_escapes_and_keeps_last_three`, `backlog_tail_is_read_only_and_char_safe`, `session_peek_tail_only_for_shell_terminals`; UI tail/receipt tests read the new fields. Verify adds `cargo test -p ac-core --all-features peek`, `screen_tail`, and `export_bindings`; CEO Rust gate, C >= 15 GiB. Never call transcript paging (marks read) or ptyOpen (starts/resizes) to populate a pane. Preparation started by CEO BOARD 01/12 11:37 while T11 gate runs; no machine job before gate END.
+**Execution plan (M21U, CEO 01/12 11:37):**
+1. Docs first: record the approved U+R interface and bounded scope here. Prepare failing tests only while the T11 exclusive gate runs; no dependency install, test, build, capture or Rust job until its END.
+2. After the gate and literal T11 MERGED, integrate that main into this branch before verification. Write neutral stubs only for new named interfaces, observe assertion RED in assigned small UI/Rust slots, then implement the core receipt/read-only shell backlog tail and generated SessionPeek binding. Never hand-edit generated bindings.
+3. Reuse StateGlyph, TurnReceipt and existing grid selection/permission/send/queue behaviour. Restyle header/panes/reply line, add width-aware columns with GAP12/min340; no new dependency or actual agent TUI tail. Register new vi/en keys in existing i18n pattern. Update FakeApi seeds and every SessionPeek literal named by the compiler; list extra paths in final NOTE/commit.
+4. Run targeted RED/GREEN plus relevant existing grid/peek/backlog checks, typecheck/fmt/command compilation in CEO slots; full check is CEO gate only. FakeApi headless QA at1440/1280/960 vi/en light/dark, empty/loading/error/long text, receipt/shell/permission/reply/focus; personally view all PNGs and record code/wording/UX selfreviews before REVIEW. Keep read-only peek, no data loss or selection/send regressions.
+5. CEO APPROVED -> docs closure/TRACE/READY; CEO merges. No push/selfmerge/main writes/native app/WSL/SSH/real editor. No unrelated cleanup or dependencies.
 
 **Files:**
 - `ui/src/features/grid/SplitView.tsx`, `GridPane.tsx`, `layout.ts` and `grid.css`.
@@ -1113,13 +1124,13 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   - `export function gridColumnsFor(n: number, width: number): number` returns `Math.min(gridColumns(n), Math.max(1, Math.floor((width + GAP) / (340 + GAP))))`.
   - A pane is never narrower than 340px (S-VI-9).
 
-- [ ] **Failing tests** (`// S-VI-11`, `// S-VI-9`, `// S-SV-3`):
+- [x] **Failing tests** (`// S-VI-11`, `// S-VI-9`, `// S-SV-3`):
   - `only_selected_pane_frames_the_reply`;
   - `reply_line_becomes_input_on_focus`;
   - `columns_never_under_340px` (a table of n × width);
   - `terminal_pane_shows_last_three_lines`;
   - `finished_pane_shows_receipt`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/grid`
   - `npm run check`
 
@@ -1722,6 +1733,116 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 > VERIFIED NOTE (M20B, CEO APPROVED R2 01/12 12:26, product `638f13be`): the original six requested cases and the full-width reset regression were observed RED before implementation. Focused R1 verification: 73 files / 1205 PASS, typecheck and TRACE clean. R1 image review covered all 274 before/after PNGs plus 22 compare images; F1 inline button height, F2 hint grouping and B-found F3 PowerShell track containment then received six fresh expected RED cases before correction. R2: changed-file suite 65 PASS, UI/styles 239 PASS (299 distinct tests), typecheck/TRACE/diff check clean. All 40 R2 PNGs and the rows/tracks comparison were personally viewed: DB/FolderRow field=button32, each localized hint pair stays on one line, and PowerShell options stay inside the automatic-height track. `r2/report.json` retains 32 successful non-DB scenes and eight harness row-selection errors; corrected `r2/report-db.json` supplies eight successful DB replacements, giving 40 valid scenes, no product/JS/overflow failure. Guard changes, shared callers and compact exceptions are listed in the preceding NOTEs. CEO accepts Fit wrapping inside270, reset below full-width inputs and the decorative input-border/selected-text contrast guard. Evidence: `work/m20b/t25-review-r2.md`, `work/ceo-phong-cach/m20-t25-review-r2.md`, `screenshots/01-12/M20/T25/{before,after,compare,r2}`. Accepted gap: FakeApi browser evidence does not prove native IME, real-app or screen-reader behavior. Final UI/docs gate belongs to CEO; no Rust/IPC change and no Cargo gate required by CEO R1/R2.
 
 > NOTE (CEO R3 01/12 12:48, M20B verified 13:00): the first full UI/docs gate exposed one additional token pin in `ui/src/windows.test.ts:57` (313 files: 3,829 PASS / one FAIL). Update only the expected ordinary-input token from `--h-md` to `--h-field`; retain `height: auto`, line/padding sizing and the compact-field guard for S-GL-11. The gate log was inspected before this change. Assigned recovery run: Windows + UI/styles, 18 files / 250 PASS in37.08s. No product change or new native claim. The required path is named in the test-fix commit body; final full UI proof remains the CEO gate. Future shared-primitive/token tasks run full Vitest once before READY in an assigned exclusive slot.
+
+### Task M20-T26 (U): Ctrl + mouse wheel changes the interface scale
+
+> USER ORDER (CEO 01/12): lane C, after T22 MERGED. Approved specification: `work/ceo-phong-cach/m20-t26-wheel-zoom.md`. CEO15:23 permits LIGHT preparation before T22 MERGED, code/tests authoring only, no runs. No find, prompt recall, drag-and-drop or file links in this task.
+
+> NOTE (CEO ruling 01/12 15:25): the ctrl_wheel_steps test is a sequence from 100: -100 gives110, +100 gives100, +100 gives90. The earlier line "two +100 events from100 give90" was a specification error; one step per100px remains. Tests are staged UNRUN under the LIGHT-prep exception; product edits wait for actual RED in an assigned slot.
+
+> NOTE (W3 01/12 21:05, execution plan; nothing in it needs a CEO ruling): `origin/main` `faddc4b7` is merged into the branch (`e5797a63`); the only conflict was the ROADMAP list (T26 line kept, T17 ticked as on main). Order:
+> 1. Run `ui/src/app/wheelZoom.test.tsx` alone and read every failure. Only a fixture mistake may change the test; each one is named in its commit.
+> 2. Strings: `ui/src/i18n/settings/zoom.{vi,en}.ts` and `settings.uiScaleWheel` in `u.{vi,en}.ts`.
+> 3. `data-wheel-zoom` on the `ImageView` stage.
+> 4. New `ui/src/app/wheelZoom.ts`: the pure step counter and the window listener.
+> 5. `App.tsx`: the toast inside `changeScale`, and the listener, on while the app is ready (the condition of Ctrl+= and Ctrl+-).
+> 6. The Appearance hint item.
+> 7. The checks under **Verify**, then the shots.
+>
+> Choices the spec leaves open:
+> - **The counter** sums `deltaY` in px. A wheel in line or page mode counts 100 px per line or page, so one line is one step. A step keeps the remainder, so 150 px then 50 px is two steps. The sum starts again after 300 ms without an event. Wheel up (negative) makes the interface larger. One event can give several steps (200 px is two).
+> - **The listener** ignores events without Ctrl and events inside `[data-wheel-zoom]`. For every other Ctrl + wheel it calls `preventDefault()` and `stopPropagation()`, also while no step is due yet, so a pinch never reaches the terminal.
+> - **The toast** is shown after the save has succeeded. At 80 and 150 nothing is saved, but the toast still shows the level. A failed save keeps today's error toast and shows no level.
+> - **The hint** (CEO R1 01/12 21:47) is `<kbd>Ctrl</kbd> + {key}` in a `.settings-hint-item` span, like the three items above it. `settings.uiScaleWheel` is only the key, "lăn chuột" / "mouse wheel"; the key name stays out of the translation. The test checks the item's `textContent` ("Ctrl + lăn chuột") and the `kbd` inside it. (The first draft was a plain span because the staged test read the span's own text; a test must follow the design.)
+> - **Extra Verify** (any Settings pane means the whole folder): `npm --prefix ui test -- src/features/settings src/i18n src/app src/features/files src/features/terminal`.
+> - **Cost to watch** (for No-freeze round 2, not for this task): a non-passive wheel listener on `window` can make every wheel scroll wait for the main thread under load. The terminal and the image stage already do this on their own elements.
+
+**Goal:** Ctrl + wheel reuses interface scale steps and shows a translated toast with Reset.
+**Depends:** T22 MERGED before normal execution; LIGHT prep exception above.
+**Architecture:** reuse App.changeScale, UI_SCALES and flash. Keep native image zoom and terminal scrolling semantics. No new dependency, setting, IPC, or backend change.
+**Scope:** listed UI files/tests plus this plan and ROADMAP; i18n split fragments auto-register through the existing glob.
+**What is there today (read in code)**
+
+- `App.tsx:93-105`:
+  - `changeScale(-1 | 0 | 1)` steps `ui_scale` through `UI_SCALES` = 80, 90, 100, 110, 125, 150;
+  - it serialises the saves;
+  - `api.setZoom(scale / 100)` applies the scale;
+  - keys: `mod+=`, `mod+-`, `mod+0`.
+- No code listens for Ctrl + wheel, and the app shows nothing when the scale changes.
+- Two wheel handlers exist:
+  - `ImageView.tsx:84`: Ctrl + wheel zooms the image, with `preventDefault`;
+  - `TerminalView.tsx:539`: the wheel scrolls tmux history, with `preventDefault` + `stopImmediatePropagation`.
+
+**Behaviour**
+
+- Ctrl + wheel anywhere in the window calls the same `changeScale`: wheel up is +1, wheel down is −1.
+- **One step per 100 px of summed `deltaY`.**
+  - With `deltaMode` 1 (lines), one line is one step.
+  - A Windows touchpad pinch sends Ctrl + wheel with small deltas, so they add up.
+  - The sum resets after 300 ms without a wheel event.
+- **The listener.** It is on `window` in the capture phase (`{ capture: true, passive: false }`). On Ctrl + wheel it
+  calls `preventDefault()` and `stopPropagation()`. So over the terminal it changes the scale and never scrolls the
+  terminal or tmux.
+- **Exception:** over the image viewer, Ctrl + wheel still zooms the image. `ImageView`'s stage gets
+  `data-wheel-zoom`, and the window listener does nothing when `event.target` is inside `[data-wheel-zoom]`.
+- **Feedback.** Every scale change, from the wheel or from the keys, shows one toast:
+  - `flash(t("zoom.level", { n }), { key: "ui-scale", action: n === 100 ? undefined : { label: t("settings.uiScaleReset"), onClick: () => changeScale(0) } })`;
+  - stepping replaces the same toast (the same `key`);
+  - strings, new file `ui/src/i18n/settings/zoom.{vi,en}.ts`: `"zoom.level"` = vi "Tỉ lệ giao diện {n}%" / en
+    "Interface scale {n}%".
+- **Settings › Giao diện:** the hint under "Tỉ lệ giao diện" gets one more item, "Ctrl + lăn chuột". This is a new key
+  `settings.uiScaleWheel` = vi "Ctrl + lăn chuột" / en "Ctrl + mouse wheel", drawn like the others.
+
+**Files**
+
+- `ui/src/app/App.tsx`: the listener and the toast inside `changeScale`.
+  - You may put the listener in a new `ui/src/app/wheelZoom.ts` (a function taking `changeScale`), if `App.tsx` gets
+    long.
+- `ui/src/features/files/ImageView.tsx`: only the `data-wheel-zoom` attribute on the stage.
+- `ui/src/features/settings/panes/appearance/index.tsx`: the hint item.
+- `ui/src/i18n/settings/zoom.{vi,en}.ts` (registered like the other split files), plus `settings.uiScaleWheel` in
+  `u.{vi,en}.ts`.
+- Tests: new `ui/src/app/wheelZoom.test.tsx`.
+
+**Failing tests first (`// S-…` of the UI scale requirement)**
+
+- `ctrl_wheel_steps_the_interface_scale`, checked on a chat element:
+  - `deltaY` −100 with Ctrl gives `settingsSet({ ui_scale: 110 })`;
+  - after that110, two separate +100 events give100 then90 (CEO ruling above);
+  - without Ctrl there is no call.
+- `small_deltas_add_up_to_one_step`: four Ctrl wheels of −25 give exactly one step. After 300 ms the sum starts again.
+- `ctrl_wheel_over_the_terminal_scales_and_does_not_scroll`: on a tmux terminal, `sessionScroll` is not called and the
+  scale changes.
+- `image_viewer_keeps_its_own_ctrl_wheel_zoom`: inside `[data-wheel-zoom]`, the scale is not saved.
+- `scale_change_shows_level_and_reset`:
+  - after one step, the toast "Tỉ lệ giao diện 110%" has "Đặt lại", and clicking it saves 100;
+  - at 100 there is no action;
+  - three quick steps leave one toast.
+- The ends: at 150 a further step up saves nothing; at 80 a further step down saves nothing. The toast still shows the
+  level.
+
+**Verify**
+
+- `npm --prefix ui test -- src/app src/features/files src/features/settings/panes/appearance src/features/terminal`
+  (tiny or exclusive, by size), typecheck.
+- **Shots:** the toast at 1440 and 960, vi/en, dark/light (8). One shot of the Appearance hint line.
+- **Accepted gap:**
+  - In the browser, the page's own Ctrl + wheel zoom is blocked by our `preventDefault`. That is checked in Edge.
+  - The native WebView2 behaviour is checked by the user at the first real-app run.
+
+> VERIFIED NOTE (W3; CEO R1 01/12 21:47, fixed in `6e245d76`; product `31bba722`):
+> - The eleven staged tests were RED for the stated reasons (no listener, no toast, no `data-wheel-zoom`, no hint). The terminal test first proves that the plain wheel still scrolls tmux. They are GREEN now.
+> - Three mutation checks each flip exactly the intended test: no image exception flips the image test; no `stopPropagation` flips the terminal test; an idle window that never resets flips `small_deltas_add_up_to_one_step`.
+> - Two old tests moved, with their reasons in `3cfb020a`: `uiScale.test.tsx` (the level toast of the earlier steps is also a status, so the save error is found by its text) and `Appearance.test.tsx` (the hint).
+> - R1, the hint as `<kbd>Ctrl</kbd> + key` like the three items above it, was RED in seven tests and is GREEN: 8 files, 71 tests, typecheck clean.
+> - Targeted run before R1: 82 files, 1,235 tests (the whole Settings folder, i18n, app, files, terminal, chat images, ui, a11y, sidebar perf and select, PendingSend, BackgroundSettings, bindings).
+> - The CEO's own 48 shots (the toast at three sizes, the 150 end, Reset to 100, the empty scenario, the hint; dark and light, vi and en) were clean.
+> - **Accepted gaps:**
+>   - Native WebView2 wheel deltas are the user's first real-app check: one notch must make one step at Windows display scale 100% and 150% and at the app's 150%. If the app's own zoom changes the CSS-px delta, the counter should count one step per notch-sized event.
+>   - The window listener is non-passive, so the start of every wheel scroll waits for the main thread. It goes to M24 as a candidate cause, to be measured under load before any change.
+>   - FakeApi proves no IME or screen reader.
+
+---
 
 ### Task M20-T17 (U): Host tools out of Settings
 
