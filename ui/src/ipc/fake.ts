@@ -99,6 +99,7 @@ import type { SwitchAgentInput } from "../bindings/SwitchAgentInput";
 import type { SwitchBlock } from "../bindings/SwitchBlock";
 import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
+import { cleanupEnabled } from "../features/cleanup/enabled";
 import { PROJECT_COLORS } from "../features/sidebar/colors";
 import { t } from "../i18n";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
@@ -1054,7 +1055,7 @@ export class FakeApi implements Api {
   /** Browser demo: clean worktrees are unchanged; done sessions simulate locally merged branches. No Git is run. */
   private scanCleanup(): CleanupPreview {
     const rules = this.seed.settings.cleanup;
-    const result: CleanupPreview = { remove: [], kept: [], next_run_at: rules.merged || rules.unchanged || rules.inactive ? new Date(Date.now() + 3600000).toISOString() : null };
+    const result: CleanupPreview = { remove: [], kept: [], next_run_at: cleanupEnabled(rules) ? new Date(Date.now() + 3600000).toISOString() : null };
     for (const session of this.sessions) {
       const worktree = session.worktree;
       if (!worktree) continue;
@@ -1095,7 +1096,7 @@ export class FakeApi implements Api {
     this.cleanupReview.confirmed = true;
     this.emit("settings-changed", structuredClone(this.seed.settings));
     const rules = this.seed.settings.cleanup;
-    if (rules.merged || rules.unchanged || rules.inactive) await this.runCleanup(rules.confirmed_session_ids, "rule_change");
+    if (cleanupEnabled(rules)) await this.runCleanup(rules.confirmed_session_ids, "rule_change");
   }
 
   async cleanupRun(ids: string[]): Promise<CleanupRun> {

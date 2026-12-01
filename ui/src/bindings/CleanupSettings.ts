@@ -2,4 +2,11 @@
 import type { CleanupRun } from "./CleanupRun";
 import type { KeepWhen } from "./KeepWhen";
 
-export type CleanupSettings = { merged: boolean, unchanged: boolean, inactive: boolean, inactive_days: number, keep_when: KeepWhen, pinned: Array<string>, runs: Array<CleanupRun>, confirmed_rules_hash: string | null, confirmed_session_ids: Array<string>, };
+export type CleanupSettings = { 
+/**
+ * The master switch of the automatic runs. A block saved before the switch existed has none (`None`), and then
+ * automatic cleanup is on while any rule is on, as it always was. A stored value wins: `Some(false)` pauses
+ * every automatic run and keeps the saved rules. The switch is not a rule, so it is not in `rules_hash` and
+ * it never changes what a review covers.
+ */
+enabled: boolean | null, merged: boolean, unchanged: boolean, inactive: boolean, inactive_days: number, keep_when: KeepWhen, pinned: Array<string>, runs: Array<CleanupRun>, confirmed_rules_hash: string | null, confirmed_session_ids: Array<string>, };

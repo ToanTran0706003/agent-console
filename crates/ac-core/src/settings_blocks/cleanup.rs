@@ -16,6 +16,11 @@ pub enum KeepWhen {
 #[serde(default)]
 #[ts(export)]
 pub struct CleanupSettings {
+    /// The master switch of the automatic runs. A block saved before the switch existed has none (`None`), and then
+    /// automatic cleanup is on while any rule is on, as it always was. A stored value wins: `Some(false)` pauses
+    /// every automatic run and keeps the saved rules. The switch is not a rule, so it is not in `rules_hash` and
+    /// it never changes what a review covers.
+    pub enabled: Option<bool>,
     pub merged: bool,
     pub unchanged: bool,
     pub inactive: bool,
@@ -30,6 +35,7 @@ pub struct CleanupSettings {
 impl Default for CleanupSettings {
     fn default() -> Self {
         Self {
+            enabled: None,
             merged: false,
             unchanged: false,
             inactive: false,
@@ -44,8 +50,10 @@ impl Default for CleanupSettings {
 }
 
 impl CleanupSettings {
+    /// Whether automatic cleanup runs: the stored switch when there is one, else (an old block) whether any rule is on.
     pub(crate) fn enabled(&self) -> bool {
-        self.merged || self.unchanged || self.inactive
+        self.enabled
+            .unwrap_or(self.merged || self.unchanged || self.inactive)
     }
 
     /// Canonical, collision-free fingerprint; receipts and confirmation are not rules.
@@ -111,5 +119,56 @@ mod tests {
         }))
         .unwrap();
         assert!(block.validate().is_err());
+    }
+
+    // S-SE-13 (M20-T18): an old block has no master switch and keeps its meaning; a stored switch wins.
+    #[test]
+    fn cleanup_enabled_absent_means_any_rule() {
+        let block =
+            |json: serde_json::Value| -> CleanupSettings { serde_json::from_value(json).unwrap() };
+        // No key, or null: automatic cleanup is on exactly when a rule is on (nothing is migrated).
+        for (json, any_rule) in [
+            (serde_json::json!({}), false),
+            (serde_json::json!({ "merged": true }), true),
+            (serde_json::json!({ "unchanged": true }), true),
+            (serde_json::json!({ "inactive": true }), true),
+            (
+                serde_json::json!({ "merged": true, "unchanged": true, "inactive": true }),
+                true,
+            ),
+            (serde_json::json!({ "enabled": null }), false),
+            (
+                serde_json::json!({ "enabled": null, "inactive": true }),
+                true,
+            ),
+        ] {
+            let parsed = block(json.clone());
+            assert_eq!(parsed.enabled, None, "{json}");
+            assert_eq!(parsed.enabled(), any_rule, "{json}");
+        }
+        assert_eq!(CleanupSettings::default().enabled, None);
+        // A stored value wins in both directions.
+        assert!(
+            block(serde_json::json!({ "enabled": true })).enabled(),
+            "on with no rule: nothing to remove, but on"
+        );
+        let paused = block(serde_json::json!({
+            "enabled": false, "merged": true, "unchanged": true, "inactive": true,
+            "inactive_days": 45, "pinned": ["a"]
+        }));
+        assert!(!paused.enabled(), "false pauses every automatic run");
+        // ... and keeps the saved rules through a save and a reload.
+        let reloaded: CleanupSettings =
+            serde_json::from_str(&serde_json::to_string(&paused).unwrap()).unwrap();
+        assert_eq!(reloaded, paused);
+        assert_eq!(reloaded.enabled, Some(false));
+        assert!(reloaded.merged && reloaded.unchanged && reloaded.inactive);
+        assert_eq!(reloaded.inactive_days, 45);
+        assert_eq!(reloaded.pinned, vec!["a".to_string()]);
+        // The switch is not a rule: the review fingerprint and the "can only remove less" check ignore it.
+        let mut on = paused.clone();
+        on.enabled = Some(true);
+        assert_eq!(on.rules_hash(), paused.rules_hash());
+        assert!(on.only_narrows(&paused) && paused.only_narrows(&on));
     }
 }
