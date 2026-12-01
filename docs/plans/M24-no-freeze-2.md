@@ -125,6 +125,7 @@ A UI-only step rebuilds only the app crate: the UI is embedded at compile time, 
 | T01 | U | Release E2E build, E2E profile, idle floor, light run, three baseline soaks | T00, M20-T12 merged | slot |
 | T02a | U | CPU profile of the window under the freeze load, ranked costs, messages and IPC calls per second | T01 | slot |
 | T02b | R | Core probe (settings and session list under append load) and the IPC time split, host against window | probe: T00 merged; split: T01 and T02a's soak run | probe: heavy job; split: slot shared with T02a |
+| T02c | U | The fake agent stamps its tool ids per replay: the load stops repeating ids that no real agent repeats | T02a's finding, CEO decision of 02/12 02:52 | cargo slot (about 3–5 min); D follows it |
 | T03–T09 | U, R | Fix steps from T02a's and T02b's numbers, added to this plan one docs commit each | T02a, T02b, CEO OK | slot |
 | T10 | U | Closing soaks: 60-minute freeze, 20-minute soak | fix steps | slot |
 | T11 | L | Close: SPEC, TRACEABILITY, ROADMAP, PERF, IDEAS, M22-T03 note | T10 | – |
@@ -303,6 +304,37 @@ from main, and an ordinary heavy job.
     product change, and the CEO decides first.
 - [ ] **Event rate (M-R3).** The count of `app.emit` calls a second equals T02a's message count at the window unless
   "could not emit" appears in the log, so it needs no run of its own.
+
+### Task M24-T02c (U): The fake agent writes unique tool ids
+
+Added after T02a (CEO decision of 02/12 02:52, option 2 of the repeated tool ids).
+
+**The cost it removes.** `docs/reviews/PERF.md`, "M24 profile", section "Why the rows render at every event". The freeze load replays one
+recorded turn for every message of a chat (`AC_FAKE_LOOP`) with the same twenty tool ids (`freeze-tool-0` to `freeze-tool-19`) in every
+turn. `groupIncremental` reads a repeated id as a link back to an earlier turn and groups the whole transcript again, so every row of
+the open chat renders at every event: on the real `group.ts`, 0.1% of the earlier blocks are rebuilt per appended item with unique
+ids and 100% with the load's. No real agent repeats a tool id (Claude's `toolu_…` and Codex's uuid-like ids in the recorded fixtures are
+unique), so this cost belongs to the load's data and not to real use. In the profile: `TurnReceipt`, `ToolRunGroup`, most of `t()`,
+`groupIncremental`, a part of `Tooltip` and of the commit, 20 to 30 points of the main thread.
+
+**What changes.** `crates/ac-core/src/bin/fake_agent.rs` only (its unit tests are in the same file). Under `AC_FAKE_STAMP=1`, which the
+harness already sets, each replay of the turn writes its own tool ids: `freeze-tool-3` becomes `freeze-tool-3-r<replay>` in
+`tool_use.id`, in `tool_result.tool_use_id` and in `tool_result_meta[].id`, so a result still names the call it answers. Any other
+message is written exactly as recorded. Only `fake_agent.rs` and `tools/e2e-soak.mjs` read `AC_FAKE_STAMP`, so no other test changes
+meaning, and `tools/e2e-soak.mjs` stays byte-identical. The number, order and timing of the events of a turn do not change.
+
+**Tests, each marked `// S-RS-11`, red first.** `stamp_gives_every_replay_its_own_tool_ids`, `stamp_keeps_a_result_paired_with_its_call`,
+`stamp_tool_ids_leaves_other_messages_exactly_as_they_were`.
+
+**What it does to the numbers.** The runs taken before it, with the repeated ids (the light run and the profiled soak of 02/12), stay in
+PERF.md as "before: repeated ids". The baseline D is taken after it, on the same app build (main `6de843cb`) with the new
+`fake-agent.exe`, and T01's report states that the load changed, why, and both SHA-256 values.
+
+**Commits.** `test(M24-T02c)` red, `feat(M24-T02c)`, `docs(M24-T02c)`.
+
+- [ ] Red: the three tests fail by assertion (`cargo test --release -p ac-core --bin fake-agent`).
+- [ ] Green: the same command passes; `cargo build --release -p ac-core --bin fake-agent`; the new SHA-256 is recorded.
+- [ ] PERF.md: "before: repeated ids" labels on the light run and the profile; T01's report says the load changed.
 
 ### Tasks M24-T03 to T09 (U, R): Fix steps
 
