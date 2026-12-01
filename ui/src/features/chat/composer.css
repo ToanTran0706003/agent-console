@@ -4,7 +4,7 @@
   width: calc(100% - 48px);
   max-width: var(--chat-width, var(--chat-max));
   margin: 0 auto;
-  padding: 0 0 16px;
+  padding: 0 0 6px;
   background: var(--background);
 }
 .compose {
@@ -12,10 +12,10 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--chat-composer-border);
-  border-radius: 14px;
-  background: var(--background);
+  padding: 0;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--popover);
 }
 .compose:focus-within {
   border-color: var(--ring);
@@ -25,7 +25,7 @@
   display: block;
   width: 100%;
   min-width: 0;
-  min-height: 44px;
+  min-height: 24px;
   max-height: 176px;
   padding: 0;
   border: 0;
@@ -36,6 +36,14 @@
   resize: none;
   field-sizing: content;
 }
+.compose-input { display: flex; align-items: flex-start; gap: 10px; min-height: 48px; padding: 12px 14px 0; }
+.compose-mark { flex: none; color: var(--selection-mark); font: 400 14px/20px var(--font-mono); user-select: none; }
+.compose .prompt-right .cstate { min-width: 0; max-width: 320px; margin: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.prompt-activity, .pending-send-status { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.prompt-activity { white-space: nowrap; }
+.prompt-elapsed { min-width: 5ch; font-variant-numeric: tabular-nums; }
+.pending-send-status [role="status"] { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.pending-send-status button { flex: none; }
 .compose textarea::placeholder {
   color: var(--muted-foreground);
 }
@@ -100,7 +108,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 0 0 8px;
+  padding: 8px 14px;
 }
 .fchip-name {
   display: inline-flex;

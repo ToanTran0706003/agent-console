@@ -8,6 +8,16 @@ import { renderWithApi } from "../../test/render";
 import { AddProjectDialog } from "./AddProjectDialog";
 import css from "./addProject.css?raw";
 
+// S-AP-1, S-VI-1
+test.each([
+  [/Clone từ URL/, "Chọn thư mục"],
+  [/Tạo dự án mới/, "Đổi"],
+] as const)("folder_picker_matches_field_height in %s", async (mode, button) => {
+  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />);
+  await userEvent.click(screen.getByRole("button", { name: mode }));
+  expect(screen.getByRole("button", { name: button })).toHaveClass("btn-sm");
+});
+
 // S-AP-1, S-AP-2
 test("browse a multi-repo folder and import as group", async () => {
   const api = new FakeApi();

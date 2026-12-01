@@ -10,9 +10,9 @@ import { TerminalView } from "./TerminalView";
 type Csi = (params: (number | number[])[]) => boolean;
 const term = vi.hoisted(() => ({
   open: vi.fn(), write: vi.fn(), dispose: vi.fn(), loadAddon: vi.fn(), onData: vi.fn(), onSelectionChange: vi.fn(),
-  getSelection: vi.fn(() => ""), attachCustomKeyEventHandler: vi.fn(), focus: vi.fn(), reset: vi.fn(), paste: vi.fn(), clear: vi.fn(),
+  getSelection: vi.fn(() => ""), attachCustomKeyEventHandler: vi.fn(), focus: vi.fn(), reset: vi.fn(), clearTextureAtlas: vi.fn(), paste: vi.fn(), clear: vi.fn(),
   options: {},
-  parser: {
+  registerLinkProvider: () => ({ dispose() {} }), parser: {
     registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })),
     registerCsiHandler: vi.fn((_id: { prefix?: string; final: string }, _h: (params: (number | number[])[]) => boolean) => ({ dispose: vi.fn() })),
   },

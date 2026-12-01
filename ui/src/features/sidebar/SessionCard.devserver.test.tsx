@@ -6,6 +6,7 @@ import type { Host } from "../../bindings/Host";
 import type { Session } from "../../bindings/Session";
 import { t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
+import { useUi } from "../../state/ui";
 import { useHosts } from "../../state/hosts";
 import { useSessions } from "../../state/sessions";
 import { mkSession } from "../../test/factories";
@@ -87,6 +88,7 @@ test("Details lists the session's dev servers, each with Mở", async () => {
   const api = fake([server(ssh.id, 9000, "s-dev", null), server(ssh.id, 8080, "s-dev", null), server(ssh.id, 7000, null, null)]);
   const { user } = renderWithApi(<DetailsPane sessionId="s-dev" />, api);
   await act(async () => {
+    useUi.getState().setDetailsTab("details");
     await useHosts.getState().load(api);
     useSessions.getState().upsert(mkSession({ id: "s-dev", host_id: ssh.id, state: "working" }));
   });

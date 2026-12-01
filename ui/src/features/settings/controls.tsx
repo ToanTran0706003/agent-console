@@ -15,7 +15,7 @@ export type PreferenceProps = SectionProps & {
   save: (id: string, patch: SettingsPatch) => Promise<boolean>;
 };
 
-export function TextControl({ id, value, save, multiline, placeholder, label }: { id: string; value: string; save: (text: string) => Promise<boolean>; multiline?: boolean; placeholder?: string; label?: string }) {
+export function TextControl({ id, value, save, multiline, placeholder, label, className = "" }: { id: string; value: string; save: (text: string) => Promise<boolean>; multiline?: boolean; placeholder?: string; label?: string; className?: string }) {
   const [text, setText] = useState(value);
   const saved = useRef(value);
   const pending = useRef(false);
@@ -27,7 +27,7 @@ export function TextControl({ id, value, save, multiline, placeholder, label }: 
     finally { pending.current = false; }
   };
   const props = { id, value: text, placeholder, "aria-label": label, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setText(e.target.value), onBlur: () => void commit(), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" && !composing(e) && (!multiline || !e.shiftKey)) { e.preventDefault(); void commit(); } } };
-  return multiline ? <textarea className="textarea" {...props} rows={8} /> : <input className="input" {...props} />;
+  return multiline ? <textarea className={`textarea ${className}`.trim()} {...props} rows={8} /> : <input className={`input ${className}`.trim()} {...props} />;
 }
 
 export function PrefixControl({ id, labelKey, value, save, error }: { id: string; labelKey: Key; value: BranchPrefix; save: (prefix: BranchPrefix) => Promise<boolean>; error?: string | DescribedError }) {

@@ -2,6 +2,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
 
+pub const TERMINAL_DEFAULTS_VERSION: u8 = 1;
+pub const DEFAULT_TERMINAL_FONT: &str = "JetBrains Mono";
+pub const DEFAULT_LINE_HEIGHT: f32 = 1.2;
+const PRE_T23_FONT_FAMILY: &str = "Cascadia Mono, Consolas, monospace";
+const PRE_T23_LINE_HEIGHT: f32 = 1.0;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -80,6 +85,8 @@ pub struct TerminalSettings {
     pub attention_highlight: bool,
     pub max_terminals: u16,
     pub shell: ShellChoice,
+    #[serde(default)]
+    pub defaults_version: u8,
 }
 
 impl Default for TerminalSettings {
@@ -87,10 +94,10 @@ impl Default for TerminalSettings {
         Self {
             select_without_shift: true,
             font_size: 13,
-            font_family: "Cascadia Mono, Consolas, monospace".into(),
+            font_family: DEFAULT_TERMINAL_FONT.into(),
             font_weight: 400,
             font_weight_bold: 700,
-            line_height: 1.0,
+            line_height: DEFAULT_LINE_HEIGHT,
             cursor_style: CursorStyle::Block,
             cursor_blink: false,
             scrollback: 10_000,
@@ -115,6 +122,7 @@ impl Default for TerminalSettings {
             attention_highlight: false,
             max_terminals: 256,
             shell: ShellChoice::Auto,
+            defaults_version: TERMINAL_DEFAULTS_VERSION,
         }
     }
 }
@@ -123,6 +131,20 @@ impl Default for TerminalSettings {
 pub const SCROLLBACK_MAX: u32 = 100_000;
 
 impl TerminalSettings {
+    /// S-VI-18: old untouched defaults are upgraded once; explicit later choices survive.
+    pub fn upgrade_defaults(&mut self) {
+        if self.defaults_version != 0 {
+            return;
+        }
+        if self.font_family == PRE_T23_FONT_FAMILY {
+            self.font_family = DEFAULT_TERMINAL_FONT.into();
+        }
+        if self.line_height == PRE_T23_LINE_HEIGHT {
+            self.line_height = DEFAULT_LINE_HEIGHT;
+        }
+        self.defaults_version = TERMINAL_DEFAULTS_VERSION;
+    }
+
     pub fn validate(&self) -> crate::Result<()> {
         let invalid = |message: &str| crate::CoreError::Invalid(message.into());
         if !(10..=24).contains(&self.font_size) {
@@ -187,23 +209,24 @@ mod tests {
     fn terminal_defaults_and_serde_contract() {
         let expected = json!({
             "select_without_shift":true,
-            "font_size":13,"font_family":"Cascadia Mono, Consolas, monospace",
-            "font_weight":400,"font_weight_bold":700,"line_height":1.0,
+            "font_size":13,"font_family":"JetBrains Mono",
+            "font_weight":400,"font_weight_bold":700,"line_height":DEFAULT_LINE_HEIGHT,
             "cursor_style":"block","cursor_blink":false,"scrollback":10000,
             "scroll_sensitivity":1.0,"fast_scroll_sensitivity":5.0,"scroll_on_input":true,
             "copy_on_select":true,"copy_trims_gutter":true,"right_click_paste":true,
             "allow_osc52":true,"word_separator":null,"min_contrast":null,"gpu":"auto",
             "theme_dark":"","theme_light":"","use_separate_light":true,"color_overrides":{},
             "padding_x":null,"padding_y":null,"middle_click_paste":false,"bell_notify":false,
-            "attention_highlight":false,"max_terminals":256,"shell":{"kind":"auto"}
+            "attention_highlight":false,"max_terminals":256,"shell":{"kind":"auto"},"defaults_version":1
         });
         let defaults = TerminalSettings::default();
         defaults.validate().unwrap();
         assert_eq!(serde_json::to_value(&defaults).unwrap(), expected);
-        assert_eq!(
-            serde_json::from_value::<TerminalSettings>(json!({})).unwrap(),
-            defaults
-        );
+        assert_eq!(DEFAULT_LINE_HEIGHT, 1.2_f32);
+        let mut old: TerminalSettings = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(old.defaults_version, 0);
+        old.upgrade_defaults();
+        assert_eq!(old, defaults);
         assert_eq!(
             serde_json::from_value::<TerminalSettings>(expected).unwrap(),
             defaults

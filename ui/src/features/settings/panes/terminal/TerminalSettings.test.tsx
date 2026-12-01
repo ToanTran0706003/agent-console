@@ -610,8 +610,8 @@ test("T search rows have matching English and Vietnamese copy and stable control
   expect(css).not.toMatch(/\.terminal-(?:settings|launch|network) \.settings-control\s*[,\{]/);
   expect(css).not.toMatch(/\.settings-description[^}]*text-overflow:\s*ellipsis/s);
   expect(css).not.toMatch(/\.settings-field[^}]*flex-wrap:\s*wrap/s);
-  expect(settingsCss).toMatch(/\.settings-control\s*\{[^}]*width: 280px/s);
-  expect(settingsCss).toMatch(/@media \(max-width: 1000px\)[\s\S]*\.settings-control\s*\{[^}]*width: 240px/);
+  expect(settingsCss).toMatch(/\.settings-control\s*\{[^}]*width: 270px/s);
+  expect(settingsCss).not.toMatch(/\.settings-control\s*\{[^}]*width: (?:240|280)px/);
   expect(css).toMatch(/\.terminal-colour-grid[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)[^}]*column-gap: (?:32px|var\(--space-8\))/s);
   expect(css).toMatch(/@media \(max-width: 1000px\)[\s\S]*\.terminal-colour-grid[^}]*grid-template-columns: minmax\(0, 1fr\)/);
   expect(css).toContain("font-variant-numeric: tabular-nums");
@@ -758,3 +758,11 @@ test.each([null, 1])("contrast row keeps top alignment when switching %s to Cust
   expect(getComputedStyle(row).alignItems).toBe("flex-start");
   expect(getComputedStyle(row.querySelector(".terminal-contrast-captions")!).marginTop).toBe("0px");
 });
+
+// S-VI-16
+ test("terminal_pane_has_no_attention_highlight_row", async () => {
+  renderWithApi(<SettingsPage initialSection="terminal" />);
+  await screen.findByLabelText(t("settings.t.font_family"));
+  expect(screen.queryByLabelText(t("settings.t.attention_highlight"))).not.toBeInTheDocument();
+  expect(terminalEntries.some(entry => entry.id === "terminal.attention_highlight")).toBe(false);
+ });

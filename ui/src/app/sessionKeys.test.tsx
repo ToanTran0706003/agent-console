@@ -204,12 +204,12 @@ test("Delete always confirms even with confirmation disabled, then focuses the n
   expect(next).toBeDefined();
   focused.focus();
   press({ key: "Delete" });
-  const dialog = screen.getByRole("dialog", { name: "Xoá worktree" });
+  const dialog = screen.getByRole("dialog", { name: "Xoá phiên" });
   expect(api.calls.filter(call => call.name === "sessionDelete")).toEqual([]);
   await user.click(within(dialog).getByRole("button", { name: "Huỷ" }));
   expect(focused).toHaveFocus();
   press({ key: "Delete" });
-  await user.click(within(screen.getByRole("dialog", { name: "Xoá worktree" })).getByRole("button", { name: "Xoá" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Xoá phiên" })).getByRole("button", { name: "Xoá phiên" }));
   await waitFor(() => expect(next).toHaveFocus());
   expect(api.calls.filter(call => call.name === "sessionDelete").map(call => call.args)).toEqual([["s-a1", false]]);
 });
@@ -230,8 +230,8 @@ test("keyboard Delete keeps the dialog open while deletion is pending, then focu
 
   focused.focus();
   press({ key: "Delete" });
-  const dialog = screen.getByRole("dialog", { name: "Xoá worktree" });
-  const confirm = within(dialog).getByRole("button", { name: "Xoá" });
+  const dialog = screen.getByRole("dialog", { name: "Xoá phiên" });
+  const confirm = within(dialog).getByRole("button", { name: "Xoá phiên" });
   const cancel = within(dialog).getByRole("button", { name: "Huỷ" });
   await user.click(confirm);
   expect(deleteSession).toHaveBeenCalledWith("s-a1", false);
@@ -285,7 +285,7 @@ test("deleting the last card with the keyboard focuses the filter", async () => 
   focused.focus();
   press({ key: "Delete" });
   const dialog = screen.getByRole("dialog");
-  await user.click(within(dialog).getByRole("button", { name: "Xoá" }));
+  await user.click(within(dialog).getByRole("button", { name: "Xoá phiên" }));
   await waitFor(() => expect(screen.getByRole("searchbox")).toHaveFocus());
 });
 

@@ -2,6 +2,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { FakeApi } from "../../ipc/fake";
 import { useSessions } from "../../state/sessions";
+import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { DetailsPane, NOTE_SAVE_MS } from "./DetailsPane";
 
@@ -12,7 +13,7 @@ async function renderNote() {
   const api = new FakeApi();
   const save = vi.spyOn(api, "sessionUpdate");
   const view = renderWithApi(<DetailsPane sessionId={SID} />, api);
-  await act(async () => useSessions.getState().load(api));
+  await act(async () => { await useSessions.getState().load(api); useUi.getState().setDetailsTab("details"); });
   return { ...view, save, note: screen.getByRole("textbox", { name: "Ghi chú" }) };
 }
 
@@ -103,7 +104,7 @@ test("a reopened pane queues its edit behind the previous save", async () => {
   unmount();
 
   const reopened = renderWithApi(<DetailsPane sessionId={SID} />, api);
-  await act(async () => useSessions.getState().load(api));
+  await act(async () => { await useSessions.getState().load(api); useUi.getState().setDetailsTab("details"); });
   const reopenedNote = screen.getByRole("textbox", { name: "Ghi chú" });
   expect(reopenedNote).toHaveValue("first");
   fireEvent.change(reopenedNote, { target: { value: "second" } });
@@ -125,7 +126,7 @@ test("a failed close save is visible when the pane reopens", async () => {
   await act(async () => {});
 
   renderWithApi(<DetailsPane sessionId={SID} />, api);
-  await act(async () => useSessions.getState().load(api));
+  await act(async () => { await useSessions.getState().load(api); useUi.getState().setDetailsTab("details"); });
   expect(screen.getByRole("textbox", { name: "Ghi chú" })).toHaveValue("keep after closing");
   expect(screen.getByRole("alert")).toHaveTextContent("Không lưu được ghi chú");
 });

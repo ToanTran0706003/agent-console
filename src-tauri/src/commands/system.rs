@@ -2,6 +2,11 @@ use std::path::PathBuf;
 
 use super::blocking;
 
+/// Enumerates installed font families off the UI thread without opening an app or process.
+#[tauri::command]
+pub async fn fonts_installed() -> Result<Vec<ac_core::fonts::FontInfo>, String> {
+    blocking(|| Ok(crate::fonts::installed_fonts())).await
+}
 /// Shell availability uses the same read-only lookup as terminal spawning.
 #[tauri::command]
 pub async fn terminal_available_shells(
@@ -39,6 +44,26 @@ pub async fn open_in(app: tauri::AppHandle, id: String, path: String) -> Result<
 #[tauri::command]
 pub async fn open_in_editor(path: String) -> Result<(), String> {
     blocking(move || ac_core::open::open_in_editor(&PathBuf::from(path))).await
+}
+
+#[tauri::command]
+pub async fn open_in_editor_at(
+    app: tauri::AppHandle,
+    host_id: String,
+    path: String,
+    line: u32,
+    column: Option<u32>,
+) -> Result<(), String> {
+    let core = crate::state::core(&app)?;
+    blocking(move || {
+        let host = core.hosts.get(&host_id)?;
+        if host.kind == ac_core::model::HostKind::Local {
+            ac_core::open::open_in_editor_at(&PathBuf::from(path), line, column)
+        } else {
+            ac_core::open::open_remote_in_editor_at(&host, &path, line, column)
+        }
+    })
+    .await
 }
 
 /// S-IMG-4: opens a chat picture in its default app after the S-IMG-3 checks.

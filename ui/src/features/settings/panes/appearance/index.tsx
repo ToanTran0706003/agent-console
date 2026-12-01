@@ -6,7 +6,8 @@ import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { saveSidebarPrefs, UI_SCALES, useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
-import { TextControl, type PreferenceProps } from "../../controls";
+import type { PreferenceProps } from "../../controls";
+import { FontPicker } from "../../../fonts/FontPicker";
 import type { SettingsPane } from "../../registry";
 import { Segmented } from "../../primitives/Segmented";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
@@ -42,14 +43,14 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
     <SettingsGroup>
       {row("general.theme", "settings.theme", <Segmented label={t("settings.theme")} value={s.theme} options={(["system", "light", "dark"] as const).map(value => ({ value, label: t(`theme.${value}`) }))} onChange={theme => void save("general.theme", { theme })} />)}
       {visible("general.scale") && <SettingsRow id="general.scale" label={t("settings.uiScale")} description={t("settings.uiScaleDescription")} error={errors["general.scale"]} hint={<>
-        <kbd className="kbd">Ctrl+=</kbd> {t("settings.uiScaleLarger")} / <kbd className="kbd">Ctrl+-</kbd> {t("settings.uiScaleSmaller")} / <kbd className="kbd">Ctrl+0</kbd> {t("settings.uiScaleResetHint")}
+        <span className="settings-hint-item"><kbd className="kbd">Ctrl+=</kbd> {t("settings.uiScaleLarger")}</span> / <span className="settings-hint-item"><kbd className="kbd">Ctrl+-</kbd> {t("settings.uiScaleSmaller")}</span> / <span className="settings-hint-item"><kbd className="kbd">Ctrl+0</kbd> {t("settings.uiScaleResetHint")}</span>
       </>}>
         <select id="general.scale" value={s.ui_scale} onChange={e => void save("general.scale", { ui_scale: Number(e.target.value) })}>
           {UI_SCALES.map(value => <option key={value} value={value}>{value}%</option>)}
         </select>
         <button type="button" className="btn btn-ghost btn-sm settings-scale-reset" disabled={s.ui_scale === 100} onClick={() => void save("general.scale", { ui_scale: 100 })}>{t("settings.uiScaleReset")}</button>
       </SettingsRow>}
-      {row("appearance.font", "settings.u.font", <TextControl id="appearance.font" value={appearance.app_font_family} placeholder={t("settings.u.defaultFont")} save={app_font_family => saveAppearance("appearance.font", { app_font_family: app_font_family.trim() })} />)}
+      {row("appearance.font", "settings.u.font", <FontPicker id="appearance.font" label={t("settings.u.font")} kind="ui" value={appearance.app_font_family} size={14} lineHeight={1} onCommit={app_font_family => saveAppearance("appearance.font", { app_font_family: app_font_family.trim() })} />)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.bg.title")}>
       <BackgroundSettings settings={s} save={save} errors={errors} visible={visible} />
@@ -77,7 +78,7 @@ export const pane = {
   entries: [
     { id: "general.theme", titleKey: "settings.theme", descKey: "settings.themeDescription", keywords: ["theme", "appearance", "chủ đề", "sáng", "tối"] },
     { id: "general.scale", titleKey: "settings.uiScale", descKey: "settings.uiScaleDescription", keywords: ["zoom", "scale", "tỉ lệ", "thu phóng"] },
-    { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "Geist"] },
+    { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "tiếng Việt", "Vietnamese", "Geist"] },
     { id: "appearance.cardLayout", titleKey: "settings.u.cardLayout", descKey: "settings.u.cardLayoutDescription", keywords: ["sidebar", "compact", "detailed", "card"] },
     { id: "appearance.pinned", titleKey: "settings.u.pinned", descKey: "settings.u.pinnedDescription", keywords: ["pinned", "ghim", "groups", "nhóm"] },
     { id: "statusbar.usage", titleKey: "settings.u.usage", descKey: "settings.u.usageDescription", keywords: ["usage", "remaining", "used", "mức dùng", "còn lại", "đã dùng"] },

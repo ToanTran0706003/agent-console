@@ -47,23 +47,25 @@
 .settings-group { margin-bottom: 24px; }
 .settings-group-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 0 4px; }
 .settings-group-heading h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
-.settings-group-card { border: 1px solid var(--border); border-radius: 14px; padding: 0 20px; background: var(--card); overflow: hidden; }
+.settings-group-card { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0 20px; background: var(--card); overflow: hidden; }
 .settings-field { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid var(--border); scroll-margin-top: 24px; }
+.settings-field:has(.font-picker-preview), .settings-field:has(textarea), .settings-field:has(.bg-image), .settings-field:has(.settings-scale-reset:not(:disabled)), .settings-field:has(> .settings-control > .input + .btn) { align-items: flex-start; }
 .settings-field:first-child { border-top: 0; }
 .settings-label { flex: 1; min-width: 0; }
 .settings-label > label { font-size: 14px; line-height: 20px; font-weight: 500; }
-.settings-control { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; width: 280px; max-width: 52%; min-width: 0; font-variant-numeric: tabular-nums; }
+.settings-control { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; width: 270px; flex-shrink: 0; min-width: 0; font-variant-numeric: tabular-nums; }
 .settings-control input[type="range"] { margin: 0; }
 .settings-control > .select-wrap, .settings-searchable-select, .settings-searchable-select > .select-wrap { width: 100%; }
 .settings-control:has(> .settings-scale-reset) { gap: var(--space-2); }
-.settings-control:has(> .settings-scale-reset) > .select-wrap { flex: 1; min-width: 0; width: auto; }
+.settings-control:has(> .settings-scale-reset) > .select-wrap { flex: 0 0 100%; min-width: 0; width: 100%; }
 .settings-scale-reset { flex: none; }
-.settings-scale-reset:disabled { visibility: hidden; }
-.settings-control > .input:not([type="checkbox"]):not(.settings-number):not(.settings-color) { flex: 1; width: 128px; }
+.settings-scale-reset:disabled { visibility: hidden; display: none; }
+.settings-control > .input:not([type="checkbox"]):not(.settings-number):not(.settings-color) { flex: 0 0 100%; width: 100%; }
 .settings-control > label { flex-basis: 100%; font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
 .settings-control > form, .settings-control > div { width: 100%; }
 .settings-description, .settings-error { margin: 4px 0 0; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .settings-description { color: var(--muted-foreground); }
+.settings-hint-item { white-space: nowrap; }
 .settings-error { color: var(--destructive-text); }
 .settings-error:has(> .i) { display: flex; align-items: center; gap: 4px; }
 .settings-error > .i { flex: none; }
@@ -95,13 +97,12 @@
 .settings-disclosure-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .settings-disclosure-toggle:disabled { opacity: 1; cursor: default; }
 .settings-disclosure-body { padding-left: 20px; }
-.settings-segmented { display: inline-flex; border: 1px solid var(--input); border-radius: 6px; }
-.settings-segmented > button { flex: 1; border-color: transparent; color: var(--muted-foreground); font-weight: 500; }
-.settings-segmented > .settings-segment-selected { border-color: var(--control-border); background: var(--accent); color: var(--foreground); }
+.settings-segmented { display: inline-flex; height: var(--h-field); padding: 2px; border: 1px solid var(--input); border-radius: 6px; background: var(--background); }
+.settings-segmented > button { flex: 1; height: 26px; border-radius: 4px; border-color: transparent; color: var(--muted-foreground); font-weight: 500; }
+.settings-segmented > .settings-segment-selected { border-color: var(--input); background: var(--accent); color: var(--foreground); }
 .settings-segmented > .settings-segment-selected:hover, .settings-segmented > .settings-segment-selected:active { background: var(--accent); }
 @media (max-width: 1000px) {
   .settings-column { padding-inline: 24px; }
-  .settings-control { width: 240px; }
 }
 /* the unit sits inside the field, so the control keeps its width (C1) */
 .settings-number.has-unit { flex: 1 1 0; width: auto; min-width: 0; padding-right: 40px; }

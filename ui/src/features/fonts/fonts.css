@@ -1,0 +1,13 @@
+/* @scale-checked */
+.font-picker { position: relative; min-width: 0; width: min(100%, 440px); }
+.font-picker-field { display: flex; align-items: center; gap: var(--space-3); }
+.font-picker-field > .input { flex: 1; min-width: 0; }
+.font-picker-all { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; font-size: 12px; color: var(--muted-foreground); }
+.font-picker-list { position: fixed; max-height: 240px; overflow-y: auto; z-index: var(--z-popover); background: var(--popover); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-menu); padding: var(--space-1); }
+.font-picker-heading { padding: var(--space-2) var(--space-3); color: var(--muted-foreground); font-size: 12px; }
+.font-picker-option { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; }
+.font-picker-option[aria-selected="true"] { background: var(--accent); outline: 1px solid var(--ring); outline-offset: -1px; }
+.font-picker-tag { color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
+.font-picker-preview { margin-top: var(--space-2); padding: var(--space-3); background: var(--code-surface); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; white-space: nowrap; }
+@media (max-width: 1000px) { .font-picker-field { flex-wrap: wrap; } .font-picker-all { width: 100%; } }
+@media (forced-colors: active) { .font-picker-option[aria-selected="true"] { outline: 1px solid Highlight; } }

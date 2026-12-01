@@ -152,7 +152,7 @@ const initial = (): UiData => ({
   paletteOpen: false,
   paletteMode: "all",
   detailsOpen: false,
-  detailsTab: "details",
+  detailsTab: "changes",
   dialog: null,
   createDialog: { open: false },
   settingsSection: null,

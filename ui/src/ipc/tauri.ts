@@ -14,6 +14,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { t } from "../i18n";
 import type { Account } from "../bindings/Account";
 import type { AvailableShells } from "../bindings/AvailableShells";
+import type { FontInfo } from "../bindings/FontInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -492,9 +493,15 @@ export class TauriApi implements Api {
     return invoke<void>("open_in_editor", { path });
   }
 
+  openInEditorAt(hostId: string, path: string, line: number, column?: number): Promise<void> {
+    return invoke<void>("open_in_editor_at", { hostId, path, line, column });
+  }
+
   openUrl(url: string): Promise<void> {
     return invoke<void>("open_url", { url });
   }
+
+  fontsInstalled(): Promise<FontInfo[]> { return invoke<FontInfo[]>("fonts_installed"); }
 
   terminalAvailableShells(): Promise<AvailableShells> {
     return invoke<AvailableShells>("terminal_available_shells");

@@ -28,6 +28,7 @@ Approved with identity B on 26/11/2026 (review C1); extended 27/11/2026 (the nam
 | launch (a program) | khởi chạy | khởi động (reserved for machines) |
 | conversation | cuộc trò chuyện | – |
 | theme | chủ đề | – |
+| font | phông chữ; short form: phông | font |
 | first prompt | tin nhắn đầu tiên | – |
 | the app's own data | dữ liệu của ứng dụng | cơ sở dữ liệu (reserved for the Database feature) |
 | branch | nhánh | branch |

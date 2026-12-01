@@ -35,11 +35,11 @@ vi.mock("@xterm/xterm", () => ({
   Terminal: Object.assign(
     vi.fn(function () {
       const term = {
-        cols: 80, rows: 24, options: {}, parser: { registerOscHandler: () => ({ dispose() {} }), registerCsiHandler: () => ({ dispose() {} }) },
+        cols: 80, rows: 24, options: {}, registerLinkProvider: () => ({ dispose() {} }), parser: { registerOscHandler: () => ({ dispose() {} }), registerCsiHandler: () => ({ dispose() {} }) },
         loadAddon: vi.fn((addon: unknown) => {
           if (x.failLoad && x.addons.includes(addon as FakeAddon)) throw new Error("WebGL2 not supported");
         }),
-        dispose: vi.fn(), open() {}, write() {}, focus() {}, reset() {}, paste() {}, clearSelection() {}, getSelection: () => "",
+        dispose: vi.fn(), open() {}, write() {}, focus() {}, reset() {}, clearTextureAtlas() {}, paste() {}, clearSelection() {}, getSelection: () => "",
         attachCustomKeyEventHandler() {}, onData() {}, onSelectionChange() {}, onBell: () => ({ dispose() {} }),
       };
       x.terms.push(term);

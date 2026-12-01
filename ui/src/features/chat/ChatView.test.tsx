@@ -246,7 +246,8 @@ test("header shows title, state label, branch tooltip with base", async () => {
   renderWithApi(<ChatHeader session={s} />);
   expect(screen.getByRole("heading", { name: "UAT-95" })).toBeInTheDocument();
   expect(screen.getByText(/Cần cho phép|Needs permission/)).toBeInTheDocument();
-  expect(screen.getByText("fix/total").closest(".brpill")).toHaveAttribute("aria-label", expect.stringContaining("develop"));
+  expect(document.querySelector(".cst")).toHaveAttribute("aria-label", expect.stringContaining("fix/total"));
+  expect(document.querySelector(".cst")).toHaveAttribute("aria-label", expect.stringContaining("develop"));
 });
 
 test("H1 header state does not acquire the composer's background, hover or pointer cursor", () => {
@@ -255,7 +256,7 @@ test("H1 header state does not acquire the composer's background, hover or point
   document.head.appendChild(stylesheet);
   try {
     renderWithApi(<ChatHeader session={mkSession({ state: "working" })} />);
-    const state = screen.getByText("Đang chạy");
+    const state = screen.getByText("Đang chạy").closest(".ch-state")!;
     expect(state).toHaveClass("ch-state");
     expect(state).not.toHaveClass("cchip");
     expect(getComputedStyle(state).backgroundColor).toBe("rgba(0, 0, 0, 0)");
@@ -273,9 +274,9 @@ test("H1 header state does not acquire the composer's background, hover or point
 });
 
 // S-CH-1
-test("agent pill only when not default", () => {
+test("header metadata shows the session's agent", () => {
   renderWithApi(<ChatHeader session={mkSession({ agent: "codex" })} />);
-  expect(screen.getByText("Codex")).toBeInTheDocument();
+  expect(document.querySelector(".cst")).toHaveTextContent("Codex");
 });
 
 test("leaving chat blurs focus", async () => {
@@ -358,7 +359,7 @@ test("the header has no tabs and still offers Sleep and Details; a worktree-less
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Cho ngủ", "Chi tiết"]);
-  expect(screen.getByText("ideas").closest(".brpill")).toHaveAttribute("aria-label", "C:\\notes\\ideas");
+  expect(document.querySelector(".cst")).toHaveAttribute("aria-label", expect.stringContaining("C:\\notes\\ideas"));
 });
 
 // S-GL-7
@@ -379,15 +380,15 @@ test("each state shows its label with the status colour", () => {
   }
 });
 
-test("the agent pill is judged against the saved default agent", async () => {
+test("the header metadata follows the session's agent even when it is the saved default", async () => {
   const api = new FakeApi();
   api.seed.settings.default_agent = "codex";
   const { rerender } = await renderChat(<ChatHeader session={mkSession({ agent: "codex" })} />, api);
-  expect(screen.queryByText("Codex")).toBeNull();
+  expect(document.querySelector(".cst")).toHaveTextContent("Codex");
   rerender(<ChatHeader session={mkSession({ agent: "claude" })} />);
-  expect(screen.getByText("Claude Code")).toBeInTheDocument();
+  expect(document.querySelector(".cst")).toHaveTextContent("Claude Code");
   rerender(<ChatHeader session={mkSession({ agent: "blank" })} />);
-  expect(screen.getByText("Terminal trống")).toBeInTheDocument();
+  expect(document.querySelector(".cst")).toHaveTextContent("Terminal trống");
 });
 
 test("opening a session loads its transcript into the store, expands its project, and focuses it", async () => {

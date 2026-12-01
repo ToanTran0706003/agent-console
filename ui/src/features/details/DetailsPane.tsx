@@ -154,7 +154,7 @@ function SessionNote({ sessionId, note }: { sessionId: string; note: string }) {
 
   return (
     <div className="dt-note">
-      <label htmlFor={`${errorId}-field`}>
+      <label className="section-label" htmlFor={`${errorId}-field`}>
         {t("details.note")}
       </label>
       <textarea
@@ -345,6 +345,7 @@ export function DetailsPane(props: { sessionId: string }) {
       </div>
 
       <div className="dt-panel dt-info" role="tabpanel" id="dt-panel-details" aria-labelledby="dt-tab-details" hidden={tab !== "details"}>
+        <h3 className="section-label dt-section-title">{t("details.tab.details")}</h3>
         <dl className="dt-list">
           {rows.map(row => (
             <div className="dt-row" key={row.term}>
@@ -360,7 +361,7 @@ export function DetailsPane(props: { sessionId: string }) {
 
         {parent ? (
           <div className="dt-links" role="group" aria-label={t("details.parent")}>
-            <h3>{t("details.parent")}</h3>
+            <h3 className="section-label">{t("details.parent")}</h3>
             <button type="button" className="btn btn-ghost btn-sm" aria-label={parent.title} onClick={() => useUi.getState().openSession(parent.id)}>
               <Tooltip content={parent.title}><span className="dt-value">{parent.title}</span></Tooltip>
             </button>
@@ -368,7 +369,7 @@ export function DetailsPane(props: { sessionId: string }) {
         ) : null}
         {children.length > 0 ? (
           <div className="dt-links" role="group" aria-label={t("details.children")}>
-            <h3>{t("details.children")}</h3>
+            <h3 className="section-label">{t("details.children")}</h3>
             {children.map(child => (
               <button key={child.id} type="button" className="btn btn-ghost btn-sm" aria-label={child.title} onClick={() => useUi.getState().openSession(child.id)}>
                 <Tooltip content={child.title}><span className="dt-value">{child.title}</span></Tooltip>

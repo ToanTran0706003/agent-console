@@ -51,10 +51,12 @@ The app keeps every feature. What changes is how each screen looks, where each c
   test), and "Agent Console" nowhere a user sees it (T01b).
 - **No new dependency.** No crate, npm package, Tauri plugin or capability is added, and ARCHITECTURE §1 is unchanged. The only new files are the mono font (decision 1).
 - **No setting lost.** Moved settings rows keep their stored block and key, so no stored value is lost (T14 test). No migration is needed.
+  - T23 upgrades two untouched terminal defaults once, by `defaults_version` (S-VI-18). It is not a DB migration.
+  - T23 removes the dead `attention_highlight` row; its stored value stays.
 - **Layout budgets (S-VI-9).**
   - Measured by the CEO at 1440×900, 1280×720 and 960×600.
   - Recorded in each task's NOTE.
-- **Checks.** `npm run check` is green. `node scripts/traceability.mjs --check` passes with S-VI-1..14 covered.
+- **Checks.** `npm run check` is green. `node scripts/traceability.mjs --check` passes with S-VI-1..18 and S-TM-6 covered.
 
 **Architecture:** ARCHITECTURE §22 (added by T00).
 - **Tokens:**
@@ -66,24 +68,31 @@ The app keeps every feature. What changes is how each screen looks, where each c
   - `ui/src/features/chat/TurnReceipt.tsx` (T07);
   - `ui/src/features/details/overlay.ts` (T05);
   - `ui/src/features/terminal/links.ts` (T11);
-  - `ui/src/features/chat/TaskGroup.tsx` (T22).
+  - `ui/src/features/chat/TaskGroup.tsx` (T22);
+  - `ui/src/features/fonts/FontPicker.tsx` and `fontStack.ts` (T23).
 - **Model:**
   - `features/chat/group.ts` gains `ReceiptBlock` (T07).
   - `SidebarPrefs` (`model.rs:765`) gains `hosts_collapsed` (T06).
   - `CleanupSettings` (`settings_blocks/cleanup.rs:18`) gains `enabled: Option<bool>` (T18).
   - Both use serde defaults and need no migration.
   - `TaskProgress`, `TaskFinished` and `TaskStep` gain optional fields, with serde defaults and no migration (T22).
-- **IPC:** one new command, `open_in_editor_at` (T11). No new event; T22 adds optional fields to three task events.
+  - `TerminalSettings` gains `defaults_version` (T23; serde default 0, upgraded once on read).
+  - `Session` gains `state_guessed` (T24; never stored).
+- **IPC:** two new commands, `open_in_editor_at` (T11; this computer and remote hosts) and `fonts_installed` (T23).
+  No new event; T22 adds optional fields to three task events.
 - **Settings:** `SETTINGS_GROUPS` becomes `["start", "app", "agents", "git", "machines", "about", "repositories"]` (T14).
 
 **Tech stack:**
 - UI: React 19 + TS, CSS custom properties, Vitest + jsdom.
 - Terminal links: the xterm link provider. xterm is already a dependency.
-- Rust: `open.rs` (T11) and two serde fields.
+- Rust: `open.rs` (T11), two serde fields, `fonts.rs` plus the GDI font list in `src-tauri` (T23), and
+  `sessions/terminal.rs` (T24).
 - Screenshots: Edge headless on the fake-data UI (Vite dev server), each lane in its own port range.
 
 **Spec:** SPEC §26 (new, S-VI-1..14; T00 copies it from Appendix D). S-VI-15 added 30/11/2026 (T22).
+  S-VI-16 (T10), S-VI-17 and S-VI-18 (T23), and S-TM-6 (T24) added 30/11/2026.
 - Amended: S-SH-1, S-SH-2, S-TEAM-4, S-GL-7, S-CH-1, S-CH-2, S-CH-8, S-CH-12, S-SB-2, S-DT-2, S-SV-3, S-ST-2, S-TM-4, S-SE-1.
+  On 30/11/2026 also: S-TM-3, S-UB-12, S-UB-13, S-VI-2, S-VI-5, S-VI-7, S-TEAM-13, S-SE-3, S-SE-8.
 - S-UX-9 moves from M18-T06 to T05.
 - Reused: S-GL-9, S-GL-11, S-GL-13, S-SV-1/2, S-PA (palette), S-OPS dev servers, S-DB-10..17.
 
@@ -92,7 +101,10 @@ The app keeps every feature. What changes is how each screen looks, where each c
 - **Lane A** (title bar, status bar, sidebar, chat, terminal, split view, dialogs): T04, then T05, T06 and T07 in
   any order, then T08 → T09 → T10 → T11 → T12 → T13. M21's lane U (Codex "M21U") takes it after M21-T08b.
   T22 (added 30/11/2026) comes right after T07, before T08.
-- **Lane B** (Settings, hosts, Database): T14 → T15 → T16 → T17 → T18 → T19. T19 also needs lane A's T05 and T09.
+  - 30/11/2026, the user's WSL priority: lane A goes T09 → T10 → T22 → T11 → T12.
+- **Lane C** (Codex "M20C", 30/11/2026): T08 → T13 → T24. T24 goes before T13 if its step 0 is done first.
+- **Lane B** (Settings, hosts, Database): T14 → T15 → T16 → T23 → T17 → T18 → T19 (T23 added 30/11/2026, after
+  T15's follow-up T15c). T19 also needs lane A's T05 and T09.
 - **Join:** T20 after T13 and T19, then T21 (CEO).
 - **Taking a task.** A lane takes its next task once the task's **Depends** are merged and no open task, of M20 or
   M21, has a file in common with it. A lane with nothing ready may take the other lane's next ready task, after a
@@ -110,9 +122,10 @@ The app keeps every feature. What changes is how each screen looks, where each c
 | `ui/src/a11y.test.tsx` | T02 | T01b (one line, before T02), T20. |
 | `ui/src/app/App.tsx` | T05 | T19 (after T05), T20. M21-T08a's error boundaries stay. |
 | `ui/src/state/ui.ts` | T06, T09 | T19 (after T09). |
-| `features/terminal/TerminalView.tsx` | T10, T11 | M21-T03, T04a and T04b merge first. |
-| `src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts` | T11 | T01b (one string in `main.rs`); M21-T04a and T04b merge first. |
-| `crates/ac-core/src/model.rs` and bindings | T06 | M21-T05b merges first; T18 regenerates only `CleanupSettings.ts`. |
+| `features/terminal/TerminalView.tsx` | T10, T11 | M21-T03, T04a and T04b merge first. T23 changes only the `fontFamily` line of `xtermOptions` and may be open beside T10; the one that merges second merges main first and keeps both. |
+| `src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts` | T11, T23 | T01b (one string in `main.rs`); M21-T04a and T04b merge first. T23 comes first; T11 waits while T23 is open. |
+| `crates/ac-core/src/model.rs` and bindings | T06 | M21-T05b merges first; T18 regenerates only `CleanupSettings.ts`, T23 only `TerminalSettings.ts` and `FontInfo.ts`, T24 only `Session.ts`. |
+| `crates/ac-core/src/sessions/terminal.rs` | T24 | No other M20 task. |
 | `features/palette/*` | T04, then T13 | – |
 | `features/sidebar/colors.ts` (project palette) | T18 | Lane A only reads it. |
 | `features/terminal/theme.ts` (ANSI palette) | T02 | – |
@@ -669,6 +682,8 @@ M21-T07a's `streaming_reparses_only_the_last_block`.
 
 ### Task M20-T08 (U): Composer and permission card
 
+> VERIFIED (30/11/2026): CEO APPROVED product `d137f0a5` (review `work/ceo-phong-cach/m20-t08-review-r2.md`), with required clock fix `026fd46b` (`min-width: 5ch`). Full UI-only review2 exit 0: 300/300 tracked files, 3745 tests PASS (190.98s), scripts 18 PASS, TRACE 323 and typecheck PASS. Focused chat/PromptLine: 38 files, 460 tests PASS (45.41s), before the one-line clock fix; final focused rerun recorded in BOARD. All 168 screenshots personally viewed (84 initial, 12 answered-card reshoots, 64 review-fix shots, 8 pending-status probes), at 1440/960, vi/en, light/dark. CEO independently measured 128px at rest at 1440/1280/960, 19px folder/branch spacing, uncut pending text and 0 page errors. Three self-reviews and RED evidence: `work/m20c/t08-dev.md`. Extra integration paths: `PromptLine.css` shares styling, `PendingSend.tsx` relocates status, `ChatView.viewer.test.tsx` follows semantic grouping and `ChatSettings.test.tsx` types a draft before checking typing hints; existing safety assertions remain. Native IME, screen-reader speech and real WSL/SSH/agent CLIs were not tested.
+
 **Files:**
 - Chat (`ui/src/features/chat/`): `Composer.tsx`, `ComposerToolbar.tsx`, `ModeChip.tsx`, `AgentControls.tsx`, `HintLine.tsx`, `PermissionCard.tsx`, `QuestionCard.tsx`, `composer.css`, `toolbar.css`, `permission.css`, `question.css`.
 - New: `ui/src/ui/PromptLine.tsx` and `ui/src/ui/PromptLine.test.tsx`.
@@ -713,7 +728,7 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
   pending-send states (M21-T06b) move to the right side of `PromptLine` with their buttons. The stall notice of
   M21-T05c stays its own block with its two buttons.
 
-- [ ] **Failing tests** (`// S-VI-5`, `// S-VI-9`, `// S-CH-8`):
+- [x] **Failing tests** (`// S-VI-5`, `// S-VI-9`, `// S-CH-8`):
   - `prompt_line_shows_host_dir_branch`;
   - `live_activity_moves_into_the_prompt_line`;
   - `key_hints_only_while_typing`;
@@ -723,7 +738,7 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
   - `answered_permission_is_one_line`;
   - M21's `answer_that_never_returns_frees_the_buttons_with_retry` and `countdown_tick_does_not_rerender_the_card`
     stay green.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/chat src/ui/PromptLine.test.tsx`
   - `npm run check`
   - The CEO measures the composer at 1440×900 and at 1280×720.
@@ -733,6 +748,18 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
 ---
 
 ### Task M20-T09 (U): Session header and Details pane
+
+> VERIFIED (30/11/2026): CEO APPROVED product `a31e08ca` (review `work/ceo-phong-cach/m20-t09-review-r1.md`). Full UI r3 exit 0: 297/297 tracked files, 3724 tests PASS (184.19s), scripts 18 PASS, TRACE 323 and typecheck PASS. Final screenshots `agent-console-files/screenshots/30-11/M20/T09/r6`: all 120 personally viewed at 1440/1280/960, vi/en, light/dark; three self-reviews in `work/m21u/m20-t09-dev.md`. RED and prior failing raw logs retained. Extra integration paths `ChatView.test.tsx`, `QuestionCard.test.tsx`, `changesShortcut.test.tsx` and `SessionCard.devserver.test.tsx` adapt approved metadata/default-tab behavior and timer scope; assertions remain. Known timer limit: metadata edits restart the wait; an exact `needs_since` is outside this task. Native IME, screen-reader speech and actual SSH/editor launch were not tested.
+
+> NOTE (CEO rulings 30/11/2026 20:00 and 20:09, BOARD; recorded with the T10/T11/T23/T24 plan amendments):
+> 1. The header's VS Code button calls `api.hostOpenVscode(session.host_id, worktree.path)` for a session on a WSL,
+>    SSH or Docker host: the host panel's M11 command and eligibility (`HostPanel.tsx:83`). `api.openInEditor` is
+>    for this computer only, because it refuses a POSIX path. Test `vscode_button_opens_remote_worktree_through_the_host`.
+> 2. Dev-server links: at most 2 inline at 1280px and wider, 1 below. The rest sit behind one "+N" ghost button that
+>    opens the T03 Menu with every port. The glyph and the needs text never shrink; the title keeps 96px with an
+>    ellipsis; agent · model gives way first.
+> 3. The header's ghost buttons have no border at rest (draft 2): the header stylesheet sets `border-color:
+>    transparent` on its `.btn-ghost`. The T03 contract (text ghost keeps `--input`) stays everywhere else.
 
 > NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (Sleep and Details in the session header). T03 does not add a variant.
 
@@ -760,13 +787,13 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
   - Tabs are 48px and underlined (T03).
   - Each section has a `.section-label` heading and a rule; `dl` uses 88px / 1fr.
 
-- [ ] **Failing tests** (`// S-VI-10`, `// S-DT-2`, `// S-CH-1`):
+- [x] **Failing tests** (`// S-VI-10`, `// S-DT-2`, `// S-CH-1`):
   - `header_opens_vs_code`;
   - `header_lists_this_sessions_dev_servers`;
   - `no_dev_server_no_link`;
   - `details_opens_on_changes`;
   - `need_text_in_header`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/chat/ChatHeader src/features/details`
   - `npm run check`
 
@@ -776,85 +803,283 @@ export function PromptLine(props: { host: string; dir: string; branch: string | 
 
 ### Task M20-T10 (U): Terminal view
 
-> NOTE (CEO visual QA 11:07, 28/11/2026): the terminal default is still Cascadia Mono, Consolas, monospace in `crates/ac-core/src/settings_blocks/terminal.rs:90` and `ui/src/ipc/seed.ts:42`, so T02's bundled JetBrains Mono does not reach xterm by default. T10 decides the default in both Rust and seed, accounting for stored user values; no Rust, stored setting or terminal font-default change belongs in T02.
+> VERIFIED (01/12/2026): CEO round 1 APPROVED `4965ae92` with required N1, review `work/ceo-phong-cach/m20-t10-review-r1.md`; N1 fixed in `e555d1c6`. Full UI before N1: 302/302 tracked files, 3763 tests PASS (184.17s), scripts 18, TRACE 323 and typecheck PASS. Valid N1 RED failed the missing-border assertion, then original + look10 terminal tests: 2 files, 63 PASS (2.58s). CEO explicitly leaves the final full rerun to the merge gate. All 104 prior successful photos and 4 N1 images/crops personally viewed, with three self-reviews in `work/m21u/m20-t10-dev.md`. N1 at 1440x900, dark/light: line top 844, bottom 876, height 32; x=800 has exactly one border at y=844 and y=876, fill at y=875 (dark border 31,34,39; light 227,230,234). Photos `screenshots/01-12/M20/T10/n1`, pixel report `work/m21u/m20-t10-n1-pixels.json`. Rows x columns at 1440: 51x162 before, 49x160 after. Existing dark-theme guard was green before implementation. Extra integration paths: `RebootDialog.tsx` only renames the maintenance banner class to preserve its existing position/appearance after terminal exit-band removal; `background/surfaces.ts` keeps the renamed banner and new line in the opaque-surface inventory. CEO accepts both that rename and Ctrl+Tab leaving the whole terminal pane. Initial out-of-order N1 attempt is excluded; valid RED2 and GREEN logs remain. No Rust/default-font change; native IME, screen-reader speech and real WSL/SSH/agent/editor launch were not tested.
+
+> NOTE (CEO visual QA 11:07, 28/11/2026): the terminal default is still Cascadia Mono, Consolas, monospace in
+> `crates/ac-core/src/settings_blocks/terminal.rs:90` and `ui/src/ipc/seed.ts:42`, so T02's bundled JetBrains Mono does
+> not reach xterm by default. Moved to T23 on 30/11/2026 (T23 handles stored values).
+
+> NOTE (30/11/2026, terminal redesign draft 2, Case A; approved by the user: "ừ cũng được"). This text replaces the T10
+> of 26/11. Moved out of T10:
+> - the terminal font default and row height → T23;
+> - the tmux and pane-script changes (RGB colour, `COLORTERM`, blank rows before the agent) → T24, which owns
+>   `sessions/terminal.rs`;
+> - the "guessed" tooltip → T24, which adds the exact flag `Session.state_guessed`.
+>
+> T10 changes no Rust, no stored setting and no `seed.ts` default. It reuses T08's `PromptLine` as T08 ships it
+> (segments split by "·"). Draft 2's icons are not adopted, so Chat, Terminal and New session share one line.
+> Draft 2 shots: `Desktop/agent-console-files/screenshots/30-11/terminal-redesign/draft2/` (mock-1 running, mock-2
+> needs you, mock-5 lost connection).
 
 **Files:**
-- `ui/src/features/terminal/TerminalView.tsx`, `TerminalStack.tsx` and `terminal.css`.
-- Their tests.
-- New strings: `ui/src/i18n/settings/look10.{vi,en}.ts`.
+- `ui/src/features/terminal/TerminalView.tsx` and `terminal.css`. Touch `TerminalStack.tsx` only if the slot's flex
+  needs it.
+- `ui/src/features/sidebar/status.ts` (S-GL-7).
+- Tests:
+  - new `ui/src/features/terminal/TerminalView.look10.test.tsx`;
+  - new `ui/src/features/sidebar/status.look10.test.tsx`;
+  - the expected-only edits listed under Failing tests.
+- Strings: `ui/src/i18n/settings/look10.{vi,en}.ts`, registered the way `look07` and `look16` are.
 
-**Depends:** T08 and T09, and **M21-T03** and **M21-T04a** (`TerminalView.tsx`). Their notices ("Terminal chưa
-chạy.", "Không mở được terminal" + Thử lại, the key-send error) stay; `no_band_above_the_terminal` checks a terminal
-with nothing to report.
+**Depends:** T08 (`PromptLine`) and T09 (the header and its needs-you text). M21-T03, T04a and T04b are merged.
+- T23 may be open at the same time. It changes only the `fontFamily` line of `xtermOptions` and two expected values
+  (see the file table).
 
-**Interfaces (B5-2):**
-- **Layout:**
-  - one bar above, the session header (T09);
-  - then the terminal;
-  - then one `PromptLine` below it: host · dir · branch · agent, with "Tìm Ctrl+F" on its right.
-  - The separate "Cần bạn" band goes; its text is in the header now.
-  - The rows this frees go to the terminal: at least two more rows at 1440×900.
-- **xterm:**
-  - the font is `--font-mono`, resolved;
-  - ligatures are off;
-  - `--terminal-bg` / `--terminal-fg` in both themes.
+**Not in this task:**
+- What the NOTE above moves to T23 and T24.
+- Case B, the user's own tmux (M23-T02).
+- Click actions on host, folder and branch.
+- The header state slot (T09).
+- An ANSI-only Claude theme (rejected: Claude keeps its own colours).
 
-- [ ] **Failing tests** (`// S-VI-5`, `// S-VI-7`, `// S-VI-9`):
-  - `terminal_has_prompt_line_below`;
-  - `no_band_above_the_terminal`;
-  - `terminal_stays_dark_in_light_theme`.
-- [ ] **Verify:**
-  - `npm --prefix ui test -- src/features/terminal`
-  - `npm run check`
+**Interfaces (B5-2; draft 2):**
+- **Frame**, top to bottom:
+  1. the header, 48px (T09, unchanged here);
+  2. the terminal;
+  3. the line, 32px: T08's `PromptLine` inside `<div className="term-line">`, the last child of `.term`;
+  4. the status bar.
 
-**Benchmark:** tmux keeps its status line at the bottom, and Windows Terminal has one bar. Here the terminal has one header and one line, the same as Chat.
+  There is no `.term-exit` and no `.term-attention`: both CSS rules and every use of them go.
+- **The line:**
+  - `PromptLine` with `host`, `dir` and `branch`, from the same selector the Composer passes it (T08). Reuse it; do
+    not write a second one.
+  - `.term-line { flex: none; background: var(--background); border-top: 1px solid var(--border) }`. Drop the border
+    if `PromptLine` already draws one.
+  - When there is nothing to report, its right side holds the button `.term-line-find`:
+    - ghost style, 24px high, with the magnifier `Icon` the title-bar search uses (12px);
+    - the text `look10.find`, then the key cap "Ctrl+F" in the existing title-bar key-cap style (no new class or
+      token);
+    - `aria-label` = `terminal.findLabel`;
+    - a click does what Ctrl+F does: it opens find, or focuses and selects its input.
+  - `.term { container-type: inline-size }`. Under `@container (max-width: 720px)` the button shows only its icon.
+- **One notice at a time, on the line's right side, in place of Tìm:**
+  - Markup `<div className="term-line-note" role="status">`, plus `.bad` for an error (text in `--destructive-text`,
+    no fill).
+  - The text ends in an ellipsis; the buttons never shrink (`flex: none`).
+  - Priority, highest first:
+    ```ts
+    type LineNotice = // local to TerminalView.tsx
+      | { kind: "clear" }                                     // ub24.clearArmed + [ub24.clear: btn-destructive] [ub24.cancel]
+      | { kind: "exit"; code: number | null; error: boolean } // StateGlyph fail|idle (12) + look10.exited / look10.exitedCode + [terminal.restart]
+      | { kind: "reconnect" }                                 // StateGlyph idle (12) + ub24.reconnectIn {n} / ub24.reconnecting + [ub24.retryNow] [ub24.stopRetry]
+      | { kind: "open"; problem: "not_running" | { title: string } } // rs04.notRunning | rs04.openFailed {title} (.bad) + [error.retry]
+      | { kind: "input"; error: unknown }                     // rs03.inputFailed {title} (.bad), no button
+      | { kind: "frozen" };                                   // ub23.frozenBanner, no button
+    ```
+  - The existing conditions decide which one shows: `clearArmed`, `showExit`, `reconnecting`, `shownProblem`,
+    `inputError` and `session.watchdog_frozen`.
+  - `exit.error` is `session.state === "error"`, which gives the ✕ glyph and `.bad`. Otherwise the glyph is the grey ○.
+  - The main button keeps today's class (`btn btn-default btn-sm`); the other uses `btn btn-ghost btn-sm`. Both are
+    24px high inside `.term-line-note`.
+  - `ReconnectCard` becomes `ReconnectNotice` and keeps its countdown.
+  - `RebootBanner` stays where it is (another task's file).
+- **Terminal area:**
+  - `.term-host { display: flex; flex-direction: column; justify-content: flex-end; margin: 12px 8px 4px 20px }`.
+    Rows sit at the bottom, and the leftover part of a row goes above row 1.
+  - The inline override keeps the user's padding; only the fallbacks change:
+    `${py ?? 12}px ${px ?? 8}px ${py ?? 4}px ${px ?? 20}px`.
+  - Focus mark:
+    - `.term { border-top: 2px solid transparent }`;
+    - `.term[data-kbd-focus] { border-top-color: var(--ring) }`;
+    - `Highlight` under `@media (forced-colors: active)`.
+  - `data-kbd-focus` is set while focus is inside the pane and the last input before that focus was a key.
+    - A module-level `lastInput: "key" | "pointer"` is set by capture `keydown` and `pointerdown` listeners on
+      `window`, registered once.
+    - `resetters` sets it back to `"pointer"`.
+- **xterm options** (`xtermOptions`):
+  - `minimumContrast(s)` returns `s.min_contrast ?? 4.5` in both themes (today it is 3 in dark).
+  - `cursorBlink: s.cursor_blink && !matchMedia("(prefers-reduced-motion: reduce)").matches`. The default stays
+    `false`.
+  - Unchanged: `--terminal-bg` and `--terminal-fg` in both themes, and Claude's own colours.
+- **Lost connection** (`session.state === "disconnected"`):
+  - `.term[data-offline] .term-host { opacity: 0.6 }`. The last screen stays.
+  - On entering the state: `term.options.disableStdin = true`, and a local `term.write("\x1b[?25l")` that never goes
+    through `ptyWrite`.
+  - On leaving it: `disableStdin = false`. Do not write `?25h`: the reopen's redraw restores the program's own
+    cursor state.
+  - Copy still works.
+- **Bell:**
+  - `attention`, `setAttention`, the `turn_completed` listener (`offCompletion`) and the ring go.
+  - `bell_notify` (the Windows notification) stays.
+  - TerminalView no longer reads `attention_highlight`, and its stored value is kept. T23 removes its row from
+    Settings › Terminal.
+- **State colour** (`status.ts`; S-GL-7): `case "disconnected": return s.reconnect ? "idle" : "attention";`
+  - `needsYou` follows by itself, so the counts, the title-bar pill and the ledger drop a session that is
+    reconnecting by itself.
 
----
+- [x] **Failing tests**
+  - Kept, in `TerminalView.look10.test.tsx`:
+    - `terminal_has_prompt_line_below` `// S-VI-5`:
+      - the last child of `.term` is `.term-line`, with host, folder and branch, and Tìm + Ctrl+F on its right;
+      - clicking Tìm opens find with the focus in its input.
+    - `no_band_above_the_terminal` `// S-VI-9`: a running session with nothing to report has only `.term-host` and
+      `.term-line` in `.term`, and no `.term-exit` anywhere.
+    - `terminal_stays_dark_in_light_theme` `// S-VI-7`: a guard, already true at `terminal.css:13-14`. Record it as
+      "green before" in the NOTE.
+  - New, in `TerminalView.look10.test.tsx`:
+    - `state_message_replaces_find` `// S-VI-5` `// S-UB-13`:
+      - disconnected with `reconnect: { attempt: 2, next_in_s: 15 }` shows the countdown, Thử ngay and Dừng tự nối,
+        and no Tìm;
+      - back to `working`, Tìm returns.
+    - `one_notice_at_a_time_in_priority_order` `// S-VI-5`: a table of pairs; the higher one shows.
+    - `exit_is_said_in_the_line` `// S-TM-3`:
+      - code 1 in state `error` gives ✕, "Đã thoát · mã 1" and `.bad`, and Khởi động lại restarts;
+      - code `null` gives ○ and "Đã thoát".
+    - `m21_notices_keep_their_buttons` `// S-VI-5`: rs04 + Thử lại, rs03, ub23, and ub24 + Xoá / Huỷ, each in
+      `.term-line-note` with `role="status"`.
+    - `offline_screen_dims_and_hides_cursor` `// S-UB-13`:
+      - `data-offline`, `disableStdin === true` and a local `\x1b[?25l` write;
+      - back to working, `disableStdin === false`.
+    - `focus_mark_only_from_the_keyboard` `// S-VI-16`
+    - `contrast_floor_is_4_5_in_both_themes` `// S-VI-16`: dark and light give 4.5; a user value of 7 is kept.
+    - `text_inset_and_rows_at_the_bottom` `// S-VI-16`:
+      - `terminal.css` holds the `.term-host` margin and flex rules above;
+      - `padding_x: 10, padding_y: 6` gives the inline margin `6px 10px 6px 10px`.
+    - `bell_never_draws_a_ring` `// S-VI-1`: replaces the two tests at `TerminalView.test.tsx` ~554–569 that expect
+      `term-attention`. It keeps their `// S-…` tags and still checks `bell_notify`.
+    - `reduced_motion_never_blinks` `// S-GL-9`
+  - New, in `status.look10.test.tsx`:
+    - `reconnecting_by_itself_is_grey` `// S-GL-7`:
+      - with a plan: `idle`, and `needsYou` false;
+      - without one: `attention`, and `needsYou` true.
+  - Allowed expected-only edits:
+    - the exit text in `TerminalView.test.tsx::exited_banner_and_restart` and in `::the banner speaks the interface
+      language and leaves out a code that does not exist`;
+    - the `disconnected` row of these tests, if they pin orange:
+      - `ChatView.test.tsx::each state shows its label with the status colour`;
+      - `SessionCard.test.tsx::every state gets its status look and a state label in the tooltip`;
+      - `StateGlyph.test.tsx::card_header_pane_palette_queue_use_the_glyph`;
+    - a dark contrast pin of 3, if one exists.
+  - Every other M21 test stays green unchanged. No test selects `.term-exit`.
+  - In the T10 commit, delete the `- S-VI-16:` line under "Accepted gaps" and drop `M20-T10` from the `- S-VI-5:` line
+    there, then regenerate the table.
+- [x] **Verify:**
+  - `npm --prefix ui test -- src/features/terminal src/features/sidebar src/features/chat/ChatView src/ui/StateGlyph`
+  - `node scripts/traceability.mjs`, then `node scripts/traceability.mjs --check`
+  - `npm run check`. T10 is UI only, so its merge takes the fast gate.
+  - Screenshots at 1440×900 and 960×600, in dark and light, in vi and en, next to draft 2's mock-1 and mock-5:
+    - running;
+    - reconnecting (grey and dimmed; `ipc/preview.ts:135`);
+    - exited with code 1, and with code 0;
+    - keyboard focus.
+  - The NOTE records the rows × columns before and after at 1440×900.
+
+**Benchmark:**
+- Windows Terminal and VS Code's terminal state a process exit in one line and keep the screen.
+- VS Code reconnects a remote by itself and shows it only in its status bar.
+- tmux keeps one status line.
+- Here: one header, the terminal and one line. A state never covers or tints the text, and a reconnect that needs
+  nothing from the user is not orange.
 
 ### Task M20-T11 (R+U): file:line links in terminal output
 
+> NOTE (30/11/2026; the user works in WSL): this text replaces the T11 of 26/11 and adds sessions on WSL, SSH and
+> Docker hosts. They open through VS Code Remote, as the host panel's "Mở trong VS Code" does (M11, `open.rs:286-304`).
+
 **Files:**
-- Rust and Tauri: `crates/ac-core/src/open.rs`, `src-tauri/src/commands/system.rs`, `src-tauri/src/main.rs` (register the command).
+- Rust and Tauri: `crates/ac-core/src/open.rs`, `src-tauri/src/commands/system.rs`, `src-tauri/src/main.rs` (register
+  the command).
 - IPC: `ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`.
 - Terminal: `ui/src/features/terminal/links.ts` (new) and `ui/src/features/terminal/TerminalView.tsx`.
-- Their tests.
+- Their tests, and `crates/ac-core/tests/open_editor.rs` (the remote case with the stand-in `code.cmd`).
 
-**Depends:** T10, and **M21-T04b** (`TerminalView.tsx`, `main.rs`, `ipc/*`).
+**Depends:** T10 and M21-T04b (`TerminalView.tsx`, `main.rs`, `ipc/*`). T23 shares `ipc/{api,tauri,fake}.ts` and
+`main.rs`, so T11 waits while T23 is open.
 
-**Flags:** the app opens a path taken from program output, so the CEO reviews this task. The path must resolve inside the session's worktree, or be an existing absolute file, and nothing is executed.
+**Flags:** the app opens a path taken from program output, so the CEO reviews this task. Nothing is executed.
+- On this computer, the path must resolve inside the session's worktree or be an existing absolute file.
+- On a WSL, SSH or Docker host, the core checks every call with the rules of `vscode_remote_uri` (S-VM-13): an
+  enabled host, an absolute POSIX path under the host's work folder, and no `..`.
 
 **Interfaces:**
+- How it works today:
+  - `open_remote_in_editor(host, path)` runs `code --folder-uri vscode-remote://<authority><encoded path>`.
+  - The authority is `wsl+<distro>`, `ssh-remote+<alias>` or `attached-container+<hex>` (Docker, best effort).
+  - Every check lives in `vscode_remote_uri` (`open.rs:236-284`).
+  - `uri_path` encodes every character outside `A-Za-z0-9-._~`, `:` included (`open.rs:202-221`), so the `:line`
+    suffix is added after the encoding.
 ```rust
 /// Opens `path` at `line` (1-based) and `column` in VS Code (`code -g <path>:<line>[:<column>]`); same errors as
 /// `open_in_editor` (VsCodeCliMissing, VsCodeOpenFailed, …).
 pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<()>;
+
+/// The command line that opens `path` of `host` at `line` and `column` in VS Code Remote: the launcher of
+/// `remote_editor_command` and exactly three arguments, `--goto`, `--file-uri` and
+/// `<vscode_remote_uri(host, path)>:<line>[:<column>]`. The suffix is added after `uri_path` (which encodes `:`) and holds
+/// digits only. Every refusal of `vscode_remote_uri` applies; nothing starts when it refuses.
+pub fn remote_goto_command(host: &Host, path: &str, line: u32, column: Option<u32>) -> Result<(PathBuf, Vec<OsString>)>;
+
+/// `remote_goto_command`, then the batch-length check and `run_editor`, as `open_remote_in_editor` does (same wait, same
+/// messages).
+pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Option<u32>) -> Result<()>;
 ```
-- **IPC:** `openInEditorAt(path: string, line: number, column?: number): Promise<void>`. The FakeApi records the call.
-- **`links.ts`:** `export function fileLinks(text: string): { start: number; end: number; path: string; line: number; column?: number }[]`.
-  - It matches `path:line[:col]` and `path(line,col)`, for relative paths (`src/money.ts:40:17`) and Windows absolute paths.
-  - It never matches inside a URL; http(s) links stay as in S-TM-4.
-  - It never matches a time such as `12:30:45`.
+- **IPC:** `openInEditorAt(hostId: string, path: string, line: number, column?: number): Promise<void>`.
+  - The command `open_in_editor_at(host_id, path, line, column)` reads the host the way M11's "Mở trong VS Code"
+    command does.
+  - It calls `open_in_editor_at` for this computer, and `open_remote_in_editor_at` for WSL, SSH and Docker.
+  - The FakeApi records the call.
+- **`links.ts`:**
+  `export function fileLinks(text: string, posix: boolean): { start: number; end: number; path: string; line: number; column?: number }[]`
+  - It matches `path:line[:col]` and `path(line,col)` for relative paths.
+  - Absolute paths:
+    - with `posix` false (this computer): Windows absolute paths;
+    - with `posix` true (a WSL, SSH or Docker session): POSIX absolute paths (`/home/u/w/src/a.ts:3`), and no Windows
+      paths.
+  - It never matches inside a URL (http(s) stays as S-TM-4 says) and never matches a time such as `12:30:45`.
 - **Opening:**
   - Ctrl+click, as for URLs.
-  - A relative path resolves against the session's worktree.
-  - Only sessions on this computer get links. WSL, SSH and Docker paths are not linked in this task.
+  - A relative path resolves against the session's worktree: as before on this computer, and joined with `/` on a
+    remote host.
+  - A refused remote path shows the existing VS Code Remote error. There is no new string.
+  - Docker is best effort, as the host panel's VS Code is (`container_authority`).
 
-- [ ] **Failing tests** (`// S-VI-7`, `// S-TM-4`):
+- [x] **Failing tests** (`// S-VI-7`, `// S-TM-4`; the remote ones also `// S-VM-13`):
   - `finds_relative_and_absolute_file_lines` (a table);
   - `ignores_urls_and_times`;
   - `relative_path_resolves_in_worktree`;
-  - Rust `goto_args_name_line_and_column` (tests the argument builder; no process starts);
-  - `fake_api_records_open_at`.
-- [ ] **Verify:**
+  - `posix_paths_only_in_remote_sessions`;
+  - `remote_relative_path_joins_worktree_with_slash`: a WSL session gives
+    `openInEditorAt(<hostId>, '/home/u/w/src/a.ts', 3)`;
+  - Rust `goto_args_name_line_and_column`: tests the argument builder; no process starts;
+  - Rust `remote_goto_puts_line_after_the_encoded_path`, a table:
+    - `vscode-remote://wsl+Ubuntu/home/u/w/src/a%20b.ts:42:7`;
+    - `ssh-remote+box`;
+    - no column gives `:42`;
+  - Rust `remote_goto_refuses_what_vscode_remote_uri_refuses`: outside the work folder, `..`, a disabled host, this
+    computer;
+  - `open_editor.rs::open_remote_in_editor_at_runs_code_with_goto_file_uri`: the stand-in sees exactly the three
+    arguments;
+  - `fake_api_records_open_at` (with `hostId`).
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features open::`
+  - `cargo test -p ac-core --all-features --test open_editor`
   - `npm --prefix ui test -- src/features/terminal src/ipc`
   - `npm run check`
+  - Once before merge, with the user's OK to use their distro, the CEO Ctrl+clicks `src/…:N` in a WSL Claude session
+    and checks that VS Code (WSL) opens at line N.
+    - The `--goto --file-uri` form is believed from VS Code's CLI; no test starts VS Code.
+    - If VS Code ignores the line, switch to `code --remote wsl+<distro> -g <path>:<line>` inside T11 and record it in
+      the NOTE.
 
-**Benchmark:** VS Code's integrated terminal and Windows Terminal open `file:line` on Ctrl+click. Here agent output does the same.
+**Benchmark:**
+- VS Code's integrated terminal and Windows Terminal open `file:line` on Ctrl+click, and so does VS Code's terminal
+  inside a Remote-WSL window.
+- Here agent output does the same from the Windows app, for this computer, WSL and SSH.
 
----
+> VERIFIED NOTE (01/12/2026): CEO round 1 `work/ceo-phong-cach/m20-t11-review-r1.md` APPROVED product `d63018f4`, no required changes. Parser/provider/IPC and R1 UNC regressions observed RED before GREEN; Windows local disk prefix is checked before filesystem metadata, and the UI rejects UNC links. Final assigned focused run: 68 files/511 tests PASS (110.18s), typecheck 0, fmt 0, `cargo check -p agent-console --offline` 0; 18 `open::` tests and 2 stand-in-editor integration tests PASS. Headless FakeApi QA: 12 scenes, 24 personally viewed PNGs at 1440/1280/960, vi/en, dark/light; plain click 0 calls, Ctrl+click exact host/path/line/column, no JS errors or horizontal overflow. Notes and three self-review passes: `work/m21u/t11-review.md`, `t11-dev.md`; screenshots `01-12/M20/T11/round2`. Extra mock files `ui/src/test/setup.ts` and `ui/src/features/team/MeetingView.terminal.test.tsx` expose `registerLinkProvider` because they render the real TerminalView; T23 atlas/font changes are retained. Optional diagnostic-detail N1 is deferred; approved product remains unchanged. Interrupted Rust GREEN1 and failed first capture are excluded from proof. Accepted native gap (CEO R1): real VS Code WSL Ctrl+click moves to the user's first real-app run; no WSL/SSH/native app/real editor/IME/screen-reader test is claimed. If VS Code ignores the line, use `code --remote wsl+<distro> -g <path>:<line>` as the plan says. Docker remains best effort. Closure ticks record approval with this explicit gap; the full Rust/UI merge gate is pending and belongs to the CEO.
 
-### Task M20-T12 (U): Split view
+### Task M20-T12 (U+R): Split view
+> NOTE (01/12/2026, CEO amendment `work/ceo-phong-cach/m20-t12-amendment.md`): T12 is now U+R. Add read-only `SessionPeek.last_turn_completed: Option<TranscriptItem>` (newest TurnCompleted unless a UserMessage is newer) and `terminal_tail: Vec<String>` (at most 3 nonblank lines, only Terminal/Blank shell sessions). `peek_from_items` sets the receipt and leaves the tail empty; `PtyManager::backlog_tail` copies a UTF-8-safe byte window without starting/resizing a PTY; `Core::session_peek` adds `screen_tail` from the last 8192 backlog bytes, and the Tauri command calls it. `screen_tail` strips CSI/OSC/BEL-or-ST/DCS/APC/PM/SOS/two-byte ESC, handles CRLF, bare CR and BS, drops other C0, trims trailing spaces, caps lines at 200 chars and returns the last requested nonblank lines. No VT parser or agent TUI tail. UI reuses TurnReceipt with zero command/file/diff counts; FakeApi seeds add both fields, a shell's three lines and a finished receipt. Additional files: `crates/ac-core/src/{model.rs,sessions/peek.rs,pty.rs,lib.rs}`, `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/seed.ts`, generated-only `ui/src/bindings/SessionPeek.ts`, and compiler-named struct literals (list in final NOTE). Tests add `peek_keeps_the_last_finished_turn`, `screen_tail_strips_escapes_and_keeps_last_three`, `backlog_tail_is_read_only_and_char_safe`, `session_peek_tail_only_for_shell_terminals`; UI tail/receipt tests read the new fields. Verify adds `cargo test -p ac-core --all-features peek`, `screen_tail`, and `export_bindings`; CEO Rust gate, C >= 15 GiB. Never call transcript paging (marks read) or ptyOpen (starts/resizes) to populate a pane. This NOTE records scope only; T12 is not started.
 
 **Files:**
 - `ui/src/features/grid/SplitView.tsx`, `GridPane.tsx`, `layout.ts` and `grid.css`.
@@ -904,6 +1129,12 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 ### Task M20-T13 (U): New session dialog, palette, onboarding, confirm dialogs
 
+> VERIFIED NOTE (01/12/2026): CEO round 1 `work/ceo-phong-cach/m20-t13-review-r1.md` requested N1–N4; round 2 `work/ceo-phong-cach/m20-t13-review-r2.md` APPROVED product `045c32bc`. Clean final focused run: 46/46 files, 511/511 tests PASS (72.82s), typecheck 0. Earlier full UI-only check at `ee8a7971`: 303/303 tracked files, 3753 tests PASS (188.97s), scripts 18 PASS, TRACE 323; final full check after review fixes belongs to the CEO UI gate, not claimed here. All 120 round-1 font-ready photos and 40 round-2 crops personally viewed; 1440/960, vi/en, light/dark, with round-1 forced-colour/mode-focus coverage. Round-2 chip contrast is at least 7.725:1; 0 JS errors, no horizontal overflow. RED, clean GREEN4, excluded overlapping runs and code/copy/UX self-reviews: `work/m20c/t13-dev.md`, `t13-review-r2.md`. Extra paths required by review: shared `ui/src/ui/primitives.css` fixes Create/Permission key chips once; `ui/src/i18n/vi.ts` and `en.ts` remove three unused delete keys; `ui/src/app/sessionKeys.test.tsx` follows dialog names with all safety/focus assertions retained. Worktree sessions say Delete session/Xoá phiên; folder sessions say Remove session/Gỡ phiên and preserve the folder. Native IME/screen-reader speech/real app/WSL/SSH/agent CLIs were not tested. No Rust or new dependency.
+
+> NOTE (30/11/2026 caller integration): extra path `ui/src/app/sessionKeys.test.tsx` updates only three exact delete-button selectors after the required explicit action label becomes "Xoá phiên". The confirmation, pending-deletion and focus-restoration assertions remain; the exact task verification first failed at all three selectors. Other "Xoá" actions, including account removal, are unchanged.
+
+> NOTE (CEO ruling 30/11/2026 20:39, BOARD): UI-only preview A. A git project shows the known worktree root plus `/…`, never a predicted slug or unique leaf. The existing Tooltip says `look13.whereHint` (vi: "Phiên có thư mục riêng trong {root}; tên thư mục được đặt khi tạo."; en: "The session gets its own folder in {root}; the folder is named when it is created."). Folder projects show their exact folder with no unknown leaf or explanatory tooltip. Branch comes from the current BranchPlan only while a name or branch is entered; stale plans never carry across host/field changes. No Rust change or automatic remote preflight. Local CLI versions come from AppInfo; remote versions stay explicitly unknown. Existing Modal confirmations and onboarding keep their behavior; the single-session delete action becomes "Xoá phiên" / "Delete session".
+
 > NOTE (CEO visual QA 13:01, 28/11/2026): toolbar text actions are drawn without a box in the mock; decide here (dialog Back). T03 does not add a variant.
 
 > NOTE (CEO review of M20-T01, 28/11): T01 writes key combos as Ctrl+X in the strings, and the chat empty state already shows `Ctrl+N` (`p4.empty.shortcut`). The create button's chip hard-codes `Ctrl Enter` (`CreateWorktreeDialog.tsx:407`). Write `Ctrl+Enter`.
@@ -932,12 +1163,12 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
   - shortcut keys as `.kbd` on the right.
 - **Onboarding and confirm dialogs** use the T03 primitives. A destructive confirm button names the action ("Xoá phiên", "Dừng cả nhóm"), never "Có" / "Không".
 
-- [ ] **Failing tests** (`// S-VI-4`, `// S-VI-5`, `// S-VI-8`):
+- [x] **Failing tests** (`// S-VI-4`, `// S-VI-5`, `// S-VI-8`):
   - `create_shows_where_the_session_lives`;
   - `create_mode_is_chat_or_terminal`;
   - `palette_marks_selected_option`;
   - `confirm_buttons_name_the_action`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/create src/features/palette src/features/onboarding src/features/sidebar src/app`
   - `npm run check`
 
@@ -1034,6 +1265,8 @@ pub fn open_in_editor_at(path: &Path, line: u32, column: Option<u32>) -> Result<
 
 > NOTE (T15c follow-up, CEO ruling 30/11/2026 15:03, branch `m20/t15c-textrow-focus` from MERGED `a03b1483`): TextRow's own pending save must use readOnly and aria-busy while preserving focus; disabled remains controlled by the caller. Keep the pending commit guard, T15b draft retention, env parser, shared agents_launch writer/queue and NumberInput behaviour. Held-IPC env/proxy regressions must prove pending fields stay focused and cannot be edited, refusal preserves draft and saved settings, and Enter retries without refocusing. Existing network wholesale/null-clear and both-card writer assertions remain. CEO 16:59 permits reading/editing only today: tests are prepared but UNRUN, product code stays unchanged until an actual expected RED; no completion or verification claim.
 
+> VERIFIED (T15c, CEO APPROVED 30/11/2026 20:15, `4b237b0e`, MERGED `6934ee81`): RED 2 expected FAIL; focused 82 PASS; UI-only check 295 files / 3708 tests, scripts 18, TRACE 319, typecheck PASS (lane and merge gate). CEO browser QA, 4 runs (1440 light vi, 1440 dark en, 960 dark vi, 960 light en), 32 images in `Desktop/agent-console-files/screenshots/30-11/M20/T15c/ceo/`: while a save is held (`?scenario=slow`) the Claude and Codex environment boxes and the proxy URL stay focused, read-only and busy, not disabled or dimmed; typing is ignored; a refusal keeps the draft and the focus; Enter retries; 0 page errors. Review: `work/ceo-phong-cach/m20-t15c-review-r1.md` (dossier).
+
 **Files:**
 - `ui/src/features/settings/panes/agents/index.tsx`, `StartModeField.tsx`, `agents.css` and `AgentsSection.test.tsx`.
 - The headings and order of the contributions in `panes/projects/contrib.tsx`, `panes/source-control/contrib.tsx` and `panes/terminal/contrib.tsx`.
@@ -1121,6 +1354,374 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 **Benchmark:** VS Code's Keyboard Shortcuts editor: a table, search by key, actions on hover.
 
 ---
+
+### Task M20-T23 (U+R): Font picker with Vietnamese first
+
+> VERIFIED NOTE (01/12, CEO reviews and probes accepted 09:23): `work/ceo-phong-cach/m20-t23-review-r1.md` and `m20-t23-review-r2.md` reviewed the Rust and UI. Product `e3091841` fixes popup heading/scrollbar clicks saving unfinished text: observed RED saving `o`, then fonts GREEN 2 files/24 tests and CEO real 8 px scrollbar probes PASS (track and thumb scroll, draft/focus/list retained without saving; option selection still saves). Main `150beb07` is integrated by merge `084802e2`, keeping T10 reduced-motion cursor/minimum contrast 4.5 and T23 fontStack. Its new T10 fixture needed `clearTextureAtlas` (`a82294d5`): first integrated run exposed 19 unhandled rejections; clean rerun passed 108 files/1215 tests in 129.49 s with no errors, plus typecheck and TRACE check. Lane B personally viewed all 41 round-1 and all 145 round-2 PNGs; round-2 report has 0 failures, all popup/switch/error hit-tests true, eight actual terminal rows at 20 px and 48 JetBrains Mono previews at 20 px. Windows GDI fonts test passed before N1; CEO reruns it and the full Rust/UI merge gate after READY. S-VI-17/S-VI-18 requirement-level Accepted gaps are removed and TRACE regenerated. Accepted native gap: the user checks Lucida Console with `Ẫỗữặ` falling back to JetBrains Mono at the next build (CEO 30/11 21:17); no native app, IME or screen-reader QA is claimed. Typed symbol names remain accepted with the not-installed hint. Closure ticks record approval with these explicit gaps; the CEO merge gate remains pending.
+
+> NOTE (CEO round 1, 01/12 08:46): omit GDI `SYMBOL_CHARSET` entries, which map letters to pictures; another text-charset entry for the same family remains eligible. The fake proportional missing-marks family is Impact instead of Wingdings. Typed symbol names remain accepted with the not-installed hint (accepted gap). FontPicker uses a fixed body portal positioned against the entire field block, including its wrapped Show all switch and list error; placement follows Menu without changing Menu or settings.css. Terminal previews remeasure after the selected font loads. Round 2 capture adds hit-testing assertions and repeats every scene in all eight variants.
+
+> NOTE (copy, 30/11): `look23.bundled` uses “Đi kèm ứng dụng”. CEO's 30/11 09:46 ruling establishes that words come from GLOSSARY.md (AGENTS.md, SPEC S-VI-8); its app → ứng dụng rule takes precedence over the old table wording. The existing glossary guard stays unchanged. Full check 1 exposed this one assertion failure before the correction; fresh validation follows.
+
+> NOTE (CEO QA boundary, 30/11 21:17): no native app is opened, because tauri dev would use the user's real data. Real Windows GDI is verified by the native cargo fonts test; browser QA is run by the CEO in Edge. The in-app Lucida Console / Ẫỗữặ fallback check is an accepted gap for the user at the next build. This does not claim native IME or screen-reader testing.
+> NOTE (T23 reach, 30/11): the conditional atlas refresh needs test-only `clearTextureAtlas` mocks in `ui/src/test/setup.ts`, `features/terminal/TerminalView.{input,tmux,flow,recover,find,gpu}.test.tsx` and `features/team/MeetingView.terminal.test.tsx` (eight files; original assertions retained). `TerminalSettings.test.tsx` verifies only the removed attention row. The Appearance input fixture clears the new visible Geist default before typing; its existing save assertions remain. FontPicker additionally tests keyboard visibility and committing a draft after focus passes through Show all.
+
+> NOTE (step 1, 30/11 20:40, before any test): spike completed in 14 minutes. CEO report work/ceo-phong-cach/t23-spike.md; lane B notes work/m20b/t23-spike.md. GDI prototype: 212 families, all seven checked names match CSS; Lucida Console lacks Vietnamese letters. DOM and WebGL at DPR 1 give 17/19/20/21px for line height 1.0/1.15/1.2/1.25: DEFAULT_LINE_HEIGHT = 1.2. Scaling 125% gives 20.8px and 150% gives 20.65px at 1.2 (accepted; no DPR parameter). Cold WebGL keeps fallback glyphs after the bundled subset loads: CEO 20:38 requires preloadBundledFonts plus clearTextureAtlas after loading, guarded against disposal, and terminal_redraws_after_bundled_font_loads. All seven spike images personally viewed. Actual Rust installed_fonts test and native-app verification remain pending.
+
+
+> Asked by the user on 30/11/2026: "thêm chức năng đổi font chữ nữa nhé, nhớ ưu tiên có apply cho Tiếng Việt được".
+> Lane B, after T15c.
+>
+> CEO rulings, 30/11/2026:
+> - The Vietnamese set is 134 letters: 67 lower case and 67 upper case, precomposed.
+> - Weight families that GDI lists (for example "Cascadia Code SemiBold") fold into their family. A full name can
+>   still be typed.
+> - The app font keeps "" for Geist. The terminal font stores its name.
+
+**Files:**
+- Core:
+  - new `crates/ac-core/src/fonts.rs`;
+  - `crates/ac-core/src/lib.rs` (`pub mod fonts;`);
+  - `crates/ac-core/src/settings_blocks/terminal.rs`;
+  - `crates/ac-core/src/settings.rs` (one call, see Interfaces);
+  - `crates/ac-core/src/diagnostics.rs`, only if its terminal field list must name the new field.
+- App:
+  - new `src-tauri/src/fonts.rs`: Win32, gated like `clipboard.rs` (ARCHITECTURE:35 allows Win32 there);
+  - `src-tauri/src/commands/system.rs`;
+  - `src-tauri/src/main.rs` (one registration line).
+- Generated: `ui/src/bindings/FontInfo.ts` and `ui/src/bindings/TerminalSettings.ts`.
+- UI:
+  - new `ui/src/features/fonts/`: `fontStack.ts`, `FontPicker.tsx`, `fonts.css`, `fontStack.test.ts` and
+    `FontPicker.test.tsx`;
+  - `ui/src/ipc/{api,tauri,fake,seed}.ts`, plus new `ui/src/ipc/fake.fonts.test.ts` and `ui/src/ipc/tauri.t23.test.ts`;
+  - `features/settings/panes/terminal/{index.tsx,rows.ts}`;
+  - `features/settings/panes/appearance/{index.tsx,effects.ts,Appearance.test.tsx}`;
+  - `features/terminal/TerminalView.tsx`: the `fontFamily` line of `xtermOptions` only. `TerminalView.test.tsx`:
+    expected values only;
+  - `features/hosts/HostTerminal.tsx` (line 40 only).
+- Strings: `ui/src/i18n/settings/look23.{vi,en}.ts`.
+- Docs: one `docs/design/GLOSSARY.md` row (font → phông chữ, short form: phông).
+
+**Depends:** T15c.
+- T10 may be open at the same time. T23 changes only the `fontFamily` line of `xtermOptions` and the expected values
+  at `TerminalView.test.tsx:161` and `:341`. Whichever of the two merges second first merges main into its branch
+  and keeps both changes.
+- T11 shares `ui/src/ipc/{api,tauri,fake}.ts` and `src-tauri/src/main.rs`, so T11 waits while T23 is open.
+
+**Flags:** the CEO reviews the Rust diff. This task has:
+- a one-time upgrade of a stored setting (not a DB migration);
+- one new IPC command;
+- unsafe Win32 code.
+
+**Interfaces:**
+- **Step 1, spike.** Write it as a NOTE before any test, in at most 1 hour.
+  - (a) Row height.
+    - Use Edge headless on the fake UI at DPR 1, 1440×900, JetBrains Mono 13px.
+    - Measure `.xterm-screen` height ÷ `term.rows` at line height 1.15, 1.2 and 1.25.
+    - `DEFAULT_LINE_HEIGHT` is the smallest value that gives exactly 20.
+    - Expected: 1.2. xterm's cell is floor(ceil(ascent+descent) × lineHeight), and 13.26 + 3.9 rounds to 13 + 4 = 17,
+      so floor(17 × 1.2) = 20. If the char height is 18, the answer is 1.15.
+    - Also record 125 % and 150 % scaling; those need not give 20.
+  - (b) The list.
+    - Run `installed_fonts()` once. Record the count and the entries for Consolas, Lucida Console, Cascadia Mono,
+      Segoe UI and Arial.
+    - In the WebView, check that three listed names render: the canvas width of "WMil" differs from plain `monospace`.
+    - If GDI names do not work as CSS names, write `> BLOCKED:` with the evidence. The fallback for the CEO to choose
+      is no Rust command: the picker offers a fixed list of common fonts, filtered by a canvas check.
+      - installed: the width of "WMil" differs under two generic fallbacks;
+      - Vietnamese: every letter has the same width under both;
+      - monospace: "iiii" and "WWWW" have the same width.
+  - (c) Cold start.
+    - Use a new WebView profile, open a terminal and print "Ẫ ỗ ữ ặ". The marks must be in JetBrains Mono.
+    - `preloadBundledFonts` below is the fix.
+    - If the marks still come from the fallback, also call `term.clearTextureAtlas()` in `TerminalView.tsx` after the
+      preload resolves, with the test `terminal_redraws_after_bundled_font_loads`.
+- **Core, `fonts.rs`:**
+  ```rust
+  #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+  #[ts(export)]
+  pub struct FontInfo {
+      /// Family name as Windows lists it; used as the CSS family name.
+      pub family: String,
+      pub monospace: bool,
+      /// Has every letter of VIETNAMESE_LETTERS.
+      pub vietnamese: bool,
+  }
+  /// The 134 precomposed (NFC) Vietnamese letters: 67 lower case, then 67 upper case.
+  pub const VIETNAMESE_LETTERS: &str = "àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ\
+  ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ";
+  /// `ranges` = (first code point, count), as GDI's GLYPHSET gives them.
+  pub fn covers_vietnamese(ranges: &[(u32, u32)]) -> bool;
+  /// Drops names starting with '@'; drops case-insensitive duplicates (first wins); drops "<F> <W>" when "<F>" is
+  /// listed and <W> is in STYLE_WORDS; sorts by family, case-insensitive.
+  pub fn tidy_font_list(fonts: Vec<FontInfo>) -> Vec<FontInfo>;
+  const STYLE_WORDS: [&str; 13] = ["Thin", "ExtraLight", "Light", "SemiLight", "Regular", "Medium", "SemiBold",
+      "Semibold", "Bold", "ExtraBold", "Black", "Heavy", "Condensed"];
+  ```
+- **App, `src-tauri/src/fonts.rs`.**
+  - It is `#[cfg(windows)]` and uses `windows` 0.62 with `Win32_Graphics_Gdi`, both already enabled
+    (`src-tauri/Cargo.toml:27`).
+  - `pub fn installed_fonts() -> Vec<FontInfo>`:
+    1. `CreateCompatibleDC(None)`.
+    2. `EnumFontFamiliesExW` with `LOGFONTW { lfCharSet: DEFAULT_CHARSET, .. }`.
+       - The callback takes `lfFaceName` up to the NUL.
+       - It skips `RASTER_FONTTYPE` and vector fonts (`font_type == 0`).
+       - `monospace = tmPitchAndFamily & TMPF_FIXED_PITCH == 0`: GDI's bit means *variable* pitch.
+    3. For each family:
+       - `CreateFontIndirectW` (same face, `lfHeight: -16`), then `SelectObject`.
+       - `GetTextFaceW` must equal the face, case-insensitive; otherwise `vietnamese: false`.
+       - `GetFontUnicodeRanges(hdc, None)` for the size, then again into a `Vec<u32>` buffer (for alignment).
+       - Read `cRanges` × `WCRANGE { wcLow, cGlyphs }` into `covers_vietnamese`.
+       - Restore the old object, then `DeleteObject`.
+    4. `DeleteDC`, then return `tidy_font_list(list)`.
+
+    It never panics. A GDI failure skips that family; a failed enumeration returns an empty list.
+  - Add the comment `// ponytail: GDI family names (31-char LF_FACESIZE cut; weight families folded by
+    tidy_font_list). DirectWrite families need a new windows feature, i.e. an ARCHITECTURE §1 change.`
+  - The command `fonts_installed` in `commands/system.rs` is shaped like `terminal_available_shells`
+    (`blocking(|| Ok(crate::fonts::installed_fonts())).await`). It is registered beside it in `main.rs`.
+- **Settings, `settings_blocks/terminal.rs`:**
+  ```rust
+  pub const TERMINAL_DEFAULTS_VERSION: u8 = 1;
+  pub const DEFAULT_TERMINAL_FONT: &str = "JetBrains Mono";
+  pub const DEFAULT_LINE_HEIGHT: f32 = 1.2; // the value measured in step 1 (a)
+  const PRE_T23_FONT_FAMILY: &str = "Cascadia Mono, Consolas, monospace";
+  const PRE_T23_LINE_HEIGHT: f32 = 1.0;
+  // new last field of TerminalSettings; field-level default = 0 = "stored before M20-T23"
+  #[serde(default)]
+  pub defaults_version: u8,
+  impl TerminalSettings { /// S-VI-18
+      pub fn upgrade_defaults(&mut self); }
+  ```
+  - `Default` sets `font_family` = `DEFAULT_TERMINAL_FONT`, `line_height` = `DEFAULT_LINE_HEIGHT` and
+    `defaults_version` = `TERMINAL_DEFAULTS_VERSION`. Everything else is unchanged; `font_size` stays 13.
+  - **Detection, exactly.** The field-level `#[serde(default)]` makes a missing field 0, not the struct's 1. Only
+    when `defaults_version == 0`:
+    - a `font_family` byte-equal to `PRE_T23_FONT_FAMILY` becomes `DEFAULT_TERMINAL_FONT`;
+    - `line_height == PRE_T23_LINE_HEIGHT` becomes `DEFAULT_LINE_HEIGHT`;
+    - any other value stays;
+    - then `defaults_version = 1`.
+
+    A block at version 1 or higher is never touched, so a later explicit 1.0, or the old string, survives restarts.
+  - Call site: in `crates/ac-core/src/settings.rs`, right after stored settings are decoded
+    (`rg -n "terminal" crates/ac-core/src/settings.rs`). If they are decoded in several places, call it in their
+    shared helper. If neither works, write `> BLOCKED:`.
+  - Nothing is written on read. The upgraded block is stored at the next terminal save, because the pane writes the
+    whole block.
+  - `validate()` is unchanged: 1.0..=3.0 still holds.
+  - Pin floats with `json!(DEFAULT_LINE_HEIGHT)`, never `json!(1.2)`: an f32 1.2 becomes 1.2000000476837158 in a
+    `Value`.
+- **IPC:**
+  - `Api.fontsInstalled(): Promise<FontInfo[]>`.
+  - `TauriApi`: `invoke<FontInfo[]>("fonts_installed")`.
+  - `FakeApi`: logs `"fontsInstalled"`, honours `failNext`, and returns a copy of `seed.fonts`.
+  - `seed.ts` `fonts` (P = proportional, M = monospace, vi = full Vietnamese):
+    - proportional: Arial P vi; Calibri P vi; Segoe UI P vi; Tahoma P vi; Verdana P vi; Wingdings P –;
+    - monospace: Cascadia Code M vi; Cascadia Mono M vi; Consolas M vi; Courier New M vi; Lucida Console M –.
+  - The `seed.ts` terminal block: `font_family: "JetBrains Mono"`, the new line height and `defaults_version: 1`.
+- **UI, `features/fonts/fontStack.ts`:**
+  ```ts
+  export const BUNDLED = { terminal: "JetBrains Mono", ui: "Geist" } as const;
+  export type FontKind = keyof typeof BUNDLED;
+  export function fontStack(value: string, kind: FontKind): string;
+  export function rowHeightPx(charHeightPx: number, lineHeight: number): number;
+  export function groupFonts(list: FontInfo[], kind: FontKind, showAll: boolean, query: string): { full: FontInfo[]; missing: FontInfo[] };
+  export function preloadBundledFonts(): void;
+  ```
+  - `fontStack` builds the CSS family list:
+    1. Split on commas, trim, and strip one pair of quotes.
+    2. Drop empty names, generic names (`monospace`, `ui-monospace`, `sans-serif`, `serif`, `system-ui`,
+       `ui-sans-serif`) and case-insensitive duplicates.
+    3. Quote each name with `JSON.stringify`, and add the bundled name when it is absent.
+    4. Add the tail: `monospace` for the terminal; `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif` for
+       the UI.
+
+    For example, `fontStack("Cascadia Mono, Consolas, monospace", "terminal")` =
+    `"Cascadia Mono", "Consolas", "JetBrains Mono", monospace`.
+  - `rowHeightPx` = `Math.floor(Math.ceil(charHeightPx) * lineHeight)` (xterm's cell at DPR 1).
+  - `groupFonts`:
+    - the bundled entry is first in `full`;
+    - for the terminal with `showAll` off, only `monospace` fonts are kept;
+    - the query matches case- and accent-insensitively (NFD, marks removed);
+    - `full` holds the `vietnamese` fonts and `missing` the rest, each sorted by name.
+  - `preloadBundledFonts` calls `document.fonts?.load('13px "JetBrains Mono"', "aĂẪ")` once (the latin, latin-ext and
+    vietnamese subsets). Errors are ignored.
+- **UI, `FontPicker.tsx`:**
+  `FontPicker(props: { id: string; label: string; kind: FontKind; value: string; size: number; lineHeight: number; onCommit(value: string): unknown })`.
+  - **ARIA 1.2 combobox.**
+    - The input has `role="combobox"`, `id = props.id` (so deep links keep working), `aria-expanded`, `aria-controls`
+      and `aria-activedescendant`.
+    - The listbox has up to two `role="group"`s, labelled `look23.full` and `look23.missing`. An empty group is not
+      drawn.
+    - The bundled option carries the tag `look23.bundled`.
+    - Reuse a combobox primitive if `rg -n 'role="combobox"' ui/src` finds one; otherwise build it here.
+  - **Keys:**
+    - Arrows move; Enter or a click commits; Escape closes and restores the saved value.
+    - Enter or blur on typed text commits the trimmed text as typed.
+    - A refused save keeps the draft and shows the row error (the T15b rule).
+  - **Terminal kind:** a `look23.showAll` Switch beside the field. It is local state and is not saved.
+  - **UI kind:** "" shows Geist as chosen, and choosing Geist commits "".
+  - **The font list** is fetched once per app run (a module-level promise). A failed call shows `look23.listError`
+    with `role="alert"`; typing still works, and the next open asks again.
+  - **Preview.** Two lines, `look23.sampleMarks` and `look23.sampleCode`, in `fontStack(active ?? value)`, where
+    `active` is the highlighted option while the list is open. The background is `--code-surface` (no new token).
+    - Terminal kind: `size`px, with line height `rowHeightPx(measured, lineHeight)`px. `measured` is
+      `fontBoundingBoxAscent + fontBoundingBoxDescent` of `measureText("W")` on an `OffscreenCanvas`, or
+      `size × 1.32` when there is no canvas (jsdom).
+    - UI kind: only the family changes.
+  - **Hint**, one at a time, where `{fallback}` is the bundled name:
+    - a chosen font with `vietnamese: false` → `look23.lacksMarks`;
+    - a typed name that is not in the loaded list → `look23.notInstalled`.
+- **Panes:**
+  - Terminal:
+    - `text("font_family")` (`index.tsx:114`, `:133`) becomes the SettingsRow `terminal.font_family` holding
+      `FontPicker kind="terminal" size={s.font_size} lineHeight={s.line_height}`. `text` stays for
+      `word_separator`.
+    - The search entry adds the keywords "phông", "tiếng Việt" and "Vietnamese".
+    - `rows.ts` drops the `attention_highlight` row: T10 removed the ring it drove. The stored value stays.
+  - Appearance (`index.tsx:52`): `FontPicker kind="ui"` in the row `appearance.font`. The save still trims.
+  - `effects.ts:12`:
+    - `--font-sans` = `fontStack(family, "ui")`, and "" still removes the property;
+    - it calls `preloadBundledFonts()` once.
+- **Terminals:** `TerminalView.tsx` (`xtermOptions`) and `HostTerminal.tsx:40` use
+  `fontFamily: fontStack(…font_family, "terminal")`. `HostTerminal` also gets `lineHeight: options.line_height`; it
+  passes none today.
+
+- [x] **Failing tests:**
+  - Rust `// S-VI-18`:
+    - `terminal_defaults_and_serde_contract` (existing; its `// S-SE-3` tag stays):
+      - the new font, `json!(DEFAULT_LINE_HEIGHT)` and `"defaults_version":1`;
+      - `{}` decodes at version 0 and equals the defaults after `upgrade_defaults()`.
+    - `terminal_upgrade_replaces_only_untouched_old_defaults`. Every case ends at version 1:
+      - (old font, 1.0) → (JetBrains Mono, new value);
+      - (Fira Code, 1.0) → (Fira Code, new value);
+      - (old font, 1.4) → (JetBrains Mono, 1.4);
+      - (Fira Code, 1.4) is unchanged;
+      - " Cascadia Mono, Consolas, monospace" (with a leading space) is unchanged.
+    - `terminal_upgrade_runs_once`: a version-1 block holding the old font and 1.0 keeps both.
+    - `stored_pre_t23_terminal_block_reads_with_new_defaults` (settings.rs, in a temp folder):
+      - a stored pre-T23 block reads back with the new defaults;
+      - after line height 1.0 is saved through the normal set path, it reads back 1.0.
+  - Rust `// S-VI-17`:
+    - `vietnamese_letters_are_134_precomposed`: 134 letters, all distinct, none ASCII, none in U+0300..U+036F.
+    - `covers_vietnamese_needs_every_letter`: the full set is true; without U+1ED7 it is false; Latin-1 only is false.
+    - `tidy_font_list_folds_styles_dedupes_and_sorts`.
+    - `installed_fonts_reads_windows_fonts` (src-tauri, `#[cfg(windows)]`):
+      - Consolas and Courier New: monospace, vietnamese;
+      - Lucida Console: monospace, not vietnamese;
+      - Arial and Segoe UI: not monospace, vietnamese;
+      - no name starts with '@', and the list is sorted.
+  - UI `// S-VI-17`:
+    - `fontStack.test.ts`:
+      - `font_stack_appends_bundled_once`;
+      - `row_height_matches_xterm`: 17 at 1.2 → 20; 17.16 at 1.2 → 21; 17 at 1.0 → 17;
+      - `group_fonts_vietnamese_first_monospace_filter`.
+    - `FontPicker.test.tsx`:
+      - `vietnamese_complete_fonts_come_first`;
+      - `terminal_list_is_monospace_unless_show_all`;
+      - `ui_list_shows_every_font`;
+      - `bundled_font_first_with_tag`;
+      - `typed_name_still_saves`;
+      - `escape_restores_saved_value`;
+      - `preview_uses_font_size_and_row_height`;
+      - `hint_names_fallback_for_missing_marks`;
+      - `hint_for_font_not_installed`;
+      - `list_error_keeps_typing`;
+      - `font_list_requested_once`;
+      - `combobox_name_contains_label` (vi and en).
+    - `fake.fonts.test.ts`: `fonts_installed_fake_returns_seed_and_fails_on_demand`.
+    - `tauri.t23.test.ts`: `fonts_installed_invokes_command`.
+    - `Appearance.test.tsx`: `ui_font_stack_appends_geist_and_preloads_bundled`.
+  - UI `// S-VI-16`: `terminal_pane_has_no_attention_highlight_row`.
+  - Allowed expected-value-only changes: `TerminalView.test.tsx:161` and `:341`, and any test that pins the old font
+    string or line height 1.0. Name each one in the commit.
+  - In the T23 commit, delete the `- S-VI-17:` and `- S-VI-18:` lines under "Accepted gaps", then regenerate the table.
+- [x] **Verify:**
+  - `cargo test -p ac-core --all-features terminal_` and `cargo test -p ac-core --all-features fonts`
+  - `cargo test -p agent-console fonts` (src-tauri; the CEO reruns it at review, because the gate runs ac-core only)
+  - `cargo test -p ac-core --all-features export_bindings`
+  - `npm --prefix ui test -- src/features/fonts src/features/settings/panes/terminal src/features/settings/panes/appearance src/features/terminal src/features/hosts src/ipc`
+  - `npm run check`
+  - Browser (Edge headless, fake UI, DPR 1):
+    - the default terminal row is 20px, and the preview row is 20px;
+    - both pickers open, in vi and en, dark and light, at 1440×900 and 960×600.
+  - Real app (`npm run tauri dev`):
+    - the list shows this PC's fonts, and Lucida Console sits under "Thiếu dấu tiếng Việt";
+    - with Lucida Console chosen, `echo Ẫ ỗ ữ ặ` shows every mark, from JetBrains Mono.
+
+**Benchmark:**
+- Windows Terminal lists installed fonts, monospace only, behind a "Show all fonts" box, and accepts a typed name.
+  This matches it and puts Vietnamese-complete fonts first.
+- VS Code has only free text (`terminal.integrated.fontFamily`), with no list and no warning. This beats it.
+- iTerm2 needs a second "non-ASCII font" picked by hand. Here the bundled JetBrains Mono is always the fallback, so no
+  box glyphs appear and there is no second setting.
+
+**Strings** (`ui/src/i18n/settings/look23.{vi,en}.ts`; follow the key prefix and `{name}` syntax of `look15` and
+`settings.t.missingShell`):
+
+| key | vi | en |
+|---|---|---|
+| `settings.look23.full` | Đủ dấu tiếng Việt | Full Vietnamese |
+| `settings.look23.missing` | Thiếu dấu tiếng Việt | Missing Vietnamese marks |
+| `settings.look23.showAll` | Hiện mọi phông | Show all fonts |
+| `settings.look23.bundled` | Đi kèm ứng dụng | Bundled |
+| `settings.look23.preview` | Xem trước | Preview |
+| `settings.look23.sampleMarks` | Ẫ ỗ ữ ặ · tiếng Việt đủ dấu | Ẫ ỗ ữ ặ · Vietnamese marks |
+| `settings.look23.sampleCode` | 0O 1lI {} [] => != | 0O 1lI {} [] => != |
+| `settings.look23.placeholder` | Chọn hoặc gõ tên phông | Pick or type a font |
+| `settings.look23.noMatch` | Không có phông nào khớp | No matching fonts |
+| `settings.look23.lacksMarks` | Phông này thiếu dấu tiếng Việt. Chữ thiếu sẽ hiện bằng {fallback}. | This font is missing some Vietnamese letters. They'll show in {fallback}. |
+| `settings.look23.notInstalled` | Máy này không có phông "{name}". Chữ sẽ hiện bằng {fallback}. | "{name}" isn't installed on this PC. Text will use {fallback}. |
+| `settings.look23.listError` | Không đọc được danh sách phông. Bạn vẫn gõ được tên phông. | Couldn't read the installed fonts. You can still type a font name. |
+
+### Task M20-T25 (U): Fields and frames as in the approved mocks
+
+> NOTE (CEO 01/12 10:12): the user saw the before/after preview and answered "cũng ổn á"; the product commit is allowed. Two added items: make the scale select fill the 270px column despite its reset control; make the background image tile inset (`--background`, 1px `--input`, radius6) and Choose image a field-height outline button, both inside the column. Also touch `ui/src/features/background/{BackgroundSettings.tsx,background-settings.css,BackgroundSettings.test.tsx}` for this explicit extension. Additional RED cases: `scale_select_fills_the_control_column` and `empty_background_tile_uses_the_field_style`. All six cases must be observed RED before product edits.
+
+> USER ORDER (CEO, 01/12 09:59; user accepted the measured plan): lane B, after T23 MERGED and before T17. Source: `work/ceo-phong-cach/m20-t25-fields-frames.md`. CEO before/after preview: `screenshots/01-12/M20/T25/preview/`. RED tests may run once assigned a slot; the product commit waits for the CEO line confirming the user has seen the preview.
+
+> NOTE (M20B 01/12): caller inventory saved in `work/m20b/t25-field-callers.txt`; compact fields in terminal find, permission/question cards, DB quick-filter/find, sidebar/files/team/watchdog keep 28px, existing fill and 3px focus. Composer uses its own textarea. Ordinary dialog fields follow the shared style; dialog/composer/permission/terminal/DB-grid frames are untouched. Changed guards: native-select 36→32px and segmented decorative input border plus selected-text contrast in `ui/src/ui/primitives.test.tsx`; fixed-column assertions in `ui/src/features/settings/panes/terminal/TerminalSettings.test.tsx` and `panes/shortcuts/shortcuts.test.tsx`; Background Fit wraps inside 270px instead of preserving obsolete 280/240px intrinsic-width rules. These extra test paths track the approved shared-column change. Background Fit keeps automatic height so wrapped options cannot overflow the 32px single-line track. Ordinary settings inputs also fill the column when an adjacent reset appears (the old flex1/128px rule shrank Agent paths); reset buttons wrap below and their tall rows align at the top, while number/color controls keep their existing sizing. The column regression was observed RED before changing this rule. The first 73-file verification observed four additional RED guards: W0 control width, Appearance scale flex, Background Choose variant and the wallpaper surface inventory. Update `ui/src/features/settings/W0.test.tsx`, `panes/appearance/Appearance.test.tsx` and the already-listed Background test to the approved values; add the five newly inset selectors to `ui/src/features/background/surfaces.ts` as opaque so wallpaper never makes fields/transitional tiles translucent. No wallpaper plate formula or override changes.
+
+> NOTE (M20B, CEO R1 CHANGES 01/12): the inline-button inventory found two shared-field mismatches: DB connection Fill (`ui/src/features/db/ConnectionDialog.tsx`) and Add Project's shared `FolderRow` (`ui/src/features/projects/AddProjectDialog.tsx`, clone destination and new-project location). Use existing `btn-sm` for those buttons, with a DB regression and a two-mode Add Project table test in their existing test files. Default footer/standalone/tile buttons keep 36px. Appearance's three shortcut/action pairs gain `.settings-hint-item` with nowrap, allowing breaks between pairs. The PowerShell option track also needs scoped automatic height with a 32px minimum in `panes/terminal/terminal-settings.css`; the shared 32px track, 26px buttons and 270px column stay unchanged. Add the wrapping regression to `styles/fields.test.ts`; its CSS contract still requires CEO browser capture to prove actual containment. R1: all 274 before/after images and 22 compare images personally viewed, reports have no failures; the PowerShell vertical overflow escaped the horizontal-overflow assertion. R2 tests/captures and approval are pending.
+
+**Goal:** match D5/D6/D7 field density and inset surfaces without changing settings behavior.
+**Depends:** T23 (MERGED `226afc77`).
+**Architecture:** reuse the existing field primitives and settings layout; no new component, dependency, setting, IPC or copy. Native selects and all existing save/validation/error handling remain. The approved shared-primitive route keeps ordinary forms consistent; per-pane duplicate rules would drift, and a component rewrite is unnecessary.
+
+**Files:**
+- `ui/src/styles/tokens.css`: add `--h-field: 32px` beside `--h-md` (buttons stay 36px).
+- `ui/src/ui/primitives.css`: inset fields, line/padding-sized inputs, 32px non-compact selects, 2px field focus halo, `.input-mono`.
+- `ui/src/features/settings/settings.css`: group radius, one control column, tall-row alignment, segmented track and tile.
+- `ui/src/features/settings/panes/agents/index.tsx` and `panes/terminal/contrib.tsx`: opt only the Agent path, arguments and environment fields into `input-mono`.
+- `ui/src/features/settings/controls.tsx` and `panes/terminal/fields.tsx`: pass an optional standard `className` through TextControl/TextRow to their input/textarea. These extra shared paths are required by the Agent pane's existing callers; other callers keep their classes and behavior.
+- Tests: new `ui/src/styles/fields.test.ts`, existing `ui/src/features/settings/panes/agents/AgentsSection.test.tsx` and `ui/src/ui/primitives.test.tsx`.
+- `docs/design/DESIGN_SYSTEM.md`: D6 field density, settings radius and field halo; existing historical tasks are not rewritten. Closure: this plan, ROADMAP and regenerated TRACEABILITY.
+
+**Interfaces:**
+- `.input`, `.textarea`, `.select`: `background-color: var(--background)`, `box-shadow: none`; field border stays `--input`.
+- `.input`: height remains auto, padding uses `--h-field` in the existing UI_AUDIT_4 formula (capital Vietnamese marks must not clip). Textarea keeps its multiline height; compact fields keep 28px and their existing fill/focus.
+- `.settings-group-card`: radius `var(--radius-md)` (8px). `.settings-control`: 270px at 1440 and 960, no old 52% cap/240px override; labels may wrap, fields must not overflow. Tall preview rows align at the top.
+- `.settings-segmented`: 32px `--background` track with 2px padding; selected tile 26px in `--accent`, border `--input`, no `--control-border`. Existing roles, keyboard navigation and focus remain.
+- `.input-mono { font-family: var(--font-mono); }` on the six technical fields in the two Agent cards only.
+
+**Out of scope:** composer, permission card, terminal, DB grid and dialogs' own frames keep their shapes. First inspect every input/select/textarea primitive caller. Preserve the compact fields in those surfaces with scoped rules if needed and record each exception in the NOTE. No new spacing system, colors, content or functionality.
+
+- [x] **Test first:**
+  - Inspect all primitive callers and guards; record reach and excluded surfaces before edits.
+  - `// S-VI-1, S-VI-3` `fields_are_inset_and_32px`: CSS-text assertions for `--h-field` 32px, all three field fills/shadow-none, line/padding input sizing, non-compact select height and 2px field focus halo. Preserve compact size/fill/focus.
+  - `// S-VI-1, S-VI-9` `settings_group_and_column_match_the_mocks`: radius-md, fixed 270px without the 52% cap/240px override, tall font-preview row top aligned.
+  - `// S-VI-1` `segmented_is_a_track_with_a_tile`: 32px background track, 2px padding, 26px tile, selected accent/input border rather than control-border.
+  - `// S-VI-12` `agent_technical_fields_are_mono`: render both cards and assert input-mono on each path/arguments/environment control; unrelated controls are unchanged.
+  - Run those tests in the CEO slot and observe actual RED against the unchanged product. Update the existing native-select test's expected 36px to32px only with the implementation; name that guard in the NOTE.
+- [x] **Implement:** minimal changes above; preserve disabled, invalid, keyboard focus, multiline save/Enter/IME handling, the compact sidebar filter and all excluded surface shapes. No product commit until the explicit preview-seen line.
+- [x] **Verify:**
+  - Assigned slot: `npm --prefix ui test -- src/ui src/styles src/features/settings src/features/fonts src/features/create` (`VITEST_MAX_WORKERS=2`), then `npm --prefix ui run typecheck` and TRACE check.
+  - CEO-only before/after shots: 1440 and960, vi/en, dark/light for Appearance, Agent, Terminal and Shortcuts settings, new-session dialog and one DB connection form. Personally view EVERY delivered image and report; crop a field and segmented control in each theme beside the D5 crop.
+  - CEO REVIEW; after approval one docs closure with VERIFIED NOTE naming all guard changes, scoped exceptions and evidence. `npm run check` belongs to the CEO gate. No self-merge/push/release.
+
+> VERIFIED NOTE (M20B, CEO APPROVED R2 01/12 12:26, product `638f13be`): the original six requested cases and the full-width reset regression were observed RED before implementation. Focused R1 verification: 73 files / 1205 PASS, typecheck and TRACE clean. R1 image review covered all 274 before/after PNGs plus 22 compare images; F1 inline button height, F2 hint grouping and B-found F3 PowerShell track containment then received six fresh expected RED cases before correction. R2: changed-file suite 65 PASS, UI/styles 239 PASS (299 distinct tests), typecheck/TRACE/diff check clean. All 40 R2 PNGs and the rows/tracks comparison were personally viewed: DB/FolderRow field=button32, each localized hint pair stays on one line, and PowerShell options stay inside the automatic-height track. `r2/report.json` retains 32 successful non-DB scenes and eight harness row-selection errors; corrected `r2/report-db.json` supplies eight successful DB replacements, giving 40 valid scenes, no product/JS/overflow failure. Guard changes, shared callers and compact exceptions are listed in the preceding NOTEs. CEO accepts Fit wrapping inside270, reset below full-width inputs and the decorative input-border/selected-text contrast guard. Evidence: `work/m20b/t25-review-r2.md`, `work/ceo-phong-cach/m20-t25-review-r2.md`, `screenshots/01-12/M20/T25/{before,after,compare,r2}`. Accepted gap: FakeApi browser evidence does not prove native IME, real-app or screen-reader behavior. Final UI/docs gate belongs to CEO; no Rust/IPC change and no Cargo gate required by CEO R1/R2.
+
+> NOTE (CEO R3 01/12 12:48, M20B verified 13:00): the first full UI/docs gate exposed one additional token pin in `ui/src/windows.test.ts:57` (313 files: 3,829 PASS / one FAIL). Update only the expected ordinary-input token from `--h-md` to `--h-field`; retain `height: auto`, line/padding sizing and the compact-field guard for S-GL-11. The gate log was inspected before this change. Assigned recovery run: Windows + UI/styles, 18 files / 250 PASS in37.08s. No product change or new native claim. The required path is named in the test-fix commit body; final full UI proof remains the CEO gate. Future shared-primitive/token tasks run full Vitest once before READY in an assigned exclusive slot.
 
 ### Task M20-T17 (U): Host tools out of Settings
 
@@ -1411,6 +2012,185 @@ subagent with its model, current tool and tokens. Claude Code lists its tasks th
 full card with its steps.
 
 ---
+
+### Task M20-T24 (R+U): Exact state for Claude terminal sessions on WSL, SSH and Docker
+
+> Added 30/11/2026. The user works in WSL ("tôi phải làm dự án trên wsl á có thể ưu tiên không?"); the CEO put this
+> task before the first release. SSH and Docker sessions get the same: they run in the same app tmux and reach the app
+> through the same terminal stream.
+>
+> It also takes the tmux and pane-script part of the terminal redesign (draft 2, moved from T10), because it owns
+> `sessions/terminal.rs`: RGB colour, `COLORTERM`, and blank rows so the agent starts on the bottom row.
+
+**Files:**
+- Core:
+  - `crates/ac-core/src/sessions/terminal.rs`: the hook settings, the tmux options, the pane script (`NATIVE_EXEC`),
+    the remote start words, the tracker and the guessed flag;
+  - `crates/ac-core/src/model.rs` (`Session.state_guessed`) and the regenerated `ui/src/bindings/Session.ts`;
+  - the `Session { … }` literals the compiler names. List them in the NOTE.
+- Live test: `crates/ac-core/tests/live_agents.rs` (one `#[ignore]` test).
+- Protocol:
+  - `fixtures/protocol/remote/claude-hooks-wsl.txt` (new, from step 0);
+  - `docs/architecture/PROTOCOLS.md`: the Claude form of `OSC 7501`, in "Terminal team".
+- UI:
+  - `ui/src/features/chat/ChatHeader.tsx` and new `ChatHeader.look24.test.tsx`;
+  - `ui/src/features/sidebar/SessionCard.tsx` (the card tooltip, one line) and new `SessionCard.look24.test.tsx`.
+- Strings: `ui/src/i18n/settings/look24.{vi,en}.ts`.
+
+**Depends:**
+- T09 (`ChatHeader.tsx` and the header's "Cần bạn · đã chờ" text).
+- The step-0 NOTE.
+  - Step 0 runs on the user's own distro, so the CEO runs it with the user's OK. An agent never runs `wsl.exe` on
+    its own.
+  - Until that NOTE exists, lane C takes T13.
+- No file in common with T08, T10, T11, T12, T13, T22 or T23.
+
+**Flags:** the CEO reviews this task.
+1. Every Claude terminal session on a WSL, SSH or Docker host gets one more argument, and every app tmux more
+   options. A mistake here stops all of them from starting, so step 0 proves both on a real distro first.
+2. Any program in the pane can print an `OSC 7501` state, as it already can for Codex (`terminal.rs:1136-1139`).
+   - The effect is limited to that one session's state and notice.
+   - The signal never answers a permission.
+3. `allow-passthrough on` lets a program in the pane send escape sequences past tmux to xterm.js. The review checks
+   that xterm.js and the link rules stay the boundary: S-TM-4 opens http(s) links only, and T11 opens files only.
+
+- [ ] **Step 0 (spike, before any test; the CEO, with the user's OK).** Inside a Termplex WSL terminal session on the
+  user's distro:
+  1. Record `tmux -V` and `claude --version` in the NOTE.
+  2. Start `claude --settings '<claude_state_settings()>'` by hand in the app's tmux. Send a prompt that needs a Bash
+     permission, then press Esc.
+  3. In the fixture, record the `ESC ] 7501;… BEL` strings the app's PTY reader received, in order:
+     - SessionStart → `idle`;
+     - UserPromptSubmit → `working`;
+     - PermissionRequest → `blocked:kind=permission`.
+  4. Check with `/hooks` that the user's own hooks still run next to these.
+  5. Also check the moved draft-2 items:
+     - `echo $COLORTERM` prints `truecolor`;
+     - `tmux -L ac-<id> show -s terminal-features` lists RGB;
+     - a new session's input box is on the bottom row.
+  6. If inline JSON is refused, `/dev/tty` cannot be written from a hook, or nothing arrives, write `> BLOCKED:` with
+     the evidence. Do not switch to interop or TCP.
+
+**Interfaces (S-TM-6; amends S-GL-7, S-TEAM-13, S-UB-12):**
+```rust
+/// The `--settings` JSON of a Claude terminal session in the app's tmux (S-TM-6). Five hooks; each writes one
+/// `OSC 7501` state with `app=claude` to `/dev/tty`, wrapped for tmux passthrough
+/// (`ESC P tmux; ESC ESC ] 7501;<payload> BEL ESC \`):
+///   SessionStart (matcher `startup|resume|clear`) → `state=idle`
+///   UserPromptSubmit                              → `state=working`
+///   PreToolUse (matcher `AskUserQuestion`)        → `state=blocked:kind=question`
+///   PermissionRequest                             → `state=blocked:kind=permission`
+///   Stop                                          → `state=done`
+/// Each command (timeout 5):
+///   awk -v 'f=%cPtmux;%c%c]7501;state=<state>:app=claude%c%c%c' 'BEGIN{printf f,27,27,27,7,27,92}' 2>/dev/null >/dev/tty; exit 0
+/// App-owned constants only: no payload, no user text, no `"` and no `\`, so the JSON needs no escape and the remote
+/// command line carries it as one word; the JSON ends in `}`, never `;` (tmux reads a trailing `;` as a separator).
+/// `exit 0` always: a failed redirection makes `sh` exit 2, and exit 2 from these hooks blocks Claude. PermissionRequest
+/// prints nothing, so Claude shows its own dialog as before.
+pub(crate) fn claude_state_settings() -> String;
+```
+- **Start:** the remote New words (`terminal.rs:448-465`) for Claude become
+  `claude --settings <claude_state_settings()> [--resume <id>]`. Codex and Blank are unchanged, and so are sessions on
+  this computer.
+- **tmux options:**
+  - `TMUX_NEW_OPTIONS` (`terminal.rs:286`) and the Attach words (`terminal.rs:470`) both gain
+    `set-option -gq allow-passthrough on ;`. Attach gets it too, so that a tmux started before this task is upgraded
+    on reconnect. The `-q` matters: tmux 3.2a has no such option and must not fail the command list.
+  - `TMUX_NEW_OPTIONS` also gains `set-option -saq terminal-features ",*:RGB" ;`, quiet for the same reason.
+- **Pane script** (`NATIVE_EXEC`, `terminal.rs:404`; it stays fixed text, with no user text and no backslash, because
+  ssh refuses one):
+  - It starts with `COLORTERM=truecolor; export COLORTERM; `.
+  - Right before its final `exec "$f" "$@"`, add
+    `[ "$tool" = tmux ] || { i=0; while [ $i -lt 120 ]; do echo; i=$((i+1)); done; };`. A shell (the `shell)` case)
+    and the tmux client are not filled.
+  - Add the comment `// ponytail: 120 rows covers a 4K screen at 20px rows; the pane is 80×24 when created detached
+    and tmux pulls blank rows back from history when it grows, so the agent starts on the bottom row. Cost: blank rows
+    at the top of the scrollback.`
+- **Tracker:** `ActivityTracker::for_session(agent, worker, in_tmux: bool)` reads `OSC 7501` when
+  `agent == Codex || (agent == Claude && in_tmux)`.
+  - Claude's states go the Codex way: `StateInput::Codex(..)` and the existing rules in state.rs. There is no new
+    state rule.
+  - Add `// ponytail: CodexOsc also carries Claude's hook states; rename when a third agent needs it.`
+- **Back to guessing:** `ActivityTracker::on_user_input(&mut self)`. Call it when the user's keys reach that PTY.
+  - It acts only for a Claude tracker in tmux with no worker, and only when the last signal was `working` or
+    `blocked`.
+  - It makes the tracker guess again until the next signal: busy while bytes flow, waiting after `IDLE_AFTER`.
+  - Why: Claude sends no hook when the user answers a permission or a question, or stops a turn with Esc.
+- **Model:** add `Session.state_guessed: bool` with `#[serde(default, skip_serializing_if = "std::ops::Not::not")]`
+  and `#[ts(optional)]`.
+  - It is true while a terminal session's state is guessed: `worker.is_none() && !osc_leads()`. That includes
+    Claude terminal sessions on this computer. Chat sessions and team workers are never guessed.
+  - It is never stored. It is sent with the update that carries `state`.
+- **Header and card:** while `state_guessed` is true, the state glyph's tooltip in the header and the card's
+  tooltip add " · " + `t("settings.look24.stateGuessed")`. "◆ Cần bạn · đã chờ m:ss" counts from the state change the
+  hook caused.
+- **Edge cases:**
+  - No signal ever comes (an old Claude, no `/dev/tty`, no `awk`, or the user's own nested tmux without
+    passthrough): the state stays guessed, with the tooltip, as today.
+  - After a reconnect or an app restart, states printed while detached are lost. The state is guessed until the next
+    signal.
+  - Two permission requests in parallel give one `blocked`.
+- **Not in this task:**
+  - Exact state for Claude terminal sessions on this computer: they stay guessed and show the tooltip. A later spike
+    of about 30 minutes is possible if the user wants it.
+  - Codex terminal sessions on a remote host: tmux drops Codex's unwrapped `OSC 7501` (believed), so they stay
+    guessed.
+
+- [ ] **Failing tests:**
+  - Tagged `// S-TM-6`:
+    - `claude_state_settings_has_five_hooks`: events, matchers, states, timeout 5.
+    - `claude_state_hook_commands_are_safe`:
+      - each command has no `"` and no `\`, has `2>/dev/null >/dev/tty`, and ends in `; exit 0`;
+      - the JSON parses and does not end in `;`.
+    - `remote_claude_start_passes_state_settings`: WSL, SSH and Docker, with and without `--resume`. Codex, Blank and
+      a local Claude are unchanged. Also tagged `// S-TEAM-13`.
+    - `recorded_claude_hook_bytes_drive_state`: the step-0 fixture through the tracker gives Starting → WaitingInput
+      → Working → NeedsPermission, with no Idle from 2 s of quiet while the hooks lead.
+    - `local_claude_ignores_osc_7501`.
+    - `key_after_blocked_returns_to_guessing`:
+      - blocked, a key, then output → Working;
+      - 2 s of quiet → WaitingInput;
+      - the next signal leads again.
+    - `key_while_waiting_keeps_the_signal`: after `done`, typing does not turn guessing back on.
+    - `state_guessed_follows_the_signal`:
+      - true at start, false after the first signal, and true again after a key that ends `blocked`;
+      - never true for a chat session.
+  - Tagged `// S-GL-7` (UI):
+    - `ChatHeader.look24.test.tsx`: `guessed_state_has_tooltip`, `exact_state_has_no_guess_tooltip` and
+      `need_timer_counts_from_the_state_change`;
+    - `SessionCard.look24.test.tsx`: `card_tooltip_says_guessed`.
+  - Tagged `// S-UB-12`:
+    - `tmux_options_allow_passthrough_quietly`: `-gq` in both the New options and the Attach words;
+    - `new_tmux_turns_on_rgb_and_truecolor`;
+    - `agent_pane_starts_below_blank_rows`:
+      - the fill comes after the `shell)` exec and before `exec "$f"`;
+      - it is guarded by `[ "$tool" = tmux ] ||`;
+      - `!NATIVE_EXEC.contains('\\')`.
+  - A live test, run only with `AC_LIVE=1` and `AC_LIVE_WSL_DISTRO`, and `#[ignore]`: `live_wsl_claude_hook_state`.
+    - It runs a Claude session on the distro with the model `AC_LIVE_CLAUDE_MODEL`.
+    - `state_guessed` is false after the start.
+    - A prompt that needs a Bash permission reaches NeedsPermission (a guessed state never does).
+    - Esc leads to WaitingInput.
+  - In the T24 commit, delete the `- S-TM-6:` line under "Accepted gaps", then regenerate the table.
+- [ ] **Verify:**
+  - `cargo test -p ac-core --all-features sessions::terminal::`
+  - `cargo test -p ac-core --all-features export_bindings`
+  - `npm --prefix ui test -- src/features/chat/ChatHeader src/features/sidebar/SessionCard`
+  - `npm run check`
+  - With the user's OK, the CEO runs the live test (it costs tokens) and records the result in the NOTE:
+    `$env:AC_LIVE='1'; $env:AC_LIVE_WSL_DISTRO='<distro>'; cargo test -p ac-core --all-features --test live_agents live_wsl_claude_hook_state -- --ignored --nocapture`
+
+**Benchmark:**
+- Orca and cmux show a Claude session's state from its hooks, on the local machine (believed).
+- Here a Claude session in WSL or over SSH says "Cần bạn" the moment its permission dialog opens, through the
+  terminal itself, with no port to open.
+- A guessed state says that it is guessed.
+
+**Strings** (`ui/src/i18n/settings/look24.{vi,en}.ts`):
+
+| key | vi | en |
+|---|---|---|
+| `settings.look24.stateGuessed` | đoán theo chữ terminal in ra | guessed from terminal output |
 
 ### Task M20-T21: Close the milestone
 

@@ -36,15 +36,15 @@ const tab = (name: RegExp | string) => screen.getByRole("tab", { name });
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
 
 // S-DT-2, S-DT-4
-test("the pane has a named tablist with Details, Changes and Files, and opens on Details", async () => {
+test("the pane has a named tablist with Details, Changes and Files, and opens on Changes", async () => {
   await renderPane();
   const list = screen.getByRole("tablist", { name: "Mục của bảng chi tiết" });
   expect(within(list).getAllByRole("tab").map(t => t.textContent?.replace(/\d+$/, ""))).toEqual(["Chi tiết", "Thay đổi", "Tệp"]);
-  expect(tab("Chi tiết")).toHaveAttribute("aria-selected", "true");
-  expect(tab(/^Thay đổi/)).toHaveAttribute("aria-selected", "false");
-  expect(screen.getByRole("textbox", { name: "Ghi chú" })).toBeVisible(); // the fields of S-DT-1 are on this tab
-  expect(screen.getByRole("tabpanel", { name: "Chi tiết" })).toBeVisible();
-  expect(screen.queryByRole("tabpanel", { name: /^Thay đổi/ })).toBeNull(); // hidden: it is not exposed
+  expect(tab("Chi tiết")).toHaveAttribute("aria-selected", "false");
+  expect(tab(/^Thay đổi/)).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("textbox", { name: "Ghi chú" })).toBeNull();
+  expect(screen.getByRole("tabpanel", { name: /^Thay đổi/ })).toBeVisible();
+  expect(screen.queryByRole("tabpanel", { name: "Chi tiết" })).toBeNull();
 });
 
 // S-DT-2
@@ -70,7 +70,8 @@ test("each tab controls its own panel, and only the selected panel is shown", as
 
 // S-DT-2
 test("the Changes tab shows how many files changed, from the first moment and while the Details tab is open", async () => {
-  const { api } = await renderPane();
+  const { api, user } = await renderPane();
+  await user.click(tab("Chi tiết"));
   expect(useUi.getState().detailsTab).toBe("details");
   await waitFor(() => expect(within(tab(/^Thay đổi/)).getByText("3")).toBeInTheDocument());
   expect(calls(api, "gitStatus").map(c => c.args[0])).toEqual([SID]); // one status for the pane, for the badge and the list alike

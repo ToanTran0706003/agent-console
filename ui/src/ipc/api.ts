@@ -6,6 +6,7 @@ import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { KeybindingsReload } from "../bindings/KeybindingsReload";
 import type { AvailableShells } from "../bindings/AvailableShells";
+import type { FontInfo } from "../bindings/FontInfo";
 import type { PtyAttach } from "../bindings/PtyAttach";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
@@ -295,10 +296,12 @@ export interface Api {
   sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null>;
   /** Opens a folder in VS Code (`code <path>`). Rejects with the way to put `code` on the PATH when it is not there, and with "Path does not exist" for a folder that is gone. */
   openInEditor(path: string): Promise<void>;
+  openInEditorAt(hostId: string, path: string, line: number, column?: number): Promise<void>;
   /** S-SE-10: open a folder with one of the Settings › General "Open in" apps (program found on PATH, no shell). */
   openIn(id: string, path: string): Promise<void>;
   /** Opens an HTTP or HTTPS URL in the default browser. The core rejects other schemes. */
   openUrl(url: string): Promise<void>;
+  fontsInstalled(): Promise<FontInfo[]>;
   terminalAvailableShells(): Promise<AvailableShells>;
   /**
    * Attaches the Terminal tab to the session's PTY and fits it to `cols` × `rows`. The PTY is started when none runs

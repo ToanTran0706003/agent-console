@@ -13,6 +13,26 @@ import { pane as gitPane } from "../git";
 import settingsCss from "../../settings.css?raw";
 
 afterEach(() => vi.restoreAllMocks());
+// S-VI-17
+it("ui_font_stack_appends_geist_and_preloads_bundled", async () => {
+  const previous = Object.getOwnPropertyDescriptor(document, "fonts");
+  const load = vi.fn().mockResolvedValue([]);
+  Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+  try {
+    const api = new FakeApi();
+    api.seed.settings.appearance.app_font_family = "Arial, Geist, Arial";
+    const view = renderWithApi(<><SettingsEffects /><SettingsPage initialSection="appearance" /></>, api);
+    await screen.findByLabelText(t("settings.u.font"));
+    await waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe('"Arial", "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'));
+    expect(load).toHaveBeenCalledExactlyOnceWith('13px "JetBrains Mono"', "aĂẪ");
+    act(() => useSettings.getState().set({ ...api.seed.settings, appearance: { ...api.seed.settings.appearance, app_font_family: "" } }));
+    expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe("");
+    view.unmount();
+  } finally {
+    if (previous) Object.defineProperty(document, "fonts", previous);
+    else Reflect.deleteProperty(document, "fonts");
+  }
+});
 
 // S-SE-8
 it.each(["en", "vi"] as const)("offers System first, saves it and resolves its display language from Windows (%s)", async language => {
@@ -78,6 +98,7 @@ it("saves complete appearance and statusbar blocks, preserves siblings, and hide
   await user.click(screen.getByRole("radio", { name: "1 hour" }));
   await user.click(screen.getByRole("switch", { name: "Also show pinned sessions in groups" }));
   const font = screen.getByLabelText("Interface font");
+  await user.clear(font);
   await user.type(font, "Consolas");
   await user.tab();
   expect(api.seed.settings.appearance).toEqual({ app_font_family: "Consolas", show_git_ignored: true, show_pinned_in_groups: true, cache_timer: true, cache_timer_ttl_secs: 3600, minimize_to_tray_on_close: false });
@@ -161,7 +182,7 @@ it("hides scale Reset at 100, shows it at 110, and saves 100 when clicked", asyn
   const resetSlot = container.querySelector(".settings-scale-reset")!;
   expect(resetSlot).toBeInTheDocument();
   expect(getComputedStyle(resetSlot).visibility).toBe("hidden");
-  expect(getComputedStyle(scale.parentElement!).flex).toBe("1 1 0%");
+  expect(getComputedStyle(scale.parentElement!).flex).toBe("0 0 100%");
   expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   await user.selectOptions(scale, "110");
   const reset = await screen.findByRole("button", { name: "Reset" });
@@ -195,6 +216,21 @@ it.each(["en", "vi"] as const)("shows scale shortcuts in the description with lo
   const description = container.querySelector('[data-row="general.scale"] .settings-label')!;
   expect([...description.querySelectorAll("kbd.kbd")].map(kbd => kbd.textContent)).toEqual(["Ctrl+=", "Ctrl+-", "Ctrl+0"]);
   for (const word of language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"]) expect(description).toHaveTextContent(word);
+});
+
+// S-SE-8, S-VI-9
+it.each(["en", "vi"] as const)("keeps each scale shortcut with its action when wrapping in %s", async language => {
+  setLanguage(language);
+  const { container } = renderWithApi(<SettingsPage initialSection="appearance" />);
+  await screen.findByLabelText(t("settings.uiScale"));
+  const items = container.querySelectorAll('[data-row="general.scale"] .settings-hint-item');
+  expect(items).toHaveLength(3);
+  const words = language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"];
+  ["Ctrl+=", "Ctrl+-", "Ctrl+0"].forEach((shortcut, index) => {
+    expect(items[index]!.querySelector("kbd")!).toHaveTextContent(shortcut);
+    expect(items[index]!).toHaveTextContent(words[index]!);
+  });
+  expect(settingsCss).toMatch(/\.settings-hint-item\s*\{[^}]*white-space:\s*nowrap/);
 });
 
 // S-SE-8

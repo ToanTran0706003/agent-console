@@ -1,3 +1,4 @@
+import { fontStack, preloadBundledFonts } from "../fonts/fontStack";
 import { FitAddon } from "@xterm/addon-fit";
 import { RebootBanner, terminalInputBlocked } from "../hosts/RebootDialog";
 import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search";
@@ -19,16 +20,31 @@ import { useTranscript } from "../../state/transcript";
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
+import { PromptLine, usePromptLocation } from "../../ui/PromptLine";
+import { StateGlyph } from "../../ui/StateGlyph";
 import { FOCUSABLE } from "../../ui/Modal";
 import { Tooltip } from "../../ui/Tooltip";
 import { terminalSearchDecorations, terminalTheme } from "./theme";
 import { clearRequests, isTmuxTerminal } from "./tmux";
+import { fileLinks } from "./links";
 import "./terminal.css";
 
+type LineNotice =
+  | { kind: "clear" }
+  | { kind: "exit"; code: number | null; error: boolean }
+  | { kind: "reconnect" }
+  | { kind: "open"; problem: "not_running" | { title: string } }
+  | { kind: "input"; error: unknown }
+  | { kind: "frozen" };
+
 const FIND_LIMIT = 1000;
+let lastInput: "key" | "pointer" = "pointer";
+window.addEventListener("keydown", () => { lastInput = "key"; }, true);
+window.addEventListener("pointerdown", () => { lastInput = "pointer"; }, true);
+resetters.push(() => { lastInput = "pointer"; });
 
 function minimumContrast(s: TerminalSettings) {
-  return s.min_contrast ?? (document.documentElement.dataset.theme === "light" ? 4.5 : 3);
+  return s.min_contrast ?? 4.5;
 }
 
 /** Remove the literal whitespace prefix shared by nonblank lines, preserving relative indent and line endings. */
@@ -50,8 +66,8 @@ let selectionBuffer = "";
 resetters.push(() => { selectionBuffer = ""; });
 
 function xtermOptions(s: TerminalSettings): ITerminalOptions {
-  return { fontSize: s.font_size, fontFamily: s.font_family, fontWeight: s.font_weight, fontWeightBold: s.font_weight_bold,
-    lineHeight: s.line_height, cursorStyle: s.cursor_style, cursorBlink: s.cursor_blink, scrollback: s.scrollback,
+  return { fontSize: s.font_size, fontFamily: fontStack(s.font_family, "terminal"), fontWeight: s.font_weight, fontWeightBold: s.font_weight_bold,
+    lineHeight: s.line_height, cursorStyle: s.cursor_style, cursorBlink: s.cursor_blink && !matchMedia("(prefers-reduced-motion: reduce)").matches, scrollback: s.scrollback,
     scrollSensitivity: s.scroll_sensitivity, fastScrollSensitivity: s.fast_scroll_sensitivity, scrollOnUserInput: s.scroll_on_input,
     wordSeparator: s.word_separator ?? ' ()[]{}\',"`', minimumContrastRatio: minimumContrast(s), theme: terminalTheme(s) };
 }
@@ -120,7 +136,7 @@ function runs(state: Session["state"]) {
 }
 
 /** S-UB-13: the countdown to the next automatic reconnect, with Thử ngay and Dừng tự nối. */
-function ReconnectCard({ session }: { session: Session }) {
+function ReconnectNotice({ session }: { session: Session }) {
   const t = useT();
   const api = useApi();
   const plan = session.reconnect;
@@ -134,7 +150,8 @@ function ReconnectCard({ session }: { session: Session }) {
   }, [plan]);
   if (session.state !== "disconnected" || !plan) return null;
   const fail = (e: unknown) => flash(describeError(e));
-  return <div className="term-exit" role="status">
+  return <div className="term-line-note" role="status">
+    <StateGlyph visual="idle" size={12} />
     <span>{left > 0 ? t("ub24.reconnectIn", { n: left }) : t("ub24.reconnecting")}</span>
     <button type="button" className="btn btn-default btn-sm" onClick={() => void api.sessionReconnect(session.id).catch(fail)}>{t("ub24.retryNow")}</button>
     <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.sessionReconnectStop(session.id).catch(fail)}>{t("ub24.stopRetry")}</button>
@@ -143,10 +160,12 @@ function ReconnectCard({ session }: { session: Session }) {
 
 export function TerminalView({ session, hidden = false }: { session: Session; hidden?: boolean }) {
   const id = session.id;
+  const location = usePromptLocation(id);
   const tmux = isTmuxTerminal(session);
   const tmuxRef = useRef(tmux);
   tmuxRef.current = tmux;
   const [focused, setFocused] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [clearArmed, setClearArmed] = useState(false);
   /** Why the last key write failed (S-RS-3), until a write succeeds; worded at render, in the current language. */
   const [inputError, setInputError] = useState<{ error: unknown } | null>(null);
@@ -176,7 +195,6 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   const findInput = useRef<HTMLInputElement>(null);
   const [findOpen, setFindOpen] = useState(false);
   const [matches, setMatches] = useState<ISearchResultChangeEvent | null>(null);
-  const [attention, setAttention] = useState(false);
   // the exit the user restarted over: a later exit is another item, so the banner can come back
   const [restartedOver, setRestartedOver] = useState<number | null>(null);
   // S-RS-4: why the view shows no terminal: nothing to attach to, or the words of an open that failed or timed out
@@ -208,6 +226,57 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon(activateLink));
+    const posix = session.host_id !== "local";
+    const files = term.registerLinkProvider({
+      provideLinks(y, callback) {
+        const buffer = term.buffer.active;
+        let first = y - 1;
+        let last = first;
+        while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
+        while (last + 1 < buffer.length && buffer.getLine(last + 1)?.isWrapped) last++;
+        let text = "";
+        const cells: { x: number; y: number; width: number }[] = [];
+        for (let row = first; row <= last; row++) {
+          const line = buffer.getLine(row);
+          if (!line) continue;
+          for (let x = 0; x < line.length; x++) {
+            const cell = line.getCell(x);
+            const width = cell?.getWidth() ?? 0;
+            if (!width) continue;
+            const chars = cell!.getChars() || " ";
+            text += chars;
+            for (let i = 0; i < chars.length; i++) cells.push({ x: x + 1, y: row + 1, width });
+          }
+        }
+        callback(fileLinks(text, posix).map(link => {
+          const start = cells[link.start]!;
+          const end = cells[link.end - 1]!;
+          return {
+            text: text.slice(link.start, link.end),
+            range: { start: { x: start.x, y: start.y }, end: { x: end.x + end.width - 1, y: end.y } },
+            activate(event: MouseEvent) {
+              if (!event.ctrlKey) return;
+              try {
+                let path = link.path;
+                if (!(posix ? path.startsWith("/") : /^(?:[A-Za-z]:[\\/]|\\\\)/.test(path))) {
+                  const parts: string[] = [];
+                  for (const part of path.split(posix ? /\// : /[\\/]/)) {
+                    if (!part || part === ".") continue;
+                    if (part === "..") {
+                      if (!parts.length) throw new Error("[path_outside_worktree] Path must stay inside the worktree");
+                      parts.pop();
+                    } else parts.push(part);
+                  }
+                  const separator = posix ? "/" : "\\";
+                  path = (session.worktree?.path ?? session.cwd).replace(/[\\/]+$/, "") + separator + parts.join(separator);
+                }
+                void api.openInEditorAt(session.host_id, path, link.line, link.column).catch(e => flash(describeError(e)));
+              } catch (e) { flash(describeError(e)); }
+            },
+          };
+        }));
+      },
+    });
     term.open(el);
     if (!isHidden.current) fitAddon.fit();
     const loadSearch = () => {
@@ -246,6 +315,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       }
     };
     let live = true;
+    void preloadBundledFonts().then(() => { if (live) term.clearTextureAtlas(); });
     let resizeTimer: number | undefined;
     let lastOpen: { generation: number; result: Promise<void> } | undefined;
     // The core keeps one data subscriber per PTY and sets it when an open ends, so opens of this view run one after another:
@@ -483,13 +553,9 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       return true;
     });
     const bell = term.onBell(() => {
-      if (current.current.attention_highlight && !pane.current?.contains(document.activeElement)) setAttention(true);
       if (current.current.bell_notify && typeof Notification !== "undefined" && Notification.permission === "granted") {
         new Notification(translate.current("settings.t.bellTitle"), { body: session.title });
       }
-    });
-    const offCompletion = api.on("transcript-appended", ({ session_id, item }) => {
-      if (session_id === id && item.event.type === "turn_completed" && current.current.attention_highlight && !pane.current?.contains(document.activeElement)) setAttention(true);
     });
     // S-RS-4: the view opens again when it missed output: the core ended its subscription after a chunk did not reach it,
     // or events were dropped on their way to the window (S-RS-1). The backlog then replaces the screen. Only while the
@@ -556,7 +622,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     // Tab and Esc belong to the shell (completion, vim), so Ctrl+Tab and Ctrl+Shift+Tab take the focus to the next and the
     // previous control outside the terminal: no keyboard trap (WCAG 2.1.2, UI_AUDIT_3 finding 2).
     const leave = (back: boolean) => {
-      const items = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && !el.contains(item) && !item.closest("[hidden], [inert]"));
+      const items = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && !pane.current?.contains(item) && !item.closest("[hidden], [inert]"));
       const after = (item: HTMLElement) => (el.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
       (back ? (items.filter(item => !after(item)).at(-1) ?? items.at(-1)) : (items.find(after) ?? items[0]))?.focus();
     };
@@ -565,12 +631,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       if (composing(e)) return true;
       if (e.type === "keydown" && isFindShortcut(e)) {
         e.preventDefault();
-        if (findInput.current) {
-          findInput.current.focus();
-          findInput.current.select();
-        } else {
-          setFindOpen(true);
-        }
+        openFind();
         return false;
       }
       if (e.ctrlKey && e.key === "Tab") {
@@ -602,6 +663,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
 
     return () => {
       live = false;
+      files.dispose();
       attached.current = null;
       offLost();
       offResync();
@@ -622,7 +684,6 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       mouseModes.dispose();
       osc.dispose();
       bell.dispose();
-      offCompletion();
       search.results.dispose();
       term.dispose();
     };
@@ -659,6 +720,13 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     instance.fit();
     void instance.setGpu(settings.gpu);
   }, [settings]);
+
+  useEffect(() => {
+    const term = attached.current?.term;
+    if (!term) return;
+    term.options.disableStdin = session.state === "disconnected";
+    if (session.state === "disconnected") term.write("\x1b[?25l");
+  }, [id, session.state]);
 
   useLayoutEffect(() => {
     if (findOpen && !isHidden.current) findInput.current?.focus();
@@ -721,6 +789,20 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   const reconnecting = session.state === "disconnected" && !!session.reconnect;
   const shownProblem = openProblem === "not_running" && (showExit || reconnecting) ? null : openProblem;
 
+  const notice: LineNotice | null = clearArmed ? { kind: "clear" }
+    : showExit ? { kind: "exit", code: exit.code, error: session.state === "error" }
+    : reconnecting ? { kind: "reconnect" }
+    : shownProblem !== null ? { kind: "open", problem: shownProblem }
+    : inputError ? { kind: "input", error: inputError.error }
+    : session.watchdog_frozen ? { kind: "frozen" } : null;
+
+  function openFind() {
+    if (findInput.current) {
+      findInput.current.focus();
+      findInput.current.select();
+    } else setFindOpen(true);
+  }
+
   function retryOpen() {
     setOpenProblem(null);
     attached.current?.reopen();
@@ -739,9 +821,11 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   }
 
   return (
-    <div ref={pane} className={`term${attention && settings.attention_highlight ? " term-attention" : ""}`} onFocusCapture={() => { setAttention(false); setFocused(true); }}
+    <div ref={pane} className="term" data-offline={session.state === "disconnected" ? "" : undefined}
+      data-kbd-focus={focused && keyboardFocus ? "" : undefined}
+      onFocusCapture={() => { setFocused(true); setKeyboardFocus(lastInput === "key"); }}
       onBlurCapture={e => { if (!pane.current?.contains(e.relatedTarget as Node | null)) setFocused(false); }}>
-      <div className="term-host" ref={host} style={settings.padding_x !== null || settings.padding_y !== null ? { margin: `${settings.padding_y ?? 12}px ${settings.padding_x ?? 0}px ${settings.padding_y ?? 0}px ${settings.padding_x ?? 16}px` } : undefined} />
+      <div className="term-host" ref={host} style={settings.padding_x !== null || settings.padding_y !== null ? { margin: `${settings.padding_y ?? 12}px ${settings.padding_x ?? 8}px ${settings.padding_y ?? 4}px ${settings.padding_x ?? 20}px` } : undefined} />
       {findOpen && (
         <div className="term-find" role="search" aria-label={t("terminal.findLabel")} onKeyDown={onFindKey}>
           <input ref={findInput} className="input input-compact" aria-label={t("terminal.findLabel")} placeholder={t("terminal.findPlaceholder")}
@@ -767,28 +851,25 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
         </div>
       )}
       <RebootBanner hostId={session.host_id} />
-      <ReconnectCard session={session} />
-      {clearArmed ? <div className="term-exit" role="status">
-        <span>{t("ub24.clearArmed")}</span>
-        <button type="button" className="btn btn-destructive btn-sm" onClick={pressClear}>{t("ub24.clear")}</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setClearArmed(false); attached.current?.term.focus(); }}>{t("ub24.cancel")}</button>
-      </div> : null}
-      {session.watchdog_frozen ? <div className="term-exit" role="status">{t("ub23.frozenBanner")}</div> : null}
-      {inputError ? <div className="term-exit bad" role="status">{t("rs03.inputFailed", { title: describeError(inputError.error).title })}</div> : null}
-      {shownProblem !== null ? (
-        <div className={`term-exit${shownProblem === "not_running" ? "" : " bad"}`} role="status">
-          <span>{shownProblem === "not_running" ? t("rs04.notRunning") : t("rs04.openFailed", { title: shownProblem.title })}</span>
-          <button type="button" className="btn btn-default btn-sm" onClick={retryOpen}>{t("error.retry")}</button>
-        </div>
-      ) : null}
-      {showExit ? (
-        <div className={`term-exit${session.state === "error" ? " bad" : ""}`} role="status">
-          <span>{exit.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(exit.code) })}</span>
-          <button type="button" className="btn btn-default btn-sm" onClick={restart}>
-            {t("terminal.restart")}
-          </button>
-        </div>
-      ) : null}
+      <div className="term-line">
+        <PromptLine {...location} right={notice?.kind === "reconnect" ? <ReconnectNotice session={session} />
+          : notice ? <div className={`term-line-note${(notice.kind === "exit" && notice.error) || (notice.kind === "open" && notice.problem !== "not_running") || notice.kind === "input" ? " bad" : ""}`} role="status">
+            {notice.kind === "exit" ? <StateGlyph visual={notice.error ? "fail" : "idle"} size={12} /> : null}
+            <span>{notice.kind === "clear" ? t("ub24.clearArmed")
+              : notice.kind === "exit" ? notice.code === null ? t("look10.exited") : t("look10.exitedCode", { code: String(notice.code) })
+              : notice.kind === "open" ? notice.problem === "not_running" ? t("rs04.notRunning") : t("rs04.openFailed", { title: notice.problem.title })
+              : notice.kind === "input" ? t("rs03.inputFailed", { title: describeError(notice.error).title })
+              : t("ub23.frozenBanner")}</span>
+            {notice.kind === "clear" ? <>
+              <button type="button" className="btn btn-destructive btn-sm" onClick={pressClear}>{t("ub24.clear")}</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setClearArmed(false); attached.current?.term.focus(); }}>{t("ub24.cancel")}</button>
+            </> : notice.kind === "exit" ? <button type="button" className="btn btn-default btn-sm" onClick={restart}>{t("terminal.restart")}</button>
+              : notice.kind === "open" ? <button type="button" className="btn btn-default btn-sm" onClick={retryOpen}>{t("error.retry")}</button> : null}
+          </div>
+            : <button type="button" className="term-line-find btn btn-ghost btn-sm" aria-label={t("terminal.findLabel")} onClick={openFind}>
+              <Icon name="search" size={12} /><span>{t("look10.find")}</span><kbd className="kbd">Ctrl+F</kbd>
+            </button>} />
+      </div>
     </div>
   );
 }
