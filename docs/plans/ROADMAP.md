@@ -463,7 +463,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T11 Link tệp:dòng trong terminal mở VS Code đúng dòng, cả phiên WSL/SSH qua VS Code Remote (lane A, review CEO)
 - [ ] M20-T12 Xem song song: ô kiểu tmux, chỉ ô đang chọn có khung trả lời, tự giảm số cột (lane A)
 - [x] M20-T13 Hộp thoại Phiên mới (hiện nơi phiên sẽ chạy), Ctrl K, hướng dẫn đầu, hộp xác nhận (lane C)
-- [ ] M20-T22 Agent phụ gọn như Orca: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane A, sau T10; bạn yêu cầu 30/11)
+- [x] M20-T22 Agent phụ gọn như Orca: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane C theo lệnh CEO 01/12, sau T10; bạn yêu cầu 30/11; closure trước gate CEO, xem VERIFIED NOTE)
 - [ ] M20-T24 Trạng thái chính xác cho phiên Claude terminal trên WSL (và SSH, Docker): hook của Claude báo "đang làm / cần bạn / chờ", đồng hồ "đã chờ" chạy đúng lúc Claude bắt đầu chờ; chưa có tín hiệu thì ghi "đoán theo chữ terminal in ra"; kèm màu thật và ô nhập của agent ở hàng dưới cùng (lane C; bước 0 chạy trên WSL của bạn khi bạn đồng ý; review CEO)
 - [x] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
 - [x] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)

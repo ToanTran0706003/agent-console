@@ -5,7 +5,7 @@ export const surfaces = {
   card: [".details"],
   cleared: [".app", ".chat", ".ch", ".composer", ".split", ".vw", ".db-panel", ".changes", ".settings-view-shell"],
   opaque: [
-    "body", ".startup-failure", ".compose", ".permcard", ".ask-opt", ".task-card", ".tg-diff",
+    "body", ".startup-failure", ".compose", ".permcard", ".ask-opt", ".task-card", ".task-group", ".tg-diff",
     ".tr-row.mine .bub", ".tg-collapsed-error",
     ".chg-commit", ".chg-diff", ".db-grid", ".db-grid-row-number", ".db-sql-editor .cm-editor", ".gp",
     ".settings-group-card", ".settings-segment-selected", ".usage-card", ".term-reboot", ".term-line", ".btn-outline",
