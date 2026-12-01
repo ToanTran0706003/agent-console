@@ -292,7 +292,7 @@ pub enum StateInput<'a> { Spawned, Agent(&'a AgentEvent), UserSent, UserStopped,
 | any except Sleeping | `ProcessExited` | Exited (code 0 and mode terminal) / Error (otherwise) |
 | any | `MarkedDone` | Done |
 
-Every other pair leaves the state unchanged. UI colour per state (Orca vocabulary): Working = amber spinner, NeedsPermission and WaitingInput-after-a-turn-the-user-has-not-seen = orange, Error = red, Done = green, Sleeping / Exited / Starting = grey ring.
+Every other pair leaves the state unchanged. UI colour per state (reference-app vocabulary): Working = amber spinner, NeedsPermission and WaitingInput-after-a-turn-the-user-has-not-seen = orange, Error = red, Done = green, Sleeping / Exited / Starting = grey ring.
 
 ## 5. Agent adapters
 

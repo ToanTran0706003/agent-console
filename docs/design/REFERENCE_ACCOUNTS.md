@@ -1,19 +1,21 @@
-# Orca "AI Provider Accounts" - 1:1 replication spec
+# The reference app "AI Provider Accounts" - 1:1 replication spec
 
-Scope: Settings > AI Capabilities > AI Provider Accounts, plus every other place Orca adds or switches accounts.
+> Naming: `Ref`, `REF_` and `ref` stand for the reference app's own name wherever it is part of its identifiers, commands, paths or quoted UI copy. The prose says "the reference app".
+
+Scope: Settings > AI Capabilities > AI Provider Accounts, plus every other place the reference app adds or switches accounts.
 Audience: a developer rebuilding this in another app. English, terse.
 
 ## 0. Sources, version, citation key
 
 | Item | Value |
 |---|---|
-| Upstream | `stablyai/orca` (Electron + React + zustand, i18n via `t(key, 'English default')`) |
-| Baseline used here | tag `v1.4.259` (commit `980c0024...`), which is the installed build `%LOCALAPPDATA%\Programs\orca\` (asar extracted to scratchpad only) |
-| Newer | `v1.4.261` (2026-11-16) and main HEAD `787138074a...`. HEAD adds Rename + plan labels (section 11). v1.4.261 does NOT contain Rename (`src/shared/managed-account-display-names.ts` 404 at both tags). |
-| Copy check | 1105 `t()` defaults under the accounts, status-bar, switch-dialog and lib dirs were grepped against the installed bundle `orca-asar/out/renderer/assets/*.js`. 1062 match literally. The 43 misses all contain non-ASCII (`...` ellipsis, em dash, curly apostrophe, middle dot, arrow) that the bundle stores as `\uXXXX`. Spot checks of "Manage Accounts...", "Add Account...", "Current agy login . not saved", "Custom provider - no usage tracked." confirmed present escaped. |
-| Not touched | No Orca process run, no login/logout, no credential/token file opened. On-disk data was listed only. |
+| Upstream | the reference app (Electron + React + zustand, i18n via `t(key, 'English default')`) |
+| Baseline used here | its stable release as installed on the dev machine (asar extracted to scratchpad only); version, commit and install path are not kept in the repo |
+| Newer | A later release and the main branch head exist. HEAD adds Rename + plan labels (section 11). The next release does NOT contain Rename (`src/shared/managed-account-display-names.ts` 404 at the baseline and at the next release). |
+| Copy check | The `t()` defaults under the accounts, status-bar, switch-dialog and lib dirs were grepped against the installed bundle `ref-asar/out/renderer/assets/*.js`. They match literally, except those that contain non-ASCII (`...` ellipsis, em dash, curly apostrophe, middle dot, arrow), which the bundle stores as `\uXXXX`. Spot checks of "Manage Accounts...", "Add Account...", "Current agy login . not saved", "Custom provider - no usage tracked." confirmed present escaped. |
+| Not touched | No reference-app process run, no login/logout, no credential/token file opened. On-disk data was listed only. |
 
-Citation key (all repo paths are at `v1.4.259` unless marked HEAD):
+Citation key (all repo paths are at the baseline release unless marked HEAD):
 
 | Prefix | Expands to |
 |---|---|
@@ -29,11 +31,11 @@ Copy conventions below: strings are verbatim except ASCII stand-ins for typograp
 
 ## 1. The 14 things a replica must get right
 
-1. Accounts are OPTIONAL. Section header says so. Orca works on the user's own CLI login, called **System default**. System default is a permanent row that can never be removed or re-authed. (`src/renderer/src/components/settings/page/settings-capability-section-renderers.tsx:64-68`, `A/claude/accounts-pane-claude-section.tsx:180-225`)
+1. Accounts are OPTIONAL. Section header says so. The reference app works on the user's own CLI login, called **System default**. System default is a permanent row that can never be removed or re-authed. (`src/renderer/src/components/settings/page/settings-capability-section-renderers.tsx:64-68`, `A/claude/accounts-pane-claude-section.tsx:180-225`)
 2. Only two providers have real multi-account (isolated) support: **Claude** and **Codex**. OpenCode and Devin have "managed data" profiles. Antigravity is switching ONE shared login. Gemini, OpenCode Go, MiniMax, Grok, Cursor, GLM are usage-credential cards, not accounts. (`A/AccountsPane.tsx:322-378`)
 3. Each Claude account = its own `CLAUDE_CONFIG_DIR` folder `<userData>/claude-profiles/<uuid>/home`. Each Codex account = its own `CODEX_HOME` folder `<userData>/codex-accounts/<uuid>/home`. System default injects nothing for Codex, and restores the user's own dir for Claude. (`M/claude-accounts/profiles/claude-profile-paths.ts:63`, `M/codex-accounts/runtime-home/routing/runtime-home-service-launch.ts:38-82`)
-4. Sign-in is the vendor CLI, run by Orca: `claude auth login --claudeai` (hidden, 10 min timeout) and `codex login` (3 min timeout) or `codex login --device-auth`. Orca never handles passwords or tokens. (`M/claude-accounts/sign-in/claude-login-session.ts:6,69`, `M/codex-accounts/login/codex-login-session.ts:21,299`)
-5. The row title is the account **email** (read from the folder's login after sign-in). No user-chosen name exists at v1.4.259. Rename is HEAD-only. (`A/claude/accounts-pane-claude-section.tsx:310`, `A/codex/accounts-pane-codex-account-row.tsx:89`)
+4. Sign-in is the vendor CLI, run by the reference app: `claude auth login --claudeai` (hidden, 10 min timeout) and `codex login` (3 min timeout) or `codex login --device-auth`. The reference app never handles passwords or tokens. (`M/claude-accounts/sign-in/claude-login-session.ts:6,69`, `M/codex-accounts/login/codex-login-session.ts:21,299`)
+5. The row title is the account **email** (read from the folder's login after sign-in). No user-chosen name exists at the baseline release. Rename is HEAD-only. (`A/claude/accounts-pane-claude-section.tsx:310`, `A/codex/accounts-pane-codex-account-row.tsx:89`)
 6. Selection is GLOBAL per runtime (host, and each WSL distro separately), never per workspace/tab/session. It affects NEW launches only. Running terminals keep their account. (`SH/managed-account-types.ts:66-69,140-143`, `A/accounts-pane-account-actions.ts:195`)
 7. Add behaves differently: **Claude add does NOT select the new account** (toast says to select it). **Codex add DOES select it.** (`M/claude-accounts/sign-in/claude-account-registration.ts:113-135`, `M/codex-accounts/account-management/codex-account-registration.ts:235-243`)
 8. Claude: an account whose folder holds no login is `needsSignIn`; its row is not selectable (button disabled) and the status bar greys it into a "Signed out" group with an inline "Sign in" action. (`A/claude/accounts-pane-claude-section.tsx:306`, `SB/AccountSwitchList.tsx:45-53`, `SB/ClaudeSwitcherForOwner.tsx:240-246`)
@@ -41,8 +43,8 @@ Copy conventions below: strings are verbatim except ASCII stand-ins for typograp
 10. Switching Claude while Claude is running in terminals triggers a policy: Ask (default) / Always restart / Never restart, with a restart-sessions dialog. Codex instead shows a per-terminal in-pane overlay "Account switched". (`LIB/claude-account-switch-sessions.ts:275-278`, `src/renderer/src/components/CodexRestartChip.tsx:126-157`)
 11. Remove deletes the account's whole folder (credentials + that account's own history/MCP logins). Selected account falls back to System default. Folder-in-use failure keeps the account and shows a specific error. (`M/claude-accounts/selection/claude-account-selection.ts:145-178`, `A/accounts-pane-removal-dialogs.tsx`)
 12. The status bar has a Claude chip and a Codex chip, each opening an account switcher (400 px card with usage bars per account and "Manage Accounts..." footer). Native Claude chat shows an "Add Account..." / "Switch Account" button. Every "manage" path deep-links to the same Settings section ids. (`SB/ClaudeSwitcherForOwner.tsx:289-343`, `SB/ProviderAccountChatButton.tsx:9-52`)
-13. Accounts belong to the machine that runs the agent. For a Remote Orca Server the pane shows the SERVER's accounts, sign-in runs on the server, and the user finishes in the local browser via a link/code prompt. (`A/sign-in/HostAccountSignInPrompt.tsx`, `A/AccountsPane.tsx:121-145`)
-14. Same account-management surface exists in the CLI (`orca account add|list|select|rm`) and the mobile app (read + switch only; add/re-auth says "from desktop Settings"). (`src/cli/specs/account.ts:5-70`, `mobile/src/accounts/MobileAccountsScreen.tsx:356`)
+13. Accounts belong to the machine that runs the agent. For a Remote Ref Server the pane shows the SERVER's accounts, sign-in runs on the server, and the user finishes in the local browser via a link/code prompt. (`A/sign-in/HostAccountSignInPrompt.tsx`, `A/AccountsPane.tsx:121-145`)
+14. Same account-management surface exists in the CLI (`ref account add|list|select|rm`) and the mobile app (read + switch only; add/re-auth says "from desktop Settings"). (`src/cli/specs/account.ts:5-70`, `mobile/src/accounts/MobileAccountsScreen.tsx:356`)
 
 ---
 
@@ -55,7 +57,7 @@ Copy conventions below: strings are verbatim except ASCII stand-ins for typograp
 | Nav item description | `Optional account switching and usage setup for Claude, Codex, Gemini, OpenCode Go, MiniMax, and Grok.` | same, 57-60 |
 | Nav order in group | Agents, **AI Provider Accounts**, Orchestration, Linear (only if connected), Computer Use (desktop only), Voice (desktop only) | same, 36-121 |
 | Page `<h2>` | `AI provider accounts` (lowercase p, a). Note differs from nav title. | `src/renderer/src/components/settings/page/settings-capability-section-renderers.tsx:64` |
-| Page description | `Optional. Orca works with your existing provider logins; add accounts only if you want Orca to help switch between them.` | same, 65-68 |
+| Page description | `Optional. Ref works with your existing provider logins; add accounts only if you want Ref to help switch between them.` | same, 65-68 |
 | Page chrome | `<h2>` 2xl semibold; description below; bottom border `border-border/60`, `pb-5`; content stack `space-y-6`; badge slot `text-2xs` | `src/renderer/src/components/settings/section-layout/SettingsSection.tsx:66-80` |
 | Section stack | vertical `space-y-8` between provider groups | `.../SettingsSectionStack.tsx` |
 | Doc anchor | `docs/settings#ai-provider-accounts` | `docs/site/content/docs/agents/codex-hot-swap.mdx` |
@@ -64,7 +66,7 @@ If the settings host scope is unavailable the pane shows `SettingsHostScopeUnava
 
 ---
 
-## 3. Pane layout, top to bottom (v1.4.259)
+## 3. Pane layout, top to bottom (baseline release)
 
 Source of order: `A/AccountsPane.tsx:322-378` (`visibleSections`), wrapper `380-385`. Each item is a `SettingsGroup` (title OUTSIDE the card as `<h3> text-base font-semibold`, description `text-xs` muted, then a rounded card `rounded-xl border bg-card/50 px-5`). Search hides sections that do not match.
 
@@ -105,7 +107,7 @@ Cite `A/claude/accounts-pane-claude-section.tsx` (line numbers below are for tha
 
 ```
 [Claude icon 16px] Claude                                                   (h3, 89-96)
-Optional. Orca can use your normal Claude login; add accounts only if you want quick switching without moving chat sessions.   (97-100)
+Optional. The reference app can use your normal Claude login; add accounts only if you want quick switching without moving chat sessions.   (97-100)
 +------------------------------------------------------------------------------------+
 | Claude accounts   (SearchableSetting title; description:                           |
 |   "Switching applies to the next Claude you start in any tab.")        (102-110)  |
@@ -134,13 +136,13 @@ Optional. Orca can use your normal Claude login; add accounts only if you want q
 | Add chevron | Second button in the same group, only if NOT remote scope AND `canOfferClaudeSignInLink(runtime)` (false for a Windows host that is not WSL). aria label `More sign-in options`; single menu item `Copy sign-in link instead`. (`144-150`, `SH/claude-sign-in-link.ts:3-10`, `A/claude/claude-sign-in-link-menu.tsx`) |
 | Cancel | `Button variant=ghost size=xs` with `X` icon, text `Cancel`. Shown only while `adding` and when the remote prompt is not already showing its own Cancel. Calls `claudeAccounts.cancelPendingLogin()`. (`152-168`) |
 | System default row | A full-width `<button>`, selects `accountId:null`. Title: `System default: {email}` when the host's own login email is known (host runtime only), else `System default`. Subtitle: `Use your current {value0} Claude login.` `Active` badge when no managed account is selected. Disabled only while busy/unavailable. (`181-225`, `61-62`) |
-| "Copied login" notice | Shown only if System default email equals a saved account's email AND `systemDefaultMayBeCopied` AND not dismissed: `System default is signed in as {value0}, which is also a saved account. An earlier Orca version may have copied that login there. If it is not your own login, select System default and run claude /login.` + ghost `Dismiss` (sets `claudeCopiedSystemDefaultNoticeDismissed`). (`63-70`, `226-243`) |
-| Empty state | dashed box (`border-dashed px-3 py-4 text-xs muted`). Local: `No managed Claude accounts for {value0}. Orca will use that environment's system default Claude login until you add one here.` Remote: `No managed Claude accounts on {value0}. It uses its system default Claude login; add accounts on that server.` (`244-257`) |
+| "Copied login" notice | Shown only if System default email equals a saved account's email AND `systemDefaultMayBeCopied` AND not dismissed: `System default is signed in as {value0}, which is also a saved account. An earlier Ref version may have copied that login there. If it is not your own login, select System default and run claude /login.` + ghost `Dismiss` (sets `claudeCopiedSystemDefaultNoticeDismissed`). (`63-70`, `226-243`) |
+| Empty state | dashed box (`border-dashed px-3 py-4 text-xs muted`). Local: `No managed Claude accounts for {value0}. Ref will use that environment's system default Claude login until you add one here.` Remote: `No managed Claude accounts on {value0}. It uses its system default Claude login; add accounts on that server.` (`244-257`) |
 | Account row | See table 3.2a. |
 | Usage polling setting | title `Claude usage polling`; description `Uses your Claude Code sign-in to check usage, credits, and inactive accounts. Turn off to use live terminal readings only.`; info button aria `About Claude usage polling`. Hidden in remote scope. Setting `claudeOAuthUsageEnabled`, default **true**. (`A/claude/claude-oauth-usage-setting.tsx`, `SH/default-global-settings.ts:252`) |
 | Running-session policy | title `When you switch accounts while Claude is running in terminals`; description `Restarting continues each terminal conversation on the new account.`; Select options `Ask` / `Always restart` / `Never restart` (values `ask`/`restart`/`keep`, absent = ask). Hidden in remote scope. (`A/claude/claude-running-session-switch-setting.tsx`, `SH/claude-account-switch-settings.ts:1-6`) |
 
-#### 3.2a Claude account row (v1.4.259)
+#### 3.2a Claude account row (baseline release)
 
 Cite `accounts-pane-claude-section.tsx:259-384`.
 
@@ -159,10 +161,10 @@ Cite `A/codex/accounts-pane-codex-section.tsx` and `A/codex/accounts-pane-codex-
 
 ```
 [OpenAI icon] Codex
-Optional. Orca can use your normal Codex login; add accounts only if you want quick switching in Orca.
-Each account keeps its own local sign-in context in Orca. Account auth stays on this device.
+Optional. The reference app can use your normal Codex login; add accounts only if you want quick switching in the reference app.
+Each account keeps its own local sign-in context in the reference app. Account auth stays on this device.
 +--------------------------------------------------------------------------------+
-| Codex accounts  ("Manage which Codex account Orca uses for live rate limit fetching.")
+| Codex accounts  ("Manage which Codex account Ref uses for live rate limit fetching.")
 | [! red banner: needs sign-in]            (only when active login is stale/missing)
 | [! red banner: config sync problem]      (only when config sync is unhealthy)
 | Accounts                                              [ + Add account ] [x Cancel]
@@ -179,14 +181,14 @@ Each account keeps its own local sign-in context in Orca. Account auth stays on 
 | Element | Spec |
 |---|---|
 | Group title | OpenAI icon + `Codex` |
-| Description (2 lines) | line 1 `Optional. Orca can use your normal Codex login; add accounts only if you want quick switching in Orca.` line 2 local: `Each account keeps its own local sign-in context in Orca. Account auth stays on this device.` remote: `Each account keeps its own sign-in context on {value0}.` (`58-79`) |
-| Setting | title `Codex accounts`; description `Manage which Codex account Orca uses for live rate limit fetching.` (`81-94`) |
+| Description (2 lines) | line 1 `Optional. Ref can use your normal Codex login; add accounts only if you want quick switching in Ref.` line 2 local: `Each account keeps its own local sign-in context in Ref. Account auth stays on this device.` remote: `Each account keeps its own sign-in context on {value0}.` (`58-79`) |
+| Setting | title `Codex accounts`; description `Manage which Codex account Ref uses for live rate limit fetching.` (`81-94`) |
 | Auth banner | `rounded-md border-destructive/40 bg-destructive/5 text-xs text-destructive` + `AlertTriangle`. Copy: system default and no login found -> `No Codex sign-in was found for {value0}.` ; a managed account active -> `Codex reported that the active account needs a fresh sign-in. Re-authenticate it before starting new Codex sessions.` ; system default stale -> `Codex reported that the {value0} login needs a fresh sign-in. Sign in again before starting new Codex sessions.` (`96-118`) |
-| Config-sync banner | same style. Four variants: `Orca could not read this account's Codex files just now, so settings may not be syncing. This usually clears on its own - antivirus or a backup tool briefly locks them.` (em dash) / `Codex is still using the settings it last synced because {value0} is missing. Restore that file to resume syncing.` / `... because {value0} is empty. That is expected while a synced folder finishes downloading.` / `... because {value0} could not be read. Check that file's permissions.` (`119-147`) |
+| Config-sync banner | same style. Four variants: `Ref could not read this account's Codex files just now, so settings may not be syncing. This usually clears on its own - antivirus or a backup tool briefly locks them.` (em dash) / `Codex is still using the settings it last synced because {value0} is missing. Restore that file to resume syncing.` / `... because {value0} is empty. That is expected while a synced folder finishes downloading.` / `... because {value0} could not be read. Check that file's permissions.` (`119-147`) |
 | Add | Same Add button (no chevron; Codex has no copy-link menu). Disabled while busy/WSL loading/runtime unavailable. Cancel (ghost xs `X`) only while adding and no remote prompt. Calls `codexAccounts.cancelPendingLogin()`. (`148-211`) |
 | Login link notice | Local scope only: `Codex opened this sign-in link in your browser. Copy it to finish signing in somewhere else - a private window, or another profile.` (em dash) with buttons `Copy link` (-> `Copied`), `Open`; copy failure `Could not copy the link.` (`A/codex/CodexLoginLinkNotice.tsx`, `A/codex/use-codex-pending-login-url.ts`) |
 | System default row | button, selects `accountId:null`. Style: needs-sign-in -> `border-destructive/50 bg-destructive/5`; active -> active style. Title `System default`. Badges: `Active`, destructive `Needs sign-in`. Subtitle: if needs sign-in -> `No Codex sign-in was found for {value0}.` or `Codex reported this {value0} login is out of date.`; else OAuth email, or `Custom provider - no usage tracked.` for API-key auth, or `Use your current {value0} Codex login.` (`225-291`, `A/scope/accounts-pane-runtime.ts:19-38`) |
-| Empty state | local: `No managed Codex accounts for {value0}. Orca will use that environment's system default Codex login until you add one here.` remote: `No managed Codex accounts on {value0}. It uses its system default Codex login; add accounts on that server.` (`292-305`) |
+| Empty state | local: `No managed Codex accounts for {value0}. Ref will use that environment's system default Codex login until you add one here.` remote: `No managed Codex accounts on {value0}. It uses its system default Codex login; add accounts on that server.` (`292-305`) |
 | Account row | table 3.3a |
 
 #### 3.3a Codex account row
@@ -204,29 +206,29 @@ Cite `A/codex/accounts-pane-codex-account-row.tsx:59-188`.
 
 Needs-re-auth derivation: `getCodexAccountAuthWarning({limits, target, runtime, activeAccountId, accountId})` returns `'missing-sign-in' | 'stale-sign-in'` from the live Codex rate-limit poll of the ACTIVE account. Not computed for non-active accounts or remote scope. (`A/codex/codex-account-auth-warning.ts`, row `44-53`) UNCONFIRMED: exact thresholds inside that function (file not read line by line).
 
-### 3.4 Remove dialogs (v1.4.259)
+### 3.4 Remove dialogs (baseline release)
 
 Cite `A/accounts-pane-removal-dialogs.tsx`. Opened from each row's `Remove`; the target id + runtime slot are captured when the dialog opens so roster refresh cannot break restart diffing (`AccountsPane.tsx` comment near `removeCodexTarget`).
 
 | | Claude | Codex |
 |---|---|---|
 | Title | `Remove Claude Account?` | `Remove Codex Account?` |
-| Body | `Orca deletes this account's Claude folder and its sign-in from this computer. Chat history shared with System default stays. If it is selected, the next Claude you start uses System default.` | `Removing this account permanently deletes its managed Codex home, including all Codex session history and MCP logins stored inside. This cannot be undone. If the account is currently active, Orca falls back to the system default Codex login.` |
+| Body | `Ref deletes this account's Claude folder and its sign-in from this computer. Chat history shared with System default stays. If it is selected, the next Claude you start uses System default.` | `Removing this account permanently deletes its managed Codex home, including all Codex session history and MCP logins stored inside. This cannot be undone. If the account is currently active, Ref falls back to the system default Codex login.` |
 | Buttons | `Cancel`, `Remove account` | `Cancel`, `Remove account` |
 
-### 3.5 Other provider cards (v1.4.259, copy verbatim)
+### 3.5 Other provider cards (the baseline release, copy verbatim)
 
 Layout of each: `SettingsGroup` (title + description outside card) with rows. Per-row JSX for these was only skimmed; the copy is exact, finer layout UNCONFIRMED.
 
 | Card | Group title / description | Controls and states | Cite |
 |---|---|---|---|
-| OpenCode, Devin (managed data) | title = `OpenCode` / `Devin`. Description: `Add accounts by running this command in a terminal on the Orca host. Selection applies to new explicit agent launches on that host; direct SSH relay and Windows-hosted WSL launches use their own credentials.` | Buttons: `Copy add account command` (-> `Copied`), `Refresh accounts`. Hint `If accounts do not appear, update or restart the Orca host.` Row `System default` with button `Active`/`Select`. Each account: label, `Active` secondary badge or `Select`, `Remove`. Remove dialog `Remove managed account?` / `Stop agents using this profile first. Removal deletes its saved credentials and conversation data. Your system login stays unchanged.` buttons `Cancel`, `Remove`. | `A/providers/ManagedDataAccountsSection.tsx:91-238` |
-| Gemini CLI (legacy) | `Gemini CLI (legacy)`; `Keep existing Gemini CLI sessions available. Gemini credentials do not sign you into Antigravity.` | switch `Use Gemini CLI credentials`: `Extracts OAuth credentials from your local Gemini CLI installation to authenticate with Google. This uses credentials issued to the Gemini CLI app, not Orca. May break if Google updates the CLI. Use at your own risk.` Setting `geminiCliOAuthEnabled`, default false. | `A/providers/accounts-pane-gemini-section.tsx`, `SH/default-global-settings.ts:251` |
+| OpenCode, Devin (managed data) | title = `OpenCode` / `Devin`. Description: `Add accounts by running this command in a terminal on the Ref host. Selection applies to new explicit agent launches on that host; direct SSH relay and Windows-hosted WSL launches use their own credentials.` | Buttons: `Copy add account command` (-> `Copied`), `Refresh accounts`. Hint `If accounts do not appear, update or restart the Ref host.` Row `System default` with button `Active`/`Select`. Each account: label, `Active` secondary badge or `Select`, `Remove`. Remove dialog `Remove managed account?` / `Stop agents using this profile first. Removal deletes its saved credentials and conversation data. Your system login stays unchanged.` buttons `Cancel`, `Remove`. | `A/providers/ManagedDataAccountsSection.tsx:91-238` |
+| Gemini CLI (legacy) | `Gemini CLI (legacy)`; `Keep existing Gemini CLI sessions available. Gemini credentials do not sign you into Antigravity.` | switch `Use Gemini CLI credentials`: `Extracts OAuth credentials from your local Gemini CLI installation to authenticate with Google. This uses credentials issued to the Gemini CLI app, not Ref. May break if Google updates the CLI. Use at your own risk.` Setting `geminiCliOAuthEnabled`, default false. | `A/providers/accounts-pane-gemini-section.tsx`, `SH/default-global-settings.ts:251` |
 | Antigravity | `Antigravity`; `Run agy to sign in, then save the login here. To add another account, run /logout in agy and sign in again. Applies to new agy sessions.` (Windows variant: `... Selecting applies to the host default agy credential.`) | `Refresh accounts`; list rows with `Saved Google account`, `Active`, `Save`, `Remove`; `Current agy login`, `Current agy login . not saved`, `agy didn't report an email . not saved`; `Not signed in` / `Run agy on this host to sign in` / `Sign-in help`; `Loading accounts...`; `Couldn't load agy accounts` + `Retry`; `Refresh usage`; `Usage unknown: not read yet`; `The native account changed. Select a saved account again before launching agy.` Also has a "Chat runtime" sub-row. Semantics: ONE shared login swapped on select, not parallel accounts. | `A/providers/AntigravityAccountsSection.tsx`, `A/providers/AntigravityTerminalAccountRows.tsx`, `docs/site/content/docs/agents/antigravity-accounts.mdx` |
 | OpenCode Go | `OpenCode Go`; `Configure OpenCode Go provider settings.` | `OpenCode Go session cookie` textarea (placeholder `auth=...; __Host-console_session=...`, `Clear`), `OpenCode Go workspace id` (placeholder `wrk_... (leave blank for automatic lookup)`) | `A/providers/accounts-pane-opencode-section.tsx` |
 | MiniMax | `MiniMax`; `Configure MiniMax usage tracking for your account.` | `Open console`, `Credentials not set`, `MiniMax endpoint` select `Overseas (platform.minimax.io)` / `China (platform.minimaxi.com)`, `Advanced` (group id override, usage model names default `general`) | `A/usage/MiniMaxAccountsSection.tsx` |
 | Grok (xAI) | `Grok (xAI)`; `Shows weekly credit usage from your Grok CLI sign-in (session file ~/.grok/auth.json).` | states `Loading...`, `Signed in`, `Not signed in to Grok CLI` + `In a terminal, run grok login, then click Refresh usage here.`, expired text; `Refresh usage`; `Weekly credits`, `Monthly usage`, `Resets {when}` | `A/providers/GrokAccountsSection.tsx` |
-| Cursor | `Cursor`; `Shows your Cursor plan usage from the sign-in already on this computer. Orca only reads it - it never changes your Cursor login.` | `Signed in`, `No Cursor sign-in found on this computer`, `Refresh usage`, `Plan usage`, `Plan`, `Cursor dashboard` link | `A/providers/CursorAccountsSection.tsx` |
+| Cursor | `Cursor`; `Shows your Cursor plan usage from the sign-in already on this computer. Ref only reads it - it never changes your Cursor login.` | `Signed in`, `No Cursor sign-in found on this computer`, `Refresh usage`, `Plan usage`, `Plan`, `Cursor dashboard` link | `A/providers/CursorAccountsSection.tsx` |
 | GLM Coding Plan | `GLM Coding Plan`; `Track Z.AI or Zhipu (BigModel) GLM Coding Plan usage in the status bar. Save the plan API key here - no ZCode CLI setup needed.` | `Plan site` (`Zhipu . BigModel (open.bigmodel.cn)` / `Z.AI (z.ai)`), `API key` + `Save` / `Replace` / `Forget key`, `Get API key` link, `Plan usage` | `A/usage/ZcodePlanAccountsSection.tsx` |
 
 ---
@@ -259,7 +261,7 @@ Trigger: `Add account` (or chevron > `Copy sign-in link instead`). UI action id 
 2. Renderer calls `claudeAccounts.add({runtime, wslDistro, copyLink})` (remote scope: `addClaudeAccountOnHost`).
 3. Main `ClaudeAccountRegistration.signIn` (`M/claude-accounts/sign-in/claude-account-registration.ts:43-66`): new `uuid`, `prepareAccountFolder` creates `<userData>/claude-profiles/<uuid>/home` (`M/claude-accounts/profiles/claude-profile-paths.ts:63`).
 4. Runs `claude auth login --claudeai` with env `CLAUDE_CONFIG_DIR=<that home>` (plus `BROWSER=<helper>` in copy-link mode), hidden, **600 000 ms** timeout (`claude-login-session.ts:6,69`, `claude-command-process.ts:230-245`). Claude itself opens the browser; user signs in with the account they want (private window for a second account).
-5. Copy-link mode: Orca points `BROWSER` at a tiny sh helper `.orca-sign-in-browser` inside the account folder that writes the URL to a `.link` file; Orca waits up to 60 s for it, copies the URL to the clipboard, toasts `Sign-in link copied. Open it in a private window to sign in with a different account.` (failure `Could not copy the link.`) and keeps waiting for the login to finish. Only POSIX hosts and WSL (`canCopyClaudeSignInLink`). (`M/claude-accounts/sign-in/claude-sign-in-browser.ts:10-16,46-48`, `SH/claude-sign-in-link.ts`)
+5. Copy-link mode: the reference app points `BROWSER` at a tiny sh helper `.ref-sign-in-browser` inside the account folder that writes the URL to a `.link` file; the reference app waits up to 60 s for it, copies the URL to the clipboard, toasts `Sign-in link copied. Open it in a private window to sign in with a different account.` (failure `Could not copy the link.`) and keeps waiting for the login to finish. Only POSIX hosts and WSL (`canCopyClaudeSignInLink`). (`M/claude-accounts/sign-in/claude-sign-in-browser.ts:10-16,46-48`, `SH/claude-sign-in-link.ts`)
 6. `finish()` reads the identity from the folder's state file (`claudeStateFile`). No login -> error. Duplicate (same email + org + runtime scope) -> folder deleted and error `This Claude account is already added.` (`:100-111`).
 7. Persists `ClaudeManagedAccount {id,email,organizationUuid,organizationName,managedAuthPath,managedAuthRuntime,wslDistro,wslLinuxAuthPath,authMethod:'subscription-oauth',createdAt,updatedAt,lastAuthenticatedAt}` into settings `claudeManagedAccounts` (`:113-130`). Does NOT change the selection.
 8. Any failure: the unfinished folder is deleted (`:56-65`), original error rethrown.
@@ -283,9 +285,9 @@ Trigger: click the row button (or System default). Action `select:<id>` / `selec
 4. Usage refresh kicks off (failures never undo the switch).
 5. UI: if the active id changed -> `handleRunningClaudeSessionsAfterSwitch` (5.7). If it returns `'show-confirmation'` -> `toast.info` title `Claude account updated.` description `{previous} -> {next}. The next Claude terminal you start uses it. Running Claude terminals keep their account.` (labels from `getClaudeAccountLabel`: email, `System default`, or fallback `Claude account`). (`accounts-pane-account-actions.ts:188-218`, `LIB/claude-account-label.ts`)
 
-How a terminal picks the account: every new Orca terminal gets env `ORCA_CLAUDE_PROFILE_POINTER=<userData>/claude-profiles/selected-host` and, if the user had one, `ORCA_CLAUDE_USER_CONFIG_DIR=<their CLAUDE_CONFIG_DIR>`; when the selection is already resolved it also gets `CLAUDE_CONFIG_DIR=<home>` and `ORCA_CLAUDE_INJECTED_CONFIG_DIR=<home>` (`M/claude-accounts/profiles/routing/claude-profile-router.ts:262-298`, env names `SH/claude-profile-routing.ts:2-8`). A `claude` shell function (bash/zsh, fish, PowerShell variants) is installed in the pane; on each `claude` invocation it re-reads the pointer file and runs the real binary with `CLAUDE_CONFIG_DIR` set to that folder (creates it `mkdir -m 700` if missing). An explicit `CLAUDE_CONFIG_DIR` set by the user in that pane wins; empty pointer restores `ORCA_CLAUDE_USER_CONFIG_DIR` or unsets the var. This is why switching affects the "next Claude you start in any tab", including already-open tabs. (`SH/claude-shell-function.ts:1-65`). Auth env vars `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK` are stripped from launch env when routing to a managed account so they cannot override it (`M/claude-accounts/runtime-auth/environment.ts:8-13`; the exact condition for stripping is UNCONFIRMED).
+How a terminal picks the account: every new reference-app terminal gets env `REF_CLAUDE_PROFILE_POINTER=<userData>/claude-profiles/selected-host` and, if the user had one, `REF_CLAUDE_USER_CONFIG_DIR=<their CLAUDE_CONFIG_DIR>`; when the selection is already resolved it also gets `CLAUDE_CONFIG_DIR=<home>` and `REF_CLAUDE_INJECTED_CONFIG_DIR=<home>` (`M/claude-accounts/profiles/routing/claude-profile-router.ts:262-298`, env names `SH/claude-profile-routing.ts:2-8`). A `claude` shell function (bash/zsh, fish, PowerShell variants) is installed in the pane; on each `claude` invocation it re-reads the pointer file and runs the real binary with `CLAUDE_CONFIG_DIR` set to that folder (creates it `mkdir -m 700` if missing). An explicit `CLAUDE_CONFIG_DIR` set by the user in that pane wins; empty pointer restores `REF_CLAUDE_USER_CONFIG_DIR` or unsets the var. This is why switching affects the "next Claude you start in any tab", including already-open tabs. (`SH/claude-shell-function.ts:1-65`). Auth env vars `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK` are stripped from launch env when routing to a managed account so they cannot override it (`M/claude-accounts/runtime-auth/environment.ts:8-13`; the exact condition for stripping is UNCONFIRMED).
 
-Terminals opened before the Claude-account update show a banner `This terminal was opened before Orca's Claude account update, so claude here uses System default's login.` with `Open new terminal` and a help dialog `Why claude here doesn't use the selected account`. (`src/renderer/src/components/terminal-pane/provider-notices/claude-account-shell/ClaudeOldTerminalBanner.tsx`)
+Terminals opened before the Claude-account update show a banner `This terminal was opened before Ref's Claude account update, so claude here uses System default's login.` with `Open new terminal` and a help dialog `Why claude here doesn't use the selected account`. (`src/renderer/src/components/terminal-pane/provider-notices/claude-account-shell/ClaudeOldTerminalBanner.tsx`)
 
 ### 5.4 Remove Claude account
 
@@ -293,7 +295,7 @@ Row `Remove` -> dialog 3.4 -> `Remove account`. Cite `claude-account-selection.t
 
 1. Clear the account from every runtime selection (if it was selected the active id becomes null = System default).
 2. `syncForCurrentSelection` so new launches stop using the folder.
-3. Delete the folder `<userData>/claude-profiles/<uuid>` (`claude-account-folder.ts:162-191`). If deletion fails: account is KEPT in settings and error `Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again.`
+3. Delete the folder `<userData>/claude-profiles/<uuid>` (`claude-account-folder.ts:162-191`). If deletion fails: account is KEPT in settings and error `Ref couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again.`
 4. Remove from `claudeManagedAccounts`, resync (removes pointer when last), evict usage cache, refresh usage.
 5. Shared history stays: per-account homes link shared chat history with System default (`M/claude-accounts/profiles/setup/claude-profile-history.ts`, `claude-profile-sharing.ts`). Exact sharing mechanism UNCONFIRMED (not read).
 
@@ -301,10 +303,10 @@ Row `Remove` -> dialog 3.4 -> `Remove account`. Cite `claude-account-selection.t
 
 Trigger `Add account`, action id `adding`. Cite `M/codex-accounts/account-management/codex-account-registration.ts:63-78,192-271`.
 
-1. `managedHomes.create(uuid, target)` -> `<userData>/codex-accounts/<uuid>/home` plus marker file `.orca-managed-home` (`M/codex-accounts/managed-homes/codex-managed-home-path.ts:37-41,102-108`).
+1. `managedHomes.create(uuid, target)` -> `<userData>/codex-accounts/<uuid>/home` plus marker file `.ref-managed-home` (`M/codex-accounts/managed-homes/codex-managed-home-path.ts:37-41,102-108`).
 2. `prepareManagedHomeForLogin`: mirrors the user's real `~/.codex/config.toml` into the new home; refuses if the config uses a non-OAuth provider (`assertOAuthAccountAddAllowed`).
 3. Runs `codex login` (local) or `codex login --device-auth` (headless/remote host sign-in), with env `CODEX_HOME=<managed home>`, timeout **180 000 ms** (`codex-login-session.ts:21,299-311`). Browser link on stderr; renderer shows `CodexLoginLinkNotice`. On Windows the login runs in its own console (`buildWindowsHostInteractiveLoginSpawn`, `SH/windows-interactive-login-spawn.ts:28-57`) because it reads paste-code/device-auth prompts; whether that console is visible: UNCONFIRMED. On WSL it first checks Codex exists in the distro.
-4. Reads identity (`email`, `providerAccountId`, `workspaceLabel`, `workspaceAccountId`) from the home. No email -> error `Codex login completed, but Orca could not resolve the account email.`
+4. Reads identity (`email`, `providerAccountId`, `workspaceLabel`, `workspaceAccountId`) from the home. No email -> error `Codex login completed, but Ref could not resolve the account email.`
 5. Persists `CodexManagedAccount` into `codexManagedAccounts` AND **sets it as the selected account** for its runtime (`activeCodexManagedAccountId` for host, `...IdsByRuntime`) (`:216-243`). Does not de-duplicate by email (two workspaces under one email are legitimate; hence the id-suffix disambiguation).
 6. Rollback on failure: settings restored, runtime home resynced, managed home deleted unless "proof" the login finished (`removeUnlessUnproven`).
 7. Quota refresh of outgoing account starts in background.
@@ -320,7 +322,7 @@ Errors: toast title `Codex account update failed.`, description cleaned: timeout
 | Select (`select:<id>` / `select:system`) | writes `activeCodexManagedAccountId(+IdsByRuntime)`; launch home resolves per section 6; no toast on success | `M/codex-accounts/account-management/codex-account-selection.ts:75-156` |
 | Remove (`remove:<id>`) | deletes the managed home (session history + MCP logins inside); if selected falls back to System default | `codex-account-selection.ts`, dialog 3.4 |
 
-How a Codex session picks the account: launch asks `prepareForCodexLaunch`; a managed host account returns its own `<userData>/codex-accounts/<uuid>/home` (set as `CODEX_HOME`); System default returns `null` so `CODEX_HOME` is left uninjected (the user's real `~/.codex`); legacy fallback is the shared `<userData>/codex-runtime-home/home`. (`runtime-home-service-launch.ts:38-82`, `runtime-home-service-paths.ts`) Codex chats (structured sessions) follow the CURRENT selection on their next message; terminals keep the home they launched with (`docs/site/content/docs/agents/codex-hot-swap.mdx`). Cross-account history sharing is a setting `codexShareHistoryAcrossAccounts` (absent = on) (`SH/global-settings-types.ts:384`); no UI for it in this pane at v1.4.259 (UNCONFIRMED where, if anywhere, it is exposed).
+How a Codex session picks the account: launch asks `prepareForCodexLaunch`; a managed host account returns its own `<userData>/codex-accounts/<uuid>/home` (set as `CODEX_HOME`); System default returns `null` so `CODEX_HOME` is left uninjected (the user's real `~/.codex`); legacy fallback is the shared `<userData>/codex-runtime-home/home`. (`runtime-home-service-launch.ts:38-82`, `runtime-home-service-paths.ts`) Codex chats (structured sessions) follow the CURRENT selection on their next message; terminals keep the home they launched with (`docs/site/content/docs/agents/codex-hot-swap.mdx`). Cross-account history sharing is a setting `codexShareHistoryAcrossAccounts` (absent = on) (`SH/global-settings-types.ts:384`); no UI for it in this pane at the baseline release (UNCONFIRMED where, if anywhere, it is exposed).
 
 ### 5.7 Claude: running terminals after a switch
 
@@ -345,7 +347,7 @@ After add, select (when the active id changed), re-auth of the active account, o
 
 Notices are restored after app restart for daemon PTYs that kept old env (`markRestoredStaleCodexSessionsForRestart`, `codex-session-restart.ts:219`). Dismiss also forgets the persisted pane record (`codexAccounts.forgetStalePanes`).
 
-### 5.9 Remote Orca Server scope
+### 5.9 Remote Ref Server scope
 
 When the settings host scope is a remote environment (`isRemoteAccountScope`): rosters, add, select, remove run on the SERVER; local settings untouched (`accounts-pane-account-actions.ts:71-75,174-176`).
 
@@ -379,11 +381,11 @@ When the settings host scope is a remote environment (`isRemoteAccountScope`): r
 | 6 | Antigravity chat sign-in | Separate sign-in from `agy`; opens Settings > AI Provider Accounts > Antigravity. Strings `Starting sign-in...`, `Finishing sign-in...` | `src/renderer/src/components/provider-accounts/open-antigravity-sign-in-settings.ts` |
 | 7 | Usage error text | `The selected Claude account needs you to sign in again. Open Settings > AI Provider Accounts, or choose System default.` | `SB/usage-error-copy.ts:201` |
 | 8 | Mobile app | Screen title `Accounts`, header action `Refresh accounts`; sections include `System default`, accounts, `Other agents`; switch failure toast `Could not switch account`; `Host not found`; footer `Add or re-authenticate accounts from desktop Settings -> Accounts.`; confirm `Use reset`. | `mobile/src/accounts/MobileAccountsScreen.tsx:127,153,200,273,307,315,356,367` |
-| 9 | CLI | `orca account add|list|select|rm` (section 8) | `src/cli/specs/account.ts` |
+| 9 | CLI | `ref account add|list|select|rm` (section 8) | `src/cli/specs/account.ts` |
 | 10 | Feature wall card | `UsageAccountsCard` in onboarding/feature wall | `src/renderer/src/components/feature-wall/agents-orchestration/UsageAccountsCard.tsx` |
 | 11 | AI Vault sidebar | Account directory index (native + saved) | `src/renderer/src/components/right-sidebar/ai-vault/accounts/` |
 
-NOT found in v1.4.259 source (grep of `claudeManagedAccounts|codexManagedAccounts|claudeAccounts.|codexAccounts.|AccountsState` in renderer): a command-palette entry for accounts, an account picker in the workspace-creation dialog, or an account item in a session/tab context menu. Absence is UNCONFIRMED (a different identifier could exist).
+NOT found in the baseline release source (grep of `claudeManagedAccounts|codexManagedAccounts|claudeAccounts.|codexAccounts.|AccountsState` in renderer): a command-palette entry for accounts, an account picker in the workspace-creation dialog, or an account item in a session/tab context menu. Absence is UNCONFIRMED (a different identifier could exist).
 
 All deep links funnel through `openSettingsTarget({pane:'accounts', repoId:null, sectionId:'accounts-claude'|'accounts-codex', [hostScope, intent:'native-accounts']})` then `openSettingsPage()` (`SB/use-status-bar-controller.ts`, `SB/CodexSwitcherMenu.tsx` tail). Section ids come from `A/accounts-search.ts:7-13`.
 
@@ -425,40 +427,40 @@ CodexSystemDefaultIdentity {hasAuth, authKind: 'oauth'|'api-key'|'none', email, 
 
 `needsSignIn` is computed (folder holds no login). `activeAccountId === null` means System default. Credentials/tokens are NEVER in settings; they live inside the vendor CLI's own folder.
 
-### 7.3 Disk layout (Windows example; `<userData>` = `%APPDATA%\orca` in this install)
+### 7.3 Disk layout (Windows example; `<userData>` = `%APPDATA%\ref` in this install)
 
 | Path | Contents | Cite |
 |---|---|---|
 | `<userData>/claude-profiles/<uuid>/home/` | the account's `CLAUDE_CONFIG_DIR` (vendor files) | `claude-profile-paths.ts:63` |
-| `<userData>/claude-profiles/<uuid>/profile.json`, `settings-sync.json` | Orca bookkeeping (seen in dir listing; contents not opened) | listing only |
+| `<userData>/claude-profiles/<uuid>/profile.json`, `settings-sync.json` | Reference-app bookkeeping (seen in dir listing; contents not opened) | listing only |
 | `<userData>/claude-profiles/selected-host` | pointer file; absolute path of the selected home, empty = System default | `claude-profile-router.ts:74` |
 | `<userData>/claude-accounts/`, `claude-runtime-auth/`, `claude-observed-config-dirs.json` | legacy/auxiliary (copy-based switching era, observed config dirs) | listing only, UNCONFIRMED semantics |
-| `<userData>/codex-accounts/<uuid>/home/` (+ `.orca-managed-home`) | the account's `CODEX_HOME` | `codex-managed-home-path.ts:37-41,102-108` |
+| `<userData>/codex-accounts/<uuid>/home/` (+ `.ref-managed-home`) | the account's `CODEX_HOME` | `codex-managed-home-path.ts:37-41,102-108` |
 | `<userData>/codex-runtime-home/{home, migration-v1.json, shared-runtime-auth-provenance.json, system-default-auth.json, trust-grant-ledger.json}` | shared legacy runtime home + bookkeeping | `runtime-home-service-paths.ts`, listing |
 | `<userData>/codex-pane-accounts.json` | persisted pane -> launch account records (used to restore restart notices) | listing; purpose inferred from `forgetStalePanes` |
-| `<userData>/profiles/local-default/orca-data.json` | the settings store holding the keys in 7.1 | listing only, UNCONFIRMED exact nesting |
+| `<userData>/profiles/local-default/ref-data.json` | the settings store holding the keys in 7.1 | listing only, UNCONFIRMED exact nesting |
 
 ### 7.4 How each CLI is pointed at an account
 
 | Provider | Per-account mechanism | System default |
 |---|---|---|
-| Claude | env `CLAUDE_CONFIG_DIR=<userData>/claude-profiles/<uuid>/home` (+ `ORCA_CLAUDE_INJECTED_CONFIG_DIR` same value, `ORCA_CLAUDE_PROFILE_POINTER`, `ORCA_CLAUDE_USER_CONFIG_DIR`) resolved by the pane's `claude` shell function from `selected-host` at each invocation | pointer empty: restore `ORCA_CLAUDE_USER_CONFIG_DIR` or unset `CLAUDE_CONFIG_DIR` |
+| Claude | env `CLAUDE_CONFIG_DIR=<userData>/claude-profiles/<uuid>/home` (+ `REF_CLAUDE_INJECTED_CONFIG_DIR` same value, `REF_CLAUDE_PROFILE_POINTER`, `REF_CLAUDE_USER_CONFIG_DIR`) resolved by the pane's `claude` shell function from `selected-host` at each invocation | pointer empty: restore `REF_CLAUDE_USER_CONFIG_DIR` or unset `CLAUDE_CONFIG_DIR` |
 | Codex | env `CODEX_HOME=<userData>/codex-accounts/<uuid>/home` fixed at launch | `CODEX_HOME` not injected (`~/.codex`) |
 | OpenCode / Devin | private XDG dirs per managed profile (opencode 2: `opencode auth login --standalone`; devin: `devin auth login --force-manual-token-flow`) | system login unchanged |
 | Antigravity | writes the chosen saved login into `agy`'s own credential store; verifies `agy` reports it | none ("Antigravity has no system default" for select) |
 
 ---
 
-## 8. CLI parity (`orca account ...`)
+## 8. CLI parity (`ref account ...`)
 
 Cite `src/cli/specs/account.ts:5-70`.
 
 | Command | Usage | Notes |
 |---|---|---|
-| add | `orca account add [--agent claude|codex|opencode|devin] [--label <name>] [--integration <id>] [--method <id>] [--answer <key=value>]... [--json]` | default agent `claude`; runs `claude login` / `codex login` in THIS terminal; Codex uses device authorization; Antigravity not addable here (save from `agy` login in Settings) |
-| list | `orca account list [--agent claude|codex|opencode|devin|antigravity] [--json]` | `system` = the provider's own login |
-| select | `orca account select --agent <a> --account <id|email|label|system>` | email shared by several accounts is refused, pass the id; applies to launches after it |
-| rm / remove | `orca account rm --agent <a> --account <id|email|label>` | destructive; deletes saved credentials (and OpenCode/Devin conversation data); stop its agents first; System credentials never removed |
+| add | `ref account add [--agent claude|codex|opencode|devin] [--label <name>] [--integration <id>] [--method <id>] [--answer <key=value>]... [--json]` | default agent `claude`; runs `claude login` / `codex login` in THIS terminal; Codex uses device authorization; Antigravity not addable here (save from `agy` login in Settings) |
+| list | `ref account list [--agent claude|codex|opencode|devin|antigravity] [--json]` | `system` = the provider's own login |
+| select | `ref account select --agent <a> --account <id|email|label|system>` | email shared by several accounts is refused, pass the id; applies to launches after it |
+| rm / remove | `ref account rm --agent <a> --account <id|email|label>` | destructive; deletes saved credentials (and OpenCode/Devin conversation data); stop its agents first; System credentials never removed |
 
 ---
 
@@ -471,12 +473,12 @@ Cite `src/cli/specs/account.ts:5-70`.
 | Codex action failed | toast.error | title `Codex account update failed.` + cleaned message |
 | User cancelled sign-in | none | silent (matches `Claude sign-in was cancelled.` / Codex cancelled constant) |
 | Claude sign-in generic | description | `Claude sign-in failed. Please try again.` |
-| Folder in use on remove | description | `Orca couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again.` |
+| Folder in use on remove | description | `Ref couldn't delete this Claude account's folder. Quit any Claude running in this account, then remove it again.` |
 | Select broken Claude account | description | `Sign in to this Claude account again before selecting it.` |
 | Duplicate Claude | description | `This Claude account is already added.` |
 | Codex timeout | description | `Codex sign-in took too long to finish. Please try again.` |
 | Codex gateway | description | `Codex sign-in is temporarily unavailable. Please try again in a minute.` |
-| Codex no email | description | `Codex login completed, but Orca could not resolve the account email.` |
+| Codex no email | description | `Codex login completed, but Ref could not resolve the account email.` |
 | Remote cancel too early | toast | `Could not reach the server to cancel yet.` |
 | Account location save | inline | `Account location could not be saved. Try again.` |
 | Empty Claude/Codex roster | dashed box | section 3.2 / 3.3 |
@@ -498,16 +500,16 @@ Cite `src/cli/specs/account.ts:5-70`.
 
 ---
 
-## 11. Deltas in main HEAD (`787138074a`, newer than the installed build)
+## 11. Deltas in main HEAD (newer than the installed build)
 
 Cite HEAD files under `src/renderer/src/components/settings/accounts/`.
 
 | Change | Detail |
 |---|---|
-| Rename | Per-row ghost button `Rename` (`account-rename-button.tsx:47`) opens dialog: title `Rename account`, description `Only the name Orca shows changes. Leave it blank to show {email}.`, label `Display name`, buttons `Reset to default`, `Cancel`, `Save` (`account-rename-dialog.tsx:48-89`). Stored in `managedAccountDisplayNames`. Row title becomes the display name and the email moves to line 2 ("a named row keeps its sign-in email visible", `claude/accounts-pane-claude-account-row.tsx:57-60`). |
+| Rename | Per-row ghost button `Rename` (`account-rename-button.tsx:47`) opens dialog: title `Rename account`, description `Only the name Ref shows changes. Leave it blank to show {email}.`, label `Display name`, buttons `Reset to default`, `Cancel`, `Save` (`account-rename-dialog.tsx:48-89`). Stored in `managedAccountDisplayNames`. Row title becomes the display name and the email moves to line 2 ("a named row keeps its sign-in email visible", `claude/accounts-pane-claude-account-row.tsx:57-60`). |
 | Plan labels | Claude row line 2 = `joinAccountDetails([organizationName, plan, namedEmail, timestamp])` using observed plan (`getObservedAccountPlan`, `claude-account-row.tsx:58,119-131`). |
 | Claude row split | Row extracted to `claude/accounts-pane-claude-account-row.tsx`. |
-| Remove copy | Claude: `Orca deletes this account's own Claude folder and the sign-in saved in it on {host}. Your System default login and chat history shared with it stay. If it is selected, the next Claude you start uses System default.` Codex: `Orca deletes this account's Codex folder on {host}, including its sign-in, MCP logins and any Codex history stored only in that folder. This cannot be undone. If it is selected, the next Codex you start uses System default.` |
+| Remove copy | Claude: `Ref deletes this account's own Claude folder and the sign-in saved in it on {host}. Your System default login and chat history shared with it stay. If it is selected, the next Claude you start uses System default.` Codex: `Ref deletes this account's Codex folder on {host}, including its sign-in, MCP logins and any Codex history stored only in that folder. This cannot be undone. If it is selected, the next Codex you start uses System default.` |
 
 ---
 
@@ -521,8 +523,8 @@ Cite HEAD files under `src/renderer/src/components/settings/accounts/`.
 | Whether the Windows Codex login console window is visible | not run; spawn uses `cmd /c start /wait powershell -EncodedCommand ...` with `windowsHide:true` (`SH/windows-interactive-login-spawn.ts:42-56`) |
 | Conditions under which Claude auth env vars are stripped | list read, condition (`stripAuthEnv`) not traced |
 | Claude shared-history mechanism between account folders | files named, not read |
-| Exact persisted nesting of settings in `orca-data.json` | file not opened (may hold credentials/other data) |
+| Exact persisted nesting of settings in `ref-data.json` | file not opened (may hold credentials/other data) |
 | `getCodexAccountAuthWarning` thresholds | not read line by line |
 | Command palette / workspace-create / session-menu account entries | grep found none; absence not proven |
-| Whether Rename shipped in a release after 1.4.261 | HEAD only as of 2026-11-17 |
+| Whether Rename shipped in a release after the next release | HEAD only as of 2026-11-17 |
 | Mobile accounts screen layout beyond strings | only strings extracted |

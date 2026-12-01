@@ -51,7 +51,7 @@ sections 4–7, 9–12, 17 (`~/.claude/dossiers/agent-console/2026-11-16-impleme
 
 | Item | Where | What happens today |
 |---|---|---|
-| 1 First message | `ui/src/features/create/CreateWorktreeDialog.tsx:321`; `ui/src/bindings/CreateSessionInput.ts:5` | No prompt field (an Orca-parity decision of 16/11, DESIGN.md "No prompt box"). Agent ready = `Inbound::Models` in `sessions/runtime_chat/mod.rs:1546`. Queued sends exist (`sessions/queue.rs`, `queued_messages`; at-most-once marker `team.sending:<id>`, `queue.rs:113-147`). |
+| 1 First message | `ui/src/features/create/CreateWorktreeDialog.tsx:321`; `ui/src/bindings/CreateSessionInput.ts:5` | No prompt field (a reference-parity decision of 16/11, DESIGN.md "No prompt box"). Agent ready = `Inbound::Models` in `sessions/runtime_chat/mod.rs:1546`. Queued sends exist (`sessions/queue.rs`, `queued_messages`; at-most-once marker `team.sending:<id>`, `queue.rs:113-147`). |
 | 2 Create steps | `CreateWorktreeDialog.tsx:372-374` | Only "Đang tạo…" on the button. |
 | 3 Clone | `crates/ac-core/src/projects.rs:295`; `git/mod.rs:261-302`; `AddProjectDialog.tsx:81`, `:214` | `git clone` blocks in `wait_with_output`: no progress, no cancel, no timeout; the button says "Đang clone…". |
 | 4 History, Codex commands | `ui/src/features/chat/Composer.tsx:191-195`; `state/commands.ts`; PROTOCOLS.md:183-196 | ↑ only moves a menu highlight. Codex has no slash list; the composer shows a hint. |
