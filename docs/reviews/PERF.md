@@ -1021,3 +1021,19 @@ above) and needs its own decision.
   is and make the grouping robust to a repeated id (UI only, test first); (2) make the fake agent stamp its tool ids per replay (a test binary;
   `tools/e2e-soak.mjs` stays byte-identical, but the instrument's data changes, so the baselines would be taken after it); (3) both. A pass
   reached by (1) alone says nothing about real use with unique ids, and PERF.md must say so.
+
+### How the load is driven, and what that means for the budgets (read from the harness and its runs)
+
+- The harness polls every 250 ms: `settings_get` and `sessions_list` together, then it sends "Go on." to every chat that has been
+  `waiting_input` for at least 250 ms (`tools/e2e-soak.mjs`, the `m.poll` loop). A chat can start at most four turns a second, and the
+  next turn waits for the poll's answers, which a saturated window delays. The load is closed: the window sets its own pace.
+- Measured in the runs I have (`raw.page[].turns`): the full load ran 5.8 turns a second in the profiled soak (3 454 turns in 10 minutes,
+  0.58 a second for each of ten chats) and 6.1 in the 3-minute run of 03:00; the light run (3 chats, 1 terminal) ran 3.9 (1.3 a chat).
+  The cap is 40 a second for ten chats, so the saturated window holds the load at about 15% of it.
+- Consequence (believed): a faster window is given a heavier load until the cap, or the core, is reached. The five budgets are a test of
+  capacity, not of a fixed load. Making each function a little cheaper moves the equilibrium and the window saturates again; only a cost
+  per event that falls by a large factor, as batching does by sharing one flush between the events of a bridge flush, can hold the frame
+  median under a load that rises to its cap.
+- Believed, to be confirmed by the counts retry: the profile saw 4.6 `transcript-appended` a second although about 6 turns of some 40 rows
+  ran each second, so the rows of sessions the window does not show are not delivered (the core defers them: Review Focus 4), and the
+  91 `session-changed` a second are about 15 for each turn.
