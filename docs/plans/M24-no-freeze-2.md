@@ -1,0 +1,279 @@
+# M24 — Chống đơ đợt 2 (No-freeze round 2) Implementation Plan
+
+The user reopened the speed side of M21 on 01/12/2026: a competing desktop app freezes too much, and Termplex must be
+optimised to beat it. M21-T10b's 60-minute freeze soak missed five S-RS-11 budgets. The user accepted those misses on
+30/11/2026 so that M21 could close, and has now taken that back. This milestone measures them again on the new machine,
+finds what the window spends its time on under the freeze load, and fixes it one step at a time until the five budgets
+hold and no other number is worse. It adds no feature, and it runs before M22 (the first release).
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
+
+**Source:** the user, 01/12/2026 about 17:15, and the CEO's brief of 17:20 (dossier `work/no-freeze-round2-brief.md`).
+The competing app is never named in this repo, and no number about it is written here.
+
+**Goal:**
+- **The five missed budgets hold** in the 60-minute freeze soak (table below).
+- **Nothing else gets worse:** terminal p95, Send max and Switch max stay within their budgets, no IPC answer takes over
+  2 s, no emit fails, and the 20-minute soak shows no growth that T10b did not show.
+- **How:** less work per event in the window (lane U), and shorter waits in the core for `settings_get` and
+  `sessions_list` (lane R). A budget is never raised and the load is never lowered.
+
+**Budgets** (`docs/reviews/PERF.md` "M21 budgets", unchanged; T10b is the old machine, so only T01's own baseline judges
+"not worse"):
+
+| Statistic (harness key) | Budget | M21-T10b, 60 min, old machine |
+|---|---:|---:|
+| Composer keys at or over 16 ms (`composer.fraction`) | under 5% | 100% (300 of 300) |
+| Streaming frame median, ms (`frames.median`) | 17 | 104.4 |
+| Agent text p95, ms (`agent.p95`) | 50 | 94.0 |
+| `settings_get` p95, ms | 100 | 554.4 |
+| `sessions_list` p95, ms | 100 | 615.0 |
+| Terminal key p95, ms (must stay) | 50 | 33.7 |
+| Send max, ms (must stay) | 100 | 5.0 |
+| Switch max, ms (must stay) | 300 | 160.1 |
+| IPC answers over 2 s, failed emits (must stay) | 0, 0 | 0, 0 |
+
+**Done criteria:**
+- **T10:** `MODE=freeze MINUTES=60 CHECK=1 BASELINE=<T01 baseline.json> node tools/e2e-soak.mjs` on the final release
+  build exits 0, with the harness and the judge unchanged since T01 (same SHA-256). Every number is at or under its
+  budget and at or under the worst of the three T01 baseline runs. `MODE=soak MINUTES=20` shows no growth beyond T10b's.
+- **Each fix** has a test that failed first for the stated reason, named with `S-RS-11`; `npm run check` is green and
+  `node scripts/traceability.mjs --check` passes.
+- **A budget that still misses** is written in PERF.md with its number, its idle floor (T01) and its cause, then goes to
+  the user for a decision. It is never accepted silently, and never by raising the budget.
+
+## Method
+
+1. **Calibrate (T01).** Build main's release E2E app on this machine. Measure the idle floor of every budget statistic,
+   then three 10-minute freeze soaks. A budget below its floor cannot be met by any code change, so it is found first.
+2. **Profile (T02).** A CPU profile of the window under the freeze load, 15–20 s, with the ten largest self-time costs
+   and the share of the main thread that is busy. For the two IPC statistics, split the answer time into the window's
+   own queue and the core's time (lane R supplies the core side).
+3. **Fix in small steps (T03–T09).** Each step takes one cost from T02, has a test that fails first, and is measured
+   against the same-hour baseline. A step that does not move its statistic by more than the spread of the three baseline
+   runs is reverted, not merged.
+4. **Verify (T10).** The 60-minute freeze soak and the 20-minute soak with the unchanged judge.
+
+**One instrument.** Every number in this milestone comes from the same one:
+- `tools/e2e-soak.mjs` is **not edited**. Its SHA-256 is written next to every result. A harness bug is its own task,
+  proved by a test, and the three baseline runs are repeated after it.
+- The load is `MODE=freeze CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`, the fake agent only, terminal GPU off, a release build
+  with embedded assets, identifier `com.agentconsole.e2e`, CDP 9333, and its own fixture profile (M21-T10a, PERF.md).
+- **Same hour.** Soaks drift with the time of day, so a build under test is compared with main in alternating runs
+  (main, build, main, build), each from its own exe copy.
+- **Window state.** Each run records `document.visibilityState`, `document.hasFocus()`, `devicePixelRatio` and the
+  display's refresh rate before and after. A run whose window was not visible is invalid. This machine's display is
+  144 Hz; the old one was probably 60 Hz (its light-load frame median was 16.7 ms, unverified), so a frame number from
+  the old machine says nothing here.
+- **Evidence.** The raw JSON of every run and its SHA-256 stay in the dossier. PERF.md carries the tables.
+- **Process hygiene.** The wrapper starts the app itself, records the PID and its birth time, stops only that tree,
+  and never prints a process command line.
+
+## Machine and slots
+
+This machine has 14 cores (20 threads), 15.6 GB of RAM and a 144 Hz display, and other agent sessions run on it.
+A freeze soak runs ten fake agents, up to four terminals and a WebView (about 1.5 GB), so it takes an **exclusive slot**:
+no gate, no other heavy job, a fresh `mem_ok.sh 8`, and the disk floors of the BOARD. Rust builds use
+`CARGO_TARGET_DIR=D:/ac-targets/w1`, `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_RELEASE_DEBUG=0` and four jobs.
+
+| Job | Machine time (estimate) |
+|---|---|
+| Cold release build of the app and the fake agent (T01) | 20–30 min |
+| Seed the E2E profile (a release test build, once) | 10–15 min |
+| Idle floor and one 3-minute light run | 10 min |
+| Three baseline soaks, 10 min each plus start and stop | 40 min |
+| Profile run (T02) | 15 min |
+| One fix step: UI rebuild, then two alternating pairs of 3-minute runs | 25 min |
+| Closing soaks (T10): 60 + 20 minutes and two builds | 100 min |
+
+A UI-only step rebuilds only the app crate: the UI is embedded at compile time, the dependencies stay cached.
+
+## Global Constraints
+
+- AGENTS.md applies in full: test first and red by assertion (a compile or import error is not a red); exact names;
+  `t()` with vi and en keys for any string; ts-rs for every IPC type; a FakeApi implementation for every new command;
+  `ac-core` without tauri; `PathBuf` only.
+- **No new dependency.** ARCHITECTURE §1 is unchanged. Node's own `node:module` `SourceMap` reads source maps.
+- **No real CLI, no WSL, no SSH.** The fake agent only. The E2E identifier only: `%APPDATA%/com.agentconsole.app` is
+  never touched, and the E2E app never runs against the user's data.
+- **No visible change.** The open chat still shows streamed text within 50 ms, hidden work is deferred and never
+  dropped, and nothing the user can see or hear changes. A step that cannot keep this stops and asks.
+- **Never slower.** A step also measures the statistics it does not target; one that gets worse than the baseline's
+  worst run is rejected.
+- **One cost per step,** at most three files, and one commit each for the red test, the change and the PERF.md line.
+- **Heavy jobs follow the BOARD rules:** a START line after `mem_ok.sh 8` and a disk check, an END line with the exit
+  code and the raw log, at most two heavy jobs at once, none while a CEO gate runs.
+- No competitor's name appears in the app, the README or the repo docs, and no number about a competitor.
+
+## Review Focus
+
+1. **The instrument did not move.** `tools/e2e-soak.mjs` has the same SHA-256 in every result; the judge and
+   `FREEZE_LIMITS` are the same; each run states its window state, refresh rate and the hour it ran in.
+2. **Every number is traceable.** A PERF.md figure comes from a raw JSON in the dossier, from this machine, and is
+   compared only with a run of the same hour.
+3. **Each fix is earned.** Its red test names a real cost from T02, it moves the targeted statistic by more than the
+   baseline spread, and no other statistic is worse.
+4. **Deferred, never dropped.** When a session that was not visible becomes visible, its transcript, draft, unread
+   count, needs-you state, notification and resync behaviour are exactly what they were (S-RS-1, S-UX-*, S-CH-*).
+5. **Honest end.** A budget that misses is reported with its floor and cause, not hidden.
+
+## Lanes and order
+
+| Task | Lane | Goal | Depends | Flags |
+|---|---|---|---|---|
+| T00 | L | Docs: this plan, ROADMAP, the S-RS-11 note in SPEC, TRACEABILITY gap line | – | – |
+| T01 | U | Release E2E build, E2E profile, idle floor, light run, three baseline soaks | T00, M20-T12 merged | slot |
+| T02 | U | CPU profile of the window under the freeze load, ranked costs, IPC split | T01 | slot |
+| T03–T09 | U, R | Fix steps from T02's ranked costs, added to this plan one docs commit each | T02, CEO OK | slot |
+| T10 | U | Closing soaks: 60-minute freeze, 20-minute soak | fix steps | slot |
+| T11 | L | Close: SPEC, TRACEABILITY, ROADMAP, PERF, IDEAS, M22-T03 note | T10 | – |
+
+Lane U owns `ui/` and the instrument. Lane R owns `crates/` and `src-tauri/`: it measures `settings_get` and
+`sessions_list` on the same instrument (the IPC queue, the database connection lock, event flooding), and adds its fix
+tasks here in the same way. Both lanes read T01's baseline; neither edits the other's files.
+
+## Candidate causes (beliefs from reading the code, not proofs; T02 confirms or strikes each)
+
+1. **O(sessions) work for every session change.** `useSessions.upsert` copies the whole `byId` map
+   (`ui/src/state/sessions.ts:72`), and whole-map subscribers redo O(N) work each time: `Sidebar.tsx` (`Object.values`,
+   team counts, the sorted list), `StatusBar.tsx` (`sessionCounts`), `NeedsQueue.tsx` (`needsCount` on every render),
+   and also `SplitView`, `DetailsPane` and `HostsSection`. The profile holds 500+ sessions, and ten streaming sessions
+   change all the time.
+2. **The open chat renders per event, not per frame.** `transcript-appended` appends row by row
+   (`ui/src/state/wire.ts:87`, `ui/src/state/transcript.ts:234`); `Transcript.tsx` reads the whole item list.
+3. **Work for sessions nobody looks at.** Deltas, rows and session changes of the nine hidden chats pass the same
+   stores; `wire.ts` joins and publishes the drafts of every session each frame.
+4. **Event delivery.** One window message per row, about 500 a second under the freeze load (an estimate: T10b made
+   41 974 sends in an hour, each a turn of about 45 rows; IDEAS has one batched `transcript-appended` event). Each
+   message is parsed and dispatched on the main thread.
+5. **Terminals.** Three flooding terminals parse into xterm while hidden; flow control exists (M21-T04b) but the parse
+   cost stays on the main thread.
+6. **The probes' own cost.** `sessions_list` returns about 340 KB for 500 sessions, four times a second. Part of the
+   budget by definition; a smaller answer is a lane R step.
+7. **Garbage collection** from the copies in 1–3.
+
+## Tasks
+
+### Task M24-T00 (L): Docs
+
+**Files:** `docs/plans/M24-no-freeze-2.md` (this file), `docs/plans/ROADMAP.md` (the M24 row, its section, M22's
+dependency), `docs/product/SPEC.md` (§27 status and S-RS-11), `docs/product/TRACEABILITY.md` (the S-RS-11 gap line and
+the regenerated table).
+
+- [ ] The plan is written and reviewed by the CEO. No code before its OK.
+- [ ] ROADMAP: the M24 row, the "M24 — Chống đơ đợt 2" section, M22 now depends on M24.
+- [ ] SPEC §27: a status note that S-RS-11 is reopened, and the S-RS-11 item names M24.
+- [ ] TRACEABILITY: the S-RS-11 accepted-gap line says it is reopened; `node scripts/traceability.mjs`, then `--check`.
+
+### Task M24-T01 (U): Release build, idle floor and baseline on this machine
+
+**Files:** `tools/e2e-profile.mjs` (new, `MODE=floor`; T02 adds `MODE=profile`), `docs/reviews/PERF.md` ("M24 baseline,
+this machine"). No product code.
+
+**Depends:** T00 approved, M20-T12 merged (the build is main's), and an exclusive slot per job.
+
+**Interfaces:** `node tools/e2e-profile.mjs --self-test` checks the pure parts (statistics, the profile aggregation of
+T02) without an app, as `tools/e2e-soak.mjs --self-test` does. `MODE=floor OUT=<json> FAKE=<fake-agent.exe>
+FOLDER=<empty folder> LOG_DIR=<E2E logs>` needs the E2E app on CDP 9333, with no load.
+
+- [ ] **Floor tool, test first.** `--self-test` fails for the stated reason (a missing statistic), then passes.
+- [ ] **Build** from main in a worktree: `npm --prefix ui ci`, `npm --prefix ui run build`, then
+  `cargo build --release -p agent-console --features tauri/custom-protocol` with the E2E `TAURI_CONFIG` of PERF.md
+  Method, and `cargo build --release -p ac-core --bin fake-agent`. Copy both exes to `D:/ac-targets/w1/exe-main/`.
+  Record the SHA-256 of both exes and of `tools/e2e-soak.mjs`.
+- [ ] **E2E profile:** `perf_seed_app_data` (`crates/ac-core/tests/perf_budget.rs`) into the E2E identifier's data
+  folder, with fixture folders for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the project folder. Check the session count and
+  the 5 000-event transcript.
+- [ ] **Idle floor:** the app up, ten chats asleep, nothing streaming. rAF interval (n ≥ 600), 100 composer keys with the
+  harness's Event Timing settings (threshold 16 ms, 8 ms granularity), 30 quiet-terminal echoes, `settings_get` and
+  `sessions_list` (n ≥ 100 each), 10 Send clicks. Also `visibilityState`, focus, refresh rate. Written as a PERF.md
+  table. A budget at or below its floor is flagged here, before any fix.
+- [ ] **Light run:** one 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1` without `CHECK` (the M22-T03 light load), for
+  context.
+- [ ] **Baseline:** three 10-minute `MODE=freeze` soaks on the unchanged harness, one app start each, back to back in one
+  slot, judged by `judge3.js`. `baseline.json` is `{ "runs": [run1, run2, run3] }`. The CEO's resource sampler
+  (responding flag, working set, CPU every 2 s) runs beside each run if asked.
+- [ ] PERF.md "M24 baseline, this machine": the statistics of PERF.md's M21 table, the floor table, the hour of each run,
+  the SHA-256 values and the spread (max − min) of each statistic.
+
+**Verify:** each run has `complete: true` and no errors, `node tools/e2e-soak.mjs --self-test` passes, the dossier holds
+the raw files, and no owned process survives.
+
+### Task M24-T02 (U): CPU profile and attribution
+
+**Files:** `tools/e2e-profile.mjs` (`MODE=profile`), `docs/reviews/PERF.md` ("M24 profile"). No product code.
+
+**Depends:** T01.
+
+**Interfaces:** `MODE=profile AT=<s> SECONDS=<n> OUT=<json> [MAP_DIR=<ui/dist>]` attaches to the running E2E app during a
+freeze soak, at second `AT`, in a gap between the harness's probe windows (about 30–200 s, 270–400 s and 490–600 s of a
+10-minute run). The profile run is excluded from every baseline.
+
+- [ ] **Aggregation, test first.** `--self-test` feeds a small `Profiler` result and checks the self-time ranking, the
+  merge by function and line, and the busy share.
+- [ ] **Profile build:** the same source as the baseline with source maps (`npm --prefix ui run build -- --sourcemap`),
+  its own exe copy, never used for a judged run.
+- [ ] **Capture, 15–20 s:**
+  - `Profiler` at a 200 µs sampling interval;
+  - `Performance.getMetrics` before and after (task, script, layout and style-recalculation time);
+  - a 4 ms timer's lateness (the main thread's queue);
+  - `long-animation-frame` entries with their scripts;
+  - events per second by name at the window (`session-changed`, `transcript-appended`, `assistant-delta`, …).
+- [ ] **Report:** the ten largest self-time costs, mapped to source files and lines, the share of the main thread that is
+  busy, and how the p95 of `settings_get` and `sessions_list` splits into the window's queue and the core's time.
+- [ ] **Ranked list:** each cost matched to a candidate cause above, or added as a new one, with the expected effect.
+  The CEO approves the list before any step is added.
+
+### Tasks M24-T03 to T09 (U, R): Fix steps
+
+Added to this plan after T02, as docs commits, one per step. Each step states:
+
+- the cost it removes (a T02 row and its self time), and the statistic it should move;
+- its files (at most three) and its test names, each marked `// S-RS-11`;
+- the sentence that no visible behaviour changes, with the invariants of Review Focus 4 it must keep;
+- the measurement: a same-hour alternating comparison with main, and the 10-minute run if the 3-minute one is close;
+- the commits: `test(M24-T0n)` red, the change, `docs(M24-T0n)` with its PERF.md line.
+
+The CEO approves a step's paragraph before its code. A step that fails its measurement is reverted and written in PERF.md
+as tried, with its numbers.
+
+### Task M24-T10 (U): Closing soaks
+
+**Files:** `docs/reviews/PERF.md` ("M24 closing measurements"). No product code.
+
+**Depends:** the fix steps merged, and a slot of about 100 minutes.
+
+- [ ] Release build of the final main. The harness and the judge have the SHA-256 recorded in T01.
+- [ ] `MODE=freeze MINUTES=60 CHECK=1 BASELINE=<T01 baseline.json>`, then `MODE=soak MINUTES=20` and one 3-minute
+  `CHECK=1` run (the shape M22-T03 uses).
+- [ ] PERF.md: the old machine's T10b, this machine's baseline and the final run in one table, with the refresh rate and
+  the floors beside them.
+- [ ] A budget that still misses: its number, floor and cause, and a HUMAN-NEEDED line for the user.
+
+### Task M24-T11 (L): Close the milestone
+
+- [ ] SPEC §27: S-RS-11 closed (or its new accepted gap, with the user's word); `docs/product/TRACEABILITY.md`: the old
+  S-RS-11 accepted-gap line removed, the id covered by the step tests; the generator and its `--check` pass.
+- [ ] ROADMAP ticks; M22-T03's NOTE of 30/11 replaced: under the freeze load the budgets now hold, so the 3-minute check
+  is judged against them.
+- [ ] `docs/ideas/IDEAS.md`: the "Speed | Profile the heavy freeze load" line is removed (done here).
+- [ ] `npm run check` is green.
+
+## Appendix A: files other work also touches
+
+| File or folder | Also touched by | Rule |
+|---|---|---|
+| `ui/src/state/{sessions,transcript,wire}.ts` | M20 tasks that read these stores | M24 steps stay small; whoever merges first wins, the other rebases |
+| `ui/src/features/{sidebar,statusbar,needs}/*` | M20-T19, T20, T21 (look) | M24 changes selectors and memoisation only, not markup or styles |
+| `ui/src/features/chat/Transcript.tsx` | M20 chat styling | the same |
+| `ui/src/features/terminal/*` | M20-T26 (wheel zoom) | the same |
+| `src-tauri/src/bridge.rs`, `crates/ac-core/src/sessions/*` | lane R only | lane U does not edit them |
+
+## Appendix B: questions for the CEO (proposals in brackets)
+
+1. **Numbering.** M24, with M22 depending on M24 in ROADMAP. [Yes.]
+2. **Idle floor first.** If a budget sits at or below its floor on this machine, it goes to the user at once with the
+   numbers, before any fix is spent on it. [Yes.]
+3. **A new tool file.** `tools/e2e-profile.mjs` is added; `tools/e2e-soak.mjs` stays byte-identical. [Yes.]
+4. **Slots.** The table above is the machine time I will ask for; builds and the seed test also need START lines. [OK?]
+5. **Fix steps** are appended to this file by docs commits that you review before code, lane R's included. [Yes.]
