@@ -407,11 +407,18 @@ export function installProbe(host = window) {
   const keyOf = (event, payload) => event === 'session-changed' ? payload?.id : payload?.session_id ?? payload?.lead_id ?? payload?.id ?? event;
   const comparable = new Set(['session-changed', 'queue-changed', 'settings-changed', 'projects-changed', 'usage-changed', 'team-changed', 'ledger-changed', 'commands-changed', 'models-changed']);
   const relaxed = (event, payload) => event === 'session-changed' && payload && typeof payload === 'object' ? JSON.stringify({ ...payload, updated_at: undefined }) : JSON.stringify(payload);
+  // A short fingerprint of a payload (length and a 32-bit FNV-1a): the rows the page hands back stay small, and equal payloads still compare equal.
+  const digest = text => {
+    const s = text === undefined ? '' : text;
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return `${s.length.toString(36)}.${(h >>> 0).toString(36)}`;
+  };
   const classify = arg => {
     if (arg && typeof arg === 'object' && typeof arg.event === 'string' && typeof arg.id === 'number' && 'payload' in arg) {
       const row = { event: arg.event, key: keyOf(arg.event, arg.payload) };
       if (comparable.has(arg.event)) {
-        row.strict = JSON.stringify(arg.payload); row.relaxed = relaxed(arg.event, arg.payload);
+        row.strict = digest(JSON.stringify(arg.payload)); row.relaxed = digest(relaxed(arg.event, arg.payload));
         if (arg.payload && typeof arg.payload === 'object') {
           // which top-level fields differ from the last event of the same key: '' means nothing at all changed
           const id = `${arg.event}|${row.key}`, before = previous.get(id);
@@ -1256,9 +1263,27 @@ async function profile() {
     out.captured_at = Date.now();
     await cdp.call('Profiler.start');
     await sleep(seconds * 1000);
+    // The counters first, and on disk before anything else: the counts run of 02/12 03:00 lost its CDP connection while the profile was
+    // being stopped, and the counts went with it.
+    const page = await cdp.evaluate(finishProbe);
+    const strict = messageRates(page.msgs.map(m => ({ event: m.event, key: m.key, payload: m.strict })), seconds);
+    const loose = messageRates(page.msgs.map(m => ({ event: m.event, key: m.key, payload: m.relaxed })), seconds);
+    for (const event of Object.keys(strict)) strict[event].noop_share_ignoring_updated_at = loose[event]?.noop_share ?? null;
+    const counted = {
+      lag: lagReport(page.lag), messages: strict, calls: callRates(page.calls, seconds),
+      channel: { count: page.channel.count, per_second: page.channel.count / seconds, bytes: page.channel.bytes, bytes_per_s: page.channel.bytes / seconds },
+      answers: { count: page.other, per_second: page.other / seconds },
+      changes: page.changes,
+      probe: { ms: page.probeMs, seconds },
+      long_tasks: page.longtask.length, long_animation_frames: page.loaf.length,
+      slowest_frames: [...page.loaf].sort((a, b) => b.duration - a.duration).slice(0, 5),
+    };
+    out.counted = counted;
+    out.raw = { page_messages: page.msgs.length, loaf: page.loaf.slice(0, 200), longtask: page.longtask.slice(0, 200) };
+    writeOut(env.OUT, out); // complete is still false: the CPU profile is not in yet
+    console.log(formatProfileReport({ seconds, entries: [], ...counted }));
     const { profile: cpu } = await cdp.call('Profiler.stop');
     const after = await cdp.call('Performance.getMetrics');
-    const page = await cdp.evaluate(finishProbe);
     await cdp.call('Profiler.disable');
     await cdp.call('Performance.disable');
     // 4. the analysis
@@ -1274,20 +1299,10 @@ async function profile() {
       }
     }
     const entries = times.entries.slice(0, 30).map(entry => ({ ...entry, original: originalLocation(entry, maps) }));
-    const strict = messageRates(page.msgs.map(m => ({ event: m.event, key: m.key, payload: m.strict })), seconds);
-    const loose = messageRates(page.msgs.map(m => ({ event: m.event, key: m.key, payload: m.relaxed })), seconds);
-    for (const event of Object.keys(strict)) strict[event].noop_share_ignoring_updated_at = loose[event]?.noop_share ?? null;
     out.report = {
       seconds, busy_share: times.busyShare, idle_ms: times.idleMs, gc_ms: times.gcMs, program_ms: times.programMs, script_ms: times.scriptMs, samples: times.samples,
-      entries, metrics: metricsDelta(before, after), lag: lagReport(page.lag), messages: strict, calls: callRates(page.calls, seconds),
-      channel: { count: page.channel.count, per_second: page.channel.count / seconds, bytes: page.channel.bytes, bytes_per_s: page.channel.bytes / seconds },
-      answers: { count: page.other, per_second: page.other / seconds },
-      changes: page.changes,
-      probe: { ms: page.probeMs, seconds },
-      long_tasks: page.longtask.length, long_animation_frames: page.loaf.length,
-      slowest_frames: [...page.loaf].sort((a, b) => b.duration - a.duration).slice(0, 5),
+      entries, metrics: metricsDelta(before, after), ...counted,
     };
-    out.raw = { page_messages: page.msgs.length, loaf: page.loaf.slice(0, 200), longtask: page.longtask.slice(0, 200) };
     out.profile = cpu;
     out.complete = true;
     writeOut(env.OUT, out);
