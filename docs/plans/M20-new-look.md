@@ -2202,6 +2202,132 @@ pub(crate) fn claude_state_settings() -> String;
 |---|---|---|
 | `settings.look24.stateGuessed` | đoán theo chữ terminal in ra | guessed from terminal output |
 
+### Task M20-T27 (U+R): The title bar becomes the session tab strip (phase 1 of "work like the reference")
+
+> USER ORDER (CEO 01/12 21:35, corrected 21:50; owner W3; after T26, before T19). The user: "make it like the reference, but ours is Rust and faster", and "also the other things like the reference, not only what I listed". The reference is another app: take its behaviour and its look, never its name or code, and keep its pictures out of the repo. The CEO reviews this text before any code.
+>
+> What the correction changes against the first draft:
+> - The tab behaviour (close, restore, keys) follows the reference, not defaults.
+> - The right side of the bar keeps only the window controls.
+> - State that must survive a restart lives in `ac-core`, through the Api, with a FakeApi in the same task; the page's storage is not used.
+> - The strip must not re-render on every agent event.
+
+**Goal (phase 1):** the sessions you opened are tabs in the title bar, with the reference's close and restore behaviour. The rest of the reference model is mapped below and listed as later phases; none of it is built here.
+**Depends:** T26 and T12 MERGED first (T26 and this task both edit `App.tsx`; T12 owns the Split view). The identity mocks (D1–D8, B3, B4) still show the old bar. This task is a user order after them, so T21 compares the title bar with the reference picture and everything else with the mocks.
+**Architecture:** a small `open_tabs` table in `ac-core` with two Api calls; one UI store that mirrors it; one strip in the title bar. Close reuses the Sleep flow that exists (S-SE-10). No dependency, no new setting.
+
+#### The reference model, mapped onto ours
+
+| Reference | Ours today | In this task |
+|---|---|---|
+| The **worktree** is the sidebar unit. **Each worktree owns its tabs** and its pane layout; switching worktree swaps them. | The **session** is the sidebar unit: one agent in one worktree (the Create dialog makes the worktree). | **Tab = session.** The strip lists the sessions you opened, from every project. |
+| A **tab holds one thing**: an agent or plain terminal, a diff, an editor file, a browser, a PR. | A session is a chat or a terminal. Diffs and files replace the chat (`useUi.viewer`). No browser or PR. | Session tabs only. |
+| **Tab groups**; drag a tab to a pane edge to split; boundaries are saved per worktree. | The Split view (T12) shows sessions side by side by state; the user arranges nothing. | Later (phase 4). |
+| **Closing a terminal tab ends the terminal and removes its saved history.** A running one asks first, offers "Sleep instead", and has "Don't ask again". | **Sleep** ends the agent process; the worktree and the transcript stay (S-CH-1). It asks first for a turn in flight, behind Settings › Chung "Cho ngủ agent đang chạy" (`general.confirm_close_running`: ask before putting an agent to sleep in the middle of a turn, S-SE-10). The core saves no scrollback across a restart today. | **× = Sleep, then the tab goes**, through the same flow and the same switch. A transcript is never removed. |
+| **Every launch restores** the open worktrees, tabs and splits, the focused tab and the scrollback. **Agents keep running across a quit**: a background daemon owns the PTYs. | Restart recovery re-launches agents and resumes their transcript (S-UB-4). Nothing remembers which sessions were open or which one was focused. | **Tabs, their order and the focused tab are saved in `ac-core` and restored.** Splits, scrollback and the background host are later (phases 4 to 6). |
+| Next / previous tab **Ctrl+Shift+] / [**; same type **Ctrl+Alt+] / [**; **Ctrl+Tab = previous recent tab**. | Ctrl+Tab and Ctrl+Shift+Tab leave a terminal (S-GL-6). | The first and the third. "Same type" waits for tab types. |
+| The bar: logo, ··· menu, sidebar toggle, back / forward, tabs, "+", Command, panel toggle, window controls. | Logo and name, search pill, needs pill, Settings, window controls. | Logo, tabs, "+", Command, window controls. The user wants the window controls alone on the right: the needs-you queue stays in the status bar (`<NeedsQueue trigger="ledger" />`) and Settings in the sidebar's footer, both already there. |
+| Agent tabs show a state glyph (spinner, amber question mark, green or red dot, grey dot) and unread. | `StateGlyph` with `statusVisual(session)` on cards. | The same glyph on the tab; an unread session's title is bold. |
+| A colour bar marks the focused tab. | The selected row is marked with the accent (DESIGN). | A 2 px accent bar under the selected tab. |
+
+#### Later phases (a new milestone; sizes in tasks of about a day; the CEO and the user settle the order)
+
+| # | Phase | Size | Notes |
+|---|---|---|---|
+| 1 | **Session tab strip** (this task) | M–L | Rust table + Api + FakeApi; strip; close = Sleep; restore of tabs and focus; the tab keys and the recent-tab order. |
+| 2 | **Bar and tab details** | M | Back / forward between visited sessions; ··· menu; sidebar toggle in the bar; tab context menu; pin; drag to reorder; the "+" omnibox that searches open tabs, files and agents. |
+| 3 | **Several tabs per session** (W4's R7a) | M–L | A session owns a list of tabs of four kinds: agent (chat or terminal), shell terminal, diff, file viewer. The diff and file viewers become tabs and replace `useUi.viewer`. "+" offers a new terminal, a new agent per kind, and shells; the strip shows the open session's tabs; the "same type" keys (Ctrl Alt ] / [). `open_tabs` becomes `(session_id, tab_id, kind)`. No browser tab: the SPEC has none, so only if the user asks. |
+| 4 | **Panes and splits** (R7b) | L | Drag a tab to the right edge for left / right, to the bottom edge for top / bottom; nested splits; ratios saved per session in `ac-core`. |
+| 5 | **Layout and scrollback restore** (R7c) | M | The layout tree in SQLite through the Api (with a FakeApi). Scrollback is a size-capped file per terminal, written by the core on a timer and at quit (the backlog is memory-only today); closing a terminal removes its file, as the reference does. |
+| 6 | **Agents keep running after a quit** (R8) | L | A host process from the same executable owns the PTYs and the chat agents over a named pipe; "Quit completely" stops everything. It needs the user's decision, because it reverses M16's quit, and it comes after phase 5 so tabs reattach. |
+
+Order of dependence: 3 → 4 → 5 → 6. Phase 2 is independent. Phases 2 and 3 make the strip as rich as the reference's; 5 and 6 make "restore" complete. The same list sits in W4's milestone plan as R7a–R7c and R8, which adds the Rust detail.
+
+#### Phase 1: what is built
+
+**What is there today (read in code)**
+- `app/TitleBar.tsx` and `titlebar.css`: a grid `1fr minmax(0, 460px) 1fr`, 40 px, `data-tauri-drag-region="deep"`: logo and name, the search pill (`.gsearch`, a literal "Ctrl+K"), `NeedsQueue`, Settings, `WindowControls`. The Settings screen hides the whole bar.
+- `useUi.currentSessionId` is the one open session (null shows `ShellEmpty`, the home screen). Every way to open a session ends in `useUi.openSession(id)` (sidebar card and menu, palette and session search, needs queue, Split view, team view, Details links, Database "ask an agent", Create dialog, toasts through `open-session`, Alt+1…9, Ctrl+Shift+↑/↓). The only other writer is `state/wire.ts`, which clears it on `session-removed`. One hook in `openSession` and one in `session-removed` cover every path.
+- The Sleep flow: `sessionSleep`, `CAN_SLEEP`, `BUSY = starting | working | needs_permission`, the shared `SleepConfirm` modal, the lead-with-workers question (S-TEAM-9), and `general.confirm_close_running`. The sidebar menu and the chat header both use them.
+- Pieces of a tab that exist: `StateGlyph` + `statusVisual`, `Icon` (`claude`, `codex`, `terminal`, `x`, `plus`), `Tooltip`, `Session.title`, `agent` (`claude | codex | blank`), `unread`.
+- Migrations end at `0026`; `PRAGMA foreign_keys = ON` is set, so `ON DELETE CASCADE` works.
+
+**Behaviour**
+1. **The bar:** 40 px, a flex row, one drag region: the logo glyph only (the name stays in the window title) | the strip | "+" | the Command button | empty space (still drags) | the window controls. Settings still hides the bar.
+2. **A tab is an open session.** Left to right: the state glyph in its state colour, the agent icon (`claude`, `codex`; `terminal` for a plain terminal), the title (one line, ellipsis; bold while the session is unread), and × on the selected tab, on hover and on keyboard focus. Tooltip: the full title. 120–220 px wide, 1 px separators. The selected tab is filled with `--background` over the bar's bottom border and carries a 2 px `--selection-mark` bar; the others use `--muted-foreground`, hover `--hover-fill`.
+3. **Opening.** Every `openSession(id)` adds the tab at the end when it is not there, selects it and makes it the focused tab; an open one is only selected. A tab is *selected* only while `view === "chat"` and it is the current session. On the Split view or Database no tab is selected, and a click on any tab returns to that session's chat.
+4. **Closing = Sleep (D2).** × (a pointer-only span), middle-click, Delete on a focused tab and the palette action "Đóng tab" all run one function:
+   - a session that `CAN_SLEEP` goes through the existing flow: `general.confirm_close_running` and `BUSY` ask with `SleepConfirm`; a lead with running workers asks about them; an idle agent sleeps at once; `sessionSleep` runs; the tab goes when it succeeded (cancelled or failed: the tab stays, the failure is toasted as today);
+   - any other state (starting, asleep, exited, failed, done, disconnected) has no process to end, so the tab just goes.
+   - Closing the selected tab selects its right neighbour, else the left one, else shows the home screen. The session stays in the sidebar, asleep and resumable with Wake. A transcript is never removed.
+   - Deleting a session (`session-removed`, also once per session of a removed project) removes its tab; when it was the current session the home screen shows, as today.
+5. **Restore.** `open_tabs` and the focused tab are written to `ac-core` on every change and read before the app is ready; `tabs_get` returns only tabs whose session exists. Once the sessions are loaded the focused tab is opened, as the reference "opens to the same view you closed". No scrollback or process is restored here: restart recovery brings the agents back as today (D3).
+6. **Many tabs** shrink from 220 to 120 px, then the strip scrolls sideways (no scrollbar; the wheel over the strip scrolls it; Ctrl + wheel stays T26's), and the selected tab is kept in view.
+7. **"+"** is today's Create flow, what Ctrl N does. **"Lệnh" / "Command"** opens today's palette; the search field goes. The button shows today's literal "Ctrl+K" hint from 1100 px up; its tooltip names the key. (S-UX-8's live-binding rule is already unmet by this hint, the palette footer and Create; this task does not widen that gap.)
+8. **Dragging.** The header keeps `data-tauri-drag-region="deep"`. Tabs and buttons are `<button>`s, which Tauri's drag script skips; the tablist, the gaps and the empty space are handles, and a double-click there maximizes, as today. A middle press on a tab is `preventDefault`ed (no autoscroll).
+9. **Split view (T12).** Tabs are the sessions you opened; the Split view is a screen, like Database. It never adds or removes a tab, closing a tab never changes its panes, and the selected pane marks no tab. Its "O" and every other way to open a session go through `openSession`.
+10. **Keys.**
+    - **Ctrl Shift ] / Ctrl Shift [**: next / previous tab, in strip order, wrapping, everywhere (a terminal included under `app_first`). Matched on the physical bracket keys (`code`), because Shift changes `key` to `}` and `{`.
+    - **Ctrl Tab / Ctrl Shift Tab**: previous / next *recent* tab (most recently used first), **outside a terminal**. Inside a terminal they keep leaving it (S-GL-6; D1).
+    - Three rows in Settings › Phím tắt ("Chuyển tab", "Về tab vừa dùng", and "Đóng tab", unbound by default), so they can be rebound and conflicts are flagged. Ctrl W is not taken. Alt 1–9 and Ctrl Shift ↑/↓ keep the sidebar order.
+11. **Accessibility.** `role="tablist"` ("Phiên đang mở" / "Open sessions") with `role="tab"` children, `aria-selected`, one tab stop (the selected tab, or the first when none is selected). ← → Home End move the focus with **manual activation** (Enter or Space opens; activating on every arrow press would load every transcript it passes). Delete closes. The state is spoken through `aria-describedby`. × is not focusable.
+12. **Cost (No-freeze).** The strip subscribes to the tabs store and to `view` and `currentSessionId`. Each tab selects only `{ title, agent, visual, unread }` of its session, with shallow equality, so a streaming session does not re-render the strip; a test pins it with a `Profiler`. Writing the tabs happens on a user action, never on an agent event; the writes are serialised and small. No effect or timer per tab.
+
+**Rust (`ac-core`, through the Api)**
+- Migration `0027_open_tabs.sql` (the next free number at merge time): `open_tabs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, position INTEGER NOT NULL, focused INTEGER NOT NULL DEFAULT 0 CHECK (focused IN (0, 1)))` and a unique partial index so at most one row is focused.
+- `model.rs` (ts-rs): `TabRef { session_id }` (a struct, so phase 3 adds `tab_id` and `kind` without breaking the Api) and `TabsState { tabs: Vec<TabRef>, focused: Option<String> }`.
+- `Core::tabs_get() -> TabsState`: rows in `position` order joined to existing sessions. `Core::tabs_set(TabsState) -> TabsState`: one transaction that replaces the rows; it drops duplicates, unknown sessions and a focus that is not a tab, caps the list at 200 and returns what it stored.
+- `src-tauri`: commands `tabs_get`, `tabs_set` (through `blocking`, like `session_focus`). `Api`: `tabsGet()`, `tabsSet(state)`; `TauriApi`; `FakeApi` (in memory, the same cleaning rules, `failNext` works); seed has no tabs.
+- No event: there is one writer, the UI. `ON DELETE CASCADE` keeps the table right when the core deletes a session.
+
+**Interfaces**
+```ts
+// ui/src/state/tabs.ts
+useTabs: { tabs: string[]; recent: string[]; loaded: boolean; load(api): Promise<void>; open(id): void; close(id): string | null /* the id to select next */; remove(id): void }
+// ui/src/state/ui.ts: openSession(id) calls useTabs.open(id); new closeTab(id) = the Sleep flow above, then useTabs.close
+// ui/src/ui/hotkeys.ts: option `outsideTerminal?: boolean` (the chord does not fire while a terminal has focus); `code` matching for [ and ]
+```
+
+**Files**
+- Rust: `crates/ac-core/src/db/migrations/0027_open_tabs.sql`, `db/mod.rs` (register), `crates/ac-core/src/tabs.rs` (new), `model.rs`, `lib.rs`, `src-tauri/src/commands/tabs.rs` (new) and `main.rs` (register), generated `ui/src/bindings/{TabRef,TabsState}.ts`, `docs/architecture/ARCHITECTURE.md` (a short section).
+- New UI: `ui/src/state/tabs.ts`; `ui/src/features/tabs/{SessionTabs.tsx,SessionTab.tsx,tabs.css,tabKeys.ts}`; `ui/src/i18n/settings/look27.{vi,en}.ts`; tests beside them.
+- Changed UI: `ui/src/app/TitleBar.tsx` and `titlebar.css` (grid to flex; `.brand` text, `.gsearch` and the title-bar `NeedsQueue` go); `ui/src/app/App.tsx` (restore, `<main id>` for `aria-controls`, the create helper Ctrl N and "+" share); `ui/src/state/ui.ts`; `ui/src/state/wire.ts`; `ui/src/ui/hotkeys.ts`; `ui/src/features/settings/shortcuts.ts` (three rows); `ui/src/ipc/{api,tauri,fake}.ts`; `ui/src/features/palette` (the "Đóng tab" action).
+- Tests that move with the bar: `app/P3Shell.test.tsx` (the grid pin), `spec.test.tsx` (S-SH-1: `.gsearch kbd`), `features/palette/Palette.test.tsx`, `Palette.files.test.tsx` and `ime.test.tsx` (they find the pill by `titlebar.search`), `features/needs/NeedsQueue.test.tsx` (its title-bar cases render the pill through `<NeedsQueue />` or the status bar), `features/settings/W0.test.tsx`, `features/statusbar/StatusBar.counts.test.tsx`, and the Settings › Phím tắt tests (three more rows).
+- Docs: SPEC (below), this plan, ROADMAP, TRACEABILITY.
+
+**SPEC text (draft)**
+- New **S-SH-4** Session tabs. The title bar (S-SH-1) shows the sessions you opened as tabs: state glyph, agent icon, title, and × on the selected or hovered tab. Opening a session by any route opens or selects its tab. Closing a tab (×, middle-click, Delete, or "Đóng tab") puts the session to sleep as Sleep does (S-CH-1, S-SE-10) and removes the tab; deleting a session removes it. The open tabs, their order and the focused tab are kept by the core and restored at launch. Ctrl Shift ] and [ switch tabs; Ctrl Tab and Ctrl Shift Tab go to the previous and next recent tab outside a terminal (S-GL-6 keeps them for leaving a terminal). Many tabs shrink, then scroll; the empty part of the bar drags the window.
+- **S-SH-1** becomes: a 40 px title bar: the logo; the session tabs (S-SH-4); "+" (new session); the Command button (Ctrl K, opens the palette); on the right the window controls. The bar is a drag region.
+- **S-TEAM-4**: the needs-you queue opens from the status bar. **S-GL-4** gains the tab keys. **S-GL-6** says that Ctrl Tab leaves a terminal only inside one.
+
+**Strings** (`look27`): `tabs.label`, `tabs.close` ("Đóng tab {title}"), `tabs.new` ("Phiên mới"), `titlebar.command` ("Lệnh" / "Command"), and the three `settings.shortcut.*` rows. Wording follows GLOSSARY ("phiên", "Cần bạn"); GLOSSARY gets one row, "the palette button → Lệnh".
+
+**Failing tests first** (`// S-SH-4`, `S-SH-1`, `S-GL-6`, `S-GL-4`, `S-SE-10`)
+- Rust (`crates/ac-core`): `tabs_set_then_get_keeps_order_and_focus`; `tabs_set_drops_duplicates_unknown_sessions_and_a_stray_focus`; `tabs_set_caps_the_list`; `deleting_a_session_removes_its_tab`; `tabs_get_returns_only_existing_sessions`.
+- FakeApi and Api: `fake_tabs_follow_the_core_rules`; `tabs_commands_run_through_blocking` (like `session_focus`).
+- State: `tabs_open_at_the_end_and_never_twice`; `closing_picks_the_right_neighbour_then_the_left_then_none`; `recent_order_follows_use`; `load_restores_tabs_and_opens_the_focused_one`; `every_change_is_saved_in_order`; `a_failed_save_is_toasted_and_the_next_one_still_runs`.
+- Strip: `every_open_path_opens_or_selects_its_tab`; `tab_shows_glyph_agent_title_unread_and_full_title_tooltip`; `deleting_a_session_removes_its_tab`; `no_tab_is_selected_outside_chat_and_a_click_returns`; `strip_is_a_tablist_with_one_tab_stop_and_manual_activation`; `many_tabs_shrink_then_scroll_and_keep_the_selected_one_in_view`; `a_transcript_update_does_not_rerender_the_strip`.
+- Close: `close_x_middle_click_and_delete_sleep_a_running_session_after_asking`; `an_idle_agent_sleeps_without_asking`; `a_cancelled_or_failed_sleep_keeps_the_tab`; `a_session_with_nothing_to_end_just_loses_its_tab`; `closing_the_selected_tab_selects_a_neighbour_or_shows_home`; `a_lead_with_running_workers_asks_about_them`.
+- Bar: `title_bar_order_logo_tabs_plus_command_window_controls`; `no_needs_pill_and_no_settings_button_in_the_bar`; `plus_opens_create_for_the_open_sessions_project`; `command_button_opens_the_palette`; `drag_region_is_deep_and_the_tabs_are_buttons`.
+- Keys: `ctrl_shift_brackets_cycle_tabs_in_strip_order_and_wrap` (by `code`); `ctrl_tab_goes_to_the_previous_recent_tab_outside_a_terminal`; `ctrl_tab_still_leaves_a_terminal`; `alt_digits_and_ctrl_shift_arrows_keep_sidebar_order`; `settings_lists_the_tab_rows_and_a_rebinding_is_followed`; `ctrl_w_is_never_taken`.
+
+**Verify**
+- Rust is changed (`model.rs` is a shared path), so before READY: `cargo test --workspace --all-features --no-fail-fast`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, the typecheck, and the **full** vitest once in an exclusive slot. It is a full gate. Rust builds use `D:/ac-targets/w3` with the four flags.
+- UI first: `npm --prefix ui test -- src/state src/features/tabs src/app src/features/needs src/features/palette src/features/settings src/features/grid src/features/terminal src/features/sidebar src/features/chat src/ui src/i18n src/a11y.test.tsx src/spec.test.tsx src/ime.test.tsx src/features/statusbar`.
+- `node scripts/traceability.mjs`, then `--check`.
+- **Shots** (headless, FakeApi, own port; tabs seeded through the FakeApi's `tabsSet`, which also exercises the restore): 1440×900, 1280×720 and 960×600, dark and light, vi and en, each with: no tab; 1 tab; 5 tabs; 20 tabs (the selected one scrolled into view); long titles; hover and keyboard focus on a tab; a needs-you tab beside a running one and an unread one; the Sleep confirmation opened from ×. One more shot of Settings › Phím tắt with the new rows.
+- **Accepted gaps:** the native window drag and the double-click maximize belong to Tauri and cannot run in a browser (the user checks them at the first real-app run); FakeApi proves no IME or screen reader; no scrollback, split or process survives a quit before phases 4 to 6.
+
+**Decisions (default in bold; the CEO or the user may change any)**
+- **D1 Ctrl Tab.** The reference binds Ctrl Tab to the previous recent tab everywhere. S-GL-6 reserves it inside a terminal as the keyboard way out. **Tabs take it outside a terminal; inside one it keeps leaving it; Ctrl Shift ] / [ switch tabs everywhere.** Taking it everywhere would remove an accessibility rule, so not without the user.
+- **D2 Close.** **× puts the session to sleep, as the reference ends the terminal; a transcript is never removed.** The reference also removes the terminal's saved history; the core saves none across a restart today (phase 5 adds it, and then close removes it). The existing switch "Cho ngủ agent đang chạy" (`general.confirm_close_running`) is the reference's "Don't ask again". Alternative: × only removes the tab and the session keeps running.
+- **D3 Startup.** **Open the focused tab, as the reference does.** Opening it marks that session as read, as opening any session does. Nothing else is started: restart recovery works as today.
+- **D4 Order.** **A new tab goes to the end; drag to reorder is phase 2.**
+- **D5 Wording.** **"Lệnh" / "Command"** for the palette button.
+- **D6 Bar.** **Needs queue (status bar) and Settings (sidebar footer) leave the bar, as the user asked.** The sidebar toggle, ··· menu and back / forward wait for phase 2.
+
+**Benchmark:** the reference's own tab strip (one row, selected brighter with a colour bar, × on hover or selection, middle-click closes, overflow scrolls instead of wrapping), and browser and editor tab strips.
+
 ### Task M20-T21: Close the milestone
 
 **Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
