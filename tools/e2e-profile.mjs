@@ -165,6 +165,11 @@ export function frameReport(runs) {
   return { runs: each, median_spread: spread, bimodal_runs: bimodalRuns, median_unstable: unstable, summary };
 }
 
+/** The frame report as the markdown that PERF.md carries: per run a percentile table, the histogram and the verdict. */
+export function formatFrameReport(report) {
+  return '';
+}
+
 /** The frame intervals a finished freeze run keeps (`raw.frames`); throws when the run has none. */
 export function framesOf(run) {
   const frames = run?.raw?.frames;
@@ -306,6 +311,20 @@ if (process.argv.includes('--self-test')) {
     assert(tight.median_sensitivity < .1, `tight ${tight.median_sensitivity}`);
     const split = frameDistribution([...lognormal(r, 25, .08, 500), ...lognormal(r, 105, .08, 500)]);
     assert(split.median_sensitivity > 1, `split ${split.median_sensitivity}`);
+  });
+  test('the frame report prints each run with its percentiles, histogram and verdict', () => {
+    const r = rng(10);
+    const report = frameReport([
+      { name: 'base1', started: '2026-12-01T21:40:00', frames: [...lognormal(r, 25, .08, 600), ...lognormal(r, 105, .08, 400)] },
+      { name: 'base2', frames: lognormal(r, 105, .05, 800) },
+    ]);
+    const text = formatFrameReport(report);
+    assert(text.includes('base1') && text.includes('base2') && text.includes('2026-12-01T21:40:00'), 'run names and hour');
+    assert(text.includes('p95') && text.includes('median sensitivity'), 'percentile table');
+    assert(/Bimodal: clusters near 2\d\.\d ms \(\d+%\) and 10\d\.\d ms/.test(text), 'the bimodal run names its clusters');
+    assert(/Bimodal: no/.test(text), 'the single-cluster run says no');
+    assert(text.includes(report.summary), 'the summary line');
+    assert(text.split('\n').filter(line => line.startsWith('| ')).length > 20, 'a histogram row per bin');
   });
   test('framesOf reads raw.frames and refuses a run without it', () => {
     assert.deepEqual(framesOf({ raw: { frames: [16.7, 17.1] } }), [16.7, 17.1]);
