@@ -1157,7 +1157,7 @@ The thread with unique ids (the same profile tool, `counts-ids-profile.json`): s
 flush is 60.7% of it (74.3% before; render 45.2%, commit 15.2%), the timer lateness is median 81.8 ms, p95 193.8 and max 1 121 (130.7, 792
 and 3 457 before), and `TurnReceipt` is gone from the list. The ten largest self-time costs are now the O(sessions) family that 296
 announcements a second drive: the 500-entry copy in `sessions.ts:72` (3.4%), `askedBy` in the needs queue (3.2%), `t()` (3.1%),
-`updateProperties` (3.1%), the transcript's layout effect `Transcript.tsx:286` (3.0%), `cardTree` (2.6%), the Announcer (2.4%),
+`updateProperties` (3.0%), the transcript's layout effect `Transcript.tsx:286` (3.0%), `cardTree` (2.6%), the Announcer (2.4%),
 `commitHostUpdate` (2.2%), `reconcileChildrenArray` (1.8%), `Tooltip` (1.5%); the `session-changed` handler chain is 7.0% inclusive, the
 sidebar 9.7%, the needs queue 4.0% with `needsCount` 4.2%.
 
