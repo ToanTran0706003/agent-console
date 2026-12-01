@@ -325,6 +325,7 @@ export function lagReport(latenessMs) {
 export function formatProfileReport(report) {
   const pct = v => (Number.isFinite(v) ? `${(100 * v).toFixed(0)}%` : '-');
   const num = (v, digits = 1) => (Number.isFinite(v) ? v.toFixed(digits) : '-');
+  const rate = v => (Number.isFinite(v) ? String(Math.round(v * 10) / 10) : '-'); // 30 stays 30, 3.46 is 3.5
   const lines = [`### Main thread under load (${report.seconds} s profiled)`, '',
     `Busy ${pct(report.busy_share)} of the sampled time (idle ${num(report.idle_ms, 0)} ms, garbage collector ${num(report.gc_ms, 0)} ms, program ${num(report.program_ms, 0)} ms).`, '',
     '| # | function | where | self ms | share |', '|---:|---|---|---:|---:|'];
@@ -339,7 +340,9 @@ export function formatProfileReport(report) {
   if (report.messages) {
     lines.push('', '| window message | per second | no-op share | no-op share ignoring updated_at |', '|---|---:|---:|---:|');
     for (const [event, r] of Object.entries(report.messages)) lines.push(`| ${event} | ${num(r.per_second)} | ${pct(r.noop_share)} | ${pct(r.noop_share_ignoring_updated_at)} |`);
+    lines.push('', `Events delivered to the window: ${rate(Object.values(report.messages).reduce((sum, r) => sum + r.per_second, 0))} a second in total.`);
   }
+  if (report.answers) lines.push('', `Answers delivered to invoke callbacks: ${rate(report.answers.per_second)} a second (the completed IPC calls, seen from the callbacks side).`);
   if (report.calls) {
     lines.push('', '| IPC command | per second | median ms | p95 ms |', '|---|---:|---:|---:|');
     for (const [command, r] of Object.entries(report.calls)) lines.push(`| ${command} | ${num(r.per_second)} | ${num(r.median)} | ${num(r.p95)} |`);
@@ -371,15 +374,106 @@ export function floorFlags(summary) {
  *    is classified by its shape: an event `{ event, id, payload }`, a channel message `{ message, index }`, otherwise an invoke's answer;
  *  - `invoke` and `callbacks` are defined with `value` alone, so they cannot be replaced: calls are counted where they all pass,
  *    the `fetch` to the ipc protocol (`http://ipc.localhost/<command>`).
- * Returns true once installed. TODO (red): not written yet.
+ * Returns true once installed.
  */
 export function installProbe(host = window) {
-  return null;
+  const clock = () => host.performance.now();
+  const p = host.__prof = { lag: [], msgs: [], calls: [], longtask: [], loaf: [], channel: { count: 0, bytes: 0 }, other: 0, probeMs: 0, counting: true, observers: [], undo: [] };
+  // 1. the main thread's own clock: a 4 ms timer and how late each tick is, and the long tasks and animation frames the browser reports
+  let last = clock();
+  p.timer = host.setInterval(() => { const now = clock(); p.lag.push(Math.max(0, now - last - 4)); last = now; }, 4);
+  for (const type of ['longtask', 'long-animation-frame']) {
+    try {
+      const observer = new host.PerformanceObserver(list => {
+        for (const e of list.getEntries()) {
+          const row = { start: e.startTime, duration: e.duration };
+          if (type === 'long-animation-frame') row.scripts = (e.scripts ?? []).slice(0, 4).map(s => ({ invoker: s.invoker, fn: s.sourceFunctionName, url: s.sourceURL, position: s.sourceCharPosition, duration: s.duration }));
+          (type === 'longtask' ? p.longtask : p.loaf).push(row);
+        }
+      });
+      observer.observe({ type, buffered: false });
+      p.observers.push(observer);
+    } catch { /* this type is not supported in this WebView2 (or the stand-in has no observer) */ }
+  }
+  // 2. messages: keep the event name and a key, and the payload of the kinds that can be compared to spot a no-op
+  const keyOf = (event, payload) => event === 'session-changed' ? payload?.id : payload?.session_id ?? payload?.lead_id ?? payload?.id ?? event;
+  const comparable = new Set(['session-changed', 'queue-changed', 'settings-changed', 'projects-changed', 'usage-changed', 'team-changed', 'ledger-changed', 'commands-changed', 'models-changed']);
+  const relaxed = (event, payload) => event === 'session-changed' && payload && typeof payload === 'object' ? JSON.stringify({ ...payload, updated_at: undefined }) : JSON.stringify(payload);
+  const classify = arg => {
+    if (arg && typeof arg === 'object' && typeof arg.event === 'string' && typeof arg.id === 'number' && 'payload' in arg) {
+      const row = { event: arg.event, key: keyOf(arg.event, arg.payload) };
+      if (comparable.has(arg.event)) { row.strict = JSON.stringify(arg.payload); row.relaxed = relaxed(arg.event, arg.payload); }
+      p.msgs.push(row);
+    } else if (arg && typeof arg === 'object' && 'message' in arg && typeof arg.index === 'number') {
+      // a Channel message (terminal output, a login terminal, ...): no event name; count it and its text
+      const body = arg.message;
+      p.channel.count++;
+      p.channel.bytes += typeof body === 'string' ? body.length : typeof body?.data === 'string' ? body.data.length : (body?.byteLength ?? 0);
+    } else if (!(arg && typeof arg === 'object' && arg.end === true && typeof arg.index === 'number')) {
+      p.other++; // the answer of an invoke (the end marker of a channel is neither)
+    }
+  };
+  const wrap = original => {
+    if (typeof original !== 'function' || original.__prof) return original;
+    const wrapped = function (arg) {
+      if (p.counting) {
+        const t0 = clock();
+        try { classify(arg); } catch { /* counting must never break the app */ }
+        p.probeMs += clock() - t0;
+      }
+      return original.apply(this, arguments);
+    };
+    wrapped.__prof = original;
+    return wrapped;
+  };
+  const callbacks = host.__TAURI_INTERNALS__?.callbacks;
+  if (callbacks && typeof callbacks.set === 'function') {
+    for (const [id, fn] of [...callbacks]) callbacks.set(id, wrap(fn));
+    callbacks.set = function (id, fn) { return Map.prototype.set.call(this, id, wrap(fn)); };
+    p.undo.push(() => {
+      delete callbacks.set;
+      for (const [id, fn] of [...callbacks]) if (fn && fn.__prof) callbacks.set(id, fn.__prof);
+    });
+  }
+  // 3. IPC calls: invoke cannot be replaced, so count the fetch that every invoke makes
+  const originalFetch = host.fetch;
+  if (typeof originalFetch === 'function') {
+    host.fetch = function (input, init) {
+      let command = null, bytes = 0;
+      const t0 = clock();
+      if (p.counting) {
+        try {
+          const url = new URL(String(input && input.url ? input.url : input), host.location && host.location.href);
+          if (url.hostname === 'ipc.localhost' || url.protocol === 'ipc:') {
+            command = decodeURIComponent(url.pathname.replace(/^\//, ''));
+            const body = init && init.body;
+            bytes = typeof body === 'string' ? body.length : (body && body.byteLength) || 0;
+          }
+        } catch { /* a URL this cannot read is not an ipc call */ }
+      }
+      const t1 = clock();
+      p.probeMs += t1 - t0;
+      const result = originalFetch.apply(this, arguments);
+      if (command !== null && result && typeof result.finally === 'function') {
+        result.finally(() => { const t2 = clock(); if (p.counting) p.calls.push({ command, ms: t2 - t1, bytes }); p.probeMs += clock() - t2; }).catch(() => {});
+      }
+      return result;
+    };
+    p.undo.push(() => { host.fetch = originalFetch; });
+  }
+  return true;
 }
 
-/** Stops the probes, puts the page back as it was and returns what was counted; null when nothing is installed (so it is safe to call twice). TODO (red). */
+/** Stops the probes, puts the page back as it was and returns what was counted; null when nothing is installed (so it is safe to call twice). */
 export function finishProbe(host = window) {
-  return null;
+  const p = host.__prof;
+  if (!p) return null;
+  p.counting = false;
+  host.clearInterval(p.timer);
+  for (const observer of p.observers) { try { observer.disconnect(); } catch { /* already gone */ } }
+  for (const undo of p.undo.splice(0)) { try { undo(); } catch { /* the page changed it meanwhile */ } }
+  delete host.__prof;
+  return { lag: p.lag, msgs: p.msgs, calls: p.calls, longtask: p.longtask, loaf: p.loaf, channel: p.channel, other: p.other, probeMs: p.probeMs };
 }
 
 // ---- self-test ----
@@ -1091,61 +1185,7 @@ async function profile() {
     out.load_second = (Date.now() - startedAt) / 1000;
     out.window = await cdp.evaluate(() => ({ visibility: document.visibilityState, focus: document.hasFocus(), dpr: devicePixelRatio, inner: [innerWidth, innerHeight] }));
     // 2. the probes of the page
-    await cdp.evaluate(() => {
-      const p = window.__prof = { lag: [], msgs: [], calls: [], longtask: [], loaf: [], counting: true, observers: [], channel: { count: 0, bytes: 0 }, probeMs: 0 };
-      let last = performance.now();
-      p.timer = setInterval(() => { const now = performance.now(); p.lag.push(Math.max(0, now - last - 4)); last = now; }, 4);
-      for (const type of ['longtask', 'long-animation-frame']) {
-        try {
-          const observer = new PerformanceObserver(list => {
-            for (const e of list.getEntries()) {
-              const row = { start: e.startTime, duration: e.duration };
-              if (type === 'long-animation-frame') row.scripts = (e.scripts ?? []).slice(0, 4).map(s => ({ invoker: s.invoker, fn: s.sourceFunctionName, url: s.sourceURL, position: s.sourceCharPosition, duration: s.duration }));
-              (type === 'longtask' ? p.longtask : p.loaf).push(row);
-            }
-          });
-          observer.observe({ type, buffered: false });
-          p.observers.push(observer);
-        } catch { /* the type is not supported in this WebView2 */ }
-      }
-      // The window's event callbacks are `window._<id>`: wrap each, count by event name, and keep a payload to spot no-ops.
-      const keyOf = (event, payload) => event === 'session-changed' ? payload?.id : payload?.session_id ?? payload?.lead_id ?? payload?.id ?? event;
-      const comparable = new Set(['session-changed', 'queue-changed', 'settings-changed', 'projects-changed', 'usage-changed', 'team-changed', 'ledger-changed', 'commands-changed', 'models-changed']);
-      const relaxed = (event, payload) => event === 'session-changed' && payload && typeof payload === 'object' ? JSON.stringify({ ...payload, updated_at: undefined }) : JSON.stringify(payload);
-      for (const name of Object.getOwnPropertyNames(window)) {
-        if (!/^_\d+$/.test(name) || typeof window[name] !== 'function' || window[name].__prof) continue;
-        const original = window[name];
-        const wrapped = function (arg) {
-          const t0 = performance.now();
-          try {
-            if (p.counting && arg && typeof arg.event === 'string') {
-              const event = arg.event, row = { event, key: keyOf(event, arg.payload) };
-              if (comparable.has(event)) { row.strict = JSON.stringify(arg.payload); row.relaxed = relaxed(event, arg.payload); }
-              p.msgs.push(row);
-            } else if (p.counting) {
-              // a Channel message (terminal output, a login terminal, ...): no event name, count it and its size
-              p.channel.count++;
-              const body = arg?.message ?? arg;
-              p.channel.bytes += typeof body === 'string' ? body.length : (body?.byteLength ?? 0);
-            }
-          } catch { /* counting must never break the app */ }
-          p.probeMs += performance.now() - t0;
-          return original.apply(this, arguments);
-        };
-        wrapped.__prof = true;
-        try { Object.defineProperty(window, name, { value: wrapped, writable: false, configurable: true }); } catch { /* not redefinable */ }
-      }
-      const internals = window.__TAURI_INTERNALS__, invoke = internals.invoke;
-      p.restoreInvoke = () => { internals.invoke = invoke; };
-      internals.invoke = function (command, ...rest) {
-        const t = performance.now();
-        const result = invoke.call(this, command, ...rest);
-        const t1 = performance.now();
-        if (p.counting && result && typeof result.finally === 'function') result.finally(() => { if (p.counting) p.calls.push({ command, ms: performance.now() - t }); }).catch(() => {});
-        p.probeMs += performance.now() - t1;
-        return result;
-      };
-    });
+    await cdp.evaluate(installProbe);
     // 3. the capture
     await cdp.call('Performance.enable');
     await cdp.call('Profiler.enable');
@@ -1156,11 +1196,7 @@ async function profile() {
     await sleep(seconds * 1000);
     const { profile: cpu } = await cdp.call('Profiler.stop');
     const after = await cdp.call('Performance.getMetrics');
-    const page = await cdp.evaluate(() => {
-      const p = window.__prof;
-      p.counting = false; clearInterval(p.timer); for (const o of p.observers) o.disconnect(); p.restoreInvoke();
-      return { lag: p.lag, msgs: p.msgs, calls: p.calls, longtask: p.longtask, loaf: p.loaf, channel: p.channel, probeMs: p.probeMs };
-    });
+    const page = await cdp.evaluate(finishProbe);
     await cdp.call('Profiler.disable');
     await cdp.call('Performance.disable');
     // 4. the analysis
@@ -1183,6 +1219,7 @@ async function profile() {
       seconds, busy_share: times.busyShare, idle_ms: times.idleMs, gc_ms: times.gcMs, program_ms: times.programMs, script_ms: times.scriptMs, samples: times.samples,
       entries, metrics: metricsDelta(before, after), lag: lagReport(page.lag), messages: strict, calls: callRates(page.calls, seconds),
       channel: { count: page.channel.count, per_second: page.channel.count / seconds, bytes: page.channel.bytes, bytes_per_s: page.channel.bytes / seconds },
+      answers: { count: page.other, per_second: page.other / seconds },
       probe: { ms: page.probeMs, seconds },
       long_tasks: page.longtask.length, long_animation_frames: page.loaf.length,
       slowest_frames: [...page.loaf].sort((a, b) => b.duration - a.duration).slice(0, 5),
@@ -1195,7 +1232,7 @@ async function profile() {
   } catch (error) {
     out.errors.push(String(error.stack ?? error)); writeOut(env.OUT, out); throw error;
   } finally {
-    await cdp.evaluate(() => { const p = window.__prof; if (!p) return; p.counting = false; clearInterval(p.timer); for (const o of p.observers) o.disconnect(); p.restoreInvoke?.(); }).catch(() => {});
+    await cdp.evaluate(finishProbe).catch(() => {}); // a no-op when the capture already finished the probe; puts the page back after an error
     await cdp.close();
   }
 }
