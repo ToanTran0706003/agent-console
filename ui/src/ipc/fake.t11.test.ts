@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { FakeApi } from "./fake";
 
 // S-VI-7, S-VM-13
-test("fake_api_records_open_at_without_launching_an_editor", async () => {
+test("fake_api_records_open_at", async () => {
   const api = new FakeApi();
   await api.openInEditorAt("ssh:box", "/home/u/a.ts", 42, 7);
   expect(api.calls.at(-1)).toEqual({ name: "openInEditorAt", args: ["ssh:box", "/home/u/a.ts", 42, 7] });
