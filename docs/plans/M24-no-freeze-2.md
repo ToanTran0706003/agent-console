@@ -210,15 +210,17 @@ freeze soak, at second `AT`, in a gap between the harness's probe windows (about
 10-minute run). The profile run is excluded from every baseline.
 
 - [ ] **Aggregation, test first.** `--self-test` feeds a small `Profiler` result and checks the self-time ranking, the
-  merge by function and line, and the busy share.
+  merge by function and line, the busy share, and the no-op count of a message series.
 - [ ] **Profile build:** the same source as the baseline with source maps (`npm --prefix ui run build -- --sourcemap`),
   its own exe copy, never used for a judged run.
 - [ ] **Capture, 15–20 s:**
   - `Profiler` at a 200 µs sampling interval;
   - `Performance.getMetrics` before and after (task, script, layout and style-recalculation time);
   - a 4 ms timer's lateness (the main thread's queue);
-  - `long-animation-frame` entries with their scripts;
-  - events per second by name at the window (`session-changed`, `transcript-appended`, `assistant-delta`, …).
+  - `long-animation-frame` and `longtask` entries with their scripts;
+  - **messages per second by event name** at the window (`session-changed`, `transcript-appended`, `assistant-delta`,
+    …), and the share of them that are **no-ops**: a payload equal to the previous one for the same session or key;
+  - **IPC calls per second by command**, with their durations, to find a request storm that the UI starts itself.
 - [ ] **Report:** the ten largest self-time costs, mapped to source files and lines, the share of the main thread that is
   busy, and how the p95 of `settings_get` and `sessions_list` splits into the window's queue and the core's time.
 - [ ] **Ranked list:** each cost matched to a candidate cause above, or added as a new one, with the expected effect.
