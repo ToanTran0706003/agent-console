@@ -158,7 +158,7 @@ test("a completed task keeps the status box and toggles a plain-text summary", a
 
 // S-CH-12
 test("process exit stops all running cards and keeps task details on reload", async () => {
-  const { api, append } = show(
+  const { api, append, user } = show(
     { type: "tool_started", id: "agent", name: "Agent", input: {} },
     started,
     { type: "task_progress", id: "agent", description: "Đọc tệp" },
@@ -167,20 +167,26 @@ test("process exit stops all running cards and keeps task details on reload", as
     { type: "task_finished", id: "finished", status: "completed", summary },
   );
   append({ type: "exited", code: 1 });
-  const expectStopped = () => {
-    expect(screen.getAllByText("Đã dừng")).toHaveLength(2);
+  const expectStopped = async () => {
+    expect(screen.getAllByRole("button", { name: /Đã dừng/ })).toHaveLength(2);
     expect(screen.queryByText("Đang chạy")).toBeNull();
     expect(screen.getByTestId("transcript").querySelector(".task-spinner")).toBeNull();
+    const finishedRow = screen.getByRole("button", { name: /Tìm bài kiểm thử/ });
+    expect(within(finishedRow).getByText("Xong")).toBeInTheDocument();
+    for (const description of [started.description, "Tìm bài kiểm thử"]) {
+      const row = screen.getByRole("button", { name: new RegExp(description) });
+      if (row.getAttribute("aria-expanded") === "false") await user.click(row);
+      expect(row).toHaveAttribute("aria-expanded", "true");
+    }
     expect(screen.getByText("Đọc tệp")).toBeInTheDocument();
-    expect(screen.getByText("Xong")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Xem kết quả" })).toBeInTheDocument();
+    expect(screen.getByText(/Đã tìm thấy truy vấn/).textContent).toBe(summary);
   };
-  expectStopped();
+  await expectStopped();
   const stored = useTranscript.getState().bySession[sessionId]!;
   api.seed.transcripts["s-run"] = structuredClone(stored);
   const { items } = await api.sessionOpen("s-run");
   act(() => useTranscript.getState().load(sessionId, items));
-  expectStopped();
+  await expectStopped();
 });
 
 // S-CH-12

@@ -544,6 +544,7 @@ fn useful_lines_skip_noise() {
             tool: None,
             text: "step noise".into(),
             ok: Some(false),
+            model: None,
         },
         AgentEvent::Notice {
             text: "notice".into(),

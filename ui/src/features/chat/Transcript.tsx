@@ -12,12 +12,13 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
 import { ErrorState } from "../../ui/ErrorState";
 import { Tooltip } from "../../ui/Tooltip";
-import { agentError, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
+import { agentError, foldSubagentRuns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PendingSend } from "./PendingSend";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { TaskCard } from "./TaskCard";
+import { TaskGroup } from "./TaskGroup";
 import { Diff, ToolRunGroup } from "./ToolRunGroup";
 import { TurnReceipt } from "./TurnReceipt";
 import { UnknownRow } from "./UnknownRow";
@@ -102,6 +103,8 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       return <ToolRunGroup block={block} expandRef={trackToolButton} sessionId={sessionId} />;
     case "task":
       return <TaskCard block={block} />;
+    case "task-group":
+      return <TaskGroup block={block} />;
     case "receipt":
       return <TurnReceipt block={block} />;
     case "turn-diff":
@@ -123,7 +126,8 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
   }
 });
 
-const keyOf = (b: Block) => (b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" || b.kind === "question" ? b.request.seq : b.item.seq);
+const keyOf = (b: Block): number => (b.kind === "task-group" ? keyOf(b.tasks[0]!) : b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" || b.kind === "question" ? b.request.seq : b.item.seq);
+const tasksOf = (block: Block): TaskBlock[] => block.kind === "task-group" ? block.tasks : block.kind === "task" ? [block] : [];
 
 function scrollAnchor(list: HTMLElement) {
   const { top, bottom } = list.getBoundingClientRect();
@@ -180,9 +184,9 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const cache = useRef<GroupCache | null>(null);
   const group = useMemo(() => groupIncremental(cache.current, items, chat.turn_diffs, boundary, lineage), [items, chat.turn_diffs, boundary, lineage]);
   useLayoutEffect(() => { cache.current = group; }, [group]);
-  const { blocks } = group;
+  const blocks = useMemo(() => foldSubagentRuns(group.blocks), [group.blocks]);
   const firstUnseen = useMemo(() => boundary !== null
-    ? blocks.findIndex(block => (block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1, [blocks, boundary]);
+    ? blocks.findIndex(block => (block.kind === "task-group" ? Math.max(...block.tasks.map(task => task.latestSeq)) : block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1, [blocks, boundary]);
   const firstPending = useMemo(() => blocks.findIndex(block =>
     (block.kind === "permission" || block.kind === "question") && !block.resolved), [blocks]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -224,15 +228,15 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     const tasks = new Map<string, TaskBlock[]>();
     const currentKeys = new Set(blocks.map(keyOf));
     const firstBeforePrepend = anchor.current?.first ?? 0;
-    for (const block of oldRows.blocks) {
-      if (block.kind !== "task" || currentKeys.has(block.item.seq)) continue;
+    for (const block of oldRows.blocks.flatMap(tasksOf)) {
+      if (currentKeys.has(block.item.seq)) continue;
       const matches = tasks.get(block.id) ?? [];
       matches.push(block);
       tasks.set(block.id, matches);
     }
     const mapped = new Map(keys);
-    for (const block of blocks) {
-      if (block.kind !== "task" || block.item.seq >= firstBeforePrepend) continue;
+    for (const block of blocks.flatMap(tasksOf)) {
+      if (block.item.seq >= firstBeforePrepend) continue;
       // Retain the key of the card whose opener was absorbed, even if a run reused the task ID.
       const old = tasks.get(block.id)?.find(task => task.latestSeq <= block.latestSeq);
       if (old) mapped.set(block.item.seq, keys.get(old.item.seq) ?? old.item.seq);
