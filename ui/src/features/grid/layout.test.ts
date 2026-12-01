@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { SessionState } from "../../bindings/SessionState";
 import { mkSession } from "../../test/factories";
-import { filterGrid, gridColumns } from "./layout";
+import { filterGrid, GAP, gridColumns, gridColumnsFor } from "./layout";
 
 // S-SV-1
 test("grid_columns_by_count", () => {
@@ -59,4 +59,15 @@ test("filterGrid does not reorder or change the list it is given", () => {
   const copy = structuredClone(list);
   filterGrid(list, "all", null);
   expect(list).toEqual(copy);
+});
+
+// S-VI-9, S-VI-11
+test("columns_never_under_340px", () => {
+  expect(gridColumnsFor).toBeTypeOf("function");
+  expect(GAP).toBe(1);
+  for (const [n, width, expected] of [[1, 340, 1], [4, 680, 1], [4, 681, 2], [9, 1021, 2], [9, 1022, 3], [16, 1363, 4], [30, 1704, 5], [30, 960, 2], [30, 1280, 3], [30, 1440, 4], [4, 200, 1], [0, 960, 2]] as const) {
+    const columns = gridColumnsFor(n, width);
+    expect(columns, `${n} panes / ${width}px`).toBe(expected);
+    if (width >= 340) expect((width - GAP * (columns - 1)) / columns).toBeGreaterThanOrEqual(340);
+  }
 });

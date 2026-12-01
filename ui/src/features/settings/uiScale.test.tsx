@@ -65,7 +65,8 @@ it("rapid shortcuts each advance one step and a failed save keeps the current sc
   ]);
   api.failNext("settingsSet", "Cannot save scale");
   fireEvent.keyDown(input, { key: "-", ctrlKey: true });
-  expect(await screen.findByRole("status")).toHaveTextContent("Cannot save scale");
+  // M20-T26: the level toast of the earlier steps is on screen too, so wait for the error by its text, not for "a status".
+  expect(await screen.findByText(/Cannot save scale/)).toBeInTheDocument();
   expect(screen.getByLabelText("Interface scale")).toHaveValue("150");
   fireEvent.keyDown(input, { key: "0", ctrlKey: true });
   await waitFor(() => expect(screen.getByLabelText("Interface scale")).toHaveValue("100"));

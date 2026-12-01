@@ -2770,8 +2770,11 @@ fn synthetic_approval_denies_unapproved_tools_inputs_and_path_variants() {
 #[test]
 fn restricted_boundary_stops_hooks_bad_init_and_changed_checkpoints() {
     let fixture = tempfile::tempdir().unwrap();
-    let cwd_path = fixture.path().join("repo");
-    let evidence_path = fixture.path().join("evidence");
+    // The init frame carries resolved paths, as init_problems expects: a temp folder with 8.3 short names (as on CI
+    // runners) must not read as another folder.
+    let root = fixture.path().canonicalize().unwrap();
+    let cwd_path = root.join("repo");
+    let evidence_path = root.join("evidence");
     std::fs::create_dir(&cwd_path).unwrap();
     std::fs::create_dir(&evidence_path).unwrap();
     let (cwd, evidence) = (cwd_path.as_path(), evidence_path.as_path());
