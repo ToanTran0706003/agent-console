@@ -434,6 +434,8 @@ Requirements that have tests for their logic but also an effect on the operating
   on a real file system) waits for M14-T01 (spike S5) and M14-T19 (`AC_LIVE_OPS_HOST`, destructive parts only with
   `AC_LIVE_OPS_DESTRUCTIVE`). Both need a throwaway machine and stay open in ROADMAP (CEO, 26/11/2026).
 
+- S-VI-17/S-VI-18 (M20-T23, CEO 01/12): automated logic and Windows GDI verified; CEO Edge fake-UI round 2 has 145 images/0 failures, eight terminal rows at 20 px, all images personally reviewed by lane B. Native Lucida Console with `Ẫỗữặ` fallback remains NOT checked, accepted for the user's next build (CEO 30/11 21:17). Typed symbol-font names remain accepted with the not-installed hint. No native app/IME/screen-reader claim. Reviews: work/ceo-phong-cach/m20-t23-review-r1.md and m20-t23-review-r2.md; product e3091841/N1 probes PASS 09:23, main merge084802e2, integrated focused108/1215/typecheck PASS. See plan VERIFIED NOTE; CEO full merge gate pending.
+
 ## Visual deltas
 
 Measured 17/11 in Edge 157 (the engine of the WebView2 runtime, 157.0.4341.46), 1280 x 800, light and dark: `docs/design/mockup.html` next to the dev app on `FakeApi`, same screen each time (chat with a permission card, split view, settings, palette, create dialog).

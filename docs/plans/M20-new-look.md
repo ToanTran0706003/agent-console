@@ -1348,6 +1348,8 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T23 (U+R): Font picker with Vietnamese first
 
+> VERIFIED NOTE (01/12, CEO reviews and probes accepted 09:23): `work/ceo-phong-cach/m20-t23-review-r1.md` and `m20-t23-review-r2.md` reviewed the Rust and UI. Product `e3091841` fixes popup heading/scrollbar clicks saving unfinished text: observed RED saving `o`, then fonts GREEN 2 files/24 tests and CEO real 8 px scrollbar probes PASS (track and thumb scroll, draft/focus/list retained without saving; option selection still saves). Main `150beb07` is integrated by merge `084802e2`, keeping T10 reduced-motion cursor/minimum contrast 4.5 and T23 fontStack. Its new T10 fixture needed `clearTextureAtlas` (`a82294d5`): first integrated run exposed 19 unhandled rejections; clean rerun passed 108 files/1215 tests in 129.49 s with no errors, plus typecheck and TRACE check. Lane B personally viewed all 41 round-1 and all 145 round-2 PNGs; round-2 report has 0 failures, all popup/switch/error hit-tests true, eight actual terminal rows at 20 px and 48 JetBrains Mono previews at 20 px. Windows GDI fonts test passed before N1; CEO reruns it and the full Rust/UI merge gate after READY. S-VI-17/S-VI-18 requirement-level Accepted gaps are removed and TRACE regenerated. Accepted native gap: the user checks Lucida Console with `Ẫỗữặ` falling back to JetBrains Mono at the next build (CEO 30/11 21:17); no native app, IME or screen-reader QA is claimed. Typed symbol names remain accepted with the not-installed hint. Closure ticks record approval with these explicit gaps; the CEO merge gate remains pending.
+
 > NOTE (CEO round 1, 01/12 08:46): omit GDI `SYMBOL_CHARSET` entries, which map letters to pictures; another text-charset entry for the same family remains eligible. The fake proportional missing-marks family is Impact instead of Wingdings. Typed symbol names remain accepted with the not-installed hint (accepted gap). FontPicker uses a fixed body portal positioned against the entire field block, including its wrapped Show all switch and list error; placement follows Menu without changing Menu or settings.css. Terminal previews remeasure after the selected font loads. Round 2 capture adds hit-testing assertions and repeats every scene in all eight variants.
 
 > NOTE (copy, 30/11): `look23.bundled` uses “Đi kèm ứng dụng”. CEO's 30/11 09:46 ruling establishes that words come from GLOSSARY.md (AGENTS.md, SPEC S-VI-8); its app → ứng dụng rule takes precedence over the old table wording. The existing glossary guard stays unchanged. Full check 1 exposed this one assertion failure before the correction; fresh validation follows.
@@ -1576,7 +1578,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   `fontFamily: fontStack(…font_family, "terminal")`. `HostTerminal` also gets `lineHeight: options.line_height`; it
   passes none today.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - Rust `// S-VI-18`:
     - `terminal_defaults_and_serde_contract` (existing; its `// S-SE-3` tag stays):
       - the new font, `json!(DEFAULT_LINE_HEIGHT)` and `"defaults_version":1`;
@@ -1625,7 +1627,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - Allowed expected-value-only changes: `TerminalView.test.tsx:161` and `:341`, and any test that pins the old font
     string or line height 1.0. Name each one in the commit.
   - In the T23 commit, delete the `- S-VI-17:` and `- S-VI-18:` lines under "Accepted gaps", then regenerate the table.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features terminal_` and `cargo test -p ac-core --all-features fonts`
   - `cargo test -p agent-console fonts` (src-tauri; the CEO reruns it at review, because the gate runs ac-core only)
   - `cargo test -p ac-core --all-features export_bindings`
