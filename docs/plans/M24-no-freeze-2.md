@@ -332,6 +332,42 @@ as tried, with its numbers.
 R-b and R-c change concurrency: the settings cache is replaced under the same lock as the write, the read connection is
 `query_only`, and tests use a `TempDir` and drop the Core before it.
 
+### Task M24-T03a (U): The window ignores a `session-changed` that changes nothing (step 1a of rank 1)
+
+Added after T02a's counts retry (`docs/reviews/PERF.md`, "M24 profile"); the shape of rank 1 was decided by its numbers (CEO, 02/12 02:45
+rule). Its core half is T03b (step 1b), and 1c keeps a split pane of a terminal fresh once 1b stops the bell storm.
+
+**The cost it removes.** Of the 296 `session-changed` a second that reach the window under the freeze load, 86% are identical to the
+previous one of the same session (`updated_at` included), 10% change only `last_seen_seq` and 4% change `state`. Each one runs
+`useSessions.upsert`, which copies the whole 500-entry map and wakes every subscriber (the sidebar, the needs queue, the status bar, the
+Announcer), and then React flushes. The handler chain is 7.0% of the main thread; the renders behind it are most of the 60.7% flush
+share. The statistics that wait for that queue: `settings_get` p95, `sessions_list` p95, agent text p95 (and the frame median).
+
+**The change.** `ui/src/state/sessions.ts` only, and its test file. `upsert(s)` returns at once, touching nothing (no new `byId`, no
+subscriber woken, no entry for the replay), when the stored session of that id equals `s` field by field (a structural comparison of the
+record and its nested objects). Any difference, `updated_at` and `last_seen_seq` included, goes through exactly as it does today. The
+replay of a load in flight needs no entry for the skipped event: the store already holds that record, and the snapshot the core answers
+with is read after it.
+
+**Tests, each marked `// S-RS-11`, red first.** `an identical session-changed leaves the store untouched` (`byId` keeps its identity and a
+subscriber is not called), `any changed field still replaces the session` (state, `updated_at`, `last_seen_seq`, a title, a nested
+`context_usage.percent`, a nested worktree branch), `an identical session-changed while a load is in flight does not change what the load
+ends with`.
+
+**No visible behaviour changes.** The skipped record equals the stored one in every field, so nothing a component reads differs; only the
+identity of `byId` does. Invariants it keeps (Review Focus 4): the resync and replay path of S-RS-1, the needs-you count, and the
+Announcer (it announces transitions, and an identical event is none). `SplitView` listens to the event itself, not to the store, so 1a does
+not touch its refresh; that is 1b's and 1c's concern.
+
+**The measurement.** Same hour, alternating A B A B: main's release build against the branch's, each with the new fake agent, 3-minute
+full-load runs, then one profile of the branch. The three baseline runs of T01 are the spread the change must beat. A step that does not move
+the statistics by more than that spread is reverted and written in PERF.md as tried.
+
+**The limit.** The 10% that change only `last_seen_seq` (the open session's marker) still pass; the host still sends and runs one script for
+each identical announcement until T03b merges.
+
+**Commits.** `test(M24-T03a)` red, `feat(M24-T03a)`, `docs(M24-T03a)` with its PERF.md line.
+
 ### Task M24-T10 (U): Closing soaks
 
 **Files:** `docs/reviews/PERF.md` ("M24 closing measurements"). No product code.
