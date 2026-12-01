@@ -19,7 +19,7 @@ Every Settings pane checked against the consistency contract C1–C10 (`DESIGN_S
 
 | Pane | Rows (with description) | C1 | C2 one shape | C4 one edge | C5 language | C7 one component | Findings |
 |---|---|---|---|---|---|---|---|
-| Bắt đầu (setup guide) | own layout (wide checklist, as Orca) | ok | ok | ok | ok | ok | – |
+| Bắt đầu (setup guide) | own layout (wide checklist, as the reference app) | ok | ok | ok | ok | ok | – |
 | Agent | 17 (17) | ok | 8 | ok | ok | ok | 1, 2, 8 |
 | Tài khoản | 2 (2) + account cards | ok | ok | ok | 13 | ok | 13 |
 | Chung | 4 (4) | ok | ok | ok | 12 | ok | 12 |
@@ -55,7 +55,7 @@ C3 holds everywhere: `scale.test.ts` passes, and every stylesheet carries the ma
 3. **The colour fields are 255 px bars (C2, C3).**
    - `.settings-color { width: 40px }` never applies. `base.css` re-imports `primitives.css` after the feature sheets, so `.input { width: 100% }` wins at equal specificity.
    - Each of the 22 Terminal colour overrides renders as a full-width swatch bar above its hex field, in a stacked label-above layout. The colour block is about 1,500 px tall.
-   - Orca's ColorField is a 40×32 swatch and a hex field on one line.
+   - The reference app's ColorField is a swatch and a hex field on one line.
    - **Fix:**
      - make the selector specific enough to win;
      - make each colour cell a normal row: name on the left, swatch and hex field on the right, two columns.
@@ -63,7 +63,7 @@ C3 holds everywhere: `scale.test.ts` passes, and every stylesheet carries the ma
 4. **There are two disclosure patterns, and the shared one is off the label edge (C4, C7).**
    - The Disclosure primitive ("Nâng cao" on Git and Tìm kiếm phiên agent) is a padded ghost button 36 px high. Its title text sits 37 px inside the row-label edge, at x 554 against 517.
    - Terminal's "Màu tuỳ chỉnh" uses a different disclosure: a ghost `btn-sm` "Chỉnh màu" inside the control column, x 915, left-aligned there.
-   - Orca's SettingsGroupDisclosure puts the chevron on the label edge, is at least 44 px high, and uses 14 px semibold text.
+   - The reference app's SettingsGroupDisclosure puts the chevron on the label edge, has a taller hit area and uses semibold text.
    - **Fix:**
      - restyle the primitive to that anatomy;
      - build the Terminal colours on the primitive.
@@ -97,7 +97,7 @@ C3 holds everywhere: `scale.test.ts` passes, and every stylesheet carries the ma
    - Máy chủ: the row "Phát hiện" holds the button "Phát hiện".
    - Elsewhere a list action lives in its group heading, for example Agent "Dò lại", Tài khoản "Thêm tài khoản" and Terminal "Làm mới danh sách".
    - **Fix:** move "Thêm lệnh" to the "Lệnh đã lưu" heading, and host detection to the Máy chủ heading as "Dò lại", the label Agent uses for the same action.
-   - The test-notification row keeps "Gửi thông báo thử". Orca labels the row and its button the same way (notifications.10), so only the button size changes (finding 5).
+   - The test-notification row keeps "Gửi thông báo thử". The reference app labels the row and its button the same way (notifications.10), so only the button size changes (finding 5).
 10. **Shortcut keys sit in two columns (C4).**
     - Fixed shortcuts (Gửi / xếp tin nhắn chờ, Chen vào lượt đang chạy) push their key box to the right edge, at x 1343–1483. Editable ones place it before "Đổi", at x 1177–1317.
     - **Cause:** `.shortcuts-controls` is `justify-content: flex-end`.
@@ -117,12 +117,12 @@ C3 holds everywhere: `scale.test.ts` passes, and every stylesheet carries the ma
 
 ## Kept as is (checked, deliberate)
 
-- **The branch-name template has two editors in Git:** the "Nâng cao" disclosure under auto-rename, and the "Tên nhánh" recipe. Orca does the same, because git.6b and git.8 both write `sourceControlAi.actions.branchName`. Both read the saved value.
-- **Number fields fill the column on every pane.** This is consistent. Orca uses 96 px, which is a possible later decision, not a consistency defect.
+- **The branch-name template has two editors in Git:** the "Nâng cao" disclosure under auto-rename, and the "Tên nhánh" recipe. The reference app does the same, because git.6b and git.8 both write `sourceControlAi.actions.branchName`. Both read the saved value.
+- **Number fields fill the column on every pane.** This is consistent. The reference app uses a narrower fixed width, which is a possible later decision, not a consistency defect.
 - **Three-option segmented controls split by label length**, for example "Theo hệ thống | Sáng | Tối". `flex: 1` with a long label does this, and every two-option control is even.
-- **Untitled first groups** (Agent, Tài khoản, Chung, Dọn dẹp, Thông báo …) are the pane's main switches, as in Orca.
+- **Untitled first groups** (Agent, Tài khoản, Chung, Dọn dẹp, Thông báo …) are the pane's main switches, as in the reference app.
 - **Accounts uses two badge styles:** "Đang dùng" is outline and "Liên kết" is secondary. These are two states in the same pill shape.
-- **Bắt đầu** uses Orca's wide checklist layout.
+- **Bắt đầu** uses the reference app's wide checklist layout.
 
 ## Packages
 
@@ -142,7 +142,7 @@ Same probes, panes, themes and widths as the Method section, run on `ui/settings
 | Row and heading actions at 36 px | 5 | 0 |
 | Disclosures | two patterns; title at x 554 against the 517 label edge; "Chỉnh màu" at x 915 | one pattern, 3 toggles; chevron on the label edge (x 517 at 1440, 325 at 960), 44 px high |
 | Empty lists | five treatments | Dọn dẹp, Lệnh nhanh, Terminal, Thống kê: one `.settings-empty` line (muted 12/16, 16 px padding) inside the list's card |
-| Terminal colour overrides | 255 px swatch bars, label above | 22 rows: name left, 40 px swatch (4 px padding, Orca `p-1`) and 96 px hex field right; two columns at 1440, one at 960 |
+| Terminal colour overrides | 255 px swatch bars, label above | 22 rows: name left, 40 px swatch (4 px padding, the reference app `p-1`) and 96 px hex field right; two columns at 1440, one at 960 |
 | Terminal pane, every disclosure open, 1440 | 4,387 px tall | 3,598 px |
 
 - No pane stylesheet sets the control column any more. The colour cells use the primitive column too (52 % of a 313 px cell at 1440).

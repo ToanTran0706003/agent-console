@@ -47,7 +47,7 @@ The app keeps every feature. What changes is how each screen looks, where each c
     - the terminal palette (`features/terminal/theme.ts`);
     - the project palette (`features/sidebar/colors.ts`);
     - the fakes (`ipc/seed.ts`, `ipc/preview.ts`).
-- **Words.** The glossary guard and the notice-key guard pass (T01). "Orca" appears nowhere in the UI (existing
+- **Words.** The glossary guard and the notice-key guard pass (T01). The reference app's name appears nowhere in the UI (existing
   test), and "Agent Console" nowhere a user sees it (T01b).
 - **No new dependency.** No crate, npm package, Tauri plugin or capability is added, and ARCHITECTURE §1 is unchanged. The only new files are the mono font (decision 1).
 - **No setting lost.** Moved settings rows keep their stored block and key, so no stored value is lost (T14 test). No migration is needed.
@@ -164,12 +164,12 @@ The app keeps every feature. What changes is how each screen looks, where each c
 
 **Changes to DESIGN_SYSTEM.md:**
 - Title: "Design system — agent-console (identity B "Terminal")".
-- The values come from Appendix A and the mocks, not from Orca.
+- The values come from Appendix A and the mocks, not from the reference app.
 - D1: the accent becomes cyan.
 - D2: add the mono font (decision 1).
 - **D3 is superseded.** The user's prompt becomes a full-width block marked "›", not a right-aligned bubble (B3, approved 26/11/2026).
 - §4: section labels become mono 11px uppercase with letter-spacing .08em and room for Vietnamese marks (S-GL-11). This replaces the old rule "sentence case, uppercase hurts diacritics".
-- C10: compare screenshots with `docs/design/identity/`, not with Orca.
+- C10: compare screenshots with `docs/design/identity/`, not with the reference app.
 
 **Changes to DESIGN.md:** one page with the colour rules (S-VI-1), the "›" rule (S-VI-4) and the shape rules (S-VI-2).
 
@@ -2096,7 +2096,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T22 (U+R): Subagents as one compact group
 
-> Asked by the user on 30/11/2026, from Orca's "Kicked off 4 subagents" panel. Option A: Claude now, before the
+> Asked by the user on 30/11/2026, from the reference app's "Kicked off 4 subagents" panel. Option A: Claude now, before the
 > release; Codex subagents in M23-T01, right after it. Today four parallel subagents are four large cards that fill
 > the chat (capture: `agent-console-files/screenshots/30-11/subagents/`).
 
@@ -2209,7 +2209,7 @@ every S-CH-12 test green.
     - light and dark, vi and en, 1440×900 and 960×600, plus forced colours;
     - next to today's capture.
 
-**Benchmark:** Orca's subagent panel has one header with the count, running, time and tokens, and one row per
+**Benchmark:** the reference app's subagent panel has one header with the count, running, time and tokens, and one row per
 subagent with its model, current tool and tokens. Claude Code lists its tasks the same way. Here a row also opens the
 full card with its steps.
 
@@ -2387,7 +2387,7 @@ pub(crate) fn claude_state_settings() -> String;
     `$env:AC_LIVE='1'; $env:AC_LIVE_WSL_DISTRO='<distro>'; cargo test -p ac-core --all-features --test live_agents live_wsl_claude_hook_state -- --ignored --nocapture`
 
 **Benchmark:**
-- Orca and cmux show a Claude session's state from its hooks, on the local machine (believed).
+- The reference app and cmux show a Claude session's state from its hooks, on the local machine (believed).
 - Here a Claude session in WSL or over SSH says "Cần bạn" the moment its permission dialog opens, through the
   terminal itself, with no port to open.
 - A guessed state says that it is guessed.

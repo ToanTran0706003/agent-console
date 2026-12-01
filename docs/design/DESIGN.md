@@ -2,7 +2,7 @@
 
 Approved by the user on 26/11/2026: mocks B3 and B4, the B5 layout notes and the after-plan demo D1–D8. Reference
 images: [identity/](identity/README.md). Values: [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Words: [GLOSSARY.md](GLOSSARY.md).
-Requirements: SPEC §26 (S-VI-1..14). The Messenger (16/11) and Orca-modelled (17/11) directions before it are in git
+Requirements: SPEC §26 (S-VI-1..14). The Messenger (16/11) and reference-modelled (17/11) directions before it are in git
 history.
 
 ## Colour has one job each (S-VI-1)

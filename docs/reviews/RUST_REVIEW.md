@@ -35,7 +35,7 @@ Status column: package that fixes it (see bottom), or `open`.
 | 20 | `projects.rs:225,430-451` | Two clones to the same target: both pass the "free" check; the loser's failure `remove_dir_all`s the winner's folder. | `create_dir` (exclusive) before clone; clean up only what this call created. | **fixed** c77ffa9 |
 | 21 | `lib.rs:194-216` | `remove_account`: send/wake between the sleep loop and the delete restarts an agent on the account being removed. | Mark the account as leaving first; launch refuses it. | **fixed** f0db761 |
 | 22 | `lib.rs:241` | `switch_session_account` for a System-default session compares with the *current global* default, not the account the process was launched with → "already on B" no-op. | Compare with the bound launch account. | **fixed** f0db761 |
-| 23 | `lib.rs:212-213`, `login.rs:294` | **User-visible errors say "Orca"** (product rule: never). | Reword ("Agent Console couldn't…" / neutral). | **fixed** b94be35 (CEO) |
+| 23 | `lib.rs:212-213`, `login.rs:294` | **User-visible errors name the reference app** (product rule: never). | Reword ("Agent Console couldn't…" / neutral). | **fixed** b94be35 (CEO) |
 
 ## P2 — cleanliness, small wins
 
