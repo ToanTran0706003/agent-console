@@ -5,6 +5,7 @@ import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { useSessions } from "../../state/sessions";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
+import { projectDisplayColor } from "./colors";
 import { ProjectMenu } from "./ProjectMenu";
 
 /** Initials of the first two words (`P` when the name has no letters or digits). */
@@ -30,6 +31,8 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
   const more = useRef<HTMLButtonElement>(null);
   const options = t("sidebar.projectOptions", { name: project.name });
   const create = t("sidebar.newWorktreeFor", { name: project.name });
+  /** What is drawn: "" for no colour, else one of the six swatches, whatever is stored (an old colour is never rewritten). */
+  const color = projectDisplayColor(project.color);
   const count = props.sessionCount ?? needsYou;
   const countLabel = t("shell.sessionCount", { n: count });
   const label = [project.name, project.root_path, ...(sessionsReady ? [countLabel] : []),
@@ -46,7 +49,7 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
           aria-label={label}
           onClick={props.expansion?.toggle ?? (() => useUi.getState().toggleProject(project.id))}
         >
-          <span className={`mono${project.color ? " has-project-color" : ""}`} style={{ "--project-color": project.color } as CSSProperties} aria-hidden="true">
+          <span className={`mono${color ? " has-project-color" : ""}`} style={color ? { "--project-color": color } as CSSProperties : undefined} aria-hidden="true">
             {monogram(project.name)}
           </span>
           <span className="nl">{project.name}</span>

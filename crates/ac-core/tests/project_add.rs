@@ -12,9 +12,9 @@ fn core() -> (TestDir, Core, std::sync::Arc<RecordingSink>) {
     (d, c, sink)
 }
 
-// S-AP-5
+// S-AP-5, M20-T18: a new project has no colour ("" is stored); the user picks one later.
 #[test]
-fn add_repo_assigns_colour_and_emits() {
+fn add_repo_starts_without_a_colour_and_emits() {
     let (_d, core, sink) = core();
     let r = TestRepo::new();
     let added = core
@@ -26,7 +26,7 @@ fn add_repo_assigns_colour_and_emits() {
         .unwrap();
     assert_eq!(added.len(), 1);
     assert_eq!(added[0].kind, ProjectKind::Repo);
-    assert_eq!(added[0].color, PROJECT_COLORS[0]);
+    assert_eq!(added[0].color, "");
     assert_eq!(added[0].repos[0].default_branch, "main");
     assert_eq!(added[0].config.branch_prefix, BranchPrefix::GitUsername);
     assert!(sink.events().iter().any(|e| e.name() == "projects-changed"));
@@ -157,9 +157,9 @@ fn duplicate_name_ignores_case_and_adding_a_repo_twice_names_the_repo() {
     assert_eq!(err.to_string(), "A project named \"REPO\" already exists");
 }
 
-// S-AP-5
+// S-AP-5, M20-T18: the count no longer picks a colour; every new project starts without one.
 #[test]
-fn separate_makes_one_project_per_repo_and_colours_follow_the_count() {
+fn separate_makes_one_project_per_repo_and_none_has_a_colour() {
     // Declared before the Core: dropped after it.
     let root = temp_dir();
     let first = temp_dir();
@@ -184,8 +184,17 @@ fn separate_makes_one_project_per_repo_and_colours_follow_the_count() {
     let names: Vec<_> = added.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["api", "web"]);
     assert!(added.iter().all(|p| p.kind == ProjectKind::Repo));
-    assert_eq!(added[0].color, PROJECT_COLORS[1], "second project overall");
-    assert_eq!(added[1].color, PROJECT_COLORS[2]);
+    assert!(
+        added.iter().all(|p| p.color.is_empty()),
+        "new projects have no colour: {:?}",
+        added.iter().map(|p| p.color.as_str()).collect::<Vec<_>>()
+    );
+    assert!(core
+        .projects
+        .list()
+        .unwrap()
+        .iter()
+        .all(|p| p.color.is_empty()));
     let listed: Vec<_> = core
         .projects
         .list()

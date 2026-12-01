@@ -10,11 +10,12 @@ import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useProjects } from "../../../../state/projects";
-import { PROJECT_COLORS } from "../../../sidebar/colors";
+import { PROJECT_COLOR_CHOICES, projectDisplayColor } from "../../../sidebar/colors";
 import { Field } from "../../Field";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { TextControl, type SectionProps } from "../../controls";
+import { TicketRow } from "./ticket";
 import { IconRow, WorkflowFields } from "./workflow";
 import { entry } from "./contrib";
 import { useSourceControlWriter } from "../source-control/contrib";
@@ -66,10 +67,15 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
     workflow: { ...latest.config.workflow, ...(typeof patch === "function" ? patch(latest.config.workflow) : patch) },
   } }));
   const ledger = p.config.ledger;
+  /** The pressed choice is the colour the sidebar draws; an old stored colour stays stored until one is chosen. */
+  const shownColor = projectDisplayColor(p.color);
   return <>
     <SettingsGroup title={t("settings.g2.identity")}>
     {visible("projects.name") && <Field id="projects.name" label={t("settings.projects.name")} description={t("settings.g2.nameDescription")} error={errors["projects.name"]}><TextControl id="projects.name" value={p.name} save={name => save("projects.name", { name })} /></Field>}
-    {visible("projects.color") && <Field id="projects.color" label={t("settings.projects.color")} description={t("settings.g2.colorDescription")} error={errors["projects.color"]}><div id="projects.color" role="group" aria-label={t("settings.projects.color")} className="settings-swatches">{PROJECT_COLORS.map((color, i) => <Tooltip key={color} content={t("project.color", { n: i + 1 })}><button type="button" className="btn btn-outline btn-icon-xs settings-swatch" aria-label={t("project.color", { n: i + 1 })} aria-pressed={p.color === color} style={{ backgroundColor: color }} onClick={() => void save("projects.color", { color })} /></Tooltip>)}</div></Field>}
+    {visible("projects.color") && <Field id="projects.color" label={t("settings.projects.color")} description={t("settings.g2.colorDescription")} error={errors["projects.color"]}><div id="projects.color" role="group" aria-label={t("settings.projects.color")} className="settings-swatches">{PROJECT_COLOR_CHOICES.map((color, i) => {
+      const label = color ? t("project.color", { n: i }) : t("settings.look18.noColor");
+      return <Tooltip key={color || "none"} content={label}><button type="button" className={`btn btn-outline btn-icon-xs settings-swatch${color ? "" : " settings-swatch-none"}`} aria-label={label} aria-pressed={color === shownColor} style={color ? { backgroundColor: color } : undefined} onClick={() => void save("projects.color", { color })} /></Tooltip>;
+    })}</div></Field>}
     {visible("projects.icon") && <IconRow project={p} errors={errors} save={workflow} />}
     {visible("projects.prefix") && <Field id="projects.prefix" label={t("settings.projects.prefix")} description={t("settings.g2.projectPrefixDescription")} error={errors["projects.prefix"]}>
       <select id="projects.prefix" className="select" value={customPrefix ? "custom" : typeof p.config.branch_prefix === "string" ? p.config.branch_prefix : "custom"} onChange={e => { prefixRevision.current++; const next = e.target.value; setCustomPrefix(next === "custom"); if (next !== "custom") void config("projects.prefix", { branch_prefix: next as "none" | "git_username" }); }}>
@@ -83,10 +89,10 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
         return config("projects.prefix", { branch_prefix: { custom } });
       }} />}
     </Field>}
-    {visible("projects.ticket") && <Field id="projects.ticket" label={t("settings.projects.ticket")} description={t("settings.g2.ticketDescription")} error={errors["projects.ticket"]}><TextControl id="projects.ticket" value={p.config.ticket_pattern ?? ""} placeholder={t("settings.projects.ticketPlaceholder")} save={text => config("projects.ticket", { ticket_pattern: text || null })} /></Field>}
+    {visible("projects.ticket") && <TicketRow pattern={p.config.ticket_pattern} error={errors["projects.ticket"]} save={ticket_pattern => config("projects.ticket", { ticket_pattern })} />}
     </SettingsGroup>
     <WorkflowFields project={p} errors={errors} save={workflow} />
-    <SettingsGroup>
+    <SettingsGroup title={t("settings.look18.ledger")}>
     {visible("source_control.ledger_model") && <TextRow id="source_control.ledger_model" label={t("settings.g1.ledgerModel")} description={t("settings.look14.ledgerModelDescription")}
       value={ledgerModel.block.ledger_model} disabled={ledgerModel.saving} error={ledgerModel.error} onCommit={ledger_model => ledgerModel.write({ ledger_model })} />}
     {visible("projects.ledger") && <Field id="projects.ledger" label={t("settings.projects.ledger")} description={t("settings.g2.ledgerDescription")} error={errors["projects.ledger"]}><Switch id="projects.ledger" checked={ledger !== null} disabled={template === null} onCheckedChange={checked => void config("projects.ledger", { ledger: checked ? { path: "docs/LEDGER.md", template: template! } : null })} /></Field>}

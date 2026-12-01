@@ -2329,6 +2329,62 @@ mod tests {
         assert!(f.core.sessions.get(&s.id).is_ok());
     }
 
+    // S-SE-13 (M20-T18): the master switch gates every automatic run and keeps the saved rules and the review.
+    #[test]
+    fn automatic_run_is_inert_while_the_master_switch_is_off() {
+        let f = Fixture::new();
+        let s = confirmed_session(&f);
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.enabled = Some(false);
+        f.rules(rules.clone());
+        let stored = f.core.settings.get().unwrap().cleanup;
+        assert!(stored.merged && stored.inactive, "the saved rules stay");
+        assert_eq!(
+            stored.confirmed_rules_hash,
+            Some(stored.rules_hash()),
+            "the switch is not a rule: the review stays valid"
+        );
+        for trigger in [Trigger::Startup, Trigger::Hourly, Trigger::RuleChange] {
+            let label = format!("{trigger:?}");
+            let receipt = run(&f.core, trigger, None).unwrap();
+            assert!(receipt.removed.is_empty(), "{label}: {receipt:?}");
+        }
+        assert!(
+            f.core.sessions.get(&s.id).is_ok(),
+            "a paused cleanup removes nothing"
+        );
+        let paused = serde_json::to_value(candidates(&f.core).unwrap()).unwrap();
+        assert_eq!(
+            paused["next_run_at"],
+            serde_json::Value::Null,
+            "no schedule while paused"
+        );
+        // On again: the review is still valid, so the reviewed worktree goes on the next hourly run.
+        rules.enabled = Some(true);
+        f.rules(rules);
+        let on = serde_json::to_value(candidates(&f.core).unwrap()).unwrap();
+        assert!(on["next_run_at"].is_string(), "{on}");
+        assert_eq!(
+            run(&f.core, Trigger::Hourly, None).unwrap().removed.len(),
+            1
+        );
+        assert!(f.core.sessions.get(&s.id).is_err());
+    }
+
+    // S-SE-13 (M20-T18): the user can still review and clean up by hand while the switch is off.
+    #[test]
+    fn manual_cleanup_still_works_while_the_master_switch_is_off() {
+        let f = Fixture::new();
+        let s = confirmed_session(&f);
+        let mut rules = f.core.settings.get().unwrap().cleanup;
+        rules.enabled = Some(false);
+        f.rules(rules);
+        assert_eq!(candidates(&f.core).unwrap().remove.len(), 1);
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id.clone()])).unwrap();
+        assert_eq!(receipt.removed.len(), 1, "{receipt:?}");
+        assert!(f.core.sessions.get(&s.id).is_err());
+    }
+
     // S-SE-13: pins of deleted sessions must not fill the 500 cap (workspace-cleanup.14 nit W9).
     #[test]
     fn cleanup_receipt_save_drops_pins_of_deleted_sessions_so_the_cap_never_blocks_a_write() {

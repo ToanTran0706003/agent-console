@@ -7,6 +7,3 @@
 .source-control-template textarea { width: 100%; font-family: var(--font-mono); resize: vertical; }
 .source-control-variables { display: flex; flex-wrap: wrap; gap: 4px; }
 .source-control-variables > .btn { font: 12px/16px var(--font-mono); }
-.source-control-draft-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.source-control-draft-actions > [role="status"] { flex: 1; margin: 0; }
-.source-control-draft-actions > button { min-width: 80px; }

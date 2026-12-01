@@ -180,8 +180,9 @@ fn g2_custom_colours_normalize_and_invalid_colours_change_nothing() {
     }
     let before = core.projects.get(&project.id).unwrap();
     let events = sink.events().len();
+    // M20-T18: "" is no longer here; it is the explicit "no colour" (next test).
     for input in [
-        "#12", "#1234", "1234567", "#ggg", "blue", "", " #abc", "##abc",
+        "#12", "#1234", "1234567", "#ggg", "blue", " ", " #abc", "##abc",
     ] {
         assert!(
             core.projects
@@ -199,6 +200,60 @@ fn g2_custom_colours_normalize_and_invalid_colours_change_nothing() {
         assert_eq!(core.projects.get(&project.id).unwrap(), before);
         assert_eq!(sink.events().len(), events);
     }
+}
+
+// S-SB-8, M20-T18: "" is the explicit "no colour". It is stored as it is, alone or with other fields, and a refused
+// patch still changes nothing.
+#[test]
+fn update_accepts_an_empty_colour_as_no_colour() {
+    let d = temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(d.path(), sink.clone()).unwrap();
+    let (project, _) = two_projects(&core, d.path());
+    let set = |patch: ProjectPatch| core.projects.update(&project.id, patch);
+    let chosen = set(ProjectPatch {
+        color: Some(PROJECT_COLORS[3].into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(chosen.color, PROJECT_COLORS[3]);
+    let cleared = set(ProjectPatch {
+        color: Some(String::new()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(cleared.color, "");
+    assert_eq!(core.projects.get(&project.id).unwrap().color, "");
+    let both = set(ProjectPatch {
+        name: Some("Quiet".into()),
+        color: Some(String::new()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!((both.name.as_str(), both.color.as_str()), ("Quiet", ""));
+    // Only the empty string is "no colour": a blank, a lone '#' and a word are still refused, and change nothing.
+    let before = core.projects.get(&project.id).unwrap();
+    let events = sink.events().len();
+    for input in [" ", "#", "none", "transparent"] {
+        assert!(
+            set(ProjectPatch {
+                name: Some("changed".into()),
+                color: Some(input.into()),
+                ..Default::default()
+            })
+            .is_err(),
+            "accepted {input:?}"
+        );
+        assert_eq!(core.projects.get(&project.id).unwrap(), before);
+        assert_eq!(sink.events().len(), events);
+    }
+    // A colour can be chosen again afterwards.
+    let again = set(ProjectPatch {
+        color: Some("#9c4f80".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(again.color, "#9c4f80");
 }
 
 // S-SE-5: workflow validation rolls back preceding fields and emits no change.

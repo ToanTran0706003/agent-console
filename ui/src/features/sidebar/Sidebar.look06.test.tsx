@@ -6,7 +6,7 @@ import { renderWithApi } from "../../test/render";
 import cardsCss from "./cards.css?raw";
 import sidebarCss from "./sidebar.css?raw";
 import tokens from "../../styles/tokens.css?raw";
-import { PROJECT_COLORS } from "./colors";
+import { PROJECT_SWATCHES } from "./colors";
 import { useUi } from "../../state/ui";
 import { mkSession } from "../../test/factories";
 import { SessionCard } from "./SessionCard";
@@ -131,7 +131,8 @@ test("project_monogram_letters_meet_AA_in_both_themes", () => {
     const palette = Object.assign({}, ...blocks.filter(b => b[1]!.includes(":root") || b[1]!.includes(`data-theme="${mode}"`))
       .map(b => Object.fromEntries([...b[2]!.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(d => [d[1]!, d[2]!.trim()])))) as Record<string, string>;
     const background = luminance(rgb(palette["--hover-fill"]!));
-    for (const color of [...PROJECT_COLORS, palette["--muted-foreground"]!]) {
+    // M20-T18: the letter is drawn with a swatch of the new palette (a legacy colour maps to one), never with the stored value.
+    for (const color of [...PROJECT_SWATCHES, palette["--muted-foreground"]!]) {
       const text = color === palette["--muted-foreground"] ? rgb(color)
         : rgb(color).map((v, i) => v * weight + rgb(palette["--foreground"]!)[i]! * (1 - weight));
       const light = luminance(text);
