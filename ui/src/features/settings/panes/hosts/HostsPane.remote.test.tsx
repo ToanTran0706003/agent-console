@@ -67,7 +67,7 @@ it("folder_pending_save_keeps_focus_and_ignores_duplicate_enter_and_blur", async
 });
 
 // S-VI-12
-it("folder_refused_blur_restores_focus_for_enter_retry", async () => {
+it("folder_refused_blur_keeps_focus_away_and_allows_explicit_enter_retry", async () => {
   const { api, user } = renderHosts();
   const host = api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!;
   const old = host.work_root;
@@ -78,10 +78,46 @@ it("folder_refused_blur_restores_focus_for_enter_retry", async () => {
   await user.tab();
   expect(await screen.findByRole("alert")).toHaveTextContent("Folder refused on blur");
   expect(folder).toHaveValue("/work/retry-blur");
-  expect(folder).toHaveFocus();
+  expect(folder).not.toHaveFocus();
   expect(host.work_root).toBe(old);
+  const opener = screen.getByRole("button", { name: "Manage SSH keys" });
+  await user.click(opener);
+  expect(await screen.findByRole("tab", { name: "SSH keys" })).toHaveAttribute("aria-selected", "true");
+  await user.keyboard("{Escape}");
+  expect(opener).toHaveFocus();
+  await user.click(folder);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(api.seed.hosts.find(host => host.id === "wsl:Ubuntu")!.work_root).toBe("/work/retry-blur"));
+});
+
+// S-VI-12
+it.each([
+  ["en", "Work folder", "The work folder must be a full path that starts with /, for example /home/you/projects, without “..”."],
+  ["vi", "Thư mục làm việc", "Thư mục làm việc phải là đường dẫn đầy đủ bắt đầu bằng /, ví dụ /home/ban/du-an, và không chứa “..”."],
+] as const)("invalid_folder_uses_plain_instructions_in_%s", async (language, label, message) => {
+  setLanguage(language);
+  renderHosts();
+  const folder = within(await screen.findByRole("group", { name: "Ubuntu" })).getByRole("textbox", { name: label });
+  fireEvent.change(folder, { target: { value: "relative" } });
+  fireEvent.blur(folder);
+  expect(await screen.findByText(message)).toBeVisible();
+});
+
+// S-VI-12
+it("settings_wsl_link_does_not_claim_not_detected_while_probe_is_pending", async () => {
+  const seed = defaultSeed();
+  seed.hosts = seed.hosts.filter(host => host.kind !== "wsl");
+  const api = new FakeApi(seed);
+  let finish!: () => void;
+  vi.spyOn(api, "hostInfo").mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve(seed.localHostInfo);
+  }));
+  renderHosts(api);
+  await screen.findByText(seed.hosts[0]!.name, { exact: true });
+  expect(screen.getByRole("button", { name: "Manage WSL distros" })).toBeDisabled();
+  expect(screen.queryByText("WSL has not been detected on this computer.")).toBeNull();
+  await act(async () => finish());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Manage WSL distros" })).not.toBeDisabled());
 });
 
 // S-VI-12

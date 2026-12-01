@@ -4,5 +4,5 @@ export default {
   "settings.look17.manage.backups": "Quản lý sao lưu",
   "settings.look17.tab.wsl": "Distro WSL",
   "settings.look17.wslNotDetected": "Chưa phát hiện WSL trên máy này.",
-  "settings.look17.invalidFolder": "Dùng đường dẫn tuyệt đối bắt đầu bằng /, tối đa 4096 byte UTF-8, không có ký tự điều khiển hoặc đoạn ..; phải có tên thư mục.",
+  "settings.look17.invalidFolder": "Thư mục làm việc phải là đường dẫn đầy đủ bắt đầu bằng /, ví dụ /home/ban/du-an, và không chứa “..”.",
 };

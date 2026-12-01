@@ -239,7 +239,7 @@ export function HostPanel({ hostId, name, onClose, initialTab = "overview" }: { 
       </dl>}</div></section>}
     </div>}
   </>;
-  return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" terminalKeys>
+  return <Modal title={name} onClose={onClose} closeLabel={t("vm09.close")} size="list" width={hostId === "local" ? 720 : undefined} terminalKeys>
     {host && tabs.length > 1 ? <>
       <Tabs<HostTab> label={t("op18.tabs")} value={selected.value} controls={panelId} className="host-tabs" onChange={setTab} items={tabs} />
       <div id={panelId} role="tabpanel" aria-label={selected.label} className="host-tabpanel">

@@ -47,3 +47,15 @@ it.each([
     expect(screen.getByRole("tab", { name: "Backups" })).toHaveAttribute("aria-selected", "true");
   }
 });
+
+// S-VI-12
+it.each(["local", "wsl", "ssh", "docker"] as const)("host_panel_local_is_as_wide_as_the_settings_column: %s", async kind => {
+  const seed = defaultSeed();
+  const local = seed.hosts.find(host => host.kind === "local")!;
+  const host = kind === "local" ? local : { ...local, id: `${kind}:fixture`, kind, name: `${kind} fixture` };
+  if (kind !== "local") seed.hosts.push(host);
+  const api = new FakeApi(seed);
+  renderWithApi(<HostPanel hostId={host.id} name={host.name} onClose={() => {}} />, api);
+  act(() => useHosts.setState({ hosts: seed.hosts }));
+  await waitFor(() => expect(screen.getByRole("dialog")).toHaveStyle({ width: kind === "local" ? "720px" : "520px" }));
+});

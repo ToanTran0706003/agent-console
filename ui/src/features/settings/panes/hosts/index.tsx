@@ -49,7 +49,6 @@ function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run
   const [folder, setFolder] = useState(host.work_root ?? "");
   const [folderError, setFolderError] = useState("");
   const folderId = useId();
-  const folderRef = useRef<HTMLInputElement>(null);
   const [check, setCheck] = useState<Preflight>();
   useEffect(() => { setFolder(host.work_root ?? ""); setFolderError(""); }, [host.work_root]);
   useEffect(() => { setCheck(undefined); }, [host.work_root, host.enabled]);
@@ -69,8 +68,7 @@ function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run
       && folder.split("/").some(part => part !== "" && part !== ".");
     setFolderError(valid ? "" : t("settings.look17.invalidFolder"));
     if (valid && folderChanged) run(async () => {
-      try { replaceHost(await api.hostUpdate(host.id, { work_root: folder || null })); }
-      catch (error) { folderRef.current?.focus(); throw error; }
+      replaceHost(await api.hostUpdate(host.id, { work_root: folder || null }));
     });
   }
   return <div role="group" aria-label={host.name}>
@@ -85,7 +83,7 @@ function HostSettings({ host, busy, run }: { host: Host; busy: boolean; run: Run
       saveFolder();
     }}>
       <SettingsRow id={folderId} label={t("vm21.workFolder")} description={t("vm21.workFolderDescription")} error={folderError}>
-        <input id={folderId} ref={folderRef} aria-label={t("vm21.workFolder")} value={folder} readOnly={busy} aria-busy={busy} onBlur={saveFolder} onChange={e => { if (!busy) { setFolder(e.currentTarget.value); setFolderError(""); } }} />
+        <input id={folderId} aria-label={t("vm21.workFolder")} value={folder} readOnly={busy} aria-busy={busy} onBlur={saveFolder} onChange={e => { if (!busy) { setFolder(e.currentTarget.value); setFolderError(""); } }} />
       </SettingsRow>
     </form>
     <SettingsRow label={t("vm21.preflight")} description={t("vm21.preflightDescription")}>
@@ -174,7 +172,7 @@ export function HostsSection({ visible }: SectionProps) {
   </SettingsGroup>
     <SettingsGroup>
       {([["hosts.ssh-keys", "ssh", "ub25.title", "ub25.description"], ["hosts.wsl", "wsl", "op15.title", "op15.description"], ["hosts.backups", "backups", "op16.title", "op16.description"]] as const).map(([id, tab, title, description]) => visible(id) &&
-        <SettingsRow key={id} id={id} label={t(title)} description={t(description)} hint={tab === "wsl" && !hasWsl ? t("settings.look17.wslNotDetected") : undefined}>
+        <SettingsRow key={id} id={id} label={t(title)} description={t(description)} hint={tab === "wsl" && localInfo && !hasWsl ? t("settings.look17.wslNotDetected") : undefined}>
           <button id={id} type="button" className="btn btn-ghost btn-sm" aria-label={t(`settings.look17.manage.${tab}`)} disabled={!local || tab === "wsl" && !hasWsl} onClick={() => setPanel(tab)}>{t(`settings.look17.manage.${tab}`)}<span aria-hidden="true"> ›</span></button>
         </SettingsRow>)}
     </SettingsGroup>
