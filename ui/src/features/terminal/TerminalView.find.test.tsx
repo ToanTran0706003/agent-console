@@ -1,11 +1,11 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ISearchResultChangeEvent } from "@xterm/addon-search";
-import { Terminal, type ITerminalOptions } from "@xterm/xterm";
+import { Terminal, type ILink, type ILinkProvider, type ITerminalOptions } from "@xterm/xterm";
 import { beforeEach, expect, test, vi } from "vitest";
 import { setLanguage } from "../../i18n";
 import { defaultSeed } from "../../ipc/seed";
 import { useSettings } from "../../state/settings";
-import { mkSession } from "../../test/factories";
+import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { TerminalView } from "./TerminalView";
@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   clearDecorations: vi.fn(),
   results: vi.fn<(listener: (result: ISearchResultChangeEvent) => void) => { dispose(): void }>(() => ({ dispose() {} })),
   links: vi.fn<(handler: (event: MouseEvent, url: string) => void) => void>(),
+  fileProvider: vi.fn<(provider: ILinkProvider) => { dispose(): void }>(() => ({ dispose() {} })),
+  line: "src/a.ts:3",
+  wrappedLines: [] as string[],
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -29,6 +32,18 @@ vi.mock("@xterm/xterm", () => ({
       cols: 80, rows: 24, options: {}, loadAddon() {}, open() {}, write() {}, dispose() {}, clearSelection() {},
       focus: mocks.focus, attachCustomKeyEventHandler: mocks.keyHandler, onData() {},
       onSelectionChange: mocks.selectionChange, getSelection: mocks.getSelection,
+      registerLinkProvider: mocks.fileProvider,
+      buffer: { active: {
+        get length() { return mocks.wrappedLines.length || 1; },
+        getLine: (index: number) => {
+          const text = mocks.wrappedLines.length ? mocks.wrappedLines[index] : index === 0 ? mocks.line : undefined;
+          if (text === undefined) return undefined;
+          const cells = Array.from(text).flatMap(char => char === "🙂" ? [
+            { getChars: () => char, getWidth: () => 2 }, { getChars: () => "", getWidth: () => 0 },
+          ] : [{ getChars: () => char, getWidth: () => 1 }]);
+          return { isWrapped: index > 0, length: cells.length, translateToString: () => text, getCell: (x: number) => cells[x] };
+        },
+      } },
       onBell: () => ({ dispose() {} }), parser: { registerOscHandler: () => ({ dispose() {} }), registerCsiHandler: () => ({ dispose() {} }) },
     };
   }), { strings: {} }),
@@ -49,6 +64,8 @@ vi.mock("@xterm/addon-web-links", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   setLanguage("en");
+  mocks.line = "src/a.ts:3";
+  mocks.wrappedLines = [];
 });
 
 const renderTerminal = () => renderWithApi(<TerminalView session={mkSession({ id: "s1", mode: "terminal" })} />);
@@ -228,4 +245,53 @@ test("only Ctrl-click opens a terminal link and a rejected open shows feedback",
   api.failNext("openUrl", "Browser unavailable");
   activate(new MouseEvent("click", { ctrlKey: true }), url);
   await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Something went wrong", detail: "Browser unavailable" }));
+});
+
+function providedFileLinks() {
+  let links: ILink[] | undefined;
+  expect(mocks.fileProvider).toHaveBeenCalledOnce();
+  mocks.fileProvider.mock.calls[0]![0].provideLinks(1, value => { links = value; });
+  return links!;
+}
+
+// S-VI-7, S-TM-4
+test("relative_path_resolves_in_worktree", () => {
+  const { api } = renderWithApi(<TerminalView session={mkSession({ id: "s1", mode: "terminal", cwd: "C:\\other", worktree: mkWorktree({ path: "C:\\work" }) })} />);
+  const [link] = providedFileLinks();
+  expect(link).toMatchObject({ text: "src/a.ts:3", range: { start: { x: 1, y: 1 }, end: { x: 10, y: 1 } } });
+  link!.activate(new MouseEvent("click"), link!.text);
+  expect(api.calls.filter(call => call.name === "openInEditorAt")).toEqual([]);
+  link!.activate(new MouseEvent("click", { ctrlKey: true }), link!.text);
+  expect(api.calls.filter(call => call.name === "openInEditorAt")).toEqual([{ name: "openInEditorAt", args: ["local", "C:\\work\\src\\a.ts", 3, undefined] }]);
+});
+
+// S-VI-7, S-TM-4, S-VM-13
+test("remote_relative_path_joins_worktree_with_slash", () => {
+  const { api } = renderWithApi(<TerminalView session={mkSession({ id: "s1", mode: "terminal", host_id: "wsl:Ubuntu", worktree: mkWorktree({ path: "/home/u/w" }) })} />);
+  const [link] = providedFileLinks();
+  link!.activate(new MouseEvent("click", { ctrlKey: true }), link!.text);
+  expect(api.calls.filter(call => call.name === "openInEditorAt")).toEqual([{ name: "openInEditorAt", args: ["wsl:Ubuntu", "/home/u/w/src/a.ts", 3, undefined] }]);
+});
+
+// S-VI-7, S-TM-4, S-VM-13
+test("refused_file_link_uses_existing_error_feedback", async () => {
+  const { api } = renderTerminal();
+  api.failNext("openInEditorAt", "[vscode_remote_open_failed] not opened in VS Code Remote");
+  const [link] = providedFileLinks();
+  link!.activate(new MouseEvent("click", { ctrlKey: true }), link!.text);
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ detail: "not opened in VS Code Remote" }));
+});
+
+// S-VI-7, S-TM-4
+test("file_link_range_uses_terminal_cells_after_a_wide_character", () => {
+  mocks.line = "🙂 src/a.ts:3";
+  renderTerminal();
+  expect(providedFileLinks()[0]?.range).toEqual({ start: { x: 4, y: 1 }, end: { x: 13, y: 1 } });
+});
+
+// S-VI-7, S-TM-4
+test("file_link_can_cross_a_wrapped_terminal_line", () => {
+  mocks.wrappedLines = [" ".repeat(74) + "src/a.", "ts:3"];
+  renderTerminal();
+  expect(providedFileLinks()[0]).toMatchObject({ text: "src/a.ts:3", range: { start: { x: 75, y: 1 }, end: { x: 4, y: 2 } } });
 });

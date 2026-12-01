@@ -12,7 +12,7 @@ const term = vi.hoisted(() => ({
   open: vi.fn(), write: vi.fn(), dispose: vi.fn(), loadAddon: vi.fn(), onData: vi.fn(), onSelectionChange: vi.fn(),
   getSelection: vi.fn(() => ""), attachCustomKeyEventHandler: vi.fn(), focus: vi.fn(), reset: vi.fn(), paste: vi.fn(), clear: vi.fn(),
   options: {},
-  parser: { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })), registerCsiHandler: vi.fn(() => ({ dispose: vi.fn() })) },
+  registerLinkProvider: () => ({ dispose() {} }), parser: { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })), registerCsiHandler: vi.fn(() => ({ dispose: vi.fn() })) },
   onBell: vi.fn(() => ({ dispose: vi.fn() })),
   cols: 80, rows: 24,
 }));
