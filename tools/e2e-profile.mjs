@@ -100,15 +100,23 @@ export function fitTwoComponents(values) {
   const order = mean[0] <= mean[1] ? [0, 1] : [1, 0];
   const components = order.map(k => ({ weight: weight[k], mean_log: mean[k], sd_log: sd[k], median_ms: Math.exp(mean[k]) }));
   const D = Math.SQRT2 * Math.abs(components[1].mean_log - components[0].mean_log) / Math.sqrt(components[0].sd_log ** 2 + components[1].sd_log ** 2);
-  return { n, components, D, evidence, iterations };
+  // A valley between the two means on a kernel density of the log values, the bandwidth from the within-cluster spread.
+  // A flat or smoothly skewed series can still fit two overlapping Gaussians; without a dip it has no second mode.
+  const bandwidth = Math.max(.01, 1.06 * Math.sqrt(weight[0] * sd[0] ** 2 + weight[1] * sd[1] ** 2) * n ** -.2);
+  const density = at => { let s = 0; for (const v of x) { const z = (at - v) / bandwidth; s += Math.exp(-.5 * z * z); } return s; };
+  const [a, b] = [components[0].mean_log, components[1].mean_log];
+  let valley = Infinity;
+  for (let step = 1; step < 60; step++) valley = Math.min(valley, density(a + (b - a) * step / 60));
+  const peak = Math.min(density(a), density(b));
+  return { n, components, D, evidence, valley_ratio: peak > 0 ? valley / peak : 1, iterations };
 }
 
-const MIN_SAMPLES = 100, MIN_D = 2, MIN_WEIGHT = .1, MIN_EVIDENCE = 10;
+const MIN_SAMPLES = 100, MIN_D = 2, MIN_WEIGHT = .1, MIN_EVIDENCE = 10, MAX_VALLEY_RATIO = .6;
 
 /**
  * Is the series bimodal? All of: Ashman's D of the fitted mixture is at least 2 (clean separation), each cluster holds at
- * least 10% of the samples, and the mixture beats one Gaussian by more than 10 BIC points. A cluster under 10% is a tail,
- * not a second mode: it cannot flip a median.
+ * least 10% of the samples, the mixture beats one Gaussian by more than 10 BIC points, and the density has a real dip
+ * between the clusters (valley under 60% of the lower peak). A cluster under 10% is a tail, not a second mode.
  */
 export function bimodality(values) {
   const n = values.length;
@@ -116,35 +124,37 @@ export function bimodality(values) {
   const fit = fitTwoComponents(values);
   if (!fit) return { verdict: 'unimodal', reason: 'no spread', n };
   const [low, high] = fit.components;
-  const bimodal = fit.D >= MIN_D && Math.min(low.weight, high.weight) >= MIN_WEIGHT && fit.evidence > MIN_EVIDENCE;
+  const bimodal = fit.D >= MIN_D && Math.min(low.weight, high.weight) >= MIN_WEIGHT && fit.evidence > MIN_EVIDENCE && fit.valley_ratio < MAX_VALLEY_RATIO;
   return {
-    verdict: bimodal ? 'bimodal' : 'unimodal', n, D: fit.D, evidence: fit.evidence,
+    verdict: bimodal ? 'bimodal' : 'unimodal', n, D: fit.D, evidence: fit.evidence, valley_ratio: fit.valley_ratio,
     weights: [low.weight, high.weight], medians_ms: [low.median_ms, high.median_ms], ratio: high.median_ms / low.median_ms,
   };
 }
 
-/** n, statistics, percentiles p5..p99, histogram and the bimodality verdict of one series of frame intervals (ms). */
+/**
+ * n, statistics, percentiles p5..p99, histogram, the bimodality verdict and the median's sensitivity of one series of frame
+ * intervals (ms). `median_sensitivity` is (p55 - p45) / median: how far the median moves when 10% of the samples cross it.
+ */
 export function frameDistribution(values) {
   const stats = statistics(values);
-  if (!stats) return { n: 0, statistics: null, percentiles: null, histogram: [], bimodality: bimodality(values) };
+  if (!stats) return { n: 0, statistics: null, percentiles: null, median_sensitivity: null, histogram: [], bimodality: bimodality(values) };
   const sorted = [...values].sort((a, b) => a - b);
   return {
     n: values.length, statistics: stats,
     percentiles: { p5: quantile(sorted, .05), p25: quantile(sorted, .25), p50: stats.median, p75: quantile(sorted, .75), p95: quantile(sorted, .95), p99: quantile(sorted, .99) },
+    median_sensitivity: stats.median > 0 ? (quantile(sorted, .55) - quantile(sorted, .45)) / stats.median : null,
     histogram: histogram(values), bimodality: bimodality(values),
   };
 }
 
 /**
  * The distribution of each run and the verdict across runs. The median is unstable when the run medians differ by 2x or more,
- * or when a bimodal run has 35-65% of its samples in the lower cluster (a small shift of load then moves the median across).
+ * or when one run's median is fragile: a shift of 10% of its samples across the median moves it by half its value or more.
  */
 export function frameReport(runs) {
   const each = runs.map(run => {
     const distribution = frameDistribution(run.frames);
-    const low = distribution.bimodality.weights?.[0];
-    const fragile = distribution.bimodality.verdict === 'bimodal' && low >= .35 && low <= .65;
-    return { name: run.name, started: run.started ?? null, ...distribution, median_fragile: fragile };
+    return { name: run.name, started: run.started ?? null, ...distribution, median_fragile: distribution.median_sensitivity >= .5 };
   });
   const medians = each.map(run => run.statistics?.median).filter(Number.isFinite);
   const spread = medians.length ? { min: Math.min(...medians), max: Math.max(...medians), ratio: Math.max(...medians) / Math.min(...medians) } : null;
