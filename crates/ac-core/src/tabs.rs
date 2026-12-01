@@ -27,7 +27,10 @@ pub fn get(db: &Db) -> Result<TabsState> {
         if focused {
             state.focused = Some(session_id.clone());
         }
-        state.tabs.push(TabRef { session_id });
+        state.tabs.push(TabRef {
+            session_id,
+            pinned: false,
+        });
     }
     Ok(state)
 }
@@ -70,7 +73,7 @@ pub fn set(db: &Db, state: TabsState) -> Result<TabsState> {
 mod tests {
     use super::*;
     use crate::model::TabRef;
-    use rusqlite::params;
+    use rusqlite::{params, OptionalExtension};
 
     /// A database holding sessions with the given ids: the rows the `open_tabs` foreign key points at.
     fn db_with_sessions(ids: &[&str]) -> Db {
@@ -101,6 +104,21 @@ mod tests {
                 .iter()
                 .map(|id| TabRef {
                     session_id: (*id).to_string(),
+                    pinned: false,
+                })
+                .collect(),
+            focused: focused.map(str::to_string),
+        }
+    }
+
+    /// A state from `(session id, pinned)` pairs.
+    fn pins(tabs: &[(&str, bool)], focused: Option<&str>) -> TabsState {
+        TabsState {
+            tabs: tabs
+                .iter()
+                .map(|(id, pinned)| TabRef {
+                    session_id: (*id).to_string(),
+                    pinned: *pinned,
                 })
                 .collect(),
             focused: focused.map(str::to_string),
@@ -194,7 +212,7 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
-        assert_eq!(columns, ["session_id", "position", "focused"]);
+        assert_eq!(columns, ["session_id", "position", "focused", "pinned"]);
         set(&db, state(&["a", "b"], Some("a"))).unwrap();
         // the unique partial index refuses a second focused tab
         let second = db.conn().execute(
@@ -202,5 +220,63 @@ mod tests {
             [],
         );
         assert!(second.is_err(), "two tabs were focused at once");
+    }
+
+    // S-SH-7 (M20-T28): a pinned tab is first whatever order the client sent; each group keeps its own order
+    #[test]
+    fn tabs_set_keeps_pinned_tabs_first_in_their_order() {
+        let db = db_with_sessions(&["a", "b", "c", "d"]);
+        let sent = pins(
+            &[("a", false), ("b", true), ("c", false), ("d", true)],
+            Some("c"),
+        );
+        let stored = set(&db, sent).unwrap();
+        let expected = pins(
+            &[("b", true), ("d", true), ("a", false), ("c", false)],
+            Some("c"),
+        );
+        assert_eq!(stored, expected);
+        assert_eq!(get(&db).unwrap(), expected);
+    }
+
+    // S-SH-7: the flag is saved, and clearing it is saved too
+    #[test]
+    fn pinned_round_trips_through_get() {
+        let db = db_with_sessions(&["a", "b"]);
+        set(&db, pins(&[("a", true), ("b", false)], None)).unwrap();
+        assert_eq!(get(&db).unwrap(), pins(&[("a", true), ("b", false)], None));
+        set(&db, pins(&[("a", false), ("b", false)], None)).unwrap();
+        assert_eq!(get(&db).unwrap(), pins(&[("a", false), ("b", false)], None));
+    }
+
+    // S-SH-7: the migration (0028): the column, its default and its CHECK
+    #[test]
+    fn migration_adds_pinned_defaulting_to_unpinned() {
+        let db = db_with_sessions(&["a"]);
+        let column: Option<(i64, String)> = db
+            .conn()
+            .query_row(
+                "SELECT \"notnull\", dflt_value FROM pragma_table_info('open_tabs') WHERE name = 'pinned'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(
+            column,
+            Some((1, "0".to_string())),
+            "the pinned column is missing or defined otherwise"
+        );
+        // a row written the old way, without the column, is an unpinned tab
+        db.conn()
+            .execute(
+                "INSERT INTO open_tabs(session_id, position, focused) VALUES ('a', 0, 0)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(get(&db).unwrap(), pins(&[("a", false)], None));
+        // and the CHECK refuses anything but 0 and 1
+        let bad = db.conn().execute("UPDATE open_tabs SET pinned = 2", []);
+        assert!(bad.is_err(), "pinned accepted the value 2");
     }
 }

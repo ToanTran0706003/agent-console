@@ -8,7 +8,7 @@ let api: FakeApi;
 const ids = () => useTabs.getState().tabs;
 /** The saves are serialised promises: let them all run. */
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-const tab = (session_id: string) => ({ session_id });
+const tab = (session_id: string) => ({ session_id, pinned: false });
 
 beforeEach(() => {
   api = new FakeApi();
@@ -99,6 +99,82 @@ test("a_failed_save_is_toasted_and_the_next_one_still_runs", async () => {
   store.save("s-wait");
   await settle();
   expect(await api.tabsGet()).toEqual({ tabs: [tab("s-a1"), tab("s-wait")], focused: "s-wait" });
+});
+
+// S-SH-7 (M20-T28): pinning moves a tab to the end of the pinned group, unpinning to the start of the others
+test("pin_moves_the_tab_to_the_end_of_the_pinned_group_and_unpin_to_the_start_of_the_rest", () => {
+  const store = useTabs.getState();
+  for (const id of ["a", "b", "c", "d"]) store.open(id);
+  store.pin("c", true);
+  expect(ids()).toEqual(["c", "a", "b", "d"]);
+  store.pin("d", true);
+  expect(ids()).toEqual(["c", "d", "a", "b"]);
+  expect([...useTabs.getState().pinned]).toEqual(["c", "d"]);
+  store.pin("c", false);
+  expect(ids()).toEqual(["d", "c", "a", "b"]);
+  expect([...useTabs.getState().pinned]).toEqual(["d"]);
+  // a tab that is not open changes nothing, and a tab opened later goes after the pinned ones
+  store.pin("ghost", true);
+  store.open("e");
+  expect(ids()).toEqual(["d", "c", "a", "b", "e"]);
+});
+
+// S-SH-7: a move stays inside the tab's own group
+test("move_stays_inside_its_group", () => {
+  const store = useTabs.getState();
+  for (const id of ["a", "b", "c", "d"]) store.open(id);
+  store.pin("a", true);
+  store.pin("b", true);
+  store.move("d", 0);
+  expect(ids()).toEqual(["a", "b", "d", "c"]);
+  store.move("a", 3);
+  expect(ids()).toEqual(["b", "a", "d", "c"]);
+  store.move("c", 2);
+  expect(ids()).toEqual(["b", "a", "c", "d"]);
+  store.move("ghost", 0);
+  expect(ids()).toEqual(["b", "a", "c", "d"]);
+});
+
+// S-SH-7: after a bulk close the tab to select is the selected one if it stays, else the nearest kept one to its right, then to its left
+test("close_many_returns_the_next_tab_to_select", () => {
+  const store = useTabs.getState();
+  for (const id of ["a", "b", "c", "d", "e"]) store.open(id);
+  expect(store.closeMany(["a", "e"], "c")).toBe("c");
+  expect(ids()).toEqual(["b", "c", "d"]);
+  expect(useTabs.getState().recent).toEqual(["d", "c", "b"]);
+  expect(store.closeMany(["c", "d"], "c")).toBe("b");
+  expect(ids()).toEqual(["b"]);
+  for (const id of ["x", "y", "z", "w"]) store.open(id);
+  expect(store.closeMany(["y", "z"], "y")).toBe("w");
+  expect(ids()).toEqual(["b", "x", "w"]);
+  expect(store.closeMany(["b", "x", "w"], "b")).toBeNull();
+  expect(ids()).toEqual([]);
+});
+
+// S-SH-7: closing or removing a tab forgets its pin
+test("close_and_remove_forget_the_pin", () => {
+  const store = useTabs.getState();
+  for (const id of ["a", "b", "c"]) store.open(id);
+  store.pin("a", true);
+  store.pin("b", true);
+  store.close("a");
+  store.remove("b");
+  expect([...useTabs.getState().pinned]).toEqual([]);
+});
+
+// S-SH-7: the pinned flags go with every save and come back at launch
+test("pinned_state_is_saved_and_restored", async () => {
+  const store = useTabs.getState();
+  store.open("s-a1");
+  store.open("s-wait");
+  store.pin("s-wait", true);
+  store.save("s-wait");
+  await settle();
+  expect(await api.tabsGet()).toEqual({ tabs: [{ session_id: "s-wait", pinned: true }, tab("s-a1")], focused: "s-wait" });
+  useTabs.getState().reset();
+  await useTabs.getState().load(api);
+  expect(ids()).toEqual(["s-wait", "s-a1"]);
+  expect([...useTabs.getState().pinned]).toEqual(["s-wait"]);
 });
 
 // S-SH-4: a deleted session leaves the strip at once

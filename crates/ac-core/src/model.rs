@@ -1268,6 +1268,9 @@ pub struct FileMatches {
 #[ts(export)]
 pub struct TabRef {
     pub session_id: String,
+    /// A pinned tab sits first in the strip, is compact, has no close button and is kept by the bulk closes (S-SH-7, M20-T28).
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 /// The tabs the user has open, in the order of the strip, and the one that has the focus. The UI writes the whole state after

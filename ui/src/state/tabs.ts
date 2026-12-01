@@ -13,6 +13,8 @@ type TabsData = {
   tabs: string[];
   /** The same ids, the most recently used first (Ctrl Tab). Not saved. */
   recent: string[];
+  /** The tabs that are pinned: first in `tabs`, compact, kept by the bulk closes (S-SH-7, M20-T28). Saved with the tabs. */
+  pinned: ReadonlySet<string>;
   /** The core's copy has been read (or could not be). */
   loaded: boolean;
 };
@@ -30,12 +32,18 @@ type TabsStore = TabsData & {
   close(id: string): string | null;
   /** A session was deleted: its tab goes, and nothing is selected for it. */
   remove(id: string): void;
+  /** Pins or unpins an open tab: a pinned tab goes to the end of the pinned group, an unpinned one to the start of the others. */
+  pin(id: string, on: boolean): void;
+  /** Moves a tab to the index `to`, kept inside its own group (pinned or not). */
+  move(id: string, to: number): void;
+  /** Removes the tabs and returns the one to select: `selected` if it stays, else the nearest kept tab to its right, then to its left, else null. */
+  closeMany(ids: string[], selected: string | null): string | null;
   /** Queues a save of the whole state with `focused` as the tab that has the focus. Fire and forget, one after the other. */
   save(focused: string | null): void;
   reset(): void;
 };
 
-const initial = (): TabsData => ({ tabs: [], recent: [], loaded: false });
+const initial = (): TabsData => ({ tabs: [], recent: [], pinned: new Set<string>(), loaded: false });
 
 /** The saves run one after the other; a failed one is shown, and the next carries the whole state, so nothing is lost. */
 let saves: Promise<void> = Promise.resolve();
@@ -85,6 +93,10 @@ export const useTabs = create<TabsStore>()((set, get) => ({
     return next;
   },
   remove: id => set(s => ({ tabs: s.tabs.filter(other => other !== id), recent: s.recent.filter(other => other !== id) })),
+  // RED stage (M20-T28): the three actions of the pinned tabs do nothing yet
+  pin: () => {},
+  move: () => {},
+  closeMany: () => null,
   save: focused => {
     const waiting = reading;
     const snapshot = () => ({ tabs: get().tabs.map(session_id => ({ session_id })), focused });
