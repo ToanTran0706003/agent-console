@@ -297,20 +297,115 @@ pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitE
         // The user deleted the folder by hand; git refuses `remove` on it, `prune` drops the stale registration.
         return run_git(repo, &["worktree", "prune"]).map(|_| ());
     }
+    // S-SE-5 / S-SE-13: `git worktree remove` follows a junction inside the worktree and deletes the junction's target,
+    // with or without --force (proved 01/12/2026 with Git 2.53.0.windows.2). Every junction goes first; git runs only
+    // when all of them are gone.
+    #[cfg(windows)]
+    unlink_junctions(dir)?;
     let args = if force {
         vec!["worktree", "remove", "--force", path]
     } else {
         vec!["worktree", "remove", path]
     };
     run_git(repo, &args)?;
-    // Git reports success but leaves the folder when it holds a junction it will not cross. What is left is only links
-    // (git refused anything else); std's remove_dir_all unlinks junctions/symlinks without following them.
+    // Git can still leave the folder (a link it removed only in part, a file another process held). std's
+    // remove_dir_all unlinks junctions and symlinks without following them (Rust 1.58.1, CVE-2022-21658).
     if dir.exists() {
         if let Err(error) = std::fs::remove_dir_all(dir) {
             tracing::warn!(path = %dir.display(), %error, "worktree removed but its folder is left");
         }
     }
     Ok(())
+}
+
+/// Name-surrogate bit of a reparse tag (`IsReparseTagNameSurrogate`): the point stands for another path.
+#[cfg(windows)]
+const REPARSE_NAME_SURROGATE: u32 = 0x2000_0000;
+/// `IO_REPARSE_TAG_SYMLINK`.
+#[cfg(windows)]
+const REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
+#[cfg(windows)]
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+#[cfg(windows)]
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+
+/// S-SE-5 / S-SE-13: unlinks every junction under `root` (a directory reparse point whose tag is a name surrogate
+/// other than a symlink; `remove_dir` removes the link, never its target) and never descends into any name-surrogate
+/// point. Directory symlinks are left to git, which does not follow them (proved on Git 2.53.0.windows.2), and
+/// unlinking a tracked one would make git refuse a clean worktree. A reparse point that is not a name surrogate (a
+/// OneDrive placeholder) is a real folder: walked, never unlinked. Any folder it cannot read, or junction it cannot
+/// unlink, is an error, so git never runs over a link that is still there.
+#[cfg(windows)]
+fn unlink_junctions(root: &Path) -> Result<(), GitError> {
+    use std::os::windows::fs::MetadataExt;
+    let refuse = |path: &Path, error: std::io::Error| {
+        GitError::Invalid(format!(
+            "worktree not removed: cannot check or unlink the link {}: {error}",
+            path.display()
+        ))
+    };
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(|e| refuse(&dir, e))? {
+            let entry = entry.map_err(|e| refuse(&dir, e))?;
+            let path = entry.path();
+            // On Windows a DirEntry's metadata comes from the directory listing itself: no file is opened (a big
+            // node_modules stays cheap) and no link is followed. Only a reparse point is opened, for its tag.
+            let attributes = entry
+                .metadata()
+                .map_err(|e| refuse(&path, e))?
+                .file_attributes();
+            let directory = attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
+            if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                let tag = reparse_tag(&path).map_err(|e| refuse(&path, e))?;
+                if tag & REPARSE_NAME_SURROGATE != 0 {
+                    if directory && tag != REPARSE_TAG_SYMLINK {
+                        std::fs::remove_dir(&path).map_err(|e| refuse(&path, e))?;
+                    }
+                    continue;
+                }
+            }
+            if directory {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The reparse tag of `path` itself, read through a handle that opens the point, not its target.
+/// Its own reader rather than `background.rs`'s: that one takes an already open file and returns its own error type.
+#[cfg(windows)]
+fn reparse_tag(path: &Path) -> std::io::Result<u32> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileAttributeTagInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_TAG_INFO,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let file = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let mut info = FILE_ATTRIBUTE_TAG_INFO {
+        FileAttributes: 0,
+        ReparseTag: 0,
+    };
+    // SAFETY: the handle is live for the call, and `info` is a FILE_ATTRIBUTE_TAG_INFO of the size passed.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileAttributeTagInfo,
+            (&mut info as *mut FILE_ATTRIBUTE_TAG_INFO).cast(),
+            std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(info.ReparseTag)
 }
 
 pub fn rename_branch(worktree: &Path, old: &str, new: &str) -> Result<(), GitError> {
@@ -430,6 +525,73 @@ pub(crate) fn list_branches_with_runner(
 
 #[cfg(test)]
 mod tests {
+    /// A Windows link from `link` to `target`: `/J` a junction, `/D` a directory symlink. `false` when cmd refuses
+    /// (a directory symlink needs Developer Mode or elevation).
+    #[cfg(windows)]
+    fn mklink(kind: &str, link: &std::path::Path, target: &std::path::Path) -> bool {
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::process::Command::new("cmd")
+            .args(["/C", "mklink", kind])
+            .arg(link.to_string_lossy().replace('/', "\\"))
+            .arg(target.to_string_lossy().replace('/', "\\"))
+            .output()
+            .unwrap()
+            .status
+            .success()
+    }
+
+    // S-SE-5 / S-SE-13: `git worktree remove` follows a junction inside the worktree and deletes the junction's TARGET
+    // (proved 01/12/2026 with Git 2.53.0.windows.2). Removing a worktree must never follow a junction or a directory
+    // symlink, with or without force, however deep the link sits in an ignored folder.
+    #[cfg(windows)]
+    #[test]
+    fn remove_worktree_never_follows_a_junction_or_symlink() {
+        let repo = crate::testing::TestRepo::new();
+        repo.commit_file(".gitignore", "node_modules/\n");
+        for force in [false, true] {
+            let outside = crate::testing::temp_dir();
+            let keep = |name: &str| {
+                let dir = outside.path().join(name);
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("keep.txt"), "keep").unwrap();
+                dir
+            };
+            let (direct, deep, linked) = (keep("direct"), keep("deep"), keep("linked"));
+            let root = crate::testing::temp_dir();
+            let wt = root.path().join(format!("wt-{force}"));
+            super::add_worktree(&repo.path, &wt, &format!("b-{force}"), "main", true).unwrap();
+            assert!(mklink("/J", &wt.join("node_modules/direct"), &direct));
+            assert!(mklink("/J", &wt.join("node_modules/a/b/deep"), &deep));
+            let symlinked = mklink("/D", &wt.join("node_modules/linked"), &linked);
+            if !symlinked {
+                eprintln!("directory symlink case skipped: mklink /D refused on this machine");
+            }
+
+            super::remove_worktree(&repo.path, &wt, force).unwrap();
+
+            assert!(
+                direct.join("keep.txt").exists(),
+                "a junction was followed (force={force})"
+            );
+            assert!(
+                deep.join("keep.txt").exists(),
+                "a deep junction was followed (force={force})"
+            );
+            if symlinked {
+                assert!(
+                    linked.join("keep.txt").exists(),
+                    "a symlink was followed (force={force})"
+                );
+            }
+            assert!(!wt.exists(), "the worktree folder is left (force={force})");
+            let list = super::run_git(&repo.path, &["worktree", "list", "--porcelain"]).unwrap();
+            assert!(
+                !list.contains(&format!("/wt-{force}")),
+                "still registered: {list}"
+            );
+        }
+    }
+
     // S-GL-13
     #[test]
     fn invalid_base_upstream_has_specific_ipc_code() {
