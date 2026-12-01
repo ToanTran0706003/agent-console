@@ -63,7 +63,7 @@ export function SessionSearchPane() {
       <Switch id="usage.session_search" checked={usage.session_search} disabled={busy} onCheckedChange={value => void save(value)} />
     </SettingsRow>
     {showStatusError && statusError && <><ErrorDetails detail={statusError.detail} /><CopyErrorDetails error={{ ...statusError, title: statusText }} /></>}
-    <SettingsRow id="usage.open_search" label={t("settings.s.openPalette")} description={t(usage.session_search ? "settings.s.searchOn" : "settings.s.searchOff")}>
+    <SettingsRow id="usage.open_search" label={t("settings.s.openPalette")} description={t(usage.session_search ? "settings.look18.openPaletteOn" : "settings.look18.openPaletteOff")}>
       <button className="btn btn-outline btn-sm" disabled={!usage.session_search || busy} onClick={() => { useUi.getState().closeSettings(); useUi.getState().setPaletteOpen(true, "contents"); }}><Icon name="search" size={14} />{t("settings.s.openPalette")}</button>
     </SettingsRow>
     <Disclosure title={t("settings.s.advanced")}>

@@ -21,7 +21,9 @@ it("removed_project_not_in_settings", async () => {
 });
 it("shows_backend_error_inline", async () => {
   const { api, user } = renderWithApi(<Page />);
-  const box = await screen.findByLabelText("Ticket pattern");
+  // M20-T18: the regex is asked for only under Custom, so the ticket row is a choice first.
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Ticket pattern" }), "custom");
+  const box = screen.getByRole("textbox", { name: "Regular expression" });
   api.failNext("projectUpdate", "Invalid ticket pattern: unclosed group");
   await user.type(box, "TICKET-(\\d+{Enter}");
   expect(await screen.findByText("Invalid ticket pattern: unclosed group")).toBeInTheDocument();

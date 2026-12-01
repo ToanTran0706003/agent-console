@@ -3321,8 +3321,12 @@ case "$5" in '#{pid}') echo "$pid";; *) printf '%s %s\n' "$pid" "$2";; esac"#,
             ],
             None,
         );
+        // The fake tmux of the hung socket sleeps 30 s, so any time under 15 s proves that the
+        // scan's own `timeout 1` cut it. The bound was 5 s; under the parallel lib suite the MSYS
+        // forks of the scan took 5.18 s on this machine (the gate of 02/12/2026). The assertion on
+        // the parsed servers below still proves that the scan went on past the hung socket.
         assert!(
-            elapsed < Duration::from_secs(5),
+            elapsed < Duration::from_secs(15),
             "the hung socket exhausted the probe budget: {elapsed:?}"
         );
         let parsed = parse_scan(&output).expect("a hung socket must leave a valid scan");

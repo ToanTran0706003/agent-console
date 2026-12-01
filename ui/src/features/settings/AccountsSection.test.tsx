@@ -5,6 +5,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useAccounts } from "../../state/accounts";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
+import accountsCss from "../accounts/accounts.css?raw";
 import { SettingsPage } from "./SettingsPage";
 
 beforeEach(() => setLanguage("en"));
@@ -115,6 +116,28 @@ it("syncs on opening Accounts, shows the linked origin and safe Remove copy, and
   await waitFor(() => expect(toggle).not.toBeChecked());
   expect(api.seed.settings.orca_import_enabled).toBe(false);
   await waitFor(() => expect(screen.queryByTestId("account-linked")).toBeNull());
+});
+
+// S-AC-13, M20-T18: "Linked" is a status beside real buttons, so it is plain text and never a filled chip.
+it("account_link_status_is_not_a_button: the Linked mark is plain status text and the real actions stay buttons", async () => {
+  const api = new FakeApi();
+  api.orcaImport = { detected: true, claude: 1, codex: 0 };
+  api.seed.accounts = [{ id: "linked", provider: "claude", label: "linked@example.com", config_dir: "D:/linked/claude", is_default: true, source: "orca", external_id: "external" }];
+  api.seed.auth["claude|D:/linked/claude"] = { state: "logged_in", email: "linked@example.com", method: "account", plan: null };
+  renderWithApi(<SettingsPage initialSection="accounts" />, api);
+  const row = await screen.findByTestId("account-linked");
+  const mark = within(row).getByText("Linked");
+  expect(mark).toHaveClass("account-linked");
+  expect(mark).not.toHaveClass("badge-secondary");
+  expect(mark.closest("button")).toBeNull();
+  expect(mark).not.toHaveAttribute("role");
+  expect(mark).not.toHaveAttribute("tabindex");
+  expect(within(row).queryByRole("button", { name: "Linked" })).toBeNull();
+  // The three real actions are unchanged: choose the account, sign in again, remove.
+  expect(within(row).getAllByRole("button").map(b => b.getAttribute("aria-label") ?? "select")).toEqual(["select", "Sign in again", "Remove"]);
+  // No fill, no border, no pointer: nothing about it invites a click.
+  const rule = /\.account-linked\s*\{([^}]*)\}/.exec(accountsCss)?.[1] ?? "";
+  expect(rule).not.toMatch(/background|border|box-shadow|cursor/);
 });
 
 // S-AC-13
