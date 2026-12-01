@@ -78,6 +78,7 @@
   flex: none;
   background: var(--background);
 }
+.term-line > .prompt-line { border-top: 1px solid var(--border); border-bottom: 0; }
 .term-line-note {
   display: flex;
   align-items: center;

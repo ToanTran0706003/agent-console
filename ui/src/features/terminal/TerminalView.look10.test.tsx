@@ -102,6 +102,10 @@ test("reboot_banner_keeps_its_plate_outside_the_prompt_line", () => {
   expect(container.querySelector(".term-exit")).toBeNull();
   expect(css).toMatch(/\.term-reboot\s*\{[^}]*padding:\s*8px 16px;[^}]*background:\s*var\(--card\)/);
 });
+// S-VI-5: the status bar supplies the lower rule; the terminal line supplies only the upper one.
+test("prompt_line_has_one_rule_above_and_below", () => {
+  expect(css).toMatch(/\.term-line\s*>\s*\.prompt-line\s*\{\s*border-top:\s*1px solid var\(--border\);\s*border-bottom:\s*0;/);
+});
 // S-VI-7: existing guard, green before implementation.
 test("terminal_stays_dark_in_light_theme", () => {
   expect(css).toContain("background: var(--terminal-bg)");
