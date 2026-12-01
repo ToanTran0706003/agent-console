@@ -46,10 +46,10 @@ The competing app is never named in this repo, and no number about it is written
 
 1. **Calibrate (T01).** Build main's release E2E app on this machine. Measure the idle floor of every budget statistic,
    then three 10-minute freeze soaks. A budget below its floor cannot be met by any code change, so it is found first.
-2. **Profile (T02).** A CPU profile of the window under the freeze load, 15–20 s, with the ten largest self-time costs
-   and the share of the main thread that is busy. For the two IPC statistics, split the answer time into the window's
-   own queue and the core's time (lane R supplies the core side).
-3. **Fix in small steps (T03–T09).** Each step takes one cost from T02, has a test that fails first, and is measured
+2. **Profile (T02a, T02b).** A CPU profile of the window under the freeze load, 15–20 s, with the ten largest self-time
+   costs and the share of the main thread that is busy (T02a). For the two IPC statistics, split the answer time into
+   the window's own queue and the host's time, and probe the core alone under the same append load (T02b, lane R).
+3. **Fix in small steps (T03–T09).** Each step takes one cost from T02a or T02b, has a test that fails first, and is measured
    against the same-hour baseline. A step that does not move its statistic by more than the spread of the three baseline
    runs is reverted, not merged.
 4. **Verify (T10).** The 60-minute freeze soak and the 20-minute soak with the unchanged judge.
@@ -111,8 +111,8 @@ A UI-only step rebuilds only the app crate: the UI is embedded at compile time, 
    `FREEZE_LIMITS` are the same; each run states its window state, refresh rate and the hour it ran in.
 2. **Every number is traceable.** A PERF.md figure comes from a raw JSON in the dossier, from this machine, and is
    compared only with a run of the same hour.
-3. **Each fix is earned.** Its red test names a real cost from T02, it moves the targeted statistic by more than the
-   baseline spread, and no other statistic is worse.
+3. **Each fix is earned.** Its red test names a real cost from T02a or T02b, it moves the targeted statistic by more than
+   the baseline spread, and no other statistic is worse.
 4. **Deferred, never dropped.** When a session that was not visible becomes visible, its transcript, draft, unread
    count, needs-you state, notification and resync behaviour are exactly what they were (S-RS-1, S-UX-*, S-CH-*).
 5. **Honest end.** A budget that misses is reported with its floor and cause, not hidden.
@@ -123,16 +123,18 @@ A UI-only step rebuilds only the app crate: the UI is embedded at compile time, 
 |---|---|---|---|---|
 | T00 | L | Docs: this plan, ROADMAP, the S-RS-11 note in SPEC, TRACEABILITY gap line | – | – |
 | T01 | U | Release E2E build, E2E profile, idle floor, light run, three baseline soaks | T00, M20-T12 merged | slot |
-| T02 | U | CPU profile of the window under the freeze load, ranked costs, IPC split | T01 | slot |
-| T03–T09 | U, R | Fix steps from T02's ranked costs, added to this plan one docs commit each | T02, CEO OK | slot |
+| T02a | U | CPU profile of the window under the freeze load, ranked costs, messages and IPC calls per second | T01 | slot |
+| T02b | R | Core probe (settings and session list under append load) and the IPC time split, host against window | T01 | probe: heavy job; split: slot shared with T02a |
+| T03–T09 | U, R | Fix steps from T02a's and T02b's numbers, added to this plan one docs commit each | T02a, T02b, CEO OK | slot |
 | T10 | U | Closing soaks: 60-minute freeze, 20-minute soak | fix steps | slot |
 | T11 | L | Close: SPEC, TRACEABILITY, ROADMAP, PERF, IDEAS, M22-T03 note | T10 | – |
 
 Lane U owns `ui/` and the instrument. Lane R owns `crates/` and `src-tauri/`: it measures `settings_get` and
 `sessions_list` on the same instrument (the IPC queue, the database connection lock, event flooding), and adds its fix
-tasks here in the same way. Both lanes read T01's baseline; neither edits the other's files.
+tasks here in the same way. Both lanes read T01's baseline and fixtures; neither edits the other's files. A step that
+must change both sides (R-a below) is one joint step with one owner and one review.
 
-## Candidate causes (beliefs from reading the code, not proofs; T02 confirms or strikes each)
+## Candidate causes (beliefs from reading the code, not proofs; T02a and T02b confirm or strike each)
 
 1. **O(sessions) work for every session change.** `useSessions.upsert` copies the whole `byId` map
    (`ui/src/state/sessions.ts:72`), and whole-map subscribers redo O(N) work each time: `Sidebar.tsx` (`Object.values`,
@@ -152,6 +154,20 @@ tasks here in the same way. Both lanes read T01's baseline; neither edits the ot
    budget by definition; a smaller answer is a lane R step.
 7. **Garbage collection** from the copies in 1–3.
 
+Lane R's candidates, from reading the core. `settings_get` is tiny and still has almost the same p95 as `sessions_list`,
+so the cost is something both share, not the size of the answer:
+
+8. **One database connection (R1).** `Db` is one `Arc<Mutex<Connection>>` (`crates/ac-core/src/db/mod.rs:17`) and
+   std's mutex is not fair. Each agent event is one transaction under it (`sessions/mod.rs`, `append_event`), so a probe
+   can wait behind up to ten appenders, and a WAL auto-checkpoint runs inside an appender's commit.
+9. **CPU per call (R2).** `Settings::get` (`settings.rs:69`) decodes the whole `Settings` once per stored key;
+   `Sessions::list` builds 500 rows.
+10. **The app's main thread flooded by events (R3).** `src-tauri/src/bridge.rs` merges deltas and snapshots and flushes
+    every 16 ms, but still sends one `app.emit` per event; requests and answers cross the same thread (candidate 4, seen
+    from the core).
+11. **Answer size (R4).** About 340 KB of JSON for `sessions_list`: serialisation in the core, the copy, the parse in the
+    page (candidate 6).
+
 ## Tasks
 
 ### Task M24-T00 (L): Docs
@@ -167,14 +183,16 @@ the regenerated table).
 
 ### Task M24-T01 (U): Release build, idle floor and baseline on this machine
 
-**Files:** `tools/e2e-profile.mjs` (new, `MODE=floor`; T02 adds `MODE=profile`), `docs/reviews/PERF.md` ("M24 baseline,
-this machine"). No product code.
+**Files:** `tools/e2e-profile.mjs` (new, `MODE=floor` and `MODE=frames`; T02a adds `MODE=profile`),
+`docs/reviews/PERF.md` ("M24 baseline, this machine"). No product code.
 
 **Depends:** T00 approved, M20-T12 merged (the build is main's), and an exclusive slot per job.
 
-**Interfaces:** `node tools/e2e-profile.mjs --self-test` checks the pure parts (statistics, the profile aggregation of
-T02) without an app, as `tools/e2e-soak.mjs --self-test` does. `MODE=floor OUT=<json> FAKE=<fake-agent.exe>
-FOLDER=<empty folder> LOG_DIR=<E2E logs>` needs the E2E app on CDP 9333, with no load.
+**Interfaces:** `node tools/e2e-profile.mjs --self-test` checks the pure parts (statistics, the frame distribution, the
+profile aggregation of T02) without an app, as `tools/e2e-soak.mjs --self-test` does. `MODE=floor OUT=<json>
+FAKE=<fake-agent.exe> FOLDER=<empty folder> LOG_DIR=<E2E logs>` needs the E2E app on CDP 9333, with no load.
+`MODE=frames IN=<run.json>` reads a finished soak run offline and prints the frame distribution and the bimodality
+verdict of the "Frame distribution" bullet below.
 
 - [ ] **Floor tool, test first.** `--self-test` fails for the stated reason (a missing statistic), then passes.
 - [ ] **Build** from main in a worktree: `npm --prefix ui ci`, `npm --prefix ui run build`, then
@@ -193,13 +211,19 @@ FOLDER=<empty folder> LOG_DIR=<E2E logs>` needs the E2E app on CDP 9333, with no
 - [ ] **Baseline:** three 10-minute `MODE=freeze` soaks on the unchanged harness, one app start each, back to back in one
   slot, judged by `judge3.js`. `baseline.json` is `{ "runs": [run1, run2, run3] }`. The CEO's resource sampler
   (responding flag, working set, CPU every 2 s) runs beside each run if asked.
-- [ ] PERF.md "M24 baseline, this machine": the statistics of PERF.md's M21 table, the floor table, the hour of each run,
-  the SHA-256 values and the spread (max − min) of each statistic.
+- [ ] **Frame distribution (CEO F1).** The old machine's lesson of 27/11 was that `frames.median` is bimodal whatever the
+  build (23–52 ms in some runs, 103–107 ms in others), so it was not a signal. For each baseline run, report the
+  distribution of the rAF intervals the harness keeps in `raw.frames`: a histogram, p5, p25, p50, p75, p95 and p99, the
+  two clusters of a 2-means split of the log intervals (their means and weights) and their separation (Ashman's D).
+  Flag in PERF.md and on the BOARD whether `frames.median` is bimodal on this machine **before any fix step targets
+  frames**. The budget and the statistic do not change without the user's word.
+- [ ] PERF.md "M24 baseline, this machine": the statistics of PERF.md's M21 table, the floor table, the frame
+  distributions and their verdict, the hour of each run, the SHA-256 values and the spread (max − min) of each statistic.
 
 **Verify:** each run has `complete: true` and no errors, `node tools/e2e-soak.mjs --self-test` passes, the dossier holds
 the raw files, and no owned process survives.
 
-### Task M24-T02 (U): CPU profile and attribution
+### Task M24-T02a (U): CPU profile and attribution
 
 **Files:** `tools/e2e-profile.mjs` (`MODE=profile`), `docs/reviews/PERF.md` ("M24 profile"). No product code.
 
@@ -222,15 +246,49 @@ freeze soak, at second `AT`, in a gap between the harness's probe windows (about
     …), and the share of them that are **no-ops**: a payload equal to the previous one for the same session or key;
   - **IPC calls per second by command**, with their durations, to find a request storm that the UI starts itself.
 - [ ] **Report:** the ten largest self-time costs, mapped to source files and lines, the share of the main thread that is
-  busy, and how the p95 of `settings_get` and `sessions_list` splits into the window's queue and the core's time.
+  busy, and the window's own share of the `settings_get` and `sessions_list` wait (T02b gives the host's share).
 - [ ] **Ranked list:** each cost matched to a candidate cause above, or added as a new one, with the expected effect.
   The CEO approves the list before any step is added.
 
+### Task M24-T02b (R): Core probe and the IPC time split
+
+**Files:** `crates/ac-core/tests/perf_budget.rs` (one ignored test), `docs/reviews/PERF.md` ("M24 core probe and IPC
+split"). No product code.
+
+**Depends:** T01 (fixtures and baseline). The probe is test-only, on its own branch from main, and an ordinary heavy job.
+
+- [ ] **Core probe (M-R1).** An `#[ignore]` test `perf_reads_under_append_load`, run in release like the other probes:
+  - 500 sessions in a file database (WAL, as in the app), and ten appender threads, one per session, appending through
+    `sessions.append_event` at `PERF_RATE` events a second in total (default 500, the freeze load's order; 0 is unpaced);
+  - a probe thread that every 250 ms times `settings.get()` and `sessions.list()` plus `serde_json::to_string`, as the
+    commands do, for `PERF_SECONDS` (default 60);
+  - it prints p50, p95 and max of each probe, the append rate reached and the longest single append (a checkpoint stall
+    shows there), and the same with no load (the floor);
+  - reading: a core p95 far under 100 ms under load strikes candidates 8 and 9 and moves lane R to candidate 10; a p95
+    near or over 100 ms confirms them.
+- [ ] **IPC time split (M-R2).** During a freeze soak, a second CDP client enables the Network domain for 20 s and records
+  `requestWillBeSent`, `responseReceived` and `loadingFinished` for every `settings_get` and `sessions_list` request.
+  Tauri 2.12.6 sends each `invoke` as a `fetch` to its `ipc` protocol (`scripts/ipc-protocol.js` of the crate), so CDP sees
+  it.
+  - The harness never enables Network in its own windows. This client does, outside them, in a run that is excluded from
+    every baseline.
+  - The harness keeps durations only, so the capture runs its own probe in the page and aligns the clocks through
+    `performance.timeOrigin`.
+  - Host time is the gap from request to response; the window's own time is the rest (the request leaving the page, then
+    the continuation waiting for the main thread). Host time minus the core's time from the probe is the app main
+    thread's queue.
+  - It shares T02a's soak run in another time window (the profile at second 60, the Network capture at second 130), so
+    the two observers never overlap.
+  - If an invoke does not show in CDP, the fallback is one tracing line per command in a measurement build. That is a
+    product change, and the CEO decides first.
+- [ ] **Event rate (M-R3).** The count of `app.emit` calls a second equals T02a's message count at the window unless
+  "could not emit" appears in the log, so it needs no run of its own.
+
 ### Tasks M24-T03 to T09 (U, R): Fix steps
 
-Added to this plan after T02, as docs commits, one per step. Each step states:
+Added to this plan after T02a and T02b, as docs commits, one per step. Each step states:
 
-- the cost it removes (a T02 row and its self time), and the statistic it should move;
+- the cost it removes (a T02a or T02b row and its numbers), and the statistic it should move;
 - its files (at most three) and its test names, each marked `// S-RS-11`;
 - the sentence that no visible behaviour changes, with the invariants of Review Focus 4 it must keep;
 - the measurement: a same-hour alternating comparison with main, and the 10-minute run if the 3-minute one is close;
@@ -238,6 +296,20 @@ Added to this plan after T02, as docs commits, one per step. Each step states:
 
 The CEO approves a step's paragraph before its code. A step that fails its measurement is reverted and written in PERF.md
 as tried, with its numbers.
+
+**Lane R candidates** (from reading the core; the order follows the numbers of T02a and T02b, not this list):
+
+| Step | Cause | Change |
+|---|---|---|
+| R-a | 10 | One window message per flush: the bridge sends the ordered batch of a flush as one message and the window unpacks it in order. A joint step (`bridge.rs`, `wire.ts`, `tauri.ts`). |
+| R-b | 8 | `settings_get` is answered from memory: the cache is filled at start and replaced under the lock in `set`, so a read never waits for the database. |
+| R-c | 8 | A second read-only connection for `sessions_list` (WAL allows parallel readers). |
+| R-d | 8 | The WAL checkpoint leaves the append path. |
+| R-e | 9 | `Settings::get` decodes once, not once per stored key. |
+| R-f | 11 | A smaller `sessions_list`. A contract change, so the CEO decides first. |
+
+R-b and R-c change concurrency: the settings cache is replaced under the same lock as the write, the read connection is
+`query_only`, and tests use a `TempDir` and drop the Core before it.
 
 ### Task M24-T10 (U): Closing soaks
 
@@ -269,7 +341,8 @@ as tried, with its numbers.
 | `ui/src/features/{sidebar,statusbar,needs}/*` | M20-T19, T20, T21 (look) | M24 changes selectors and memoisation only, not markup or styles |
 | `ui/src/features/chat/Transcript.tsx` | M20 chat styling | the same |
 | `ui/src/features/terminal/*` | M20-T26 (wheel zoom) | the same |
-| `src-tauri/src/bridge.rs`, `crates/ac-core/src/sessions/*` | lane R only | lane U does not edit them |
+| `src-tauri/src/bridge.rs`, `crates/ac-core/src/{db/mod.rs,settings.rs,sessions/*}` | lane R only | lane U does not edit them |
+| `ui/src/state/wire.ts`, `ui/src/ipc/tauri.ts` | R-a (the joint step), every M20 task that adds an event | append only; the first to merge wins |
 
 ## Appendix B: questions for the CEO (proposals in brackets)
 
