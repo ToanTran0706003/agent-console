@@ -342,6 +342,13 @@ export function formatProfileReport(report) {
     for (const [event, r] of Object.entries(report.messages)) lines.push(`| ${event} | ${num(r.per_second)} | ${pct(r.noop_share)} | ${pct(r.noop_share_ignoring_updated_at)} |`);
     lines.push('', `Events delivered to the window: ${rate(Object.values(report.messages).reduce((sum, r) => sum + r.per_second, 0))} a second in total.`);
   }
+  for (const [event, c] of Object.entries(report.changes ?? {})) {
+    const rows = Object.entries(c.signatures).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    lines.push('', `Changed fields between two \`${event}\` events of one session (${c.compared} compared):`, '', '| changed fields | events | share |', '|---|---:|---:|');
+    for (const [signature, count] of rows.slice(0, 8)) lines.push(`| ${signature === '' ? '(nothing)' : signature.replaceAll(',', ', ')} | ${count} | ${pct(count / c.compared)} |`);
+    const rest = rows.slice(8).reduce((sum, [, count]) => sum + count, 0);
+    if (rest) lines.push(`| (${rows.length - 8} other combinations) | ${rest} | ${pct(rest / c.compared)} |`);
+  }
   if (report.answers) lines.push('', `Answers delivered to invoke callbacks: ${rate(report.answers.per_second)} a second (the completed IPC calls, seen from the callbacks side).`);
   if (report.calls) {
     lines.push('', '| IPC command | per second | median ms | p95 ms |', '|---|---:|---:|---:|');
@@ -378,7 +385,8 @@ export function floorFlags(summary) {
  */
 export function installProbe(host = window) {
   const clock = () => host.performance.now();
-  const p = host.__prof = { lag: [], msgs: [], calls: [], longtask: [], loaf: [], channel: { count: 0, bytes: 0 }, other: 0, probeMs: 0, counting: true, observers: [], undo: [] };
+  const p = host.__prof = { lag: [], msgs: [], calls: [], longtask: [], loaf: [], channel: { count: 0, bytes: 0 }, other: 0, changes: {}, probeMs: 0, counting: true, observers: [], undo: [] };
+  const previous = new Map(); // event|key -> the last payload, to name the fields that changed
   // 1. the main thread's own clock: a 4 ms timer and how late each tick is, and the long tasks and animation frames the browser reports
   let last = clock();
   p.timer = host.setInterval(() => { const now = clock(); p.lag.push(Math.max(0, now - last - 4)); last = now; }, 4);
@@ -402,7 +410,25 @@ export function installProbe(host = window) {
   const classify = arg => {
     if (arg && typeof arg === 'object' && typeof arg.event === 'string' && typeof arg.id === 'number' && 'payload' in arg) {
       const row = { event: arg.event, key: keyOf(arg.event, arg.payload) };
-      if (comparable.has(arg.event)) { row.strict = JSON.stringify(arg.payload); row.relaxed = relaxed(arg.event, arg.payload); }
+      if (comparable.has(arg.event)) {
+        row.strict = JSON.stringify(arg.payload); row.relaxed = relaxed(arg.event, arg.payload);
+        if (arg.payload && typeof arg.payload === 'object') {
+          // which top-level fields differ from the last event of the same key: '' means nothing at all changed
+          const id = `${arg.event}|${row.key}`, before = previous.get(id);
+          previous.set(id, arg.payload);
+          if (before) {
+            const names = [];
+            for (const name of new Set([...Object.keys(before), ...Object.keys(arg.payload)])) {
+              const a = before[name], b = arg.payload[name];
+              if (a !== b && JSON.stringify(a) !== JSON.stringify(b)) names.push(name);
+            }
+            const entry = p.changes[arg.event] || (p.changes[arg.event] = { compared: 0, signatures: {} });
+            const signature = names.sort().join(',');
+            entry.compared++;
+            entry.signatures[signature] = (entry.signatures[signature] || 0) + 1;
+          }
+        }
+      }
       p.msgs.push(row);
     } else if (arg && typeof arg === 'object' && 'message' in arg && typeof arg.index === 'number') {
       // a Channel message (terminal output, a login terminal, ...): no event name; count it and its text
@@ -473,7 +499,7 @@ export function finishProbe(host = window) {
   for (const observer of p.observers) { try { observer.disconnect(); } catch { /* already gone */ } }
   for (const undo of p.undo.splice(0)) { try { undo(); } catch { /* the page changed it meanwhile */ } }
   delete host.__prof;
-  return { lag: p.lag, msgs: p.msgs, calls: p.calls, longtask: p.longtask, loaf: p.loaf, channel: p.channel, other: p.other, probeMs: p.probeMs };
+  return { lag: p.lag, msgs: p.msgs, calls: p.calls, longtask: p.longtask, loaf: p.loaf, channel: p.channel, other: p.other, changes: p.changes, probeMs: p.probeMs };
 }
 
 // ---- self-test ----
@@ -1242,6 +1268,7 @@ async function profile() {
       entries, metrics: metricsDelta(before, after), lag: lagReport(page.lag), messages: strict, calls: callRates(page.calls, seconds),
       channel: { count: page.channel.count, per_second: page.channel.count / seconds, bytes: page.channel.bytes, bytes_per_s: page.channel.bytes / seconds },
       answers: { count: page.other, per_second: page.other / seconds },
+      changes: page.changes,
       probe: { ms: page.probeMs, seconds },
       long_tasks: page.longtask.length, long_animation_frames: page.loaf.length,
       slowest_frames: [...page.loaf].sort((a, b) => b.duration - a.duration).slice(0, 5),
