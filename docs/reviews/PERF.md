@@ -967,8 +967,8 @@ ids, 74%, 56% and 29% of the intervals were between 90 and 130 ms, and the media
 
 Part of M24-T02a (`docs/plans/M24-no-freeze-2.md`). Question: what fills the window's main thread when the freeze load runs? Raw data:
 `profiled-main-6de843cb-profile.json` (the CPU profile, the metrics, the long animation frames) and `profiled-main-6de843cb.json` (the soak that
-carried it), in the dossier. **Status: the CPU profile is read and ranked below; the counts of window messages, IPC calls and channel messages
-are empty in this run (a bug of the probe, fixed in `1736eed0`) and come with the next profiled run.**
+carried it), in the dossier. **Status: the CPU profile is read and ranked below. The counts of window messages, IPC calls and channel messages are empty in this run (a bug of the
+probe, fixed in `1736eed0`); they came with a retry on the unique-id load, in the last section, which also says what was decided.**
 
 ### The run
 
@@ -1109,3 +1109,60 @@ above) and needs its own decision.
 - Believed, to be confirmed by the counts retry: the profile saw 4.6 `transcript-appended` a second although about 6 turns of some 40 rows
   ran each second, so the rows of sessions the window does not show are not delivered (the core defers them: Review Focus 4), and the
   91 `session-changed` a second are about 15 for each turn.
+
+### Update: the counts retry on the unique-id load, and what was decided (02/12 04:43 to 05:23)
+
+The first profile could not count messages (a probe bug) and was taken with repeated tool ids. The retry (`counts-ids`): a 5-minute
+`MODE=freeze` at the full load on the profile build with the new fake agent (M24-T02c), the window activated, my profile tool attached at
+load second 37 for 20 s, inside the gap before the harness's second probe window (its windows were 0-31, 75-107 and 150-184 s). The tool
+saves the counters before it stops the profiler. Observers: the profiler and the probe, which cost 2.2% of one core and are part of every
+figure. Raw: `counts-ids.json`, `counts-ids-profile.json`, `counts-ids-profile.log`.
+
+| Window message | Per second | Share that changed nothing | Share that changed nothing, ignoring `updated_at` |
+|---|---:|---:|---:|
+| `transcript-appended` | 383.9 | | |
+| `session-changed` | **296.0** | **86%** | 86% |
+| `assistant-delta` | 6.4 | | |
+| `usage-changed` | 3.6 | 99% | 99% |
+| `ui-ping` | 0.2 | | |
+| all | **690.1** | | |
+
+The window processed every one of them: no failed emit, no resync, so the processed rate is the arrival rate (this is the number that
+M24-T02b's M-R3 asks for). The invoke answers (18.5 a second) equal the sum of the IPC calls the window made (`session_send` 6.1,
+`settings_get` 3.8, `sessions_list` 3.8, `ledger_badges` 3.2, `pty_ack` 1.1, `ui_pong` 0.2, `monitor_snapshot` 0.2, `dev_servers` 0.1);
+the terminals sent 131 channel messages a second (0.1 MB a second).
+
+What differs between two consecutive `session-changed` of one session (5 907 pairs):
+
+| Changed fields | Pairs | Share |
+|---|---:|---:|
+| (nothing) | 5 063 | 86% |
+| `last_seen_seq` | 592 | 10% |
+| `state`, `updated_at` | 169 | 3% |
+| `state` | 50 | 1% |
+| `last_seen_seq`, `updated_at` | 17 | 0.3% |
+| `last_seen_seq`, `state` | 13 | 0.2% |
+| `last_seen_seq`, `state`, `updated_at` | 3 | 0.1% |
+
+So about 96% of the announcements carry nothing the window shows (`last_seen_seq` is the open session's marker and is read once, at open).
+Where the bridge's 16 ms windows are concerned (the times are the window's processing times, a bound while the thread is busy), every one of
+the 1 250 windows holds events: 11 per window at the median (p95 17, max 49), 9 after the bridge's merge by key (p95 14, max 45).
+
+The source, found by W4 by reading the core (`SessionService::bell`, `crates/ac-core/src/sessions/mod.rs`): the soak's three terminals run a
+flooding loop under ConPTY, which repaints its title with a BEL on almost every output chunk; each BEL ends in a forced announcement of the
+same card (the forced path skips the 30 s quiet check that the throttled `append_event` path has). The open session is never rung, which fits
+the 10% of `last_seen_seq` pairs.
+
+The thread with unique ids (the same profile tool, `counts-ids-profile.json`): still busy 100% of the sampled time (idle 91 ms), but React's
+flush is 60.7% of it (74.3% before; render 45.2%, commit 15.2%), the timer lateness is median 81.8 ms, p95 193.8 and max 1 121 (130.7, 792
+and 3 457 before), and `TurnReceipt` is gone from the list. The ten largest self-time costs are now the O(sessions) family that 296
+announcements a second drive: the 500-entry copy in `sessions.ts:72` (3.4%), `askedBy` in the needs queue (3.2%), `t()` (3.1%),
+`updateProperties` (3.1%), the transcript's layout effect `Transcript.tsx:286` (3.0%), `cardTree` (2.6%), the Announcer (2.4%),
+`commitHostUpdate` (2.2%), `reconcileChildrenArray` (1.8%), `Tooltip` (1.5%); the `session-changed` handler chain is 7.0% inclusive, the
+sidebar 9.7%, the needs queue 4.0% with `needsCount` 4.2%.
+
+Decided on these numbers (CEO, BOARD of 02/12): the shape of rank 1 is "stop applying and stop sending what changes nothing", in three steps:
+**T03a** (the window ignores an identical `session-changed`, `sessions.ts`, approved 04:55, merges alone, first), **T03b** (the core does not
+announce an unchanged session, and `bell()` reads first; W4, approved and reviewed), and **T03c** (a visible split pane of a running
+terminal re-reads its tail once a second by itself, because T03b removes the accident that refreshed it; T03b must not merge before it).
+Rank 3 is reduced to what remains with unique ids; R-a (one window message per bridge flush) stays a candidate for the 384 rows a second.
