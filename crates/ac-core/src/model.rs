@@ -1258,6 +1258,24 @@ pub struct FileMatches {
     pub truncated: bool,
 }
 
+/// One open tab of the title bar (S-SH-4, M20-T27 phase 1): a session. A struct, so that a later phase adds a tab id and a
+/// kind without breaking the Api.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TabRef {
+    pub session_id: String,
+}
+
+/// The tabs the user has open, in the order of the strip, and the one that has the focus. The UI writes the whole state after
+/// every user action; the core keeps it for the next launch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TabsState {
+    pub tabs: Vec<TabRef>,
+    /// A session id that is also in `tabs`, or none.
+    pub focused: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -39,6 +39,7 @@ pub mod sessions;
 pub mod settings;
 pub mod settings_blocks;
 pub mod storage;
+pub mod tabs;
 pub mod team;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -660,6 +661,17 @@ impl Core {
                 self.sessions.get(id)
             }
         }
+    }
+
+    /// The title bar's tabs as the last run left them (S-SH-4): in order, only sessions that still exist.
+    pub fn tabs_get(&self) -> Result<model::TabsState> {
+        tabs::get(&self.db)
+    }
+
+    /// Replaces the saved tabs with `state`, cleaned of duplicates, unknown sessions and a focus that is not a tab, and
+    /// returns what it saved.
+    pub fn tabs_set(&self, state: model::TabsState) -> Result<model::TabsState> {
+        tabs::set(&self.db, state)
     }
 
     pub fn shutdown(&self) {

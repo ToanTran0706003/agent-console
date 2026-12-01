@@ -43,6 +43,7 @@ import type { SendOutcome } from "../bindings/SendOutcome";
 import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { SessionPeek } from "../bindings/SessionPeek";
+import type { TabsState } from "../bindings/TabsState";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
@@ -1739,6 +1740,16 @@ export class FakeApi implements Api {
 
   async sessionFocus(id: string | null): Promise<void> {
     this.log("sessionFocus", id);
+  }
+
+  async tabsGet(): Promise<TabsState> {
+    this.log("tabsGet");
+    return { tabs: [], focused: null };
+  }
+
+  async tabsSet(state: TabsState): Promise<TabsState> {
+    this.log("tabsSet", state);
+    return state;
   }
 
   async sessionSleep(id: string): Promise<Session> {
