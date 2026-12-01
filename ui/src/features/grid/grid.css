@@ -84,8 +84,7 @@
   background: var(--sidebar-accent);
   box-shadow: inset 0 0 0 1px var(--ring);
 }
-/* the title has the whole first line and the state the line under it, so a narrow pane still tells sessions apart (C1);
-   the ghost title button reaches into the padding, so its text lines up with the state, the preview and the reply box */
+/* Title and metadata share the first row; the state spans the row below. */
 .gp-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -126,7 +125,8 @@
 }
 .gp-meta {
   align-self: center;
-  overflow: hidden;
+  min-width: 0;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding-right: 8px;
@@ -229,14 +229,15 @@
   width: 100%;
 }
 .gp-reply-line {
-  height: var(--h-field-compact);
+  height: auto;
   min-width: 0;
   border: 1px solid transparent;
   border-radius: var(--radius);
   padding-inline: var(--space-2);
+  padding-block: calc((var(--h-field-compact) - 20px) / 2);
   background: transparent;
   color: var(--foreground);
-  font: inherit;
+  font: 400 12px/18px var(--font-sans);
 }
 .gp-reply-line::placeholder { color: var(--muted-foreground); }
 /* in the reply box's place, as wide and as tall, reading from the left like the box: the two kinds of pane line up */
@@ -247,4 +248,10 @@
   justify-content: flex-start;
   font-size: 12px;
   line-height: 16px;
+}
+@media (forced-colors: active) {
+  .gp.sel, .gf[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }

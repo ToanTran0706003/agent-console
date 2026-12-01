@@ -7,12 +7,22 @@ import { setLanguage } from "../../i18n";
 import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { GridPane } from "./GridPane";
+import gridCss from "./grid.css?raw";
 
 beforeEach(() => setLanguage("vi"));
 const session = mkSession({ id: "pane", title: "Pane", state: "waiting_input", mode: "chat", agent: "claude" });
 const basePeek: SessionPeek = { session_id: "pane", pending_permission: null, last_agent_text: null, last_error: null, last_notice: null, last_turn_completed: null, terminal_tail: [] };
 const noop = () => {};
 const props = { session, peek: basePeek, selected: true, onSelect: noop, onOpen: noop, onAnswer: noop, inputRef: null };
+
+// S-GL-11, S-VI-11: box shadows disappear in Windows high contrast.
+test("split_selection_keeps_an_inset_system_outline_in_forced_colors", () => {
+  const forced = gridCss.match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  expect(forced).toContain(".gp.sel");
+  expect(forced).toContain('.gf[aria-pressed="true"]');
+  expect(forced).toMatch(/outline:\s*1px solid Highlight/);
+  expect(forced).toMatch(/outline-offset:\s*-1px/);
+});
 
 // S-VI-11, S-SV-3
 test("only_selected_pane_frames_the_reply", () => {
