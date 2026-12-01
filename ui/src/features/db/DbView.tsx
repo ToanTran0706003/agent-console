@@ -1,5 +1,5 @@
 import "../../i18n/db";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import type { DbConnection } from "../../bindings/DbConnection";
 import type { DbCatalog } from "../../bindings/DbCatalog";
 import { useT } from "../../i18n";
@@ -7,12 +7,11 @@ import { useApi } from "../../ipc/context";
 import { composing } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { PROJECT_COLORS } from "../sidebar/colors";
 import { ConnectionDialog } from "./ConnectionDialog";
 import { ConnectionList, EnvironmentTag } from "./ConnectionList";
 import { DbQuery } from "./DbQuery";
 import { DbTable } from "./DbTable";
-import { DbTree } from "./DbTree";
+import { DbTree, TreeTitle } from "./DbTree";
 import { dataTabId, hasStructure, objectKey, objectLabel, useDbCatalog, type ObjectLocation, type QueryCatalog } from "./catalog";
 import { DbFailure, DbLoading, DbReconnect, useDbRequest, type Load } from "./requests";
 import "./db.css";
@@ -30,10 +29,6 @@ function cursorTabId(tab: Tab) {
 const MIN_WIDTH = 240;
 const MAX_WIDTH = 360;
 const clamp = (width: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(width)));
-function connectionColor({ color }: DbConnection): CSSProperties {
-  return { "--db-connection-color": PROJECT_COLORS.find(swatch => swatch === color) ?? "var(--muted-foreground)" } as CSSProperties;
-}
-
 function withoutTabs(state: TabsState, remove: (tab: Tab) => boolean): TabsState {
   const index = state.all.findIndex(tab => tab.id === state.active);
   const all = state.all.filter(tab => !remove(tab));
@@ -262,6 +257,12 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
     onSelect={select} onAdd={startWithUri => setDialog({ connection: null, startWithUri })} onEdit={connection => setDialog({ connection })}
     onDuplicate={saved} onDeleted={deleted} onDisconnect={id => disconnectCurrent(id, true)} onConnect={async id => { await api.dbDatabases(id); select(id); }} />;
 
+  /** The filter sits right under the tree's header (S-VI-13); DbView owns its value and its ref, DbTree and the reconnect notice place it. */
+  const filterField = <input ref={filterInput} className="input input-compact" type="search" aria-label={t("db.filter")} placeholder={t("db.filter")}
+    value={filter} readOnly={disconnected || disconnect?.pending} onChange={event => setFilter(event.target.value)} />;
+
+  const notice = current ? reconnectNotice(current.id) : undefined;
+
   return <>
     {dropped > 0 && <p className="db-query-message" role="status">{t("db.workspace.dropped", { count: dropped })}
       <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("db.workspace.dismiss")} onClick={() => useDbWorkspace.setState({ dropped: 0 })}><Icon name="x" size={12} /></button></p>}
@@ -270,15 +271,15 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
     {current ? (
       <section className="db-view" aria-label={t("db.title")}>
         <aside className="db-panel" style={{ width }}>
-          <div className="db-controls">
-            {connectionList}
-            <input ref={filterInput} className="input input-compact" type="search" aria-label={t("db.filter")} placeholder={t("db.filter")}
-              value={filter} readOnly={disconnected || disconnect?.pending} onChange={event => setFilter(event.target.value)} />
-          </div>
+          <div className="db-controls">{connectionList}</div>
           <div ref={tree} className="db-tree-scroll">
             {disconnect?.id === current.id && disconnect.pending === false && <DbFailure error={disconnect.error} retry={() => void disconnectCurrent(current.id)} />}
-            {reconnectNotice(current.id) ?? <DbTree key={JSON.stringify([current.id, current.host, current.port, current.database, current.username])}
-              connectionId={current.id} filter={filter} selected={tabs.active}
+            {notice ? <>
+              <div className="db-tree-header"><TreeTitle name={current.name} /></div>
+              <div className="db-tree-filter">{filterField}</div>
+              {notice}
+            </> : <DbTree key={JSON.stringify([current.id, current.host, current.port, current.database, current.username])}
+              connectionId={current.id} title={current.name} filterField={filterField} filter={filter} selected={tabs.active}
               database={selectedDatabase?.name ?? current.database} catalogs={catalogs}
               onRefresh={database => readCatalog(current.id, database, true)}
               onDatabase={name => { setSelectedDatabase({ connectionId: current.id, name }); readCatalog(current.id, name); }}
@@ -293,7 +294,7 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
           onPin={id => useDbWorkspace.getState().patchTab(id, { preview: false })}
           closingCursors={closingCursors.current}
           closeFailure={closeError && <DbFailure error={closeError.error} retry={() => closeCursor(closeError.id)} />}
-          onNew={() => openQuery(current)} newDisabled={disconnected || Boolean(disconnect?.pending)}
+          onNew={() => openQuery(current)} newDisabled={disconnected || Boolean(disconnect?.pending)} currentName={current.name}
           onFocusTree={() => (tree.current?.querySelector<HTMLElement>('[role="treeitem"]') ?? filterInput.current)?.focus()}
           onSelect={id => setTabs(state => ({ ...state, active: id }))}
           onRename={(id, name) => setTabs(state => ({
@@ -342,13 +343,13 @@ function PanelSeparator({ width, onChange }: { width: number; onChange: (width: 
     onLostPointerCapture={event => { if (drag.current?.pointer === event.pointerId) drag.current = undefined; }} />;
 }
 
-function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose, onNew, newDisabled,
+function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, onClose, onNew, newDisabled, currentName,
   onRename, catalog, catalogs, onCatalogRefresh, closeFailure, closingCursors, visible, onPin, takeRunRequest }: {
   onPin(id: string): void; takeRunRequest(id: string): boolean;
   visible: boolean;
   state: TabsState; connections: DbConnection[]; reconnectNotice(id: string): JSX.Element | undefined;
   onFocusTree(): void; onSelect(id: string): void; onClose(tab: Tab, state: TabsState): void;
-  onNew(): void; newDisabled: boolean; onRename(id: string, name: string): void;
+  onNew(): void; newDisabled: boolean; currentName: string; onRename(id: string, name: string): void;
   catalog: Record<string, QueryCatalog>; catalogs: Record<string, Load<DbCatalog>>; onCatalogRefresh(connectionId: string, database: string): void;
   closeFailure?: JSX.Element;
   closingCursors: ReadonlyMap<string, Promise<void>>;
@@ -408,7 +409,7 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
           const label = labelFor(tab);
           const query = !("location" in tab);
           const active = state.active === id;
-          return <div className="db-tab" role="presentation" key={id} style={connectionColor(connection)}
+          return <div className="db-tab" role="presentation" key={id}
             onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(tab, false); } }}>
             <Tooltip content={label}>
               <button type="button" className={`btn btn-ghost btn-sm db-tab-button${tab.preview ? " db-preview" : ""}`} role="tab" id={`${prefix}-tab-${index}`}
@@ -423,9 +424,7 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
                 }}>
                 <span className="db-ellipsis">{label}</span>
                 <EnvironmentTag environment={connection.environment} />
-                <span className={`badge badge-secondary db-mode${connection.write_enabled ? " db-mode-write" : ""}`}>
-                  <Icon name={connection.write_enabled ? "alert" : "eye"} size={12} />{t(connection.write_enabled ? "db.write" : "db.readonly")}
-                </span>
+                <span className={`db-mode${connection.write_enabled ? " db-mode-write" : ""}`}>{t(connection.write_enabled ? "db.write" : "db.readonly")}</span>
               </button>
             </Tooltip>
             {rename === id && <input className="input input-compact db-tab-rename" aria-label={t("db.query.rename")}
@@ -449,7 +448,12 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
       </Tooltip>
     </div>
     {closeFailure}
-    {tabs.length === 0 && <p className="db-hint">{t("db.choose")}</p>}
+    {tabs.length === 0 && <div className="db-empty">
+      <Icon name="database" size={32} strokeWidth={1.5} />
+      <h2>{t("db.choose")}</h2>
+      <p>{t("db.chooseHelp", { name: currentName })}</p>
+      <button type="button" className="btn btn-default btn-sm" disabled={newDisabled} onClick={onNew}><Icon name="plus" size={14} />{t("db.openSql")}</button>
+    </div>}
     {tabs.map((tab, index) => (
         <div className={`db-tab-panel${"location" in tab ? "" : " db-query-panel"}`} key={tab.id} role="tabpanel" id={`${prefix}-panel-${index}`}
           aria-labelledby={`${prefix}-tab-${index}`} hidden={state.active !== tab.id}>

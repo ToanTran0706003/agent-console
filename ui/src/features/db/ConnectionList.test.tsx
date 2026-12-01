@@ -4,7 +4,10 @@ import App from "../../app/App";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import { ApiProvider } from "../../ipc/context";
+import type { DbConnection } from "../../bindings/DbConnection";
+import type { DbConnectionState } from "../../bindings/DbConnectionState";
 import { ConnectionList } from "./ConnectionList";
+import dbStyles from "./db.css?raw";
 import "./DbView";
 
 async function open(api = new FakeApi()) {
@@ -172,4 +175,80 @@ test("polls cached status every 30 seconds only while the list is visible", asyn
     Object.defineProperty(document, "hidden", { configurable: true, value: false });
     fireEvent(document, new Event("visibilitychange")); await act(async () => {}); expect(status).toHaveBeenCalledTimes(4);
   } finally { Reflect.deleteProperty(document, "hidden"); vi.useRealTimers(); }
+});
+
+// ---- M20-T19: the connection list (S-VI-13) ----
+function renderList(api: FakeApi, connections: DbConnection[], currentId?: string) {
+  const props = { connections, currentId, visible: true, disconnectedIds: new Set<string>(), onSelect: vi.fn(), onAdd: vi.fn(), onEdit: vi.fn(), onDuplicate: vi.fn(), onDeleted: vi.fn(), onConnect: vi.fn(async () => {}), onDisconnect: vi.fn(async () => {}) };
+  return render(<ApiProvider api={api}><ConnectionList {...props} /></ApiProvider>);
+}
+const cssRule = (selector: string) => new RegExp(`${selector.replace(/[.[\]()]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(dbStyles)?.[1] ?? "";
+
+// S-VI-13: the environment is plain text, never a chip.
+test("env_tag_is_text_only: PROD and STAGING are coloured text, development and unnamed draw nothing", async () => {
+  const api = new FakeApi();
+  const base = api.seed.dbConnections[0]!;
+  renderList(api, (["prod", "staging", "dev", "none"] as const).map(environment => ({ ...base, id: `db-${environment}`, name: `Kho ${environment}`, environment })));
+  const prod = await screen.findByText("PROD");
+  const staging = screen.getByText("STAGING");
+  for (const tag of [prod, staging]) {
+    expect(tag.tagName).toBe("SPAN");
+    expect(tag).not.toHaveClass("badge");
+    expect(tag.querySelector("svg")).toBeNull();
+  }
+  expect(prod).toHaveClass("db-environment-prod");
+  expect(staging).toHaveClass("db-environment-staging");
+  expect(screen.queryByText("DEV")).toBeNull();
+  expect(document.querySelectorAll(".db-environment")).toHaveLength(2);
+  // The stylesheet colours the text and nothing else: no fill, no border, no dev rule, and the dev token is gone.
+  expect(cssRule(".db-environment-prod")).toMatch(/color:\s*var\(--destructive-text\)/);
+  expect(cssRule(".db-environment-staging")).toMatch(/color:\s*var\(--status-warning-text\)/);
+  for (const selector of [".db-environment", ".db-environment-prod", ".db-environment-staging"]) expect(cssRule(selector)).not.toMatch(/background|border|box-shadow/);
+  expect(/db-environment-dev|status-success-bg|status-success-border/.test(dbStyles)).toBe(false);
+});
+
+// S-VI-13: one 28 px line per connection, and the status is a shape: a filled dot, a hollow dot, the failed cross.
+test("connection_row_is_one_line_with_status_dot: the shape of each state, and its words as the description", async () => {
+  const api = new FakeApi();
+  const base = api.seed.dbConnections[0]!;
+  const connections = ["connected", "idle", "failed"].map(id => ({ ...base, id: `db-${id}`, name: `Kho ${id}`, environment: "none" as const }));
+  vi.spyOn(api, "dbConnectionStatus").mockResolvedValue([
+    { id: "db-connected", status: "connected" }, { id: "db-idle", status: "idle" }, { id: "db-failed", status: { failed: { kind: "connect" } } },
+  ]);
+  renderList(api, connections);
+  const mark = (name: string) => screen.getByRole("button", { name }).querySelector(".db-connection-mark");
+  await waitFor(() => expect(mark("Kho connected")).toHaveAttribute("data-shape", "filled"));
+  expect(mark("Kho idle")).toHaveAttribute("data-shape", "hollow");
+  expect(mark("Kho failed")).toHaveAttribute("data-shape", "fail");
+  expect(mark("Kho failed")?.querySelector('.state-glyph[data-visual="fail"]')).not.toBeNull();
+  expect(mark("Kho connected")?.querySelector("svg")).toBeNull();
+  expect(mark("Kho idle")?.querySelector("svg")).toBeNull();
+  expect(screen.getByRole("button", { name: "Kho connected" })).toHaveAccessibleDescription("Đã kết nối");
+  expect(screen.getByRole("button", { name: "Kho idle" })).toHaveAccessibleDescription("Chưa kết nối");
+  expect(screen.getByRole("button", { name: "Kho failed" })).toHaveAccessibleDescription("Lỗi kết nối");
+  // One line: the two-line label, the status line and the colour dot of the old row are gone.
+  expect(document.querySelector(".db-connection-label, .db-connection-status, .db-connection-dot")).toBeNull();
+  expect(cssRule(".db-connection-row .db-connection-select")).toMatch(/height:\s*28px/);
+  expect(cssRule('.db-connection-mark[data-shape="filled"]::before')).toMatch(/background:\s*var\(--status-success\)/);
+  expect(cssRule(".db-connection-mark-failed .state-glyph[data-visual=\"fail\"]")).toMatch(/color:\s*var\(--destructive-text\)/);
+});
+
+test("connection_row_is_one_line_with_status_dot: a status still being read shows the working glyph, an unreadable one the hollow dot", async () => {
+  const api = new FakeApi();
+  const base = api.seed.dbConnections[0]!;
+  let answer: (states: DbConnectionState[]) => void = () => undefined;
+  const status = vi.spyOn(api, "dbConnectionStatus").mockReturnValue(new Promise<DbConnectionState[]>(resolve => { answer = resolve; }));
+  const view = renderList(api, [base]);
+  const button = await screen.findByRole("button", { name: base.name });
+  expect(button.querySelector(".db-connection-mark")).toHaveAttribute("data-shape", "work");
+  expect(button.querySelector('.state-glyph[data-visual="work"]')).not.toBeNull();
+  expect(button).toHaveAccessibleDescription("Đang đọc trạng thái…");
+  await act(async () => answer([{ id: base.id, status: "connected" }]));
+  await waitFor(() => expect(button.querySelector(".db-connection-mark")).toHaveAttribute("data-shape", "filled"));
+  view.unmount();
+  status.mockRejectedValue(new Error("status unavailable"));
+  renderList(api, [base]);
+  const unknown = await screen.findByRole("button", { name: base.name });
+  await waitFor(() => expect(unknown.querySelector(".db-connection-mark")).toHaveAttribute("data-shape", "hollow"));
+  expect(unknown).toHaveAccessibleDescription("Chưa đọc được trạng thái");
 });
