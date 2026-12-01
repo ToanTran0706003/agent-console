@@ -198,7 +198,7 @@ it("associates scale shortcuts and save errors with the select and keeps the ale
   setLanguage("en");
   const { api, user } = renderWithApi(<SettingsPage initialSection="appearance" />);
   const scale = await screen.findByLabelText("Interface scale");
-  expect(scale).toHaveAccessibleDescription(`${t("settings.uiScaleDescription")} Ctrl+= larger / Ctrl+- smaller / Ctrl+0 reset / ${t("settings.uiScaleWheel")}`);
+  expect(scale).toHaveAccessibleDescription(`${t("settings.uiScaleDescription")} Ctrl+= larger / Ctrl+- smaller / Ctrl+0 reset / Ctrl + ${t("settings.uiScaleWheel")}`);
   api.failNext("settingsSet", "Cannot save scale");
   await user.selectOptions(scale, "110");
   const error = await screen.findByRole("alert");
@@ -214,8 +214,9 @@ it.each(["en", "vi"] as const)("shows scale shortcuts in the description with lo
   const { container } = renderWithApi(<SettingsPage initialSection="appearance" />);
   await screen.findByLabelText(t("settings.uiScale"));
   const description = container.querySelector('[data-row="general.scale"] .settings-label')!;
-  expect([...description.querySelectorAll("kbd.kbd")].map(kbd => kbd.textContent)).toEqual(["Ctrl+=", "Ctrl+-", "Ctrl+0"]);
+  expect([...description.querySelectorAll("kbd.kbd")].map(kbd => kbd.textContent)).toEqual(["Ctrl+=", "Ctrl+-", "Ctrl+0", "Ctrl"]); // M20-T26: the last chip is the wheel's
   for (const word of language === "en" ? ["larger", "smaller", "reset"] : ["to hơn", "nhỏ hơn", "đặt lại"]) expect(description).toHaveTextContent(word);
+  expect(description).toHaveTextContent(`Ctrl + ${t("settings.uiScaleWheel")}`);
 });
 
 // S-SE-8, S-VI-9
@@ -230,8 +231,8 @@ it.each(["en", "vi"] as const)("keeps each scale shortcut with its action when w
     expect(items[index]!.querySelector("kbd")!).toHaveTextContent(shortcut);
     expect(items[index]!).toHaveTextContent(words[index]!);
   });
-  expect(items[3]!).toHaveTextContent(t("settings.uiScaleWheel")); // plain text: the gesture is not one key
-  expect(items[3]!.querySelector("kbd")).toBeNull();
+  expect(items[3]!.querySelector("kbd")!).toHaveTextContent("Ctrl"); // the wheel is a chip and its gesture, like the three above (CEO R1)
+  expect(items[3]!.textContent).toBe(`Ctrl + ${t("settings.uiScaleWheel")}`);
   expect(settingsCss).toMatch(/\.settings-hint-item\s*\{[^}]*white-space:\s*nowrap/);
 });
 

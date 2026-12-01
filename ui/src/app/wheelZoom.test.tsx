@@ -131,9 +131,12 @@ test.each([{ initial: 150, delta: -100 }, { initial: 80, delta: 100 }])("scale_b
   expect(scale()).toBe(initial);
 });
 
-// S-SE-1: the existing Appearance hint advertises the new gesture in both languages.
+// S-SE-1: the existing Appearance hint advertises the new gesture in both languages, as a key chip like the three above it (CEO R1).
 test.each(["vi", "en"] as const)("appearance_has_wheel_hint_%s", async language => {
   await ready(api => { api.seed.settings.language = language; });
   act(() => useUi.getState().openSettings("appearance"));
-  expect(await screen.findByText(language === "vi" ? "Ctrl + lăn chuột" : "Ctrl + mouse wheel")).toHaveClass("settings-hint-item");
+  const item = await screen.findByText(language === "vi" ? /lăn chuột/ : /mouse wheel/);
+  expect(item).toHaveClass("settings-hint-item");
+  expect(item.textContent).toBe(language === "vi" ? "Ctrl + lăn chuột" : "Ctrl + mouse wheel");
+  expect(item.querySelector("kbd.kbd")?.textContent).toBe("Ctrl");
 });

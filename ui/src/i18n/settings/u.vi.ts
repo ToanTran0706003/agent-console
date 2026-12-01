@@ -7,7 +7,7 @@ export default {
   "settings.uiScaleLarger": "to hơn",
   "settings.uiScaleSmaller": "nhỏ hơn",
   "settings.uiScaleResetHint": "đặt lại",
-  "settings.uiScaleWheel": "Ctrl + lăn chuột",
+  "settings.uiScaleWheel": "lăn chuột",
   "settings.u.cardLayout": "Bố cục thẻ",
   "settings.u.cardLayoutDescription": "Chọn thẻ phiên làm việc chi tiết hoặc thu gọn trong thanh bên.",
   "settings.u.font": "Phông chữ giao diện",
