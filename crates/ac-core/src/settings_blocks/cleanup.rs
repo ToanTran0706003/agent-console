@@ -16,10 +16,10 @@ pub enum KeepWhen {
 #[serde(default)]
 #[ts(export)]
 pub struct CleanupSettings {
-    /// The master switch of the automatic runs. A block saved before the switch existed has none (`None`), and then
-    /// automatic cleanup is on while any rule is on, as it always was. A stored value wins: `Some(false)` pauses
-    /// every automatic run and keeps the saved rules. The switch is not a rule, so it is not in `rules_hash` and
-    /// it never changes what a review covers.
+    /// The master switch of the automatic runs. A block saved before the switch existed has none (null), and then
+    /// automatic cleanup is on while any rule is on, as it always was. A stored value wins: false pauses every
+    /// automatic run and keeps the saved rules. The switch is not a rule: it is not part of the review fingerprint
+    /// and it never changes what a review covers.
     pub enabled: Option<bool>,
     pub merged: bool,
     pub unchanged: bool,
