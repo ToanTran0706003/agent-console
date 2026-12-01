@@ -315,6 +315,16 @@ export function metricsDelta(before, after) {
   };
 }
 
+/**
+ * How many events fall in each `windowMs` window (the bridge flushes every 16 ms, so one window is one flush, and a flush is what
+ * R-a would send as one window message): the windows with events, and the size of those windows as the statistics, raw and after the
+ * bridge's own merge (`merge_key` in src-tauri/src/bridge.rs: a newer snapshot of the same thing replaces the pending one).
+ * `rows` carry `t` (ms on one clock); `seconds` is how long the capture ran. TODO(M24-T02a, red): not written yet.
+ */
+export function batchSizes(rows, windowMs, seconds) {
+  return null;
+}
+
 /** Timer lateness (ms): the statistics and how many ticks were 16, 50 and 100 ms late or more. */
 export function lagReport(latenessMs) {
   const over = limit => latenessMs.filter(v => v >= limit).length;
@@ -512,13 +522,13 @@ export function finishProbe(host = window) {
 // ---- self-test ----
 
 // originalLocation is not wrapped: null is one of its answers.
-const impl = { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport, installProbe, finishProbe };
+const impl = { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport, installProbe, finishProbe, batchSizes };
 if (process.argv.includes('--self-test')) {
   const cases = [];
   const test = (name, fn) => cases.push([name, fn]);
   // A function that returns nothing fails by assertion, never by a TypeError further down (red by assertion).
   const must = (value, what) => { assert(value !== null && value !== undefined, `${what} returned nothing`); return value; };
-  const { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport, installProbe, finishProbe } = Object.fromEntries(
+  const { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport, installProbe, finishProbe, batchSizes } = Object.fromEntries(
     Object.entries(impl).map(([name, fn]) => [name, (...args) => must(fn(...args), name)]));
   // A fixed seed keeps every case repeatable.
   const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -746,7 +756,10 @@ if (process.argv.includes('--self-test')) {
       channel: { count: 60000, per_second: 3000, bytes: 30000000, bytes_per_s: 1500000 },
       answers: { count: 400, per_second: 20 },
       changes: { 'session-changed': { compared: 1000, signatures: { updated_at: 900, 'state,updated_at': 80, '': 20 } } },
+      batches: { windows: 1250, nonempty: 900, raw: { median: 5, p95: 12, max: 30 }, merged: { median: 3, p95: 8, max: 14 } },
     });
+    assert(text.includes('Events per 16 ms window (the size of one bridge flush): 900 of 1250 windows hold events'), 'the batch line, with the windows that hold events');
+    assert(text.includes('raw median 5, p95 12, max 30') && text.includes('after the bridge merge median 3, p95 8, max 14'), 'its raw and merged statistics');
     assert(text.includes('Changed fields between two `session-changed` events of one session (1000 compared)'), 'the heading of the changed-fields table');
     assert(/\| updated_at \| 900 \| 90% \|/.test(text) && /\| state, updated_at \| 80 \| 8% \|/.test(text), 'a signature with its count and share, the biggest first');
     assert(/\| \(nothing\) \| 20 \| 2% \|/.test(text), 'an event that changed nothing is named');
@@ -819,6 +832,28 @@ if (process.argv.includes('--self-test')) {
     assert(data.changes, 'the probe hands back what changed');
     assert.deepEqual(data.changes['session-changed'], { compared: 4, signatures: { updated_at: 2, '': 1, 'state,updated_at,usage': 1 } });
     assert.equal(data.changes['transcript-appended'], undefined, 'only the kinds that can be compared are compared');
+  });
+  test('every message row carries the time the window ran its callback, in order', () => {
+    const { page, callbacks, registerCallback } = fakePage();
+    const listener = registerCallback(() => {});
+    assert.equal(installProbe(page), true);
+    for (let i = 0; i < 3; i++) callbacks.get(listener)({ event: 'transcript-appended', id: 4, payload: { session_id: 's1', item: { seq: i } } });
+    const data = finishProbe(page);
+    assert(data.msgs.every(m => typeof m.t === 'number'), 'each row has a time `t`');
+    assert(data.msgs.every((m, i) => i === 0 || m.t > data.msgs[i - 1].t), 'and the times rise');
+  });
+  test('batch sizes count the events in each 16 ms window, raw and after the bridge merges snapshots of the same thing', () => {
+    // 0-16 ms: three session-changed of s1, one of s2, two transcript rows; 16-32: one row; 48-64: two queue-changed of s1
+    const rows = [
+      ...[0, 2, 5].map(t => ({ event: 'session-changed', key: 's1', t })), { event: 'session-changed', key: 's2', t: 6 },
+      { event: 'transcript-appended', key: 's1', t: 7 }, { event: 'transcript-appended', key: 's1', t: 9 },
+      { event: 'transcript-appended', key: 's1', t: 20 },
+      { event: 'queue-changed', key: 's1', t: 50 }, { event: 'queue-changed', key: 's1', t: 55 },
+    ];
+    const r = batchSizes(rows, 16, 0.064);
+    assert.deepEqual([r.windows, r.nonempty], [4, 3], 'four windows in 64 ms, three of them hold events');
+    assert.deepEqual(r.raw, { median: 2, p95: 6, max: 6 }, 'raw counts per non-empty window: 6, 1, 2');
+    assert.deepEqual(r.merged, { median: 1, p95: 4, max: 4 }, 'after the merge: s1 and s2 once each plus two rows, one row, one queue-changed');
   });
   test('a message row stays small however big the payload is: it carries a fingerprint of the payload, not the payload', () => {
     const { page, callbacks, registerCallback } = fakePage();
