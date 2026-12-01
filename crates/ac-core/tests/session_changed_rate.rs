@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use ac_core::agents::event::AgentEvent;
 use ac_core::events::{CoreEvent, RecordingSink};
 use ac_core::model::{AddMode, AddProjectInput, CreateSessionInput, Session, SessionState};
-use ac_core::sessions::runtime::NoopRuntime;
+use ac_core::sessions::runtime::{NoopRuntime, RuntimeReporter};
 use ac_core::Core;
 
 struct Fixture {
@@ -205,4 +205,60 @@ fn skipped_activity_surfaces_with_first_append_after_window() {
         1,
         "the first append after the window announces the skipped activity"
     );
+}
+
+// S-RS-11, S-GL-14 (M24 rank 1b): a card the window holds already is not sent again.
+#[test]
+fn an_unchanged_session_is_announced_once() {
+    let t = Fixture::new();
+    t.tool(0); // the row is unread now
+    let offset = t.sink.events().len();
+    for _ in 0..3 {
+        t.core.sessions.mark_read(&t.session.id).unwrap();
+    }
+    let changes = t.changes_since(offset);
+    assert_eq!(
+        changes.len(),
+        1,
+        "the first read changes the card, the next two repeat it"
+    );
+    assert!(!changes[0].unread);
+}
+
+// S-RS-11, S-NT-1 (M24 rank 1b): a ConPTY title ends with a BEL, so a busy terminal sends one with almost every chunk.
+#[test]
+fn a_bell_on_an_unread_session_writes_and_announces_nothing() {
+    let t = Fixture::new();
+    t.core.sessions.mark_read(&t.session.id).unwrap();
+    let offset = t.sink.events().len();
+    t.core.sessions.bell(&t.session.id);
+    let written = t.core.db.conn().total_changes();
+    t.core.sessions.bell(&t.session.id);
+    t.core.sessions.bell(&t.session.id);
+    assert_eq!(
+        t.core.db.conn().total_changes(),
+        written,
+        "an unread row is not written again"
+    );
+    let changes = t.changes_since(offset);
+    assert_eq!(changes.len(), 1);
+    assert!(changes[0].unread);
+}
+
+// S-RS-11, S-GL-14 (M24 rank 1b)
+#[test]
+fn a_changed_field_is_still_announced() {
+    let t = Fixture::new();
+    t.core.sessions.mark_read(&t.session.id).unwrap();
+    let offset = t.sink.events().len();
+    t.core.sessions.bell(&t.session.id); // unread: announced
+    t.core.sessions.bell(&t.session.id); // the same card: not
+    t.core.sessions.mark_read(&t.session.id).unwrap(); // read: announced
+    t.core.sessions.bell(&t.session.id); // unread again: announced
+    let unread: Vec<bool> = t
+        .changes_since(offset)
+        .iter()
+        .map(|session| session.unread)
+        .collect();
+    assert_eq!(unread, [true, false, true]);
 }
