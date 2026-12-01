@@ -182,10 +182,18 @@ so the cost is something both share, not the size of the answer:
 dependency), `docs/product/SPEC.md` (§27 status and S-RS-11), `docs/product/TRACEABILITY.md` (the S-RS-11 gap line and
 the regenerated table).
 
-- [ ] The plan is written and reviewed by the CEO. No code before its OK.
-- [ ] ROADMAP: the M24 row, the "M24 — Chống đơ đợt 2" section, M22 now depends on M24.
-- [ ] SPEC §27: a status note that S-RS-11 is reopened, and the S-RS-11 item names M24.
-- [ ] TRACEABILITY: the S-RS-11 accepted-gap line says it is reopened; `node scripts/traceability.mjs`, then `--check`.
+- [x] The plan is written and reviewed by the CEO. No code before its OK.
+- [x] ROADMAP: the M24 row, the "M24 — Chống đơ đợt 2" section, M22 now depends on M24.
+- [x] SPEC §27: a status note that S-RS-11 is reopened, and the S-RS-11 item names M24.
+- [x] TRACEABILITY: the S-RS-11 accepted-gap line says it is reopened; `node scripts/traceability.mjs`, then `--check`.
+
+> VERIFIED NOTE (01/12/2026, CEO APPROVED R1 21:10, review `work/reviews/m24-t00-review-r1.md`): approved at `bda3b72b` with one
+> required line, F1, which T01 now carries (the frame distribution of each baseline run and the bimodality verdict, before any step
+> targets frames). Later docs commits fold in W4's lane R text (T02b, candidates 8–12, steps R-a to R-g) and its precision fixes.
+> Main `72dea7b6` (T12) is merged into the branch without a conflict. Docs only: no build or test ran for this task;
+> `node scripts/traceability.mjs` and `--check` pass (323 requirements, 0 missing, 79 accepted gaps). Accepted gaps: T03–T09 stay a
+> template until T02a and T02b give numbers; the candidate causes are beliefs from reading the code, and candidate 12 comes from a
+> stub page, not from WebView2; the slot times are estimates.
 
 ### Task M24-T01 (U): Release build, idle floor and baseline on this machine
 
