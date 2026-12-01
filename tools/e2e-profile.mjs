@@ -8,6 +8,7 @@
 //                                                              the idle floor of every budget statistic on the running
 //                                                              E2E app (CDP 9333), with no load
 import assert from 'node:assert/strict';
+import { SourceMap } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -226,6 +227,47 @@ export function eventPhases(entries) {
   };
 }
 
+// ---- profile parts (T02a): a CPU profile of the window under load, and what surrounds it ----
+
+/**
+ * Self time per function of a CDP Profiler.Profile. A sample lasts until the next one (timeDeltas[i + 1]); the last sample
+ * gets the median delta. Entries merge by function, url, line and column. Pseudo nodes are counted apart: (idle),
+ * (program) and (garbage collector); `scriptMs` is everything else. `busyShare` is the time that was not idle.
+ */
+export function selfTimes(profile) {
+  return null;
+}
+
+/** Where a generated position came from: { file, line, column, name } (1-based) through a SourceMap, or null. */
+export function originalLocation(entry, maps) {
+  return null;
+}
+
+/** Window messages per second by event name, and the share of each that changed nothing: the payload equals the previous one for the same key. */
+export function messageRates(messages, seconds) {
+  return null;
+}
+
+/** IPC calls per second by command, with the statistics of their durations (ms). */
+export function callRates(calls, seconds) {
+  return null;
+}
+
+/** What Performance.getMetrics changed between two readings: main-thread task, script, layout and style time against the wall clock. */
+export function metricsDelta(before, after) {
+  return null;
+}
+
+/** Timer lateness (ms): the statistics and how many ticks were 16, 50 and 100 ms late or more. */
+export function lagReport(latenessMs) {
+  return null;
+}
+
+/** The profile report as the markdown that PERF.md carries. */
+export function formatProfileReport(report) {
+  return '';
+}
+
 // [summary key, statistic, budget, a value equal to the budget fails too]: PERF.md "M21 budgets", the five that M24 reopens.
 const FLOOR_BUDGETS = [['settings_get', 'p95', 100, false], ['sessions_list', 'p95', 100, false], ['agent', 'p95', 50, false], ['frames', 'median', 17, false], ['composer', 'fraction', .05, true]];
 
@@ -239,13 +281,14 @@ export function floorFlags(summary) {
 
 // ---- self-test ----
 
-const impl = { bimodality, frameDistribution, frameReport, composerSummary, eventPhases };
+// originalLocation is not wrapped: null is one of its answers.
+const impl = { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport };
 if (process.argv.includes('--self-test')) {
   const cases = [];
   const test = (name, fn) => cases.push([name, fn]);
   // A function that returns nothing fails by assertion, never by a TypeError further down (red by assertion).
   const must = (value, what) => { assert(value !== null && value !== undefined, `${what} returned nothing`); return value; };
-  const { bimodality, frameDistribution, frameReport, composerSummary, eventPhases } = Object.fromEntries(
+  const { bimodality, frameDistribution, frameReport, composerSummary, eventPhases, selfTimes, messageRates, callRates, metricsDelta, lagReport, formatProfileReport } = Object.fromEntries(
     Object.entries(impl).map(([name, fn]) => [name, (...args) => must(fn(...args), name)]));
   // A fixed seed keeps every case repeatable.
   const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -386,6 +429,95 @@ if (process.argv.includes('--self-test')) {
     assert.equal(phases.processing.median, 5.5);
     assert.equal(phases.presentation.median, 13);
     assert.equal(eventPhases([]).n, 0);
+  });
+  // A small CDP profile: 8 samples. Sample i lasts timeDeltas[i + 1]; the last one lasts the median delta (2000 us).
+  const frame = (functionName, url = '', lineNumber = -1, columnNumber = -1) => ({ functionName, scriptId: '1', url, lineNumber, columnNumber });
+  const smallProfile = () => ({
+    startTime: 0, endTime: 22500,
+    nodes: [
+      { id: 1, callFrame: frame('(root)'), children: [2, 3, 4, 5, 6] },
+      { id: 2, callFrame: frame('render', 'app.js', 10, 2) },
+      { id: 3, callFrame: frame('parse', 'app.js', 40, 0) },
+      { id: 4, callFrame: frame('(idle)') },
+      { id: 5, callFrame: frame('(garbage collector)') },
+      { id: 6, callFrame: frame('render', 'app.js', 10, 2) },
+    ],
+    samples: [2, 6, 3, 4, 4, 4, 5, 2],
+    timeDeltas: [500, 2000, 2000, 1000, 4000, 4000, 4000, 1000],
+  });
+  test('self times rank functions, merge equal locations and split idle, GC and script', () => {
+    const r = selfTimes(smallProfile());
+    assert.equal(r.totalMs, 20);
+    assert.equal(r.idleMs, 12);
+    assert.equal(r.gcMs, 1);
+    assert.equal(r.programMs, 0);
+    assert.equal(r.scriptMs, 7);
+    assert.equal(r.busyShare, .4);
+    assert.deepEqual(r.entries.map(e => [e.functionName, e.url, e.line, e.column, e.selfMs]), [['render', 'app.js', 11, 3, 6], ['parse', 'app.js', 41, 1, 1]]);
+    assert.equal(r.entries[0].share, .3);
+  });
+  test('a source map finds the original file, line and name; no map or no entry gives null', () => {
+    const map = new SourceMap({ version: 3, file: 'app.js', sources: ['src/a.ts'], names: ['go'], mappings: 'AAAAA;AACA' });
+    const maps = new Map([['app.js', map]]);
+    assert.deepEqual(originalLocation({ url: 'app.js', line: 1, column: 1 }, maps), { file: 'src/a.ts', line: 1, column: 1, name: 'go' });
+    assert.deepEqual(originalLocation({ url: 'app.js', line: 2, column: 1 }, maps), { file: 'src/a.ts', line: 2, column: 1, name: null });
+    assert.equal(originalLocation({ url: 'other.js', line: 1, column: 1 }, maps), null);
+  });
+  test('message rates count per second and call a payload equal to the previous one for the same key a no-op', () => {
+    const messages = [
+      ...['a', 'a', 'b', 'b', 'b'].map(payload => ({ event: 'session-changed', key: 's1', payload })),
+      { event: 'session-changed', key: 's2', payload: 'x' },
+      ...Array.from({ length: 10 }, () => ({ event: 'transcript-appended', key: 's1' })),
+    ];
+    const r = messageRates(messages, 2);
+    assert.deepEqual(r['session-changed'], { count: 6, per_second: 3, noop: 3, noop_share: .5 });
+    assert.deepEqual(r['transcript-appended'], { count: 10, per_second: 5, noop: null, noop_share: null });
+  });
+  test('call rates give a rate and the duration statistics per command', () => {
+    const calls = [...Array.from({ length: 40 }, (_, i) => ({ command: 'sessions_list', ms: i + 1 })), { command: 'session_send', ms: 5 }];
+    const r = callRates(calls, 4);
+    assert.equal(r.sessions_list.count, 40);
+    assert.equal(r.sessions_list.per_second, 10);
+    assert.equal(r.sessions_list.p95, 38);
+    assert.equal(r.session_send.count, 1);
+  });
+  test('metrics delta turns two Performance.getMetrics readings into shares of the wall clock', () => {
+    const reading = (t, task, script, layout, style, layouts, recalcs, heap, nodes) => ({ metrics: [
+      { name: 'Timestamp', value: t }, { name: 'TaskDuration', value: task }, { name: 'ScriptDuration', value: script },
+      { name: 'LayoutDuration', value: layout }, { name: 'RecalcStyleDuration', value: style },
+      { name: 'LayoutCount', value: layouts }, { name: 'RecalcStyleCount', value: recalcs },
+      { name: 'JSHeapUsedSize', value: heap }, { name: 'Nodes', value: nodes }] });
+    const d = metricsDelta(reading(100, 10, 6, 1, 1, 50, 60, 20e6, 1000), reading(120, 28, 15, 3, 2, 250, 460, 30e6, 1400));
+    assert.equal(d.wall_s, 20);
+    assert.equal(d.task_s, 18);
+    assert.equal(d.busy_share, .9);
+    assert.equal(d.script_share, .45);
+    assert.equal(d.layout_share, .1);
+    assert.equal(d.style_share, .05);
+    assert.deepEqual([d.layouts_per_s, d.style_recalcs_per_s], [10, 20]);
+    assert.equal(d.heap_delta_mb, 10 * 1e6 / 1048576);
+    assert.equal(d.nodes_delta, 400);
+  });
+  test('lag report counts the ticks that were 16, 50 and 100 ms late', () => {
+    const r = lagReport([0, 1, 2, 15, 16, 40, 50, 99, 100, 300]);
+    assert.equal(r.n, 10);
+    assert.deepEqual([r.over_16, r.over_50, r.over_100], [5, 4, 2]);
+    assert.equal(r.max, 300);
+  });
+  test('the profile report names the top ten costs with their original place, the busy share and the rates', () => {
+    const entries = Array.from({ length: 12 }, (_, i) => ({ functionName: `fn${i}`, url: 'app.js', line: i + 1, column: 1, selfMs: 100 - i, share: (100 - i) / 1000, original: i === 0 ? { file: 'src/a.ts', line: 7, column: 3, name: 'fn0' } : null }));
+    const text = formatProfileReport({
+      seconds: 20, busy_share: .93, idle_ms: 1400, gc_ms: 800, program_ms: 1200, entries,
+      metrics: { wall_s: 20, task_s: 18, busy_share: .9, script_share: .45, layout_share: .1, style_share: .05, layouts_per_s: 10, style_recalcs_per_s: 20 },
+      lag: { n: 100, median: 2, p95: 90, p99: 120, max: 150, over_16: 30, over_50: 12, over_100: 4 },
+      messages: { 'session-changed': { count: 600, per_second: 30, noop: 400, noop_share: 2 / 3 } },
+      calls: { sessions_list: { count: 80, per_second: 4, n: 80, median: 30, p95: 500, p99: 600, max: 700 } },
+    });
+    assert(text.includes('fn0') && text.includes('src/a.ts:7'), 'the first cost with its original place');
+    assert(text.includes('fn9') && !text.includes('fn10'), 'ten costs, no more');
+    assert(/93(\.0)?%/.test(text), 'the busy share');
+    assert(text.includes('session-changed') && /67(\.\d)?%/.test(text), 'a message rate and its no-op share');
+    assert(text.includes('sessions_list') && text.includes('over 100 ms'), 'a call rate and the lag counts');
   });
   test('a floor above its budget is flagged', () => {
     const within = { settings_get: { p95: 4 }, sessions_list: { p95: 9 }, agent: { p95: 41 }, frames: { median: 6.9 }, composer: { fraction: .01 } };
