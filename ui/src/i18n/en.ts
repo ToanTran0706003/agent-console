@@ -69,7 +69,6 @@ export const en = {
   "accounts.notUpdated": "Not yet updated",
   "app.name": APP_NAME,
   "app.startupError": "Could not open the app data",
-  "titlebar.search": "Search sessions, projects, settings…",
   "titlebar.minimize": "Minimize",
   "titlebar.maximize": "Maximize",
   "titlebar.close": "Close",
