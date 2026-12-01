@@ -214,6 +214,11 @@ export function composerSummary(keyTimes, entries) {
   return { keys, entries: entriesSeen, ignored_entries: entriesSeen - entries.length, keys_at_threshold: count, fraction: count / keys, duration_threshold_ms: 16, granularity_ms: 8, median: rank(.5), p95: rank(.95), max: count ? seen.at(-1) : null, observed_entries: statistics(entries.map(e => e.duration)) };
 }
 
+/** Where the Event Timing duration of keydowns goes: input delay, our handler, and presentation (the rest). */
+export function eventPhases(entries) {
+  return null;
+}
+
 // [summary key, statistic, budget, a value equal to the budget fails too]: PERF.md "M21 budgets", the five that M24 reopens.
 const FLOOR_BUDGETS = [['settings_get', 'p95', 100, false], ['sessions_list', 'p95', 100, false], ['agent', 'p95', 50, false], ['frames', 'median', 17, false], ['composer', 'fraction', .05, true]];
 
@@ -227,13 +232,13 @@ export function floorFlags(summary) {
 
 // ---- self-test ----
 
-const impl = { bimodality, frameDistribution, frameReport, composerSummary };
+const impl = { bimodality, frameDistribution, frameReport, composerSummary, eventPhases };
 if (process.argv.includes('--self-test')) {
   const cases = [];
   const test = (name, fn) => cases.push([name, fn]);
   // A function that returns nothing fails by assertion, never by a TypeError further down (red by assertion).
   const must = (value, what) => { assert(value !== null && value !== undefined, `${what} returned nothing`); return value; };
-  const { bimodality, frameDistribution, frameReport, composerSummary } = Object.fromEntries(
+  const { bimodality, frameDistribution, frameReport, composerSummary, eventPhases } = Object.fromEntries(
     Object.entries(impl).map(([name, fn]) => [name, (...args) => must(fn(...args), name)]));
   // A fixed seed keeps every case repeatable.
   const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -360,6 +365,20 @@ if (process.argv.includes('--self-test')) {
     assert.equal(composerSummary(keyTimes, entries).p95, 16);
     assert.equal(composerSummary(keyTimes, [...entries, entries[0]]).keys_at_threshold, 6);
     assert.equal(composerSummary(keyTimes, [{ name: 'keydown', start: 6000, key: 99, duration: 80 }]).ignored_entries, 1);
+  });
+  test('event phases split a keydown duration into input delay, processing and presentation', () => {
+    const entries = [
+      { name: 'keydown', start: 100, processingStart: 101, processingEnd: 104, duration: 16 },
+      { name: 'keydown', start: 200, processingStart: 202, processingEnd: 210, duration: 24 },
+      { name: 'input', start: 100, processingStart: 105, processingEnd: 106, duration: 16 },
+      { name: 'keydown', start: 300, duration: 16 },
+    ];
+    const phases = eventPhases(entries);
+    assert.equal(phases.n, 2, 'only keydowns with processing times count');
+    assert.equal(phases.input_delay.median, 1.5);
+    assert.equal(phases.processing.median, 5.5);
+    assert.equal(phases.presentation.median, 13);
+    assert.equal(eventPhases([]).n, 0);
   });
   test('a floor above its budget is flagged', () => {
     const within = { settings_get: { p95: 4 }, sessions_list: { p95: 9 }, agent: { p95: 41 }, frames: { median: 6.9 }, composer: { fraction: .01 } };
