@@ -726,3 +726,60 @@ weekly limit, and the stream does not name the plan.
 - **T09:** Chờ needs `resets_at`, and the Codex `workspace_*` types give none.
 - **T17:** if a limit happens during the live test, replace the synthetic file with the recorded lines (same name).
   Never reach a limit on purpose.
+
+## Session files on disk (M25-T01, 2026-12-02)
+
+Seen with Claude Code 2.1.333 on Windows 11 by `live_claude_session_file_and_resume_folder`
+(`crates/ac-core/tests/live_agents.rs`, `AC_LIVE=1`), which also checks every field below against
+`fixtures/history/claude-session.jsonl`. Codex is not seen yet: the Codex CLI is not installed on the team machine (the
+BLOCKED line under M25-T01), and `live_codex_rollout_file_and_resume_both_ways` waits for it.
+
+### Claude: where the file is
+
+- The root is `%USERPROFILE%\.claude`, or the folder `CLAUDE_CONFIG_DIR` names. A managed account's login folder is a
+  root of its own.
+- One file per conversation: `<root>\projects\<folder name>\<session id>.jsonl`. Each line is one JSON object, and the CLI
+  appends lines as the conversation goes on. The session id is the one the CLI reports when it starts
+  (`SessionStarted.agent_ref`).
+- The folder name is the full path of the folder the conversation **started** in, with every character that is not an
+  ASCII letter or digit replaced by `-`. For example, `C:\work\demo` becomes `C--work-demo`, and a `.tmpXygDAL` part
+  becomes `-tmpXygDAL`. The test opened the exact path this rule gives; it listed nothing.
+
+### Claude: the lines
+
+Two short turns made 52 lines. A line's kind is its `type`.
+
+| Kind | Part of the conversation? | What the history parser reads |
+|---|---|---|
+| `user` | yes: a prompt the user sent | `sessionId`, `cwd`, `gitBranch`, `timestamp` (UTC, ISO 8601), `version`, `message.role` (`user`), `message.content` (a string for a typed prompt) |
+| `assistant` | yes: one block of an answer | `sessionId`, `timestamp`, `message.model` (for example `claude-haiku-5-5`), each `message.content[]` with `type` `text` and its `text` |
+| `ai-title` | no: the CLI's own title for the conversation, written again as it goes (the last one wins) | `aiTitle` |
+| `last-prompt` | no: the last prompt again | nothing |
+| `attachment` | no: context the CLI added (environment, date, model, the instruction files, skill and agent lists, the system prompt, hook output) | nothing |
+| `system` | no: `subtype` `stop_hook_summary`, with the hooks' command lines | nothing |
+| `api-request`, `api-request-blob`, `api-request-shape` | no: the whole request sent to the API, system prompt and tools included | nothing |
+| `session-owner` | no: the account and organisation ids | nothing |
+| `queue-operation`, `data-flow-records`, `atis-latch`, `derived-from` | no: the CLI's bookkeeping (`derived-from` names the session that launched this one) | nothing |
+
+- `user`, `assistant`, `attachment` and `system` lines also carry `uuid`, `parentUuid` (the chain of the conversation),
+  `isSidechain`, `userType`, `entrypoint` and `cwd`.
+- Not seen in this spike, because no tool ran: `tool_use` blocks in an answer, and `user` lines whose content is an array
+  of `tool_result` blocks. Such a `user` line is a tool result, not a prompt (belief, from the stream format in §1).
+- **Privacy.** A file holds much more than the conversation: the API request with the system prompt and the user's
+  instruction files, the account and organisation ids, and the hooks' command lines. The scanner reads only the fields
+  in the table and stores nothing else. The fixture keeps every kind and key but replaces that content
+  (`fixtures/history/README.md`).
+
+### Claude: resume
+
+- `claude --resume <id>` in the folder the conversation started in: the agent knows the earlier turns, the session id
+  stays the same, and the new turns are appended to the same file.
+- From **another** folder it is the same. The CLI finds the conversation, keeps the id, and appends to the file under
+  the **starting** folder's name; no file appears under the other folder's name. The plan believed the opposite, and
+  2.1.333 disproves it (02/12/2026).
+- After such a resume the lines of one file name two folders: each line's `cwd` is where that turn ran (in the test, 32
+  lines of the starting folder and 9 of the other). So the folder of a conversation is the `cwd` of its first `user`
+  line, not that of the last line. The folder name under `projects` is lossy (every character that is not a letter or
+  digit became `-`): it is a check, never the source.
+- M25 still resumes a conversation in its own folder (CEO, 02/12/2026): a resumed agent works in the folder it runs in,
+  and the tools of a conversation about one folder must not act on another.

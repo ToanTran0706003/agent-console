@@ -157,7 +157,7 @@ files on disk"), `crates/ac-core/tests/live_agents.rs` (two `#[ignore]` live tes
 
 Each answer is recorded with the CLI version it was seen on.
 
-- [ ] **Which login, and what is opened** (CEO P1). The spike runs the CLIs with their **default login, through the
+- [x] **Which login, and what is opened** (CEO P1). The spike runs the CLIs with their **default login, through the
   CLI only**, as the existing live tests do. A new account folder would need the user to sign in, and no credential
   file is copied or opened to get around that. It opens **only the two files its own conversations wrote**:
   - Claude: by exact path, from the folder-name rule applied to the spike's own temp folder and the session id the CLI
@@ -178,6 +178,42 @@ Each answer is recorded with the CLI version it was seen on.
   - (2) whether `codex resume <id>` in a terminal continues a conversation that the app server started, and the reverse;
   - (3) that a resumed agent answers a question about the earlier turn.
   The answers fix rule (c) and the Codex Terminal launch.
+
+> BLOCKED (02/12/2026, W4; CEO 02:05): the Codex half of T01. The `codex` CLI is not installed on the team machine (not on
+> PATH, not in npm -g; only `claude` 2.1.333 is), and installing it needs the user to sign in, which P1 does not allow
+> the spike to get around. So the Codex conversation, `fixtures/history/codex-rollout.jsonl`, its PROTOCOLS fields and
+> question (2) wait until the user installs and signs in to Codex. `live_codex_rollout_file_and_resume_both_ways` is
+> written and ignored like the other live tests; its `codex exec` arguments are unchecked until then. The Claude half
+> runs now.
+
+> CLAUDE HALF DONE (02/12/2026 03:59-04:04, W4; claude 2.1.333, model haiku; P1 kept: default login, the CLI only, the
+> test opened only its own conversation's file by exact path). `live_claude_session_file_and_resume_folder` was RED for
+> the stated reason (the fixture did not exist), then GREEN after the fixture; PROTOCOLS "Session files on disk" records
+> the layout, the folder-name rule, the fields and the resume answers; `fixtures/history/claude-session.jsonl` and its
+> README. Two answers differ from what this plan believed:
+> - (1) Claude **does** find a conversation from another folder: same session id, the turns are appended to the file under
+>   the starting folder's name, each line's `cwd` says where its turn ran. So for Claude rule (c) is a choice of folder,
+>   not a constraint, and the conversation's folder is the `cwd` of its first message line. The CEO decides whether
+>   rule (c) and Q1 change.
+> - The file holds the whole API request, the instruction files, account and organisation ids and hook command lines
+>   besides the conversation. The scanner must read only the fields PROTOCOLS lists, and S-HI-6's test that the scanner
+>   opens no other file does not cover what it keeps from a file it may open: T02's parser test should also prove that
+>   nothing outside those fields reaches the index.
+>
+> (3) is proved for Claude (the resumed agent answered the earlier turn's code word, from both folders). The boxes below
+> stay open until the Codex half runs.
+>
+> DECIDED (CEO, review r1, 02/12/2026 04:13): **rule (c) and Q1 do not change.** A resumed agent works in the folder it
+> runs in, so a conversation about one folder continued in another would act on files it never saw. By default a
+> conversation still resumes in its own folder, by rules (a), (b) and (c), and Q1 (`existing_path`) stays. The finding
+> settles two other points:
+> - **The folder of a conversation is the `cwd` of its first `user` line.** The folder name under `projects` is lossy
+>   (every character that is not a letter or digit became `-`), so it is only a check, never a source.
+> - **New case (d): the folder no longer exists** (a removed worktree, for example). The details say so and Resume is
+>   off; Copy resume command and Copy session id stay. Resuming in another folder is a later candidate, not M25.
+>
+> Codex follows the same rules until its half runs. T04 gains `resume_with_a_gone_folder_offers_only_the_command`, and
+> T02 gains `index_keeps_nothing_outside_the_read_fields`; the S-HI-5 line of the SPEC changes with T04, not here.
 
 ### Task M25-T02 (R): Index
 
@@ -260,7 +296,10 @@ pub fn history_scan_status(&self) -> HistoryScanStatus;
     pre-migration backup (`db::backup`) is a local copy of the whole database in the app's own folder, as for every
     table; it is not an export. No other path writes the database out;
   - `scan_holds_the_connection_one_batch_at_a_time` (the `db_steps` count form);
-  - `scan_events_are_at_most_four_a_second`.
+  - `scan_events_are_at_most_four_a_second`;
+  - `index_keeps_nothing_outside_the_read_fields` (CEO, T01 review r1): a test file puts a marker text in every field
+    outside the PROTOCOLS "Session files on disk" table (the attachments, the api-request lines, the hook command, the
+    session-owner ids and `entrypoint`); after the scan, no table of the index holds a marker.
 - [ ] GREEN: implement. Migration tables are `history_roots(id, provider, path, account_id)`,
   `history_files(path PRIMARY KEY, root_id, size, mtime, offset, unreadable)`,
   `history_sessions(id PRIMARY KEY, root_id, agent, cli_session_id, folder, branch, model, title, first_prompt, last_text,
@@ -311,7 +350,9 @@ pub fn history_resume(&self, input: &HistoryResumeInput) -> Result<Session>;
   - `running_agent_is_not_replaced_without_consent`;
   - `resume_in_a_folder_project`;
   - `resume_in_an_existing_folder_never_removes_it` (delete and cleanup leave the folder and its files);
-  - `resumed_session_carries_the_agent_ref` (the wake argv has `--resume <id>`; Codex Chat sends `thread/resume`).
+  - `resumed_session_carries_the_agent_ref` (the wake argv has `--resume <id>`; Codex Chat sends `thread/resume`);
+  - `resume_with_a_gone_folder_offers_only_the_command` (case (d), CEO T01 review r1: the conversation's folder no
+    longer exists, so Resume is off and the two Copy actions stay).
 - [ ] GREEN; `history_resume_target`, then `history_resume`; the Api and FakeApi, and the bindings.
 - [ ] Live (`AC_LIVE=1`): `live_resume_claude_conversation_started_outside`, `live_resume_codex_conversation_started_outside`.
 
