@@ -1723,6 +1723,85 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 > NOTE (CEO R3 01/12 12:48, M20B verified 13:00): the first full UI/docs gate exposed one additional token pin in `ui/src/windows.test.ts:57` (313 files: 3,829 PASS / one FAIL). Update only the expected ordinary-input token from `--h-md` to `--h-field`; retain `height: auto`, line/padding sizing and the compact-field guard for S-GL-11. The gate log was inspected before this change. Assigned recovery run: Windows + UI/styles, 18 files / 250 PASS in37.08s. No product change or new native claim. The required path is named in the test-fix commit body; final full UI proof remains the CEO gate. Future shared-primitive/token tasks run full Vitest once before READY in an assigned exclusive slot.
 
+### Task M20-T26 (U): Ctrl + mouse wheel changes the interface scale
+
+> USER ORDER (CEO 01/12): lane C, after T22 MERGED. Approved specification: `work/ceo-phong-cach/m20-t26-wheel-zoom.md`. CEO15:23 permits LIGHT preparation before T22 MERGED, code/tests authoring only, no runs. No find, prompt recall, drag-and-drop or file links in this task.
+
+**Goal:** Ctrl + wheel reuses interface scale steps and shows a translated toast with Reset.
+**Depends:** T22 MERGED before normal execution; LIGHT prep exception above.
+**Architecture:** reuse App.changeScale, UI_SCALES and flash. Keep native image zoom and terminal scrolling semantics. No new dependency, setting, IPC, or backend change.
+**Scope:** listed UI files/tests plus this plan and ROADMAP; i18n split fragments auto-register through the existing glob.
+**What is there today (read in code)**
+
+- `App.tsx:93-105`:
+  - `changeScale(-1 | 0 | 1)` steps `ui_scale` through `UI_SCALES` = 80, 90, 100, 110, 125, 150;
+  - it serialises the saves;
+  - `api.setZoom(scale / 100)` applies the scale;
+  - keys: `mod+=`, `mod+-`, `mod+0`.
+- No code listens for Ctrl + wheel, and the app shows nothing when the scale changes.
+- Two wheel handlers exist:
+  - `ImageView.tsx:84`: Ctrl + wheel zooms the image, with `preventDefault`;
+  - `TerminalView.tsx:539`: the wheel scrolls tmux history, with `preventDefault` + `stopImmediatePropagation`.
+
+**Behaviour**
+
+- Ctrl + wheel anywhere in the window calls the same `changeScale`: wheel up is +1, wheel down is −1.
+- **One step per 100 px of summed `deltaY`.**
+  - With `deltaMode` 1 (lines), one line is one step.
+  - A Windows touchpad pinch sends Ctrl + wheel with small deltas, so they add up.
+  - The sum resets after 300 ms without a wheel event.
+- **The listener.** It is on `window` in the capture phase (`{ capture: true, passive: false }`). On Ctrl + wheel it
+  calls `preventDefault()` and `stopPropagation()`. So over the terminal it changes the scale and never scrolls the
+  terminal or tmux.
+- **Exception:** over the image viewer, Ctrl + wheel still zooms the image. `ImageView`'s stage gets
+  `data-wheel-zoom`, and the window listener does nothing when `event.target` is inside `[data-wheel-zoom]`.
+- **Feedback.** Every scale change, from the wheel or from the keys, shows one toast:
+  - `flash(t("zoom.level", { n }), { key: "ui-scale", action: n === 100 ? undefined : { label: t("settings.uiScaleReset"), onClick: () => changeScale(0) } })`;
+  - stepping replaces the same toast (the same `key`);
+  - strings, new file `ui/src/i18n/settings/zoom.{vi,en}.ts`: `"zoom.level"` = vi "Tỉ lệ giao diện {n}%" / en
+    "Interface scale {n}%".
+- **Settings › Giao diện:** the hint under "Tỉ lệ giao diện" gets one more item, "Ctrl + lăn chuột". This is a new key
+  `settings.uiScaleWheel` = vi "Ctrl + lăn chuột" / en "Ctrl + mouse wheel", drawn like the others.
+
+**Files**
+
+- `ui/src/app/App.tsx`: the listener and the toast inside `changeScale`.
+  - You may put the listener in a new `ui/src/app/wheelZoom.ts` (a function taking `changeScale`), if `App.tsx` gets
+    long.
+- `ui/src/features/files/ImageView.tsx`: only the `data-wheel-zoom` attribute on the stage.
+- `ui/src/features/settings/panes/appearance/index.tsx`: the hint item.
+- `ui/src/i18n/settings/zoom.{vi,en}.ts` (registered like the other split files), plus `settings.uiScaleWheel` in
+  `u.{vi,en}.ts`.
+- Tests: new `ui/src/app/wheelZoom.test.tsx`.
+
+**Failing tests first (`// S-…` of the UI scale requirement)**
+
+- `ctrl_wheel_steps_the_interface_scale`, checked on a chat element:
+  - `deltaY` −100 with Ctrl gives `settingsSet({ ui_scale: 110 })`;
+  - two +100 events from 100 give 90;
+  - without Ctrl there is no call.
+- `small_deltas_add_up_to_one_step`: four Ctrl wheels of −25 give exactly one step. After 300 ms the sum starts again.
+- `ctrl_wheel_over_the_terminal_scales_and_does_not_scroll`: on a tmux terminal, `sessionScroll` is not called and the
+  scale changes.
+- `image_viewer_keeps_its_own_ctrl_wheel_zoom`: inside `[data-wheel-zoom]`, the scale is not saved.
+- `scale_change_shows_level_and_reset`:
+  - after one step, the toast "Tỉ lệ giao diện 110%" has "Đặt lại", and clicking it saves 100;
+  - at 100 there is no action;
+  - three quick steps leave one toast.
+- The ends: at 150 a further step up saves nothing; at 80 a further step down saves nothing. The toast still shows the
+  level.
+
+**Verify**
+
+- `npm --prefix ui test -- src/app src/features/files src/features/settings/panes/appearance src/features/terminal`
+  (tiny or exclusive, by size), typecheck.
+- **Shots:** the toast at 1440 and 960, vi/en, dark/light (8). One shot of the Appearance hint line.
+- **Accepted gap:**
+  - In the browser, the page's own Ctrl + wheel zoom is blocked by our `preventDefault`. That is checked in Edge.
+  - The native WebView2 behaviour is checked by the user at the first real-app run.
+
+---
+
 ### Task M20-T17 (U): Host tools out of Settings
 
 **Files:**
