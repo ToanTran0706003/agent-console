@@ -285,7 +285,7 @@ from main, and an ordinary heavy job.
     shows there), and the same with no load (the floor);
   - reading: a core p95 far under 100 ms under load strikes candidates 8 and 9 and moves lane R to candidate 10; a p95
     near or over 100 ms confirms them.
-- [ ] **IPC time split (M-R2).** During a freeze soak, a second CDP client enables the Network domain for 20 s and records
+- [x] **IPC time split (M-R2).** During a freeze soak, a second CDP client enables the Network domain for 20 s and records
   `requestWillBeSent`, `responseReceived` and `loadingFinished` for every `settings_get` and `sessions_list` request.
   Tauri 2.12.6 sends each `invoke` as a `fetch` to its `ipc` protocol (`scripts/ipc-protocol.js` of the crate), so CDP sees
   it.

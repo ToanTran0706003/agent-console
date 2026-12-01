@@ -805,10 +805,10 @@ release.
 
 `perf_reads_under_append_load` (`crates/ac-core/tests/perf_budget.rs`, ignored). The numbers below come from a
 release build of the probe commit on main 050dbb27, run alone on a quiet machine (an exclusive slot, 01:44-01:47)
-with `PERF_SECONDS=60`. To repeat it:
+with `PERF_SECONDS=60`. To repeat it (PowerShell; the second run sets `PERF_RATE` to `0`):
 
 ```
-cargo test -p ac-core --release --test perf_budget perf_reads_under_append_load -- --ignored --nocapture --test-threads=1
+$env:PERF_RATE='500'; $env:PERF_SECONDS='60'; cargo test -p ac-core --release --test perf_budget perf_reads_under_append_load -- --ignored --nocapture --test-threads=1
 ```
 
 The database is a file in WAL mode, as in the app. It holds 500 sessions and every settings block stored once (35
@@ -839,6 +839,43 @@ that long; the read maximum was 80.8 ms.
 stepped compaction held the connection 183-607 ms (diag run 46685103801, 01/12/2026). On a slower disk, candidate 8
 may therefore matter again, and M-R1 does not cover that case.
 
-### IPC time split M-R2
+### IPC time split M-R2 (02/12/2026, this machine)
 
-Pending: it runs during T02a's freeze soak (the capture is ready), and its numbers go here.
+A second CDP client, outside the repo and outside the harness's own windows, joined T02a's profiled soak: one app start,
+ten minutes of the full freeze load (10 chats, 3 terminals, 20 tools, unpaced), the window activated (the page reported
+`visible` and focus), main 6de843cb built for profiling (the same Rust and app code; the UI bundle unminified with source
+maps). T02a's profile took load seconds 60-80; this capture took 130-150, so the two never overlapped. For 20 s it
+enabled the Network domain and ran its own probe in the page: `settings_get` and `sessions_list` at once every 250 ms,
+each request tagged with a header of its own, 35 pairs, all matched to their network events, no error.
+
+Each invoke is split on its own clock:
+- **send**: the page's call to the request leaving the page;
+- **host**: the request to its body loaded, both on the network side. With Tauri 2.12.6 and wry 0.57.2 this holds the
+  whole app side: the `WebResourceRequested` event on the app's main thread, the command (tokio, then the core), the
+  serialisation, and the answer posted back to the main thread to complete the request;
+- **tail**: the body loaded to the page's `await` going on: the page's own main thread, and the parse.
+
+| Command | total p50 / p95 / max, ms | send | host | tail |
+|---|---|---|---|---|
+| `settings_get` | 284.7 / 904.0 / 927.7 | 0.5 / 0.6 / 0.7 | 5.4 / 19.4 / 24.5 | 270.0 / 898.3 / 920.9 |
+| `sessions_list` | 364.5 / 907.2 / 931.6 | 0.3 / 0.4 / 0.6 | 16.4 / 20.2 / 24.6 | 345.7 / 892.1 / 914.4 |
+
+- Preflights: 5 OPTIONS per command in the 20 s, about one every 5 s, which is Chromium's cache for an answer without
+  `Access-Control-Max-Age`, now seen in WebView2. Each took 1.1-2.2 ms on the host side.
+- The page's own clock: the probe's 250 ms `setTimeout` fired 107.6 / 357.7 / 409.5 ms late (p50 / p95 / max), and the
+  CDP response event came 123 / 374 / 534 ms after the body had loaded.
+
+**Reading.**
+- Host time is 20 ms at p95 and includes both of the app main thread's turns, so candidate 10 (the app's main thread
+  flooded) is struck at this load on this machine.
+- A preflight costs about 2 ms once every 5 s per command, so candidate 12 is struck as well.
+- `settings_get`'s tail is as long as that of the 340 KB `sessions_list`, so the answer's size (candidate 11) is not
+  what makes it slow.
+- With candidates 8 and 9 struck by M-R1, no candidate of lane R explains the IPC p95. The time is the page's: the
+  answer is in the browser, and the page's main thread is too busy to go on (its timers run about 100 ms late at the
+  median). T02a's profile names what fills it. R-a can still matter from the page's side (one script evaluation per
+  flush instead of one per event), but not as a fix for the app's main thread.
+
+**Limits.** One run of 20 s on one machine, with an activated window and a profiling build. The probe adds 8 invokes a
+second to the harness's own. Host time is measured by the browser's network side, which the app completes from its main
+thread, as read in wry 0.57.2 (`webview2/mod.rs`, the custom protocol handler).
