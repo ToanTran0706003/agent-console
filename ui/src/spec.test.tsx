@@ -77,10 +77,12 @@ describe("the stylesheets", () => {
     expect(css).toMatch(/\.gp-act\s*\{[^}]*margin-top:\s*auto;/);
   });
 
-  it("S-SV-3 cut what a pane needs from you after 3 lines, and give its title the whole first line", () => {
+  it("S-SV-3 clamp the preview at 3 lines, pair the title with metadata and put state on the next line", () => {
     const css = withoutComments(style("./features/grid/grid.css"));
     expect(css).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3\b/);
-    expect(css).toMatch(/\.gp-head\s*\{[^}]*flex-direction:\s*column/); // the state goes on the line under the title
+    expect(css).toMatch(/\.gp-head\s*\{[^}]*display:\s*grid/);
+    expect(css).toMatch(/\.gp-head\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/\.gp-chip\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
   });
 
   it("S-SB-2 keep room for four digits in a host's count", () => {
