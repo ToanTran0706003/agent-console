@@ -1,3 +1,4 @@
+import { FontPicker } from "../../../fonts/FontPicker";
 import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AvailableShells } from "../../../../bindings/AvailableShells";
@@ -130,7 +131,9 @@ export function TerminalPane() {
     </select>
   </SettingsRow>;
   return <div className="terminal-settings">
-    <SettingsGroup title={label("typography")}>{text("font_family")}{numeric("typography")}
+    <SettingsGroup title={label("typography")}><SettingsRow id={row("font_family")} label={label("font_family")} description={description("font_family")} error={errors[row("font_family")]}>
+      <FontPicker id={row("font_family")} label={label("font_family")} kind="terminal" value={s.font_family} size={s.font_size} lineHeight={s.line_height} onCommit={font_family => change("font_family", font_family)} />
+    </SettingsRow>{numeric("typography")}
       {(["font_weight", "font_weight_bold"] as const).map(key => <SettingsRow key={key} id={row(key)} label={label(key)} description={description(key)} error={errors[row(key)]}>
         <select id={row(key)} className="select" value={s[key]} onChange={e => void change(key, Number(e.target.value))}>
           {Array.from({ length: 9 }, (_, i) => (i + 1) * 100).map(weight => <option key={weight} value={weight}>{weight}</option>)}

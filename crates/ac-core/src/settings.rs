@@ -87,6 +87,7 @@ impl SettingsService {
             }
         }
         let mut settings: Settings = serde_json::from_value(Value::Object(map)).map_err(invalid)?;
+        settings.terminal.upgrade_defaults();
         // S-RS-5: a scrollback stored before the cap reads as the cap, so the block stays valid to write back
         settings.terminal.scrollback = settings
             .terminal
@@ -882,6 +883,100 @@ mod tests {
         assert_eq!(svc.get().unwrap().language, Language::System);
     }
 
+    // S-VI-18: reading upgrades untouched defaults, but never writes to the database.
+    #[test]
+    fn stored_pre_t23_terminal_block_reads_with_new_defaults() {
+        let (svc, db, _) = service();
+        let raw = r#"{"font_family":"Cascadia Mono, Consolas, monospace","line_height":1.0,"font_size":15}"#;
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key,value_json) VALUES ('terminal',?1)",
+                [raw],
+            )
+            .unwrap();
+        let mut terminal = svc.get().unwrap().terminal;
+        assert_eq!(terminal.font_family, "JetBrains Mono");
+        assert_eq!(terminal.line_height, 1.2_f32);
+        assert_eq!(terminal.font_size, 15);
+        let untouched: String = db
+            .conn()
+            .query_row(
+                "SELECT value_json FROM settings WHERE key='terminal'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(untouched, raw);
+        terminal.line_height = 1.0;
+        svc.set(SettingsPatch {
+            terminal: Some(terminal),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(svc.get().unwrap().terminal.line_height, 1.0);
+    }
+
+    // S-VI-18
+    #[test]
+    fn terminal_upgrade_replaces_only_untouched_old_defaults() {
+        for (font, line, expected_font, expected_line) in [
+            (
+                "Cascadia Mono, Consolas, monospace",
+                1.0,
+                "JetBrains Mono",
+                1.2_f32,
+            ),
+            ("Fira Code", 1.0, "Fira Code", 1.2),
+            (
+                "Cascadia Mono, Consolas, monospace",
+                1.4,
+                "JetBrains Mono",
+                1.4,
+            ),
+            ("Fira Code", 1.4, "Fira Code", 1.4),
+            (
+                " Cascadia Mono, Consolas, monospace",
+                1.4,
+                " Cascadia Mono, Consolas, monospace",
+                1.4,
+            ),
+        ] {
+            let (svc, db, _) = service();
+            let raw = serde_json::json!({"font_family":font,"line_height":line}).to_string();
+            db.conn()
+                .execute(
+                    "INSERT INTO settings(key,value_json) VALUES ('terminal',?1)",
+                    [raw],
+                )
+                .unwrap();
+            let actual = svc.get().unwrap().terminal;
+            assert_eq!(actual.font_family, expected_font);
+            assert_eq!(actual.line_height, expected_line);
+            assert_eq!(serde_json::to_value(actual).unwrap()["defaults_version"], 1);
+        }
+    }
+
+    // S-VI-18
+    #[test]
+    fn terminal_upgrade_runs_once() {
+        for version in [1, 2] {
+            let (svc, db, _) = service();
+            let raw = serde_json::json!({"font_family":"Cascadia Mono, Consolas, monospace","line_height":1.0,"defaults_version":version}).to_string();
+            db.conn()
+                .execute(
+                    "INSERT INTO settings(key,value_json) VALUES ('terminal',?1)",
+                    [raw],
+                )
+                .unwrap();
+            let actual = svc.get().unwrap().terminal;
+            assert_eq!(actual.font_family, "Cascadia Mono, Consolas, monospace");
+            assert_eq!(actual.line_height, 1.0);
+            assert_eq!(
+                serde_json::to_value(actual).unwrap()["defaults_version"],
+                version
+            );
+        }
+    }
     // S-SE-2
     #[test]
     fn settings_blocks_terminal_patch_stores_only_terminal_and_round_trips() {

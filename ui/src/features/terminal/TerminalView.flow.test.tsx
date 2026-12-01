@@ -20,7 +20,7 @@ const term = vi.hoisted(() => ({
   getSelection: vi.fn(() => ""),
   attachCustomKeyEventHandler: vi.fn(),
   focus: vi.fn(),
-  reset: vi.fn(),
+  reset: vi.fn(), clearTextureAtlas: vi.fn(),
   paste: vi.fn(),
   options: {},
   parser: { registerOscHandler: vi.fn(() => ({ dispose: vi.fn() })), registerCsiHandler: vi.fn(() => ({ dispose: vi.fn() })) },

@@ -758,3 +758,11 @@ test.each([null, 1])("contrast row keeps top alignment when switching %s to Cust
   expect(getComputedStyle(row).alignItems).toBe("flex-start");
   expect(getComputedStyle(row.querySelector(".terminal-contrast-captions")!).marginTop).toBe("0px");
 });
+
+// S-VI-16
+ test("terminal_pane_has_no_attention_highlight_row", async () => {
+  renderWithApi(<SettingsPage initialSection="terminal" />);
+  await screen.findByLabelText(t("settings.t.font_family"));
+  expect(screen.queryByLabelText(t("settings.t.attention_highlight"))).not.toBeInTheDocument();
+  expect(terminalEntries.some(entry => entry.id === "terminal.attention_highlight")).toBe(false);
+ });

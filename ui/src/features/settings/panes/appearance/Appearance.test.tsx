@@ -13,6 +13,26 @@ import { pane as gitPane } from "../git";
 import settingsCss from "../../settings.css?raw";
 
 afterEach(() => vi.restoreAllMocks());
+// S-VI-17
+it("ui_font_stack_appends_geist_and_preloads_bundled", async () => {
+  const previous = Object.getOwnPropertyDescriptor(document, "fonts");
+  const load = vi.fn().mockResolvedValue([]);
+  Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+  try {
+    const api = new FakeApi();
+    api.seed.settings.appearance.app_font_family = "Arial, Geist, Arial";
+    const view = renderWithApi(<><SettingsEffects /><SettingsPage initialSection="appearance" /></>, api);
+    await screen.findByLabelText(t("settings.u.font"));
+    await waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe('"Arial", "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'));
+    expect(load).toHaveBeenCalledExactlyOnceWith('13px "JetBrains Mono"', "aĂẪ");
+    act(() => useSettings.getState().set({ ...api.seed.settings, appearance: { ...api.seed.settings.appearance, app_font_family: "" } }));
+    expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe("");
+    view.unmount();
+  } finally {
+    if (previous) Object.defineProperty(document, "fonts", previous);
+    else Reflect.deleteProperty(document, "fonts");
+  }
+});
 
 // S-SE-8
 it.each(["en", "vi"] as const)("offers System first, saves it and resolves its display language from Windows (%s)", async language => {
@@ -78,6 +98,7 @@ it("saves complete appearance and statusbar blocks, preserves siblings, and hide
   await user.click(screen.getByRole("radio", { name: "1 hour" }));
   await user.click(screen.getByRole("switch", { name: "Also show pinned sessions in groups" }));
   const font = screen.getByLabelText("Interface font");
+  await user.clear(font);
   await user.type(font, "Consolas");
   await user.tab();
   expect(api.seed.settings.appearance).toEqual({ app_font_family: "Consolas", show_git_ignored: true, show_pinned_in_groups: true, cache_timer: true, cache_timer_ttl_secs: 3600, minimize_to_tray_on_close: false });
