@@ -1725,6 +1725,8 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ### Task M20-T17 (U): Host tools out of Settings
 
+> NOTE (CEO DECISION 30/11 15:03, recorded by M20B 01/12): Backups moves unchanged to one global tab on this computer only. Its per-host backup actions and complete local history remain available, including history without a configured host; Settings opens that local tab. WSL/SSH panels do not repeat the global component. A per-host tab with a filtered list is a later improvement.
+
 **Files:**
 - `ui/src/features/settings/panes/hosts/index.tsx`.
 - Moved, with their tests, from `panes/hosts/` to `ui/src/features/hosts/`: `SshKeys.tsx`, `WslDistros.tsx` and `Backups.tsx`.

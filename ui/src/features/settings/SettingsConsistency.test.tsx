@@ -78,12 +78,13 @@ it("lists keep shortcut keys in one column and versions in a bounded CLI header 
 
 it("Máy chủ: host types stay visible and detecting is the group action (finding 11)", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="hosts" />);
-  const ubuntu = within(await screen.findByRole("group", { name: "Ubuntu" })).getByText("Ubuntu").closest("[data-settings-row]")!;
+  const ubuntu = within(await screen.findByRole("group", { name: "Ubuntu" })).getByText("Ubuntu").closest<HTMLElement>("[data-settings-row]")!;
   expect(ubuntu.querySelector(".settings-description")).toHaveTextContent("WSL");
-  expect(screen.getByRole("checkbox", { name: "Đã bật" })).toBeChecked();
-  const local = screen.getByText(api.seed.hosts.find(h => h.kind === "local")!.name).closest("[data-settings-row]")!;
+  expect(within(ubuntu).getByRole("checkbox", { name: "Đã bật" })).toBeChecked();
+  const local = screen.getByText(api.seed.hosts.find(h => h.kind === "local")!.name).closest<HTMLElement>("[data-settings-row]")!;
   expect(local.querySelector(".settings-description")).toHaveTextContent("Máy cục bộ");
-  expect(local.querySelector(".badge")).toHaveTextContent("Đã bật");
+  expect(within(local).getByRole("checkbox", { name: "Đã bật" })).toBeChecked();
+  expect(within(local).getByRole("checkbox", { name: "Đã bật" })).toBeDisabled();
   expect(document.body.textContent).not.toMatch(/—/);
   const detect = screen.getByRole("button", { name: "Dò lại" });
   expect(detect.closest(".settings-group-heading")).not.toBeNull();

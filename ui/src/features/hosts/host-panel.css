@@ -73,7 +73,8 @@
 .hp-port-owner { margin-left: var(--space-1); color: var(--muted-foreground); font-size: 12px; }
 
 /* M14-T18: the Đĩa tab (S-OPS-12/13). Paths wrap instead of being cut: the user must see exactly what goes. */
-.host-tabs { margin-bottom: 16px; }
+.host-tabs { margin-bottom: 16px; max-width: 100%; flex-wrap: wrap; height: auto; min-height: var(--h-field-compact); }
+.host-tabs [role="tab"] { min-height: var(--h-field-compact); }
 .disk-tab { display: grid; gap: 16px; min-width: 0; font-variant-numeric: tabular-nums; }
 .disk-tab p, .disk-tab h4 { margin: 0; }
 .disk-note { color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
