@@ -334,7 +334,7 @@ PERF.md as "before: repeated ids". The baseline D is taken after it, on the same
 
 - [x] Red: the three tests fail by assertion (`cargo test --release -p ac-core --bin fake-agent`): 02/12 03:49-03:52, exit 101, ids unchanged (`freeze-tool-3` against `-r5`, `-r0`, `-r2`); the three old stamp tests passed.
 - [x] Green: the same command passes (6 of 6); `cargo build --release -p ac-core --bin fake-agent` (2 min 36 s); the new `fake-agent.exe` SHA-256 is `2E9E3AF7FF1F88C5F0B0D49E02A94ADDCDD25117D03022325457E38320BA3132` (before `CA13BFD1977DEADDD9A80E329533D6777FBC9796B947AA3B262CE4A657C3F1F8`). On a tiny fixture with three user messages the new binary writes `freeze-tool-1-r0`, `-r1`, `-r2` (call, result and meta matching each time) and the old one writes `freeze-tool-1` in all three.
-- [ ] PERF.md: "before: repeated ids" labels on the light run and the profile; T01's report says the load changed.
+- [x] PERF.md: "before: repeated ids" labels on the light run and the profile; T01's report says the load changed. *Done on the M24-T01 and M24-T02a branches (`docs/reviews/PERF.md`: "The load changed on 02/12" with the before and after table, and the light run labelled).*
 
 ### Tasks M24-T03 to T09 (U, R): Fix steps
 
