@@ -1,56 +1,137 @@
-# Termplex
+<h1 align="center">
+  <img src="docs/assets/readme/icon.png" alt="" width="64" valign="middle" /> Termplex
+</h1>
 
-Ứng dụng desktop Windows để chạy và giám sát nhiều phiên AI coding (Claude Code, Codex) cùng lúc. Mỗi phiên làm trong một git worktree riêng. Bạn thấy ngay phiên nào cần mình, trả lời ngay tại chỗ, và xem lại thay đổi của từng phiên.
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-2bb5e0?style=flat-square" alt="Windows 10 and 11" />
+  <img src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-555?style=flat-square" alt="Agents: Claude Code and Codex" />
+  <img src="https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20React-555?style=flat-square" alt="Built with Tauri 2, Rust and React" />
+  <img src="https://img.shields.io/badge/status-pre--release-555?style=flat-square" alt="Status: pre-release" />
+</p>
 
-> Trạng thái: các milestone M0–M9 đã có code và test; Cài đặt đã đủ các nhóm. Tên sản phẩm là Termplex.
+<p align="center">
+  <sub>English · <a href="docs/readme/README.vi.md">Tiếng Việt</a></sub>
+</p>
 
-| Tài liệu | Nội dung |
+<h2 align="center">Many coding agents. One window. Every session in its own worktree.</h2>
+
+<p align="center">
+  Termplex runs Claude Code and Codex side by side on Windows. Each session works in its own git worktree, so agents
+  never trip over each other. One look tells you which session is working, which is done and which needs you. Answer it
+  where it asks, then review its changes before they reach your branch.
+</p>
+
+<h3 align="center"><a href="#install"><ins>Install</ins></a> &nbsp;·&nbsp; <a href="#build-from-source"><ins>Build from source</ins></a></h3>
+
+## Features
+
+### Chat or terminal
+
+Run a session as a chat: streamed answers, tool runs folded into one line, file diffs, pasted images, and messages
+that queue while the agent works. Or run the real CLI in a terminal. You choose per session.
+
+### Answer where it asks
+
+A session that needs you is marked ◆ in the sidebar, the title bar and the status bar. Its request waits above the
+reply box with the exact command. Press A to allow or D to deny, right there.
+
+### Review every change
+
+Each session's work stays on its own branch. The Changes tab lists every file the agent touched, with its diff. Commit
+and sync when you are happy with it.
+
+### Side by side
+
+Split view puts every open session in one grid. Filter to the ones that need you and work from the keyboard: A allows,
+D denies, R replies, O opens.
+
+### Agent teams
+
+A lead chat session can start worker sessions, each in its own worktree, once you approve. Follow the whole team in
+one view and stop it with one click.
+
+### PostgreSQL, built in
+
+Browse schemas, run queries (read-only until you allow writes for a connection), and let your agents read a database
+through a read-only tool.
+
+**And more:**
+
+- Terminal sessions on WSL and SSH hosts, kept alive in tmux and reconnected after a drop.
+- CPU, RAM and disk for every machine, and your Claude and Codex usage limits, in the status bar.
+- A command palette (Ctrl K) for sessions, projects and settings.
+- Vietnamese and English, dark and light themes, and any installed font. Fonts with full Vietnamese support are listed
+  first.
+
+## Supported agents
+
+| Agent | Chat | Terminal |
+|---|:---:|:---:|
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | ✓ | ✓ |
+| [Codex CLI](https://github.com/openai/codex) | ✓ | ✓ |
+| A plain shell (PowerShell, Git Bash, WSL) | | ✓ |
+
+Termplex starts the CLIs you already have, signed in with your own accounts. It does not ship or proxy any model.
+
+## Install
+
+The first public build, Termplex 0.3.0, is on its way. It will be a Windows installer (x64, installs for the current
+user). It is not code-signed yet, so Windows SmartScreen asks once before the first run. Until then, build it from
+source.
+
+**You need:** Windows 10 or 11 (x64), Git for Windows, and the `claude` or `codex` CLI, signed in. Sessions on other
+machines also need WSL or an SSH host with tmux.
+
+## Build from source
+
+The source has no machine-specific paths or user names. Tests run in temporary folders with stand-in agents.
+`scripts/portability.test.mjs`, part of `npm run check`, fails if a file contains the home path or git email of the
+machine running it.
+
+**Minimum machine:** 4 vCPU, 8 GB RAM (16 GB is comfortable), 30 GB free disk. Rust's `target/` folder grows to
+about 18 GB.
+
+| Install once | Notes |
 |---|---|
-| [docs/plans/ROADMAP.md](docs/plans/ROADMAP.md) | Lộ trình và danh sách task |
-| [docs/product/SPEC.md](docs/product/SPEC.md) | Đặc tả sản phẩm |
-| [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) | Kiến trúc, mô hình dữ liệu, hợp đồng IPC |
-| [docs/architecture/PROTOCOLS.md](docs/architecture/PROTOCOLS.md) | Giao thức Claude Code / Codex đo thật |
-| [docs/design/](docs/design/) | DESIGN_SYSTEM.md, các bản audit giao diện |
-| [docs/reviews/](docs/reviews/) | Review Rust, E2E, hiệu năng (PERF.md), dependency |
-| [AGENTS.md](AGENTS.md) | Luật cho agent lập trình (Codex, Claude) |
-
-## Công nghệ
-
-Tauri 2 · Rust (backend: git, worktree, PTY, tiến trình agent, SQLite) · React 19 + TypeScript + Vite (giao diện).
-
-## Dựng trên máy mới (kể cả máy ảo)
-
-Source không phụ thuộc máy nào: không có đường dẫn hay tên người dùng cố định, test chạy trong thư mục tạm với agent giả. `scripts/portability.test.mjs` (nằm trong `npm run check`) báo đỏ nếu một file trong repo chứa đường dẫn home hoặc email git của máy đang chạy.
-
-**Cấu hình tối thiểu:** 4 vCPU, 8 GB RAM (16 GB cho thoải mái), 30 GB đĩa trống (thư mục `target/` của Rust lên tới khoảng 18 GB).
-
-**Cài một lần:**
-
-| Phần mềm | Ghi chú |
-|---|---|
-| Windows 10/11 x64 | Windows Server/LTSC: cài thêm WebView2 Evergreen Runtime (Windows 11 có sẵn) |
-| Visual Studio Build Tools 2022 | Workload "Desktop development with C++" (MSVC + Windows SDK) |
-| Rust qua `rustup` | `rust-toolchain.toml` ghim 1.96; rustup tự tải đúng bản ở lần build đầu |
-| Node 22+ và npm | |
-| Git for Windows 2.40+ | Có kèm Git Bash (dùng khi chọn shell Git Bash) |
-| `claude` / `codex` CLI | Chỉ cần để chạy phiên thật. Test không cần CLI, không cần đăng nhập |
-
-**Lệnh:**
+| Windows 10/11 x64 | On Windows Server or LTSC, add the WebView2 Evergreen Runtime (Windows 11 has it) |
+| Visual Studio Build Tools 2022 | Workload "Desktop development with C++" (MSVC and the Windows SDK) |
+| Rust through `rustup` | `rust-toolchain.toml` pins 1.96; rustup fetches it on the first build |
+| Node 22+ and npm | |
+| Git for Windows 2.40+ | Includes Git Bash, used when you pick the Git Bash shell |
+| `claude` / `codex` CLI | Only to run real sessions. Tests need neither the CLIs nor a sign-in |
 
 ```bash
 npm ci                    # Tauri CLI
-npm --prefix ui ci        # thư viện giao diện
-npm run check             # format + clippy + test Rust + typecheck + test UI (lần đầu cần mạng để tải crate)
-npm run tauri dev         # chạy app desktop
-npm --prefix ui run dev   # chỉ giao diện, trong trình duyệt, dữ liệu giả
+npm --prefix ui ci        # UI libraries
+npm run check             # format + clippy + Rust tests + typecheck + UI tests (the first run downloads crates)
+npm run tauri dev         # the desktop app
+npm --prefix ui run dev   # the UI alone in a browser, on fake data
 ```
 
-**Máy nhỏ (dễ hết RAM khi build Rust song song):** đặt `CARGO_BUILD_JOBS=2` và `VITEST_MAX_WORKERS=2` trước `npm run check`.
+- **Small machines** run out of RAM when Rust builds in parallel. Set `CARGO_BUILD_JOBS=2` and `VITEST_MAX_WORKERS=2`
+  before `npm run check`.
+- **App data** lives in `%APPDATA%\com.agentconsole.app`. The dev build and the installed app share this identifier,
+  so a second launch brings the running window to the front.
+- **PostgreSQL 14+** (binaries only) is needed for the database tests. They start a temporary cluster in a temporary
+  folder and never touch an existing server. The tests look in `AC_PG_BIN`, then `PATH`, then
+  `%ProgramFiles%\PostgreSQL\<newest>\bin`, and skip with a reason when none is found.
+- **`AC_LIVE=1`** also runs `crates/ac-core/tests/live_agents.rs` against the real CLIs. That needs a sign-in and uses
+  your quota, so it is off by default.
+- **`tools/e2e-*.mjs`** drive the real app through Edge/WebView2 with `playwright-core`, which is not a project
+  dependency. Each file explains its use at the top.
 
-**Dữ liệu app:** `%APPDATA%\com.agentconsole.app`. Bản dev và bản cài dùng chung định danh này, nên mở lần thứ hai chỉ đưa cửa sổ đang chạy lên trước.
+## Documentation
 
-**Công cụ tuỳ chọn:**
+| Document | What it covers |
+|---|---|
+| [docs/product/SPEC.md](docs/product/SPEC.md) | The product specification |
+| [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) | Architecture, data model and the IPC contract |
+| [docs/architecture/PROTOCOLS.md](docs/architecture/PROTOCOLS.md) | The Claude Code and Codex protocols, as recorded |
+| [docs/design/](docs/design/) | The design system, the identity and the UI audits |
+| [docs/plans/ROADMAP.md](docs/plans/ROADMAP.md) | The roadmap and its tasks (in Vietnamese) |
+| [docs/reviews/](docs/reviews/) | Rust, end-to-end, performance and dependency reviews |
+| [AGENTS.md](AGENTS.md) | Rules for coding agents (Codex, Claude) working on this repository |
 
-- PostgreSQL 14+ (chỉ phần binary): cho test của tính năng Cơ sở dữ liệu. Test tự dựng một cluster tạm trong thư mục tạm và không chạm server nào có sẵn. Thứ tự dò: biến `AC_PG_BIN` → `PATH` → `%ProgramFiles%\PostgreSQL\<bản mới nhất>\bin`. Không có thì các test đó bỏ qua và ghi rõ lý do.
-- `AC_LIVE=1`: chạy thêm `crates/ac-core/tests/live_agents.rs` với CLI thật. Cần đăng nhập và tốn hạn mức, nên mặc định tắt.
-- `tools/e2e-*.mjs`: lái app thật qua Edge/WebView2 bằng `playwright-core` (không phải dependency của dự án). Cách dùng ở đầu mỗi file.
+## License
+
+Termplex is released under the [MIT License](LICENSE).
