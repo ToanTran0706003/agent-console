@@ -9,13 +9,14 @@ import { TaskCard } from "./TaskCard";
 import { formatDuration } from "./TurnReceipt";
 
 export function modelShortName(id: string): string {
-  const match = /^claude-(haiku|sonnet|opus)-(\d+)(?:-(\d+))?$/.exec(id);
+  const match = /^claude-(haiku|sonnet|opus|fable)-(\d+)(?:-(\d+))?(?:-\d{8})?$/.exec(id);
   return match ? `${match[1]![0]!.toUpperCase()}${match[1]!.slice(1)} ${match[2]}${match[3] ? `.${match[3]}` : ""}` : id;
 }
 
 export function formatTokens(n: number, language: UiLanguage): string {
   if (n < 1000) return String(n);
-  const millions = n >= 1_000_000;
+  // Switch units when rounding to one decimal would display 1,000k.
+  const millions = Math.round(n / 100) >= 10_000;
   return new Intl.NumberFormat(locales[language], { maximumFractionDigits: 1 }).format(n / (millions ? 1_000_000 : 1000)) + (millions ? "M" : "k");
 }
 

@@ -84,6 +84,8 @@ test("format_tokens_vi_and_en", async () => {
   expect(formatTokens(68300, "en")).toBe("68.3k");
   expect(formatTokens(1200000, "vi")).toBe("1,2M");
   expect(formatTokens(1200000, "en")).toBe("1.2M");
+  expect.soft(formatTokens(999950, "vi")).toBe("1M");
+  expect.soft(formatTokens(999950, "en")).toBe("1M");
   expect(formatTokens(0, "en")).toBe("0");
 });
 
@@ -92,7 +94,10 @@ test("model_short_name", async () => {
   const { modelShortName } = await import("./TaskGroup");
   expect(modelShortName("claude-haiku-5-5")).toBe("Haiku 5.5");
   expect(modelShortName("claude-sonnet-4-5")).toBe("Sonnet 4.5");
+  expect.soft(modelShortName("claude-fable-5-2")).toBe("Fable 5.2");
+  expect.soft(modelShortName("claude-sonnet-4-5-20250929")).toBe("Sonnet 4.5");
   expect(modelShortName("my-model-v1")).toBe("my-model-v1");
+  expect(modelShortName("gpt-6.2-sol")).toBe("gpt-6.2-sol");
 });
 
 // S-VI-15
