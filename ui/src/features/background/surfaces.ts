@@ -1,7 +1,8 @@
 /** Wallpaper inventory (spec §2.3). Code/data surfaces, including DOM or WebGL terminals, stay opaque. */
 export const surfaces = {
   shell: [".titlebar", ".sidebar", ".statusbar", ".settings-sidebar"],
-  canvas: [".main", ".settings-main"],
+  // the selected tab of the title bar (M20-T27) is a piece of the canvas: it takes the canvas plate with the window's picture behind it
+  canvas: [".main", ".settings-main", ".session-tab.selected", ".session-tab.selected .session-tab-close"],
   card: [".details"],
   cleared: [".app", ".chat", ".ch", ".composer", ".split", ".vw", ".db-panel", ".changes", ".settings-view-shell"],
   opaque: [
