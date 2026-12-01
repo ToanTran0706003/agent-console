@@ -158,6 +158,12 @@ mod tests {
             .execute("DELETE FROM sessions WHERE id = 'a'", [])
             .unwrap();
         assert_eq!(get(&db).unwrap(), state(&["b"], None));
+        // `get` joins the sessions, so the answer above holds without a cascade: the row itself must be gone
+        let rows: i64 = db
+            .conn()
+            .query_row("SELECT count(*) FROM open_tabs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "the cascade removes the deleted session's own row");
     }
 
     // S-SH-4
