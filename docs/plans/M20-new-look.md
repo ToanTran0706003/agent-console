@@ -2019,6 +2019,41 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ---
 
+### Task M20-T18a (U): The agent select keeps the last choice
+
+> Follow-up of T18's note N1 (CEO, 02/12/2026 03:50: "a tiny task: its own branch off main, one vitest file, one REVIEW"). Branch `m20/t18a-agent-select-race`, base main `51bdcf0a`.
+
+**Files:**
+- `ui/src/features/settings/panes/source-control/contrib.tsx` (`RecipeEditor.commit`).
+- Its test: `ui/src/features/settings/panes/source-control/source-control.test.tsx`.
+
+**Depends:** T18 (merged).
+
+**The defect.** The agent select of a recipe saves when it is chosen. The text fields are read-only while their save is held (T15c), but a select stays changeable, so a second choice can arrive while the first write is in flight. With A stored, choose B, then A again: `commit` sees `text === saved[field]` (`saved` is still A) and returns before it queues anything, so B's write lands and B is what is stored and shown, although A was the last choice. The window is one save's latency, so the race is rare in use; the test opens it by holding the save.
+
+**Interfaces.** None change. In `commit`:
+- A value equal to `saved[field]` means "nothing to save" only when no write of that field is in flight. Otherwise it is queued like any other change, behind the one in flight (`inOrder`), and it reads the block that write saved.
+- `inflight.current[field]` holds the newest write of the field as an object, and each write compares its own object with it. Only the newest write reports its end: it shows its error and clears `pending` only while it is still the newest. An older write that fails stays silent (the newest one decides what the user sees), and the field stays busy until the newest write ends. Without this, the first change alone would end the busy state when the older write ends while the newest is still in flight, and would show the refusal of a write the user has already replaced.
+- Unchanged: the early return for the same text as the one in flight (a blur after Enter), the core's limits, the read-only text fields, the order of the writes.
+
+- [x] **Failing tests** (`// S-SE-1`, in the one test file):
+  - `agent_select_keeps_the_last_choice`: B, then the stored A again, while B's save is held. The second write runs after the first one landed, the field stays busy until it ends, and A is stored and shown;
+  - `superseded_agent_write_stays_silent`: B's save is refused while A, chosen after it, saves. No alert is shown, and A is stored and shown.
+- [x] **Verify:**
+  - `npm --prefix ui test -- src/features/settings/panes/source-control`
+  - `npm run check`
+
+**Not in this task:** pictures (no visual change), Rust, and any other control of the pane.
+
+> VERIFIED NOTE (W2; CEO R1 APPROVED 02/12 04:13 at `a12dff74`, no required change and no note; review `work/reviews/m20-t18a-review-r1.md`; product `2f4ab259`):
+> - Both tests were RED for the stated reason against the original `contrib.tsx`, one vitest file with one worker: 2 of 15 failed, `agent_select_keeps_the_last_choice` ("the last choice was never written: expected settingsSet to be called 2 times, but got 1 times") and `superseded_agent_write_stays_silent` ("the error of a write that was replaced: expected the error element to be null"); the other 13 passed. GREEN: 15 of 15. The neighbours, one file at a time: `SettingsPage` 26/26, `W0` 29/29, `AgentsSection` 26/26. `npm --prefix ui run typecheck` 0, twice. Window 02/12 03:59-04:06; no cargo, no Vite.
+> - Mutations of the fix, one file at a time (`contrib.tsx` put back and compared after the run): the original fails both tests; the two reports of an older write put back (its error always shown, busy always cleared) fails both; only the busy report put back fails the first; only the error report put back fails the second; the early return put back fails both. Each half of the change is pinned by its own test.
+> - The first mutation run showed 4 failures instead of 2: a failing test left its held write unreleased, and the pane's write queue (`inOrder`) is one module-level chain for the whole file, so the tests after it hung. The two new tests now release what they hold in `afterEach`.
+> - The CEO traced `commit` by hand (B then A while B is held; B, A, B; B refused after A replaced it) and did not veto the rule that only the newest write of a field reports its end: its busy half is part of the fix, and its error half covers the same race.
+> - **Accepted gaps:** none new. jsdom opens the race by holding the save; the real core is not run, and the window in use is one save's latency. No picture: nothing visual changes. `npm run check` and the whole vitest are the FAST gate's.
+
+---
+
 ### Task M20-T19 (U): Database screen
 
 **Files:**
@@ -2056,20 +2091,78 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
   - comments in `--meta-foreground`;
   - no cyan, orange, red or green in code.
 
-- [ ] **Failing tests** (`// S-VI-13`):
+**Execution plan (W2, 02/12/2026, branch base `050dbb27`).** Each slice runs test first, each RED before its code. Product code waits for the CEO's OK of this text and a START line. The mocks D7 and D8 win over DESIGN_SYSTEM.
+
+**A. What the screen is today** (main `050dbb27`):
+- Rail: `state/ui.ts:316` is `sidebarIsCollapsed = s.sidebarCollapsed || (s.sidebarNarrow && !s.sidebarPinnedOpen)`. Ctrl+B (`app/App.tsx:150`) calls `setSidebarCollapsed(!sidebarIsCollapsed(ui))`, which also sets `sidebarPinnedOpen` (`state/ui.ts:226`). The layout is a grid (`app/layout.css:13`, `.app.sidebar-collapsed { --railw: 60px }`), so an expanded sidebar pushes the content: nothing overlays.
+- `features/db/DbView.tsx:272-282`: the side panel holds `.db-controls` (the connection list, then the filter input) and `.db-tree-scroll` with `DbTree`. `DbTree.tsx:273-277` draws the header "Cây cơ sở dữ liệu" with the refresh button.
+- Tabs are `DbTabs` in the same file (`:345`). Each tab gets `style={connectionColor(connection)}` (`:33-35`, `:411`), which `db.css:67` turns into a 3 px top border; it shows the label, `EnvironmentTag` and the "Chỉ đọc" / red "GHI" badge. With no tab open the workspace prints one hint line, `db.choose` (`:452`). With no connection the view is the `main-empty` card (`:309`) around `ConnectionList`, which carries "Thêm kết nối PostgreSQL" and "Dán chuỗi kết nối".
+- `ConnectionList.tsx`: heading "Kết nối" with "+" (`:79`); rows of two lines, name and `EnvironmentTag`, then the status line "Đã kết nối" (`:93`); a coloured dot from `PROJECT_COLORS` (`:91`, `db.css:9`). `EnvironmentTag` (`:13`) is a `badge` with an alert icon for PROD; it is also used by `ConnectionDialog.tsx:366` and three times in `DbQuery.tsx` (`:330`, `:404`, `:424`), so one change makes the tag text only everywhere.
+- `db.css:26-29`: the tinted tags (`--diff-del-bg`, a staging mix, `--status-success-bg` for dev). `--status-success-bg` has no other user and `--status-success-border` has none at all (`styles/tokens.css:43-44` and `122-123`), so both tokens go.
+- `editor/SqlEditor.tsx:40-41`: `sqlHighlight` is CodeMirror's `defaultHighlightStyle` with each colour mixed 42% into `--foreground`, so blue, red, green and orange token hues survive.
+- The colour of a connection (`DbConnection.color`, one of `PROJECT_COLORS`, checked by `pgclient/connect.rs:161`) is drawn only by the dot and the tab border. After T19 the view draws it nowhere. The dialog's colour field (S-DB-1) is not touched.
+
+**B. Contracts** (S-VI-13 keeps its five lines; the plan below adds the tab and the rail rule to its text):
+- **Rail.** `sidebarIsCollapsed` becomes `s.sidebarCollapsed || ((s.sidebarNarrow || s.view === "db") && !s.sidebarPinnedOpen)`; its `Pick` type gains `view`. Ctrl+B in the database view pins the sidebar open exactly as it does in a narrow window (no new key), the grid pushes the panel to the right, and leaving the view gives back the choice the user had. `App.tsx` changes only if its test needs it.
+- **Connection list.** Heading "KẾT NỐI" in the nav-heading style, "+" at the right. Rows are one line of 28 px: a status mark at the left, never by colour alone (CEO 01:25): connected = a filled dot in `--status-success`; not connected and unknown = a hollow dot; failed = the ✕ glyph of `StateGlyph` in `--destructive-text`; loading = the working glyph of `StateGlyph`. Then the name, then "PROD" or "STAGING" at the right as text. The words of today's status line move to the row's accessible description (`aria-describedby` on an `.sr-only` span) and to the tooltip; the button's accessible name stays the connection's name, which the tests and the focus code use. The selected row looks like a selected row of the sidebar. No coloured dot.
+- **`EnvironmentTag`.** Text only: PROD in `--destructive-text`, STAGING in `--status-warning-text`, DEV and "none" draw nothing. No fill, no border, no icon. The `db-environment-*` class names stay for the tests; the three rules lose their background and the dev rule goes.
+- **Tabs.** No connection colour and no top border (`connectionColor` goes); the selected tab is underlined in the accent as T03 defines it; the environment shows as text. The mode badge: open point 3.
+- **Tree header.** The open connection's name, then the engine word, then the refresh button; the filter input sits right under it. The input moves from `.db-controls` into `DbTree`, which takes the filter value, its handler, its read-only flag and its ref as props; `db.tree` stays as the aria-label of the tree.
+- **Empty states.** No connection: "Chưa có kết nối" with the primary "Thêm kết nối" (the paste action stays as the secondary). Nothing open: the database icon, "Chọn một bảng ở cây bên trái", "Hoặc mở một tab SQL để viết truy vấn trên {connection}." and the primary "Mở SQL mới", which calls the same `openQuery(current)` as the "+" of the tab strip and is disabled the same way while disconnected.
+- **Editor.** A `HighlightStyle` of three greys: keywords `--foreground` at weight 600, strings and numbers `--muted-foreground`, comments `--meta-foreground`, everything else `--foreground`. It reuses the tags of `defaultHighlightStyle.specs`, found by their default colour, because `tags` live in `@lezer/highlight`, which ARCHITECTURE §1 does not list: no new dependency (AGENTS.md). A test pins the mapping, so a change of CodeMirror's palette fails it, and it also fails when any of the four expected tags (keyword, string, number, comment) is not found (CEO 01:25), so a palette change cannot silently drop a style.
+
+**C. Slices, contracts and tests** (all RED first; the six names of the list below stay, three more are added):
+1. **Rail** (`state/ui.ts`, `state/ui.test.ts`, `DbView.test.tsx` or the app test that mounts the view). `db_view_shows_app_sidebar_as_rail`: with `view` "db" and nothing pinned the predicate is true; pinned open it is false; Ctrl+B in the view pins it; going back to the chat gives the previous choice. The other callers of `sidebarIsCollapsed` (`sessionKeys.ts:50`, `Palette.tsx:132`, `DetailsPane.tsx:29`, `HostsSection.tsx`, `SetupGuideEntry.tsx`) are read for a change of meaning and each gets a line in the test or a note.
+2. **Tags and the connection list** (`ConnectionList.tsx`, `db.css`, `ConnectionList.test.tsx`, `ConnectionDialog.test.tsx`, `DbQuery.test.tsx`). `env_tag_is_text_only`: PROD and STAGING are text with the two colours, no `.badge`, no icon, no fill; DEV and none render nothing; the same in the list, the query status line and the delete confirmation. `connection_row_is_one_line_with_status_dot`: 28 px, the dot's state and its accessible name for connected, not connected, failed and loading. `no_connection_colour_is_drawn`: no `.db-connection-dot`, no `--db-connection-color` on a tab, no 3 px top border in `db.css`. `DbView.test.tsx:509` and `:519` (the tab's `--db-connection-color`) are rewritten for this, not deleted.
+3. **Tree header and filter** (`DbView.tsx`, `DbTree.tsx`, their tests). `tree_header_names_the_connection` (name and engine word, refresh button in the header) and `filter_sits_under_tree_header` (DOM order: header, filter, tree; the filter keeps its label, its read-only state while disconnected and the Ctrl+F style focus the tests use today).
+4. **Empty states** (`DbView.tsx`, `db.css`, `DbView.test.tsx`). `empty_states_offer_an_action`: both states have their primary button; "Mở SQL mới" opens a query tab on the open connection and is disabled while disconnected.
+5. **Editor** (`editor/SqlEditor.tsx`, a test beside it). `sql_highlight_uses_grey_tokens`: every colour of the exported style is one of the three greys; keywords weigh 600; the style carries no chromatic colour.
+6. **Tokens and CSS** (`styles/tokens.css`, `db.css`). Remove `--status-success-bg` and `--status-success-border` only after `grep` finds no user; `a11y.test.tsx` and the token tests still pass; the whole vitest runs once before READY because shared tokens change.
+7. **Words.** New keys in `ui/src/i18n/db/look19.{vi,en}.ts` (the folder is loaded by a glob). The glossary guard (`i18n.test.ts`) and the rule that no string names the reference app must pass.
+8. **Checks before READY.** The changed test files, then `npm --prefix ui test -- src/features/db src/state src/app src/styles src/a11y.test.tsx`, `npm --prefix ui run typecheck`, and the whole vitest once for the tokens; all in granted windows.
+9. **Pictures for the review.** The database screen with a connected connection (query open, the D7 view), with nothing open (D8), with no connection, and with a filtered tree; PROD, STAGING and a plain connection in the list; 1440×900 and 960×600, dark and light, vi and en. My own Vite on its own port with one headless Chromium, never port 1420.
+
+**D. Files outside the T19 list, each with its reason for the commit message.** `ui/src/state/ui.test.ts` (the rail rule). `ui/src/features/db/DbQuery.tsx` and `ConnectionDialog.tsx` only if their tests need a line (they use `EnvironmentTag`, whose look changes in one place). `docs/product/SPEC.md`: S-VI-13 gains the tab and the rail rule, and S-DB-5 loses "a colour stripe" (`docs/product/SPEC.md:249`). `ui/src/ipc/preview.ts`: three preview-only scenarios for the pictures (`db-envs`, `db-loading`, `db-none`). `docs/design/DESIGN_SYSTEM.md`: the two removed tokens and the `--ok-soft` alias row. `ui/src/state/ui.test.ts` also holds the unit test of the rail rule.
+
+**E. Known gaps and risks.**
+- The engine version: `DbConnectionState` is `{ id, status }`; `server_version` exists only in `DbServerInfo`, which `dbConnectionTest(input)` returns (`ipc/api.ts:516`). So the tree header carries the engine word and no version. Accepted gap (CEO 01:25): the version D7 shows ("PostgreSQL 17") needs a later core task.
+- After T19 nothing draws a connection's colour, while S-DB-1 still promises "one of 6 colours per connection" and the dialog still asks for it. Accepted gap for T19 (CEO 01:25): the field is not removed here. Removing it is a product choice that the CEO puts to the user in the morning (recommendation: remove it, since PROD and STAGING carry the warning and the approved mock draws no colour).
+- Jsdom proves layout through classes and DOM order, not pixels: the 28 px rows, the underline and the greys are proved by the tests of the CSS text and by the pictures.
+- Screen-reader and keyboard order of the new tree header are read from roles and names only.
+
+**Rulings (CEO, 02/12/2026 01:25, on this text; "OK to build"):**
+1. **Status:** the dot, never by colour alone: filled = connected, hollow = not connected or unknown, the ✕ glyph of `StateGlyph` in `--destructive-text` = failed, the working glyph = loading. The words stay in the accessible description and the tooltip. `connection_row_is_one_line_with_status_dot` checks the shape of each state, not only its class.
+2. **Engine and version:** the engine word only. The version is an accepted gap (E).
+3. **Tab mode badge:** "Chỉ đọc" and "GHI" stay, as text with no fill: S-DB-5's write warning wins over the mock.
+4. **Connection colour:** an accepted gap for T19; the field is not removed here.
+5. **Ctrl+B:** the existing push behaviour of the grid; D7 shows the rail in the view.
+- **Editor:** accepted, on the condition now written in B (the test fails when a tag is missing). **Tokens:** removed only after the `grep`, as written in C6.
+- **Slots:** code is written now with no job. One vitest file with one worker is the light exception, allowed only while no gate and no EXCLUSIVE slot is on the BOARD. The folder runs and the whole vitest of slice 8 need the CEO's SLOT line.
+
+- [x] **Failing tests** (`// S-VI-13`):
   - `db_view_shows_app_sidebar_as_rail`;
   - `env_tag_is_text_only`;
   - `filter_sits_under_tree_header`;
   - `tree_header_names_the_connection`;
   - `empty_states_offer_an_action`;
   - `sql_highlight_uses_grey_tokens`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/db src/state/ui.test.ts`
   - `npm run check`
 
 **Benchmark:**
 - DataGrip and TablePlus: one explorer column, red only for production, muted editor themes.
 - Beekeeper Studio: the empty state offers "New connection".
+
+> VERIFIED NOTE (W2; CEO R1 APPROVED 02/12 03:50 at `fc3118f0`, no required change; review `work/reviews/m20-t19-review-r1.md`; product `fc3118f0`):
+> - Every slice was RED for the stated reason before its code, one file at a time against the ORIGINAL product files of `050dbb27` (put back by a script afterwards; 0 paths differed): `state/ui.test.ts` 1 of 10 failed (`db_view_shows_app_sidebar_as_rail: the rule of sidebarIsCollapsed`); `ConnectionList.test.tsx` 3 of 14 (`env_tag_is_text_only` and both `connection_row_is_one_line_with_status_dot` tests); `DbView.test.tsx` 9 of 38 (both rail tests, `tree_header_names_the_connection`, `filter_sits_under_tree_header`, both `empty_states_offer_an_action` tests, `no_connection_colour_is_drawn`, `selected_tab_is_underlined_and_the_mode_is_text`, and the old tab-colour test, which was rewritten); `editor/sqlHighlight.test.ts` 2 of 2 (`greySqlStyle` did not exist). All are GREEN now: 10/10, 14/14, 38/38 and 2/2.
+> - UI window (02/12 03:29-03:48, main `51bdcf0a` merged first): the first GREEN run found two defects of mine, both fixed before the REVIEW. The failure message of `sql_highlight_uses_grey_tokens` stringified a style whose `tag` is circular, so it threw instead of reporting; and the pictures showed every connection row outlined (ghost buttons carry the field border) with the selected row no different (CSS: a transparent border, and the selected row takes the sidebar fill, weight 600 and the 2 px bar; two assertions added). The folders `src/features/db src/state src/app src/styles src/features/sidebar src/i18n src/a11y.test.tsx` with `--maxWorkers=2`: 81 files, 873 of 874 tests (the one failure was the message above; 2/2 alone after the fix); `src/styles` 72/72 after the last CSS change. `npm --prefix ui run typecheck` 0. 40 pictures in `agent-console-files/screenshots/2026-12-02/M20-T19/` (the screen with nothing open, a query open, the filter typed, no connection, and the status still being read; vi and en, dark and light, 1440x900 and 960x600) with page overflow 0 and console errors 0. The whole vitest and `npm run check` are the FAST gate's, as ordered: T19 touches `ui/` and `docs/` only.
+> - No decision was vetoed: the status words are the row's accessible description and tooltip while its name stays the connection's name; "Mở SQL mới" calls the same `openQuery` as the tab strip's "+" and waits while the connection is not connected; the reconnect notice keeps the tree header and the filter; `db.choose` is shortened in place; the editor's bracket and search match outlines use `--control-border`; `greySqlStyle` finds its roles by CodeMirror's default colours and its test fails when a role is missing.
+> - **Accepted gaps and follow-ups:**
+>   - The server version in the tree header (D7's "PostgreSQL 17"): `DbConnectionState` is `{ id, status }` and only `dbConnectionTest` returns a version, so it needs a later core task. The header shows the engine word.
+>   - A connection's colour is drawn nowhere now, while S-DB-1 still promises "one of 6 colours" and the connection dialog still asks for it. The field is not removed here; the CEO asks the user in the morning whether it goes.
+>   - Not proved by jsdom: pixels (the 28 px rows, the underline and the greys stand on the CSS-text tests and the pictures), and the screen-reader order of the new header and the row description (read from roles and names only).
+> - `docs/product/TRACEABILITY.md`: S-VI-13 and S-VI-1 leave "Accepted gaps", because their stated reason was T19 alone and T19's tests now cite them.
 
 ---
 

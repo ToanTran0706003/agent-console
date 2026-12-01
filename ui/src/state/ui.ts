@@ -336,6 +336,10 @@ useSessions.subscribe(({ byId, loaded }) => {
   }
 });
 
-/** Auto-collapse is presentation only: it must never overwrite the saved preference. */
-export const sidebarIsCollapsed = (s: Pick<UiData, "sidebarCollapsed" | "sidebarNarrow" | "sidebarPinnedOpen">) =>
-  s.sidebarCollapsed || (s.sidebarNarrow && !s.sidebarPinnedOpen);
+/**
+ * Auto-collapse is presentation only: it must never overwrite the saved preference. A narrow window and the database screen
+ * (S-VI-13: one side panel, so the app sidebar is the rail while it is open) fold the sidebar the same way, and Ctrl+B pins it
+ * open in either; leaving the screen gives back whatever the user had.
+ */
+export const sidebarIsCollapsed = (s: Pick<UiData, "sidebarCollapsed" | "sidebarNarrow" | "sidebarPinnedOpen" | "view">) =>
+  s.sidebarCollapsed || ((s.sidebarNarrow || s.view === "db") && !s.sidebarPinnedOpen);
