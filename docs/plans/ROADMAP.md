@@ -459,7 +459,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T07 Transcript: khối lời nhắc "›", dòng công cụ ghi rõ lệnh, dòng tổng kết mỗi lượt, thẻ tệp (lane A)
 - [x] M20-T08 Ô soạn tin (tối đa 128px, dòng máy · thư mục · nhánh) + thẻ xin quyền (lane A)
 - [x] M20-T09 Thanh tiêu đề phiên (VS Code, link dev server) + khung Chi tiết mở tab Thay đổi (lane A)
-- [ ] M20-T10 Terminal: một thanh ở trên, dòng máy · thư mục · nhánh ở đáy; thông báo (mất kết nối, đã thoát…) nằm trong dòng đó; đang tự nối lại thì màu xám, không tính là cần bạn (lane A, trước T22; bạn duyệt bản nháp 2 ngày 30/11)
+- [x] M20-T10 Terminal: một thanh ở trên, dòng máy · thư mục · nhánh ở đáy; thông báo (mất kết nối, đã thoát…) nằm trong dòng đó; đang tự nối lại thì màu xám, không tính là cần bạn (lane A, trước T22; bạn duyệt bản nháp 2 ngày 30/11)
 - [ ] M20-T11 Link tệp:dòng trong terminal mở VS Code đúng dòng, cả phiên WSL/SSH qua VS Code Remote (lane A, review CEO)
 - [ ] M20-T12 Xem song song: ô kiểu tmux, chỉ ô đang chọn có khung trả lời, tự giảm số cột (lane A)
 - [ ] M20-T13 Hộp thoại Phiên mới (hiện nơi phiên sẽ chạy), Ctrl K, hướng dẫn đầu, hộp xác nhận (lane A)
