@@ -1124,6 +1124,8 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
 
 ### Task M20-T13 (U): New session dialog, palette, onboarding, confirm dialogs
 
+> VERIFIED NOTE (01/12/2026): CEO round 1 `work/ceo-phong-cach/m20-t13-review-r1.md` requested N1–N4; round 2 `work/ceo-phong-cach/m20-t13-review-r2.md` APPROVED product `045c32bc`. Clean final focused run: 46/46 files, 511/511 tests PASS (72.82s), typecheck 0. Earlier full UI-only check at `ee8a7971`: 303/303 tracked files, 3753 tests PASS (188.97s), scripts 18 PASS, TRACE 323; final full check after review fixes belongs to the CEO UI gate, not claimed here. All 120 round-1 font-ready photos and 40 round-2 crops personally viewed; 1440/960, vi/en, light/dark, with round-1 forced-colour/mode-focus coverage. Round-2 chip contrast is at least 7.725:1; 0 JS errors, no horizontal overflow. RED, clean GREEN4, excluded overlapping runs and code/copy/UX self-reviews: `work/m20c/t13-dev.md`, `t13-review-r2.md`. Extra paths required by review: shared `ui/src/ui/primitives.css` fixes Create/Permission key chips once; `ui/src/i18n/vi.ts` and `en.ts` remove three unused delete keys; `ui/src/app/sessionKeys.test.tsx` follows dialog names with all safety/focus assertions retained. Worktree sessions say Delete session/Xoá phiên; folder sessions say Remove session/Gỡ phiên and preserve the folder. Native IME/screen-reader speech/real app/WSL/SSH/agent CLIs were not tested. No Rust or new dependency.
+
 > NOTE (30/11/2026 caller integration): extra path `ui/src/app/sessionKeys.test.tsx` updates only three exact delete-button selectors after the required explicit action label becomes "Xoá phiên". The confirmation, pending-deletion and focus-restoration assertions remain; the exact task verification first failed at all three selectors. Other "Xoá" actions, including account removal, are unchanged.
 
 > NOTE (CEO ruling 30/11/2026 20:39, BOARD): UI-only preview A. A git project shows the known worktree root plus `/…`, never a predicted slug or unique leaf. The existing Tooltip says `look13.whereHint` (vi: "Phiên có thư mục riêng trong {root}; tên thư mục được đặt khi tạo."; en: "The session gets its own folder in {root}; the folder is named when it is created."). Folder projects show their exact folder with no unknown leaf or explanatory tooltip. Branch comes from the current BranchPlan only while a name or branch is entered; stale plans never carry across host/field changes. No Rust change or automatic remote preflight. Local CLI versions come from AppInfo; remote versions stay explicitly unknown. Existing Modal confirmations and onboarding keep their behavior; the single-session delete action becomes "Xoá phiên" / "Delete session".
@@ -1156,12 +1158,12 @@ pub fn open_remote_in_editor_at(host: &Host, path: &str, line: u32, column: Opti
   - shortcut keys as `.kbd` on the right.
 - **Onboarding and confirm dialogs** use the T03 primitives. A destructive confirm button names the action ("Xoá phiên", "Dừng cả nhóm"), never "Có" / "Không".
 
-- [ ] **Failing tests** (`// S-VI-4`, `// S-VI-5`, `// S-VI-8`):
+- [x] **Failing tests** (`// S-VI-4`, `// S-VI-5`, `// S-VI-8`):
   - `create_shows_where_the_session_lives`;
   - `create_mode_is_chat_or_terminal`;
   - `palette_marks_selected_option`;
   - `confirm_buttons_name_the_action`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/create src/features/palette src/features/onboarding src/features/sidebar src/app`
   - `npm run check`
 
