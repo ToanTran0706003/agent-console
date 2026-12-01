@@ -59,7 +59,8 @@ test("tab_shows_glyph_agent_title_unread_and_full_title_tooltip", async () => {
   expect(tab("s-perm")).toHaveClass("unread");
   expect(tab("s-run")).not.toHaveClass("unread");
   fireEvent.pointerEnter(tab("s-perm").parentElement!, { pointerType: "mouse" });
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Đẩy nhánh lên remote");
+  // the pointer's tooltip waits 500 ms; a loaded machine gets more than the default second
+  expect(await screen.findByRole("tooltip", {}, { timeout: 5000 })).toHaveTextContent("Đẩy nhánh lên remote");
 });
 
 // S-SH-4: a deleted session leaves the strip
