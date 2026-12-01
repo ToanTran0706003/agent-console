@@ -37,7 +37,10 @@ const TITLE_CHARS: usize = 200;
 /// in, with every character that is not an ASCII letter or digit replaced by `-` (T01). It loses information, so it is
 /// only ever a check: the folder of a conversation is the `cwd` of its first `user` line (CEO, 02/12/2026).
 pub fn project_folder_name(folder: &str) -> String {
-    folder.to_string() // RED stub (M25-T02)
+    folder
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
 }
 
 /// What the index keeps of one conversation: the columns of `history_sessions` that the file fills.
@@ -103,16 +106,7 @@ struct Message {
 
 /// Reads the whole lines of `reader` on top of `acc` (what earlier reads of the same file found), keeping the last
 /// `keep` turns.
-// RED stub (M25-T02): reads nothing yet.
-pub(crate) fn read(_reader: impl BufRead, acc: Acc, _keep: usize) -> std::io::Result<Parsed> {
-    Ok(Parsed {
-        acc,
-        ..Default::default()
-    })
-}
-
-#[allow(dead_code)]
-fn read_real(mut reader: impl BufRead, acc: Acc, keep: usize) -> std::io::Result<Parsed> {
+pub(crate) fn read(mut reader: impl BufRead, acc: Acc, keep: usize) -> std::io::Result<Parsed> {
     let mut parser = Parser {
         acc,
         lines: Lines::default(),

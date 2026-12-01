@@ -751,8 +751,8 @@ Two short turns made 52 lines. A line's kind is its `type`.
 
 | Kind | Part of the conversation? | What the history parser reads |
 |---|---|---|
-| `user` | yes: a prompt the user sent | `sessionId`, `cwd`, `gitBranch`, `timestamp` (UTC, ISO 8601), `version`, `message.role` (`user`), `message.content` (a string for a typed prompt) |
-| `assistant` | yes: one block of an answer | `sessionId`, `timestamp`, `message.model` (for example `claude-haiku-5-5`), each `message.content[]` with `type` `text` and its `text` |
+| `user` | yes: a prompt the user sent | `sessionId`, `cwd`, `gitBranch`, `timestamp` (UTC, ISO 8601), `version`, `message.role` (`user`), `message.content` (a string for a typed prompt, or an array whose `text` blocks are read), and the flags `isMeta` and `isSidechain` (M25-T02: such a line is not a prompt) |
+| `assistant` | yes: one block of an answer | `sessionId`, `timestamp`, `message.model` (for example `claude-haiku-5-5`), each `message.content[]` with `type` `text` and its `text`, and the flag `isSidechain` (M25-T02: such a line is not part of the answer) |
 | `ai-title` | no: the CLI's own title for the conversation, written again as it goes (the last one wins) | `aiTitle` |
 | `last-prompt` | no: the last prompt again | nothing |
 | `attachment` | no: context the CLI added (environment, date, model, the instruction files, skill and agent lists, the system prompt, hook output) | nothing |

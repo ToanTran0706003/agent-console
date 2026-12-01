@@ -283,6 +283,9 @@ pub fn history_scan_status(&self) -> HistoryScanStatus;
 - [ ] RED, with T01's fixtures and the folder-name rule:
   - `claude_fixture_parses_to_one_row`;
   - `codex_fixture_parses_to_one_row`;
+    > BLOCKED (W4, 02/12/2026): no `fixtures/history/codex-rollout.jsonl` yet (the M25-T01 BLOCKED line: the Codex
+    > CLI is not installed). Until it lands the scan registers Codex roots and opens none of their files, and this
+    > test is not written. The Claude half of T02 goes on without it.
   - `unknown_lines_are_counted_not_fatal`;
   - `file_with_no_readable_line_is_listed_unreadable`;
   - `scanner_reads_only_session_files` (a root with `.credentials.json`, `settings.json` and `auth.json` beside the

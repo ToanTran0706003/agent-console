@@ -221,9 +221,6 @@ impl Scanner {
     }
 
     fn scan(&self) -> Result<()> {
-        if true {
-            return Ok(()); // RED stub (M25-T02): scans nothing yet.
-        }
         let roots = self.register((self.roots)())?;
         let mut found = Vec::new();
         // Only the rows of a root whose listing ended without an error can be dropped as gone.
@@ -587,7 +584,7 @@ pub(crate) fn spawn_below_normal<T: Send + 'static>(
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
-            // RED stub (M25-T02): the priority is not lowered yet.
+            below_normal();
             work()
         })
 }
