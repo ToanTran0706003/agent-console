@@ -98,8 +98,6 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --destructive-foreground: #ffffff;
   --destructive-text: #c10007;    /* [dev] error text: --destructive is 4.05-4.47:1 on hovered, selected and tinted rows; this is 5.34:1 or more */
   --status-success: #147638;
-  --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
-  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
   --status-warning: #ca8a04;
   --status-warning-text: color-mix(in srgb, var(--status-warning) 70%, var(--foreground)); /* 5.75:1 */
   --agent-working: #a16207;       /* [dev] the reference app's yellow-500 is below 3:1 on white; 4.92:1 */
@@ -165,8 +163,6 @@ All colour tokens exist for both themes. `html[data-theme]` is `light` or `dark`
   --destructive-foreground: #450a0a;
   --destructive-text: #ffa2a2;    /* [dev] error text: --destructive is 3.61:1 on --accent; this is 5.40:1 */
   --status-success: #86efac;
-  --status-success-bg: color-mix(in srgb, var(--status-success) 10%, transparent);
-  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
   --status-warning: #eab308;
   --status-warning-text: #eab308;
   --agent-working: #eab308;       /* 9.35:1 on card */
@@ -246,7 +242,7 @@ So that P3-P7 can migrate file by file, P1 keeps every old token name alive. Neu
 | `--line-strong` | `var(--input)` | borders get paler; inputs get `--control-border` in P2 |
 | `--text` | `var(--foreground)` | |
 | `--sub`, `--faint` | `var(--muted-foreground)` | `--faint` merged: measured 4.18-4.54:1, below spec on grey |
-| `--ok`, `--ok-soft` | `var(--status-success)`, `var(--status-success-bg)` | |
+| `--ok`, `--ok-soft` | `var(--status-success)`, `color-mix(in srgb, var(--status-success) 10%, transparent)` | `--status-success-bg` is gone (M20-T19: its last user was the dev tag of the database list) |
 | `--warn`, `--warn-soft` | `var(--status-warning-text)`, `color-mix(in srgb, var(--status-warning) 12%, transparent)` | |
 | `--bad`, `--bad-soft` | `var(--destructive)`, `color-mix(in srgb, var(--destructive) 10%, transparent)` | |
 | `--org`, `--org-soft` | `var(--agent-question-text)`, `color-mix(in srgb, var(--agent-question) 12%, transparent)` | |
