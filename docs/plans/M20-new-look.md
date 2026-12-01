@@ -1727,6 +1727,8 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 > USER ORDER (CEO 01/12): lane C, after T22 MERGED. Approved specification: `work/ceo-phong-cach/m20-t26-wheel-zoom.md`. CEO15:23 permits LIGHT preparation before T22 MERGED, code/tests authoring only, no runs. No find, prompt recall, drag-and-drop or file links in this task.
 
+> NOTE (CEO ruling 01/12 15:25): the ctrl_wheel_steps test is a sequence from 100: -100 gives110, +100 gives100, +100 gives90. The earlier line "two +100 events from100 give90" was a specification error; one step per100px remains. Tests are staged UNRUN under the LIGHT-prep exception; product edits wait for actual RED in an assigned slot.
+
 **Goal:** Ctrl + wheel reuses interface scale steps and shows a translated toast with Reset.
 **Depends:** T22 MERGED before normal execution; LIGHT prep exception above.
 **Architecture:** reuse App.changeScale, UI_SCALES and flash. Keep native image zoom and terminal scrolling semantics. No new dependency, setting, IPC, or backend change.
@@ -1778,7 +1780,7 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 - `ctrl_wheel_steps_the_interface_scale`, checked on a chat element:
   - `deltaY` −100 with Ctrl gives `settingsSet({ ui_scale: 110 })`;
-  - two +100 events from 100 give 90;
+  - after that110, two separate +100 events give100 then90 (CEO ruling above);
   - without Ctrl there is no call.
 - `small_deltas_add_up_to_one_step`: four Ctrl wheels of −25 give exactly one step. After 300 ms the sum starts again.
 - `ctrl_wheel_over_the_terminal_scales_and_does_not_scroll`: on a tmux terminal, `sessionScroll` is not called and the
