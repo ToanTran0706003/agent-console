@@ -935,8 +935,8 @@ MINUTES=10 CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`, a fresh seeded profile for each
 | turns a second | 7.3 | 7.4 | 7.5 | |
 
 **Reading (proved: the numbers; the judge's words are `leads/judge3.js`).** Missed in every run: `settings_get` p95 (2.0 to 2.1 times its
-budget), `sessions_list` p95 (2.2 to 2.3 times), agent text p95 (4.3 to 4.8 times) and the composer share (the platform floor measured above, 33%
-to 54% for the bare textarea). Met in every run: terminal p95 (run 3 is 1.3 ms under its 50 ms), send, switch, the frame median (1.0 to 1.6 ms
+budget), `sessions_list` p95 (2.2 to 2.3 times), agent text p95 (4.3 to 4.8 times) and the composer share (every key was at or over 16 ms; the bare textarea alone is
+37% in an activated window, measured above, so the budget is under the platform's floor). Met in every run: terminal p95 (run 3 is 1.3 ms under its 50 ms), send, switch, the frame median (1.0 to 1.6 ms
 under 17), no IPC answer over 2 s, no failed emit. The judge says the baseline is valid and reads "missed: composer.p95, agent.p95,
 settings_get.p95, sessions_list.p95". The runs agree closely, which is what a step has to beat:
 
