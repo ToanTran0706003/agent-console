@@ -301,7 +301,7 @@ from main, and an ordinary heavy job.
     the two observers never overlap.
   - If an invoke does not show in CDP, the fallback is one tracing line per command in a measurement build. That is a
     product change, and the CEO decides first.
-- [ ] **Event rate (M-R3).** The count of `app.emit` calls a second equals T02a's message count at the window unless
+- [x] **Event rate (M-R3).** The count of `app.emit` calls a second equals T02a's message count at the window unless
   "could not emit" appears in the log, so it needs no run of its own.
 
 ### Tasks M24-T03 to T09 (U, R): Fix steps

@@ -879,3 +879,27 @@ Each invoke is split on its own clock:
 **Limits.** One run of 20 s on one machine, with an activated window and a profiling build. The probe adds 8 invokes a
 second to the harness's own. Host time is measured by the browser's network side, which the app completes from its main
 thread, as read in wry 0.57.2 (`webview2/mod.rs`, the custom protocol handler).
+
+### Event rate M-R3 (02/12/2026, this machine)
+
+No run of its own: the bridge makes one `app.emit` per event it sends, so the emits a second are the events that reach
+the window unless the log has "could not emit". W1's counts retry of M24-T02a (it ended at 04:48; the new fake agent with
+unique tool ids, a 5-minute freeze at the full load, the profile attached at load second 37 for 20 s) counted them on
+the window's callbacks map (`work/w1/runs/counts-ids-profile.json`, `report.messages`; the probe costs 2.2% of one core):
+
+| Event | a second |
+|---|---:|
+| `transcript-appended` | 383.9 |
+| `session-changed` | 296.0 |
+| `assistant-delta` | 6.4 |
+| `usage-changed` | 3.6 |
+| `ui-ping` | 0.2 |
+| **all** | **690** |
+
+- Failed emits 0 and no `window-resync`: so **690 `app.emit` calls a second**, each one a script evaluation in the page.
+- Every 16 ms window of the bridge held events (1 250 of 1 250); a window held 11 at the median, 17 at p95 and 49 at most.
+- 86% of the `session-changed` are identical to the one before them for the same session (W1, same run); M24's rank 1
+  removes them, in the window (1a) and in the core (1b).
+
+**Limits.** One 20-second profile inside one 5-minute run, on the new fake agent: the rate a real agent would produce at
+this load, not the as-designed runs of 01/12.
