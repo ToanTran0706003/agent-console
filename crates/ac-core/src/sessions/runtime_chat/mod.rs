@@ -192,6 +192,9 @@ pub struct ChatRuntime {
     #[cfg(any(test, feature = "testing"))]
     #[allow(clippy::type_complexity)]
     before_handoff: Mutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>,
+    #[cfg(any(test, feature = "testing"))]
+    #[allow(clippy::type_complexity)]
+    before_compact_input: Mutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>,
 }
 
 impl ChatRuntime {
@@ -242,6 +245,8 @@ impl ChatRuntime {
             test_before_ack: Mutex::new(None),
             #[cfg(any(test, feature = "testing"))]
             before_handoff: Mutex::new(None),
+            #[cfg(any(test, feature = "testing"))]
+            before_compact_input: Mutex::new(None),
         });
         runtime.spawn_stall_check();
         runtime
@@ -486,6 +491,13 @@ impl ChatRuntime {
             return Err(CoreError::Invalid(
                 "Context can only be compacted in an idle running chat".into(),
             ));
+        }
+        #[cfg(any(test, feature = "testing"))]
+        {
+            let hook = self.before_compact_input.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook(id);
+            }
         }
         sessions.set_state_input(id, StateInput::UserSent)?;
         let result = agent
@@ -2235,6 +2247,11 @@ impl ChatRuntime {
     #[cfg(any(test, feature = "testing"))]
     pub fn set_before_handoff(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
         *self.before_handoff.lock().unwrap() = Some(Arc::new(hook));
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_before_compact_input(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        *self.before_compact_input.lock().unwrap() = Some(Arc::new(hook));
     }
 
     fn on_inbound(
