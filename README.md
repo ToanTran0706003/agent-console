@@ -7,6 +7,7 @@
   <img src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-555?style=flat-square" alt="Agents: Claude Code and Codex" />
   <img src="https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20React-555?style=flat-square" alt="Built with Tauri 2, Rust and React" />
   <img src="https://img.shields.io/badge/status-pre--release-555?style=flat-square" alt="Status: pre-release" />
+  <a href="https://github.com/ToanTran0706003/agent-console/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ToanTran0706003/agent-console/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
 </p>
 
 <p align="center">
@@ -131,6 +132,8 @@ npm --prefix ui run dev   # the UI alone in a browser, on fake data
 | [docs/plans/ROADMAP.md](docs/plans/ROADMAP.md) | The roadmap and its tasks (in Vietnamese) |
 | [docs/reviews/](docs/reviews/) | Rust, end-to-end, performance and dependency reviews |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents (Codex, Claude) working on this repository |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to build, test and send a change |
+| [SECURITY.md](SECURITY.md) | How to report a security problem privately |
 
 ## License
 

@@ -7,6 +7,7 @@
   <img src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-555?style=flat-square" alt="Agent: Claude Code và Codex" />
   <img src="https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20React-555?style=flat-square" alt="Viết bằng Tauri 2, Rust và React" />
   <img src="https://img.shields.io/badge/status-pre--release-555?style=flat-square" alt="Trạng thái: chưa phát hành" />
+  <a href="https://github.com/ToanTran0706003/agent-console/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ToanTran0706003/agent-console/ci.yml?branch=main&style=flat-square&label=CI" alt="Trạng thái CI" /></a>
 </p>
 
 <p align="center">
@@ -130,6 +131,8 @@ npm --prefix ui run dev   # chỉ giao diện, trong trình duyệt, dữ liệu
 | [docs/plans/ROADMAP.md](../plans/ROADMAP.md) | Lộ trình và danh sách task |
 | [docs/reviews/](../reviews/) | Review Rust, E2E, hiệu năng, dependency |
 | [AGENTS.md](../../AGENTS.md) | Luật cho agent lập trình (Codex, Claude) làm trên repo này |
+| [CONTRIBUTING.md](../../CONTRIBUTING.md) | Cách build, chạy test và gửi thay đổi (tiếng Anh) |
+| [SECURITY.md](../../SECURITY.md) | Cách báo lỗi bảo mật một cách riêng tư (tiếng Anh) |
 
 ## Giấy phép
 
