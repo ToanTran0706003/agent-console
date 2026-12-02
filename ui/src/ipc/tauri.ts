@@ -1,3 +1,4 @@
+import type { WindowEvent } from "../bindings/WindowEvent";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
@@ -626,18 +627,53 @@ export class TauriApi implements Api {
     return invoke<Session>("session_set_account", { sessionId, accountId });
   }
 
+  private batchHandlers = new Map<string, Set<(payload: unknown) => void>>();
+  private batchListener?: { active: boolean; pending: Promise<() => void> };
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     let cancelled = false;
-    const pending = listen<EventPayload[E]>(event, e => {
-      if (!cancelled) handler(e.payload);
-    });
-    // `listen` is async but callers need a synchronous unsubscribe: flag now, unlisten once ready.
+    if (["window-resync", "ui-ping", "window-visible", "pty-lost", "app://quit-requested", "open-session"].includes(event)) {
+      const pending = listen<EventPayload[E]>(event, e => {
+        if (!cancelled) handler(e.payload);
+      });
+      return () => {
+        if (cancelled) return;
+        cancelled = true;
+        void pending.then(unlisten => unlisten());
+      };
+    }
+    const receive = (payload: unknown) => {
+      if (!cancelled) handler(payload as EventPayload[E]);
+    };
+    let handlers = this.batchHandlers.get(event);
+    if (!handlers) this.batchHandlers.set(event, handlers = new Set());
+    handlers.add(receive);
+    if (!this.batchListener) {
+      const listener = { active: true, pending: Promise.resolve(() => {}) };
+      this.batchListener = listener;
+      listener.pending = listen<WindowEvent[]>("window-events", message => {
+        if (!listener.active) return;
+        for (const entry of message.payload) {
+          for (const subscriber of [...(this.batchHandlers.get(entry.name) ?? [])]) {
+            try { subscriber(entry.payload); }
+            catch (error) { window.reportError(error); }
+          }
+        }
+      });
+    }
     return () => {
+      if (cancelled) return;
       cancelled = true;
-      void pending.then(unlisten => unlisten());
+      handlers.delete(receive);
+      if (!handlers.size) this.batchHandlers.delete(event);
+      if (!this.batchHandlers.size && this.batchListener) {
+        const listener = this.batchListener;
+        this.batchListener = undefined;
+        listener.active = false;
+        void listener.pending.then(unlisten => unlisten());
+      }
     };
   }
-
   // ---- M6 / M7 (changes, status bar, notifications, details) ----
   gitStatus(sessionId: string): Promise<GitStatus> {
     return invoke<GitStatus>("git_status", { sessionId });

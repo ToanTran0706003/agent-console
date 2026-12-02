@@ -2,15 +2,15 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use ac_core::events::{CoreEvent, EventSink};
+use ac_core::events::{CoreEvent, EventSink, WindowEvent};
 use tauri::{AppHandle, Emitter};
 
 use crate::notify::{Notifier, NotifyingSink};
 
 /// The window as the bridge sees it (S-RS-1).
 trait WindowSink: Send + Sync {
-    /// Posts the event to the window; false when the window refused it.
-    fn send(&self, ev: &CoreEvent) -> bool;
+    /// Posts one ordered batch to the window; false when the window refused it.
+    fn send(&self, batch: &[Pending]) -> bool;
     /// Posts `window-resync` (payload null); false when the window refused it.
     fn resync(&self) -> bool;
 }
@@ -19,17 +19,23 @@ trait WindowSink: Send + Sync {
 pub struct TauriSink(pub AppHandle);
 
 impl WindowSink for TauriSink {
-    fn send(&self, ev: &CoreEvent) -> bool {
-        self.0.emit(ev.name(), ev.payload()).is_ok()
+    fn send(&self, batch: &[Pending]) -> bool {
+        let events: Vec<_> = batch
+            .iter()
+            .map(|pending| WindowEvent {
+                name: pending.ev.name().into(),
+                payload: pending.ev.payload(),
+            })
+            .collect();
+        self.0.emit("window-events", events).is_ok()
     }
-
     fn resync(&self) -> bool {
         self.0.emit("window-resync", ()).is_ok()
     }
 }
 
-/// Every event on its way to the window, paced (S-RS-1). Each event is a message posted to the window's thread, and
-/// Windows queues at most 10 000 of them. Ten sessions streaming unpaced posted 180 000 in two seconds (PERF.md soak);
+/// Every event on its way to the window, paced (S-RS-1), with one window message per flush (S-RS-11).
+/// Windows queues at most 10 000 messages. Ten sessions streaming unpaced posted 180 000 in two seconds (PERF.md soak);
 /// the events past the limit were dropped, and so were IPC answers, after which no invoke ever answered again.
 /// - Text deltas merge per message and go `FLUSH` after the first of them.
 /// - Another event goes at once when nothing went out in the last `EVENT_GAP`, after the pending deltas. Inside a burst
@@ -248,17 +254,14 @@ impl Queue {
     }
 }
 
-/// Sends a batch in order. At the first refusal, what is left of it (that event included) is lost: returns how many.
+/// A refused window message loses every logical event in that flush.
 fn send_all(window: &dyn WindowSink, batch: &[Pending]) -> usize {
-    let total = batch.len();
-    for (sent, pending) in batch.iter().enumerate() {
-        if !window.send(&pending.ev) {
-            return total - sent;
-        }
+    if batch.is_empty() || window.send(batch) {
+        0
+    } else {
+        batch.len()
     }
-    0
 }
-
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
@@ -545,19 +548,21 @@ mod tests {
     }
 
     impl WindowSink for TestWindow {
-        fn send(&self, ev: &CoreEvent) -> bool {
+        fn send(&self, batch: &[Pending]) -> bool {
             self.messages.fetch_add(1, Ordering::SeqCst);
             if !self.delay.is_zero() {
-                std::thread::sleep(self.delay);
+                // Keep the slow-window fixture's per-event processing cost when transport batches it.
+                std::thread::sleep(self.delay * batch.len() as u32);
             }
             let ok = self.accepts();
-            if ok {
-                self.accepted.lock().unwrap().push(ev.clone());
+            for pending in batch {
+                if ok {
+                    self.accepted.lock().unwrap().push(pending.ev.clone());
+                }
+                self.record(Call::Send(label(&pending.ev), ok));
             }
-            self.record(Call::Send(label(ev), ok));
             ok
         }
-
         fn resync(&self) -> bool {
             let ok = self.accepts();
             self.record(Call::Resync(ok));
@@ -748,7 +753,10 @@ mod tests {
         let window = TestWindow::new();
         assert_eq!(send_all(&*window, &queue.take()), 0);
         assert_eq!(window.sends(), ["delta a m", "row a#1", "session a new"]);
-        assert_eq!(deltas(&window.events()), [("a".into(), "m".into(), "xy".into())]);
+        assert_eq!(
+            deltas(&window.events()),
+            [("a".into(), "m".into(), "xy".into())]
+        );
         assert_eq!(window.messages.load(Ordering::SeqCst), 1);
     }
 
@@ -783,7 +791,11 @@ mod tests {
     #[test]
     fn quiet_flush_sends_one_message_without_waiting() {
         let window = TestWindow::new();
-        let sink = Coalescing::with_timing(window.clone(), Duration::from_secs(60), Duration::from_secs(60));
+        let sink = Coalescing::with_timing(
+            window.clone(),
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+        );
         sink.emit(delta("a", "m", "x"));
         sink.emit(row("a", 1));
         // emit returned: the leading edge already delivered both entries, without a timed flush.

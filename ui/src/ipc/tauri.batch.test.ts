@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TauriApi } from "./tauri";
 
 const transport = {
-  registrations: [] as { name: string; callback: (event: { payload: unknown }) => void; off: ReturnType<typeof vi.fn>; resolve: () => void }[],
+  registrations: [] as { name: string; callback: (event: { payload: unknown }) => void; off: import("vitest").Mock<() => void>; resolve: () => void }[],
 };
 beforeEach(() => {
   transport.registrations = [];
@@ -13,13 +13,13 @@ beforeEach(() => {
     unregisterCallback: vi.fn(),
     invoke: (command: string, args: { event: string; handler: number; eventId: number }) => {
       if (command === "plugin:event|unlisten") {
-        transport.registrations[args.eventId].off();
+        transport.registrations[args.eventId]!.off();
         return Promise.resolve();
       }
       if (command !== "plugin:event|listen") throw new Error(command);
       return new Promise<number>(resolve => {
         const id = transport.registrations.length;
-        transport.registrations.push({ name: args.event, callback: callbacks[args.handler], off: vi.fn(), resolve: () => resolve(id) });
+        transport.registrations.push({ name: args.event, callback: callbacks[args.handler]!, off: vi.fn(), resolve: () => resolve(id) });
       });
     },
   });
@@ -49,7 +49,7 @@ test("one_batch_dispatches_in_order_in_one_callback", async () => {
   expect(seen).toEqual(["a:s", "c:s", "lost"]);
   a(); b(); c();
   await tick();
-  expect(transport.registrations[0].off).toHaveBeenCalledTimes(1);
+  expect(transport.registrations[0]!.off).toHaveBeenCalledTimes(1);
 });
 
 // S-RS-11
