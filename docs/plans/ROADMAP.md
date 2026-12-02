@@ -479,7 +479,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09; closure trước gate CEO, xem VERIFIED NOTE)
 - [ ] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600 (sau T13 và T19)
 - [x] M20-T27 Thanh tiêu đề thành dải tab phiên giống bản tham chiếu, giai đoạn 1: mỗi tab là một phiên đang mở (chấm trạng thái, biểu tượng agent, tiêu đề, ×), đóng tab = cho phiên ngủ, "+" và nút "Lệnh" (Ctrl+K), phải chỉ còn nút cửa sổ; tab và tab đang chọn được lõi Rust nhớ và mở lại; các giai đoạn sau (nhiều tab mỗi phiên, tab loại khác, chia ô, tiến trình nền giữ agent chạy) liệt kê trong kế hoạch (lane C, bạn yêu cầu 01/12 21:35 và sửa 21:50; sau T26, trước T19)
-- [ ] M20-T28 Thanh tiêu đề đủ như bản tham chiếu, giai đoạn 2: nút ··· (menu ứng dụng, cùng danh sách hành động với bảng lệnh), nút bật/tắt thanh bên, quay lại / tiến tới giữa các phiên đã mở, menu chuột phải của tab, ghim tab, kéo để đổi thứ tự, đóng hàng loạt (một câu hỏi có số đếm), nút "+" thành ô tìm tab / phiên / tệp / agent (Ctrl+N vẫn mở hộp Phiên mới); lõi Rust thêm một cột `pinned`; xoá phiên đang mở thì chọn tab bên cạnh (lane C, sau T27; CEO duyệt kế hoạch 02/12 01:06, người dùng có thể đổi D1-D10)
+- [ ] M20-T28a Thanh tiêu đề trước bản 0.3.0: menu ··· dùng chung danh sách hành động với bảng lệnh, ẩn/hiện thanh bên, lùi/tiến giữa các tab đã mở (hai dòng phím chưa gán), xoá phiên đang mở chọn tab bên cạnh; + vẫn mở Phiên mới; chỉ UI (CXB, sau T27; người dùng chốt 02/12)
 - [ ] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
 
 ### M24 — Chống đơ đợt 2
@@ -504,6 +504,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M23-after-first-release.md`.
 - [ ] M23-T01 Agent phụ của Codex hiện như Claude (nhóm và dòng của M20-T22)
 - [ ] M23-T02 Phiên tmux của bạn mở trong Termplex: Ctrl K liệt kê, gắn vào mà không chiếm quyền, cửa sổ tmux thành tab, chữ của thanh tmux hiện màu xám ở dòng dưới (bạn duyệt bản nháp 2 ngày 30/11)
+- [ ] M23-T03 Chi tiết tab (từ M20-T28): ghim tab, kéo để đổi thứ tự, menu chuột phải, đóng nhiều tab với một câu hỏi, nút "+" thành ô tìm tab / phiên / tệp / agent; lõi Rust thêm cột pinned (sau bản 0.3.0, người dùng chốt 02/12)
 
 ### M25 — Lịch sử phiên
 CEO duyệt 02/12/2026 (theo hướng người dùng 01/12/2026). Plan: `docs/plans/M25-session-history.md`. Tên app tham chiếu không ghi vào repo.
