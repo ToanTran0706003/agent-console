@@ -3186,6 +3186,57 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 > "Phiên …" (the tooltip has the full title). This pass decides between a larger minimum for the selected tab and
 > dropping the agent icon below 140 px.
 
+**Execution plan (W3, 02/12/2026).** Measured on main 32b239d4 with FakeApi (pictures in
+`agent-console-files/screenshots/2026-12-02/m20-t20-n5/`, scripts in the dossier `work/w3/`). No code is written before the CEO's
+ruling; the two items marked RULING ask for one.
+
+1. **Measure first (no code).** One picture per Appendix E screen in light at 1440×900 and 960×600, its dark twin beside it, read
+   against demo 3 (`chat-light.png`, `terminal-light.png` and the light skin of `demo-3.html`); a DOM probe at 960 for sideways scroll
+   and clipped controls. Every defect is listed with its file and line before a test is written.
+2. **Failing tests first**, each run RED for the stated reason (an assertion, not a compile error).
+3. **The smallest root fix per test**, in the owner's file; the commit message names every file outside the Files list.
+4. **Closure:** the full set of Appendix E pictures, three self-reviews, CEO review, VERIFIED NOTE, TRACE.
+
+**Found while preparing (measured, not yet fixed).**
+
+- **N5, the selected tab (RULING).** At 960 the strip can be at most 485 px wide in vi (450 in en). 2 tabs are 168 px, 3 tabs 160 (149 in
+  en); from the 4th every tab is at the 120 px minimum and the strip scrolls. At 1440 the same holds with 8 tabs (strip 700 px, 665 in
+  en). A tab at 120 px leaves the selected title 40 px: 120 − 20 padding − 24 for the state glyph and the agent icon − 12 gaps − 24
+  kept for the ×. In the tab's font (12px Inter) "Phiên mới" is 55.7 px wide, "New session" 72.2, "TICKET-12" 59.6 and
+  "Sửa lỗi đơn hàng" 94.9, so "Phiên mới" reads "Phiên…".
+  - **A. A larger minimum for the selected tab only: rejected.** S-SH-4 says every tab has the same width (the user's 02/12 request),
+    so a selected tab that grows would move its neighbours.
+  - **B. Below 140 px every tab hides its agent icon (recommended).** The rule is the same for all tabs, the minimum stays 120 px and
+    the strip holds as many tabs as today. The selected title gets 60 px (the others 84): "Phiên mới" fits whole, "New session"
+    reads "New sess…", longer titles are still cut. S-SH-4's list reads "state glyph, agent icon (hidden below 140 px), title, and ×".
+    Test: `session_tab_hides_the_agent_icon_below_140px` (a container query on the tab).
+  - **C. A minimum of 140 px for all tabs.** The selected title also gets 60 px and the icon stays, but the strip scrolls one tab
+    earlier (at 1440, with a strip of 665 to 700 px: 4 tabs fit, not 5).
+  - A room of 80 px (the title "Sửa lỗi đơn" needs about that) takes tabs of 160 px: 3 tabs at 960 in vi, 2 in en. Neither B nor C
+    gets there; it is the trade between title length and the number of tabs, and it stays the user's.
+- **S-GL-9: the Mac fills are not among the contrast pairs (RULING).** S-GL-9 names "selected, hovered and tinted rows", but the
+  `SURFACES` list of `a11y.test.tsx` has no `--selection-fill`, `--tab-on`, `--segment-on` or `--field` (`--fill` is covered through
+  `--hover-fill`, which has its value). From `tokens.css`: dark, `--muted-foreground` / `--meta-foreground` on `--selection-fill` 3.51 /
+  3.52, on `--segment-on` 3.40 / 3.41, on `--tab-on` 4.38 / 4.39; light, `--meta-foreground` on `--selection-fill` 4.20. Every other
+  pair is 4.5 or more. A real case: the time of the selected sidebar row is `--muted-foreground` on `--selection-fill`
+  (`cards.css:25`, 3.51:1 in dark). The RED run lists the other texts drawn on these fills.
+  - **Proposal (a):** add the four fills to `SURFACES`, run RED to list the failing pairs, then draw the secondary text of a selected row
+    in `--foreground` (6.48 dark, 10.51 light). No token changes: Appendix G stays.
+  - **(b)** One new token for secondary text on the selection fill (about `#bfc1c8` dark, 4.9:1, and `#4d5057` light, 5.5:1): it keeps the
+    two levels of demo 3 and adds a line to Appendix G.
+  - *Not chosen:* lifting `--muted-foreground` and `--meta-foreground` in dark: it changes every secondary text, not the few places that fail.
+- **Wallpaper.** `scrim_keeps_text_contrast_on_white_and_black_images` takes the existing S-BG-5 loop (theme × plate × black and white
+  pixel) and adds, on each plate, the opaque fills that sit on it. They do not depend on the image, so they fail with the same pairs
+  as above. The plates, the `bg-panel` formulas, the 93 / 97 % defaults and the transparency limit stay.
+- **Files filter (S-VI-9, found in the Details shots).** The search icon sits on the first letter of the placeholder in all four
+  variants. `.input[type="search"]` (`ui/primitives.css:111`, specificity 0,2,0, `padding-inline`) outranks `.fl-search input`
+  (`files/files.css:7`, 0,1,1, `padding-left: 28px`). Fix in `files.css`; the pass looks for the same pattern in the other fields
+  that carry an icon (Settings search, palette, sidebar filter). Test: a CSS pin that the field's left padding rule is not outranked.
+- **960 rail (S-VI-9).** In the collapsed rail the count badges overlap the icon or the monogram next to them (the needs-you pill at
+  the top, the project counts "1" and "2"): `sidebar.css:168` sets `top: 0; right: 0; width: 32px`. Fix in `sidebar.css`: a small
+  badge on the corner. Test: a CSS pin.
+- **N1.** `.settings-search-result[aria-selected="true"]` still fills with `--sidebar-accent`: it becomes `--selection-fill`.
+
 - [ ] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
   - `scrim_keeps_text_contrast_on_white_and_black_images`, in both themes;
   - PAIRS for the light tints over an image.
