@@ -6,7 +6,7 @@ Mở [ORCA_TERMPLEX.html](reports/ORCA_TERMPLEX.html) sau khi tải file để �
 
 Orca pin `5c723d9c7a6fa450a5903b1e208f5f2cf89199fe`;Termplex pin `6343fa613ba896f1443e2416b857a119e5cc92f1`. Thu thập 1.044releases/1.202tags,67docs trong scope đọc đầy đủ;21.111core regex rows/27loại;5.346release feature/UI candidates vẫn có backlog semantic review. 359curated facets đều được đối chiếu:110THIẾU,139MỘT PHẦN,1LỖI,42KHÁC CÁCH,31CÓ,16KHÔNG ÁP DỤNG,20UNKNOWN. Số facet không phải số tính năng độc lập.
 
-Full Termplex `npm run check` exit0:Rust2.610pass/33ignored,UI4.076pass/341files,fmt/clippy/typecheck pass. HTML qua strict assertions,Edge offline1440/390,keyboard/filter/navigation vàprint207pages. Không chạy Orca/runtime hoặc benchmark đối chứng;coverage semantic toàn dự án vẫn PARTIAL. Các đề xuất ở11 chưa được triển khai vào sản phẩm.
+Full Termplex `npm run check` exit0:Rust2.610pass/33ignored,UI4.076pass/341files,fmt/clippy/typecheck pass. HTML qua strict assertions,Edge offline1440/390,keyboard/filter/navigation vàprint208pages. Không chạy Orca/runtime hoặc benchmark đối chứng;coverage semantic toàn dự án vẫn PARTIAL. Các đề xuất ở11 chưa được triển khai vào sản phẩm.
 
 Thay đổi Git chỉ nằm trong dossier nghiên cứu. Source checkout ban đầu được giữ nguyên;không đưa raw Orca source/API bodies,full docs mirrors,author email,caches hoặc raw machine logs vào GitHub. Manifest hash mọi artifact ở `data/publication_manifest.json`(trừ chính manifest).
 

@@ -16,8 +16,10 @@ Python3 + Python-Markdown có sẵn trong môi trường nghiên cứu; Node dù
 
 `python data/build_comparison.py`, `python data/build_reports.py`, `python data/build_final.py` dựng lại bảng từ feeds/overrides đã freeze. File sinh lại là working research output; nếu xuất bản lại cần kiểm link raw archive như gói hiện tại. `python data/orca_inventory_core_extract.py <PINNED_ORCA_SOURCE> <OUTPUT_DATA>` tái trích inventory. Nguồn phải đúng SHA, không chạy app/postinstall Orca.
 
-Để kiểm explicit citations, đặt `ORCA_REPO` và `TERMPLEX_REPO` trỏ full-history repos tương ứng rồi chạy `python data/audit_refs.py`. Summary trong gói kiểm2.521 citations/792(repo,SHA,path),zero invalid bounds. Leader đã tự mở226 final random anchors qua6lanes(≥20% unique anchors/lane,min5);273 review records gồm cả mẫu cũ được giữ. Manual scope là anchor+bounded context, không phải toàn module/runtime.
+Để kiểm explicit citations, đặt `ORCA_REPO` và `TERMPLEX_REPO` trỏ full-history repos tương ứng rồi chạy `python data/audit_refs.py`. Summary trong gói kiểm2.522 citations/793(repo,SHA,path),zero invalid bounds. Leader đã tự mở226 final random anchors qua6lanes(≥20% unique anchors/lane,min5);277 review records gồm cả mẫu cũ được giữ. Manual scope là anchor+bounded context, không phải toàn module/runtime.
 
 Test commands/results và hai lỗi môi trường đã xử lý nằm trong [verification summary](notes/verification_summary.md). `npm run check` exit0 tại pin;không chạy Orca,provider live hoặc installed Windows app. Không cộng rerun làm số test độc lập.
 
 Publication rebuild additionally verified359stable ID/status/decision/query tuples and byte-identical offline HTML from only the sanitized inputs;see [integration verification](notes/integration_verification.md).
+
+Post-push dependency advisory:source-only Windows applicability check added to report10;all four addendum Termplex ranges reopened by leader,besides the226random baseline anchors. [Addendum](notes/termplex_dependency_alert.md).

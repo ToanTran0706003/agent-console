@@ -2915,5 +2915,49 @@
     "verdict": "ANCHOR_AND_CONTEXT_CHECKED",
     "scope": "Leader opened pinned source anchor and bounded surrounding code in final 68-excerpt read; not full module/runtime verification.",
     "note": ""
+  },
+  {
+    "lane": "D",
+    "repo": "termplex",
+    "sha": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+    "path": "crates/ac-core/src/hosts/exec.rs",
+    "start": 90,
+    "end": 100,
+    "verdict": "ANCHOR_AND_CONTEXT_CHECKED",
+    "scope": "Leader reopened all four Termplex source ranges in dependency-advisory addendum; extra purposive review beyond baseline226randomanchors.",
+    "note": ""
+  },
+  {
+    "lane": "D",
+    "repo": "termplex",
+    "sha": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+    "path": "src-tauri/tauri.conf.json",
+    "start": 27,
+    "end": 39,
+    "verdict": "ANCHOR_AND_CONTEXT_CHECKED",
+    "scope": "Leader reopened all four Termplex source ranges in dependency-advisory addendum; extra purposive review beyond baseline226randomanchors.",
+    "note": ""
+  },
+  {
+    "lane": "D",
+    "repo": "termplex",
+    "sha": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+    "path": "Cargo.lock",
+    "start": 593,
+    "end": 601,
+    "verdict": "ANCHOR_AND_CONTEXT_CHECKED",
+    "scope": "Leader reopened all four Termplex source ranges in dependency-advisory addendum; extra purposive review beyond baseline226randomanchors.",
+    "note": ""
+  },
+  {
+    "lane": "D",
+    "repo": "termplex",
+    "sha": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+    "path": "src-tauri/Cargo.toml",
+    "start": 9,
+    "end": 15,
+    "verdict": "ANCHOR_AND_CONTEXT_CHECKED",
+    "scope": "Leader reopened all four Termplex source ranges in dependency-advisory addendum; extra purposive review beyond baseline226randomanchors.",
+    "note": ""
   }
 ]
