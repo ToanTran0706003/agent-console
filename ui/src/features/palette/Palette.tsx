@@ -1,17 +1,15 @@
 import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { reloadWindow } from "../../app/reload";
 import { shallow } from "zustand/shallow";
 import type { FileMatches } from "../../bindings/FileMatches";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError, type DescribedError } from "../../ipc/errorText";
-import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
-import { sidebarIsCollapsed, useUi, type Viewer } from "../../state/ui";
+import { useUi, type Viewer } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { Modal } from "../../ui/Modal";
@@ -19,9 +17,9 @@ import "../../ui/primitives.css";
 import { useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
-import { requestCloseTab } from "../tabs/closing";
 import { useSessionSearchSource } from "../usage/useSessionSearchSource";
 import { buildResults, type Group, type PaletteItem, type PaletteSession } from "./search";
+import { appActions } from "./appActions";
 import "./palette.css";
 import { LostSessions } from "../hosts/LostSessions";
 
@@ -90,7 +88,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
   const currentSessionId = useUi(s => s.currentSessionId);
   // S-SH-4: the tab that is selected now (the chat shows its session), the one "Đóng tab" closes
   const selectedTab = useUi(s => s.view === "chat" ? s.currentSessionId : null);
-  const hasTab = useTabs(s => selectedTab !== null && s.tabs.includes(selectedTab));
+  useTabs(s => selectedTab !== null && s.tabs.includes(selectedTab));
   const session = filesMode && currentSessionId ? byId.get(currentSessionId) : undefined;
   const [query, setQuery] = useState("");
   const sessionSearchError = useSessionSearchSource(filesMode ? "" : query);
@@ -110,36 +108,12 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
     const sid = useUi.getState().currentSessionId;
     return sid ? useSessions.getState().byId[sid]?.project_id : undefined;
   };
-  const action = (id: string, title: string, icon: PaletteItem["icon"], run: () => void, kbd?: string): PaletteItem =>
-    ({ id, title, icon, run, kbd, badge: t("palette.action") });
-  const goToFile = action("go-to-file", t("palette.goToFile"), "file", () => {
+  const actions = appActions(t, { onLost, onGoToFile: () => {
     setQuery("");
     setSelected(0);
     useUi.getState().setPaletteMode("files");
-  }, "Ctrl+P");
-  const actions: PaletteItem[] = [
-    action("split", t("sidebar.splitView"), "grid", () => useUi.getState().setView("grid")),
-    action("open-database", t("db.open"), "database", () => useUi.getState().setView("db")),
-    action("new", t("create.title"), "plus", () => useUi.getState().openCreate({ projectId: currentProject() }), "Ctrl+N"),
-    ...(hasTab && selectedTab !== null ? [action("close-tab", t("palette.closeTab"), "x", () => requestCloseTab(selectedTab))] : []),
-    action("addProject", t("sidebar.addProject"), "folder", () => useUi.getState().openDialog({ kind: "addProject" })),
-    action("theme", t("palette.toggleTheme"), "moon", () => {
-      const ui = useUi.getState();
-      ui.setTheme(ui.theme === "dark" ? "light" : "dark");
-    }),
-    action("language", t("palette.switchLanguage"), "chat", () => {
-      const ui = useUi.getState();
-      ui.setLanguage(ui.language === "vi" ? "en" : "vi");
-    }),
-    action("lost-sessions", t("ub21.title"), "terminal", onLost),
-    goToFile,
-    action("sidebar", t("palette.toggleSidebar"), "chevl", () => {
-      const ui = useUi.getState();
-      ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
-    }, "Ctrl+B"),
-    action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
-    { ...action("reload-window", t("rs.reload"), "refresh", () => reloadWindow()), sub: t("rs.reload.hint") },
-  ];
+  } });
+  const goToFile = actions.find(action => action.id === "go-to-file")!;
   const groups: Group[] = filesMode ? [] : buildResults(query, {
     sessions, projects, actions,
     onCreate: name => useUi.getState().openCreate({ name, projectId: currentProject() }),

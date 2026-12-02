@@ -1,4 +1,7 @@
 import { useT } from "../i18n";
+import { AppMenu } from "../features/bar/AppMenu";
+import { NavButtons } from "../features/bar/NavButtons";
+import { SidebarToggle } from "../features/bar/SidebarToggle";
 import { SessionTabs } from "../features/tabs/SessionTabs";
 import { useUi } from "../state/ui";
 import { Icon } from "../ui/Icon";
@@ -23,6 +26,9 @@ export function TitleBar() {
         <span className="logo" aria-hidden="true">›</span>
       </div>
 
+      <AppMenu />
+      <SidebarToggle />
+      <NavButtons />
       <SessionTabs />
 
       <Tooltip content={t("tabs.new")} side="bottom"><button type="button" className="btn btn-ghost btn-icon-sm tb-new" aria-label={t("tabs.new")} onClick={openCreateForOpenSession}>

@@ -10,7 +10,7 @@ export function SidebarToggle() {
   const t = useT();
   const collapsed = useUi(sidebarIsCollapsed);
   useSettings(s => s.settings?.shortcuts.bindings);
-  const key = resolveCombo("ctrl+b")?.map(displayCombo).join(" / ");
+  const key = resolveCombo("Ctrl+B")?.map(displayCombo).join(" / ");
   const name = t(collapsed ? "sidebar.expand" : "sidebar.collapse");
   return <Tooltip content={key ? `${name} (${key})` : name} side="bottom">
     <button type="button" className="btn btn-ghost btn-icon-sm" aria-label={name} aria-pressed={!collapsed}
