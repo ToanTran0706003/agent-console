@@ -398,6 +398,41 @@ as tried, with its numbers.
 R-b and R-c change concurrency: the settings cache is replaced under the same lock as the write, the read connection is
 `query_only`, and tests use a `TempDir` and drop the Core before it.
 
+#### Step M24-T03b (R), rank 1's core half: an unchanged session is announced once (CEO OK 02/12/2026 04:55)
+
+- **Cost.** W1's counts retry (PERF.md "M24 event rate M-R3"): 296 `session-changed` a second reach the window and
+  86% of them are identical to the one before for the same session, `updated_at` included. Each is one `app.emit`, one
+  script evaluation in the page and the window's store work that W1's step 1a stops. The source, read in the core (a
+  belief until the counter-by-name run): `SessionService::bell`. `ActivityTracker::on_bytes` reports a `Bell` for every
+  output chunk that holds a BEL, the BEL that ends a ConPTY title (`ESC ] 0 ; title BEL`) included, and `bell` writes
+  the row unread and makes a forced announcement each time, though the row was unread already. The soak's three
+  terminals run an endless `for /L` loop in `cmd.exe`.
+- **Change.** (a) `bell` reads the row first: an unread row gets no write and no announcement (the toast's `Ring` and
+  `TerminalBell` path is separate and unchanged). (b) `SessionEvents::emit_session_changed`: a forced announcement equal in
+  every field to the last one announced for that session is not sent; its time is kept, so a direct event still
+  restarts the 30 s window of activity-only changes (S-GL-14). A card that differs in anything goes as today. The map of
+  last announcements keeps one entry per session and loses it with the session's delete (as today).
+- **Files.** `crates/ac-core/src/sessions/mod.rs`, `crates/ac-core/tests/session_changed_rate.rs`.
+- **Tests** (`// S-RS-11`, red first): `an_unchanged_session_is_announced_once`,
+  `a_bell_on_an_unread_session_writes_and_announces_nothing`, `a_changed_field_is_still_announced`.
+- **No visible change**, except the one (1c) answers: the window already holds every card that is no longer sent. The
+  consumers act on content: the notifier on a state transition, the ledger and the session store on the card, the
+  keep-awake guard on the database. One consumer used the repeats as a clock: `SplitView.usePeeks` re-reads a pane 300 ms
+  after a `session-changed`, so a split pane of a running shell terminal showed its new tail only because its title BEL
+  came with the output.
+- **Measurement.** W1's counts probe on a build of this branch: `session-changed` a second and its identical share; then
+  the same-hour ABAB with 1a.
+- **Order.** (1b) does not merge before (1c).
+
+#### Step M24-T03c (U): a visible terminal pane re-reads its tail by itself (CEO condition on 1b, 02/12/2026 04:55)
+
+- **Why.** After (1b) a shell terminal sends no event while it prints (it has no `transcript-appended`), so a split pane
+  showing it would keep its old tail.
+- **Change.** A visible pane of a running shell terminal re-reads its peek once a second, without an event; the timer
+  stops when the pane leaves view or the session stops.
+- **Test.** `a_visible_terminal_pane_rereads_its_tail_without_events`.
+- **Owner.** Set by the CEO in the morning.
+
 ### Task M24-T10 (U): Closing soaks
 
 **Files:** `docs/reviews/PERF.md` ("M24 closing measurements"). No product code.
