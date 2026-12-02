@@ -125,6 +125,7 @@ A UI-only step rebuilds only the app crate: the UI is embedded at compile time, 
 | T01 | U | Release E2E build, E2E profile, idle floor, light run, three baseline soaks | T00, M20-T12 merged | slot |
 | T02a | U | CPU profile of the window under the freeze load, ranked costs, messages and IPC calls per second | T01 | slot |
 | T02b | R | Core probe (settings and session list under append load) and the IPC time split, host against window | probe: T00 merged; split: T01 and T02a's soak run | probe: heavy job; split: slot shared with T02a |
+| T02c | U | The fake agent stamps its tool ids per replay: the load stops repeating ids that no real agent repeats | T02a's finding, CEO decision of 02/12 02:52 | cargo slot (about 3–5 min); D follows it |
 | T03–T09 | U, R | Fix steps from T02a's and T02b's numbers, added to this plan one docs commit each | T02a, T02b, CEO OK | slot |
 | T10 | U | Closing soaks: 60-minute freeze, 20-minute soak | fix steps | slot |
 | T11 | L | Close: SPEC, TRACEABILITY, ROADMAP, PERF, IDEAS, M22-T03 note | T10 | – |
@@ -208,34 +209,44 @@ FAKE=<fake-agent.exe> FOLDER=<empty folder> LOG_DIR=<E2E logs>` needs the E2E ap
 `MODE=frames IN=<run.json>` reads a finished soak run offline and prints the frame distribution and the bimodality
 verdict of the "Frame distribution" bullet below.
 
-- [ ] **Floor tool, test first.** `--self-test` fails for the stated reason (a missing statistic), then passes.
-- [ ] **Build** from main in a worktree: `npm --prefix ui ci`, `npm --prefix ui run build`, then
+- [x] **Floor tool, test first.** `--self-test` fails for the stated reason (a missing statistic), then passes. *Done:* four red and green pairs, each red for its stated reason (`b4f9f19c`/`de1a58a9`, `c1835aad`/`c94d7560`, `9d3f7b62`/`b97edca8`, `f12fa795`/`d2702c81`), then `d523dd44`.
+- [x] **Build** from main in a worktree: `npm --prefix ui ci`, `npm --prefix ui run build`, then
   `cargo build --release -p agent-console --features tauri/custom-protocol` with the E2E `TAURI_CONFIG` of PERF.md
   Method, and `cargo build --release -p ac-core --bin fake-agent`. Copy both exes to `D:/ac-targets/w1/exe-main/`.
-  Record the SHA-256 of both exes and of `tools/e2e-soak.mjs`.
-- [ ] **E2E profile:** `perf_seed_app_data` (`crates/ac-core/tests/perf_budget.rs`) into the E2E identifier's data
+  Record the SHA-256 of both exes and of `tools/e2e-soak.mjs`. *Done:* main `6de843cb`, 9.2 minutes, exit 0 (the first build, on `faddc4b7`, took 7.2); `agent-console.exe` `58F89ABE…BC82`, `fake-agent.exe` `CA13BFD1…F1F8` (and `2E9E3AF7…3132` after M24-T02c), `tools/e2e-soak.mjs` `D645E101…2CD298`; copies in `D:/ac-targets/w1/exe-main-6de843cb/`.
+- [x] **E2E profile:** `perf_seed_app_data` (`crates/ac-core/tests/perf_budget.rs`) into the E2E identifier's data
   folder, with fixture folders for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the project folder. Check the session count and
-  the 5 000-event transcript.
-- [ ] **Idle floor:** the app up, ten chats asleep, nothing streaming. rAF interval (n ≥ 600), 100 composer keys with the
+  the 5 000-event transcript. *Done:* a pristine copy is restored before every run; each run records its start session count.
+- [x] **Idle floor:** the app up, ten chats asleep, nothing streaming. rAF interval (n ≥ 600), 100 composer keys with the
   harness's Event Timing settings (threshold 16 ms, 8 ms granularity), 30 quiet-terminal echoes, `settings_get` and
   `sessions_list` (n ≥ 100 each), 10 Send clicks. Also `visibilityState`, focus, refresh rate. Written as a PERF.md
-  table. A budget at or below its floor is flagged here, before any fix.
-- [ ] **Light run:** one 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1` without `CHECK` (the M22-T03 light load), for
-  context.
-- [ ] **Baseline:** three 10-minute `MODE=freeze` soaks on the unchanged harness, one app start each, back to back in one
+  table. A budget at or below its floor is flagged here, before any fix. *Done in three window modes (Hidden, Shown, Activated); the composer budget is flagged as below its platform floor (PERF.md).*
+- [x] **Light run:** one 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1` without `CHECK` (the M22-T03 light load), for
+  context. *Done, with the load as designed (repeated tool ids); labelled "before" in PERF.md.*
+- [x] **Baseline:** three 10-minute `MODE=freeze` soaks on the unchanged harness, one app start each, back to back in one
   slot, judged by `judge3.js`. `baseline.json` is `{ "runs": [run1, run2, run3] }`. The CEO's resource sampler
-  (responding flag, working set, CPU every 2 s) runs beside each run if asked.
-- [ ] **Frame distribution (CEO F1).** The old machine's lesson of 27/11 was that `frames.median` is bimodal whatever the
+  (responding flag, working set, CPU every 2 s) runs beside each run if asked. *Done 02/12 04:49-05:21 on the unique-id fake agent (M24-T02c), the window activated, no observer; the judge reads the baseline valid and reports composer, agent text, `settings_get` and `sessions_list` missed.*
+- [x] **Frame distribution (CEO F1).** The old machine's lesson of 27/11 was that `frames.median` is bimodal whatever the
   build (23–52 ms in some runs, 103–107 ms in others), so it was not a signal. For each baseline run, report the
   distribution of the rAF intervals the harness keeps in `raw.frames`: a histogram, p5, p25, p50, p75, p95 and p99, the
   two clusters of a 2-means split of the log intervals (their means and weights) and their separation (Ashman's D).
   Flag in PERF.md and on the BOARD whether `frames.median` is bimodal on this machine **before any fix step targets
-  frames**. The budget and the statistic do not change without the user's word.
-- [ ] PERF.md "M24 baseline, this machine": the statistics of PERF.md's M21 table, the floor table, the frame
-  distributions and their verdict, the hour of each run, the SHA-256 values and the spread (max − min) of each statistic.
+  frames**. The budget and the statistic do not change without the user's word. *Done:* no run is bimodal, median sensitivity 0.10 to 0.12, run medians within 4%; the verdict was posted on the BOARD at 05:22, before any step targeted frames.
+- [x] PERF.md "M24 baseline, this machine": the statistics of PERF.md's M21 table, the floor table, the frame
+  distributions and their verdict, the hour of each run, the SHA-256 values and the spread (max − min) of each statistic. *Done (`docs/reviews/PERF.md`, "M24 baseline on this machine", with "The load changed" and the frame table).*
 
 **Verify:** each run has `complete: true` and no errors, `node tools/e2e-soak.mjs --self-test` passes, the dossier holds
 the raw files, and no owned process survives.
+
+> VERIFIED NOTE (02/12/2026, W1; the CEO's review follows): the baseline is three clean 10-minute runs (04:49-05:21, the window activated, no observer)
+> taken after the fake agent was changed to write unique tool ids (M24-T02c, CEO decision of 02:52); the runs under the old load stay in PERF.md
+> as "before". Every run is `complete: true` with no errors, `node tools/e2e-soak.mjs --self-test` passes (SHA-256 `D645E101…2CD298`, byte-identical
+> to main's), the three owned app trees stopped with no survivor after every run, and the dossier holds the raw files. The judge reads the
+> baseline valid and four budgets missed: composer, agent text, `settings_get`, `sessions_list`. The frame distribution is unimodal in every run
+> (median sensitivity 0.10 to 0.12), so the frame median may judge a step. Accepted gaps: the composer budget is below the platform's floor (a bare
+> textarea outside React is 37% of keys at or over 16 ms in an activated window), which needs its own decision; the baseline is the unique-id load,
+> not the old one, and the comparison columns of the old load carry my profile tool except the light run; `MODE=soak` does not set
+> `AC_FAKE_STAMP`, so the 20-minute soak keeps its ids.
 
 ### Task M24-T02a (U): CPU profile and attribution
 
@@ -247,11 +258,13 @@ the raw files, and no owned process survives.
 freeze soak, at second `AT`, in a gap between the harness's probe windows (about 30–200 s, 270–400 s and 490–600 s of a
 10-minute run). The profile run is excluded from every baseline.
 
-- [ ] **Aggregation, test first.** `--self-test` feeds a small `Profiler` result and checks the self-time ranking, the
+- [x] **Aggregation, test first.** `--self-test` feeds a small `Profiler` result and checks the self-time ranking, the
   merge by function and line, the busy share, and the no-op count of a message series.
-- [ ] **Profile build:** the same source as the baseline with source maps (`npm --prefix ui run build -- --sourcemap`),
+  *Done: `tools/e2e-profile.mjs --self-test`, 34 cases at `d354dcd8`; red and green pairs `b660dffc`/`b90efab9` (the no-op share ignoring `updated_at`, the probe's overhead), `8cf22a08`/`1736eed0` (Tauri 2.12.6's callbacks Map and the ipc fetch), `9efa5835`/`c3fa51fa` (the changed fields), `0bfc0907`/`832c20bc` (fingerprints, counters saved first), `6266f2bc`/`d354dcd8` (batch sizes).*
+- [x] **Profile build:** the same source as the baseline with source maps (`npm --prefix ui run build -- --sourcemap`),
   its own exe copy, never used for a judged run.
-- [ ] **Capture, 15–20 s:**
+  *Done: `D:/ac-targets/w1/exe-prof-6de843cb/` (3.6 minutes, `agent-console.exe` `2641D83A…BEDBE`), the source maps in `ui/dist`, never used for a judged run.*
+- [x] **Capture, 15–20 s:**
   - `Profiler` at a 200 µs sampling interval;
   - `Performance.getMetrics` before and after (task, script, layout and style-recalculation time);
   - a 4 ms timer's lateness (the main thread's queue);
@@ -259,10 +272,23 @@ freeze soak, at second `AT`, in a gap between the harness's probe windows (about
   - **messages per second by event name** at the window (`session-changed`, `transcript-appended`, `assistant-delta`,
     …), and the share of them that are **no-ops**: a payload equal to the previous one for the same session or key;
   - **IPC calls per second by command**, with their durations, to find a request storm that the UI starts itself.
-- [ ] **Report:** the ten largest self-time costs, mapped to source files and lines, the share of the main thread that is
+  *Done in two runs: 02/12 02:15 (a 10-minute soak, repeated ids; the message, IPC and channel tables were empty, a probe bug) and 04:43 (a 5-minute soak, unique ids, all tables filled; 690 events a second reach the window, 86% of the 296 `session-changed` change nothing).*
+- [x] **Report:** the ten largest self-time costs, mapped to source files and lines, the share of the main thread that is
   busy, and the window's own share of the `settings_get` and `sessions_list` wait (T02b gives the host's share).
-- [ ] **Ranked list:** each cost matched to a candidate cause above, or added as a new one, with the expected effect.
+  *Done: PERF.md "M24 profile" (the ten costs with their source places, the busy share 100%, and the window's share of the IPC wait: its timer lateness p95 792 ms against W4's tail p95 898 ms).*
+- [x] **Ranked list:** each cost matched to a candidate cause above, or added as a new one, with the expected effect.
   The CEO approves the list before any step is added.
+  *Done and approved by the CEO (02/12 02:45); the steps it produced are T02c, T03a, T03b and T03c.*
+
+> VERIFIED NOTE (02/12/2026, W1; the CEO's review follows): `tools/e2e-profile.mjs MODE=profile` ran against the E2E app during a freeze soak
+> twice with its capture complete: 02:15 (a 10-minute soak, repeated tool ids) and 04:43 (a 5-minute soak, unique ids). `node tools/e2e-profile.mjs
+> --self-test` passes (34 cases, every pure part and the probe on a stand-in with Tauri 2.12.6's shapes), and the probe was proved on a stub page in
+> headless Chromium (events, channel messages, calls and answers counted as sent). The first run's message and IPC tables were empty because Tauri
+> 2.12.6 defines `invoke` and `callbacks` read-only and delivers events through the callbacks Map (fixed test first); an attempt at 03:00 lost its CDP
+> connection inside the harness's own probe window, so the tool now saves its counters before it stops the profiler and the retry captured in the gap.
+> The ranked list was approved by the CEO (02:45). Accepted gaps: the profile is an observer (the probe costs 2.2% of one core, the profiler more);
+> the sampler delivered one sample per 0.65 ms, not per 0.2 ms; the batch sizes are the window's processing times, a bound while the thread is busy;
+> `(program)` native time (14% in the first profile, 22% in the second) is not attributed.
 
 ### Task M24-T02b (R): Core probe and the IPC time split
 
@@ -273,7 +299,7 @@ split"). No product code.
 fixtures nor its baseline. The IPC split (M-R2) on T01 and on T02a's soak run. The probe is test-only, on its own branch
 from main, and an ordinary heavy job.
 
-- [ ] **Core probe (M-R1).** An `#[ignore]` test `perf_reads_under_append_load`, run in release like the other probes:
+- [x] **Core probe (M-R1).** An `#[ignore]` test `perf_reads_under_append_load`, run in release like the other probes:
   - 500 sessions in a file database (WAL, as in the app) with every settings block stored once before the run (the cost
     of candidate 9 grows with the number of stored keys, and a fresh database stores almost none), and ten appender
     threads, one per session, appending through `sessions.append_event` at `PERF_RATE` events a second in total (default
@@ -285,7 +311,7 @@ from main, and an ordinary heavy job.
     shows there), and the same with no load (the floor);
   - reading: a core p95 far under 100 ms under load strikes candidates 8 and 9 and moves lane R to candidate 10; a p95
     near or over 100 ms confirms them.
-- [ ] **IPC time split (M-R2).** During a freeze soak, a second CDP client enables the Network domain for 20 s and records
+- [x] **IPC time split (M-R2).** During a freeze soak, a second CDP client enables the Network domain for 20 s and records
   `requestWillBeSent`, `responseReceived` and `loadingFinished` for every `settings_get` and `sessions_list` request.
   Tauri 2.12.6 sends each `invoke` as a `fetch` to its `ipc` protocol (`scripts/ipc-protocol.js` of the crate), so CDP sees
   it.
@@ -301,8 +327,48 @@ from main, and an ordinary heavy job.
     the two observers never overlap.
   - If an invoke does not show in CDP, the fallback is one tracing line per command in a measurement build. That is a
     product change, and the CEO decides first.
-- [ ] **Event rate (M-R3).** The count of `app.emit` calls a second equals T02a's message count at the window unless
+- [x] **Event rate (M-R3).** The count of `app.emit` calls a second equals T02a's message count at the window unless
   "could not emit" appears in the log, so it needs no run of its own.
+
+### Task M24-T02c (U): The fake agent writes unique tool ids
+
+Added after T02a (CEO decision of 02/12 02:52, option 2 of the repeated tool ids).
+
+**The cost it removes.** `docs/reviews/PERF.md`, "M24 profile", section "Why the rows render at every event". The freeze load replays one
+recorded turn for every message of a chat (`AC_FAKE_LOOP`) with the same twenty tool ids (`freeze-tool-0` to `freeze-tool-19`) in every
+turn. `groupIncremental` reads a repeated id as a link back to an earlier turn and groups the whole transcript again, so every row of
+the open chat renders at every event: on the real `group.ts`, 0.1% of the earlier blocks are rebuilt per appended item with unique
+ids and 100% with the load's. No real agent repeats a tool id (Claude's `toolu_…` and Codex's uuid-like ids in the recorded fixtures are
+unique), so this cost belongs to the load's data and not to real use. In the profile: `TurnReceipt`, `ToolRunGroup`, most of `t()`,
+`groupIncremental`, a part of `Tooltip` and of the commit, 20 to 30 points of the main thread.
+
+**What changes.** `crates/ac-core/src/bin/fake_agent.rs` only (its unit tests are in the same file). Under `AC_FAKE_STAMP=1`, which the
+harness already sets, each replay of the turn writes its own tool ids: `freeze-tool-3` becomes `freeze-tool-3-r<replay>` in
+`tool_use.id`, in `tool_result.tool_use_id` and in `tool_result_meta[].id`, so a result still names the call it answers. Any other
+message is written exactly as recorded. Only `fake_agent.rs` and `tools/e2e-soak.mjs` read `AC_FAKE_STAMP`, so no other test changes
+meaning, and `tools/e2e-soak.mjs` stays byte-identical. The number, order and timing of the events of a turn do not change.
+
+**Tests, each marked `// S-RS-11`, red first.** `stamp_gives_every_replay_its_own_tool_ids`, `stamp_keeps_a_result_paired_with_its_call`,
+`stamp_tool_ids_changes_the_ids_and_nothing_else`.
+
+**What it does to the numbers.** The runs taken before it, with the repeated ids (the light run and the profiled soak of 02/12), stay in
+PERF.md as "before: repeated ids". The baseline D is taken after it, on the same app build (main `6de843cb`) with the new
+`fake-agent.exe`, and T01's report states that the load changed, why, and both SHA-256 values.
+
+**Commits.** `test(M24-T02c)` red, `feat(M24-T02c)`, `docs(M24-T02c)`.
+
+- [x] Red: the three tests fail by assertion (`cargo test --release -p ac-core --bin fake-agent`): 02/12 03:49-03:52, exit 101, ids unchanged (`freeze-tool-3` against `-r5`, `-r0`, `-r2`); the three old stamp tests passed.
+- [x] Green: the same command passes (6 of 6); `cargo build --release -p ac-core --bin fake-agent` (2 min 36 s); the new `fake-agent.exe` SHA-256 is `2E9E3AF7FF1F88C5F0B0D49E02A94ADDCDD25117D03022325457E38320BA3132` (before `CA13BFD1977DEADDD9A80E329533D6777FBC9796B947AA3B262CE4A657C3F1F8`). On a tiny fixture with three user messages the new binary writes `freeze-tool-1-r0`, `-r1`, `-r2` (call, result and meta matching each time) and the old one writes `freeze-tool-1` in all three.
+- [x] PERF.md: "before: repeated ids" labels on the light run and the profile; T01's report says the load changed. *Done on the M24-T01 and M24-T02a branches (`docs/reviews/PERF.md`: "The load changed on 02/12" with the before and after table, and the light run labelled).*
+
+> VERIFIED NOTE (02/12/2026, W1; the CEO's review and a FULL gate follow): red at `1617bf29` (the three new tests fail by assertion, exit 101), green at
+> `09112987` (6 of 6; the release fake agent builds in 2 min 36 s). `fake-agent.exe` SHA-256 `2E9E3AF7FF1F88C5F0B0D49E02A94ADDCDD25117D03022325457E38320BA3132`
+> (before `CA13BFD1…F1F8`). Proved on the real binaries with a tiny fixture and three user messages: the new one writes `freeze-tool-1-r0`, `-r1`, `-r2`
+> (call, result and meta matching), the old one `freeze-tool-1` in all three. Only `fake_agent.rs` and `tools/e2e-soak.mjs` read `AC_FAKE_STAMP`, and the
+> harness file is unchanged (SHA-256 `D645E101…2CD298`). TRACEABILITY regenerated (331 requirements, 0 missing, 84 accepted gaps; S-RS-11's accepted-gap
+> line stays, because the budgets are not met). Accepted gaps: `MODE=soak` does not set `AC_FAKE_STAMP`, so its ids are unchanged (whether its fixture
+> repeats them is open); the freeze load is now one a real agent could write, so its numbers are not comparable with the runs of the old load; the user
+> hears about the change in the morning (CEO).
 
 ### Tasks M24-T03 to T09 (U, R): Fix steps
 

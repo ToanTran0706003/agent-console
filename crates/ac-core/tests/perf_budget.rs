@@ -1,14 +1,15 @@
 //! Performance budget probes (docs/reviews/PERF.md). Ignored by default: run with
 //! `cargo test -p ac-core --release --test perf_budget -- --ignored --nocapture --test-threads=1`.
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use ac_core::agents::event::AgentEvent;
 use ac_core::events::RecordingSink;
 use ac_core::files::{find_files, list_dir};
 use ac_core::git::run_git;
-use ac_core::model::{AddMode, AddProjectInput, CreateSessionInput};
+use ac_core::model::{AddMode, AddProjectInput, CreateSessionInput, SettingsPatch};
 use ac_core::sessions::runtime::NoopRuntime;
 use ac_core::testing::{temp_dir, TestDir, TestRepo};
 use ac_core::Core;
@@ -222,4 +223,160 @@ fn perf_seed_app_data() {
         };
         core.sessions.append_event(&s.id, ev).unwrap();
     }
+}
+
+fn env_u64(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+/// p50, p95 and max of a sample in ms (nearest rank), and its size.
+fn spread(mut v: Vec<f64>) -> (f64, f64, f64, usize) {
+    v.sort_by(|a, b| a.total_cmp(b));
+    let rank = |q: f64| v[((q * v.len() as f64).ceil() as usize).clamp(1, v.len()) - 1];
+    (rank(0.50), rank(0.95), *v.last().unwrap(), v.len())
+}
+
+/// What the two IPC commands do in the core, each on its own thread every 250 ms: the soak calls both at once.
+fn probe_reads(core: &Core, run: Duration) -> (Vec<f64>, Vec<f64>) {
+    let end = Instant::now() + run;
+    std::thread::scope(|scope| {
+        let settings = scope.spawn(|| {
+            let mut out = vec![];
+            while Instant::now() < end {
+                let t = Instant::now();
+                let s = core.settings.get().unwrap();
+                let _ = serde_json::to_string(&s).unwrap();
+                out.push(ms(t));
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            out
+        });
+        let list = scope.spawn(|| {
+            let mut out = vec![];
+            while Instant::now() < end {
+                let t = Instant::now();
+                let l = core.sessions.list().unwrap();
+                let _ = serde_json::to_string(&l).unwrap();
+                out.push(ms(t));
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            out
+        });
+        (settings.join().unwrap(), list.join().unwrap())
+    })
+}
+
+/// S-RS-11 (M24-T02b, M-R1): `settings_get` and `sessions_list` timed in the core alone while ten sessions append
+/// events, as under the freeze load. No window and no WebView: whatever the soak's p95 has beyond this is the app's
+/// main thread or the window. Env: PERF_RATE = events a second in total (0 = unpaced; default 500), PERF_SECONDS
+/// (default 60). Run with `--release --test perf_budget -- --ignored --nocapture --test-threads=1`.
+#[test]
+#[ignore]
+fn perf_reads_under_append_load() {
+    let (_d, _f, core, project) = folder_core();
+    // Every settings block stored once, as after a user changed each: the decode cost grows with the stored keys.
+    let all = serde_json::to_value(core.settings.get().unwrap()).unwrap();
+    let mut stored = 0;
+    for (key, value) in all.as_object().unwrap() {
+        let mut one = serde_json::Map::new();
+        one.insert(key.clone(), value.clone());
+        let one = serde_json::Value::Object(one);
+        if let Ok(patch) = serde_json::from_value::<SettingsPatch>(one) {
+            if patch != SettingsPatch::default() && core.settings.set(patch).is_ok() {
+                stored += 1;
+            }
+        }
+    }
+    let mut busy = vec![];
+    for i in 0..500 {
+        let s = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.clone(),
+                name: Some(format!("s{i}")),
+                ..Default::default()
+            })
+            .unwrap();
+        if i < 10 {
+            busy.push(s.id);
+        }
+    }
+    let rate = env_u64("PERF_RATE", 500);
+    let seconds = env_u64("PERF_SECONDS", 60);
+
+    let (floor_settings, floor_list) = probe_reads(&core, Duration::from_secs(5));
+
+    let stop = AtomicBool::new(false);
+    let appended = AtomicU64::new(0);
+    let longest = Mutex::new(0f64);
+    let started = Instant::now();
+    let appenders = busy.len() as f64;
+    let (load_settings, load_list) = std::thread::scope(|scope| {
+        for id in &busy {
+            let (stop, appended, longest, core) = (&stop, &appended, &longest, &core);
+            scope.spawn(move || {
+                // Each session takes its share of the rate; deadlines, so a slow append is not paid twice.
+                let gap = (rate > 0).then(|| Duration::from_secs_f64(appenders / rate as f64));
+                let mut next = Instant::now();
+                let mut n = 0u64;
+                while !stop.load(Ordering::Relaxed) {
+                    let ev = match n % 3 {
+                        0 => AgentEvent::ToolStarted {
+                            id: format!("t{n}"),
+                            name: "Read".into(),
+                            input: serde_json::json!({ "file_path": "src/lib.rs" }),
+                        },
+                        1 => AgentEvent::ToolFinished {
+                            id: format!("t{}", n - 1),
+                            ok: true,
+                            output_preview: "line ".repeat(40),
+                        },
+                        _ => AgentEvent::AssistantText {
+                            id: format!("a{n}"),
+                            text: "lorem ipsum dolor sit amet ".repeat(8),
+                        },
+                    };
+                    let t = Instant::now();
+                    core.sessions.append_event(id, ev).unwrap();
+                    let took = ms(t);
+                    {
+                        let mut worst = longest.lock().unwrap();
+                        if took > *worst {
+                            *worst = took;
+                        }
+                    }
+                    appended.fetch_add(1, Ordering::Relaxed);
+                    n += 1;
+                    if let Some(gap) = gap {
+                        next += gap;
+                        if let Some(wait) = next.checked_duration_since(Instant::now()) {
+                            std::thread::sleep(wait);
+                        }
+                    }
+                }
+            });
+        }
+        let r = probe_reads(&core, Duration::from_secs(seconds));
+        stop.store(true, Ordering::Relaxed);
+        r
+    });
+    let reached = appended.load(Ordering::Relaxed) as f64 / started.elapsed().as_secs_f64();
+
+    println!("PERF M-R1 settings blocks stored: {stored}");
+    for (label, v) in [
+        ("floor settings_get", floor_settings),
+        ("floor sessions_list", floor_list),
+        ("load settings_get", load_settings),
+        ("load sessions_list", load_list),
+    ] {
+        let (p50, p95, max, n) = spread(v);
+        println!("PERF M-R1 {label}: p50 {p50:.1} ms, p95 {p95:.1} ms, max {max:.1} ms (n {n})");
+    }
+    println!(
+        "PERF M-R1 appends: asked {rate}/s, reached {reached:.0}/s, longest {:.1} ms",
+        *longest.lock().unwrap()
+    );
 }
