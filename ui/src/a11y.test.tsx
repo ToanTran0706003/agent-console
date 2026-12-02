@@ -444,6 +444,25 @@ describe("colour contrast, computed from tokens.css", () => {
     });
     expect(low).toEqual([]);
   });
+
+  // Accepted gap, S-GL-9 (WCAG 1.4.11): a session's state glyph is a mark on the selected card (--selection-fill) and the selected tab (--tab-on), and five of its colours
+  // are a little under 3:1 there. No rule cures it: only the values of the two fills can, which is a design call. The numbers are pinned, so a token edit that moves them
+  // (better or worse) fails here and the list is redone.
+  const GLYPH_INKS = ["--agent-working", "--agent-question", "--status-success", "--destructive", "--agent-sleeping"];
+  const ACCEPTED_GLYPHS = {
+    light: ["--agent-question on --selection-fill: 2.81:1", "--agent-sleeping on --selection-fill: 2.82:1"],
+    dark: ["--destructive on --selection-fill: 2.74:1", "--agent-sleeping on --selection-fill: 2.36:1", "--agent-sleeping on --tab-on: 2.94:1"],
+  };
+  it.each(["light", "dark"] as const)("the state glyphs on a selected card and tab are under 3:1 only where accepted: %s", theme => {
+    const vars = themeTokens(theme);
+    const low = GLYPH_INKS.flatMap(fg =>
+      ["--selection-fill", "--tab-on"]
+        .map(bg => [bg, contrast(fg, bg, vars)] as const)
+        .filter(([, ratio]) => ratio < 3)
+        .map(([bg, ratio]) => `${fg} on ${bg}: ${ratio.toFixed(2)}:1`),
+    );
+    expect(low).toEqual(ACCEPTED_GLYPHS[theme]);
+  });
 });
 
 // S-GL-9
