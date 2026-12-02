@@ -12,8 +12,69 @@ import layout from "./layout.css?raw";
 import sidebar from "../features/sidebar/sidebar.css?raw";
 import titlebar from "./titlebar.css?raw";
 import cards from "../features/sidebar/cards.css?raw";
+import tabs from "../features/tabs/tabs.css?raw";
+import statusbar from "../features/statusbar/statusbar.css?raw";
+import needs from "../features/needs/needs.css?raw";
+import palette from "../features/palette/palette.css?raw";
+import settings from "../features/settings/settings.css?raw";
 
 afterEach(() => vi.unstubAllGlobals());
+
+// S-VI-19
+test("sidebar_spans_the_window_height_and_shows_the_logo", async () => {
+  renderWithApi(<App />);
+  const nav = await screen.findByRole("navigation", { name: "Thanh bên" });
+  expect(nav.querySelector(".sidebar-top")).toHaveTextContent("Termplex");
+  expect(nav.querySelector(".sidebar-top")).toHaveAttribute("data-tauri-drag-region");
+  expect(sidebar).toMatch(/\.sidebar\s*\{[^}]*grid-row:\s*1\s*\/\s*-1/);
+  expect(sidebar).not.toMatch(/\.sidebar\s*\{[^}]*border-right:\s*1px/);
+});
+
+// S-SH-1, S-VI-19
+test("title_bar_has_no_brand_and_starts_after_the_sidebar", async () => {
+  renderWithApi(<App />);
+  expect((await screen.findByRole("banner")).querySelector(".brand")).toBeNull();
+  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*grid-column:\s*2\s*\/\s*-1/);
+  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*padding-left:\s*8px/);
+});
+
+// S-VI-19, S-SH-4
+test("tabs_are_28px_pills_selected_is_raised", () => {
+  expect(tabs).toMatch(/\.session-tab\s*\{[^}]*height:\s*28px/);
+  expect(tabs).toMatch(/\.session-tab\s*\{[^}]*border-radius:\s*8px/);
+  expect(tabs).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*0 1 186px[^}]*min-width:\s*120px/);
+  expect(tabs).toMatch(/\.session-tab\.selected\s*\{[^}]*background:\s*var\(--tab-on\)[^}]*box-shadow:\s*var\(--tab-shadow\)/);
+  expect(tabs).not.toContain("inset 0 -2px");
+});
+
+// S-VI-4
+test("selected_row_is_a_fill_without_a_mark", () => {
+  expect(cards).not.toContain(".session-selection-mark");
+  expect(cards).toMatch(/\.ns\.on\s*\{[^}]*background:\s*var\(--selection-fill\)[^}]*font-weight:\s*400/);
+  expect(palette).not.toContain(".palette-mark");
+  expect(palette).toMatch(/\.palette-row\[aria-selected="true"\][^{]*\{[^}]*background:\s*var\(--selection-fill\)/);
+  expect(settings).not.toContain('content: "›"');
+  expect(settings).toMatch(/\.settings-nav-item\[aria-current="page"\]\s*\{[^}]*background:\s*var\(--selection-fill\)/);
+});
+
+// S-VI-6
+test("status_bar_uses_the_data_font_and_a_needs_pill", () => {
+  expect(statusbar).toMatch(/\.statusbar\s*\{[^}]*grid-column:\s*2\s*\/\s*-1/);
+  expect(statusbar).toMatch(/\.statusbar\s*\{[^}]*font:\s*400 11px\/16px var\(--font-data\)/);
+  expect(statusbar).toMatch(/\.statusbar\s*\{[^}]*padding-left:\s*16px/);
+  expect(needs).toMatch(/\.needs-trigger\s*\{[^}]*height:\s*20px/);
+  expect(needs).toMatch(/\.needs-trigger\s*\{[^}]*border-radius:\s*10px/);
+  expect(needs).toMatch(/\.needs-trigger\s*\{[^}]*background:\s*var\(--need-fill\)/);
+});
+
+// S-VI-19
+test("main_is_a_sheet_with_a_rounded_corner", () => {
+  expect(layout).toMatch(/\.main\s*\{[^}]*border-top-left-radius:\s*var\(--radius-menu\)/);
+  expect(layout).toMatch(/\.main\s*\{[^}]*border-top:\s*1px solid var\(--panel-line\)/);
+  expect(layout).toMatch(/\.main\s*\{[^}]*border-left:\s*1px solid var\(--panel-line\)/);
+  expect(layout).toMatch(/\.details\s*\{[^}]*border-top:\s*1px solid var\(--panel-line\)/);
+  expect(layout).toContain("top: 88px");
+});
 
 // S-SH-1, S-GL-1: D4 moves language to Settings and the palette.
 test("P3 titlebar removes language buttons and palette names the target language", async () => {

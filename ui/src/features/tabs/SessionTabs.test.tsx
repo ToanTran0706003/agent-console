@@ -105,7 +105,7 @@ test("strip_is_a_tablist_with_one_tab_stop_and_manual_activation", async () => {
   expect(tabs()[0]).toHaveAttribute("tabindex", "0");
 });
 
-// S-SH-4: 120-220 px, then the strip scrolls; the selected tab stays in view
+// S-SH-4: 120-186 px, then the strip scrolls; the selected tab stays in view
 test("many_tabs_shrink_then_scroll_and_keep_the_selected_one_in_view", async () => {
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
@@ -119,8 +119,8 @@ test("many_tabs_shrink_then_scroll_and_keep_the_selected_one_in_view", async () 
   scroll.mockClear();
   open(ids[2]!);
   expect(scroll).toHaveBeenCalledWith({ inline: "nearest", block: "nearest" });
-  // a tab is 220 px wide, shrinks to 120 px, and then the strip scrolls sideways (no wrapping, no scrollbar)
-  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*flex:\s*0 1 220px[^}]*min-width:\s*120px[^}]*max-width:\s*220px/);
+  // a tab is 186 px wide, shrinks to 120 px, and then the strip scrolls sideways (no wrapping, no scrollbar)
+  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*flex:\s*0 1 186px[^}]*min-width:\s*120px[^}]*max-width:\s*186px/);
   expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*overflow-x:\s*auto/);
   expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*scrollbar-width:\s*none/);
 });
