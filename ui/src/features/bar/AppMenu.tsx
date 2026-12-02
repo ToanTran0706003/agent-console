@@ -13,7 +13,7 @@ export function AppMenu() {
   useSettings(s => s.settings?.shortcuts.bindings);
   const items: MenuItem[] = [];
   let group: number | undefined;
-  for (const action of appActions(t)) {
+  for (const action of appActions(t).sort((a, b) => (a.menuGroup ?? Infinity) - (b.menuGroup ?? Infinity))) {
     if (action.menuGroup === undefined) continue;
     if (group !== undefined && group !== action.menuGroup) items.push({ kind: "sep" });
     group = action.menuGroup;

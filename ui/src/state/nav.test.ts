@@ -1,16 +1,19 @@
-import { beforeEach, expect, test } from "vitest";
-import { useNav } from "./nav";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { subscribeNav, useNav } from "./nav";
 import { useTabs } from "./tabs";
 import { useSessions } from "./sessions";
 import { FakeApi } from "../ipc/fake";
 
+let off: () => void;
 beforeEach(async () => {
+  off = subscribeNav();
   useNav.getState().reset();
   useTabs.getState().reset();
   await useSessions.getState().load(new FakeApi());
   useSessions.getState().upsert({ ...useSessions.getState().byId["s-run"]!, id: "other" });
   for (const id of ["s-run", "s-wait", "s-a1"]) useTabs.getState().open(id);
 });
+afterEach(() => off());
 const visit = (...ids: string[]) => ids.forEach(id => useNav.getState().push(id));
 
 // S-SH-5

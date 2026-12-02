@@ -12,6 +12,7 @@ import { subscribeUsage } from "./usage";
 import { subscribeLedger } from "./ledger";
 import { useLedgerEdits } from "./ledgerEdits";
 import { useCommands } from "./commands";
+import { subscribeNav } from "./nav";
 
 /**
  * The one place where stores subscribe to core events (ARCHITECTURE §9). `App` calls it once in an effect and
@@ -78,6 +79,7 @@ export function wireStores(api: Api): () => void {
     }
   };
   const offs = [
+    subscribeNav(),
     api.on("ui-ping", seq => void api.uiPong(seq).catch(() => {})),
     api.on("window-resync", () => void resync()),
     api.on("session-removed", ({ id }) => {

@@ -45,6 +45,9 @@ function prune() {
   });
   if (kept.length !== history.length) useNav.setState(snapshot(kept, nextCursor));
 }
-useTabs.subscribe(prune);
-useSessions.subscribe(prune);
+// Wire after module initialization: tabs imports flash/i18n, which imports ui and this store.
+export function subscribeNav() {
+  const offs = [useTabs.subscribe(prune), useSessions.subscribe(prune)];
+  return () => offs.forEach(off => off());
+}
 resetters.push(() => useNav.getState().reset());

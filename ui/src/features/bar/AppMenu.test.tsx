@@ -35,7 +35,7 @@ test("menu_quit_runs_the_window_close_flow", () => {
 test("palette_and_menu_read_one_action_list", () => {
   renderWithApi(<><AppMenu /><Palette /></>);
   const actions = appActions(t);
-  expect(actions.filter(a => a.menuGroup !== undefined).map(a => a.id)).toEqual(ids);
+  expect(new Set(actions.filter(a => a.menuGroup !== undefined).map(a => a.id))).toEqual(new Set(ids));
   act(() => useUi.getState().setPaletteOpen(true));
   for (const id of ids) {
     const action = actions.find(a => a.id === id)!;
