@@ -187,7 +187,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
         <div id={listId} role="listbox" aria-label={title} className="palette-list">
           {groups.map(group => (
             <div key={group.id} role="group" aria-label={group.label}>
-              {!filesMode && <div className="palette-heading" aria-hidden="true">{group.label}</div>}
+              {!filesMode && <div className="palette-heading section-label" aria-hidden="true">{group.label}</div>}
               {group.items.map(item => {
                 const i = next++;
                 const session = byId.get(item.id);
@@ -195,7 +195,6 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
                   <div key={item.id} id={`${id}-option-${i}`} role="option" aria-selected={i === index} aria-label={[item.title, item.sub, item.badge].filter(Boolean).join(" · ")} title={item.status ? item.badge : undefined}
                     className="palette-row" ref={i === index ? row : undefined}
                     onMouseEnter={() => setSelected(i)} onMouseMove={() => setSelected(i)} onMouseDown={e => e.preventDefault()} onClick={() => run(item)}>
-                    <span className="palette-mark" aria-hidden="true" data-selected={i === index}>›</span>
                     {item.status ? <StateGlyph visual={session?.visual ?? "idle"} /> : <Icon name={item.icon ?? "search"} />}
                     <span className="palette-text"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
                     {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "sessions" || group.id === "recent" || group.id === "session-contents" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : group.id === "settings" ? t("sidebar.settings") : t("palette.action")}</span>}

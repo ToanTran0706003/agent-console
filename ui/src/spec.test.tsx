@@ -92,14 +92,16 @@ describe("the stylesheets", () => {
 });
 
 describe("the window", () => {
-  it("S-SH-1 has a 40 px bar to drag by: the logo, the session tabs, new session, the Command button and the three window buttons", async () => {
+  it("S-SH-1 has a 40 px bar to drag by: session tabs, new session, Command and window buttons", async () => {
     renderWithApi(<App />);
     await screen.findByText("Xem song song");
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
     const bar = screen.getByRole("banner");
     expect(bar).toHaveAttribute("data-tauri-drag-region");
     // M20-T27: the logo is a glyph (the name stays in the window title); the search field became the Command button
-    expect(bar.querySelector(".brand")).toHaveTextContent("›");
+    // S-VI-19: the logo now belongs to the sidebar's full-height chrome.
+    expect(bar.querySelector(".brand")).toBeNull();
+    expect(document.querySelector(".sidebar-top .logo")).toHaveTextContent("›");
     expect(bar).not.toHaveTextContent("Termplex");
     expect(bar.querySelector(".tb-command kbd")).toHaveTextContent("Ctrl+K");
     expect(bar.querySelector(".gsearch")).toBeNull();
