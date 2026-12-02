@@ -6,6 +6,11 @@ import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { DetailsPane } from "./DetailsPane";
 import css from "./details.css?raw";
+import changes from "../changes/changes.css?raw";
+import files from "../files/files.css?raw";
+import hosts from "../hosts/host-panel.css?raw";
+import shortcuts from "../settings/panes/shortcuts/shortcuts.css?raw";
+import projects from "../projects/addProject.css?raw";
 
 test("details_opens_on_changes", async () => {
   const { api } = renderWithApi(<DetailsPane sessionId="s-run" />);
@@ -29,5 +34,16 @@ test("details_tabs_are_a_centred_segmented_control", () => {
   expect(css).toMatch(/\.dt-tabs\s*\{[^}]*justify-content:\s*center/);
   expect(css).toMatch(/\.dt-tabs\s*\{[^}]*height:\s*48px/);
   expect(css).toMatch(/\.dt-tabs[^{}]*aria-selected="true"[^{}]*\{[^}]*background:\s*var\(--segment-on\)/);
-  expect(css).toContain("var(--shadow-segment)");
+  expect(css).toContain("var(--tab-shadow)");
+});
+
+// S-VI-3
+test("data_paths_and_branches_use_the_data_font", () => {
+  for (const [sheet, selector] of [[css, ".dt-value.dt-mono, .dt-path code"], [changes, ".chg-branch"], [changes, ".chg-ab"], [files, ".fv-path"], [files, ".iv-level"], [hosts, ".disk-path"], [shortcuts, ".shortcuts-file-path"], [projects, ".ap-repos li"]]) {
+    const rule = sheet!.slice(sheet!.indexOf(selector!) + selector!.length).match(/^\s*\{([^}]*)\}/)?.[1];
+    expect(rule, selector).toContain("var(--font-data)");
+    expect(rule, selector).toContain("tabular-nums");
+  }
+  expect(files).toMatch(/\.fv-code\s*\{[^}]*var\(--font-mono\)/);
+  expect(changes).toMatch(/\.dlines\s*\{[^}]*var\(--font-mono\)/);
 });

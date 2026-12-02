@@ -109,6 +109,11 @@ test("reboot_banner_keeps_its_plate_outside_the_prompt_line", () => {
 test("prompt_line_has_one_rule_above_and_below", () => {
   expect(css).toMatch(/\.term-line\s*>\s*\.prompt-line\s*\{\s*border-top:\s*1px solid var\(--border\);\s*border-bottom:\s*0;/);
 });
+// S-VI-3, S-VI-7
+test("terminal_footer_joins_the_terminal_surface", () => {
+  expect(css).toMatch(/\.term-line\s*\{[^}]*background:\s*var\(--terminal-bg\)/);
+  expect(css).toMatch(/\.term-line-note\s*\{[^}]*font:\s*400 11px\/16px var\(--font-data\)/);
+});
 // S-VI-7
 test("terminal_follows_the_theme", () => {
   expect(css).toContain("background: var(--terminal-bg)");
