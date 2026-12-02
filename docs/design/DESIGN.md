@@ -33,6 +33,7 @@ and colour blindness.
 
 The logo; the selected row (sidebar session, settings nav, palette option, split pane); the user's prompt in the
 transcript; the composer caret. Focus is shown by the ring, not by "›".
+Settings paths in text use " > " with spaces, following Windows and Apple help.
 
 ## Type (S-VI-3)
 

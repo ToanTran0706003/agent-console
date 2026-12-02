@@ -145,7 +145,7 @@ it("copy-only quick terminal uses the existing panel terminal", async () => {
 // S-OPS-2
 it("stopped WSL does not run a check or start a distro", async () => {
   const { check, install } = await setup(api => { api.seed.monitorSnapshots.find(h => h.host_id === "wsl:Ubuntu")!.state = "stopped"; }, false);
-  expect(await screen.findByText("Khởi động distro trước (Cài đặt › Máy › WSL)")).toBeVisible();
+  expect(await screen.findByText("Khởi động distro trước (Cài đặt > Máy > WSL)")).toBeVisible();
   expect(check).not.toHaveBeenCalled();
   expect(install).not.toHaveBeenCalled();
 });
