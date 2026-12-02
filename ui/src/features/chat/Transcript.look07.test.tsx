@@ -70,9 +70,17 @@ test("receipt_formats_vi_numbers", () => {
 });
 
 // S-VI-4, S-CH-2
-test("user_prompt_is_a_block_with_the_mark", () => {
+test("user_message_is_a_right_bubble_without_mark", () => {
   const { container } = renderWithApi(<MessageBubble side="mine" text="Ẫ Ỡ Ặ long prompt" first last />);
-  expect(container.querySelector('.prompt-mark[aria-hidden="true"]')).toHaveTextContent("›");
+  expect(container.querySelector(".prompt-mark")).toBeNull();
+  expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content:\s*flex-end/);
+  const bubble = /\.tr-row\.mine \.bub\s*\{([^}]*)\}/.exec(chatCss)?.[1] ?? "";
+  expect(bubble).toMatch(/width:\s*fit-content/);
+  expect(bubble).toMatch(/max-width:\s*78%/);
+  expect(bubble).toMatch(/border-radius:\s*var\(--radius-bubble\)/);
+  expect(bubble).toMatch(/padding:\s*10px 16px/);
+  expect(bubble).toMatch(/background:\s*var\(--chat-user-bg\)/);
+  expect(bubble).toMatch(/border:\s*(?:0|none)/);
   expect(screen.getByText("Ẫ Ỡ Ặ long prompt")).toBeInTheDocument();
 });
 
@@ -102,4 +110,13 @@ test.each(["light", "dark"] as const)("pending_prompt_stays_readable_%s", theme 
   };
   const [hi, lo] = [fade("muted-foreground"), fade("card")].sort((a, b) => b - a);
   expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(4.5);
+});
+
+// S-VI-3
+test("receipt_uses_tabular_data_font", () => {
+  const { container } = renderWithApi(<TurnReceipt block={receipt()} />);
+  expect(container.querySelector(".turn-receipt")).toHaveTextContent("Turn complete");
+  const receiptStyle = /\.turn-receipt\s*\{([^}]*)\}/.exec(chatCss)?.[1] ?? "";
+  expect(receiptStyle).toMatch(/font:\s*400 11px\/20px var\(--font-data\)/);
+  expect(receiptStyle).toMatch(/font-variant-numeric:\s*tabular-nums/);
 });

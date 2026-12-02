@@ -216,3 +216,20 @@ test("context at 80 percent warns, shows estimated cost, and offers compact", as
   await user.click(within(screen.getByRole("menu", { name: "Context" })).getByRole("menuitem", { name: "Compact now" }));
   expect(api.calls.filter(c => c.name === "sessionCompact")).toHaveLength(1);
 });
+
+// S-VI-19
+test("menu_chips_show_an_up_down_chevron", async () => {
+  setLanguage("en");
+  const { container, api } = renderWithApi(<Controls />);
+  await act(() => useSessions.getState().load(api));
+  for (const kind of ["mode", "model", "effort", "context"]) {
+    const chip = container.querySelector(`.cchip-${kind}`)!;
+    expect(chip).toHaveAttribute("aria-haspopup", "menu");
+    const chevron = chip.querySelector("svg:last-child");
+    expect(chevron).toHaveAttribute("width", "12");
+    expect(chevron?.querySelectorAll("path")).toHaveLength(2);
+  }
+  expect(toolbarCss).toMatch(/\.ctools \.cchip\s*\{[^}]*height:\s*24px/);
+  expect(toolbarCss).toMatch(/\.cchip\s*\{[^}]*border-radius:\s*8px/);
+  expect(toolbarCss).toMatch(/\.cchip\s*\{[^}]*background:\s*var\(--fill\)/);
+});
