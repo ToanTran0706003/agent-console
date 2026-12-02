@@ -130,7 +130,7 @@ test("P3 narrow windows collapse automatically, explicit expansion stays pinned 
   await screen.findByRole("banner");
   expect(document.querySelector(".app")).toHaveClass("sidebar-collapsed");
   expect(api.calls.filter(c => c.name === "settingsSet")).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: "Mở rộng" }));
+  await user.click(within(screen.getByRole("navigation", { name: "Thanh bên" })).getByRole("button", { name: "Mở rộng" }));
   expect(document.querySelector(".app")).not.toHaveClass("sidebar-collapsed");
   act(() => { narrow = false; listeners.forEach(fn => fn()); });
   act(() => { narrow = true; listeners.forEach(fn => fn()); });

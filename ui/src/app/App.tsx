@@ -34,6 +34,7 @@ import { flash, Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { useTabKeys } from "../features/tabs/tabKeys";
+import { useNavKeys } from "../features/bar/NavButtons";
 import { TitleBar } from "./TitleBar";
 import { openCreateForOpenSession } from "./newSession";
 import { useSessionKeys } from "./sessionKeys";
@@ -54,6 +55,7 @@ export default function App() {
 }
 
 function AppBody() {
+  useNavKeys();
   const api = useApi();
   const theme = useUi(s => s.theme);
   const language = useUi(s => s.language);
