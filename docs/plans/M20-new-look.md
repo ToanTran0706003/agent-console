@@ -2817,6 +2817,8 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 
 ### Task M20-T29 (U): Mac look, foundation (tokens, Inter, controls, rules)
 
+> NOTE (CEO review T29 r1): `.btn-default` is this codebase's primary variant and keeps `--primary`; the `--fill` rule covers secondary and text ghost buttons. The shared segmented selected tile also covers `aria-checked="true"` radios (CEO 02/12/2026 16:09).
+
 **Files:**
 - Tokens: `ui/src/styles/tokens.css`, `ui/src/styles/tokens.test.ts`.
 - Fonts:
