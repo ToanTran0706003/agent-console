@@ -42,10 +42,10 @@ test("kbd_and_badge_use_the_interface_font", () => {
 });
 
 // S-VI-3
-test("ghost_and_default_buttons_are_filled", () => {
-  render(<>{["default", "secondary", "ghost"].map(variant => <button key={variant} className={`btn btn-${variant}`}>{variant}</button>)}
+test("ghost_and_secondary_buttons_are_filled", () => {
+  render(<>{["secondary", "ghost"].map(variant => <button key={variant} className={`btn btn-${variant}`}>{variant}</button>)}
     <span data-testid="fill" style={{ background: "var(--fill)" }} /></>);
-  for (const name of ["default", "secondary", "ghost"]) {
+  for (const name of ["secondary", "ghost"]) {
     const style = getComputedStyle(screen.getByRole("button", { name }));
     expect(style.backgroundColor).toBe(getComputedStyle(screen.getByTestId("fill")).backgroundColor);
     expect(style.fontWeight).toBe("400");
@@ -54,11 +54,23 @@ test("ghost_and_default_buttons_are_filled", () => {
 });
 
 // S-VI-3
+test("default_button_stays_primary", () => {
+  render(<><button className="btn btn-default">Send</button><span data-testid="primary" style={{ background: "var(--primary)", color: "var(--primary-foreground)" }} /></>);
+  const style = getComputedStyle(screen.getByRole("button", { name: "Send" }));
+  const primary = getComputedStyle(screen.getByTestId("primary"));
+  expect(style.backgroundColor).toBe(primary.backgroundColor);
+  expect(style.color).toBe(primary.color);
+  expect(style.fontWeight).toBe("500");
+  expect(style.boxShadow).toBe("none");
+  expect(css).not.toMatch(/\.btn-default:(?:hover|active)\s*\{/);
+});
+
+// S-VI-19: shared selected tile also covers settings radios (CEO16:09).
 test("segmented_selected_item_is_raised", () => {
-  render(<><div className="segmented"><button aria-selected="true">Selected</button><button aria-pressed="true">Pressed</button><button>Other</button></div>
+  render(<><div className="segmented"><button aria-selected="true">Selected</button><button aria-pressed="true">Pressed</button><button role="radio" aria-checked="true">Checked</button><button>Other</button></div>
     <span data-testid="raised" style={{ background: "var(--segment-on)", boxShadow: "var(--tab-shadow)" }} /></>);
-  for (const name of ["Selected", "Pressed"]) {
-    const style = getComputedStyle(screen.getByRole("button", { name }));
+  for (const [role, name] of [["button", "Selected"], ["button", "Pressed"], ["radio", "Checked"]]) {
+    const style = getComputedStyle(screen.getByRole(role!, { name }));
     expect(style.backgroundColor).toBe(getComputedStyle(screen.getByTestId("raised")).backgroundColor);
     expect(style.boxShadow).toBe(getComputedStyle(screen.getByTestId("raised")).boxShadow);
     expect(style.fontWeight).toBe("500");
@@ -138,7 +150,7 @@ test.each(["light", "dark"])("%s: S-VI-3_primary_500_neutral_400", theme => {
   document.documentElement.dataset.theme = theme;
   render(<>{["", "btn-default", "btn-primary", "btn-ghost", "btn-outline", "btn-secondary", "btn-destructive", "btn-link"].map(variant => <button key={variant} className={`btn ${variant}`}>{variant || "primary"}</button>)}</>);
   for (const name of ["primary", "btn-default", "btn-primary", "btn-ghost", "btn-outline", "btn-secondary", "btn-destructive", "btn-link"]) {
-    expect(getComputedStyle(screen.getByRole("button", { name })).fontWeight, name).toBe(["btn-default", "btn-ghost", "btn-secondary"].includes(name) ? "400" : "500");
+    expect(getComputedStyle(screen.getByRole("button", { name })).fontWeight, name).toBe(["btn-ghost", "btn-secondary"].includes(name) ? "400" : "500");
   }
 });
 
