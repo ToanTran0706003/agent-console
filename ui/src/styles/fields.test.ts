@@ -10,6 +10,15 @@ function declarations(css: string, selector: string) {
     .map(block => Object.fromEntries([...block[2]!.matchAll(/([\w-]+)\s*:\s*([^;]+);?/g)].map(match => [match[1]!, match[2]!.trim()]))));
 }
 
+// S-VI-3
+test("search_field_is_filled_without_border", () => {
+  for (const selector of ['.input[type="search"]', ".input-compact"]) {
+    expect(declarations(primitives, selector), selector).toMatchObject({
+      "background-color": "var(--field)", "border-color": "transparent", height: "var(--h-field-compact)",
+    });
+  }
+});
+
 // S-VI-1, S-VI-3: ordinary form density changes without clipping Vietnamese capitals or resizing compact fields.
 test("fields_are_inset_and_32px", () => {
   expect(tokens).toMatch(/--h-field:\s*32px\s*;/);

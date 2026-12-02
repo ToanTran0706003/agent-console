@@ -24,6 +24,47 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
+// S-VI-3, S-GL-11
+test("section_label_is_sentence_case_semibold_sans", () => {
+  render(<div className="section-label">Ứng dụng</div>);
+  const style = getComputedStyle(screen.getByText("Ứng dụng"));
+  expect(style.fontFamily).toContain("Inter");
+  expect(style.fontWeight).toBe("600");
+  expect(style.textTransform).toBe("none");
+  expect(css).toMatch(/\.section-label\s*\{[^}]*letter-spacing:\s*0?\.005em/);
+});
+
+// S-VI-3
+test("kbd_and_badge_use_the_interface_font", () => {
+  render(<><kbd className="kbd">Ctrl</kbd><span className="badge">Bundled</span></>);
+  for (const name of ["Ctrl", "Bundled"]) expect(getComputedStyle(screen.getByText(name)).fontFamily).toContain("Inter");
+  expect(getComputedStyle(screen.getByText("Bundled")).fontSize).toBe("10px");
+});
+
+// S-VI-3
+test("ghost_and_default_buttons_are_filled", () => {
+  render(<>{["default", "secondary", "ghost"].map(variant => <button key={variant} className={`btn btn-${variant}`}>{variant}</button>)}
+    <span data-testid="fill" style={{ background: "var(--fill)" }} /></>);
+  for (const name of ["default", "secondary", "ghost"]) {
+    const style = getComputedStyle(screen.getByRole("button", { name }));
+    expect(style.backgroundColor).toBe(getComputedStyle(screen.getByTestId("fill")).backgroundColor);
+    expect(style.fontWeight).toBe("400");
+    expect(style.borderTopColor).toBe("rgba(0, 0, 0, 0)");
+  }
+});
+
+// S-VI-3
+test("segmented_selected_item_is_raised", () => {
+  render(<><div className="segmented"><button aria-selected="true">Selected</button><button aria-pressed="true">Pressed</button><button>Other</button></div>
+    <span data-testid="raised" style={{ background: "var(--segment-on)", boxShadow: "var(--tab-shadow)" }} /></>);
+  for (const name of ["Selected", "Pressed"]) {
+    const style = getComputedStyle(screen.getByRole("button", { name }));
+    expect(style.backgroundColor).toBe(getComputedStyle(screen.getByTestId("raised")).backgroundColor);
+    expect(style.boxShadow).toBe(getComputedStyle(screen.getByTestId("raised")).boxShadow);
+    expect(style.fontWeight).toBe("500");
+  }
+});
+
 test.each(["light", "dark"])("%s: primitive sizes, focus and disabled states are computed from the theme", theme => {
   document.documentElement.dataset.theme = theme;
   render(<>

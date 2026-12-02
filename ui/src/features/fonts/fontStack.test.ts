@@ -2,6 +2,13 @@ import { afterEach, expect, test, vi } from "vitest";
 import { BUNDLED, fontStack, groupFonts, preloadBundledFonts, rowHeightPx } from "./fontStack";
 
 // S-VI-17
+test("bundled_ui_font_is_inter", () => {
+  expect(BUNDLED.ui).toBe("Inter");
+  expect(fontStack("", "ui")).toBe('"Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif');
+  expect(groupFonts([], "ui", false, "").full[0]?.family).toBe("Inter");
+});
+
+// S-VI-17
  test("font_stack_appends_bundled_once", () => {
   expect(BUNDLED).toEqual({ terminal: "JetBrains Mono", ui: "Geist" });
   expect(fontStack("Cascadia Mono, Consolas, monospace", "terminal")).toBe('"Cascadia Mono", "Consolas", "JetBrains Mono", monospace');

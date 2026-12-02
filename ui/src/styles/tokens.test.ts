@@ -18,6 +18,61 @@ const themes = {
   dark: Object.assign({}, ...blocks.filter(m => m[1]!.includes(":root") || m[1]!.includes('data-theme="dark"')).map(m => declarations(m[2]!))) as Record<string, string>,
 };
 
+// S-VI-3, S-VI-19: Appendix G; terminal tokens belong to T32.
+const macTokens: Record<string, [string, string]> = {
+  background: ["#1d1e21", "#ffffff"], chrome: ["#2a2b2f", "#e8e8eb"], sidebar: ["#2a2b2f", "#e8e8eb"],
+  card: ["#242528", "#f7f7f8"], popover: ["#2a2b2f", "#ffffff"], "dialog-surface": ["#2a2b2f", "#ffffff"],
+  "code-surface": ["#26272b", "#f5f5f7"], foreground: ["#dcdcdf", "#242427"],
+  "card-foreground": ["#dcdcdf", "#242427"], "popover-foreground": ["#dcdcdf", "#242427"], "sidebar-foreground": ["#dcdcdf", "#242427"],
+  "muted-foreground": ["#a1a3a9", "#55575e"], "meta-foreground": ["#9597a0", "#66686f"],
+  border: ["#303236", "#e4e4e7"], "sidebar-border": ["#303236", "#e4e4e7"], "menu-border": ["#303236", "#e4e4e7"],
+  "dialog-border": ["#303236", "#e4e4e7"], "split-divider": ["#303236", "#e4e4e7"],
+  "panel-line": ["#36383d", "#d6d6db"], input: ["#3d3f45", "#cfd0d6"],
+  fill: ["#36383d", "#dcdce1"], secondary: ["#36383d", "#dcdce1"], muted: ["#36383d", "#dcdce1"], accent: ["#36383d", "#dcdce1"], "hover-fill": ["#36383d", "#dcdce1"],
+  "sidebar-accent": ["rgb(255 255 255 / 0.06)", "rgb(0 0 0 / 0.05)"], field: ["#35373c", "#dcdce0"], "field-raised": ["#26272b", "#f4f4f6"],
+  "selection-fill": ["#324e59", "#c9d7de"], "tab-on": ["#3a3c41", "#ffffff"],
+  "tab-shadow": ["0 1px 2px rgb(0 0 0 / 0.35)", "0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px #d6d6db"],
+  "segment-on": ["#4a4c52", "#ffffff"], "chat-user-bg": ["#2e3034", "#f0f0f2"], "composer-bg": ["#26272b", "#ffffff"],
+  "composer-shadow": ["0 10px 28px rgb(0 0 0 / 0.35)", "0 8px 24px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06)"],
+  "kbd-bg": ["#35373c", "#f0f0f2"], "kbd-border": ["#45474d", "#cfd0d6"],
+  "radius-bubble": ["18px", "18px"], "font-data": ["var(--font-sans)", "var(--font-sans)"],
+};
+
+test("mac_tokens_match_appendix_g", () => {
+  for (const [theme, actual] of Object.entries(themes)) for (const [name, values] of Object.entries(macTokens)) {
+    expect(actual[`--${name}`], `${theme} --${name}`).toBe(values[theme === "dark" ? 0 : 1]);
+  }
+});
+
+// S-VI-3
+test("font_sans_is_bundled_inter", () => {
+  expect(themes.light["--font-sans"]).toBe('"Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif');
+  expect(base).toMatch(/html\s*\{[^}]*font-optical-sizing:\s*auto/);
+});
+
+// S-VI-3
+test("inter_subsets_and_licence_are_bundled", () => {
+  const assets = import.meta.glob<string>("../assets/fonts/Inter-*.woff2", { query: "?raw", import: "default", eager: true });
+  for (const subset of ["latin", "latin-ext", "vietnamese"]) {
+    const file = `Inter-${subset}.woff2`;
+    expect(assets[`../assets/fonts/${file}`]?.slice(0, 4), file).toBe("wOF2");
+    const face = fonts.split("@font-face").find(block => block.includes(file)) ?? "";
+    const mono = fonts.split("@font-face").find(block => block.includes(`JetBrainsMono-${subset}.woff2`)) ?? "";
+    expect(face).toMatch(/font-family:\s*"Inter"/);
+    expect(face).toMatch(/font-weight:\s*100 900/);
+    expect(face).toMatch(/font-display:\s*swap/);
+    expect(face.match(/unicode-range:\s*([^;]+)/)?.[1]).toBe(mono.match(/unicode-range:\s*([^;]+)/)?.[1]);
+  }
+  const licences = import.meta.glob<string>("../assets/fonts/OFL-Inter.txt", { query: "?raw", import: "default", eager: true });
+  expect(licences["../assets/fonts/OFL-Inter.txt"]).toContain("SIL OPEN FONT LICENSE");
+});
+
+// S-VI-3
+test("geist_is_gone", () => {
+  expect(fonts).not.toContain("Geist");
+  expect(Object.keys(import.meta.glob("../assets/fonts/{Geist*,OFL.txt}"))).toEqual([]);
+});
+
 describe("P1 design-system palette and compatibility", () => {
   // S-VI-1, S-VI-3
   test("both themes expose the colour and scale values agreed in the design system", () => {
