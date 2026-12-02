@@ -45,7 +45,7 @@ export default {
   "op14.copy": "Sao chép",
   "op14.copied": "Đã sao chép",
   "op14.quick": "Mở Terminal nhanh",
-  "op14.stopped": "Khởi động distro trước (Cài đặt › Máy › WSL)",
-  "op14.unavailable": "Máy chưa sẵn sàng hoặc đã tắt. Kiểm tra trong Cài đặt › Máy.",
+  "op14.stopped": "Khởi động distro trước (Cài đặt > Máy > WSL)",
+  "op14.unavailable": "Máy chưa sẵn sàng hoặc đã tắt. Kiểm tra trong Cài đặt > Máy.",
   "op14.changed": "Danh sách mục cần cài đã thay đổi. Kiểm tra lại máy rồi thử lại.",
 };

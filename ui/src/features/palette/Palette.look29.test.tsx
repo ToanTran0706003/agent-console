@@ -6,10 +6,11 @@ import { renderWithApi } from "../../test/render";
 import { Palette } from "./Palette";
 
 // S-VI-4: the selected-row mark is allowed; settings titles are not breadcrumbs.
-test.each(["vi", "en"] as const)("settings results have plain accessible names and settings badges in %s", language => {
+test.each(["vi", "en"] as const)("settings results have plain accessible names and settings badges in %s", async language => {
   setLanguage(language);
-  renderWithApi(<Palette />);
+  const { user } = renderWithApi(<Palette />);
   act(() => useUi.getState().setPaletteOpen(true));
+  await user.type(screen.getByRole("combobox"), t("sidebar.settings"));
   const group = screen.getByRole("group", { name: t("sidebar.settings") });
   const rows = within(group).getAllByRole("option");
   expect(rows.length).toBeGreaterThan(0);
