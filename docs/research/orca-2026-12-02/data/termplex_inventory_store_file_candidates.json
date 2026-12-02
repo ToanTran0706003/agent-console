@@ -1,0 +1,549 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "store_file_candidates",
+  "count": 135,
+  "rows": [
+    {
+      "path": "crates/ac-core/src/agent_switch/facts.rs",
+      "line": 318
+    },
+    {
+      "path": "crates/ac-core/src/agent_switch/facts.rs",
+      "line": 321
+    },
+    {
+      "path": "crates/ac-core/src/agent_switch/facts.rs",
+      "line": 322
+    },
+    {
+      "path": "crates/ac-core/src/agent_switch/facts.rs",
+      "line": 324
+    },
+    {
+      "path": "crates/ac-core/src/agents/claude.rs",
+      "line": 1859
+    },
+    {
+      "path": "crates/ac-core/src/cleanup.rs",
+      "line": 1493
+    },
+    {
+      "path": "crates/ac-core/src/cleanup.rs",
+      "line": 1527
+    },
+    {
+      "path": "crates/ac-core/src/cleanup.rs",
+      "line": 1559
+    },
+    {
+      "path": "crates/ac-core/src/cleanup.rs",
+      "line": 1712
+    },
+    {
+      "path": "crates/ac-core/src/cleanup.rs",
+      "line": 1779
+    },
+    {
+      "path": "crates/ac-core/src/cleanup.rs",
+      "line": 2001
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 35
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 38
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 110
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 137
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 145
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 155
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 173
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 183
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 204
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 208
+    },
+    {
+      "path": "crates/ac-core/src/db/backup.rs",
+      "line": 229
+    },
+    {
+      "path": "crates/ac-core/src/db/mod.rs",
+      "line": 191
+    },
+    {
+      "path": "crates/ac-core/src/db/mod.rs",
+      "line": 354
+    },
+    {
+      "path": "crates/ac-core/src/db/mod.rs",
+      "line": 405
+    },
+    {
+      "path": "crates/ac-core/src/db/mod.rs",
+      "line": 476
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 39
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 40
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 42
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 52
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 345
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 348
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 389
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 394
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 398
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 443
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 470
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 526
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 562
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 567
+    },
+    {
+      "path": "crates/ac-core/src/diagnostics.rs",
+      "line": 571
+    },
+    {
+      "path": "crates/ac-core/src/git/diff.rs",
+      "line": 314
+    },
+    {
+      "path": "crates/ac-core/src/git/diff.rs",
+      "line": 315
+    },
+    {
+      "path": "crates/ac-core/src/git/diff.rs",
+      "line": 317
+    },
+    {
+      "path": "crates/ac-core/src/git/diff.rs",
+      "line": 331
+    },
+    {
+      "path": "crates/ac-core/src/git/diff.rs",
+      "line": 339
+    },
+    {
+      "path": "crates/ac-core/src/git/diff.rs",
+      "line": 341
+    },
+    {
+      "path": "crates/ac-core/src/git/diff.rs",
+      "line": 353
+    },
+    {
+      "path": "crates/ac-core/src/git/diff.rs",
+      "line": 360
+    },
+    {
+      "path": "crates/ac-core/src/git/worktree.rs",
+      "line": 556
+    },
+    {
+      "path": "crates/ac-core/src/git/worktree.rs",
+      "line": 573
+    },
+    {
+      "path": "crates/ac-core/src/git/worktree.rs",
+      "line": 577
+    },
+    {
+      "path": "crates/ac-core/src/git/worktree.rs",
+      "line": 582
+    },
+    {
+      "path": "crates/ac-core/src/hosts/gate.rs",
+      "line": 565
+    },
+    {
+      "path": "crates/ac-core/src/hosts/gate.rs",
+      "line": 766
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 32
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 45
+    },
+    {
+      "path": "crates/ac-core/src/lib.rs",
+      "line": 371
+    },
+    {
+      "path": "crates/ac-core/src/lib.rs",
+      "line": 380
+    },
+    {
+      "path": "crates/ac-core/src/open.rs",
+      "line": 711
+    },
+    {
+      "path": "crates/ac-core/src/open.rs",
+      "line": 839
+    },
+    {
+      "path": "crates/ac-core/src/ops/backup.rs",
+      "line": 311
+    },
+    {
+      "path": "crates/ac-core/src/ops/backup.rs",
+      "line": 363
+    },
+    {
+      "path": "crates/ac-core/src/ops/backup.rs",
+      "line": 610
+    },
+    {
+      "path": "crates/ac-core/src/ops/backup.rs",
+      "line": 746
+    },
+    {
+      "path": "crates/ac-core/src/ops/backup.rs",
+      "line": 897
+    },
+    {
+      "path": "crates/ac-core/src/ops/backup.rs",
+      "line": 1065
+    },
+    {
+      "path": "crates/ac-core/src/ops/backup.rs",
+      "line": 1304
+    },
+    {
+      "path": "crates/ac-core/src/ops/backup.rs",
+      "line": 1562
+    },
+    {
+      "path": "crates/ac-core/src/ops/devservers.rs",
+      "line": 280
+    },
+    {
+      "path": "crates/ac-core/src/ops/wsl.rs",
+      "line": 497
+    },
+    {
+      "path": "crates/ac-core/src/ops/wsl.rs",
+      "line": 585
+    },
+    {
+      "path": "crates/ac-core/src/ops/wsl.rs",
+      "line": 663
+    },
+    {
+      "path": "crates/ac-core/src/ops/wsl.rs",
+      "line": 677
+    },
+    {
+      "path": "crates/ac-core/src/orca_import.rs",
+      "line": 173
+    },
+    {
+      "path": "crates/ac-core/src/orca_import.rs",
+      "line": 191
+    },
+    {
+      "path": "crates/ac-core/src/pgclient/test_cluster.rs",
+      "line": 189
+    },
+    {
+      "path": "crates/ac-core/src/projects.rs",
+      "line": 714
+    },
+    {
+      "path": "crates/ac-core/src/projects.rs",
+      "line": 723
+    },
+    {
+      "path": "crates/ac-core/src/session_index.rs",
+      "line": 306
+    },
+    {
+      "path": "crates/ac-core/src/session_index.rs",
+      "line": 379
+    },
+    {
+      "path": "crates/ac-core/src/session_index.rs",
+      "line": 397
+    },
+    {
+      "path": "crates/ac-core/src/session_index.rs",
+      "line": 527
+    },
+    {
+      "path": "crates/ac-core/src/sessions/terminal.rs",
+      "line": 6154
+    },
+    {
+      "path": "crates/ac-core/src/sessions/terminal.rs",
+      "line": 6348
+    },
+    {
+      "path": "crates/ac-core/src/sessions/terminal.rs",
+      "line": 6378
+    },
+    {
+      "path": "crates/ac-core/src/sessions/terminal.rs",
+      "line": 7061
+    },
+    {
+      "path": "crates/ac-core/src/sessions/terminal.rs",
+      "line": 7062
+    },
+    {
+      "path": "crates/ac-core/src/sessions/terminal.rs",
+      "line": 7071
+    },
+    {
+      "path": "crates/ac-core/src/sessions/terminal.rs",
+      "line": 7075
+    },
+    {
+      "path": "crates/ac-core/src/storage.rs",
+      "line": 199
+    },
+    {
+      "path": "crates/ac-core/src/team/hooks.rs",
+      "line": 84
+    },
+    {
+      "path": "crates/ac-core/src/team/hooks.rs",
+      "line": 919
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 225
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 226
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 574
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 575
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 593
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 594
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 814
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 815
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 857
+    },
+    {
+      "path": "crates/ac-core/src/team/launch.rs",
+      "line": 858
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 1601
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 1602
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 4727
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 4860
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 4861
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5029
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5048
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5084
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5121
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5226
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5256
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5259
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5260
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5262
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5264
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5315
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5349
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5368
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5377
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5390
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5391
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5403
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5415
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 5425
+    },
+    {
+      "path": "crates/ac-core/src/team/mod.rs",
+      "line": 7069
+    },
+    {
+      "path": "crates/ac-core/src/testing.rs",
+      "line": 52
+    },
+    {
+      "path": "crates/ac-core/src/usage_analytics.rs",
+      "line": 761
+    },
+    {
+      "path": "crates/ac-core/src/usage_analytics.rs",
+      "line": 824
+    },
+    {
+      "path": "crates/ac-core/src/usage_analytics.rs",
+      "line": 1453
+    },
+    {
+      "path": "src-tauri/src/clipboard.rs",
+      "line": 623
+    },
+    {
+      "path": "src-tauri/src/logging.rs",
+      "line": 7
+    },
+    {
+      "path": "src-tauri/src/logging.rs",
+      "line": 87
+    }
+  ]
+}

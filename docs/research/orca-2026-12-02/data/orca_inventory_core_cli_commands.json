@@ -1,0 +1,2231 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "account add",
+      "path": "src/cli/specs/account.ts",
+      "line": 7
+    },
+    {
+      "name": "account list",
+      "path": "src/cli/specs/account.ts",
+      "line": 31
+    },
+    {
+      "name": "account select",
+      "path": "src/cli/specs/account.ts",
+      "line": 42
+    },
+    {
+      "name": "account rm",
+      "path": "src/cli/specs/account.ts",
+      "line": 58
+    },
+    {
+      "name": "agent list",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 6
+    },
+    {
+      "name": "agent show",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 21
+    },
+    {
+      "name": "agent read",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 33
+    },
+    {
+      "name": "agent send",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 50
+    },
+    {
+      "name": "agent wait",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 66
+    },
+    {
+      "name": "agent hooks prepare-codex",
+      "path": "src/cli/specs/agent-hooks.ts",
+      "line": 6
+    },
+    {
+      "name": "agent hooks status",
+      "path": "src/cli/specs/agent-hooks.ts",
+      "line": 12
+    },
+    {
+      "name": "agent hooks off",
+      "path": "src/cli/specs/agent-hooks.ts",
+      "line": 19
+    },
+    {
+      "name": "agent hooks on",
+      "path": "src/cli/specs/agent-hooks.ts",
+      "line": 26
+    },
+    {
+      "name": "agent launch",
+      "path": "src/cli/specs/agent-launch.ts",
+      "line": 6
+    },
+    {
+      "name": "agent installed",
+      "path": "src/cli/specs/agent-launch.ts",
+      "line": 36
+    },
+    {
+      "name": "artifacts share",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 8
+    },
+    {
+      "name": "artifacts update",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 16
+    },
+    {
+      "name": "artifacts unshare",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 23
+    },
+    {
+      "name": "artifacts list",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 31
+    },
+    {
+      "name": "artifacts delete",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 37
+    },
+    {
+      "name": "auth login",
+      "path": "src/cli/specs/auth.ts",
+      "line": 7
+    },
+    {
+      "name": "auth status",
+      "path": "src/cli/specs/auth.ts",
+      "line": 19
+    },
+    {
+      "name": "auth logout",
+      "path": "src/cli/specs/auth.ts",
+      "line": 27
+    },
+    {
+      "name": "automations list",
+      "path": "src/cli/specs/automations.ts",
+      "line": 28
+    },
+    {
+      "name": "automations show",
+      "path": "src/cli/specs/automations.ts",
+      "line": 35
+    },
+    {
+      "name": "automations create",
+      "path": "src/cli/specs/automations.ts",
+      "line": 43
+    },
+    {
+      "name": "automations watch-pr",
+      "path": "src/cli/specs/automations.ts",
+      "line": 101
+    },
+    {
+      "name": "automations edit",
+      "path": "src/cli/specs/automations.ts",
+      "line": 132
+    },
+    {
+      "name": "automations trigger-options",
+      "path": "src/cli/specs/automations.ts",
+      "line": 176
+    },
+    {
+      "name": "automations remove",
+      "path": "src/cli/specs/automations.ts",
+      "line": 188
+    },
+    {
+      "name": "automations run",
+      "path": "src/cli/specs/automations.ts",
+      "line": 198
+    },
+    {
+      "name": "automations cancel-run",
+      "path": "src/cli/specs/automations.ts",
+      "line": 214
+    },
+    {
+      "name": "automations runs",
+      "path": "src/cli/specs/automations.ts",
+      "line": 226
+    },
+    {
+      "name": "bot composio setup",
+      "path": "src/cli/specs/bot-composio.ts",
+      "line": 6
+    },
+    {
+      "name": "bot composio events",
+      "path": "src/cli/specs/bot-composio.ts",
+      "line": 17
+    },
+    {
+      "name": "bot google-setup show",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 11
+    },
+    {
+      "name": "bot google-setup start",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 22
+    },
+    {
+      "name": "bot google-setup step",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 35
+    },
+    {
+      "name": "bot google-setup need-user",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 48
+    },
+    {
+      "name": "bot google-setup set",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 59
+    },
+    {
+      "name": "bot google-setup answer",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 69
+    },
+    {
+      "name": "bot google-setup done",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 81
+    },
+    {
+      "name": "bot google-setup fail",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 90
+    },
+    {
+      "name": "bot item add",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 16
+    },
+    {
+      "name": "bot item set",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 42
+    },
+    {
+      "name": "bot item comment",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 83
+    },
+    {
+      "name": "bot item done",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 97
+    },
+    {
+      "name": "bot item cancel",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 106
+    },
+    {
+      "name": "bot item link",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 115
+    },
+    {
+      "name": "bot item list",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 129
+    },
+    {
+      "name": "bot item show",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 152
+    },
+    {
+      "name": "bot create",
+      "path": "src/cli/specs/bot.ts",
+      "line": 14
+    },
+    {
+      "name": "bot list",
+      "path": "src/cli/specs/bot.ts",
+      "line": 41
+    },
+    {
+      "name": "bot chats",
+      "path": "src/cli/specs/bot.ts",
+      "line": 52
+    },
+    {
+      "name": "bot chats open",
+      "path": "src/cli/specs/bot.ts",
+      "line": 65
+    },
+    {
+      "name": "bot new-chat",
+      "path": "src/cli/specs/bot.ts",
+      "line": 78
+    },
+    {
+      "name": "bot memory forget",
+      "path": "src/cli/specs/bot.ts",
+      "line": 89
+    },
+    {
+      "name": "bot suggest",
+      "path": "src/cli/specs/bot.ts",
+      "line": 100
+    },
+    {
+      "name": "bot reply",
+      "path": "src/cli/specs/bot.ts",
+      "line": 110
+    },
+    {
+      "name": "bot connectors",
+      "path": "src/cli/specs/bot.ts",
+      "line": 140
+    },
+    {
+      "name": "bot import sources",
+      "path": "src/cli/specs/bot.ts",
+      "line": 153
+    },
+    {
+      "name": "bot import read",
+      "path": "src/cli/specs/bot.ts",
+      "line": 160
+    },
+    {
+      "name": "bot import plan",
+      "path": "src/cli/specs/bot.ts",
+      "line": 172
+    },
+    {
+      "name": "bot import done",
+      "path": "src/cli/specs/bot.ts",
+      "line": 183
+    },
+    {
+      "name": "bot tools",
+      "path": "src/cli/specs/bot.ts",
+      "line": 192
+    },
+    {
+      "name": "bot tools add",
+      "path": "src/cli/specs/bot.ts",
+      "line": 202
+    },
+    {
+      "name": "bot tools rm",
+      "path": "src/cli/specs/bot.ts",
+      "line": 213
+    },
+    {
+      "name": "bot tools connect",
+      "path": "src/cli/specs/bot.ts",
+      "line": 220
+    },
+    {
+      "name": "bot work list",
+      "path": "src/cli/specs/bot.ts",
+      "line": 232
+    },
+    {
+      "name": "bot work forget",
+      "path": "src/cli/specs/bot.ts",
+      "line": 240
+    },
+    {
+      "name": "bot look-around set",
+      "path": "src/cli/specs/bot.ts",
+      "line": 250
+    },
+    {
+      "name": "extension list",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 7
+    },
+    {
+      "name": "extension reload",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 14
+    },
+    {
+      "name": "cookie get",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 26
+    },
+    {
+      "name": "cookie set",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 32
+    },
+    {
+      "name": "cookie delete",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 50
+    },
+    {
+      "name": "viewport",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 58
+    },
+    {
+      "name": "geolocation",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 65
+    },
+    {
+      "name": "intercept enable",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 72
+    },
+    {
+      "name": "intercept disable",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 78
+    },
+    {
+      "name": "intercept list",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 84
+    },
+    {
+      "name": "capture start",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 90
+    },
+    {
+      "name": "capture stop",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 96
+    },
+    {
+      "name": "console",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 102
+    },
+    {
+      "name": "network",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 108
+    },
+    {
+      "name": "dblclick",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 114
+    },
+    {
+      "name": "forward",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 120
+    },
+    {
+      "name": "scrollintoview",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 126
+    },
+    {
+      "name": "get",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 132
+    },
+    {
+      "name": "is",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 138
+    },
+    {
+      "name": "inserttext",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 144
+    },
+    {
+      "name": "mouse move",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 150
+    },
+    {
+      "name": "mouse down",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 156
+    },
+    {
+      "name": "mouse up",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 163
+    },
+    {
+      "name": "mouse wheel",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 170
+    },
+    {
+      "name": "find",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 176
+    },
+    {
+      "name": "set device",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 183
+    },
+    {
+      "name": "set offline",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 189
+    },
+    {
+      "name": "set headers",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 195
+    },
+    {
+      "name": "set credentials",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 201
+    },
+    {
+      "name": "set media",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 207
+    },
+    {
+      "name": "clipboard read",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 215
+    },
+    {
+      "name": "clipboard write",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 221
+    },
+    {
+      "name": "dialog accept",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 227
+    },
+    {
+      "name": "dialog dismiss",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 233
+    },
+    {
+      "name": "storage local get",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 239
+    },
+    {
+      "name": "storage local set",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 245
+    },
+    {
+      "name": "storage local clear",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 251
+    },
+    {
+      "name": "storage session get",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 258
+    },
+    {
+      "name": "storage session set",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 264
+    },
+    {
+      "name": "storage session clear",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 270
+    },
+    {
+      "name": "download",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 277
+    },
+    {
+      "name": "highlight",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 283
+    },
+    {
+      "name": "browser identity get",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 8
+    },
+    {
+      "name": "browser identity set",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 15
+    },
+    {
+      "name": "open-url",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 22
+    },
+    {
+      "name": "snapshot",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 29
+    },
+    {
+      "name": "screenshot",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 50
+    },
+    {
+      "name": "click",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 60
+    },
+    {
+      "name": "fill",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 66
+    },
+    {
+      "name": "type",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 74
+    },
+    {
+      "name": "select",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 80
+    },
+    {
+      "name": "scroll",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 86
+    },
+    {
+      "name": "goto",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 92
+    },
+    {
+      "name": "back",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 98
+    },
+    {
+      "name": "reload",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 104
+    },
+    {
+      "name": "eval",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 110
+    },
+    {
+      "name": "wait",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 116
+    },
+    {
+      "name": "check",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 136
+    },
+    {
+      "name": "uncheck",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 142
+    },
+    {
+      "name": "focus",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 148
+    },
+    {
+      "name": "clear",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 154
+    },
+    {
+      "name": "select-all",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 160
+    },
+    {
+      "name": "keypress",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 166
+    },
+    {
+      "name": "pdf",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 172
+    },
+    {
+      "name": "full-screenshot",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 178
+    },
+    {
+      "name": "hover",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 184
+    },
+    {
+      "name": "drag",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 190
+    },
+    {
+      "name": "upload",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 196
+    },
+    {
+      "name": "tab list",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 202
+    },
+    {
+      "name": "tab show",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 211
+    },
+    {
+      "name": "tab annotations",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 217
+    },
+    {
+      "name": "tab current",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 223
+    },
+    {
+      "name": "tab switch",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 229
+    },
+    {
+      "name": "tab create",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 235
+    },
+    {
+      "name": "tab profile list",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 246
+    },
+    {
+      "name": "tab profile create",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 252
+    },
+    {
+      "name": "tab profile delete",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 258
+    },
+    {
+      "name": "tab profile set",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 265
+    },
+    {
+      "name": "tab profile show",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 271
+    },
+    {
+      "name": "tab profile use-default",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 277
+    },
+    {
+      "name": "tab profile clone",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 283
+    },
+    {
+      "name": "tab close",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 289
+    },
+    {
+      "name": "exec",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 296
+    },
+    {
+      "name": "chat rename",
+      "path": "src/cli/specs/chat.ts",
+      "line": 6
+    },
+    {
+      "name": "computer capabilities",
+      "path": "src/cli/specs/computer.ts",
+      "line": 23
+    },
+    {
+      "name": "computer list-apps",
+      "path": "src/cli/specs/computer.ts",
+      "line": 29
+    },
+    {
+      "name": "computer permissions",
+      "path": "src/cli/specs/computer.ts",
+      "line": 35
+    },
+    {
+      "name": "computer launch-app",
+      "path": "src/cli/specs/computer.ts",
+      "line": 41
+    },
+    {
+      "name": "computer list-windows",
+      "path": "src/cli/specs/computer.ts",
+      "line": 53
+    },
+    {
+      "name": "computer get-app-state",
+      "path": "src/cli/specs/computer.ts",
+      "line": 59
+    },
+    {
+      "name": "computer wait",
+      "path": "src/cli/specs/computer.ts",
+      "line": 66
+    },
+    {
+      "name": "computer click",
+      "path": "src/cli/specs/computer.ts",
+      "line": 85
+    },
+    {
+      "name": "computer perform-secondary-action",
+      "path": "src/cli/specs/computer.ts",
+      "line": 100
+    },
+    {
+      "name": "computer scroll",
+      "path": "src/cli/specs/computer.ts",
+      "line": 107
+    },
+    {
+      "name": "computer drag",
+      "path": "src/cli/specs/computer.ts",
+      "line": 114
+    },
+    {
+      "name": "computer type-text",
+      "path": "src/cli/specs/computer.ts",
+      "line": 129
+    },
+    {
+      "name": "computer press-key",
+      "path": "src/cli/specs/computer.ts",
+      "line": 136
+    },
+    {
+      "name": "computer hotkey",
+      "path": "src/cli/specs/computer.ts",
+      "line": 143
+    },
+    {
+      "name": "computer paste-text",
+      "path": "src/cli/specs/computer.ts",
+      "line": 150
+    },
+    {
+      "name": "computer set-value",
+      "path": "src/cli/specs/computer.ts",
+      "line": 157
+    },
+    {
+      "name": "open",
+      "path": "src/cli/specs/core.ts",
+      "line": 14
+    },
+    {
+      "name": "status",
+      "path": "src/cli/specs/core.ts",
+      "line": 25
+    },
+    {
+      "name": "claude-teams",
+      "path": "src/cli/specs/core.ts",
+      "line": 35
+    },
+    {
+      "name": "worktree list",
+      "path": "src/cli/specs/core.ts",
+      "line": 48
+    },
+    {
+      "name": "worktree show",
+      "path": "src/cli/specs/core.ts",
+      "line": 55
+    },
+    {
+      "name": "worktree activate",
+      "path": "src/cli/specs/core.ts",
+      "line": 61
+    },
+    {
+      "name": "worktree current",
+      "path": "src/cli/specs/core.ts",
+      "line": 72
+    },
+    {
+      "name": "worktree rm",
+      "path": "src/cli/specs/core.ts",
+      "line": 84
+    },
+    {
+      "name": "worktree ps",
+      "path": "src/cli/specs/core.ts",
+      "line": 111
+    },
+    {
+      "name": "terminal list",
+      "path": "src/cli/specs/core.ts",
+      "line": 122
+    },
+    {
+      "name": "terminal show",
+      "path": "src/cli/specs/core.ts",
+      "line": 132
+    },
+    {
+      "name": "terminal read",
+      "path": "src/cli/specs/core.ts",
+      "line": 138
+    },
+    {
+      "name": "terminal wait",
+      "path": "src/cli/specs/core.ts",
+      "line": 165
+    },
+    {
+      "name": "terminal stop",
+      "path": "src/cli/specs/core.ts",
+      "line": 172
+    },
+    {
+      "name": "terminal create",
+      "path": "src/cli/specs/core.ts",
+      "line": 182
+    },
+    {
+      "name": "terminal switch",
+      "path": "src/cli/specs/core.ts",
+      "line": 203
+    },
+    {
+      "name": "terminal rename",
+      "path": "src/cli/specs/core.ts",
+      "line": 217
+    },
+    {
+      "name": "terminal split",
+      "path": "src/cli/specs/core.ts",
+      "line": 229
+    },
+    {
+      "name": "diagnostics memory",
+      "path": "src/cli/specs/diagnostics.ts",
+      "line": 6
+    },
+    {
+      "name": "emulator list",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 6
+    },
+    {
+      "name": "emulator devices",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 12
+    },
+    {
+      "name": "emulator attach",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 18
+    },
+    {
+      "name": "emulator tap",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 25
+    },
+    {
+      "name": "emulator type",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 32
+    },
+    {
+      "name": "emulator gesture",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 39
+    },
+    {
+      "name": "emulator button",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 46
+    },
+    {
+      "name": "emulator rotate",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 53
+    },
+    {
+      "name": "emulator exec",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 60
+    },
+    {
+      "name": "emulator kill",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 67
+    },
+    {
+      "name": "emulator shutdown",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 74
+    },
+    {
+      "name": "emulator install",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 82
+    },
+    {
+      "name": "emulator launch",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 89
+    },
+    {
+      "name": "emulator permissions",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 96
+    },
+    {
+      "name": "emulator ax",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 112
+    },
+    {
+      "name": "emulator logcat",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 118
+    },
+    {
+      "name": "host name",
+      "path": "src/cli/specs/environment.ts",
+      "line": 7
+    },
+    {
+      "name": "host list",
+      "path": "src/cli/specs/environment.ts",
+      "line": 18
+    },
+    {
+      "name": "host rm",
+      "path": "src/cli/specs/environment.ts",
+      "line": 36
+    },
+    {
+      "name": "environment add",
+      "path": "src/cli/specs/environment.ts",
+      "line": 52
+    },
+    {
+      "name": "environment list",
+      "path": "src/cli/specs/environment.ts",
+      "line": 59
+    },
+    {
+      "name": "environment show",
+      "path": "src/cli/specs/environment.ts",
+      "line": 68
+    },
+    {
+      "name": "environment rm",
+      "path": "src/cli/specs/environment.ts",
+      "line": 74
+    },
+    {
+      "name": "file open",
+      "path": "src/cli/specs/file.ts",
+      "line": 6
+    },
+    {
+      "name": "file diff",
+      "path": "src/cli/specs/file.ts",
+      "line": 26
+    },
+    {
+      "name": "file open-changed",
+      "path": "src/cli/specs/file.ts",
+      "line": 43
+    },
+    {
+      "name": "drive search",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 18
+    },
+    {
+      "name": "drive list",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 32
+    },
+    {
+      "name": "drive read",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 41
+    },
+    {
+      "name": "drive upload",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 56
+    },
+    {
+      "name": "drive mkdir",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 69
+    },
+    {
+      "name": "drive move",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 78
+    },
+    {
+      "name": "drive share",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 87
+    },
+    {
+      "name": "docs read",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 101
+    },
+    {
+      "name": "docs create",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 114
+    },
+    {
+      "name": "docs append",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 124
+    },
+    {
+      "name": "docs replace",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 137
+    },
+    {
+      "name": "docs comment",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 156
+    },
+    {
+      "name": "sheets create",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 169
+    },
+    {
+      "name": "sheets read",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 178
+    },
+    {
+      "name": "sheets write",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 193
+    },
+    {
+      "name": "sheets append",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 205
+    },
+    {
+      "name": "sheets upsert",
+      "path": "src/cli/specs/google-files.ts",
+      "line": 217
+    },
+    {
+      "name": "gmail search",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 11
+    },
+    {
+      "name": "gmail read",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 28
+    },
+    {
+      "name": "calendar list",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 47
+    },
+    {
+      "name": "calendar get",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 66
+    },
+    {
+      "name": "contacts find",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 77
+    },
+    {
+      "name": "gmail draft",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 15
+    },
+    {
+      "name": "gmail send",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 50
+    },
+    {
+      "name": "gmail archive",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 62
+    },
+    {
+      "name": "gmail label",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 74
+    },
+    {
+      "name": "gmail mark-read",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 90
+    },
+    {
+      "name": "calendar create",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 102
+    },
+    {
+      "name": "calendar update",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 139
+    },
+    {
+      "name": "calendar delete",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 178
+    },
+    {
+      "name": "calendar respond",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 195
+    },
+    {
+      "name": "calendar suggest-time",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 206
+    },
+    {
+      "name": "google status",
+      "path": "src/cli/specs/google.ts",
+      "line": 10
+    },
+    {
+      "name": "google client import",
+      "path": "src/cli/specs/google.ts",
+      "line": 23
+    },
+    {
+      "name": "google client export",
+      "path": "src/cli/specs/google.ts",
+      "line": 36
+    },
+    {
+      "name": "google connect",
+      "path": "src/cli/specs/google.ts",
+      "line": 48
+    },
+    {
+      "name": "google disconnect",
+      "path": "src/cli/specs/google.ts",
+      "line": 66
+    },
+    {
+      "name": "google default",
+      "path": "src/cli/specs/google.ts",
+      "line": 78
+    },
+    {
+      "name": "google bot",
+      "path": "src/cli/specs/google.ts",
+      "line": 91
+    },
+    {
+      "name": "agent-context",
+      "path": "src/cli/specs/introspection.ts",
+      "line": 6
+    },
+    {
+      "name": "jira connection",
+      "path": "src/cli/specs/jira.ts",
+      "line": 8
+    },
+    {
+      "name": "jira issue",
+      "path": "src/cli/specs/jira.ts",
+      "line": 15
+    },
+    {
+      "name": "jira list",
+      "path": "src/cli/specs/jira.ts",
+      "line": 23
+    },
+    {
+      "name": "jira search",
+      "path": "src/cli/specs/jira.ts",
+      "line": 31
+    },
+    {
+      "name": "jira create",
+      "path": "src/cli/specs/jira.ts",
+      "line": 42
+    },
+    {
+      "name": "jira project list",
+      "path": "src/cli/specs/jira.ts",
+      "line": 60
+    },
+    {
+      "name": "jira project types",
+      "path": "src/cli/specs/jira.ts",
+      "line": 67
+    },
+    {
+      "name": "jira project fields",
+      "path": "src/cli/specs/jira.ts",
+      "line": 74
+    },
+    {
+      "name": "jira comment list",
+      "path": "src/cli/specs/jira.ts",
+      "line": 81
+    },
+    {
+      "name": "jira comment add",
+      "path": "src/cli/specs/jira.ts",
+      "line": 89
+    },
+    {
+      "name": "jira status list",
+      "path": "src/cli/specs/jira.ts",
+      "line": 98
+    },
+    {
+      "name": "jira status set",
+      "path": "src/cli/specs/jira.ts",
+      "line": 106
+    },
+    {
+      "name": "jira assignee list",
+      "path": "src/cli/specs/jira.ts",
+      "line": 118
+    },
+    {
+      "name": "jira assignee set",
+      "path": "src/cli/specs/jira.ts",
+      "line": 126
+    },
+    {
+      "name": "jira assignee clear",
+      "path": "src/cli/specs/jira.ts",
+      "line": 134
+    },
+    {
+      "name": "jira priority list",
+      "path": "src/cli/specs/jira.ts",
+      "line": 142
+    },
+    {
+      "name": "jira priority set",
+      "path": "src/cli/specs/jira.ts",
+      "line": 149
+    },
+    {
+      "name": "jira priority clear",
+      "path": "src/cli/specs/jira.ts",
+      "line": 157
+    },
+    {
+      "name": "jira label set",
+      "path": "src/cli/specs/jira.ts",
+      "line": 165
+    },
+    {
+      "name": "linear save-issue",
+      "path": "src/cli/specs/linear-mcp.ts",
+      "line": 6
+    },
+    {
+      "name": "linear list-issues",
+      "path": "src/cli/specs/linear-mcp.ts",
+      "line": 43
+    },
+    {
+      "name": "linear relation add",
+      "path": "src/cli/specs/linear-mcp.ts",
+      "line": 83
+    },
+    {
+      "name": "linear relation remove",
+      "path": "src/cli/specs/linear-mcp.ts",
+      "line": 95
+    },
+    {
+      "name": "linear connect",
+      "path": "src/cli/specs/linear.ts",
+      "line": 8
+    },
+    {
+      "name": "linear issue",
+      "path": "src/cli/specs/linear.ts",
+      "line": 23
+    },
+    {
+      "name": "linear search",
+      "path": "src/cli/specs/linear.ts",
+      "line": 49
+    },
+    {
+      "name": "linear team list",
+      "path": "src/cli/specs/linear.ts",
+      "line": 57
+    },
+    {
+      "name": "linear team members",
+      "path": "src/cli/specs/linear.ts",
+      "line": 64
+    },
+    {
+      "name": "linear team states",
+      "path": "src/cli/specs/linear.ts",
+      "line": 71
+    },
+    {
+      "name": "linear team labels",
+      "path": "src/cli/specs/linear.ts",
+      "line": 78
+    },
+    {
+      "name": "linear project list",
+      "path": "src/cli/specs/linear.ts",
+      "line": 85
+    },
+    {
+      "name": "linear list",
+      "path": "src/cli/specs/linear.ts",
+      "line": 96
+    },
+    {
+      "name": "linear status set",
+      "path": "src/cli/specs/linear.ts",
+      "line": 104
+    },
+    {
+      "name": "linear assignee set",
+      "path": "src/cli/specs/linear.ts",
+      "line": 115
+    },
+    {
+      "name": "linear assignee clear",
+      "path": "src/cli/specs/linear.ts",
+      "line": 124
+    },
+    {
+      "name": "linear priority set",
+      "path": "src/cli/specs/linear.ts",
+      "line": 132
+    },
+    {
+      "name": "linear priority clear",
+      "path": "src/cli/specs/linear.ts",
+      "line": 141
+    },
+    {
+      "name": "linear estimate set",
+      "path": "src/cli/specs/linear.ts",
+      "line": 149
+    },
+    {
+      "name": "linear estimate clear",
+      "path": "src/cli/specs/linear.ts",
+      "line": 157
+    },
+    {
+      "name": "linear due-date set",
+      "path": "src/cli/specs/linear.ts",
+      "line": 165
+    },
+    {
+      "name": "linear due-date clear",
+      "path": "src/cli/specs/linear.ts",
+      "line": 174
+    },
+    {
+      "name": "linear label add",
+      "path": "src/cli/specs/linear.ts",
+      "line": 182
+    },
+    {
+      "name": "linear label remove",
+      "path": "src/cli/specs/linear.ts",
+      "line": 191
+    },
+    {
+      "name": "linear label set",
+      "path": "src/cli/specs/linear.ts",
+      "line": 200
+    },
+    {
+      "name": "linear comment add",
+      "path": "src/cli/specs/linear.ts",
+      "line": 209
+    },
+    {
+      "name": "linear comment edit",
+      "path": "src/cli/specs/linear.ts",
+      "line": 231
+    },
+    {
+      "name": "linear comment delete",
+      "path": "src/cli/specs/linear.ts",
+      "line": 247
+    },
+    {
+      "name": "linear attach",
+      "path": "src/cli/specs/linear.ts",
+      "line": 260
+    },
+    {
+      "name": "linear create",
+      "path": "src/cli/specs/linear.ts",
+      "line": 272
+    },
+    {
+      "name": "environment status",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 11
+    },
+    {
+      "name": "environment update",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 19
+    },
+    {
+      "name": "environment rollback",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 32
+    },
+    {
+      "name": "environment recover",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 40
+    },
+    {
+      "name": "environment stop",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 56
+    },
+    {
+      "name": "environment forget",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 71
+    },
+    {
+      "name": "environment cancel-stop",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 87
+    },
+    {
+      "name": "mcp connect",
+      "path": "src/cli/specs/mcp.ts",
+      "line": 6
+    },
+    {
+      "name": "mcp exec",
+      "path": "src/cli/specs/mcp.ts",
+      "line": 15
+    },
+    {
+      "name": "mcp env",
+      "path": "src/cli/specs/mcp.ts",
+      "line": 24
+    },
+    {
+      "name": "orchestration gate-create",
+      "path": "src/cli/specs/orchestration-gate-specs.ts",
+      "line": 6
+    },
+    {
+      "name": "orchestration gate-resolve",
+      "path": "src/cli/specs/orchestration-gate-specs.ts",
+      "line": 14
+    },
+    {
+      "name": "orchestration gate-list",
+      "path": "src/cli/specs/orchestration-gate-specs.ts",
+      "line": 22
+    },
+    {
+      "name": "orchestration worker-start",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 6
+    },
+    {
+      "name": "orchestration worker-show",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 68
+    },
+    {
+      "name": "orchestration worker-read",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 78
+    },
+    {
+      "name": "orchestration worker-stop",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 91
+    },
+    {
+      "name": "orchestration approve",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 107
+    },
+    {
+      "name": "orchestration deny",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 122
+    },
+    {
+      "name": "orchestration worker-abandon",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 135
+    },
+    {
+      "name": "orchestration worker-release",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 143
+    },
+    {
+      "name": "orchestration worker-keep-open",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 160
+    },
+    {
+      "name": "orchestration worker-retain",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 175
+    },
+    {
+      "name": "orchestration worker-list",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 183
+    },
+    {
+      "name": "orchestration run-create",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 12
+    },
+    {
+      "name": "orchestration run-use",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 24
+    },
+    {
+      "name": "orchestration run-current",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 35
+    },
+    {
+      "name": "orchestration run-list",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 42
+    },
+    {
+      "name": "orchestration run-show",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 48
+    },
+    {
+      "name": "orchestration send",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 54
+    },
+    {
+      "name": "orchestration check",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 82
+    },
+    {
+      "name": "orchestration reply",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 118
+    },
+    {
+      "name": "orchestration inbox",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 130
+    },
+    {
+      "name": "orchestration task-create",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 142
+    },
+    {
+      "name": "orchestration task-list",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 161
+    },
+    {
+      "name": "orchestration task-update",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 172
+    },
+    {
+      "name": "orchestration dispatch",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 198
+    },
+    {
+      "name": "orchestration request-show",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 216
+    },
+    {
+      "name": "orchestration dispatch-show",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 228
+    },
+    {
+      "name": "orchestration ask",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 236
+    },
+    {
+      "name": "orchestration coordinator-start",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 259
+    },
+    {
+      "name": "orchestration coordinator-stop",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 279
+    },
+    {
+      "name": "orchestration reset",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 290
+    },
+    {
+      "name": "pair",
+      "path": "src/cli/specs/pair.ts",
+      "line": 6
+    },
+    {
+      "name": "plugin dev hook",
+      "path": "src/cli/specs/plugin-dev-request.ts",
+      "line": 6
+    },
+    {
+      "name": "plugin dev request",
+      "path": "src/cli/specs/plugin-dev-request.ts",
+      "line": 22
+    },
+    {
+      "name": "plugin install",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 18
+    },
+    {
+      "name": "plugin update",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 41
+    },
+    {
+      "name": "plugin uninstall",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 60
+    },
+    {
+      "name": "plugin catalog list",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 71
+    },
+    {
+      "name": "plugin catalog add",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 81
+    },
+    {
+      "name": "plugin catalog rm",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 98
+    },
+    {
+      "name": "plugin open",
+      "path": "src/cli/specs/plugin-view.ts",
+      "line": 7
+    },
+    {
+      "name": "plugin shot",
+      "path": "src/cli/specs/plugin-view.ts",
+      "line": 26
+    },
+    {
+      "name": "plugin create",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 14
+    },
+    {
+      "name": "plugin types",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 39
+    },
+    {
+      "name": "plugin test",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 53
+    },
+    {
+      "name": "plugin check",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 68
+    },
+    {
+      "name": "plugin validate",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 83
+    },
+    {
+      "name": "plugin inspect",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 96
+    },
+    {
+      "name": "plugin release-entry",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 109
+    },
+    {
+      "name": "plugin list",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 129
+    },
+    {
+      "name": "plugin logs",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 139
+    },
+    {
+      "name": "plugin enable",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 148
+    },
+    {
+      "name": "plugin disable",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 161
+    },
+    {
+      "name": "plugin system on",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 172
+    },
+    {
+      "name": "plugin system off",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 183
+    },
+    {
+      "name": "plugin restart",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 194
+    },
+    {
+      "name": "plugin dev watch",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 207
+    },
+    {
+      "name": "plugin dev load",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 233
+    },
+    {
+      "name": "plugin dev reload",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 250
+    },
+    {
+      "name": "plugin dev inspect",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 262
+    },
+    {
+      "name": "plugin dev emit",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 274
+    },
+    {
+      "name": "plugin dev unload",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 293
+    },
+    {
+      "name": "ports",
+      "path": "src/cli/specs/ports.ts",
+      "line": 6
+    },
+    {
+      "name": "profile state exports",
+      "path": "src/cli/specs/profile-state.ts",
+      "line": 6
+    },
+    {
+      "name": "profile state rollback",
+      "path": "src/cli/specs/profile-state.ts",
+      "line": 12
+    },
+    {
+      "name": "project list",
+      "path": "src/cli/specs/project.ts",
+      "line": 6
+    },
+    {
+      "name": "project setups",
+      "path": "src/cli/specs/project.ts",
+      "line": 13
+    },
+    {
+      "name": "project setup-existing-folder",
+      "path": "src/cli/specs/project.ts",
+      "line": 32
+    },
+    {
+      "name": "project setup-clone",
+      "path": "src/cli/specs/project.ts",
+      "line": 49
+    },
+    {
+      "name": "project setup-create",
+      "path": "src/cli/specs/project.ts",
+      "line": 74
+    },
+    {
+      "name": "project setup-update",
+      "path": "src/cli/specs/project.ts",
+      "line": 101
+    },
+    {
+      "name": "project setup-delete",
+      "path": "src/cli/specs/project.ts",
+      "line": 128
+    },
+    {
+      "name": "reference list",
+      "path": "src/cli/specs/reference.ts",
+      "line": 6
+    },
+    {
+      "name": "reference add",
+      "path": "src/cli/specs/reference.ts",
+      "line": 12
+    },
+    {
+      "name": "reference remove",
+      "path": "src/cli/specs/reference.ts",
+      "line": 30
+    },
+    {
+      "name": "reference find",
+      "path": "src/cli/specs/reference.ts",
+      "line": 44
+    },
+    {
+      "name": "repo list",
+      "path": "src/cli/specs/repo.ts",
+      "line": 6
+    },
+    {
+      "name": "repo add",
+      "path": "src/cli/specs/repo.ts",
+      "line": 12
+    },
+    {
+      "name": "repo show",
+      "path": "src/cli/specs/repo.ts",
+      "line": 23
+    },
+    {
+      "name": "repo set",
+      "path": "src/cli/specs/repo.ts",
+      "line": 29
+    },
+    {
+      "name": "repo hide",
+      "path": "src/cli/specs/repo.ts",
+      "line": 45
+    },
+    {
+      "name": "repo unhide",
+      "path": "src/cli/specs/repo.ts",
+      "line": 57
+    },
+    {
+      "name": "repo set-base-ref",
+      "path": "src/cli/specs/repo.ts",
+      "line": 64
+    },
+    {
+      "name": "repo search-refs",
+      "path": "src/cli/specs/repo.ts",
+      "line": 70
+    },
+    {
+      "name": "search",
+      "path": "src/cli/specs/search.ts",
+      "line": 7
+    },
+    {
+      "name": "serve",
+      "path": "src/cli/specs/serve.ts",
+      "line": 6
+    },
+    {
+      "name": "serve restore resume",
+      "path": "src/cli/specs/serve.ts",
+      "line": 58
+    },
+    {
+      "name": "serve reset-identity",
+      "path": "src/cli/specs/serve.ts",
+      "line": 70
+    },
+    {
+      "name": "serve service install",
+      "path": "src/cli/specs/serve.ts",
+      "line": 82
+    },
+    {
+      "name": "serve service status",
+      "path": "src/cli/specs/serve.ts",
+      "line": 110
+    },
+    {
+      "name": "serve service uninstall",
+      "path": "src/cli/specs/serve.ts",
+      "line": 120
+    },
+    {
+      "name": "skills installed",
+      "path": "src/cli/specs/skills.ts",
+      "line": 15
+    },
+    {
+      "name": "skills share",
+      "path": "src/cli/specs/skills.ts",
+      "line": 26
+    },
+    {
+      "name": "skills list",
+      "path": "src/cli/specs/skills.ts",
+      "line": 45
+    },
+    {
+      "name": "skills get",
+      "path": "src/cli/specs/skills.ts",
+      "line": 56
+    },
+    {
+      "name": "skills install",
+      "path": "src/cli/specs/skills.ts",
+      "line": 77
+    },
+    {
+      "name": "skills update",
+      "path": "src/cli/specs/skills.ts",
+      "line": 108
+    },
+    {
+      "name": "slack find",
+      "path": "src/cli/specs/slack.ts",
+      "line": 22
+    },
+    {
+      "name": "slack check",
+      "path": "src/cli/specs/slack.ts",
+      "line": 37
+    },
+    {
+      "name": "slack read",
+      "path": "src/cli/specs/slack.ts",
+      "line": 45
+    },
+    {
+      "name": "slack post",
+      "path": "src/cli/specs/slack.ts",
+      "line": 59
+    },
+    {
+      "name": "slack attach",
+      "path": "src/cli/specs/slack.ts",
+      "line": 77
+    },
+    {
+      "name": "slack react",
+      "path": "src/cli/specs/slack.ts",
+      "line": 91
+    },
+    {
+      "name": "slack pin",
+      "path": "src/cli/specs/slack.ts",
+      "line": 103
+    },
+    {
+      "name": "slack canvas",
+      "path": "src/cli/specs/slack.ts",
+      "line": 115
+    },
+    {
+      "name": "slack list",
+      "path": "src/cli/specs/slack.ts",
+      "line": 128
+    },
+    {
+      "name": "slack scheduled",
+      "path": "src/cli/specs/slack.ts",
+      "line": 141
+    },
+    {
+      "name": "slack edit",
+      "path": "src/cli/specs/slack.ts",
+      "line": 153
+    },
+    {
+      "name": "slack delete",
+      "path": "src/cli/specs/slack.ts",
+      "line": 168
+    },
+    {
+      "name": "speech openai-key status",
+      "path": "src/cli/specs/speech.ts",
+      "line": 6
+    },
+    {
+      "name": "speech openai-key set",
+      "path": "src/cli/specs/speech.ts",
+      "line": 13
+    },
+    {
+      "name": "speech openai-key clear",
+      "path": "src/cli/specs/speech.ts",
+      "line": 27
+    },
+    {
+      "name": "terminal close",
+      "path": "src/cli/specs/terminal-close.ts",
+      "line": 5
+    },
+    {
+      "name": "terminal-daemon status",
+      "path": "src/cli/specs/terminal-daemon.ts",
+      "line": 6
+    },
+    {
+      "name": "terminal-daemon restart",
+      "path": "src/cli/specs/terminal-daemon.ts",
+      "line": 19
+    },
+    {
+      "name": "terminal send",
+      "path": "src/cli/specs/terminal-send.ts",
+      "line": 5
+    },
+    {
+      "name": "terminal set-pane-title",
+      "path": "src/cli/specs/terminal-set-pane-title.ts",
+      "line": 5
+    },
+    {
+      "name": "vm env doctor",
+      "path": "src/cli/specs/vm-env.ts",
+      "line": 6
+    },
+    {
+      "name": "vm recipe doctor",
+      "path": "src/cli/specs/vm.ts",
+      "line": 6
+    },
+    {
+      "name": "webhooks list",
+      "path": "src/cli/specs/webhooks.ts",
+      "line": 11
+    },
+    {
+      "name": "webhooks show",
+      "path": "src/cli/specs/webhooks.ts",
+      "line": 19
+    },
+    {
+      "name": "webhooks calls",
+      "path": "src/cli/specs/webhooks.ts",
+      "line": 27
+    },
+    {
+      "name": "webhooks check",
+      "path": "src/cli/specs/webhooks.ts",
+      "line": 37
+    },
+    {
+      "name": "workspace cleanup preview",
+      "path": "src/cli/specs/workspace-cleanup.ts",
+      "line": 9
+    },
+    {
+      "name": "workspace cleanup run",
+      "path": "src/cli/specs/workspace-cleanup.ts",
+      "line": 20
+    },
+    {
+      "name": "workspace cleanup report",
+      "path": "src/cli/specs/workspace-cleanup.ts",
+      "line": 33
+    },
+    {
+      "name": "worktree create",
+      "path": "src/cli/specs/worktree-create.ts",
+      "line": 5
+    },
+    {
+      "name": "worktree set",
+      "path": "src/cli/specs/worktree-set.ts",
+      "line": 5
+    }
+  ]
+}

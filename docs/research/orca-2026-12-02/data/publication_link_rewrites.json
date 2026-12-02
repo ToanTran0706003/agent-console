@@ -1,0 +1,402 @@
+[
+  {
+    "document": "notes/core_inventory_method.md",
+    "omitted_target": "../data/orca_inventory_core_provider_config.py",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "notes/core_inventory_method.md",
+    "omitted_target": "../data/orca_inventory_core_validate.py",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "notes/final_independent_review.md",
+    "omitted_target": "termplex_full_check_corrected.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "notes/final_synthesis_review.md",
+    "omitted_target": "termplex_full_check_corrected.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "notes/history_spotcheck.md",
+    "omitted_target": "../data/orca_history_spot_sample_before.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "notes/history_spotcheck.md",
+    "omitted_target": "../data/orca_history_spot_sample.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "notes/termplex_ui.md",
+    "omitted_target": "../data/scan_ui_inventory.py",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_metadata.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_metadata.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_metadata.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_heads.txt",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_contributors_sample.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_git_authors.txt",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_issues_search_open.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_issues_search_closed.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_prs_search_open.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_prs_search_closed.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_prs_search_merged.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_prs_search_unmerged_closed.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_discussions.html",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_projects.html",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_workflows.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_workflows_page_2.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_workflows_page_3.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_external_advisories.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_metadata.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_docs_index.html",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/02_orca_external.md",
+    "omitted_target": "../data/orca_docs_source",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/03_orca_releases.md",
+    "omitted_target": "../data/orca_releases.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/03_orca_releases.md",
+    "omitted_target": "../data/orca_history_releases.py",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/03_orca_releases.md",
+    "omitted_target": "../data/orca_history_release_lines.jsonl",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/03_orca_releases.md",
+    "omitted_target": "../data/orca_history_spot_sample_before.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/03_orca_releases.md",
+    "omitted_target": "../data/orca_history_spot_sample.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/03_orca_releases.md",
+    "omitted_target": "../data/orca_history_candidate_pin_links.jsonl",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/03_orca_releases.md",
+    "omitted_target": "../data/orca_history_pickaxe.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/03_orca_releases.md",
+    "omitted_target": "../data/orca_history_release_lines.jsonl",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_history_collect.py",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_open.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_closed.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_open.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_closed.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_windows.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_windows_wsl.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_conpty.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_macos.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_linux.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_terminal.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_crash.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_data_loss.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_performance.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_memory_leak.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_worktree.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_git_conflicts.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_agent_compatibility.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_ux_layout.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_permission.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_auth.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_security.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_remote_connectivity.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_issues_search_feature_requests.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_prs_search_open.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_prs_search_closed.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_prs_search_merged.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_prs_search_unmerged_closed.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_history_trace.py",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/06_orca_history.md",
+    "omitted_target": "../data/orca_history_pickaxe.json",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/07_termplex_audit.md",
+    "omitted_target": "../notes/termplex_local_worktree_fault.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/07_termplex_audit.md",
+    "omitted_target": "../notes/termplex_npm_ci.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/07_termplex_audit.md",
+    "omitted_target": "../notes/termplex_ui_test.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/07_termplex_audit.md",
+    "omitted_target": "../notes/termplex_core_test.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/07_termplex_audit.md",
+    "omitted_target": "../notes/termplex_git_fixture_probe.txt",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/07_termplex_audit.md",
+    "omitted_target": "../notes/termplex_core_corrected.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/07_termplex_audit.md",
+    "omitted_target": "../notes/termplex_local_worktree_fault.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/09_comparison.md",
+    "omitted_target": "../notes/termplex_local_worktree_fault.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/10_security_reliability_perf.md",
+    "omitted_target": "../notes/termplex_local_worktree_fault.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/10_security_reliability_perf.md",
+    "omitted_target": "../notes/termplex_ui_test.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/10_security_reliability_perf.md",
+    "omitted_target": "../notes/termplex_full_check.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/10_security_reliability_perf.md",
+    "omitted_target": "../notes/termplex_full_check_corrected.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/10_security_reliability_perf.md",
+    "omitted_target": "../notes/termplex_local_worktree_fault.log",
+    "replacement": "../EVIDENCE.md#local-archive"
+  },
+  {
+    "document": "reports/10_security_reliability_perf.md",
+    "omitted_target": "../notes/comparison_quality_review.md",
+    "replacement": "../EVIDENCE.md#local-archive"
+  }
+]

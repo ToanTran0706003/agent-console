@@ -1,0 +1,65 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "telemetry_candidates",
+  "count": 14,
+  "rows": [
+    {
+      "path": "crates/ac-core/src/lib.rs",
+      "line": 310
+    },
+    {
+      "path": "crates/ac-core/src/usage_analytics.rs",
+      "line": 107
+    },
+    {
+      "path": "crates/ac-core/src/usage_analytics.rs",
+      "line": 587
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 84
+    },
+    {
+      "path": "ui/src/features/settings/panes/stats/index.tsx",
+      "line": 24
+    },
+    {
+      "path": "ui/src/features/settings/panes/stats/index.tsx",
+      "line": 108
+    },
+    {
+      "path": "ui/src/features/settings/panes/stats/index.tsx",
+      "line": 145
+    },
+    {
+      "path": "ui/src/features/settings/panes/stats/index.tsx",
+      "line": 146
+    },
+    {
+      "path": "ui/src/i18n/settings/s.en.ts",
+      "line": 3
+    },
+    {
+      "path": "ui/src/i18n/settings/s.en.ts",
+      "line": 10
+    },
+    {
+      "path": "ui/src/i18n/settings/s.en.ts",
+      "line": 12
+    },
+    {
+      "path": "ui/src/i18n/settings/s.en.ts",
+      "line": 13
+    },
+    {
+      "path": "ui/src/i18n/settings/s.vi.ts",
+      "line": 10
+    },
+    {
+      "path": "ui/src/ipc/api.ts",
+      "line": 392
+    }
+  ]
+}

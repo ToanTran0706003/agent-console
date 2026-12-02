@@ -1,0 +1,442 @@
+[
+  {
+    "name": "Sandbox renderer desktop và typed preload",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/window/createMainWindow.ts",
+    "line": 164,
+    "symbol": "createMainWindow",
+    "description": "Bật renderer sandbox và chỉ định preload desktop do main kiểm soát.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Chặn navigation ngoài document có preload đặc quyền",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/window/security/privileged-window-navigation.ts",
+    "line": 6,
+    "symbol": "installPrivilegedWindowNavigationPolicy",
+    "description": "Chặn popup và foreign navigation, mở external URL đã normalize trong trình duyệt hệ thống khi phù hợp.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Ghim IPC sender theo WebContents của window đã đăng ký",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/ipc/renderer-requests/main-renderer-sender-trust.ts",
+    "line": 5,
+    "symbol": "isTrustedMainRendererSender",
+    "description": "Kiểm window loại đúng và ID đăng ký cho các callsites UI/browser áp dụng guard.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Cô lập Electron webview khách theo partition và preload",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/window/security/main-window-webview-security.ts",
+    "line": 132,
+    "symbol": "installMainWindowWebviewSecurity",
+    "description": "Thay guest preferences từ main cho browser, doc preview và plugin panels.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Giới hạn file operations theo root đã canonicalize",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/ipc/filesystem/access/filesystem-auth.ts",
+    "line": 67,
+    "symbol": "resolveAuthorizedPath",
+    "description": "Kiểm root theo resolved/real path, kiểm symlink ancestor, từ chối dangling link và hỗ trợ mode thao tác symlink leaf.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Chặn xóa worktree có Git identity hoặc home authority không hợp lệ",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/workspaces/removal/worktree-removal-safety.ts",
+    "line": 91,
+    "symbol": "findRegisteredDeletableWorktree",
+    "description": "Đối chiếu Git listing, từ chối main/repo/root/home và nested worktree có đăng ký.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Ghim checkout marker khi xóa worktree Windows",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/git/worktrees/removal/windows-worktree-removal.ts",
+    "line": 48,
+    "symbol": "removeWindowsCheckout",
+    "description": "Revalidate quyền xóa và checkout marker bên trong destructive slot.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Xác thực owner token cho local runtime RPC",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/runtime/rpc/server/runtime-rpc-request-admission.ts",
+    "line": 149,
+    "symbol": "parseAndAuth",
+    "description": "So owner credential của mỗi lệnh CLI và trả lỗi nếu thiếu/sai.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Giới hạn admission cho socket IPC cục bộ",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/runtime/rpc/transports/unix-socket-transport.ts",
+    "line": 46,
+    "symbol": "UnixSocketTransport.start",
+    "description": "Local socket/named pipe với connection/byte/idle guard và Unix chmod riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Loopback mặc định cho remote runtime WebSocket",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/runtime/rpc/server/runtime-rpc-lifecycle.ts",
+    "line": 199,
+    "symbol": "resolveInitialWebSocketBindHost",
+    "description": "Mở network theo policy, pinned bind host hoặc connected network grant.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Kiểm device scope và credential revision mỗi RPC",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/runtime/rpc/server/runtime-rpc-websocket-dispatch.ts",
+    "line": 169,
+    "symbol": "RuntimeRpcWebSocketDispatch",
+    "description": "Đọc authenticated principal từ live registry để scope dispatch và từ chối credential revoked.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Exchange pairing ticket thành credential riêng",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/runtime/rpc/server/pairing/pairing-ticket-exchange.ts",
+    "line": 36,
+    "symbol": "planTicketExchange",
+    "description": "Tách ticket và credential của thiết bị, có kiểm cửa sổ thời gian.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Kiểm SSH host key bằng known_hosts và Orca trust store",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/ssh/host-keys/ssh-host-key-verifier.ts",
+    "line": 125,
+    "symbol": "createHostKeyVerifier",
+    "description": "Kết hợp bằng chứng key chủ với OpenSSH/Orca và fail có trạng thái khi pin đổi.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Đánh giá mức niêm phong của OS keychain",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/host/electron-secret-store.ts",
+    "line": 43,
+    "symbol": "assessSecretProtection",
+    "description": "Báo OS protection, Linux basic_text obfuscation hoặc unavailable.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Claim approval theo identity và hủy theo provider signal",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/main/claude/structured/permissions/claude-prompt-registry.ts",
+    "line": 133,
+    "symbol": "ClaudePromptRegistry.claim",
+    "description": "Chỉ một claim theo prompt và phải còn owner trước khi settle.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Secure staged publication cho file credential",
+    "sid": "S19",
+    "group": "Bảo mật",
+    "path": "src/shared/secure-storage/secure-file.ts",
+    "line": 127,
+    "symbol": "writeSecureFile",
+    "description": "Staging áp mode/DACL trước rename và optional owner-only fail-closed. Registry/runtime từng caller chọn policy riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Chọn test theo change và fan-out Vitest shards",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": ".github/workflows/pr.yml",
+    "line": 684,
+    "symbol": "unit-plan.yml",
+    "description": "Tạo matrix theo unit planner và truyền vào reusable unit runner.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "E2E Electron với source metadata và traces",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": "tests/playwright.config.ts",
+    "line": 13,
+    "symbol": "defineConfig",
+    "description": "Playwright ghi pin build và chạy Electron theo projects, CI lưu trace.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Golden journey kiểm worktree qua UI và terminal",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": "tests/e2e/golden-journeys/golden-worktree-create-switch.spec.ts",
+    "line": 32,
+    "symbol": "creates a worktree, keeps its terminal isolated, and switches back @golden",
+    "description": "Spec kiểm luồng tạo worktree mới rồi quay lại workspace ban đầu.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Windows packaged smoke kiểm PTY native",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": ".github/workflows/pr.yml",
+    "line": 1173,
+    "symbol": "smoke:windows-pty-native-capability",
+    "description": "Kiểm native capabilities ở Orca.exe trong output Windows.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Windows WSL E2E có kiểm test thực sự tham gia",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": ".github/workflows/windows-wsl-e2e.yml",
+    "line": 64,
+    "symbol": "verify-wsl-e2e-participation.mjs",
+    "description": "Ràng buộc runner WSL tham gia test và ghi reports/traces.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Windows process tree regression dùng grandchild thật",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": "src/shared/__tests__/process-host/windows-tree-kill-late-taskkill.win32.test.ts",
+    "line": 76,
+    "symbol": "kills the grandchild when taskkill finishes after the caller stopped waiting",
+    "description": "Kiểm descendant khi taskkill vượt deadline của caller.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Native Rust CI trên nhiều hệ",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": ".github/workflows/rust-native.yml",
+    "line": 39,
+    "symbol": "strategy.matrix",
+    "description": "Chạy native contracts trên Linux, macOS và Windows theo matrix.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Dependency security policy checks cho candidate source",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": ".github/workflows/dependency-security.yml",
+    "line": 69,
+    "symbol": "pnpm check:dependencies candidate",
+    "description": "CI kiểm dependency bundles riêng và upload kết quả.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Automated performance contracts đa hệ",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": ".github/workflows/performance-contracts.yml",
+    "line": 30,
+    "symbol": "performance contract matrix",
+    "description": "Vitest performance contracts theo OS và tạo JSON artifacts.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Native terminal daemon handover integration test",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": "native/orca-terminal-host/tests/daemon_integration.rs",
+    "line": 663,
+    "symbol": "live_pty_handover_across_three_daemons_preserves_pids_env_cwd_and_io",
+    "description": "Kiểm nhiều generation trên Unix với process thật trong fixture, gồm PID, cwd và I/O.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Test auth desktop khi registry thay đổi trên disk",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": "src/main/runtime/rpc/server/pairing/device-registry-external-edit-auth.test.ts",
+    "line": 29,
+    "symbol": "refuses every device once the file is deleted, and keeps working",
+    "description": "Regression verify revoke qua disk deletion và preservation khi file corrupt bằng isolated temp fixture.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Kiểm thử tích hợp native Windows cho ConPTY và binary named pipe",
+    "sid": "S20",
+    "group": "Test & CI",
+    "path": "native/orca-terminal-host/tests/daemon_integration.rs",
+    "line": 996,
+    "symbol": "windows_named_pipe_conpty_and_binary_v1_stream_no_deadlock",
+    "description": "Spawn Rust daemon, kiểm binary frame và interactive PowerShell startup dưới watchdog; test source chưa chạy tại đây.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Terminal output backpressure với pause/resume mỗi PTY",
+    "sid": "S21",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/ipc/pty/delivery/pty-producer-flow-control.ts",
+    "line": 40,
+    "symbol": "PtyProducerFlowController",
+    "description": "Theo pending chars, hysteresis theo PTY, reassert và clear khi teardown.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Virtualize native chat transcript theo viewport",
+    "sid": "S21",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/renderer/src/components/native-chat/viewport/virtualization/use-native-chat-transcript-window.ts",
+    "line": 127,
+    "symbol": "useNativeChatTranscriptWindow",
+    "description": "Dùng React Virtual range và overscan cho các transcript row.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Virtualize các section trong combined diff",
+    "sid": "S21",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/renderer/src/components/editor/combined-diff/scroll-viewport/use-combined-diff-virtualizer.ts",
+    "line": 37,
+    "symbol": "useCombinedDiffVirtualizer",
+    "description": "Virtualize vùng section theo scroll viewport, measure khi layout đổi.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Benchmark terminal có fixture Git và timing qua CDP",
+    "sid": "S21",
+    "group": "Test & CI",
+    "path": "tests/tools/benchmarks/terminal-perf-bench.mjs",
+    "line": 239,
+    "symbol": "renderer phase measurement",
+    "description": "Benchmark tạo repo/worktree tạm, đo các phase theo renderer clock và ghi phân vị.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Rust daemon fence bằng PTY incarnation khi hủy",
+    "sid": "S21",
+    "group": "Độ tin cậy",
+    "path": "native/orca-terminal-host/src/server.rs",
+    "line": 1241,
+    "symbol": "dispatch_rpc kill",
+    "description": "Kiểm PTY incarnation và trạng thái claimed/attached trước khi hủy đúng session.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Gộp Git worktree scans đồng thời theo scope, generation và budget",
+    "sid": "S21",
+    "group": "Hiệu năng",
+    "path": "src/main/git/worktrees/catalog/worktree-scan-cache.ts",
+    "line": 79,
+    "symbol": "readSharedRawWorktreeGraph",
+    "description": "Chia sẻ Git subprocess đang chạy, phân biệt repo/WSL spelling, admission tier và timeout; per-caller abort không hủy scan chung.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Windows installer NSIS x64 và ARM64",
+    "sid": "S22",
+    "group": "Packaging & update",
+    "path": "package.json",
+    "line": 188,
+    "symbol": "build:win / build:win:arm64",
+    "description": "Desktop build và native runtime chuẩn bị trước khi đóng gói Windows từng kiến trúc.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "SignPath ký inner executables và NSIS installer Windows",
+    "sid": "S22",
+    "group": "Packaging & update",
+    "path": ".github/workflows/release-cut.yml",
+    "line": 2170,
+    "symbol": "sign-and-publish-windows",
+    "description": "Ký local PEs/uninstaller, đóng lại signed payload, ký installer và verify trước publish.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Diễn tập signing và silent install Windows không phát hành",
+    "sid": "S22",
+    "group": "Packaging & update",
+    "path": ".github/workflows/windows-signing-rehearsal.yml",
+    "line": 405,
+    "symbol": "Test-Signature",
+    "description": "Verify artifact thực tế đã unpack và ngữ cảnh install silent trên runner.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tạo blockmap và update SHA512 sau khi ký",
+    "sid": "S22",
+    "group": "Packaging & update",
+    "path": ".github/workflows/release-cut.yml",
+    "line": 2482,
+    "symbol": "Stage and verify signed Windows release assets",
+    "description": "Dựng metadata từ bytes installer mới sau SignPath và kiểm Authenticode.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Updater Windows giữ Authenticode publisher verification",
+    "sid": "S22",
+    "group": "Packaging & update",
+    "path": "src/main/updater/lifecycle/updater-setup.ts",
+    "line": 226,
+    "symbol": "updater setup",
+    "description": "Giữ verification mặc định của Electron updater với publisher từ release config.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Redact credential, URL, env và traceback ở diagnostic sink",
+    "sid": "S23",
+    "group": "Bảo mật",
+    "path": "src/shared/observability/redactor.ts",
+    "line": 91,
+    "symbol": "redactString",
+    "description": "Mask token/credentials/env assignments và redact attrs, events, exit causes.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Crash reports lưu local với payload sanitize và kiểm gửi lặp",
+    "sid": "S23",
+    "group": "Độ tin cậy",
+    "path": "src/main/crash-reporting/reports/crash-report-store.ts",
+    "line": 131,
+    "symbol": "CrashReportStore",
+    "description": "Sanitize payload khi lưu report local, workflow submit xử lý lỗi persistence sau upload.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Event-loop stall probe và subprocess churn diagnostics",
+    "sid": "S23",
+    "group": "Độ tin cậy",
+    "path": "src/main/diagnostics/event-loop-delay-probe.ts",
+    "line": 100,
+    "symbol": "createEventLoopStallSummary",
+    "description": "Tổng hợp lag, CPU và loại observation nhiễu theo rule của event-loop stall probe.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Trace sink có rotation, bounded queue và drop markers",
+    "sid": "S23",
+    "group": "Độ tin cậy",
+    "path": "src/main/observability/local-file-sink.ts",
+    "line": 59,
+    "symbol": "createLocalFileSink",
+    "description": "Chặn trace flood, ghi có cấu trúc khi drop thay vì giữ đợi không giới hạn.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Product telemetry gate theo build identity, consent và schema",
+    "sid": "S23",
+    "group": "Bảo mật",
+    "path": "src/main/telemetry/client.ts",
+    "line": 70,
+    "symbol": "initTelemetry",
+    "description": "Khởi tạo transport theo build/config và identity; track kiểm effective consent, budget và schema.",
+    "evidence_label": "VERIFIED"
+  }
+]

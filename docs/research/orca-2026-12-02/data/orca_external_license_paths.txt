@@ -1,0 +1,14 @@
+LICENSE
+docs/site/THIRD_PARTY_NOTICES.md
+examples/plugins/orca-gleam-syntax/syntaxes/gleam-LICENSE.txt
+mobile/packages/expo-two-way-audio/LICENSE
+resources/licenses/ripgrep/LICENSE-MIT
+resources/licenses/ripgrep/LLVM-LIBUNWIND-LICENSE.TXT
+resources/licenses/ripgrep/PCRE2-LICENCE.md
+resources/licenses/ripgrep/SLJIT-LICENSE
+resources/licenses/ripgrep/UNLICENSE
+resources/licenses/shadcn/LICENSE-MIT
+resources/plugins/launch/stablyai.orca-github-vscode-theme/LICENSE
+resources/plugins/launch/stablyai.orca-vscode-default-themes/LICENSE
+src/renderer/src/lib/monaco-languages/textmate-grammars/nim-LICENSE.txt
+src/renderer/src/lib/monaco-languages/textmate-grammars/typst-LICENSE.txt

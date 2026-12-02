@@ -1,0 +1,325 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "view_mount_candidates",
+  "count": 79,
+  "rows": [
+    {
+      "path": "ui/src/app/App.tsx",
+      "line": 212
+    },
+    {
+      "path": "ui/src/app/App.tsx",
+      "line": 215
+    },
+    {
+      "path": "ui/src/app/App.tsx",
+      "line": 217
+    },
+    {
+      "path": "ui/src/app/App.tsx",
+      "line": 219
+    },
+    {
+      "path": "ui/src/app/App.tsx",
+      "line": 225
+    },
+    {
+      "path": "ui/src/app/App.tsx",
+      "line": 227
+    },
+    {
+      "path": "ui/src/app/App.tsx",
+      "line": 229
+    },
+    {
+      "path": "ui/src/app/ErrorBoundary.tsx",
+      "line": 31
+    },
+    {
+      "path": "ui/src/app/QuitConfirm.tsx",
+      "line": 77
+    },
+    {
+      "path": "ui/src/app/TitleBar.tsx",
+      "line": 21
+    },
+    {
+      "path": "ui/src/features/accounts/AccountDialogs.tsx",
+      "line": 12
+    },
+    {
+      "path": "ui/src/features/changes/DiffPage.tsx",
+      "line": 73
+    },
+    {
+      "path": "ui/src/features/chat/ChatHeader.tsx",
+      "line": 168
+    },
+    {
+      "path": "ui/src/features/chat/ChatView.tsx",
+      "line": 112
+    },
+    {
+      "path": "ui/src/features/chat/ChatView.tsx",
+      "line": 114
+    },
+    {
+      "path": "ui/src/features/chat/ChatView.tsx",
+      "line": 124
+    },
+    {
+      "path": "ui/src/features/chat/Composer.tsx",
+      "line": 250
+    },
+    {
+      "path": "ui/src/features/chat/Composer.tsx",
+      "line": 253
+    },
+    {
+      "path": "ui/src/features/chat/Transcript.tsx",
+      "line": 422
+    },
+    {
+      "path": "ui/src/features/chat/images/ImageViewerDialog.tsx",
+      "line": 105
+    },
+    {
+      "path": "ui/src/features/chat/images/ImageViewerDialog.tsx",
+      "line": 117
+    },
+    {
+      "path": "ui/src/features/cleanup/CandidateDialog.tsx",
+      "line": 18
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+      "line": 446
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+      "line": 651
+    },
+    {
+      "path": "ui/src/features/db/ConnectionDialog.tsx",
+      "line": 244
+    },
+    {
+      "path": "ui/src/features/db/DbData.tsx",
+      "line": 172
+    },
+    {
+      "path": "ui/src/features/db/DbQuery.tsx",
+      "line": 318
+    },
+    {
+      "path": "ui/src/features/db/DbQuery.tsx",
+      "line": 366
+    },
+    {
+      "path": "ui/src/features/db/DbQuery.tsx",
+      "line": 411
+    },
+    {
+      "path": "ui/src/features/db/DbQuery.tsx",
+      "line": 426
+    },
+    {
+      "path": "ui/src/features/db/DbView.tsx",
+      "line": 317
+    },
+    {
+      "path": "ui/src/features/db/ExportDialog.tsx",
+      "line": 103
+    },
+    {
+      "path": "ui/src/features/db/ProdWriteDialog.tsx",
+      "line": 12
+    },
+    {
+      "path": "ui/src/features/db/ask/AskAgentMenu.tsx",
+      "line": 124
+    },
+    {
+      "path": "ui/src/features/db/ask/SessionPicker.tsx",
+      "line": 18
+    },
+    {
+      "path": "ui/src/features/db/editor/SqlEditor.tsx",
+      "line": 99
+    },
+    {
+      "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+      "line": 560
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.tsx",
+      "line": 403
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.tsx",
+      "line": 408
+    },
+    {
+      "path": "ui/src/features/files/FilePage.tsx",
+      "line": 147
+    },
+    {
+      "path": "ui/src/features/files/FilePage.tsx",
+      "line": 160
+    },
+    {
+      "path": "ui/src/features/hosts/DiskTab.tsx",
+      "line": 210
+    },
+    {
+      "path": "ui/src/features/hosts/HostPanel.tsx",
+      "line": 91
+    },
+    {
+      "path": "ui/src/features/hosts/HostPanel.tsx",
+      "line": 242
+    },
+    {
+      "path": "ui/src/features/hosts/PrepareHost.tsx",
+      "line": 136
+    },
+    {
+      "path": "ui/src/features/hosts/RebootDialog.tsx",
+      "line": 166
+    },
+    {
+      "path": "ui/src/features/hosts/RebootDialog.tsx",
+      "line": 188
+    },
+    {
+      "path": "ui/src/features/hosts/WslDistros.tsx",
+      "line": 211
+    },
+    {
+      "path": "ui/src/features/ledger/LedgerReviewDialog.tsx",
+      "line": 117
+    },
+    {
+      "path": "ui/src/features/onboarding/OnboardingDialog.tsx",
+      "line": 142
+    },
+    {
+      "path": "ui/src/features/palette/Palette.tsx",
+      "line": 58
+    },
+    {
+      "path": "ui/src/features/palette/Palette.tsx",
+      "line": 179
+    },
+    {
+      "path": "ui/src/features/projects/AddProjectDialog.tsx",
+      "line": 221
+    },
+    {
+      "path": "ui/src/features/settings/panes/accounts/index.tsx",
+      "line": 111
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 186
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/index.tsx",
+      "line": 179
+    },
+    {
+      "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+      "line": 72
+    },
+    {
+      "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+      "line": 188
+    },
+    {
+      "path": "ui/src/features/settings/panes/session-search/index.tsx",
+      "line": 76
+    },
+    {
+      "path": "ui/src/features/settings/panes/terminal/index.tsx",
+      "line": 70
+    },
+    {
+      "path": "ui/src/features/sidebar/DeleteSessionDialog.tsx",
+      "line": 40
+    },
+    {
+      "path": "ui/src/features/sidebar/DeleteSessionDialog.tsx",
+      "line": 103
+    },
+    {
+      "path": "ui/src/features/sidebar/EditDetails.tsx",
+      "line": 47
+    },
+    {
+      "path": "ui/src/features/sidebar/HostsSection.tsx",
+      "line": 115
+    },
+    {
+      "path": "ui/src/features/sidebar/ProjectRow.tsx",
+      "line": 95
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionMenu.tsx",
+      "line": 172
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionMenu.tsx",
+      "line": 174
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.tsx",
+      "line": 119
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.tsx",
+      "line": 516
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.tsx",
+      "line": 518
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.tsx",
+      "line": 520
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.tsx",
+      "line": 529
+    },
+    {
+      "path": "ui/src/features/sidebar/SleepConfirm.tsx",
+      "line": 12
+    },
+    {
+      "path": "ui/src/features/statusbar/MonitorChips.tsx",
+      "line": 62
+    },
+    {
+      "path": "ui/src/features/tabs/SessionTabs.tsx",
+      "line": 16
+    },
+    {
+      "path": "ui/src/features/team/MeetingView.tsx",
+      "line": 160
+    },
+    {
+      "path": "ui/src/features/team/StopLeadDialog.tsx",
+      "line": 14
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalStack.tsx",
+      "line": 33
+    },
+    {
+      "path": "ui/src/ui/ErrorState.tsx",
+      "line": 77
+    }
+  ]
+}

@@ -1,0 +1,1251 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "minimizeToTrayOnClose",
+      "path": "src/shared/settings/global-settings-base.ts",
+      "line": 48
+    },
+    {
+      "name": "showMenuBarIcon",
+      "path": "src/shared/settings/global-settings-base.ts",
+      "line": 50
+    },
+    {
+      "name": "linuxTilingWindowMode",
+      "path": "src/shared/settings/global-settings-base.ts",
+      "line": 52
+    },
+    {
+      "name": "workspaceDir",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 50
+    },
+    {
+      "name": "worktreeVisibilityDefaults",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 52
+    },
+    {
+      "name": "hostSettingOverrides",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 54
+    },
+    {
+      "name": "nestWorkspaces",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 55
+    },
+    {
+      "name": "workspaceDirHistory",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 56
+    },
+    {
+      "name": "refreshLocalBaseRefOnWorktreeCreate",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 57
+    },
+    {
+      "name": "localBaseRefSuggestionDismissed",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 59
+    },
+    {
+      "name": "autoRenameBranchFromWork",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 61
+    },
+    {
+      "name": "autoRenameBranchFromWorkDefaultedOn",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 64
+    },
+    {
+      "name": "branchPrefix",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 65
+    },
+    {
+      "name": "branchPrefixCustom",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 66
+    },
+    {
+      "name": "jiraIssueKeyCasing",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 69
+    },
+    {
+      "name": "theme",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 70
+    },
+    {
+      "name": "leftSidebarAppearanceMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 72
+    },
+    {
+      "name": "leftSidebarTintColor",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 73
+    },
+    {
+      "name": "leftSidebarTintOpacity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 74
+    },
+    {
+      "name": "appIcon",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 75
+    },
+    {
+      "name": "appFontFamily",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 76
+    },
+    {
+      "name": "editorAutoSave",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 77
+    },
+    {
+      "name": "editorAutoSaveDelayMs",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 78
+    },
+    {
+      "name": "editorMinimapEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 79
+    },
+    {
+      "name": "editorInlineBlame",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 81
+    },
+    {
+      "name": "editorWordWrap",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 83
+    },
+    {
+      "name": "richMarkdownSpellcheckEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 85
+    },
+    {
+      "name": "markdownDefaultViewMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 87
+    },
+    {
+      "name": "markdownReviewToolsEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 89
+    },
+    {
+      "name": "primarySelectionMiddleClickPaste",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 91
+    },
+    {
+      "name": "primarySelectionMiddleClickPasteDefaultedForLinux",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 94
+    },
+    {
+      "name": "primarySelectionMiddleClickPasteDefaultedForTerminalDefaults",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 97
+    },
+    {
+      "name": "terminalFontSize",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 98
+    },
+    {
+      "name": "terminalFontFamily",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 99
+    },
+    {
+      "name": "terminalFontWeight",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 100
+    },
+    {
+      "name": "terminalFontWeightWindowsRegular",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 102
+    },
+    {
+      "name": "terminalFontWeightBold",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 103
+    },
+    {
+      "name": "terminalLineHeight",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 104
+    },
+    {
+      "name": "terminalScrollSensitivity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 105
+    },
+    {
+      "name": "terminalFastScrollSensitivity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 106
+    },
+    {
+      "name": "terminalTuiScrollSensitivity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 107
+    },
+    {
+      "name": "terminalTuiScrollSensitivityDefaultedToOne",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 109
+    },
+    {
+      "name": "terminalGpuAcceleration",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 111
+    },
+    {
+      "name": "terminalLigatures",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 114
+    },
+    {
+      "name": "terminalInlineImages",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 116
+    },
+    {
+      "name": "terminalDroppedImagesPreview",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 117
+    },
+    {
+      "name": "terminalCursorStyle",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 118
+    },
+    {
+      "name": "terminalCursorStyleDefaultedToBlock",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 120
+    },
+    {
+      "name": "terminalCursorBlink",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 121
+    },
+    {
+      "name": "terminalThemeDark",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 122
+    },
+    {
+      "name": "terminalCustomThemes",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 123
+    },
+    {
+      "name": "terminalDividerColorDark",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 124
+    },
+    {
+      "name": "terminalUseSeparateLightTheme",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 125
+    },
+    {
+      "name": "terminalThemeLight",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 126
+    },
+    {
+      "name": "terminalDividerColorLight",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 127
+    },
+    {
+      "name": "claudeCodeThemeSync",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 129
+    },
+    {
+      "name": "claudeCodeThemeSyncOffer",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 131
+    },
+    {
+      "name": "terminalInactivePaneOpacity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 132
+    },
+    {
+      "name": "terminalActivePaneOpacity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 133
+    },
+    {
+      "name": "terminalPaneOpacityTransitionMs",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 134
+    },
+    {
+      "name": "terminalDividerThicknessPx",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 135
+    },
+    {
+      "name": "terminalBackgroundOpacity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 136
+    },
+    {
+      "name": "terminalMinimumContrastRatio",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 140
+    },
+    {
+      "name": "terminalPaddingX",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 141
+    },
+    {
+      "name": "terminalPaddingY",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 142
+    },
+    {
+      "name": "terminalMouseHideWhileTyping",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 143
+    },
+    {
+      "name": "terminalWordSeparator",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 144
+    },
+    {
+      "name": "terminalCursorOpacity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 145
+    },
+    {
+      "name": "terminalQuickCommands",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 146
+    },
+    {
+      "name": "terminalRightClickToPaste",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 148
+    },
+    {
+      "name": "terminalRightClickToPasteDefaultedForPlatform",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 150
+    },
+    {
+      "name": "terminalWindowsShell",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 152
+    },
+    {
+      "name": "terminalDefaultShell",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 154
+    },
+    {
+      "name": "terminalDefaultShellArgs",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 156
+    },
+    {
+      "name": "terminalWindowsWslDistro",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 158
+    },
+    {
+      "name": "localAccountRuntime",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 160
+    },
+    {
+      "name": "localAccountWslDistro",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 161
+    },
+    {
+      "name": "localAccountRuntimeDefaultedToAutoForAllUsers",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 163
+    },
+    {
+      "name": "localAgentRuntime",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 165
+    },
+    {
+      "name": "localAgentWslDistro",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 166
+    },
+    {
+      "name": "localWindowsRuntimeDefault",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 168
+    },
+    {
+      "name": "terminalWindowsPowerShellImplementation",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 170
+    },
+    {
+      "name": "terminalFocusFollowsMouse",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 171
+    },
+    {
+      "name": "terminalClipboardOnSelect",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 173
+    },
+    {
+      "name": "terminalCopyTrimsGutter",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 175
+    },
+    {
+      "name": "terminalAllowOsc52Clipboard",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 177
+    },
+    {
+      "name": "terminalAllowOsc52ClipboardDefaultedOnForAllUsers",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 179
+    },
+    {
+      "name": "claudeAgentTeamsMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 181
+    },
+    {
+      "name": "terminalScrollbackRows",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 182
+    },
+    {
+      "name": "httpProxyUrl",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 184
+    },
+    {
+      "name": "httpProxyBypassRules",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 186
+    },
+    {
+      "name": "nodeDistMirrorUrl",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 188
+    },
+    {
+      "name": "electronHttp1CompatibilityMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 190
+    },
+    {
+      "name": "openLinksInApp",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 192
+    },
+    {
+      "name": "localhostWorktreeLabelsEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 194
+    },
+    {
+      "name": "openLinksInAppPreferencePrompted",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 196
+    },
+    {
+      "name": "openLinksInAppModifierInverts",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 198
+    },
+    {
+      "name": "terminalLinkActionPopoverEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 200
+    },
+    {
+      "name": "terminalLinkClickBehavior",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 202
+    },
+    {
+      "name": "terminalUrlMiddleClickBehavior",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 204
+    },
+    {
+      "name": "nativeChatResumeWorkOnRestart",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 206
+    },
+    {
+      "name": "nativeChatQueueFollowUps",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 208
+    },
+    {
+      "name": "nativeChatInlineVisuals",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 210
+    },
+    {
+      "name": "nativeChatLinkPreviews",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 212
+    },
+    {
+      "name": "nativeChatComposerSpellcheck",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 214
+    },
+    {
+      "name": "nativeChatOpenedPullRequests",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 216
+    },
+    {
+      "name": "nativeChatInheritShellEnvironment",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 218
+    },
+    {
+      "name": "nativeChatShellEnvironmentVariables",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 220
+    },
+    {
+      "name": "nativeChatSessionOptions",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 222
+    },
+    {
+      "name": "nativeChatPermissionMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 224
+    },
+    {
+      "name": "openInApplications",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 226
+    },
+    {
+      "name": "rightSidebarOpenByDefault",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 228
+    },
+    {
+      "name": "followSymlinkedDirectories",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 229
+    },
+    {
+      "name": "showGitIgnoredFiles",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 230
+    },
+    {
+      "name": "sourceControlViewMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 232
+    },
+    {
+      "name": "sourceControlGroupOrder",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 234
+    },
+    {
+      "name": "sourceControlCompareAgainstUpstream",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 236
+    },
+    {
+      "name": "showTitlebarAppName",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 238
+    },
+    {
+      "name": "showTasksButton",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 240
+    },
+    {
+      "name": "showAutomationsButton",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 242
+    },
+    {
+      "name": "artifactsEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 244
+    },
+    {
+      "name": "artifactSharingEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 246
+    },
+    {
+      "name": "agentSkillSharingEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 248
+    },
+    {
+      "name": "orchestrationWorkerAutoReleaseEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 251
+    },
+    {
+      "name": "orchestrationCoordinatorApprovalsEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 253
+    },
+    {
+      "name": "showArtifactsButton",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 255
+    },
+    {
+      "name": "showSkillsButton",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 257
+    },
+    {
+      "name": "showMobileButton",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 259
+    },
+    {
+      "name": "showPinnedWorktreesInGroups",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 261
+    },
+    {
+      "name": "ctrlTabOrderMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 263
+    },
+    {
+      "name": "floatingTerminalEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 265
+    },
+    {
+      "name": "browserClientHostedRemoteEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 267
+    },
+    {
+      "name": "antigravityServerAutoUpdateEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 270
+    },
+    {
+      "name": "antigravityGoogleSignIn",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 273
+    },
+    {
+      "name": "browserProfileScope",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 275
+    },
+    {
+      "name": "browserDefaultProfileIdByHostId",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 277
+    },
+    {
+      "name": "browserSshWorkspaceRoutingEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 279
+    },
+    {
+      "name": "browserSshWorkspaceRoutingDisabledTargetIds",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 281
+    },
+    {
+      "name": "browserSshWorkspaceRoutingProbeSkippedTargetIds",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 283
+    },
+    {
+      "name": "floatingTerminalCwd",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 285
+    },
+    {
+      "name": "floatingTerminalTrustedCwds",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 287
+    },
+    {
+      "name": "floatingTerminalCwdMigratedToAppWorkspace",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 289
+    },
+    {
+      "name": "floatingTerminalTriggerLocation",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 291
+    },
+    {
+      "name": "diffDefaultView",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 292
+    },
+    {
+      "name": "diffWordWrap",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 293
+    },
+    {
+      "name": "diffShowWhitespace",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 294
+    },
+    {
+      "name": "diffCollapseUnchangedRegions",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 296
+    },
+    {
+      "name": "combinedDiffFileTreeVisibleByDefault",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 297
+    },
+    {
+      "name": "prBotAuthorOverrides",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 299
+    },
+    {
+      "name": "notifications",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 300
+    },
+    {
+      "name": "promptCacheTimerEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 302
+    },
+    {
+      "name": "promptCacheTtlMs",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 304
+    },
+    {
+      "name": "codexManagedAccounts",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 306
+    },
+    {
+      "name": "activeCodexManagedAccountId",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 307
+    },
+    {
+      "name": "activeCodexManagedAccountIdsByRuntime",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 308
+    },
+    {
+      "name": "claudeManagedAccounts",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 310
+    },
+    {
+      "name": "activeClaudeManagedAccountId",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 311
+    },
+    {
+      "name": "activeClaudeManagedAccountIdsByRuntime",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 312
+    },
+    {
+      "name": "claudeCopiedSystemDefaultNoticeDismissed",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 314
+    },
+    {
+      "name": "terminalScopeHistoryByWorktree",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 316
+    },
+    {
+      "name": "terminalHiddenViewParking",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 318
+    },
+    {
+      "name": "terminalSshViewParking",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 320
+    },
+    {
+      "name": "terminalHiddenWorktreeRetentionBudget",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 322
+    },
+    {
+      "name": "terminalMainSideEffectAuthority",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 324
+    },
+    {
+      "name": "terminalHiddenDeliveryGate",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 326
+    },
+    {
+      "name": "terminalModelQueryAuthority",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 328
+    },
+    {
+      "name": "defaultTuiAgent",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 330
+    },
+    {
+      "name": "newWorkspaceSetupOnly",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 332
+    },
+    {
+      "name": "disabledTuiAgents",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 334
+    },
+    {
+      "name": "claudeAgentTeamsDefaultDisabledMigrated",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 336
+    },
+    {
+      "name": "skipCloseTerminalWithRunningProcessConfirm",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 338
+    },
+    {
+      "name": "skipDeleteAutomationConfirm",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 340
+    },
+    {
+      "name": "skipDeleteArtifactConfirm",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 342
+    },
+    {
+      "name": "skipCodexRateLimitResetConfirm",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 344
+    },
+    {
+      "name": "defaultTaskViewPreset",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 346
+    },
+    {
+      "name": "defaultTaskSource",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 348
+    },
+    {
+      "name": "visibleTaskProviders",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 350
+    },
+    {
+      "name": "visibleTaskProvidersDefaultedForJira",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 352
+    },
+    {
+      "name": "defaultRepoSelection",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 354
+    },
+    {
+      "name": "defaultLinearTeamSelection",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 356
+    },
+    {
+      "name": "opencodeSessionCookie",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 358
+    },
+    {
+      "name": "opencodeWorkspaceId",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 360
+    },
+    {
+      "name": "minimaxGroupId",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 362
+    },
+    {
+      "name": "minimaxUsageModels",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 364
+    },
+    {
+      "name": "minimaxEndpoint",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 366
+    },
+    {
+      "name": "zcodePlanSite",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 368
+    },
+    {
+      "name": "claudeOAuthUsageEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 370
+    },
+    {
+      "name": "agentCmdOverrides",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 372
+    },
+    {
+      "name": "codexShareHistoryAcrossAccounts",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 375
+    },
+    {
+      "name": "codexSessionSourceHome",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 378
+    },
+    {
+      "name": "agentDefaultArgs",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 385
+    },
+    {
+      "name": "agentLaunchChoices",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 386
+    },
+    {
+      "name": "agentDefaultEnv",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 388
+    },
+    {
+      "name": "agentYoloDefaultsMigrated",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 390
+    },
+    {
+      "name": "agentStatusHooksEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 392
+    },
+    {
+      "name": "agentStateRulesPath",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 394
+    },
+    {
+      "name": "agentStateRulesLiveUpdates",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 396
+    },
+    {
+      "name": "codexTerminalServerIsolation",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 398
+    },
+    {
+      "name": "codexSharedServerWarning",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 400
+    },
+    {
+      "name": "dismissedSkillFreshnessNudges",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 402
+    },
+    {
+      "name": "tabAutoGenerateTitle",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 404
+    },
+    {
+      "name": "confirmClosePinnedTab",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 406
+    },
+    {
+      "name": "editorPreviewTabsEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 408
+    },
+    {
+      "name": "keepComputerAwakeWhileAgentsRun",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 410
+    },
+    {
+      "name": "computerAwakeMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 412
+    },
+    {
+      "name": "terminalMacOptionAsAlt",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 415
+    },
+    {
+      "name": "terminalMacOptionAsAltMigrated",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 417
+    },
+    {
+      "name": "terminalJISYenToBackslash",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 419
+    },
+    {
+      "name": "experimentalMobile",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 420
+    },
+    {
+      "name": "mobileEmulatorEnabled",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 422
+    },
+    {
+      "name": "mobileEmulatorDefaultDeviceUdid",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 424
+    },
+    {
+      "name": "androidSdkPath",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 426
+    },
+    {
+      "name": "mobileAutoRestoreFitMs",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 428
+    },
+    {
+      "name": "mobilePairingConnectionMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 430
+    },
+    {
+      "name": "mobilePairingCustomAddress",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 432
+    },
+    {
+      "name": "mobilePairingCustomAddresses",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 434
+    },
+    {
+      "name": "runtimePairingInterface",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 436
+    },
+    {
+      "name": "machineName",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 438
+    },
+    {
+      "name": "experimentalPet",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 440
+    },
+    {
+      "name": "experimentalSidekick",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 442
+    },
+    {
+      "name": "experimentalActivity",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 444
+    },
+    {
+      "name": "experimentalAgentDashboardPopout",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 446
+    },
+    {
+      "name": "experimentalOrchestrationPanel",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 448
+    },
+    {
+      "name": "experimentalAppRail",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 450
+    },
+    {
+      "name": "experimentalActivityCenter",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 452
+    },
+    {
+      "name": "agentsSidebarIntroShown",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 454
+    },
+    {
+      "name": "agentsSidebarMigratedFromExperimental",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 456
+    },
+    {
+      "name": "experimentalAgentDashboardMode",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 458
+    },
+    {
+      "name": "experimentalAgentDashboardShowIdle",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 460
+    },
+    {
+      "name": "experimentalActivityDefaultedOffForAllUsers",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 462
+    },
+    {
+      "name": "experimentalTerminalAttention",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 464
+    },
+    {
+      "name": "experimentalAgentHibernation",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 466
+    },
+    {
+      "name": "agentHibernationIdleMs",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 468
+    },
+    {
+      "name": "experimentalNewWorktreeCardStyle",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 470
+    },
+    {
+      "name": "experimentalPluginIsolatedFrames",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 472
+    },
+    {
+      "name": "experimentalEphemeralVms",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 474
+    },
+    {
+      "name": "experimentalWslHosts",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 476
+    },
+    {
+      "name": "wslHostOfferDismissed",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 478
+    },
+    {
+      "name": "compactWorktreeCards",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 480
+    },
+    {
+      "name": "experimentalCompactWorktreeCards",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 482
+    },
+    {
+      "name": "activeRuntimeEnvironmentId",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 484
+    },
+    {
+      "name": "githubProjects",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 486
+    },
+    {
+      "name": "commitMessageAi",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 488
+    },
+    {
+      "name": "sourceControlAi",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 490
+    },
+    {
+      "name": "gitlabProjects",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 492
+    },
+    {
+      "name": "telemetry",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 494
+    },
+    {
+      "name": "voice",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 496
+    },
+    {
+      "name": "voiceDictationModeDefaultedToAuto",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 498
+    },
+    {
+      "name": "aiVaultSearch",
+      "path": "src/shared/settings/global-settings-types.ts",
+      "line": 500
+    }
+  ]
+}

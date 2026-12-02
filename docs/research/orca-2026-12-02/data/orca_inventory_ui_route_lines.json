@@ -1,0 +1,62 @@
+[
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 145,
+    "view": "settings",
+    "component": "Settings"
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 146,
+    "view": "skills",
+    "component": "SkillsPage"
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 147,
+    "view": "artifacts",
+    "component": "ArtifactsPage"
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 148,
+    "view": "tasks",
+    "component": "TaskPage"
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 149,
+    "view": "automations",
+    "component": "AutomationsPage"
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 150,
+    "view": "activity",
+    "component": "ActivityPrototypePage"
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 151,
+    "view": "space",
+    "component": "WorkspaceSpacePage"
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 153,
+    "view": "plugins",
+    "component": "PluginsPage"
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 160,
+    "view": "terminal",
+    "component": null
+  },
+  {
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 166,
+    "view": "terminal",
+    "component": null
+  }
+]

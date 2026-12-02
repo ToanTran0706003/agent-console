@@ -1,0 +1,1182 @@
+[
+  {
+    "name": "Khởi động Electron main / preload / renderer với ranh giới readiness",
+    "sid": "S01",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/startup/main-process-ready.ts",
+    "line": 12,
+    "symbol": "initializeMainProcessReady",
+    "description": "Foundation khởi tạo trước runtime services và chuẩn bị cửa sổ, IPC preload phân lớp API.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Runtime RPC độc lập Electron IPC",
+    "sid": "S01",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/runtime/rpc/methods/rpc-method-registry.ts",
+    "line": 202,
+    "symbol": "ALL_RPC_METHODS",
+    "description": "Registry runtime tổng hợp methods cho caller khác renderer desktop.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Renderer error boundary remount",
+    "sid": "S01",
+    "group": "Độ tin cậy",
+    "path": "src/renderer/src/main.tsx",
+    "line": 80,
+    "symbol": "RendererRoot",
+    "description": "Error boundary xử lý app shell render failure và có thể remount.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Daemon backend độc lập với UI",
+    "sid": "S01",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/backend/core-daemon-startup.ts",
+    "line": 4,
+    "symbol": "prepareBackendDaemon",
+    "description": "Desktop khởi chạy daemon sau login env và disconnect để giữ daemon PTY qua restart.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Đăng ký repo và folder workspace từ đường dẫn",
+    "sid": "S02",
+    "group": "Tính năng",
+    "path": "src/main/ipc/repos/repo-creation-handlers.ts",
+    "line": 54,
+    "symbol": "repos:add",
+    "description": "Chọn loại Git hay folder, đăng ký metadata và chuẩn bị root.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Khởi tạo Git project từ ứng dụng",
+    "sid": "S02",
+    "group": "Tính năng",
+    "path": "src/main/ipc/repos/repo-creation-handlers.ts",
+    "line": 178,
+    "symbol": "gitExecFileAsync",
+    "description": "Khởi tạo repo và empty initial commit.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Phân biệt project và nhiều host catalog",
+    "sid": "S02",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/renderer/src/store/repos/repo-catalog-merge.ts",
+    "line": 36,
+    "symbol": "fetchRepoCatalogForTarget",
+    "description": "Render catalog từ API local hoặc runtime; merge theo host identity.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Dò project trùng trước hoặc giữa lúc đăng ký",
+    "sid": "S02",
+    "group": "Độ tin cậy",
+    "path": "src/main/ipc/repos/repo-creation-handlers.ts",
+    "line": 209,
+    "symbol": "raceWinner",
+    "description": "Đọc lại identity chuẩn hóa sau tạo và để ý race winner.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tạo worktree theo lifecycle và host",
+    "sid": "S03",
+    "group": "Workflow",
+    "path": "src/main/ipc/worktrees/create/register-worktree-create-handlers.ts",
+    "line": 45,
+    "symbol": "worktrees:create",
+    "description": "Resolve repo, route, mở giao dịch lifecycle, publish catalog version.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Đặt base ref theo yêu cầu hoặc mặc định usable",
+    "sid": "S03",
+    "group": "Tính năng",
+    "path": "src/main/workspaces/creation/worktree-create-base.ts",
+    "line": 11,
+    "symbol": "resolveWorktreeCreateBase",
+    "description": "Ưu tiên requested base và kiểm tra fallback đã lưu.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Sinh candidate hậu tố và nhận diện đụng exact-name",
+    "sid": "S03",
+    "group": "Độ tin cậy",
+    "path": "src/main/workspaces/creation/worktree-create-exact-name.ts",
+    "line": 39,
+    "symbol": "exactNameLateCollision",
+    "description": "Phân loại va chạm muộn và tên exact đã bị dùng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Giữ path claim và chặn xóa project khi còn create",
+    "sid": "S03",
+    "group": "Độ tin cậy",
+    "path": "src/main/workspaces/creation/worktree-create-in-flight.ts",
+    "line": 57,
+    "symbol": "openWorktreeCreatePathClaim",
+    "description": "Giữ reservation in-flight, đồng thời có fence theo project host.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Git worktree preparation có lock",
+    "sid": "S03",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/git/worktrees/creation/worktree-preparation-add.ts",
+    "line": 52,
+    "symbol": "addLockedWorktreePreparation",
+    "description": "Chuẩn bị checkout với Git lock để quản lý giai đoạn chưa hoàn tất.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Ẩn worktree chưa ghi metadata khỏi catalog",
+    "sid": "S03",
+    "group": "Độ tin cậy",
+    "path": "src/main/workspaces/creation/worktree-create-in-flight.ts",
+    "line": 111,
+    "symbol": "holdInFlightWorktreeCreate",
+    "description": "Giữ record in-flight với alias thực và WSL để không hiện bản đăng ký chưa ổn định.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Preview nested removal và quan sát terminal",
+    "sid": "S03",
+    "group": "Workflow",
+    "path": "src/main/ipc/worktrees/removal/register-worktree-removal-handlers.ts",
+    "line": 43,
+    "symbol": "worktrees:previewNestedRemoval",
+    "description": "Xem hậu quả nested trước khi xóa; remove tạo single-flight và quan sát terminal.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Bảo vệ file ignored chưa có bản tương đương",
+    "sid": "S03",
+    "group": "Độ tin cậy",
+    "path": "src/main/git/worktrees/removal/worktree-at-risk-local-files.ts",
+    "line": 90,
+    "symbol": "readWorktreeAtRiskLocalFiles",
+    "description": "Dò ignored data có thể mất khi xóa checkout.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Dọn registration còn sót sau gián đoạn add",
+    "sid": "S03",
+    "group": "Độ tin cậy",
+    "path": "src/main/git/worktrees/removal/missing-worktree-registration-removal.ts",
+    "line": 42,
+    "symbol": "removeMissingWorktreeRegistration",
+    "description": "Reconcile Git registration của checkout bị mất.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Regression remove: dirty Unicode, missing/reappearing, locked checkout",
+    "sid": "S03",
+    "group": "Test & CI",
+    "path": "src/main/git/worktrees/removal/worktree-removal-real-git.test.ts",
+    "line": 302,
+    "symbol": "real-Git removal test",
+    "description": "Regression test thực hành checkout xuất hiện lại giữa preflight/xóa; static review.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Catalog TUI theo provider với mode argv hoặc stdin",
+    "sid": "S04",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+    "line": 17,
+    "symbol": "TUI_AGENT_CONFIG",
+    "description": "Provider detection, launch command, expected process, OS overrides và prompt injection per agent.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Khởi chạy Claude Agent Teams với route theo hệ điều hành",
+    "sid": "S04",
+    "group": "Tính năng",
+    "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+    "line": 32,
+    "symbol": "claude-agent-teams",
+    "description": "Orca wrapper cho native panes, Windows/WSL dùng in-process fallback theo catalog.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Refresh PATH và cache detect theo execution host",
+    "sid": "S04",
+    "group": "Độ tin cậy",
+    "path": "src/main/preflight/agent-detection.ts",
+    "line": 145,
+    "symbol": "refreshShellPathAndDetectAgents",
+    "description": "Refresh guest PATH, local/managed detection và force probe ordering.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Structured providers có registry và capability theo location",
+    "sid": "S04",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/native-chat/agent-session-wire/providers/structured-agent-session-adapter-router.ts",
+    "line": 22,
+    "symbol": "StructuredAgentSessionAdapterRouter",
+    "description": "Registration select theo agent, kiểm capability, route theo live ownership.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Codex app-server adapter",
+    "sid": "S04",
+    "group": "Tính năng",
+    "path": "src/main/runtime/agent-session/installation/structured-agent-runtime-registrations.ts",
+    "line": 57,
+    "symbol": "createCodexAdapter",
+    "description": "Tạo native Codex adapter với command, context và provider turn records.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Claude structured adapter",
+    "sid": "S04",
+    "group": "Tính năng",
+    "path": "src/main/runtime/agent-session/installation/structured-agent-runtime-registrations.ts",
+    "line": 123,
+    "symbol": "createClaudeAdapter",
+    "description": "Tạo Claude adapter với auth env, launch settings và managed account home.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "ACP structured adapter",
+    "sid": "S04",
+    "group": "Tính năng",
+    "path": "src/main/runtime/agent-session/installation/structured-agent-runtime-registrations.ts",
+    "line": 172,
+    "symbol": "createAcpAdapter",
+    "description": "Adapter dựa vào spec/protocol của execution provider.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Command override và binary discovery cho structured agents",
+    "sid": "S04",
+    "group": "Tính năng",
+    "path": "src/main/native-chat/agent-launch/structured-agent-command-resolution.ts",
+    "line": 203,
+    "symbol": "resolveStructuredAgentCommandAsync",
+    "description": "Resolve custom executable và stock fallback, retry discovery sau refresh.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Model catalog discovery per provider",
+    "sid": "S04",
+    "group": "Tính năng",
+    "path": "src/main/runtime/agent-session/model-catalog/structured-agent-model-catalog-discovery.ts",
+    "line": 23,
+    "symbol": "codexModelCatalogDiscovery",
+    "description": "Codex Claude ACP discovery theo context hiện tại.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Spawn admission theo pane và provider readiness",
+    "sid": "S05",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/ipc/pty/ipc/spawn.ts",
+    "line": 9,
+    "symbol": "installPtySpawnIpcHandler",
+    "description": "Đợi readiness, attach hidden owner nếu thích hợp, hoặc gọi spawn IPC.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Session identity và environment của pane có ownership",
+    "sid": "S05",
+    "group": "Độ tin cậy",
+    "path": "src/main/ipc/pty/host-env/spawn-pane-env.ts",
+    "line": 39,
+    "symbol": "stampPtySpawnPaneEnv",
+    "description": "Rebind keys của spawn đã chứng minh thay vì tin renderer identity.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Ràng buộc PTY vào pane có rollback",
+    "sid": "S05",
+    "group": "Độ tin cậy",
+    "path": "src/main/ipc/pty/spawn/spawn-commit-binding.ts",
+    "line": 24,
+    "symbol": "savePtySpawnPaneBinding",
+    "description": "Ghi binding và discard spawn nếu persist failed.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Giữ terminal daemon khi app update hoặc restart",
+    "sid": "S05",
+    "group": "Độ tin cậy",
+    "path": "src/main/startup/quit/main-process-quit.ts",
+    "line": 59,
+    "symbol": "daemonTeardown",
+    "description": "Dùng disconnect-only để giữ các PTY đã thuộc daemon.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Attach lại daemon owner và cold restore",
+    "sid": "S05",
+    "group": "Độ tin cậy",
+    "path": "src/main/daemon/providers/adapter/daemon-pty-session-spawn.ts",
+    "line": 158,
+    "symbol": "freezeForRecovery",
+    "description": "Phân biệt warm owner với terminal read history khi không còn live process.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Codex app-server shared hoặc dedicated có relay",
+    "sid": "S05",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/codex/structured/acquisition/codex-structured-connection-opener.ts",
+    "line": 32,
+    "symbol": "Codex structured connection",
+    "description": "Chọn pool hay app-server riêng và giữ relay khi điều kiện cho phép.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Rust terminal host là lựa chọn ưu tiên với Node fallback",
+    "sid": "S06",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/daemon/launch/daemon-out-of-process-launcher.ts",
+    "line": 152,
+    "symbol": "resolveRustDaemonBinary",
+    "description": "Ưu tiên binary Rust, Unix live handover, fallback Node khi không dùng được.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Windows native PTY startup và ConPTY fallback",
+    "sid": "S06",
+    "group": "Độ tin cậy",
+    "path": "src/main/daemon/pty-subprocess/native-pty-spawn.ts",
+    "line": 85,
+    "symbol": "spawnNativeDaemonPty",
+    "description": "Node path có ConPTY fallback và Rust path có native PTY implementation riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Per-PTY output credit và snapshot khi mất dữ liệu",
+    "sid": "S06",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/ipc/pty/delivery/accounting.ts",
+    "line": 102,
+    "symbol": "schedulePendingDataAfterCreditReport",
+    "description": "Giữ luồng output điều độ, recovery khi renderer không bắt kịp.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Flush output trước lifecycle exit",
+    "sid": "S06",
+    "group": "Độ tin cậy",
+    "path": "src/main/ipc/pty/delivery/exit.ts",
+    "line": 84,
+    "symbol": "preparePtyExitForRenderer",
+    "description": "Đẩy pending output trước teardown và tránh exit từ PTY incarnation cũ.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Rust Windows named-pipe, ConPTY và binary framing test",
+    "sid": "S06",
+    "group": "Test & CI",
+    "path": "native/orca-terminal-host/tests/daemon_integration.rs",
+    "line": 996,
+    "symbol": "windows_named_pipe_conpty_and_binary_v1_stream_no_deadlock",
+    "description": "Test source của native host Windows, chưa chạy.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Live PTY handover đa daemon Unix test",
+    "sid": "S06",
+    "group": "Test & CI",
+    "path": "native/orca-terminal-host/tests/daemon_integration.rs",
+    "line": 663,
+    "symbol": "live_pty_handover_across_three_daemons_preserves_pids_env_cwd_and_io",
+    "description": "Test source kiểm PID, env, cwd, IO qua daemon replacement.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Structured chat và thao tác hội thoại",
+    "sid": "S07",
+    "group": "Tính năng",
+    "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+    "line": 73,
+    "symbol": "STRUCTURED_AGENT_SESSION_METHODS",
+    "description": "Create, send, rewind, command, queue, cancel, close và delete theo quyền workspace.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Structured stream snapshot, cursor và live append",
+    "sid": "S07",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/runtime/rpc/methods/structured-sessions/subscriptions/structured-agent-session-subscribe-method.ts",
+    "line": 23,
+    "symbol": "STRUCTURED_AGENT_SESSION_SUBSCRIBE_METHOD",
+    "description": "Streaming đăng ký viewer, chiếu payload theo capability và cursor.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Đọc transcript của terminal agent",
+    "sid": "S07",
+    "group": "Tính năng",
+    "path": "src/main/native-chat/transcript-watch.ts",
+    "line": 233,
+    "symbol": "subscribeNativeChatTranscript",
+    "description": "Chọn decoder hoặc OpenCode; retry phát hiện file và xử lý lỗi WSL.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Sửa, sắp xếp và resume queue gửi",
+    "sid": "S07",
+    "group": "Workflow",
+    "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-queued-methods.ts",
+    "line": 25,
+    "symbol": "structured agent session queued methods",
+    "description": "Các RPC edit hold, update, move, delete, send và resume theo phiên.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Native transcript có lớp virtualized items",
+    "sid": "S07",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/native-chat/viewport/virtualization/NativeChatTranscriptItems.tsx",
+    "line": 27,
+    "symbol": "NativeChatTranscriptItems",
+    "description": "Lớp bố trí item chat và renders nhóm dòng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Render Markdown native chat",
+    "sid": "S07",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/native-chat/markdown/NativeChatMarkdown.tsx",
+    "line": 271,
+    "symbol": "NativeChatMarkdown",
+    "description": "Renderer Markdown và route file/image phù hợp native chat.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Card tool calls",
+    "sid": "S07",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/native-chat/tools/runs/NativeChatToolRun.tsx",
+    "line": 44,
+    "symbol": "NativeChatToolRun",
+    "description": "Render nhóm tool run, nội dung phụ và mở rộng chi tiết.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Catch-up text giữ cơ sở append",
+    "sid": "S07",
+    "group": "Độ tin cậy",
+    "path": "src/main/native-chat/agent-session-wire/publication/subscribers/testing/agent-session-subscriber-live-growth.test.ts",
+    "line": 98,
+    "symbol": "whole then append test",
+    "description": "Mã test yêu cầu subscriber thiếu text nhận bản whole một lần trước khi append.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Reply permission theo workspace và session envelope",
+    "sid": "S08",
+    "group": "Bảo mật",
+    "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-prompt-response.ts",
+    "line": 18,
+    "symbol": "STRUCTURED_AGENT_SESSION_PROMPT_RESPONSE_METHODS",
+    "description": "Renderer/API gọi route approval hoặc question, host nhận caller và envelope.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Codex command, file và question approval",
+    "sid": "S08",
+    "group": "Bảo mật",
+    "path": "src/main/codex/structured/prompts/codex-prompt-registry.ts",
+    "line": 25,
+    "symbol": "CODEX_COMMAND_APPROVAL_METHOD",
+    "description": "Registry nhận command, file change, tool user input, MCP elicitation.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Codex fallback thận trọng cho server request",
+    "sid": "S08",
+    "group": "Độ tin cậy",
+    "path": "src/main/codex/structured/prompts/codex-server-request-disposition.ts",
+    "line": 31,
+    "symbol": "disposeCodexServerRequest",
+    "description": "Read-only trả safe result; yêu cầu unsupported đi nhánh lỗi, từ chối hoặc abort theo protocol.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Claude SDK permission và câu hỏi người dùng",
+    "sid": "S08",
+    "group": "Bảo mật",
+    "path": "src/main/claude/structured/permissions/claude-structured-inbound-control.ts",
+    "line": 49,
+    "symbol": "buildClaudePermissionCallbacks",
+    "description": "Tạo permission callback, phối hợp pending prompt và cancellation.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Giữ và trả lời Claude TUI permission hook",
+    "sid": "S08",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/agent-hooks/server/claude-permission-hook-hold.ts",
+    "line": 48,
+    "symbol": "openClaudePermissionHookChannel",
+    "description": "Giữ response cho request hiện tại với budget, single response và cleanup khi đóng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "ACP permission callback single settle",
+    "sid": "S08",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/acp/protocol/acp-permission-requests.ts",
+    "line": 99,
+    "symbol": "answerAcpPermission",
+    "description": "Trả lựa chọn của provider hoặc cancelled, tránh settle lặp.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Giảm quyền khi chuyển provider",
+    "sid": "S08",
+    "group": "Độ tin cậy",
+    "path": "src/main/native-chat/agent-session-wire/host/testing/structured-agent-session-provider-switch-recovery.test.ts",
+    "line": 274,
+    "symbol": "provider switch permission test",
+    "description": "Kiểm thử source yêu cầu hạ full-access thành ask khi không đặt quyền tường minh.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "SQLite profile state và revision",
+    "sid": "S09",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/persistence/profile-state/profile-state-sqlite-authority.ts",
+    "line": 41,
+    "symbol": "ProfileStateSqliteAuthority",
+    "description": "Authority lưu domain profile, kiểm tra revision và backup/export.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Profile bootstrap và migration legacy",
+    "sid": "S09",
+    "group": "Độ tin cậy",
+    "path": "src/main/persistence/profile-state/startup/profile-state-authority-bootstrap.ts",
+    "line": 50,
+    "symbol": "bootstrapProfileStateAuthority",
+    "description": "Chọn đường bootstrap, import, xử lý nguồn profile không hợp lệ.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Cách ly database profile hỏng",
+    "sid": "S09",
+    "group": "Độ tin cậy",
+    "path": "src/main/persistence/profile-state/recovery/profile-state-database-quarantine.ts",
+    "line": 20,
+    "symbol": "quarantineProfileStateDatabase",
+    "description": "Cách ly SQLite và sidecars khi database hỏng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Session records, receipts và lease",
+    "sid": "S09",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/runtime/agent-session/records/agent-session-record-store.ts",
+    "line": 67,
+    "symbol": "AgentSessionRecordStore",
+    "description": "Record/operation ledger single-writer trong host journal, có lease và chế độ đọc.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Journal database theo host",
+    "sid": "S09",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/native-chat/agent-session-journal/database/journal-host-database.ts",
+    "line": 17,
+    "symbol": "journalDatabasePath and journalDomainDatabasePath",
+    "description": "Tách journal SQLite và domain DB, quản checkpoint khi writable.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Writer SQLite chết giữa hoặc sau transaction",
+    "sid": "S09",
+    "group": "Độ tin cậy",
+    "path": "src/main/persistence/profile-state/writer/profile-state-writer-worker.test.ts",
+    "line": 159,
+    "symbol": "worker death tests",
+    "description": "Test source mô tả indeterminate write, không replay transaction đã commit, có rollback trước commit.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Terminal history quarantine và safety freeze",
+    "sid": "S09",
+    "group": "Độ tin cậy",
+    "path": "src/main/daemon/history/storage/terminal-history-recovery-quarantine.ts",
+    "line": 128,
+    "symbol": "quarantineTerminalHistorySession",
+    "description": "Chuyển generation sang quarantine và giữ protection nếu rename hỏng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tombstone rồi reclaim terminal history",
+    "sid": "S09",
+    "group": "Độ tin cậy",
+    "path": "src/main/daemon/history/storage/testing/history-manager.test.ts",
+    "line": 248,
+    "symbol": "history tombstone tests",
+    "description": "Mã test yêu cầu xóa tách giai đoạn và dọn tombstone sau restart.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Git status có hủy request",
+    "sid": "S10",
+    "group": "Tính năng",
+    "path": "src/main/ipc/filesystem/source-control/filesystem-git-status-handlers.ts",
+    "line": 50,
+    "symbol": "git:status",
+    "description": "Theo request token, registered worktree, tùy wake WSL và Git status options.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Stage, unstage, bulk và discard",
+    "sid": "S10",
+    "group": "Tính năng",
+    "path": "src/main/ipc/filesystem/source-control/filesystem-git-index-handlers.ts",
+    "line": 31,
+    "symbol": "registerFilesystemGitIndexHandlers",
+    "description": "Các thao tác Git index theo registered checkout, hỗ trợ bulk và resolve conflict.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Commit và hoàn tất merge",
+    "sid": "S10",
+    "group": "Tính năng",
+    "path": "src/main/ipc/filesystem/source-control/filesystem-git-commit-handlers.ts",
+    "line": 84,
+    "symbol": "git:commit",
+    "description": "Validate commit message, mutation interactive, có handler completeMerge.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tạo nhánh Git từ ứng dụng",
+    "sid": "S10",
+    "group": "Tính năng",
+    "path": "src/main/ipc/filesystem/source-control/filesystem-git-commit-handlers.ts",
+    "line": 20,
+    "symbol": "git:createBranch",
+    "description": "IPC tạo nhánh qua worktree scope.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Push/pull và cập nhật nhánh",
+    "sid": "S10",
+    "group": "Tính năng",
+    "path": "src/main/ipc/filesystem/git-remote/branch-mutation-handlers.ts",
+    "line": 25,
+    "symbol": "git:push",
+    "description": "Push force-with-lease tùy chọn, pull, fast-forward và rebase routes.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Fetch và đồng bộ fork",
+    "sid": "S10",
+    "group": "Tính năng",
+    "path": "src/main/ipc/filesystem/git-remote/sync-handlers.ts",
+    "line": 53,
+    "symbol": "git:fetch",
+    "description": "Fetch theo registered worktree và Git execution route, có sync fork.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Agent sinh commit message và nội dung PR",
+    "sid": "S10",
+    "group": "Workflow",
+    "path": "src/main/text-generation/requests/source-control-text-generation-requests.ts",
+    "line": 96,
+    "symbol": "generateCommitMessage",
+    "description": "Sinh commit message từ context, đường PR generation riêng với title và body.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Pull request check observations",
+    "sid": "S10",
+    "group": "Tính năng",
+    "path": "src/main/github/client/check/get-pr-checks.ts",
+    "line": 162,
+    "symbol": "getPRChecks",
+    "description": "GitHub check status và dữ liệu workflow cho review.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Prompt khắc phục lỗi Git",
+    "sid": "S10",
+    "group": "Workflow",
+    "path": "src/renderer/src/components/right-sidebar/source-control/ai/use-recovery-ai.ts",
+    "line": 54,
+    "symbol": "buildFixCommitFailurePrompt",
+    "description": "UI đưa nội dung thao tác fail vào prompt assistant.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Monaco diff và giới hạn diff lớn",
+    "sid": "S11",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/editor/diff/monaco-view/DiffViewer.tsx",
+    "line": 52,
+    "symbol": "DiffViewer",
+    "description": "Models original/modified, ngôn ngữ, render limit và attachment quản vòng đời.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Chú thích theo file và khoảng dòng",
+    "sid": "S11",
+    "group": "Tính năng",
+    "path": "src/renderer/src/components/diff-comments/useDiffCommentDecorator.tsx",
+    "line": 272,
+    "symbol": "useDiffCommentDecorator",
+    "description": "Lọc worktree và file, render comment tại view zone theo lineNumber.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Parse dòng review PR từ patch hunk",
+    "sid": "S11",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/github/pull-requests/files/pr-review-comment-lines.ts",
+    "line": 3,
+    "symbol": "getPRReviewCommentLineNumbersFromPatch",
+    "description": "Tập dòng có thể comment ở modified side, có test dấu cộng và trừ.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Giữ PR thread outdated ngoài current inline diff",
+    "sid": "S11",
+    "group": "Độ tin cậy",
+    "path": "src/shared/github/comments/pr-inline-comment-placement.ts",
+    "line": 10,
+    "symbol": "getPRInlineCommentPlacement",
+    "description": "Chỉ render inline khi vị trí hiện hành hợp lệ và thread chưa outdated.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Chuyển review comments thành prompt sửa code",
+    "sid": "S11",
+    "group": "Workflow",
+    "path": "src/shared/source-control/review-comments/pr-comments-resolution-prompt.ts",
+    "line": 69,
+    "symbol": "buildPRCommentsResolutionPrompt",
+    "description": "Serialize comments và context, hướng agent kiểm tra code hiện tại với thread outdated.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Hook status theo pane và clear listener",
+    "sid": "S12",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/startup/main-window/main-window-agent-status.ts",
+    "line": 16,
+    "symbol": "installMainWindowAgentStatusListeners",
+    "description": "Project state vào Electron event main window và Dashboard, định tuyến clear riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Structured session attention bridge",
+    "sid": "S12",
+    "group": "Tính năng",
+    "path": "src/renderer/src/components/native-chat/session/attention/StructuredAgentSessionAttentionBridge.tsx",
+    "line": 159,
+    "symbol": "structured attention feed.subscribe",
+    "description": "Subscribe cạnh status và hoạt động của native sessions để cấp attention.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "OS notification có mute, focus và burst gate",
+    "sid": "S12",
+    "group": "Tính năng",
+    "path": "src/main/notifications/notification-delivery-service.ts",
+    "line": 58,
+    "symbol": "createNotificationDeliveryService",
+    "description": "Dedupe, gating nguồn, focus và mute, tray state và routing execution host.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Fallback cho desktop notification theo OS",
+    "sid": "S12",
+    "group": "Độ tin cậy",
+    "path": "src/main/notifications/desktop-notification.ts",
+    "line": 69,
+    "symbol": "showDesktopNotification",
+    "description": "Xử lý notification service và lifecycle native notification theo OS.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Catalog stamp identity cho checkout Git mới phát hiện",
+    "sid": "S03",
+    "group": "Độ tin cậy",
+    "path": "src/main/runtime/workspaces/catalog/repo-worktree-row-resolution.ts",
+    "line": 273,
+    "symbol": "stampRepoWorktreeRows",
+    "description": "Gắn host và instance cho checkout thực khi đủ điều kiện owner. Dùng được cho rediscovery ở lần quét khỏe.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Metadata tạo checkout được ghi bộ nhớ và lên lịch lưu",
+    "sid": "S03",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/persistence/loading-store/worktree-metadata/worktree-identity-metadata.ts",
+    "line": 180,
+    "symbol": "setWorktreeMetaForHost",
+    "description": "Cập nhật instance/aliases trong runtime.state, scheduleSave và trả đồng bộ.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Task DAG phụ thuộc trong cùng run",
+    "sid": "S13",
+    "group": "Workflow",
+    "path": "src/main/runtime/orchestration/db/tasks/task-store.ts",
+    "line": 10,
+    "symbol": "createTask",
+    "description": "Validate parent/dependencies cùng run, tự tính pending/ready và promote children lúc hoàn tất.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Coordinator dispatch theo slot và hội tụ",
+    "sid": "S13",
+    "group": "Workflow",
+    "path": "src/main/runtime/orchestration/coordinator/coordinator.ts",
+    "line": 226,
+    "symbol": "dispatchReadyTasks",
+    "description": "Đọc tasks ready, dùng slots, spawn có giới hạn, kiểm worktree drift và DAG convergence.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Worker local hoặc federated có receipt",
+    "sid": "S13",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/runtime/rpc/methods/orchestration/worker/worker-start-method.ts",
+    "line": 66,
+    "symbol": "startWorker",
+    "description": "Preflight chọn local/paired-host, trả placement và warning.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Worker dùng workspace sẵn hoặc worktree mới",
+    "sid": "S13",
+    "group": "Workflow",
+    "path": "src/main/runtime/rpc/methods/orchestration/worker/start/placement/worker-start-agent-placement.ts",
+    "line": 89,
+    "symbol": "placeWorkerAgent",
+    "description": "Placement có existing và creation target, chat hoặc terminal tùy support.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Transactional task claim và retry circuit breaker",
+    "sid": "S13",
+    "group": "Độ tin cậy",
+    "path": "src/main/runtime/orchestration/db/tasks/task-start-claim.ts",
+    "line": 18,
+    "symbol": "claimTaskForStart",
+    "description": "Claim kiểm tra latest attempt và chặn retry chain circuit broken.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Decision gates và run stop",
+    "sid": "S13",
+    "group": "Workflow",
+    "path": "src/main/runtime/rpc/methods/orchestration/gates/gates.ts",
+    "line": 60,
+    "symbol": "ORCHESTRATION_GATE_METHODS",
+    "description": "Dừng coordinator, tạo/resolve/list decision gate.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Inbox orchestration",
+    "sid": "S13",
+    "group": "Tính năng",
+    "path": "src/main/runtime/rpc/methods/orchestration/messaging/message-methods.ts",
+    "line": 20,
+    "symbol": "orchestration.inbox",
+    "description": "Đọc mailbox theo recipient, run scope và quyền orchestration.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Dừng worker và helpers theo fence",
+    "sid": "S13",
+    "group": "Độ tin cậy",
+    "path": "src/main/runtime/rpc/methods/orchestration/worker/worker-stop.ts",
+    "line": 30,
+    "symbol": "stopWorkerAndHelpers",
+    "description": "Dedupe, dừng helper sau creator fence, trả receipt.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Stale base refusal và nested worker depth",
+    "sid": "S13",
+    "group": "Độ tin cậy",
+    "path": "src/main/runtime/orchestration/coordinator/dispatch/coordinator-task-dispatch.ts",
+    "line": 57,
+    "symbol": "dispatchTaskToWorker",
+    "description": "Kiểm snapshot drift và giới hạn depth.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Claude Agent Teams passthrough",
+    "sid": "S13",
+    "group": "Tính năng",
+    "path": "src/cli/specs/core.ts",
+    "line": 35,
+    "symbol": "claude-teams",
+    "description": "Command spec cho Claude Code Agent Teams và pane splits.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Account management Claude và Codex",
+    "sid": "S14",
+    "group": "Tính năng",
+    "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+    "line": 158,
+    "symbol": "accounts.list",
+    "description": "Danh sách, chọn provider/target, xóa và add từ config dir/home.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Host sign-in bằng code",
+    "sid": "S14",
+    "group": "Workflow",
+    "path": "src/main/runtime/agent-session/environment/runtime-account-controller.ts",
+    "line": 295,
+    "symbol": "runHostSignIn",
+    "description": "Claude pasted code hoặc Codex device code, hỗ trợ reauth.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Usage và rate limit của Codex chat",
+    "sid": "S14",
+    "group": "Tính năng",
+    "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-account-usage.ts",
+    "line": 85,
+    "symbol": "agentSession.accountUsage",
+    "description": "Đọc theo account next turn, timeout và unsupported reason.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Account launch env theo host",
+    "sid": "S14",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/runtime/agent-session/environment/runtime-account-controller.ts",
+    "line": 107,
+    "symbol": "prepareHostAgentLaunch",
+    "description": "Chờ account environment push và refresh Claude.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Claude account switch policy cho phiên sống",
+    "sid": "S14",
+    "group": "Workflow",
+    "path": "src/main/runtime/agent-session/environment/runtime-account-controller.ts",
+    "line": 209,
+    "symbol": "selectClaude",
+    "description": "Di chuyển phiên theo policy và tránh ghi đè lựa chọn muộn.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Bot SOUL và MEMORY cross-turn",
+    "sid": "S16",
+    "group": "Tính năng",
+    "path": "src/main/bots/bot-turn-context.ts",
+    "line": 50,
+    "symbol": "createBotTurnContext",
+    "description": "Theo dõi context bot, phát hiện cập nhật ngoài chat, ghi memory receipt.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Bot memory edit, forget, history và undo",
+    "sid": "S16",
+    "group": "Workflow",
+    "path": "src/main/runtime/rpc/methods/bots-memory.ts",
+    "line": 46,
+    "symbol": "BOT_MEMORY_METHODS",
+    "description": "Thao tác theo bot home với stale check và history.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Trích handoff context từ journal theo fence",
+    "sid": "S16",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/native-chat/agent-session-wire/operations/structured-agent-session-provider-handoff.ts",
+    "line": 208,
+    "symbol": "buildStructuredAgentSessionProviderHandoffText",
+    "description": "Context bounded từ prior conversation để nối provider switch.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "AI Vault tìm history phiên",
+    "sid": "S16",
+    "group": "Tính năng",
+    "path": "src/main/ipc/ai-vault/ai-vault-search.ts",
+    "line": 61,
+    "symbol": "registerAiVaultSearchHandlers",
+    "description": "Search sessions/status/toggle/clear index, gọi host theo scope.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "CLI chọn runtime đích và caller context",
+    "sid": "S17",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/cli/index.ts",
+    "line": 52,
+    "symbol": "main",
+    "description": "Resolve args, chọn local hoặc paired runtime, session caller và workspace selector.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "CLI JSON envelope và human formatter",
+    "sid": "S17",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/cli/output/command-result-output.ts",
+    "line": 5,
+    "symbol": "printResult",
+    "description": "JSON cho scripts, formatter cho người và browser action effects.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "CLI plugin exit codes",
+    "sid": "S17",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/cli/output/cli-exit-code.ts",
+    "line": 10,
+    "symbol": "cliErrorExitCode",
+    "description": "Exit 2 invalid, exit 3 approval-required/stale và 1 generic.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Computer command surface",
+    "sid": "S17",
+    "group": "Tính năng",
+    "path": "src/cli/specs/computer.ts",
+    "line": 1,
+    "symbol": "Computer CommandSpec",
+    "description": "Nhóm lệnh computer trong CLI.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Browser command surface",
+    "sid": "S17",
+    "group": "Tính năng",
+    "path": "src/cli/specs/browser-basic.ts",
+    "line": 1,
+    "symbol": "Browser CommandSpec",
+    "description": "Nhóm lệnh browser trong CLI.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Lifecycle deploy và maintenance Orcad",
+    "sid": "S18",
+    "group": "Tính năng",
+    "path": "src/preload/api/runtime/managed-orcad-api.ts",
+    "line": 67,
+    "symbol": "managedOrcadApi",
+    "description": "Deploy, status, update/rollback/recover/restart, stale lock, stop và migration.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "SSH host verification",
+    "sid": "S18",
+    "group": "Bảo mật",
+    "path": "src/main/ssh/host-keys/ssh2-host-key-verification.ts",
+    "line": 86,
+    "symbol": "installSsh2HostKeyVerification",
+    "description": "Cài host verifier từ trust sources.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "SSH reconnect backoff và restart sau wake",
+    "sid": "S18",
+    "group": "Độ tin cậy",
+    "path": "src/main/ssh/connection/reconnect/ssh-connection-reconnect.ts",
+    "line": 34,
+    "symbol": "SshConnectionReconnect",
+    "description": "Ladder, timeout và reset budget khi network return.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "SSH terminal bridge khi chuyển đổi",
+    "sid": "S18",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/main/ssh/host-server/ssh-host-server-on-connect.ts",
+    "line": 199,
+    "symbol": "resolveHostServerOnConnect",
+    "description": "Phân loại relay terminal và giữ truy cập theo terminal verdict.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Runtime port forwards",
+    "sid": "S18",
+    "group": "Tính năng",
+    "path": "src/preload/api/runtime/runtime-port-forwards-api.ts",
+    "line": 42,
+    "symbol": "runtimePortForwardsApi",
+    "description": "Port forward CRUD, ensure, shutdown và restored moves.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Chuẩn bị và mở recipe VM",
+    "sid": "S18",
+    "group": "Workflow",
+    "path": "src/main/ipc/runtime-environments/managed-orcad/runtime-environment-recipe-vm-wake.ts",
+    "line": 73,
+    "symbol": "prepareRecipeVm",
+    "description": "Xem state, wake khi cần, chuẩn bị paired environment.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tailscale unreachable diagnostics",
+    "sid": "S18",
+    "group": "Độ tin cậy",
+    "path": "src/main/ipc/runtime-environments/requests/runtime-environment-tailscale-response.ts",
+    "line": 5,
+    "symbol": "withTailscaleHintForResponse",
+    "description": "Thêm hint kết nối cho RPC error có host context.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Đổi native chat và terminal trên cùng leaf",
+    "sid": "S07",
+    "group": "Workflow",
+    "path": "src/renderer/src/components/terminal-pane/chat/use-terminal-pane-chat-state.ts",
+    "line": 196,
+    "symbol": "toggleNativeChatForLeaf",
+    "description": "Giữ chatLeafId và đổi unified tab view mode cho terminal leaf tương thích; keyboard dùng active leaf và có đường đặt terminal mode trực tiếp.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Gắn approval đang chờ vào đúng owner và revision",
+    "sid": "S08",
+    "group": "Bảo mật",
+    "path": "src/main/native-chat/agent-session-wire/operations/structured-agent-session-turns-prompt.ts",
+    "line": 95,
+    "symbol": "performPrompt",
+    "description": "Validate revision và option/question schema, retry cùng choice hoặc từ chối gửi prompt của owner đã kết thúc sang owner thay thế.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Ghi approval receipt rồi phản hồi provider",
+    "sid": "S08",
+    "group": "Độ tin cậy",
+    "path": "src/main/native-chat/agent-session-wire/operations/structured-agent-session-turns-prompt.ts",
+    "line": 137,
+    "symbol": "performPrompt",
+    "description": "Fenced adapter answer nhận callback lưu resolution, actor, timestamp và receipt; lỗi sau commit thêm answerUnconfirmed.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Kiểm revision approval lại tại journal writer queue",
+    "sid": "S08",
+    "group": "Độ tin cậy",
+    "path": "src/main/native-chat/agent-session-journal/writing/journal-prompt-mutation.ts",
+    "line": 76,
+    "symbol": "mutateJournalPrompt",
+    "description": "Đọc lại item và kiểm tra pending/revision trong hàng ghi ngay trước build row, sau provider/settlement writes trước đó.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Real-Git test bảo toàn branch và identity khi xóa",
+    "sid": "S03",
+    "group": "Test & CI",
+    "path": "src/main/git/worktrees/removal/worktree-removal-real-git.test.ts",
+    "line": 88,
+    "symbol": "real Git removal tests",
+    "description": "Covers thay identity giữa precheck và delete, branch chưa merge và squash-merged, dirty/unicode và malformed registration.",
+    "evidence_label": "VERIFIED"
+  }
+]

@@ -1,0 +1,685 @@
+{
+  "scope": "Derived research artifacts only; raw upstream bodies/code and machine logs excluded",
+  "files": [
+    {
+      "path": "data/artifact_validation.json",
+      "bytes": 797,
+      "sha256": "532ef3ffc0b06c8313f4405b3f42a7c34cdfdd5942a3b212b7f9f4d4aa9cb813"
+    },
+    {
+      "path": "data/audit_refs.py",
+      "bytes": 5445,
+      "sha256": "4e97c4eb060bf7df90f9113d42739e0369ffc0c96e8b113e8592e85c068bb333"
+    },
+    {
+      "path": "data/build_comparison.py",
+      "bytes": 25642,
+      "sha256": "2e77e3306cdb6ee99c8bb9f1a203c4b72f80d9376bf777c3ffd786d4edf60a8a"
+    },
+    {
+      "path": "data/build_final.py",
+      "bytes": 18420,
+      "sha256": "5f8d81fb0b8d3539e14789f44cc8bec3949e8abe20ed9461146ff4f90f7b6c7e"
+    },
+    {
+      "path": "data/build_html.py",
+      "bytes": 36261,
+      "sha256": "00f6798dd0be0870c36825134b00a2fbc5836ee8482de6486501ad7e416064ca"
+    },
+    {
+      "path": "data/build_reports.py",
+      "bytes": 30928,
+      "sha256": "bedc1265de3fc891870d94774cfb641b290ef0b1402f6c0e6a0ecf40ec2ce05a"
+    },
+    {
+      "path": "data/citation_manual_review.json",
+      "bytes": 110567,
+      "sha256": "f31180dfdcfa4c2e766ea54de4ad49c42ebf5a098743cde8ee5ce9c501ccd5e4"
+    },
+    {
+      "path": "data/citation_validation.json",
+      "bytes": 1078,
+      "sha256": "3b802d208989f692ff7d437fec306851a07a0c2da3164bfa1b950f1009668206"
+    },
+    {
+      "path": "data/comparison_quality_overrides.json",
+      "bytes": 30400,
+      "sha256": "b7acf326d43fb692bfc7eaaebc1ffc8c58a384c60e66aa72de310590b63fdea1"
+    },
+    {
+      "path": "data/comparison_ui_overrides.json",
+      "bytes": 28879,
+      "sha256": "549cc8e0506b2ebbe7c71720749a2605a0bbdf3b179ad7bf787f614cf3b5180b"
+    },
+    {
+      "path": "data/gap_analysis.json",
+      "bytes": 715827,
+      "sha256": "83ce16c19108d758402cbde4d2b9220e3e69441676d52a19645feb4bee0fcf3d"
+    },
+    {
+      "path": "data/negative_findings.json",
+      "bytes": 3504574,
+      "sha256": "11f2d0587d9037f7cbcdfbf44ef704abac2ed0b4a2d7d88716d8c0f9d2dc2b18"
+    },
+    {
+      "path": "data/oc_registry.json",
+      "bytes": 21786,
+      "sha256": "9e19304c99d36d580df8385a5b8429e90c5f9376929cf6e74ec6695b654d8720"
+    },
+    {
+      "path": "data/orca_capability_inventory.json",
+      "bytes": 715827,
+      "sha256": "83ce16c19108d758402cbde4d2b9220e3e69441676d52a19645feb4bee0fcf3d"
+    },
+    {
+      "path": "data/orca_docs_inventory.json",
+      "bytes": 121971,
+      "sha256": "23bcffbbebf3cea19ab9bcd271a2def069f99a5f88a3140fd4899f29f26282d7"
+    },
+    {
+      "path": "data/orca_docs_live_only_provenance.json",
+      "bytes": 3137,
+      "sha256": "291e7d62f6b28b76d01eff278cc4bbc5dee47ee384852e3ec1b1b1afcb710ba0"
+    },
+    {
+      "path": "data/orca_docs_media.json",
+      "bytes": 30154,
+      "sha256": "f38680fc3adcfe751579d352ffe33c9987e004a2967f742ecda4db730c261227"
+    },
+    {
+      "path": "data/orca_docs_public_provenance.json",
+      "bytes": 44647,
+      "sha256": "e111bd3fab8dc5734565fb519f8a2f492417fbeb8fa5a0ed3acf36590045567c"
+    },
+    {
+      "path": "data/orca_docs_source_provenance.json",
+      "bytes": 25187,
+      "sha256": "c5861e83f180b519998bbe25c86d3f33c4c5c9c2536d59b4c72ccf56aa175931"
+    },
+    {
+      "path": "data/orca_external_capabilities.json",
+      "bytes": 50147,
+      "sha256": "3800ad6732e51fdcb833170e75b08ddb8ceb1044bed67878579fa35f41a037f8"
+    },
+    {
+      "path": "data/orca_external_commit_months.tsv",
+      "bytes": 128,
+      "sha256": "ea6b1037a71032bea9994c6e33607ecc441acaf445939fa905cc36b0ced65b33"
+    },
+    {
+      "path": "data/orca_external_license_paths.txt",
+      "bytes": 681,
+      "sha256": "54a3fe8f174fab74120650d6bd81701e6c7e7d0c61c29b44f96a781bdf4e66c9"
+    },
+    {
+      "path": "data/orca_external_workflows_pin.txt",
+      "bytes": 2204,
+      "sha256": "b50bb48cb449305657147e49964e297d74a9753b40a59f27e2a9be7c298b1239"
+    },
+    {
+      "path": "data/orca_history_all_release_candidates.json",
+      "bytes": 2171008,
+      "sha256": "c711c65ec2ffa0ad8c41697e4afe7bb79bb20e927d8f6a91c1aeb4afeb199ab7"
+    },
+    {
+      "path": "data/orca_history_candidate_clusters.json",
+      "bytes": 77697,
+      "sha256": "ea573bc8151d12dce27a3c1a58df09c56dffe75d2b68c89ce8f15ff7c451a0c1"
+    },
+    {
+      "path": "data/orca_history_candidate_pin_link_stats.json",
+      "bytes": 400,
+      "sha256": "d29e31ceddafbec228b06cf59578a913fbe077c34abb948ee919bba964973dbe"
+    },
+    {
+      "path": "data/orca_history_candidates.json",
+      "bytes": 17779,
+      "sha256": "c66e53198c2c4e4b0f78791e6981f064c7ba2039845e8b992e74fbfea5b892cd"
+    },
+    {
+      "path": "data/orca_history_pr_trace.json",
+      "bytes": 155298,
+      "sha256": "f69762c8fbec1b19c1521434b5deffc3b3cbd60cd7080c6b93341dbb6356012f"
+    },
+    {
+      "path": "data/orca_history_release_earliest_pr.json",
+      "bytes": 3933912,
+      "sha256": "84b544324a5eed57397c6c547aa7e5d0b8b16062e151ca92939ef66be68eb4a0"
+    },
+    {
+      "path": "data/orca_history_release_inventory.json",
+      "bytes": 3902635,
+      "sha256": "f2ca89c0b33cad26d67cee24b3af541547aec6102e99e2bf4de25fd97ee0d31e"
+    },
+    {
+      "path": "data/orca_history_release_stats.json",
+      "bytes": 4659,
+      "sha256": "f94295b59f56d05ba924464224ff82cec73cd2fc5c2de4effdc43c599424750c"
+    },
+    {
+      "path": "data/orca_inventory_core_agent_picker_ids.json",
+      "bytes": 6341,
+      "sha256": "1f972108ba1dc82adfe3dc6c71a81baf0115e8a44de57789df6523424ffe7fc6"
+    },
+    {
+      "path": "data/orca_inventory_core_capabilities.json",
+      "bytes": 45357,
+      "sha256": "a169950dcd546c9db98fb3c56c98b2c85322a0f0599262e93202d81879e68d50"
+    },
+    {
+      "path": "data/orca_inventory_core_cli_allowed_flag_groups.json",
+      "bytes": 47329,
+      "sha256": "d9be15763131e3f683523b939911bb8f55cf91598fa5428af6baf4b07e30d664"
+    },
+    {
+      "path": "data/orca_inventory_core_cli_allowed_flags.json",
+      "bytes": 136474,
+      "sha256": "29bee2df4899fdac6e3723d002336bbc7e6b677e171789161d7e68ce0dba225f"
+    },
+    {
+      "path": "data/orca_inventory_core_cli_commands.json",
+      "bytes": 48267,
+      "sha256": "20409f3281cabf38c69147e2751ca6adc44daac57e54701913a4ff490a155346"
+    },
+    {
+      "path": "data/orca_inventory_core_cli_flags.json",
+      "bytes": 1314,
+      "sha256": "5dd0152a2cb71683d956e598562317b7c0e38a70abf12272af341d2847f60381"
+    },
+    {
+      "path": "data/orca_inventory_core_cli_global_flag_tokens.json",
+      "bytes": 9488,
+      "sha256": "058fd19b864e5eed6c51c7115cc07855b6119fa64b86c244f43662cf1060f2b3"
+    },
+    {
+      "path": "data/orca_inventory_core_database_tables.json",
+      "bytes": 37338,
+      "sha256": "12bd9f733e058af57bafac687541a50d7757259d8be60e1a37a4e116d3685ac6"
+    },
+    {
+      "path": "data/orca_inventory_core_electron_events.json",
+      "bytes": 17506,
+      "sha256": "d57efc5129eda5b4ac4c36368664f09c59a93046f57d860f3bbc2aee48aab670"
+    },
+    {
+      "path": "data/orca_inventory_core_electron_ipc.json",
+      "bytes": 134102,
+      "sha256": "f8a860197a92ad753bd08c5cf978d161e4a5766d0b761f861a3398cbecbf5b02"
+    },
+    {
+      "path": "data/orca_inventory_core_electron_ipc_indirect.json",
+      "bytes": 11258,
+      "sha256": "ec0b59e823af89a1d4e151a9e2b34e7ed77cecbc0084dab43be521b809a1ae6e"
+    },
+    {
+      "path": "data/orca_inventory_core_electron_preload.json",
+      "bytes": 184092,
+      "sha256": "91b1af9422d12701f8e5b4716424ac55d002c2dd9ef032c84b398f079852b2cf"
+    },
+    {
+      "path": "data/orca_inventory_core_environment_references.json",
+      "bytes": 30422,
+      "sha256": "bc0c1a38c950487346f986e40b320065209a4961016928d39c543bb0881f13e7"
+    },
+    {
+      "path": "data/orca_inventory_core_experimental_references.json",
+      "bytes": 43385,
+      "sha256": "dc5a92fb91c6e88f8097f93b5ca8ec078a2ba460b9e4441a7f733dd9012c4411"
+    },
+    {
+      "path": "data/orca_inventory_core_experimental_settings_fields.json",
+      "bytes": 2007,
+      "sha256": "e070e9b8396d8a87694f4d74e29e9d95bae2202af3aa49f6452a9f220bc5c4dc"
+    },
+    {
+      "path": "data/orca_inventory_core_extract.py",
+      "bytes": 8390,
+      "sha256": "f6f0fde33561f5ac5851ed89dd1c45b38bc074347bd8308bebe5001d0894fcb1"
+    },
+    {
+      "path": "data/orca_inventory_core_extraction_summary.json",
+      "bytes": 6828,
+      "sha256": "2e07d3bca5e352d99d88a401d5ee84e6ce74fa229568dc6206544a025710e5aa"
+    },
+    {
+      "path": "data/orca_inventory_core_notification_or_event_types.json",
+      "bytes": 38972,
+      "sha256": "c0d896c4007d601da4c30c7b4841f4fbe74b6d3764ed2aa33be9bd2c0c0f38d4"
+    },
+    {
+      "path": "data/orca_inventory_core_persisted_file_candidates.json",
+      "bytes": 16242,
+      "sha256": "a015090695785ce9d6e7c57a09eb66d828ba59eb276c4276352589db1db5c8e3"
+    },
+    {
+      "path": "data/orca_inventory_core_provider_config.json",
+      "bytes": 35721,
+      "sha256": "c681446c9245e9e5b1a3f5618fcd8925466da540f159c2d8d4d36a99edea85aa"
+    },
+    {
+      "path": "data/orca_inventory_core_runtime_rpc.json",
+      "bytes": 160151,
+      "sha256": "7cbdfb5c194dfabb86533ca3cf99cc3cca286cc2ae453622f382c5d4ddea2d0c"
+    },
+    {
+      "path": "data/orca_inventory_core_runtime_rpc_indirect.json",
+      "bytes": 6898,
+      "sha256": "97ad9d3e7c9ba80137c7d587bf02bbf8496c4f1ad66c954c6f4e4c656e0d3c43"
+    },
+    {
+      "path": "data/orca_inventory_core_rust_test_cases.json",
+      "bytes": 8186,
+      "sha256": "f67bab4ea707619115e91db980c77a4822aa76bf96bcaedf0c52ff61f57c1f33"
+    },
+    {
+      "path": "data/orca_inventory_core_settings_defaults.json",
+      "bytes": 33999,
+      "sha256": "76749d5aadba20b4df6adb62e8d8a22c7719631578a92ea0bdb90d2276a44028"
+    },
+    {
+      "path": "data/orca_inventory_core_settings_fields.json",
+      "bytes": 33770,
+      "sha256": "4507bc861840d7fa1e4c366a80ba8e53b2ab34b0db0571e45fd48e3f7766c3db"
+    },
+    {
+      "path": "data/orca_inventory_core_structured_catalog_candidates.json",
+      "bytes": 5053,
+      "sha256": "7aac66802d6f7f7ce731f45dcac563b723138cc16355582264f0a948004870ac"
+    },
+    {
+      "path": "data/orca_inventory_core_structured_provider_references.json",
+      "bytes": 605,
+      "sha256": "8f537668a9f0ac1348ac4ed73266b0295ac4dcb295aeeaf41c191e0330da1115"
+    },
+    {
+      "path": "data/orca_inventory_core_telemetry_capture.json",
+      "bytes": 23120,
+      "sha256": "f750a5a3ebf490334c1d032d8ba79d8443cd47146db4e7bbd7747f1009f77641"
+    },
+    {
+      "path": "data/orca_inventory_core_telemetry_registry.json",
+      "bytes": 16640,
+      "sha256": "214960c2552d9aeb98962e3798c646dd58253e1bbea2681b2075991c8372b116"
+    },
+    {
+      "path": "data/orca_inventory_core_test_cases.json",
+      "bytes": 2603824,
+      "sha256": "c30804f714432366131ec4c805680d56df7695f2f3e6df7858df28e34819ae08"
+    },
+    {
+      "path": "data/orca_inventory_core_tui_agent_definitions.json",
+      "bytes": 5610,
+      "sha256": "ae394f16281d6d8faa15a016f432767140dd2bebf2414e2729623b113eb08ce8"
+    },
+    {
+      "path": "data/orca_inventory_core_validation.json",
+      "bytes": 650,
+      "sha256": "7b366d3532092a41aeaf7f7bada26686f0c82cc7ca5d2bb82739d5010e7b5256"
+    },
+    {
+      "path": "data/orca_inventory_quality_capabilities.json",
+      "bytes": 17440,
+      "sha256": "1c66fe5b2e01e7f4fbe371cf421bf0c7bd1d64719cbdfa9645477f3720ae679b"
+    },
+    {
+      "path": "data/orca_inventory_quality_coverage.json",
+      "bytes": 233533,
+      "sha256": "a80c5be92b0f538c587bab49ed54d9c86e02275bafdaef1d5c215d0bc5c8bd5e"
+    },
+    {
+      "path": "data/orca_inventory_quality_reconcile_candidate.json",
+      "bytes": 572,
+      "sha256": "fe82251c5fb655b2f515521d2c99365c62969650ba46515943c74c4356e3985a"
+    },
+    {
+      "path": "data/orca_inventory_ui_capabilities.json",
+      "bytes": 17593,
+      "sha256": "9d15f2fbba22d78c240799c68835679359917a469216211b15e4be3d5ef12918"
+    },
+    {
+      "path": "data/orca_inventory_ui_keybindings.json",
+      "bytes": 54485,
+      "sha256": "462878c34effa3e06a65705f7692fad736992c66e3a42c33de8b7b2c4f72ce64"
+    },
+    {
+      "path": "data/orca_inventory_ui_keybindings.tsv",
+      "bytes": 18044,
+      "sha256": "3380dfe12f26f06f76a4471d4612dfc3107074ffd0e83f87e1c9b89393436702"
+    },
+    {
+      "path": "data/orca_inventory_ui_native_menu_lines.json",
+      "bytes": 2509,
+      "sha256": "7a8a826858ba5ed4e2dfb4d8b1379627f19a3e7cf24509dbed4f06a3e77ea0c1"
+    },
+    {
+      "path": "data/orca_inventory_ui_palette_model_lines.json",
+      "bytes": 2288,
+      "sha256": "d36985a102e348ef1b64c73d7debb5c4a80f0f248d78b73ed1e0173696fc29b8"
+    },
+    {
+      "path": "data/orca_inventory_ui_route_lines.json",
+      "bytes": 1446,
+      "sha256": "21f32d291f98de0a2aac0534bb8b36474c41b771294f6aa98d1e7ae97344adba"
+    },
+    {
+      "path": "data/orca_inventory_ui_settings.json",
+      "bytes": 39235,
+      "sha256": "11d291033fe35f5e7aefc24bcefe982bf9d2abd4308fc958d1c3dbd55af9c85b"
+    },
+    {
+      "path": "data/orca_inventory_ui_source.json",
+      "bytes": 2985822,
+      "sha256": "6d7be87a8a690b852acc54f0daf03666c1fe6ea6251dfd497a79700c8197c253"
+    },
+    {
+      "path": "data/orca_tags_git.json",
+      "bytes": 253775,
+      "sha256": "70494eccc73801eba56de878f01e665cdabdd33be914d29f4ef9ef4242f40ab2"
+    },
+    {
+      "path": "data/publication_link_rewrites.json",
+      "bytes": 13590,
+      "sha256": "366b7971b5d12df89e2ddf4d52b0a03c22d880025f99be3679587385491ba4c2"
+    },
+    {
+      "path": "data/roadmap.json",
+      "bytes": 15338,
+      "sha256": "1670c3a1c271510bffce0ab9bfc263f195b2ee99d4e38d6ea9e472005dcd6b94"
+    },
+    {
+      "path": "data/termplex_comparison_overrides.json",
+      "bytes": 139068,
+      "sha256": "f2fbc05b3ae231f335e854f1a1b31e04e0daab178023155e4d596f0b871b24f4"
+    },
+    {
+      "path": "data/termplex_inventory_agents.json",
+      "bytes": 9296,
+      "sha256": "cb4cf1fcd2156dd361af24628b83cbad62f1445eaf2b19b6adf807e56cc324f1"
+    },
+    {
+      "path": "data/termplex_inventory_capabilities.json",
+      "bytes": 11446,
+      "sha256": "86b3fdea15e4bbca809260de65e87a0a00e069852d6b1cdc267b6d8ba34f5613"
+    },
+    {
+      "path": "data/termplex_inventory_cli_launch.json",
+      "bytes": 10605,
+      "sha256": "411800b0830c85e42aaca97b831a2a8e4bb2bc07d93b0e5214b053f17c139858"
+    },
+    {
+      "path": "data/termplex_inventory_cli_manifests.json",
+      "bytes": 1213,
+      "sha256": "878304d3fb2989f2105e1c24198c53b00d4d927f94abacd52b51e600c3454921"
+    },
+    {
+      "path": "data/termplex_inventory_commands.json",
+      "bytes": 1917,
+      "sha256": "56c8434452111ab6c72058539d74a407e6b468a9ddd8189e9457a44cd738b6a7"
+    },
+    {
+      "path": "data/termplex_inventory_comparison_probes.json",
+      "bytes": 236429,
+      "sha256": "f68deb8718b8a70bc4f3873c49b0552ea55ccb97534f405dc3e91d83e43e2ed7"
+    },
+    {
+      "path": "data/termplex_inventory_event_transport.json",
+      "bytes": 2559,
+      "sha256": "33d98995d3de40e4fbb2021f03dab76a86b76e1c04717a7a240ab503403864b7"
+    },
+    {
+      "path": "data/termplex_inventory_events.json",
+      "bytes": 4863,
+      "sha256": "deb7683cca5a96cec18c471d3a645641355588920ecef53e22f77074f6786867"
+    },
+    {
+      "path": "data/termplex_inventory_fault_probe.rs",
+      "bytes": 2176,
+      "sha256": "64c7a81f5c91d1ad41182d6476aba52721d8a3da27c8d1072a55e3890b962904"
+    },
+    {
+      "path": "data/termplex_inventory_feature_flags.json",
+      "bytes": 25586,
+      "sha256": "d43bf3ea71eb1dff3afec6bd73668d0ed3555a51d5d82db2e8f806fdb114aa21"
+    },
+    {
+      "path": "data/termplex_inventory_git_status_end.txt",
+      "bytes": 124,
+      "sha256": "3b2977951a95ec988f687fb172ebffbca0aeb8618a4b424a551f6a1e6d8d9184"
+    },
+    {
+      "path": "data/termplex_inventory_git_status_start.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/termplex_inventory_ipc_clients.json",
+      "bytes": 14648,
+      "sha256": "d94f86b2939ea6daafc78421fd72b89f31d406772d5f8c5636e59df4ab5e6ec6"
+    },
+    {
+      "path": "data/termplex_inventory_ipc_commands.json",
+      "bytes": 15140,
+      "sha256": "b4ce72ef53aa1510766df0f106e47af85cde7269fffe7996cec563298d56c6de"
+    },
+    {
+      "path": "data/termplex_inventory_markers.json",
+      "bytes": 21506,
+      "sha256": "e202d88fb8719076eabd2d1d0021a814ad018b8be5b1400c11b51c8a1faa854c"
+    },
+    {
+      "path": "data/termplex_inventory_menus.json",
+      "bytes": 3216,
+      "sha256": "de9373ffae2c01dac5ff78628ae31fc739a5cf3885ab0f2c522eecbc16ed9634"
+    },
+    {
+      "path": "data/termplex_inventory_negative_baseline.json",
+      "bytes": 14474,
+      "sha256": "5e28438180b438644672842f44b364cc06f4c56c6605e66f6a095dc9f6decf5d"
+    },
+    {
+      "path": "data/termplex_inventory_paths.txt",
+      "bytes": 103028,
+      "sha256": "097cb271b2149966b1caf3f0d73705a3289c7f5bff29d93f2f7883adfaf4c79f"
+    },
+    {
+      "path": "data/termplex_inventory_settings.json",
+      "bytes": 22940,
+      "sha256": "8fadcfc6974d324b32f29bc23819c832cd8698310e8d251007acd495a2d79fff"
+    },
+    {
+      "path": "data/termplex_inventory_shortcuts.json",
+      "bytes": 5834,
+      "sha256": "fa46875b19897b3d9a16917c4524c533aacf6daa2ff4f1107c2c2fb00c6f0be1"
+    },
+    {
+      "path": "data/termplex_inventory_store_file_candidates.json",
+      "bytes": 11336,
+      "sha256": "3860f87778c58ef1b537134c2b813bdc948963bccf27c4613d551c7e34466663"
+    },
+    {
+      "path": "data/termplex_inventory_stores.json",
+      "bytes": 7431,
+      "sha256": "77e647c9e07a50182bf17ec94f02810233f224965ae0f1b1a3a931c8fea20a9d"
+    },
+    {
+      "path": "data/termplex_inventory_telemetry_candidates.json",
+      "bytes": 1541,
+      "sha256": "161da8e56d934186de126842365c52559a4dc71e1a2c63799e9363e07af64745"
+    },
+    {
+      "path": "data/termplex_inventory_tests.json",
+      "bytes": 36805,
+      "sha256": "7cd4105aa38733839201e81f60bb8382e44a505034f59e9e8dbb760b2b7abf31"
+    },
+    {
+      "path": "data/termplex_inventory_ui_source.json",
+      "bytes": 183313,
+      "sha256": "8f99e0a43f3ea745937cb6f99090c6c5c2457922002431cc438f99099c75d40d"
+    },
+    {
+      "path": "data/termplex_inventory_ui_strings.json",
+      "bytes": 109929,
+      "sha256": "1e0710885636309464cfe54ffa3daa65c00a38c9a0122f7aca34fc08fc3933cc"
+    },
+    {
+      "path": "data/termplex_inventory_view_mount_candidates.json",
+      "bytes": 7110,
+      "sha256": "578f3aadaa5a8ed8204864cbdf1488b258c8994f2184575b838cca110d359c4f"
+    },
+    {
+      "path": "data/termplex_inventory_views.json",
+      "bytes": 24653,
+      "sha256": "afd8cf968e89005fda93a96df235b15f5cc8971aa91418e3ca1ce34a348bf696"
+    },
+    {
+      "path": "data/termplex_status_after.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "EVIDENCE.md",
+      "bytes": 3338,
+      "sha256": "6d3f56b021d969c05dce898f1e13ee15285afa7de6375128a0d550f4146d17df"
+    },
+    {
+      "path": "notes/core_inventory_method.md",
+      "bytes": 8665,
+      "sha256": "375ab4d1d937a6287ea334bf763727b0fc2ab00272cdd0f6f88bd34000018aca"
+    },
+    {
+      "path": "notes/docs-verification.txt",
+      "bytes": 638,
+      "sha256": "a40fb7507e6575a32167a0d61bc6bafa27105097f43a31e9f90a25b521c1de6f"
+    },
+    {
+      "path": "notes/final_data_publication_check.md",
+      "bytes": 4637,
+      "sha256": "8e8fa591617f38e6315ea869225fb401e3473079453a2f4f6c43cf279a23add9"
+    },
+    {
+      "path": "notes/final_independent_review.md",
+      "bytes": 6016,
+      "sha256": "d61a69342426f584e166ed296f54a98f371277d91f25db100c6bd9f823a1d94c"
+    },
+    {
+      "path": "notes/final_synthesis_review.md",
+      "bytes": 4466,
+      "sha256": "4e967a50444d41a0cdd87cf06ac216fe1dc66df34f2e1d93397c3956715eaf37"
+    },
+    {
+      "path": "notes/history_spotcheck.md",
+      "bytes": 2242,
+      "sha256": "19583ed6ced02a3df16331486ea8164f9a56da5786f7b733458fa3a61462f7b7"
+    },
+    {
+      "path": "notes/integration_verification.md",
+      "bytes": 1805,
+      "sha256": "3dc2c95904d0215a156f898264b2eb8dadbaf87e9c035dc0b6a0ddd9671d18fe"
+    },
+    {
+      "path": "notes/orca_security.md",
+      "bytes": 19379,
+      "sha256": "eaba795be975bf12fa3fa9bc23981e0c31667339c28e8cccc80db5403b713344"
+    },
+    {
+      "path": "notes/publication_html_verification.md",
+      "bytes": 1395,
+      "sha256": "c8fd74418509c5ff5226569f603cc3eb8cac22c62da10e6656a5c72030ba84b7"
+    },
+    {
+      "path": "notes/quality_comparison.md",
+      "bytes": 38925,
+      "sha256": "f21a1da9e24a6c7801e596f8635d359bcae3dd76e3d18dc273a2b76930bc8275"
+    },
+    {
+      "path": "notes/termplex_ui.md",
+      "bytes": 13699,
+      "sha256": "2d8e5be8456139e7e8aa6ff6977079d9b46d8cd16dc92219804e95b74dd41e57"
+    },
+    {
+      "path": "notes/verification_summary.md",
+      "bytes": 2329,
+      "sha256": "f1bb175fea3c1184b9c1dedde44cc0ee0c22d48963647ae6965cbb7d4b87053a"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2192,
+      "sha256": "1962c01a392342ce0e368c3561cc534819ee1f1048328ea63f632f317581d9a2"
+    },
+    {
+      "path": "reports/01_termplex_baseline.md",
+      "bytes": 14196,
+      "sha256": "2c9a1d425df8559423674d4ab85fc647eda52957f00a42d839751a8c041e963a"
+    },
+    {
+      "path": "reports/02_orca_external.md",
+      "bytes": 70743,
+      "sha256": "95ec7d77fc4f4cea7c848b3a4a628e2f15ced2b7d582f1ec3848ca54ebfca959"
+    },
+    {
+      "path": "reports/03_orca_releases.md",
+      "bytes": 31385,
+      "sha256": "726dcfd19cff630a2896e0e364b55984300b57125ac2673e519c5df3f3f91a38"
+    },
+    {
+      "path": "reports/04_orca_architecture.md",
+      "bytes": 125711,
+      "sha256": "ff57e3eab664c15de2931e28253e71e5ba877342d009c33d5d453b869891470a"
+    },
+    {
+      "path": "reports/05_orca_ui_layout.md",
+      "bytes": 34359,
+      "sha256": "1b0081c8cb84c7ad3e741c2a93b55c98f0310a795af0a16172bddb74a4c1a782"
+    },
+    {
+      "path": "reports/06_orca_history.md",
+      "bytes": 38195,
+      "sha256": "fec0d4131c392111d064572daa19fb007a4af61ef6b4e1fa19d01e02a55f4def"
+    },
+    {
+      "path": "reports/07_termplex_audit.md",
+      "bytes": 52472,
+      "sha256": "80a457654c1e3d7602dbed7693cb8185612da0eb23e4e1587d22a2d5b6613b8a"
+    },
+    {
+      "path": "reports/08_gap_list.md",
+      "bytes": 306876,
+      "sha256": "07eebeff59a497bab18ab5117c30678ea4af7f4adffc8aaa689fed56893d3669"
+    },
+    {
+      "path": "reports/09_comparison.md",
+      "bytes": 25688,
+      "sha256": "03da0134fc9c0c8f3ac9ea2d5317dd1f44ed291821138415b18207857e2a1cbd"
+    },
+    {
+      "path": "reports/10_security_reliability_perf.md",
+      "bytes": 42385,
+      "sha256": "e16ce8a5f22625e482a2e041b6af727734e91cb1cb95694770188ad1dc2c1853"
+    },
+    {
+      "path": "reports/11_strategy_roadmap.md",
+      "bytes": 71874,
+      "sha256": "1053e98e059e7a902094b23fc19e2c708eea749fa5e6d6bbbb82c82b2c3bf317"
+    },
+    {
+      "path": "reports/FINAL_REPORT.md",
+      "bytes": 23994,
+      "sha256": "ec220e8a982b40c1e8154734638dfe2581ce64d3bfbbcdfa044051ba4976540f"
+    },
+    {
+      "path": "reports/ORCA_TERMPLEX.html",
+      "bytes": 1666297,
+      "sha256": "46ad37ba048b9d5566eb4c67f4289036adf2aef673199731916c6d4b6e385fbe"
+    },
+    {
+      "path": "screens/orca_layout.md",
+      "bytes": 9403,
+      "sha256": "2b74ff4f03245e2d3985f06928f8808560281354b118f8f08a6794a2dd56a233"
+    },
+    {
+      "path": "screens/termplex_layout.md",
+      "bytes": 6529,
+      "sha256": "5da93c961e021af9b023983c2e50d359907dbde4d59a1ec7e02a9157882c9f2c"
+    }
+  ]
+}

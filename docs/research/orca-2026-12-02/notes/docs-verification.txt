@@ -1,0 +1,9 @@
+ORCA_SHA 5c723d9c7a6fa450a5903b1e208f5f2cf89199fe TERMPLEX_SHA 6343fa613ba896f1443e2416b857a119e5cc92f1
+candidate anchors 114 Counter({'VERIFIED': 113, 'UNVERIFIED': 1}) all S01–S27, path/line bounds valid
+report pinned links 211 distinct, all path/line bounds valid
+pinned archive blobs 71 byte-exact with git hash-object
+docs inventory 69 Counter({'ĐÃ ĐỌC ĐỦ': 67, 'NGOÀI PHẠM VI': 2}) sitemap 64 live articles 62
+docs directed links pinned/public 184 320
+media references 65 unique URLs 57 Counter({'desktop': 63, 'mobile-out-of-scope': 2})
+local branch heads 23169 tags 1202
+all pin/URL/data structural assertions passed

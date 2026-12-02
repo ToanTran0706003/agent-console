@@ -1,0 +1,992 @@
+[
+  {
+    "pattern": "TODO",
+    "matched_lines": 28,
+    "by_file": [
+      {
+        "file": "crates/ac-core/src/agents/claude.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/src/cleanup.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/src/hosts/reboot.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/src/model.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/src/ops/mod.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/src/ops/provision.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/src/sessions/peek.rs",
+        "lines": 2
+      },
+      {
+        "file": "docs/architecture/ARCHITECTURE.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/design/REFERENCE_PARITY.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M2-worktrees-sessions.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M7-supervision.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M8-ticket-ledger.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/plans/ROADMAP.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/product/AUDIT.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/product/SPEC.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/reference/reference-ui-spec.md",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/bindings/WorkStatus.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/features/sidebar/SessionMenu.test.tsx",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/features/sidebar/SessionMenu.tsx",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/features/sidebar/Sidebar.sessions.test.tsx",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/features/sidebar/Sidebar.tsx",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/features/sidebar/status.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/i18n/en.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/i18n/vi.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/ipc/fake.peek.test.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/ipc/seed.ts",
+        "lines": 1
+      }
+    ]
+  },
+  {
+    "pattern": "FIXME",
+    "matched_lines": 0,
+    "by_file": []
+  },
+  {
+    "pattern": "HACK",
+    "matched_lines": 0,
+    "by_file": []
+  },
+  {
+    "pattern": "STUB",
+    "matched_lines": 61,
+    "by_file": [
+      {
+        "file": "crates/ac-core/src/hosts/exec.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/tests/open_editor.rs",
+        "lines": 20
+      },
+      {
+        "file": "docs/design/REFERENCE_SETTINGS.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/plans/M0-foundation.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M10-agent-team.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M12-ai-meeting.md",
+        "lines": 3
+      },
+      {
+        "file": "docs/plans/M14-ubuntu-ops.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M15-agent-switch.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M16-stability-performance.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M17-db-batch1.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M19-desktop-hardening.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/plans/M2-worktrees-sessions.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M20-new-look.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M21-freeze-resilience.md",
+        "lines": 21
+      },
+      {
+        "file": "docs/plans/M24-no-freeze-2.md",
+        "lines": 3
+      },
+      {
+        "file": "tools/e2e-profile.mjs",
+        "lines": 1
+      }
+    ]
+  },
+  {
+    "pattern": "NOT IMPLEMENTED",
+    "matched_lines": 13,
+    "by_file": [
+      {
+        "file": "crates/ac-core/src/hosts/exec.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/src/hosts/mod.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/src/hosts/ports.rs",
+        "lines": 6
+      },
+      {
+        "file": "crates/ac-core/src/open.rs",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/test/setup.ts",
+        "lines": 1
+      }
+    ]
+  },
+  {
+    "pattern": "DEPRECATED",
+    "matched_lines": 1,
+    "by_file": [
+      {
+        "file": "crates/ac-core/src/team/mod.rs",
+        "lines": 1
+      }
+    ]
+  },
+  {
+    "pattern": "EXPERIMENTAL",
+    "matched_lines": 67,
+    "by_file": [
+      {
+        "file": "docs/architecture/PROTOCOLS.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/design/REFERENCE_ACCOUNTS.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/design/REFERENCE_PARITY.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/design/REFERENCE_SETTINGS.md",
+        "lines": 39
+      },
+      {
+        "file": "docs/plans/M23-after-first-release.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/reference/reference-ui-spec-2.md",
+        "lines": 4
+      },
+      {
+        "file": "docs/RELEASE.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/research/feature-gaps-claude-codex.md",
+        "lines": 7
+      },
+      {
+        "file": "ui/src/features/settings/panes/hosts/HostsPane.remote.test.tsx",
+        "lines": 4
+      },
+      {
+        "file": "ui/src/features/settings/panes/hosts/index.tsx",
+        "lines": 2
+      },
+      {
+        "file": "ui/src/i18n/settings/vm21.en.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/i18n/settings/vm21.vi.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/i18n/settings/w0.en.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/i18n/settings/w0.vi.ts",
+        "lines": 1
+      }
+    ]
+  },
+  {
+    "pattern": "feature.flag|\\[features\\]|VITE_|AC_LIVE|AC_[A-Z_]+",
+    "matched_lines": 1367,
+    "by_file": [
+      {
+        "file": "AGENTS.md",
+        "lines": 2
+      },
+      {
+        "file": "CHANGELOG.md",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/build.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/Cargo.toml",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/src/agents/process.rs",
+        "lines": 13
+      },
+      {
+        "file": "crates/ac-core/src/bin/fake_agent.rs",
+        "lines": 14
+      },
+      {
+        "file": "crates/ac-core/src/diagnostics.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/src/hosts/conversation.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/src/hosts/ports.rs",
+        "lines": 2
+      },
+      {
+        "file": "crates/ac-core/src/hosts/reboot.rs",
+        "lines": 2
+      },
+      {
+        "file": "crates/ac-core/src/hosts/watchdog.rs",
+        "lines": 12
+      },
+      {
+        "file": "crates/ac-core/src/monitor/remote.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/src/ops/provision.rs",
+        "lines": 2
+      },
+      {
+        "file": "crates/ac-core/src/pgclient/export.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/src/pgclient/run.rs",
+        "lines": 5
+      },
+      {
+        "file": "crates/ac-core/src/pgclient/test_cluster.rs",
+        "lines": 9
+      },
+      {
+        "file": "crates/ac-core/src/proc.rs",
+        "lines": 15
+      },
+      {
+        "file": "crates/ac-core/src/sessions/hooks/spawn.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/src/sessions/hooks/worktree.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/src/sessions/terminal.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/src/team/launch.rs",
+        "lines": 18
+      },
+      {
+        "file": "crates/ac-core/src/team/mcp.rs",
+        "lines": 2
+      },
+      {
+        "file": "crates/ac-core/src/team/mod.rs",
+        "lines": 62
+      },
+      {
+        "file": "crates/ac-core/tests/account_switch.rs",
+        "lines": 6
+      },
+      {
+        "file": "crates/ac-core/tests/accounts_review.rs",
+        "lines": 20
+      },
+      {
+        "file": "crates/ac-core/tests/agent_controls.rs",
+        "lines": 13
+      },
+      {
+        "file": "crates/ac-core/tests/agent_switch.rs",
+        "lines": 14
+      },
+      {
+        "file": "crates/ac-core/tests/auto_name_branch.rs",
+        "lines": 5
+      },
+      {
+        "file": "crates/ac-core/tests/chat_hold.rs",
+        "lines": 15
+      },
+      {
+        "file": "crates/ac-core/tests/chat_mode.rs",
+        "lines": 12
+      },
+      {
+        "file": "crates/ac-core/tests/chat_permission.rs",
+        "lines": 12
+      },
+      {
+        "file": "crates/ac-core/tests/chat_question.rs",
+        "lines": 11
+      },
+      {
+        "file": "crates/ac-core/tests/chat_runtime.rs",
+        "lines": 33
+      },
+      {
+        "file": "crates/ac-core/tests/chat_send.rs",
+        "lines": 13
+      },
+      {
+        "file": "crates/ac-core/tests/chat_stall.rs",
+        "lines": 13
+      },
+      {
+        "file": "crates/ac-core/tests/claude_process.rs",
+        "lines": 15
+      },
+      {
+        "file": "crates/ac-core/tests/codex_process.rs",
+        "lines": 6
+      },
+      {
+        "file": "crates/ac-core/tests/core_open.rs",
+        "lines": 12
+      },
+      {
+        "file": "crates/ac-core/tests/db_m13.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/tests/db_m14.rs",
+        "lines": 2
+      },
+      {
+        "file": "crates/ac-core/tests/db_m15.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/tests/db_m17.rs",
+        "lines": 2
+      },
+      {
+        "file": "crates/ac-core/tests/db_steps.rs",
+        "lines": 15
+      },
+      {
+        "file": "crates/ac-core/tests/files.rs",
+        "lines": 7
+      },
+      {
+        "file": "crates/ac-core/tests/git_basics.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/tests/git_changes.rs",
+        "lines": 7
+      },
+      {
+        "file": "crates/ac-core/tests/git_status.rs",
+        "lines": 13
+      },
+      {
+        "file": "crates/ac-core/tests/hosts.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/tests/ipc_heads.rs",
+        "lines": 11
+      },
+      {
+        "file": "crates/ac-core/tests/keybindings_file.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/tests/ledger_config.rs",
+        "lines": 12
+      },
+      {
+        "file": "crates/ac-core/tests/ledger_draft.rs",
+        "lines": 20
+      },
+      {
+        "file": "crates/ac-core/tests/ledger_prior.rs",
+        "lines": 5
+      },
+      {
+        "file": "crates/ac-core/tests/ledger_write.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/tests/live_agents.rs",
+        "lines": 31
+      },
+      {
+        "file": "crates/ac-core/tests/live_meeting_claude.rs",
+        "lines": 27
+      },
+      {
+        "file": "crates/ac-core/tests/live_team.rs",
+        "lines": 101
+      },
+      {
+        "file": "crates/ac-core/tests/login.rs",
+        "lines": 13
+      },
+      {
+        "file": "crates/ac-core/tests/lost_changed.rs",
+        "lines": 5
+      },
+      {
+        "file": "crates/ac-core/tests/meeting_budget.rs",
+        "lines": 5
+      },
+      {
+        "file": "crates/ac-core/tests/meeting_evidence.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/tests/meeting_messages.rs",
+        "lines": 6
+      },
+      {
+        "file": "crates/ac-core/tests/meeting_rounds.rs",
+        "lines": 7
+      },
+      {
+        "file": "crates/ac-core/tests/meeting_storage.rs",
+        "lines": 6
+      },
+      {
+        "file": "crates/ac-core/tests/onboarding.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/tests/open_editor.rs",
+        "lines": 5
+      },
+      {
+        "file": "crates/ac-core/tests/ops_backup_scope.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/tests/orca_import.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/tests/perf_budget.rs",
+        "lines": 8
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_catalog.rs",
+        "lines": 10
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_construction_perf.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_export.rs",
+        "lines": 9
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_guard.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_live.rs",
+        "lines": 8
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_run.rs",
+        "lines": 7
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_safety.rs",
+        "lines": 15
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_schema.rs",
+        "lines": 10
+      },
+      {
+        "file": "crates/ac-core/tests/pgclient_store.rs",
+        "lines": 11
+      },
+      {
+        "file": "crates/ac-core/tests/project_add.rs",
+        "lines": 1
+      },
+      {
+        "file": "crates/ac-core/tests/project_clone_create.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/tests/project_scan.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/tests/project_update_remove.rs",
+        "lines": 2
+      },
+      {
+        "file": "crates/ac-core/tests/pty.rs",
+        "lines": 2
+      },
+      {
+        "file": "crates/ac-core/tests/recovery.rs",
+        "lines": 9
+      },
+      {
+        "file": "crates/ac-core/tests/repo_branches.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/tests/session_changed_rate.rs",
+        "lines": 7
+      },
+      {
+        "file": "crates/ac-core/tests/session_modes.rs",
+        "lines": 13
+      },
+      {
+        "file": "crates/ac-core/tests/session_peek.rs",
+        "lines": 11
+      },
+      {
+        "file": "crates/ac-core/tests/sessions.rs",
+        "lines": 29
+      },
+      {
+        "file": "crates/ac-core/tests/settings_branch_prefix.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/tests/settings_ui_scale.rs",
+        "lines": 4
+      },
+      {
+        "file": "crates/ac-core/tests/source_control_g1.rs",
+        "lines": 6
+      },
+      {
+        "file": "crates/ac-core/tests/team_hooks.rs",
+        "lines": 12
+      },
+      {
+        "file": "crates/ac-core/tests/team_service.rs",
+        "lines": 30
+      },
+      {
+        "file": "crates/ac-core/tests/terminal_runtime.rs",
+        "lines": 19
+      },
+      {
+        "file": "crates/ac-core/tests/transcript_page.rs",
+        "lines": 3
+      },
+      {
+        "file": "crates/ac-core/tests/transcript_unknown.rs",
+        "lines": 6
+      },
+      {
+        "file": "crates/ac-core/tests/turn_resources.rs",
+        "lines": 9
+      },
+      {
+        "file": "crates/ac-core/tests/worktree.rs",
+        "lines": 3
+      },
+      {
+        "file": "docs/architecture/ARCHITECTURE.md",
+        "lines": 5
+      },
+      {
+        "file": "docs/architecture/PROTOCOLS.md",
+        "lines": 26
+      },
+      {
+        "file": "docs/design/DB_CLIENT.md",
+        "lines": 3
+      },
+      {
+        "file": "docs/design/REFERENCE_SETTINGS.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/ideas/IDEAS.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M0-foundation.md",
+        "lines": 3
+      },
+      {
+        "file": "docs/plans/M1-projects-hosts.md",
+        "lines": 11
+      },
+      {
+        "file": "docs/plans/M10-agent-team.md",
+        "lines": 33
+      },
+      {
+        "file": "docs/plans/M11-vm-resources.md",
+        "lines": 4
+      },
+      {
+        "file": "docs/plans/M12-ai-meeting.md",
+        "lines": 13
+      },
+      {
+        "file": "docs/plans/M13-ubuntu-hosts.md",
+        "lines": 13
+      },
+      {
+        "file": "docs/plans/M14-ubuntu-ops.md",
+        "lines": 14
+      },
+      {
+        "file": "docs/plans/M15-agent-switch.md",
+        "lines": 7
+      },
+      {
+        "file": "docs/plans/M16-stability-performance.md",
+        "lines": 4
+      },
+      {
+        "file": "docs/plans/M17-db-batch1.md",
+        "lines": 4
+      },
+      {
+        "file": "docs/plans/M2-worktrees-sessions.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/plans/M20-new-look.md",
+        "lines": 3
+      },
+      {
+        "file": "docs/plans/M21-freeze-resilience.md",
+        "lines": 3
+      },
+      {
+        "file": "docs/plans/M23-after-first-release.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/plans/M24-no-freeze-2.md",
+        "lines": 6
+      },
+      {
+        "file": "docs/plans/M25-session-history.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/plans/M4-chat-claude.md",
+        "lines": 16
+      },
+      {
+        "file": "docs/plans/M5-chat-codex.md",
+        "lines": 13
+      },
+      {
+        "file": "docs/plans/M6-changes.md",
+        "lines": 3
+      },
+      {
+        "file": "docs/plans/M7-supervision.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M8-ticket-ledger.md",
+        "lines": 1
+      },
+      {
+        "file": "docs/plans/M9-settings-release.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/plans/PROGRESS.md",
+        "lines": 3
+      },
+      {
+        "file": "docs/plans/ROADMAP.md",
+        "lines": 11
+      },
+      {
+        "file": "docs/product/SPEC.md",
+        "lines": 3
+      },
+      {
+        "file": "docs/product/TRACEABILITY.md",
+        "lines": 7
+      },
+      {
+        "file": "docs/readme/README.vi.md",
+        "lines": 2
+      },
+      {
+        "file": "docs/reviews/PERF.md",
+        "lines": 9
+      },
+      {
+        "file": "README.md",
+        "lines": 2
+      },
+      {
+        "file": "src-tauri/src/background_scheme.rs",
+        "lines": 4
+      },
+      {
+        "file": "src-tauri/src/bridge.rs",
+        "lines": 3
+      },
+      {
+        "file": "src-tauri/src/clipboard.rs",
+        "lines": 2
+      },
+      {
+        "file": "src-tauri/src/commands/accounts.rs",
+        "lines": 6
+      },
+      {
+        "file": "src-tauri/src/commands/agent_switch.rs",
+        "lines": 2
+      },
+      {
+        "file": "src-tauri/src/commands/app.rs",
+        "lines": 9
+      },
+      {
+        "file": "src-tauri/src/commands/auth.rs",
+        "lines": 6
+      },
+      {
+        "file": "src-tauri/src/commands/background.rs",
+        "lines": 1
+      },
+      {
+        "file": "src-tauri/src/commands/cleanup.rs",
+        "lines": 1
+      },
+      {
+        "file": "src-tauri/src/commands/db.rs",
+        "lines": 7
+      },
+      {
+        "file": "src-tauri/src/commands/files.rs",
+        "lines": 6
+      },
+      {
+        "file": "src-tauri/src/commands/git.rs",
+        "lines": 2
+      },
+      {
+        "file": "src-tauri/src/commands/hosts.rs",
+        "lines": 4
+      },
+      {
+        "file": "src-tauri/src/commands/ledger.rs",
+        "lines": 1
+      },
+      {
+        "file": "src-tauri/src/commands/mod.rs",
+        "lines": 3
+      },
+      {
+        "file": "src-tauri/src/commands/monitor.rs",
+        "lines": 1
+      },
+      {
+        "file": "src-tauri/src/commands/ops.rs",
+        "lines": 12
+      },
+      {
+        "file": "src-tauri/src/commands/projects.rs",
+        "lines": 3
+      },
+      {
+        "file": "src-tauri/src/commands/pty.rs",
+        "lines": 2
+      },
+      {
+        "file": "src-tauri/src/commands/sessions.rs",
+        "lines": 3
+      },
+      {
+        "file": "src-tauri/src/commands/system.rs",
+        "lines": 11
+      },
+      {
+        "file": "src-tauri/src/commands/tabs.rs",
+        "lines": 1
+      },
+      {
+        "file": "src-tauri/src/commands/team.rs",
+        "lines": 2
+      },
+      {
+        "file": "src-tauri/src/commands/ubuntu.rs",
+        "lines": 16
+      },
+      {
+        "file": "src-tauri/src/commands/usage.rs",
+        "lines": 5
+      },
+      {
+        "file": "src-tauri/src/fonts.rs",
+        "lines": 2
+      },
+      {
+        "file": "src-tauri/src/logging.rs",
+        "lines": 11
+      },
+      {
+        "file": "src-tauri/src/main.rs",
+        "lines": 1
+      },
+      {
+        "file": "src-tauri/src/notify.rs",
+        "lines": 11
+      },
+      {
+        "file": "src-tauri/src/quit.rs",
+        "lines": 1
+      },
+      {
+        "file": "src-tauri/src/state.rs",
+        "lines": 1
+      },
+      {
+        "file": "src-tauri/src/tray.rs",
+        "lines": 2
+      },
+      {
+        "file": "src-tauri/src/ui_heartbeat.rs",
+        "lines": 1
+      },
+      {
+        "file": "tools/e2e-profile.mjs",
+        "lines": 1
+      },
+      {
+        "file": "tools/e2e-settings.mjs",
+        "lines": 1
+      },
+      {
+        "file": "tools/e2e-soak.mjs",
+        "lines": 3
+      },
+      {
+        "file": "ui/src/i18n/en.ts",
+        "lines": 2
+      },
+      {
+        "file": "ui/src/i18n/settings/g2.en.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/i18n/settings/g2.vi.ts",
+        "lines": 1
+      },
+      {
+        "file": "ui/src/i18n/vi.ts",
+        "lines": 2
+      },
+      {
+        "file": "ui/src/ipc/preview.ts",
+        "lines": 1
+      }
+    ]
+  }
+]

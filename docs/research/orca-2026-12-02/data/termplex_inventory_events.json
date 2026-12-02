@@ -1,0 +1,237 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "events",
+  "count": 57,
+  "rows": [
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 67
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 76
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 81
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 85
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 89
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 93
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 99
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 105
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 111
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 122
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 132
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 140
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 146
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 157
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 165
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 171
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 178
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 188
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 195
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 202
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 209
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 216
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 219
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 222
+    },
+    {
+      "path": "crates/ac-core/src/agents/event.rs",
+      "line": 231
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 13
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 14
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 15
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 16
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 17
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 18
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 21
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 23
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 27
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 30
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 34
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 39
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 44
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 49
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 53
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 58
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 65
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 66
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 67
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 68
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 69
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 70
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 71
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 72
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 73
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 74
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 75
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 76
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 77
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 78
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 79
+    },
+    {
+      "path": "crates/ac-core/src/events.rs",
+      "line": 80
+    }
+  ]
+}

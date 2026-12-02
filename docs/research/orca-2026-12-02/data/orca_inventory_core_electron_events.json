@@ -1,0 +1,651 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "ui:openSkillShare",
+      "path": "src/main/index.ts",
+      "line": 94
+    },
+    {
+      "name": "ui:botLinkPending",
+      "path": "src/main/index.ts",
+      "line": 97
+    },
+    {
+      "name": "ui:openPluginInstallLink",
+      "path": "src/main/index.ts",
+      "line": 104
+    },
+    {
+      "name": "ui:openMarkdownFiles",
+      "path": "src/main/index.ts",
+      "line": 139
+    },
+    {
+      "name": "nativeChat:appended",
+      "path": "src/main/ipc/native-chat.ts",
+      "line": 212
+    },
+    {
+      "name": "nativeChat:appended",
+      "path": "src/main/ipc/native-chat.ts",
+      "line": 229
+    },
+    {
+      "name": "nativeChat:appended",
+      "path": "src/main/ipc/native-chat.ts",
+      "line": 235
+    },
+    {
+      "name": "nativeChat:appended",
+      "path": "src/main/ipc/native-chat.ts",
+      "line": 257
+    },
+    {
+      "name": "nativeChat:appended",
+      "path": "src/main/ipc/native-chat.ts",
+      "line": 294
+    },
+    {
+      "name": "speech:downloadProgress",
+      "path": "src/main/ipc/speech.ts",
+      "line": 119
+    },
+    {
+      "name": "speech:ready",
+      "path": "src/main/ipc/speech.ts",
+      "line": 242
+    },
+    {
+      "name": "speech:partial",
+      "path": "src/main/ipc/speech.ts",
+      "line": 245
+    },
+    {
+      "name": "speech:final",
+      "path": "src/main/ipc/speech.ts",
+      "line": 248
+    },
+    {
+      "name": "speech:pending",
+      "path": "src/main/ipc/speech.ts",
+      "line": 251
+    },
+    {
+      "name": "speech:stopped",
+      "path": "src/main/ipc/speech.ts",
+      "line": 255
+    },
+    {
+      "name": "speech:error",
+      "path": "src/main/ipc/speech.ts",
+      "line": 258
+    },
+    {
+      "name": "aiVault:windowFocused",
+      "path": "src/main/ipc/ai-vault/ai-vault.ts",
+      "line": 288
+    },
+    {
+      "name": "aiVault:windowFocused",
+      "path": "src/main/ipc/ai-vault/lazy-ai-vault-handlers.ts",
+      "line": 43
+    },
+    {
+      "name": "browser:grabPolicyRetired",
+      "path": "src/main/ipc/browser/browser-grab-ipc.ts",
+      "line": 87
+    },
+    {
+      "name": "browser:guest-idle-discard-due",
+      "path": "src/main/ipc/browser/browser-guest-discard-ipc.ts",
+      "line": 44
+    },
+    {
+      "name": "dashboard:snapshot",
+      "path": "src/main/ipc/dashboard/dashboard-popout.ts",
+      "line": 87
+    },
+    {
+      "name": "dashboard:snapshot",
+      "path": "src/main/ipc/dashboard/dashboard-popout.ts",
+      "line": 96
+    },
+    {
+      "name": "ui:revealDashboardAgent",
+      "path": "src/main/ipc/dashboard/dashboard-popout.ts",
+      "line": 137
+    },
+    {
+      "name": "ephemeralVm:provisionEvent",
+      "path": "src/main/ipc/ephemeral-vm/ephemeral-vm-provision-handler.ts",
+      "line": 111
+    },
+    {
+      "name": "fs:localLogTailChanged",
+      "path": "src/main/ipc/filesystem/reads/local-log-tail.ts",
+      "line": 128
+    },
+    {
+      "name": "fs:changed",
+      "path": "src/main/ipc/filesystem/watchers/filesystem-watcher-local-removal.ts",
+      "line": 151
+    },
+    {
+      "name": "ui:activateWorktree",
+      "path": "src/main/ipc/notifications/native-notification-delivery.ts",
+      "line": 104
+    },
+    {
+      "name": "ui:focusEditorTab",
+      "path": "src/main/ipc/notifications/native-notification-delivery.ts",
+      "line": 107
+    },
+    {
+      "name": "ui:focusTerminal",
+      "path": "src/main/ipc/notifications/native-notification-delivery.ts",
+      "line": 119
+    },
+    {
+      "name": "workspacePorts:advertised-url-changed",
+      "path": "src/main/ipc/ports/lazy-workspace-ports-handlers.ts",
+      "line": 61
+    },
+    {
+      "name": "workspacePorts:advertised-url-changed",
+      "path": "src/main/ipc/ports/workspace-ports.ts",
+      "line": 114
+    },
+    {
+      "name": "app:restart-committed",
+      "path": "src/main/ipc/profiles/orca-profile-action-handlers.ts",
+      "line": 124
+    },
+    {
+      "name": "pty:requestDeliveryResync",
+      "path": "src/main/ipc/pty/delivery/accounting.ts",
+      "line": 150
+    },
+    {
+      "name": "pty:exit",
+      "path": "src/main/ipc/pty/delivery/exit.ts",
+      "line": 150
+    },
+    {
+      "name": "pty:spawned",
+      "path": "src/main/ipc/pty/delivery/exit.ts",
+      "line": 176
+    },
+    {
+      "name": "pty:modelRestoreNeeded",
+      "path": "src/main/ipc/pty/delivery/payload.ts",
+      "line": 48
+    },
+    {
+      "name": "pty:hiddenOutputActivity",
+      "path": "src/main/ipc/pty/delivery/payload.ts",
+      "line": 81
+    },
+    {
+      "name": "pty:data",
+      "path": "src/main/ipc/pty/delivery/payload.ts",
+      "line": 114
+    },
+    {
+      "name": "pty:serializeBuffer:request",
+      "path": "src/main/ipc/pty/ipc/serialize-buffer.ts",
+      "line": 109
+    },
+    {
+      "name": "pty:writeUnavailable",
+      "path": "src/main/ipc/pty/ipc/write-input.ts",
+      "line": 66
+    },
+    {
+      "name": "pty:writeUnavailable",
+      "path": "src/main/ipc/pty/provider/bind-listeners.ts",
+      "line": 42
+    },
+    {
+      "name": "pty:clearBuffer:request",
+      "path": "src/main/ipc/pty/runtime/operations.ts",
+      "line": 224
+    },
+    {
+      "name": "pty:resetInputModes:request",
+      "path": "src/main/ipc/pty/runtime/operations.ts",
+      "line": 239
+    },
+    {
+      "name": "projectGroups:scanNestedProgress",
+      "path": "src/main/ipc/repos/nested-repo-scan-ipc.ts",
+      "line": 112
+    },
+    {
+      "name": "repos:clone-progress",
+      "path": "src/main/ipc/repos/repo-clone-progress.ts",
+      "line": 7
+    },
+    {
+      "name": "repos:changed",
+      "path": "src/main/ipc/repos/repos-changed-notification.ts",
+      "line": 20
+    },
+    {
+      "name": "sparsePresets:changed",
+      "path": "src/main/ipc/repos/sparse-preset-handlers.ts",
+      "line": 77
+    },
+    {
+      "name": "agentAwake:changed",
+      "path": "src/main/ipc/settings/settings.ts",
+      "line": 26
+    },
+    {
+      "name": "settings:changed",
+      "path": "src/main/ipc/settings/settings.ts",
+      "line": 39
+    },
+    {
+      "name": "skills:shareProgress",
+      "path": "src/main/ipc/skills/skill-cloud-ipc-handlers.ts",
+      "line": 79
+    },
+    {
+      "name": "skills:installProgress",
+      "path": "src/main/ipc/skills/skill-install-progress-ipc.ts",
+      "line": 10
+    },
+    {
+      "name": "workspaceCleanup:scanProgress",
+      "path": "src/main/ipc/workspace-cleanup/workspace-cleanup.ts",
+      "line": 81
+    },
+    {
+      "name": "workspaceSpace:windowState",
+      "path": "src/main/ipc/workspace-space/workspace-space-window.ts",
+      "line": 44
+    },
+    {
+      "name": "workspaceSpace:progress",
+      "path": "src/main/ipc/workspace-space/workspace-space.ts",
+      "line": 80
+    },
+    {
+      "name": "worktrees:changed",
+      "path": "src/main/ipc/worktrees/worktree-remote.ts",
+      "line": 955
+    },
+    {
+      "name": "worktrees:gitStatusMetadataChanged",
+      "path": "src/main/ipc/worktrees/worktree-remote.ts",
+      "line": 969
+    },
+    {
+      "name": "worktrees:headIdentitiesChanged",
+      "path": "src/main/ipc/worktrees/worktree-remote.ts",
+      "line": 980
+    },
+    {
+      "name": "createWorktree:progress",
+      "path": "src/main/ipc/worktrees/worktree-remote.ts",
+      "line": 993
+    },
+    {
+      "name": "app:restart-committed",
+      "path": "src/main/ipc/wsl/wsl-drive-unc-conversion-handlers.ts",
+      "line": 80
+    },
+    {
+      "name": "keybindings:changed",
+      "path": "src/main/keybindings/keybindings-broadcast.ts",
+      "line": 11
+    },
+    {
+      "name": "ui:appMenuSelectionAction",
+      "path": "src/main/menu/app-menu-selection-item.ts",
+      "line": 40
+    },
+    {
+      "name": "ui:appMenuPaste",
+      "path": "src/main/menu/register-app-menu.ts",
+      "line": 179
+    },
+    {
+      "name": "rateLimits:update",
+      "path": "src/main/rate-limits/service/service-state.ts",
+      "line": 278
+    },
+    {
+      "name": "star-nag:show",
+      "path": "src/main/star-nag/service.ts",
+      "line": 170
+    },
+    {
+      "name": "star-nag:hide",
+      "path": "src/main/star-nag/service.ts",
+      "line": 181
+    },
+    {
+      "name": "app:structuredAgentSessionsHeldChanged",
+      "path": "src/main/startup/main-process-ipc-bootstrap.ts",
+      "line": 39
+    },
+    {
+      "name": "app:agentSessionUploadRemoved",
+      "path": "src/main/startup/main-process-ipc-bootstrap.ts",
+      "line": 46
+    },
+    {
+      "name": "pty:sideEffect",
+      "path": "src/main/startup/main-process-ready-runtime.ts",
+      "line": 143
+    },
+    {
+      "name": "mobile:relayStatusChanged",
+      "path": "src/main/startup/cloud-startup/main-process-relay-status.ts",
+      "line": 18
+    },
+    {
+      "name": "terminal:zoom",
+      "path": "src/main/startup/main-window/main-process-i18n-menu.ts",
+      "line": 63
+    },
+    {
+      "name": "terminal:zoom",
+      "path": "src/main/startup/main-window/main-process-i18n-menu.ts",
+      "line": 68
+    },
+    {
+      "name": "terminal:zoom",
+      "path": "src/main/startup/main-window/main-process-i18n-menu.ts",
+      "line": 73
+    },
+    {
+      "name": "ui:toggleLeftSidebar",
+      "path": "src/main/startup/main-window/main-process-i18n-menu.ts",
+      "line": 76
+    },
+    {
+      "name": "ui:toggleRightSidebar",
+      "path": "src/main/startup/main-window/main-process-i18n-menu.ts",
+      "line": 77
+    },
+    {
+      "name": "ui:toggleStatusBar",
+      "path": "src/main/startup/main-window/main-process-i18n-menu.ts",
+      "line": 81
+    },
+    {
+      "name": "agentStatus:set",
+      "path": "src/main/startup/main-window/main-window-agent-status.ts",
+      "line": 65
+    },
+    {
+      "name": "agentStatus:set",
+      "path": "src/main/startup/main-window/main-window-agent-status.ts",
+      "line": 119
+    },
+    {
+      "name": "agentStatus:set",
+      "path": "src/main/startup/main-window/main-window-agent-status.ts",
+      "line": 120
+    },
+    {
+      "name": "agentStatus:clear",
+      "path": "src/main/startup/main-window/main-window-agent-status.ts",
+      "line": 130
+    },
+    {
+      "name": "agentStatus:clear",
+      "path": "src/main/startup/main-window/main-window-agent-status.ts",
+      "line": 131
+    },
+    {
+      "name": "agentStatus:migrationUnsupported",
+      "path": "src/main/startup/main-window/main-window-agent-status.ts",
+      "line": 138
+    },
+    {
+      "name": "agentStatus:migrationUnsupportedClear",
+      "path": "src/main/startup/main-window/main-window-agent-status.ts",
+      "line": 140
+    },
+    {
+      "name": "memory:resourceWindowVisibility",
+      "path": "src/main/startup/main-window/main-window-controller.ts",
+      "line": 237
+    },
+    {
+      "name": "pty:data",
+      "path": "src/main/startup/main-window/synthetic-title-runtime.ts",
+      "line": 68
+    },
+    {
+      "name": "plugins:changed",
+      "path": "src/main/startup/plugin-startup/desktop-plugin-notices.ts",
+      "line": 24
+    },
+    {
+      "name": "plugins:autoUpdateChanged",
+      "path": "src/main/startup/plugin-startup/lazy-plugin-auto-updater.ts",
+      "line": 136
+    },
+    {
+      "name": "plugins:installCountsChanged",
+      "path": "src/main/startup/plugin-startup/main-process-plugins.ts",
+      "line": 74
+    },
+    {
+      "name": "plugins:changed",
+      "path": "src/main/startup/plugin-startup/team-plugin-policy-reconciliation.ts",
+      "line": 32
+    },
+    {
+      "name": "mobile:devicesChanged",
+      "path": "src/main/startup/runtime-startup/main-process-runtime-launch.ts",
+      "line": 111
+    },
+    {
+      "name": "mobile:unpairedDeviceAuthFailure",
+      "path": "src/main/startup/runtime-startup/main-process-runtime-launch.ts",
+      "line": 119
+    },
+    {
+      "name": "system:resumed",
+      "path": "src/main/window/createMainWindow.ts",
+      "line": 214
+    },
+    {
+      "name": "ui:appMenuPaste",
+      "path": "src/main/window/dashboard-popout-window.ts",
+      "line": 173
+    },
+    {
+      "name": "ui:editableContextPaste",
+      "path": "src/main/window/editing/editable-context-menu.ts",
+      "line": 45
+    },
+    {
+      "name": "window:close-requested",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 169
+    },
+    {
+      "name": "window:unload-prevented",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 200
+    },
+    {
+      "name": "window:close-requested",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 260
+    },
+    {
+      "name": "ui:dictationKeyDown",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 14
+    },
+    {
+      "name": "terminal:zoom",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 17
+    },
+    {
+      "name": "ui:openSettings",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 20
+    },
+    {
+      "name": "ui:toggleLeftSidebar",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 28
+    },
+    {
+      "name": "ui:toggleRightSidebar",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 32
+    },
+    {
+      "name": "ui:toggleRightSidebar",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 34
+    },
+    {
+      "name": "ui:toggleWorktreePalette",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 38
+    },
+    {
+      "name": "ui:toggleFloatingTerminal",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 41
+    },
+    {
+      "name": "ui:openQuickOpen",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 44
+    },
+    {
+      "name": "ui:toggleQuickCommandsMenu",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 47
+    },
+    {
+      "name": "ui:openNewWorkspace",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 50
+    },
+    {
+      "name": "ui:openWorkspaceBoard",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 53
+    },
+    {
+      "name": "ui:openTasks",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 56
+    },
+    {
+      "name": "ui:toggleAgentDashboard",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 59
+    },
+    {
+      "name": "ui:switchRecentTab",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 62
+    },
+    {
+      "name": "ui:jumpToWorktreeIndex",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 65
+    },
+    {
+      "name": "ui:jumpToTabIndex",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 68
+    },
+    {
+      "name": "ui:worktreeHistoryNavigate",
+      "path": "src/main/window/main-window/main-window-shortcut-actions.ts",
+      "line": 71
+    },
+    {
+      "name": "ui:terminalShortcutCaptured",
+      "path": "src/main/window/main-window/main-window-shortcut-routing.ts",
+      "line": 96
+    },
+    {
+      "name": "ui:dictationKeyDown",
+      "path": "src/main/window/main-window/main-window-shortcut-routing.ts",
+      "line": 100
+    },
+    {
+      "name": "ui:terminalShortcutCaptured",
+      "path": "src/main/window/main-window/main-window-shortcut-routing.ts",
+      "line": 111
+    },
+    {
+      "name": "ui:appMenuPaste",
+      "path": "src/main/window/main-window/main-window-shortcut-routing.ts",
+      "line": 149
+    },
+    {
+      "name": "terminal:zoom",
+      "path": "src/main/window/main-window/main-window-shortcut-routing.ts",
+      "line": 281
+    },
+    {
+      "name": "window:maximize-changed",
+      "path": "src/main/window/main-window/main-window-state-lifecycle.ts",
+      "line": 175
+    },
+    {
+      "name": "window:maximize-changed",
+      "path": "src/main/window/main-window/main-window-state-lifecycle.ts",
+      "line": 181
+    },
+    {
+      "name": "window:fullscreen-changed",
+      "path": "src/main/window/main-window/main-window-state-lifecycle.ts",
+      "line": 203
+    },
+    {
+      "name": "window:fullscreen-changed",
+      "path": "src/main/window/main-window/main-window-state-lifecycle.ts",
+      "line": 210
+    },
+    {
+      "name": "ui:publishAgentLaunchTab",
+      "path": "src/main/window/renderer-relays/agent-launch-tab-publish-relay.ts",
+      "line": 49
+    },
+    {
+      "name": "ui:projectMovePause",
+      "path": "src/main/window/renderer-relays/project-move-pause.ts",
+      "line": 102
+    },
+    {
+      "name": "ui:projectMovePause",
+      "path": "src/main/window/renderer-relays/project-move-pause.ts",
+      "line": 157
+    },
+    {
+      "name": "ui:sessionTabCloseRequest",
+      "path": "src/main/window/renderer-relays/session-tab-close-request-relay.ts",
+      "line": 67
+    },
+    {
+      "name": "ui:terminalPaneMoveToNewTabRequest",
+      "path": "src/main/window/renderer-relays/terminal-pane-move-request-relay.ts",
+      "line": 102
+    },
+    {
+      "name": "ui:terminalTabCloseRequest",
+      "path": "src/main/window/renderer-relays/terminal-tab-close-request-relay.ts",
+      "line": 72
+    }
+  ]
+}

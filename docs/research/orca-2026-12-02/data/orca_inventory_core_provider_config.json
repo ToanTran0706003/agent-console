@@ -1,0 +1,1326 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "scope": "lexical fields inside TUI_AGENT_CONFIG_SOURCE. Platform selection, default resolution, provider version availability and effective command construction are separate.",
+  "status": "VERIFIED/STATIC",
+  "entry_count": 44,
+  "property_count": 175,
+  "items": [
+    {
+      "name": "claude",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 17,
+      "local_property_count": 9
+    },
+    {
+      "name": "claude-agent-teams",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 32,
+      "local_property_count": 13
+    },
+    {
+      "name": "codebuddy",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 54,
+      "local_property_count": 3
+    },
+    {
+      "name": "openclaude",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 59,
+      "local_property_count": 3
+    },
+    {
+      "name": "codex",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 64,
+      "local_property_count": 7
+    },
+    {
+      "name": "autohand",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 73,
+      "local_property_count": 2
+    },
+    {
+      "name": "ante",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 74,
+      "local_property_count": 2
+    },
+    {
+      "name": "trae",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 79,
+      "local_property_count": 3
+    },
+    {
+      "name": "opencode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 86,
+      "local_property_count": 8
+    },
+    {
+      "name": "opencode2",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 107,
+      "local_property_count": 8
+    },
+    {
+      "name": "mimo-code",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 124,
+      "local_property_count": 3
+    },
+    {
+      "name": "pi",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 130,
+      "local_property_count": 4
+    },
+    {
+      "name": "omp",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 138,
+      "local_property_count": 4
+    },
+    {
+      "name": "prime-agent",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 145,
+      "local_property_count": 4
+    },
+    {
+      "name": "qoder",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 153,
+      "local_property_count": 4
+    },
+    {
+      "name": "qoder-cn",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 160,
+      "local_property_count": 4
+    },
+    {
+      "name": "antigravity",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 166,
+      "local_property_count": 7
+    },
+    {
+      "name": "aider",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 178,
+      "local_property_count": 2
+    },
+    {
+      "name": "goose",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 182,
+      "local_property_count": 2
+    },
+    {
+      "name": "amp",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 186,
+      "local_property_count": 2
+    },
+    {
+      "name": "kilo",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 190,
+      "local_property_count": 2
+    },
+    {
+      "name": "kiro",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 194,
+      "local_property_count": 3
+    },
+    {
+      "name": "crush",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 201,
+      "local_property_count": 2
+    },
+    {
+      "name": "aug",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 205,
+      "local_property_count": 2
+    },
+    {
+      "name": "cline",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 210,
+      "local_property_count": 2
+    },
+    {
+      "name": "freebuff",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 214,
+      "local_property_count": 2
+    },
+    {
+      "name": "codebuff",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 218,
+      "local_property_count": 2
+    },
+    {
+      "name": "command-code",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 222,
+      "local_property_count": 3
+    },
+    {
+      "name": "continue",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 229,
+      "local_property_count": 2
+    },
+    {
+      "name": "cursor",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 234,
+      "local_property_count": 3
+    },
+    {
+      "name": "droid",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 240,
+      "local_property_count": 4
+    },
+    {
+      "name": "kimi",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 247,
+      "local_property_count": 4
+    },
+    {
+      "name": "mistral-vibe",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 254,
+      "local_property_count": 3
+    },
+    {
+      "name": "qwen-code",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 262,
+      "local_property_count": 4
+    },
+    {
+      "name": "rovo",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 263,
+      "local_property_count": 3
+    },
+    {
+      "name": "hermes",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 269,
+      "local_property_count": 3
+    },
+    {
+      "name": "openclaw",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 276,
+      "local_property_count": 2
+    },
+    {
+      "name": "copilot",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 280,
+      "local_property_count": 4
+    },
+    {
+      "name": "grok",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 288,
+      "local_property_count": 5
+    },
+    {
+      "name": "muse",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 298,
+      "local_property_count": 4
+    },
+    {
+      "name": "dsh",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 306,
+      "local_property_count": 9
+    },
+    {
+      "name": "zcode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 321,
+      "local_property_count": 5
+    },
+    {
+      "name": "devin",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 333,
+      "local_property_count": 3
+    },
+    {
+      "name": "jcode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 335,
+      "local_property_count": 5
+    }
+  ],
+  "properties": [
+    {
+      "agent": "claude",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 18
+    },
+    {
+      "agent": "claude",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 19
+    },
+    {
+      "agent": "claude",
+      "symbol": "argvPromptSeparator",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 21
+    },
+    {
+      "agent": "claude",
+      "symbol": "pasteNeedsTypedRequest",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 22
+    },
+    {
+      "agent": "claude",
+      "symbol": "draftPromptFlag",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 24
+    },
+    {
+      "agent": "claude",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 25
+    },
+    {
+      "agent": "claude",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 27
+    },
+    {
+      "agent": "claude",
+      "symbol": "workerStartReadsComposerMarker",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 28
+    },
+    {
+      "agent": "claude",
+      "symbol": "ctrlEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 30
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 34
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "detectCmdAliases",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 35
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "detectRequiredCommands",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 37
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "detectUnsupportedRuntimes",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 39
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 40
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "launchCmdByPlatform",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 41
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "expectedProcess",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 45
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 46
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "pasteNeedsTypedRequest",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 47
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 48
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 49
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "workerStartReadsComposerMarker",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 50
+    },
+    {
+      "agent": "claude-agent-teams",
+      "symbol": "ctrlEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 52
+    },
+    {
+      "agent": "codebuddy",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 55
+    },
+    {
+      "agent": "codebuddy",
+      "symbol": "detectCmdAliases",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 56
+    },
+    {
+      "agent": "codebuddy",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 57
+    },
+    {
+      "agent": "openclaude",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 60
+    },
+    {
+      "agent": "openclaude",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 61
+    },
+    {
+      "agent": "openclaude",
+      "symbol": "draftPromptFlag",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 62
+    },
+    {
+      "agent": "codex",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 65
+    },
+    {
+      "agent": "codex",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 66
+    },
+    {
+      "agent": "codex",
+      "symbol": "windowsInputRecordPasteNewline",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 67
+    },
+    {
+      "agent": "codex",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 68
+    },
+    {
+      "agent": "codex",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 69
+    },
+    {
+      "agent": "codex",
+      "symbol": "draftPasteReadyTimeoutMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 70
+    },
+    {
+      "agent": "codex",
+      "symbol": "submitRetryDelayMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 71
+    },
+    {
+      "agent": "autohand",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 73
+    },
+    {
+      "agent": "autohand",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 73
+    },
+    {
+      "agent": "ante",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 75
+    },
+    {
+      "agent": "ante",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 77
+    },
+    {
+      "agent": "trae",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 81
+    },
+    {
+      "agent": "trae",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 82
+    },
+    {
+      "agent": "trae",
+      "symbol": "argvPromptSeparator",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 84
+    },
+    {
+      "agent": "opencode",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 87
+    },
+    {
+      "agent": "opencode",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 88
+    },
+    {
+      "agent": "opencode",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 90
+    },
+    {
+      "agent": "opencode",
+      "symbol": "submitPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 92
+    },
+    {
+      "agent": "opencode",
+      "symbol": "draftPasteReadyTimeoutMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 94
+    },
+    {
+      "agent": "opencode",
+      "symbol": "submitRetryBudgetMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 97
+    },
+    {
+      "agent": "opencode",
+      "symbol": "ctrlEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 99
+    },
+    {
+      "agent": "opencode",
+      "symbol": "composerReadyCaptures",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 100
+    },
+    {
+      "agent": "opencode2",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 108
+    },
+    {
+      "agent": "opencode2",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 110
+    },
+    {
+      "agent": "opencode2",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 111
+    },
+    {
+      "agent": "opencode2",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 112
+    },
+    {
+      "agent": "opencode2",
+      "symbol": "submitPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 113
+    },
+    {
+      "agent": "opencode2",
+      "symbol": "draftPasteReadyTimeoutMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 114
+    },
+    {
+      "agent": "opencode2",
+      "symbol": "submitRetryBudgetMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 115
+    },
+    {
+      "agent": "opencode2",
+      "symbol": "composerReadyCaptures",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 116
+    },
+    {
+      "agent": "mimo-code",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 125
+    },
+    {
+      "agent": "mimo-code",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 126
+    },
+    {
+      "agent": "mimo-code",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 128
+    },
+    {
+      "agent": "pi",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 131
+    },
+    {
+      "agent": "pi",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 132
+    },
+    {
+      "agent": "pi",
+      "symbol": "draftPromptEnvVar",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 134
+    },
+    {
+      "agent": "pi",
+      "symbol": "windowsShiftEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 136
+    },
+    {
+      "agent": "omp",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 139
+    },
+    {
+      "agent": "omp",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 140
+    },
+    {
+      "agent": "omp",
+      "symbol": "draftPromptEnvVar",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 141
+    },
+    {
+      "agent": "omp",
+      "symbol": "windowsShiftEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 143
+    },
+    {
+      "agent": "prime-agent",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 146
+    },
+    {
+      "agent": "prime-agent",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 147
+    },
+    {
+      "agent": "prime-agent",
+      "symbol": "argvPromptSeparator",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 149
+    },
+    {
+      "agent": "prime-agent",
+      "symbol": "windowsShiftEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 151
+    },
+    {
+      "agent": "qoder",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 154
+    },
+    {
+      "agent": "qoder",
+      "symbol": "detectCmdAliases",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 156
+    },
+    {
+      "agent": "qoder",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 157
+    },
+    {
+      "agent": "qoder",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 158
+    },
+    {
+      "agent": "qoder-cn",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 161
+    },
+    {
+      "agent": "qoder-cn",
+      "symbol": "detectCmdAliases",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 162
+    },
+    {
+      "agent": "qoder-cn",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 163
+    },
+    {
+      "agent": "qoder-cn",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 164
+    },
+    {
+      "agent": "antigravity",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 167
+    },
+    {
+      "agent": "antigravity",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 168
+    },
+    {
+      "agent": "antigravity",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 170
+    },
+    {
+      "agent": "antigravity",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 172
+    },
+    {
+      "agent": "antigravity",
+      "symbol": "draftPasteReadyTimeoutMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 173
+    },
+    {
+      "agent": "antigravity",
+      "symbol": "submitLineSettleMsPerLine",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 175
+    },
+    {
+      "agent": "antigravity",
+      "symbol": "suppressOscColorQueryReplies",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 176
+    },
+    {
+      "agent": "aider",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 179
+    },
+    {
+      "agent": "aider",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 180
+    },
+    {
+      "agent": "goose",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 183
+    },
+    {
+      "agent": "goose",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 184
+    },
+    {
+      "agent": "amp",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 187
+    },
+    {
+      "agent": "amp",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 188
+    },
+    {
+      "agent": "kilo",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 191
+    },
+    {
+      "agent": "kilo",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 192
+    },
+    {
+      "agent": "kiro",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 196
+    },
+    {
+      "agent": "kiro",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 198
+    },
+    {
+      "agent": "kiro",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 199
+    },
+    {
+      "agent": "crush",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 202
+    },
+    {
+      "agent": "crush",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 203
+    },
+    {
+      "agent": "aug",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 207
+    },
+    {
+      "agent": "aug",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 208
+    },
+    {
+      "agent": "cline",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 211
+    },
+    {
+      "agent": "cline",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 212
+    },
+    {
+      "agent": "freebuff",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 215
+    },
+    {
+      "agent": "freebuff",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 216
+    },
+    {
+      "agent": "codebuff",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 219
+    },
+    {
+      "agent": "codebuff",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 220
+    },
+    {
+      "agent": "command-code",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 224
+    },
+    {
+      "agent": "command-code",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 226
+    },
+    {
+      "agent": "command-code",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 227
+    },
+    {
+      "agent": "continue",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 231
+    },
+    {
+      "agent": "continue",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 232
+    },
+    {
+      "agent": "cursor",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 235
+    },
+    {
+      "agent": "cursor",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 236
+    },
+    {
+      "agent": "cursor",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 238
+    },
+    {
+      "agent": "droid",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 241
+    },
+    {
+      "agent": "droid",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 242
+    },
+    {
+      "agent": "droid",
+      "symbol": "windowsShiftEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 244
+    },
+    {
+      "agent": "droid",
+      "symbol": "ctrlEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 245
+    },
+    {
+      "agent": "kimi",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 248
+    },
+    {
+      "agent": "kimi",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 250
+    },
+    {
+      "agent": "kimi",
+      "symbol": "detectCmdAliases",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 251
+    },
+    {
+      "agent": "kimi",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 252
+    },
+    {
+      "agent": "mistral-vibe",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 256
+    },
+    {
+      "agent": "mistral-vibe",
+      "symbol": "detectCmdAliases",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 257
+    },
+    {
+      "agent": "mistral-vibe",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 258
+    },
+    {
+      "agent": "qwen-code",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 262
+    },
+    {
+      "agent": "qwen-code",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 262
+    },
+    {
+      "agent": "qwen-code",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 262
+    },
+    {
+      "agent": "qwen-code",
+      "symbol": "submitRetryDelayMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 262
+    },
+    {
+      "agent": "rovo",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 265
+    },
+    {
+      "agent": "rovo",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 266
+    },
+    {
+      "agent": "rovo",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 267
+    },
+    {
+      "agent": "hermes",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 270
+    },
+    {
+      "agent": "hermes",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 272
+    },
+    {
+      "agent": "hermes",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 274
+    },
+    {
+      "agent": "openclaw",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 277
+    },
+    {
+      "agent": "openclaw",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 278
+    },
+    {
+      "agent": "copilot",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 281
+    },
+    {
+      "agent": "copilot",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 283
+    },
+    {
+      "agent": "copilot",
+      "symbol": "preflightTrust",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 285
+    },
+    {
+      "agent": "copilot",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 286
+    },
+    {
+      "agent": "grok",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 289
+    },
+    {
+      "agent": "grok",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 291
+    },
+    {
+      "agent": "grok",
+      "symbol": "argvPromptSeparator",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 293
+    },
+    {
+      "agent": "grok",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 295
+    },
+    {
+      "agent": "grok",
+      "symbol": "ctrlEnterEncoding",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 296
+    },
+    {
+      "agent": "muse",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 299
+    },
+    {
+      "agent": "muse",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 300
+    },
+    {
+      "agent": "muse",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 302
+    },
+    {
+      "agent": "muse",
+      "symbol": "windowsInputRecordPasteNewline",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 304
+    },
+    {
+      "agent": "dsh",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 307
+    },
+    {
+      "agent": "dsh",
+      "symbol": "detectCmdAliases",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 308
+    },
+    {
+      "agent": "dsh",
+      "symbol": "detectRequiredCommands",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 309
+    },
+    {
+      "agent": "dsh",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 311
+    },
+    {
+      "agent": "dsh",
+      "symbol": "expectedProcess",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 312
+    },
+    {
+      "agent": "dsh",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 313
+    },
+    {
+      "agent": "dsh",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 315
+    },
+    {
+      "agent": "dsh",
+      "symbol": "submitRetryDelayMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 318
+    },
+    {
+      "agent": "dsh",
+      "symbol": "submitRetryBudgetMs",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 319
+    },
+    {
+      "agent": "zcode",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 322
+    },
+    {
+      "agent": "zcode",
+      "symbol": "expectedProcess",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 324
+    },
+    {
+      "agent": "zcode",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 326
+    },
+    {
+      "agent": "zcode",
+      "symbol": "draftPasteReadySignal",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 328
+    },
+    {
+      "agent": "zcode",
+      "symbol": "composerReadyCaptures",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 329
+    },
+    {
+      "agent": "devin",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 333
+    },
+    {
+      "agent": "devin",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 333
+    },
+    {
+      "agent": "devin",
+      "symbol": "argvPromptSeparator",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 333
+    },
+    {
+      "agent": "jcode",
+      "symbol": "detectCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 335
+    },
+    {
+      "agent": "jcode",
+      "symbol": "launchCmd",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 335
+    },
+    {
+      "agent": "jcode",
+      "symbol": "expectedProcess",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 335
+    },
+    {
+      "agent": "jcode",
+      "symbol": "promptInjectionMode",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 335
+    },
+    {
+      "agent": "jcode",
+      "symbol": "suppressOscColorQueryReplies",
+      "path": "src/shared/agent-launch/catalog/tui-agent-config.ts",
+      "line": 335
+    }
+  ]
+}

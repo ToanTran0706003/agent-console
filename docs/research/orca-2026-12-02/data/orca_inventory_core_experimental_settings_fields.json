@@ -1,0 +1,71 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "experimentalPet",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 5
+    },
+    {
+      "name": "experimentalActivity",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 6
+    },
+    {
+      "name": "experimentalActivityDefaultedOffForAllUsers",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 7
+    },
+    {
+      "name": "experimentalTerminalAttention",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 8
+    },
+    {
+      "name": "experimentalAgentHibernation",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 9
+    },
+    {
+      "name": "experimentalSharedCodexServers",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 10
+    },
+    {
+      "name": "agentHibernationIdleMs",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 11
+    },
+    {
+      "name": "experimentalNewWorktreeCardStyle",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 12
+    },
+    {
+      "name": "experimentalAppRail",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 13
+    },
+    {
+      "name": "experimentalActivityCenter",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 14
+    },
+    {
+      "name": "experimentalEphemeralVms",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 15
+    },
+    {
+      "name": "experimentalWslHosts",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 16
+    },
+    {
+      "name": "experimentalOrchestrationPanel",
+      "path": "src/shared/settings/default-experimental-settings.ts",
+      "line": 17
+    }
+  ]
+}

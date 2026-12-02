@@ -1,0 +1,1276 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "push_dismissed_events",
+      "path": "cloud/apps/push/src/database/durable-push-schema.ts",
+      "line": 2
+    },
+    {
+      "name": "push_events",
+      "path": "cloud/apps/push/src/database/durable-push-schema.ts",
+      "line": 11
+    },
+    {
+      "name": "push_event_recipients",
+      "path": "cloud/apps/push/src/database/durable-push-schema.ts",
+      "line": 20
+    },
+    {
+      "name": "push_delivery_batches",
+      "path": "cloud/apps/push/src/database/durable-push-schema.ts",
+      "line": 26
+    },
+    {
+      "name": "push_badge_counts",
+      "path": "cloud/apps/push/src/database/durable-push-schema.ts",
+      "line": 46
+    },
+    {
+      "name": "push_challenges",
+      "path": "cloud/apps/push/src/database/push-schema.ts",
+      "line": 7
+    },
+    {
+      "name": "push_sessions",
+      "path": "cloud/apps/push/src/database/push-schema.ts",
+      "line": 16
+    },
+    {
+      "name": "push_devices",
+      "path": "cloud/apps/push/src/database/push-schema.ts",
+      "line": 25
+    },
+    {
+      "name": "relay_invites",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 125
+    },
+    {
+      "name": "relay_devices",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 156
+    },
+    {
+      "name": "relay_install_results",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 173
+    },
+    {
+      "name": "relay_connection_bases",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 184
+    },
+    {
+      "name": "relay_direct_authorizations",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 211
+    },
+    {
+      "name": "relay_confirm_results",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 227
+    },
+    {
+      "name": "relay_assignments",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 238
+    },
+    {
+      "name": "relay_assignment_region_preferences",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 254
+    },
+    {
+      "name": "relay_edge_fence_pending",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 267
+    },
+    {
+      "name": "relay_region_decisions",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 277
+    },
+    {
+      "name": "relay_control_capabilities",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 287
+    },
+    {
+      "name": "relay_region_rehome_worker_state",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 295
+    },
+    {
+      "name": "relay_region_rehome_control",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 303
+    },
+    {
+      "name": "relay_region_rehome_attempts",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 317
+    },
+    {
+      "name": "relay_cells",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 350
+    },
+    {
+      "name": "relay_cell_regions",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 361
+    },
+    {
+      "name": "relay_cell_admission",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 366
+    },
+    {
+      "name": "relay_cell_admit_modes",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 375
+    },
+    {
+      "name": "relay_cell_admit_effective",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 383
+    },
+    {
+      "name": "relay_admission_selectors",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 390
+    },
+    {
+      "name": "relay_admission_selector_intents",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 398
+    },
+    {
+      "name": "relay_admission_selector_cell_additions",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 408
+    },
+    {
+      "name": "relay_cell_runtime",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 413
+    },
+    {
+      "name": "relay_cell_capabilities",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 426
+    },
+    {
+      "name": "relay_cell_rehome_safety",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 433
+    },
+    {
+      "name": "relay_cell_connection_limits",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 445
+    },
+    {
+      "name": "relay_cell_connection_runtime",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 453
+    },
+    {
+      "name": "relay_cell_connection_snapshots",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 466
+    },
+    {
+      "name": "relay_cell_fences",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 479
+    },
+    {
+      "name": "relay_cell_committed_fences",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 488
+    },
+    {
+      "name": "relay_cell_legacy_fence_adoptions",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 498
+    },
+    {
+      "name": "relay_cell_fence_attempts",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 507
+    },
+    {
+      "name": "relay_cell_fence_plan_bindings",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 529
+    },
+    {
+      "name": "relay_cell_fence_apply_invocations",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 542
+    },
+    {
+      "name": "relay_cell_drain_attempt_states",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 553
+    },
+    {
+      "name": "relay_cell_drain_recovery_attempts",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 581
+    },
+    {
+      "name": "relay_assignment_activity_leases",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 589
+    },
+    {
+      "name": "relay_control_connection_reservations",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 604
+    },
+    {
+      "name": "relay_rate_windows",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 628
+    },
+    {
+      "name": "relay_assignment_migrations",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 642
+    },
+    {
+      "name": "relay_assignment_migration_incarnations",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 662
+    },
+    {
+      "name": "relay_post_drain_migration_pins",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 671
+    },
+    {
+      "name": "relay_audit_events",
+      "path": "cloud/apps/relay/src/database/database.ts",
+      "line": 688
+    },
+    {
+      "name": "relay_audit_events",
+      "path": "cloud/apps/relay-edge/src/object-store-schema.generated.ts",
+      "line": 4
+    },
+    {
+      "name": "relay_confirm_results",
+      "path": "cloud/apps/relay-edge/src/object-store-schema.generated.ts",
+      "line": 5
+    },
+    {
+      "name": "relay_connection_bases",
+      "path": "cloud/apps/relay-edge/src/object-store-schema.generated.ts",
+      "line": 6
+    },
+    {
+      "name": "relay_devices",
+      "path": "cloud/apps/relay-edge/src/object-store-schema.generated.ts",
+      "line": 7
+    },
+    {
+      "name": "relay_direct_authorizations",
+      "path": "cloud/apps/relay-edge/src/object-store-schema.generated.ts",
+      "line": 8
+    },
+    {
+      "name": "relay_install_results",
+      "path": "cloud/apps/relay-edge/src/object-store-schema.generated.ts",
+      "line": 9
+    },
+    {
+      "name": "relay_invites",
+      "path": "cloud/apps/relay-edge/src/object-store-schema.generated.ts",
+      "line": 10
+    },
+    {
+      "name": "relay_rate_windows",
+      "path": "cloud/apps/relay-edge/src/object-store-schema.generated.ts",
+      "line": 11
+    },
+    {
+      "name": "edge_assignment",
+      "path": "cloud/apps/relay-edge/src/object-store.ts",
+      "line": 9
+    },
+    {
+      "name": "edge_move",
+      "path": "cloud/apps/relay-edge/src/object-store.ts",
+      "line": 21
+    },
+    {
+      "name": "never",
+      "path": "cloud/apps/relay-edge/src/object-store.ts",
+      "line": 29
+    },
+    {
+      "name": "edge_meta",
+      "path": "cloud/apps/relay-edge/src/object-store.ts",
+      "line": 32
+    },
+    {
+      "name": "user_hosts",
+      "path": "cloud/apps/relay-edge/src/user-hosts.ts",
+      "line": 11
+    },
+    {
+      "name": "IF",
+      "path": "cloud/apps/relay-edge/test/object-store-schema.ts",
+      "line": 32
+    },
+    {
+      "name": "orca_schema_data_changes",
+      "path": "cloud/packages/cloud-database/src/schema-migration-owner.ts",
+      "line": 9
+    },
+    {
+      "name": "takes",
+      "path": "cloud/packages/postgres-schema/src/schema-lock-target.ts",
+      "line": 127
+    },
+    {
+      "name": "identities",
+      "path": "src/main/agent-hooks/identity/agent-identity-worker-entry.ts",
+      "line": 16
+    },
+    {
+      "name": "provider_links",
+      "path": "src/main/agent-hooks/identity/agent-identity-worker-entry.ts",
+      "line": 21
+    },
+    {
+      "name": "meta",
+      "path": "src/main/ai-vault/parse-cache/session-parse-cache-database.ts",
+      "line": 33
+    },
+    {
+      "name": "rows",
+      "path": "src/main/ai-vault/parse-cache/session-parse-cache-database.ts",
+      "line": 34
+    },
+    {
+      "name": "scope_cwds",
+      "path": "src/main/ai-vault/parse-cache/session-scope-cwds-table.ts",
+      "line": 8
+    },
+    {
+      "name": "session_v2",
+      "path": "src/main/ai-vault/scanner-fixtures/session-scanner-test-fixtures.ts",
+      "line": 9
+    },
+    {
+      "name": "session_message",
+      "path": "src/main/ai-vault/scanner-fixtures/session-scanner-test-fixtures.ts",
+      "line": 21
+    },
+    {
+      "name": "session",
+      "path": "src/main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-fixture.ts",
+      "line": 9
+    },
+    {
+      "name": "message",
+      "path": "src/main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-fixture.ts",
+      "line": 21
+    },
+    {
+      "name": "project",
+      "path": "src/main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-fixture.ts",
+      "line": 25
+    },
+    {
+      "name": "part",
+      "path": "src/main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-fixture.ts",
+      "line": 30
+    },
+    {
+      "name": "temp.session_search_vocab",
+      "path": "src/main/ai-vault-search/query/session-search-typo-repair.ts",
+      "line": 60
+    },
+    {
+      "name": "messages_vocab",
+      "path": "src/main/ai-vault-search/storage/session-search-query-schema.ts",
+      "line": 13
+    },
+    {
+      "name": "meta",
+      "path": "src/main/ai-vault-search/storage/session-search-schema.ts",
+      "line": 21
+    },
+    {
+      "name": "sessions",
+      "path": "src/main/ai-vault-search/storage/session-search-schema.ts",
+      "line": 22
+    },
+    {
+      "name": "files",
+      "path": "src/main/ai-vault-search/storage/session-search-schema.ts",
+      "line": 45
+    },
+    {
+      "name": "messages",
+      "path": "src/main/ai-vault-search/storage/session-search-schema.ts",
+      "line": 63
+    },
+    {
+      "name": "messages_fts",
+      "path": "src/main/ai-vault-search/storage/session-search-schema.ts",
+      "line": 72
+    },
+    {
+      "name": "messages",
+      "path": "src/main/ai-vault-search/storage/session-search-write-buffer.ts",
+      "line": 65
+    },
+    {
+      "name": "bot_groups",
+      "path": "src/main/bots/bot-group-store-tables.ts",
+      "line": 82
+    },
+    {
+      "name": "bot_group_messages",
+      "path": "src/main/bots/bot-group-store-tables.ts",
+      "line": 83
+    },
+    {
+      "name": "bot_group_operations",
+      "path": "src/main/bots/bot-group-store-tables.ts",
+      "line": 86
+    },
+    {
+      "name": "bot_group_pending",
+      "path": "src/main/bots/bot-group-store-tables.ts",
+      "line": 87
+    },
+    {
+      "name": "bot_group_worker_operations",
+      "path": "src/main/bots/bot-group-store-tables.ts",
+      "line": 88
+    },
+    {
+      "name": "bot_group_sidebar",
+      "path": "src/main/bots/bot-group-store-tables.ts",
+      "line": 94
+    },
+    {
+      "name": "bot_group_remote_asks",
+      "path": "src/main/bots/bot-group-store-tables.ts",
+      "line": 96
+    },
+    {
+      "name": "bot_group_remote_asks_scanned",
+      "path": "src/main/bots/bot-group-store-tables.ts",
+      "line": 98
+    },
+    {
+      "name": "item_waiting_asks",
+      "path": "src/main/bots/bot-item-waiting-ask-keep.ts",
+      "line": 56
+    },
+    {
+      "name": "active_file_links_meta",
+      "path": "src/main/bots/bot-items-cleanup-holds-read.ts",
+      "line": 89
+    },
+    {
+      "name": "active_item_links",
+      "path": "src/main/bots/bot-items-cleanup-holds-read.ts",
+      "line": 128
+    },
+    {
+      "name": "items",
+      "path": "src/main/bots/bot-items-schema.ts",
+      "line": 22
+    },
+    {
+      "name": "item_links",
+      "path": "src/main/bots/bot-items-schema.ts",
+      "line": 45
+    },
+    {
+      "name": "item_events",
+      "path": "src/main/bots/bot-items-schema.ts",
+      "line": 54
+    },
+    {
+      "name": "items_next",
+      "path": "src/main/bots/bot-items-schema.ts",
+      "line": 100
+    },
+    {
+      "name": "item_links_next",
+      "path": "src/main/bots/bot-items-schema.ts",
+      "line": 137
+    },
+    {
+      "name": "bot_work",
+      "path": "src/main/bots/bot-work-rows.ts",
+      "line": 19
+    },
+    {
+      "name": "cookies",
+      "path": "src/main/browser/cookies/browser-cookie-import-test-database.ts",
+      "line": 30
+    },
+    {
+      "name": "backfill_state",
+      "path": "src/main/codex/history/index/codex-state-db-test-fixture.ts",
+      "line": 9
+    },
+    {
+      "name": "pr_chat_actions",
+      "path": "src/main/github/pr-watch/pr-watch-tables.ts",
+      "line": 9
+    },
+    {
+      "name": "pr_check_events",
+      "path": "src/main/github/pr-watch/pr-watch-tables.ts",
+      "line": 24
+    },
+    {
+      "name": "pr_event_deliveries",
+      "path": "src/main/github/pr-watch/pr-watch-tables.ts",
+      "line": 35
+    },
+    {
+      "name": "pr_pending_heads",
+      "path": "src/main/github/pr-watch/pr-watch-tables.ts",
+      "line": 44
+    },
+    {
+      "name": "pr_pending_actions",
+      "path": "src/main/github/pr-watch/pr-watch-tables.ts",
+      "line": 52
+    },
+    {
+      "name": "pr_check_contexts",
+      "path": "src/main/github/pr-watch/pr-watch-tables.ts",
+      "line": 65
+    },
+    {
+      "name": "agent_session_attachment_claims",
+      "path": "src/main/native-chat/agent-session-attachments/agent-session-attachment-claims.ts",
+      "line": 25
+    },
+    {
+      "name": "agent_session_attachment_sweeps",
+      "path": "src/main/native-chat/agent-session-attachments/agent-session-attachment-claims.ts",
+      "line": 31
+    },
+    {
+      "name": "journal_connector_replies",
+      "path": "src/main/native-chat/agent-session-journal/connector-replies/journal-connector-replies-schema.ts",
+      "line": 8
+    },
+    {
+      "name": "journal_rows",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 11
+    },
+    {
+      "name": "journal_sessions",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 19
+    },
+    {
+      "name": "journal_repairs",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 24
+    },
+    {
+      "name": "journal_imports",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 30
+    },
+    {
+      "name": "journal_set_aside",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 35
+    },
+    {
+      "name": "agent_session_records",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 46
+    },
+    {
+      "name": "agent_session_operations",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 50
+    },
+    {
+      "name": "agent_session_retired_claim_keys",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 54
+    },
+    {
+      "name": "agent_session_tabs",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 58
+    },
+    {
+      "name": "agent_session_store_meta",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-database-schema.ts",
+      "line": 63
+    },
+    {
+      "name": "journal_outline_cache",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001-outline.ts",
+      "line": 2
+    },
+    {
+      "name": "agent_session_records",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 5
+    },
+    {
+      "name": "agent_session_operations",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 16
+    },
+    {
+      "name": "agent_session_retired_claim_keys",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 28
+    },
+    {
+      "name": "agent_session_tabs",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 32
+    },
+    {
+      "name": "agent_session_store_meta",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 37
+    },
+    {
+      "name": "agent_session_command_receipts",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 41
+    },
+    {
+      "name": "agent_session_attachment_claims",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 53
+    },
+    {
+      "name": "agent_session_attachment_sweeps",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 59
+    },
+    {
+      "name": "journal_chat_state",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 64
+    },
+    {
+      "name": "journal_queue_clear_members",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 87
+    },
+    {
+      "name": "journal_items",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 93
+    },
+    {
+      "name": "journal_settlements",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 147
+    },
+    {
+      "name": "journal_input_end_observations",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 153
+    },
+    {
+      "name": "journal_item_subagent_names",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 160
+    },
+    {
+      "name": "journal_item_tombstones",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 171
+    },
+    {
+      "name": "journal_removed_turns",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 178
+    },
+    {
+      "name": "journal_item_aliases",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 184
+    },
+    {
+      "name": "journal_submission_attempts",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 193
+    },
+    {
+      "name": "journal_send_receipts",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 233
+    },
+    {
+      "name": "journal_provider_activity",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 241
+    },
+    {
+      "name": "journal_events",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 248
+    },
+    {
+      "name": "journal_queue_cards",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 256
+    },
+    {
+      "name": "journal_edit_leases",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 268
+    },
+    {
+      "name": "journal_maintenance",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-schema-001.ts",
+      "line": 281
+    },
+    {
+      "name": "journal_ended_turn_rows",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-ended-turn-counts.ts",
+      "line": 41
+    },
+    {
+      "name": "${JOURNAL_ENDED_TURN_COUNTS}",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-ended-turn-counts.ts",
+      "line": 48
+    },
+    {
+      "name": "journal_retire_pending",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-retire-pending.ts",
+      "line": 33
+    },
+    {
+      "name": "journal_text_tail",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-text-tail-schema.ts",
+      "line": 6
+    },
+    {
+      "name": "entries",
+      "path": "src/main/native-chat/agent-session-journal/history-import/journal-pi-active-branch.ts",
+      "line": 40
+    },
+    {
+      "name": "journal_outcome_generations",
+      "path": "src/main/native-chat/agent-session-journal/outcomes/journal-outcome-format.ts",
+      "line": 28
+    },
+    {
+      "name": "journal_outcome_epochs",
+      "path": "src/main/native-chat/agent-session-journal/outcomes/journal-outcome-format.ts",
+      "line": 31
+    },
+    {
+      "name": "journal_outcomes",
+      "path": "src/main/native-chat/agent-session-journal/outcomes/journal-outcome-format.ts",
+      "line": 35
+    },
+    {
+      "name": "queued_messages",
+      "path": "src/main/native-chat/agent-session-journal/queued-messages/queued-message-schema.ts",
+      "line": 19
+    },
+    {
+      "name": "agent_session_command_receipts",
+      "path": "src/main/native-chat/agent-session-journal/writing/command-receipt-schema.ts",
+      "line": 127
+    },
+    {
+      "name": "project",
+      "path": "src/main/opencode-usage/opencode-usage-sqlite-fixture.ts",
+      "line": 9
+    },
+    {
+      "name": "session",
+      "path": "src/main/opencode-usage/opencode-usage-sqlite-fixture.ts",
+      "line": 18
+    },
+    {
+      "name": "message",
+      "path": "src/main/opencode-usage/opencode-usage-sqlite-fixture.ts",
+      "line": 30
+    },
+    {
+      "name": "part",
+      "path": "src/main/opencode-usage/opencode-usage-sqlite-fixture.ts",
+      "line": 34
+    },
+    {
+      "name": "session_v2",
+      "path": "src/main/opencode-usage/opencode-usage-sqlite-fixture.ts",
+      "line": 41
+    },
+    {
+      "name": "session_v2",
+      "path": "src/main/opencode-usage/opencode-usage-sqlite-fixture.ts",
+      "line": 59
+    },
+    {
+      "name": "session_message",
+      "path": "src/main/opencode-usage/opencode-usage-sqlite-fixture.ts",
+      "line": 69
+    },
+    {
+      "name": "profile_state_meta",
+      "path": "src/main/persistence/profile-state/database/profile-state-database-schema.ts",
+      "line": 16
+    },
+    {
+      "name": "profile_state_documents",
+      "path": "src/main/persistence/profile-state/database/profile-state-database-schema.ts",
+      "line": 19
+    },
+    {
+      "name": "${PROFILE_STATE_AUTOMATION_RUNS_META_TABLE}",
+      "path": "src/main/persistence/profile-state/database/profile-state-database-schema.ts",
+      "line": 24
+    },
+    {
+      "name": "${PROFILE_STATE_AUTOMATION_RUNS_TABLE}",
+      "path": "src/main/persistence/profile-state/database/profile-state-database-schema.ts",
+      "line": 32
+    },
+    {
+      "name": "${PROFILE_STATE_DOCUMENT_PARTS_META_TABLE}",
+      "path": "src/main/persistence/profile-state/database/profile-state-database-schema.ts",
+      "line": 51
+    },
+    {
+      "name": "${PROFILE_STATE_DOCUMENT_PARTS_TABLE}",
+      "path": "src/main/persistence/profile-state/database/profile-state-database-schema.ts",
+      "line": 59
+    },
+    {
+      "name": "bot_conversation_acts_for",
+      "path": "src/main/runtime/orchestration/db/bot-requests/bot-conversation-acts-for-store.ts",
+      "line": 11
+    },
+    {
+      "name": "bot_request_outcomes",
+      "path": "src/main/runtime/orchestration/db/bot-requests/bot-request-outcomes.ts",
+      "line": 12
+    },
+    {
+      "name": "bot_request_pending_notices",
+      "path": "src/main/runtime/orchestration/db/bot-requests/bot-request-pending-notices.ts",
+      "line": 6
+    },
+    {
+      "name": "bot_requests",
+      "path": "src/main/runtime/orchestration/db/bot-requests/bot-request-store.ts",
+      "line": 10
+    },
+    {
+      "name": "bot_run_resends",
+      "path": "src/main/runtime/orchestration/db/bot-requests/bot-run-resend-store.ts",
+      "line": 7
+    },
+    {
+      "name": "paired_server_introductions",
+      "path": "src/main/runtime/orchestration/db/federation/paired-server-asks-store.ts",
+      "line": 9
+    },
+    {
+      "name": "paired_server_allowances",
+      "path": "src/main/runtime/orchestration/db/federation/paired-server-asks-store.ts",
+      "line": 19
+    },
+    {
+      "name": "paired_server_asks",
+      "path": "src/main/runtime/orchestration/db/federation/paired-server-asks-store.ts",
+      "line": 30
+    },
+    {
+      "name": "paired_server_announced",
+      "path": "src/main/runtime/orchestration/db/federation/paired-server-asks-store.ts",
+      "line": 43
+    },
+    {
+      "name": "mail_wake_attempts",
+      "path": "src/main/runtime/orchestration/db/messages/mail-wake-attempt-store.ts",
+      "line": 8
+    },
+    {
+      "name": "unread_worker_report_dispatches",
+      "path": "src/main/runtime/orchestration/db/messages/unread-worker-report-dispatches-schema.ts",
+      "line": 86
+    },
+    {
+      "name": "mutation_receipt_ledger",
+      "path": "src/main/runtime/orchestration/db/mutation-receipts/mutation-receipt-capacity.ts",
+      "line": 14
+    },
+    {
+      "name": "peer_runs",
+      "path": "src/main/runtime/orchestration/db/peer-runs/peer-run-queue-sql.ts",
+      "line": 11
+    },
+    {
+      "name": "federation_relay_sequences",
+      "path": "src/main/runtime/orchestration/db/peer-runs/peer-run-queue-sql.ts",
+      "line": 21
+    },
+    {
+      "name": "peer_run_corrections",
+      "path": "src/main/runtime/orchestration/db/peer-runs/peer-run-queue-sql.ts",
+      "line": 30
+    },
+    {
+      "name": "message_dispatch_provenance",
+      "path": "src/main/runtime/orchestration/db/peer-runs/peer-run-queue-sql.ts",
+      "line": 34
+    },
+    {
+      "name": "remote_run_links",
+      "path": "src/main/runtime/orchestration/db/remote-owned/remote-owned-schema-sql.ts",
+      "line": 6
+    },
+    {
+      "name": "remote_placements",
+      "path": "src/main/runtime/orchestration/db/remote-owned/remote-owned-schema-sql.ts",
+      "line": 33
+    },
+    {
+      "name": "remote_dispatches",
+      "path": "src/main/runtime/orchestration/db/remote-owned/remote-owned-schema-sql.ts",
+      "line": 61
+    },
+    {
+      "name": "remote_stop_intents",
+      "path": "src/main/runtime/orchestration/db/remote-owned/remote-owned-schema-sql.ts",
+      "line": 107
+    },
+    {
+      "name": "remote_owned_questions",
+      "path": "src/main/runtime/orchestration/db/remote-owned/remote-owned-schema-sql.ts",
+      "line": 115
+    },
+    {
+      "name": "removed_orchestration_work",
+      "path": "src/main/runtime/orchestration/db/reset/removed-orchestration-work-store.ts",
+      "line": 14
+    },
+    {
+      "name": "removed_orchestration_work_coverage",
+      "path": "src/main/runtime/orchestration/db/reset/removed-orchestration-work-store.ts",
+      "line": 28
+    },
+    {
+      "name": "runs",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 5
+    },
+    {
+      "name": "messages",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 23
+    },
+    {
+      "name": "run_coordinator_handles",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 54
+    },
+    {
+      "name": "deliveries",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 90
+    },
+    {
+      "name": "mutation_receipts",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 106
+    },
+    {
+      "name": "mutation_caller_identities",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 119
+    },
+    {
+      "name": "attempt_observation_facts",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 125
+    },
+    {
+      "name": "worker_dispatches",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 144
+    },
+    {
+      "name": "worker_terminal_resources",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 168
+    },
+    {
+      "name": "structured_pointer_operations",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 212
+    },
+    {
+      "name": "structured_mail_sends",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 222
+    },
+    {
+      "name": "worker_terminal_archives",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 233
+    },
+    {
+      "name": "orchestration_maintenance",
+      "path": "src/main/runtime/orchestration/db/schema/create-core-tables-sql.ts",
+      "line": 242
+    },
+    {
+      "name": "federated_dispatches",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 26
+    },
+    {
+      "name": "remote_dispatch_attachments",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 43
+    },
+    {
+      "name": "federation_relay_items",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 87
+    },
+    {
+      "name": "remote_questions",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 108
+    },
+    {
+      "name": "peer_mail_conversations",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 125
+    },
+    {
+      "name": "peer_mail_messages",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 141
+    },
+    {
+      "name": "tasks",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 152
+    },
+    {
+      "name": "dispatch_contexts",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 178
+    },
+    {
+      "name": "decision_gates",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 236
+    },
+    {
+      "name": "coordinator_runs",
+      "path": "src/main/runtime/orchestration/db/schema/create-graph-tables-sql.ts",
+      "line": 256
+    },
+    {
+      "name": "legacy_adoptions",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-legacy-contract-storage.ts",
+      "line": 28
+    },
+    {
+      "name": "legacy_compatibility_principals",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-legacy-contract-storage.ts",
+      "line": 35
+    },
+    {
+      "name": "legacy_operation_receipts",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-legacy-contract-storage.ts",
+      "line": 61
+    },
+    {
+      "name": "legacy_mail_receipts",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-legacy-contract-storage.ts",
+      "line": 72
+    },
+    {
+      "name": "deliveries_new",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-role-mailbox-delivery-v34.ts",
+      "line": 26
+    },
+    {
+      "name": "federated_dispatches",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v13-v30.ts",
+      "line": 15
+    },
+    {
+      "name": "remote_dispatch_attachments",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v13-v30.ts",
+      "line": 29
+    },
+    {
+      "name": "federation_relay_items",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v13-v30.ts",
+      "line": 68
+    },
+    {
+      "name": "remote_questions",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v13-v30.ts",
+      "line": 87
+    },
+    {
+      "name": "mutation_caller_identities",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v13-v30.ts",
+      "line": 152
+    },
+    {
+      "name": "messages_new",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v2-v12.ts",
+      "line": 14
+    },
+    {
+      "name": "deliveries",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v2-v12.ts",
+      "line": 106
+    },
+    {
+      "name": "question_threads",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v2-v12.ts",
+      "line": 121
+    },
+    {
+      "name": "messages_new",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v2-v12.ts",
+      "line": 142
+    },
+    {
+      "name": "mutation_receipts",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v2-v12.ts",
+      "line": 196
+    },
+    {
+      "name": "worker_dispatches",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v2-v12.ts",
+      "line": 212
+    },
+    {
+      "name": "deliveries_v35",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v35.ts",
+      "line": 60
+    },
+    {
+      "name": "worker_terminal_archives_v39",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v39.ts",
+      "line": 9
+    },
+    {
+      "name": "peer_questions_out",
+      "path": "src/main/runtime/orchestration/db/schema/migrate-v50.ts",
+      "line": 32
+    },
+    {
+      "name": "won",
+      "path": "src/main/runtime/orchestration/db/schema/migrate.ts",
+      "line": 28
+    },
+    {
+      "name": "worker_dock_authority",
+      "path": "src/main/runtime/orchestration/db/schema/worker-dock-schema.ts",
+      "line": 37
+    },
+    {
+      "name": "worker_dock_facts",
+      "path": "src/main/runtime/orchestration/db/schema/worker-dock-schema.ts",
+      "line": 42
+    },
+    {
+      "name": "worker_dock_acknowledgments",
+      "path": "src/main/runtime/orchestration/db/schema/worker-dock-schema.ts",
+      "line": 59
+    },
+    {
+      "name": "worker_dock_revision",
+      "path": "src/main/runtime/orchestration/db/schema/worker-dock-schema.ts",
+      "line": 63
+    },
+    {
+      "name": "worker_dock_provider_failures",
+      "path": "src/main/runtime/orchestration/db/schema/worker-dock-schema.ts",
+      "line": 65
+    },
+    {
+      "name": "worker_dock_backfill",
+      "path": "src/main/runtime/orchestration/db/schema/worker-dock-schema.ts",
+      "line": 70
+    },
+    {
+      "name": "worker_dock_delegations",
+      "path": "src/main/runtime/orchestration/db/schema/worker-dock-schema.ts",
+      "line": 73
+    },
+    {
+      "name": "worker_dock_delegation_backfill_scan",
+      "path": "src/main/runtime/orchestration/db/schema/worker-dock-schema.ts",
+      "line": 78
+    },
+    {
+      "name": "worker_presence",
+      "path": "src/main/runtime/orchestration/db/worker-presence/worker-presence-store.ts",
+      "line": 7
+    },
+    {
+      "name": "undecided_gone_workers",
+      "path": "src/main/runtime/orchestration/db/worker-presence/worker-presence-store.ts",
+      "line": 19
+    },
+    {
+      "name": "worker_bound_terminals",
+      "path": "src/main/runtime/orchestration/db/worker-terminal/worker-bound-terminals.ts",
+      "line": 8
+    },
+    {
+      "name": "worker_terminal_resource_prior_owners",
+      "path": "src/main/runtime/orchestration/db/worker-terminal/worker-terminal-prior-owner-index.ts",
+      "line": 54
+    },
+    {
+      "name": "worker_terminal_release_attempts",
+      "path": "src/main/runtime/orchestration/db/worker-terminal/worker-terminal-release-attempt.ts",
+      "line": 3
+    },
+    {
+      "name": "schema_meta",
+      "path": "src/main/sqlite/sqlite-schema-write-floor.ts",
+      "line": 30
+    },
+    {
+      "name": "meta",
+      "path": "src/main/sqlite/row-cache/keyed-json-row-cache.ts",
+      "line": 23
+    },
+    {
+      "name": "rows",
+      "path": "src/main/sqlite/row-cache/keyed-json-row-cache.ts",
+      "line": 24
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "event_transport",
+  "count": 30,
+  "rows": [
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 14
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 23
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 27
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 38
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 80
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 255
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 573
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 574
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 576
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 598
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 599
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 600
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 618
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 645
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 647
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 651
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 674
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 698
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 702
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 716
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 717
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 718
+    },
+    {
+      "path": "src-tauri/src/bridge.rs",
+      "line": 719
+    },
+    {
+      "path": "src-tauri/src/commands/pty.rs",
+      "line": 17
+    },
+    {
+      "path": "src-tauri/src/commands/pty.rs",
+      "line": 26
+    },
+    {
+      "path": "src-tauri/src/commands/pty.rs",
+      "line": 61
+    },
+    {
+      "path": "src-tauri/src/commands/pty.rs",
+      "line": 78
+    },
+    {
+      "path": "src-tauri/src/commands/pty.rs",
+      "line": 100
+    },
+    {
+      "path": "src-tauri/src/commands/pty.rs",
+      "line": 105
+    },
+    {
+      "path": "src-tauri/src/notify.rs",
+      "line": 296
+    }
+  ]
+}

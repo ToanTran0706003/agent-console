@@ -1,0 +1,261 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "shortcuts",
+  "count": 63,
+  "rows": [
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 30
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 32
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 38
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 45
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 51
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 55
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 59
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 62
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 155
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 156
+    },
+    {
+      "path": "crates/ac-core/src/keybindings_file.rs",
+      "line": 176
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 9
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 13
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 37
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 90
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 134
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 163
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 178
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 184
+    },
+    {
+      "path": "crates/ac-core/src/settings_blocks/shortcuts.rs",
+      "line": 188
+    },
+    {
+      "path": "ui/src/app/wheelZoom.ts",
+      "line": 4
+    },
+    {
+      "path": "ui/src/app/wheelZoom.ts",
+      "line": 13
+    },
+    {
+      "path": "ui/src/app/wheelZoom.ts",
+      "line": 32
+    },
+    {
+      "path": "ui/src/app/wheelZoom.ts",
+      "line": 33
+    },
+    {
+      "path": "ui/src/app/wheelZoom.ts",
+      "line": 49
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/actions.ts",
+      "line": 56
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/actions.ts",
+      "line": 65
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/actions.ts",
+      "line": 79
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/actions.ts",
+      "line": 83
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/actions.ts",
+      "line": 86
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 25
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 29
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 30
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 39
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 40
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 61
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 70
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 89
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 248
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 274
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 277
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 4
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 5
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 6
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 7
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 10
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 15
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 16
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 17
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 18
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 21
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 22
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 23
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 24
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 28
+    },
+    {
+      "path": "ui/src/ui/hotkeys.ts",
+      "line": 11
+    },
+    {
+      "path": "ui/src/ui/hotkeys.ts",
+      "line": 19
+    },
+    {
+      "path": "ui/src/ui/hotkeys.ts",
+      "line": 23
+    },
+    {
+      "path": "ui/src/ui/hotkeys.ts",
+      "line": 26
+    },
+    {
+      "path": "ui/src/ui/hotkeys.ts",
+      "line": 61
+    },
+    {
+      "path": "ui/src/ui/hotkeys.ts",
+      "line": 65
+    },
+    {
+      "path": "ui/src/ui/hotkeys.ts",
+      "line": 66
+    },
+    {
+      "path": "ui/src/ui/hotkeys.ts",
+      "line": 73
+    }
+  ]
+}

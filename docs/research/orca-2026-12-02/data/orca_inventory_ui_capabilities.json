@@ -1,0 +1,482 @@
+[
+  {
+    "name": "Rail điều hướng song song sidebar dự án",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 236,
+    "symbol": "AppWorkspaceShell",
+    "description": "AppShellLeftColumn compose AppRail và WorktreeSidebar; rail có destinations tùy biến.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Titlebar độc lập với nội dung workspace",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 179,
+    "symbol": "AppWorkspaceShell",
+    "description": "Titlebar chia controls và main strip theo chrome layout.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Vùng workbench và panel phải độc lập",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 277,
+    "symbol": "AppWorkspaceShell",
+    "description": "Giữ workbench khi trang khác mở, bên phải có error boundary riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Nhóm tab hỗn hợp dạng split tree có resize",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/tab-group/TabGroupSplitNodeTree.tsx",
+    "line": 45,
+    "symbol": "SplitNode",
+    "description": "Lấy setter split ratio từ store và đổi bố cục nhóm tab theo kích cỡ.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "App rail tùy biến và menu overflow",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/app-rail/AppRail.tsx",
+    "line": 334,
+    "symbol": "AppRail",
+    "description": "Destinations trực tiếp, phần gấp vào More, và menu tùy biến.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Activity strip panel phải sắp xếp lại",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/right-sidebar/RightSidebar.tsx",
+    "line": 282,
+    "symbol": "RightSidebarInner",
+    "description": "DndContext chứa strip các surface, lưu order, hidden và width.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Panel phải có chiều rộng chỉnh được",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/right-sidebar/RightSidebar.tsx",
+    "line": 178,
+    "symbol": "RightSidebarInner",
+    "description": "Dùng sidebar resize hook và persist width qua setter store.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Baseline và generation cho ghi trạng thái UI",
+    "sid": "S15",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/renderer/src/app-shell/storage/use-persisted-ui-writer.ts",
+    "line": 197,
+    "symbol": "usePersistedUIWriter",
+    "description": "Chỉ ghi UI sau hydrate và theo baseline, đồng bộ local hoặc remote tùy writer.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Error boundary có thể phục hồi riêng cho từng vùng",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 294,
+    "symbol": "AppWorkspaceShell",
+    "description": "Boundary trang chính reset theo activeView; terminal/sidebar có boundary riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tìm toàn ứng dụng và chuyển workspace theo mục kết quả",
+    "sid": "S15",
+    "group": "Workflow",
+    "path": "src/renderer/src/components/worktree-jump/WorktreeJumpPalette.tsx",
+    "line": 53,
+    "symbol": "WorktreeJumpPaletteContent",
+    "description": "Palette nhập query, nhóm kết quả và focus recovery.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Go to File shortcut riêng",
+    "sid": "S15",
+    "group": "Workflow",
+    "path": "src/shared/keybindings/definitions-core-1.ts",
+    "line": 7,
+    "symbol": "KEYBINDING_DEFINITION_CORE_1",
+    "description": "Quick Open tách command khỏi Search everything.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Shortcut theo hệ điều hành và profile",
+    "sid": "S15",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/shared/keybindings/definitions.ts",
+    "line": 41,
+    "symbol": "KEYBINDING_DEFINITIONS",
+    "description": "Core definitions tách platform, có profile defaults, override và generated actions.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Điều chỉnh quyền bắt phím theo ngữ cảnh terminal",
+    "sid": "S15",
+    "group": "Cơ chế kỹ thuật",
+    "path": "src/shared/keybindings/effective.ts",
+    "line": 186,
+    "symbol": "normalizeTerminalShortcutPolicy",
+    "description": "Terminal shortcut policy được normalize cùng pha xác định binding đang có hiệu lực.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Menu native có kiểm tra cập nhật và điều khiển bố cục",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/main/menu/register-app-menu.ts",
+    "line": 199,
+    "symbol": "registerAppMenu",
+    "description": "Menu Apple/app/platform cộng File/Edit/View/Appearance/Help; Appearance bật tắt sidebar/status.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tray desktop mở cửa sổ và hành động nền",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/main/tray/system-tray.ts",
+    "line": 261,
+    "symbol": "createSystemTray",
+    "description": "Build menu tray có Open, Settings/update theo điều kiện và Quit.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Onboarding nhiều bước tùy platform",
+    "sid": "S15",
+    "group": "Workflow",
+    "path": "src/renderer/src/components/onboarding/OnboardingFlow.tsx",
+    "line": 277,
+    "symbol": "OnboardingFlow",
+    "description": "Agent surface, agent, theme, notifications, integrations và Windows terminal theo condition.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Landing có preflight có thể dismiss",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/onboarding/landing/Landing.tsx",
+    "line": 149,
+    "symbol": "PreflightBanner",
+    "description": "Landing tổng hợp các issue trước chạy, có action và suppress theo project.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Onboarding chọn Chat hoặc Terminal",
+    "sid": "S07",
+    "group": "Workflow",
+    "path": "src/renderer/src/components/onboarding/OnboardingFlow.tsx",
+    "line": 277,
+    "symbol": "OnboardingFlow",
+    "description": "Flow render AgentSurfaceStep theo step và thiết lập cho các bước sau.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Native chat approval trong luồng hội thoại",
+    "sid": "S08",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/native-chat/prompts/NativeChatApprovalCard.tsx",
+    "line": 62,
+    "symbol": "NativeChatApprovalCard",
+    "description": "UI tách record, detail và option; trạng thái yêu cầu theo hội thoại.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Sidebar danh sách agent và hai đếm attention/working",
+    "sid": "S12",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/activity/sidebar/SidebarAgentsList.tsx",
+    "line": 64,
+    "symbol": "SidebarAgentsList",
+    "description": "Tính attention và working theo agent row; monitoring vào working.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Attention pill tách failed và unconfirmed",
+    "sid": "S12",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/status-bar/attention/StatusBarAttentionPill.tsx",
+    "line": 65,
+    "symbol": "StatusBarAttentionPill",
+    "description": "Hiện điều cần xem lại hoặc resume failed thay vì chỉ dùng số thông báo mới.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Status bar surface bố trí theo window scope",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppRootSurfaces.tsx",
+    "line": 178,
+    "symbol": "AppRootSurfaces",
+    "description": "Status bar mount như root surface với boundary tách biệt.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Workspace Kanban drawer",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/sidebar/index.tsx",
+    "line": 389,
+    "symbol": "Sidebar",
+    "description": "Sidebar mở drawer board có đối tượng workspace và action riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tasks page",
+    "sid": "S25",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/task-page/TaskPage.tsx",
+    "line": 44,
+    "symbol": "TaskPage",
+    "description": "Trang task có project/issue và provider handling riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Automations page",
+    "sid": "S24",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/automations/AutomationsPage.tsx",
+    "line": 4,
+    "symbol": "AutomationsPage",
+    "description": "Trang riêng dùng controller và surface, tách history và editor.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Activity page thử nghiệm",
+    "sid": "S12",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/activity/ActivityPrototypePage.tsx",
+    "line": 321,
+    "symbol": "ActivityPrototypePage",
+    "description": "Activity list/detail pane dựng riêng, route subject to flags.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Skills page và share links",
+    "sid": "S16",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/skills/SkillsPage.tsx",
+    "line": 346,
+    "symbol": "SkillsPage",
+    "description": "Quét skills, hiện skeleton/empty, error retry và cài từ link.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Artifacts page có paging và retry",
+    "sid": "S16",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/artifacts/ArtifactsPage.tsx",
+    "line": 131,
+    "symbol": "ArtifactsPage",
+    "description": "Trang chia filter/coverage và render trạng thái signed-out, loading, error, empty/list.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Workspace Space manager page",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/workspace-space/WorkspaceSpacePage.tsx",
+    "line": 21,
+    "symbol": "WorkspaceSpacePage",
+    "description": "Trang riêng chứa WorkspaceSpaceManagerPanel và back.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Plugins page",
+    "sid": "S26",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/plugins/PluginsPage.tsx",
+    "line": 13,
+    "symbol": "PluginsPage",
+    "description": "Trang plugins dùng SettingsSection với logic hiển thị tool.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Project group và project settings động",
+    "sid": "S02",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/settings/navigation/settings-navigation-remote-sections.ts",
+    "line": 157,
+    "symbol": "buildProjectSettingsSections",
+    "description": "Sinh group và repo section từ topology, có scroll target.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Settings tìm kiếm và các nhóm theo khả năng",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/settings/navigation/settings-navigation-foundations.ts",
+    "line": 89,
+    "symbol": "getSettingsNavGroupDefinitionsForSearch",
+    "description": "Nhóm navigation dùng chung nguồn search và append sections động.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Settings cho Computer Use và Voice",
+    "sid": "S17",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/settings/navigation/settings-navigation-capability-sections.ts",
+    "line": 121,
+    "symbol": "buildCapabilitySettingsSections",
+    "description": "Các section capability gated.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Settings ai orchestration và integrations",
+    "sid": "S13",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/settings/navigation/settings-navigation-capability-sections.ts",
+    "line": 90,
+    "symbol": "buildCapabilitySettingsSections",
+    "description": "Tập hợp section orchestration, provider accounts và integrations.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Settings Servers và developer permissions",
+    "sid": "S18",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/settings/navigation/settings-navigation-remote-sections.ts",
+    "line": 55,
+    "symbol": "buildRemoteSettingsSections",
+    "description": "Servers, SSH và security sections qua điều kiện platform/profile.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Settings cho browser và floating workspace",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/components/settings/navigation/settings-navigation-workflow-sections.ts",
+    "line": 167,
+    "symbol": "buildWorkflowSettingsSections",
+    "description": "Browser và floating workspace có nhóm tùy chỉnh riêng khi điều kiện hợp.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Cửa sổ workspace nổi",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 310,
+    "symbol": "AppWorkspaceShell",
+    "description": "Vùng floating workbench có trigger, tích hợp shell và unread state.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Prompt browser xác thực và cài extension",
+    "sid": "S25",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/App.tsx",
+    "line": 140,
+    "symbol": "App",
+    "description": "Browser WebAuthn account dialog và extension install dialog đăng ký tại root.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Đăng nhập profile bắt buộc theo policy",
+    "sid": "S14",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/App.tsx",
+    "line": 123,
+    "symbol": "App",
+    "description": "ManagedSignInGate chặn render phần app trong profile bị khóa auth.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Phiên đang chạy và tab pinned có confirm riêng",
+    "sid": "S15",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/App.tsx",
+    "line": 161,
+    "symbol": "App",
+    "description": "Root mounts PinnedTabCloseDialog và RunningTerminalCloseDialog.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Flows chia sẻ bot, template và giao task",
+    "sid": "S24",
+    "group": "Workflow",
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 154,
+    "symbol": "ActivePage",
+    "description": "BotShareReceiveMount, BotTemplatesMount, HandToBotMount dựng từ action riêng.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Workspace cleanup overlay",
+    "sid": "S03",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppRootSurfaces.tsx",
+    "line": 244,
+    "symbol": "AppRootSurfaces",
+    "description": "Mount WorkspaceCleanupDialog theo modal state, renderer hỗ trợ mở cleanup độc lập.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Native chat account usage overlay",
+    "sid": "S14",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppRootSurfaces.tsx",
+    "line": 218,
+    "symbol": "AppRootSurfaces",
+    "description": "Phần usage dialog mở tại root theo cửa sổ session.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Session history overlay",
+    "sid": "S09",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppRootSurfaces.tsx",
+    "line": 213,
+    "symbol": "AppRootSurfaces",
+    "description": "AI Vault session history mở như overlay độc lập.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Workspace pending create có hai surface",
+    "sid": "S03",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppWorkspaceShell.tsx",
+    "line": 111,
+    "symbol": "PendingCreationSurface",
+    "description": "Chọn PendingNativeChatCreation hoặc WorktreeCreationPanel theo request.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Thông báo lỗi update agent CLI",
+    "sid": "S22",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/app-shell/AppRootSurfaces.tsx",
+    "line": 229,
+    "symbol": "AppRootSurfaces",
+    "description": "Mount AgentCliUpdateFailedDialogHost gần các điều khiển runtime.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "Tạo và mở panel SSH terminal độc lập",
+    "sid": "S18",
+    "group": "Bố cục & UI",
+    "path": "src/renderer/src/App.tsx",
+    "line": 144,
+    "symbol": "App",
+    "description": "PlainSshTerminalPanels tách khỏi routing của workbench.",
+    "evidence_label": "VERIFIED"
+  },
+  {
+    "name": "App theme và icon theme từ plugin",
+    "sid": "S26",
+    "group": "Tính năng",
+    "path": "src/shared/settings/default-global-settings.ts",
+    "line": 55,
+    "symbol": "buildDefaultSettings",
+    "description": "Default settings có plugin app theme theo mode và icon theme, có wire route trong appearance.",
+    "evidence_label": "VERIFIED"
+  }
+]

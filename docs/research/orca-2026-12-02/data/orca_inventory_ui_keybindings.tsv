@@ -1,0 +1,149 @@
+action	title	group	scope	macOS	Linux	Windows	source
+worktree.quickOpen	Go to File	Global	global	Mod+P	Mod+P	Mod+P	src/shared/keybindings/definitions-core-1.ts:7
+app.settings	Open Settings	Global	global	Mod+Comma			src/shared/keybindings/definitions-core-1.ts:15
+app.forceReload	Force Reload	Global	global	Mod+Shift+R	Mod+Shift+R	Mod+Shift+R	src/shared/keybindings/definitions-core-1.ts:27
+worktree.palette	Search everything	Global	global	Mod+K	Mod+K	Mod+K	src/shared/keybindings/definitions-core-1.ts:36
+worktree.navigateUp	Previous worktree	Global	global	Mod+Shift+ArrowUp	Mod+Shift+ArrowUp	Mod+Shift+ArrowUp	src/shared/keybindings/definitions-core-1.ts:44
+worktree.navigateDown	Next worktree	Global	global	Mod+Shift+ArrowDown	Mod+Shift+ArrowDown	Mod+Shift+ArrowDown	src/shared/keybindings/definitions-core-1.ts:55
+workspace.create	Create worktree	Global	global	Mod+N / Mod+Shift+N	Mod+N / Mod+Shift+N	Mod+N / Mod+Shift+N	src/shared/keybindings/definitions-core-1.ts:66
+workspace.rename	Rename worktree	Global	global	Mod+Alt+R			src/shared/keybindings/definitions-core-1.ts:74
+workspace.delete	Delete Selected Workspace	Global	global	Mod+Shift+Backspace	Mod+Shift+Backspace	Mod+Shift+Backspace	src/shared/keybindings/definitions-core-1.ts:88
+workspace.openBoard	Toggle Workspace Board	Global	global				src/shared/keybindings/definitions-core-1.ts:107
+dashboard.toggle	Toggle Agent Dashboard	Global	global				src/shared/keybindings/definitions-core-1.ts:127
+workspace.selectByIndex	Select Workspace 1–9	Global	global	Mod+1	Mod+1	Mod+1	src/shared/keybindings/definitions-core-1.ts:148
+voice.dictation	Dictation	Global	global	Mod+E	Mod+E	Mod+E	src/shared/keybindings/definitions-core-1.ts:168
+view.tasks	Open Tasks	Global	global				src/shared/keybindings/definitions-core-1.ts:176
+view.plugins	Open Plugins	Global	global	Mod+Alt+X	Mod+Shift+Y	Mod+Shift+Y	src/shared/keybindings/definitions-core-1.ts:184
+sidebar.left.toggle	Toggle Sidebar	Global	global	Mod+B	Mod+B	Mod+B	src/shared/keybindings/definitions-core-1.ts:192
+sidebar.right.toggle	Toggle Right Sidebar	Global	global	Mod+L	Mod+L	Mod+L	src/shared/keybindings/definitions-core-1.ts:200
+sidebar.explorer.toggle	Show Explorer	Global	global	Mod+Shift+E	Mod+Shift+E	Mod+Shift+E	src/shared/keybindings/definitions-core-1.ts:208
+sidebar.search.toggle	Show Search	Global	global	Mod+Shift+F	Mod+Shift+F	Mod+Shift+F	src/shared/keybindings/definitions-core-1.ts:216
+sidebar.sourceControl.toggle	Show Source Control	Global	global	Mod+Shift+G	Mod+Shift+G	Mod+Shift+G	src/shared/keybindings/definitions-core-1.ts:224
+sidebar.checks.toggle	Show Checks	Global	global				src/shared/keybindings/definitions-core-1.ts:232
+sidebar.ports.toggle	Show Ports	Global	global	Mod+Shift+I			src/shared/keybindings/definitions-core-1.ts:240
+sidebar.sleepingWorkspaces.toggle	Toggle Sleeping Workspaces	Global	global				src/shared/keybindings/definitions-core-1.ts:252
+sidebar.focusWorktreeList	Focus worktree list	Global	global	Mod+Shift+0	Mod+Shift+0	Mod+Shift+0	src/shared/keybindings/definitions-core-1.ts:271
+floatingTerminal.toggle	Toggle Floating Terminal	Global	global	Mod+Alt+A	Mod+Alt+A	Mod+Alt+A	src/shared/keybindings/definitions-core-1.ts:280
+floatingWorkspace.maximize	Maximize Floating Workspace Panel	Global	global	Mod+Alt+Shift+A			src/shared/keybindings/definitions-core-1.ts:289
+floatingWorkspace.minimize	Minimize Floating Workspace Panel	Global	global				src/shared/keybindings/definitions-core-2.ts:6
+zoom.in	Zoom In	Global	global	Mod+Equal / Mod+Shift+Plus / Mod+NumpadAdd	Mod+Equal / Mod+Shift+Plus / Mod+NumpadAdd	Mod+Equal / Mod+Shift+Plus / Mod+NumpadAdd	src/shared/keybindings/definitions-core-2.ts:29
+zoom.out	Zoom Out	Global	global	Mod+Minus / Mod+NumpadSubtract	Mod+Minus / Mod+NumpadSubtract	Mod+Minus / Mod+NumpadSubtract	src/shared/keybindings/definitions-core-2.ts:37
+zoom.reset	Reset Size	Global	global	Mod+0	Mod+0	Mod+0	src/shared/keybindings/definitions-core-2.ts:45
+worktree.history.back	Worktree History Back	Global	global	Mod+Alt+ArrowLeft	Mod+Alt+ArrowLeft	Mod+Alt+ArrowLeft	src/shared/keybindings/definitions-core-2.ts:53
+worktree.history.forward	Worktree History Forward	Global	global	Mod+Alt+ArrowRight	Mod+Alt+ArrowRight	Mod+Alt+ArrowRight	src/shared/keybindings/definitions-core-2.ts:61
+tab.newTerminal	New terminal tab	Tabs	tabs	Mod+T	Mod+T	Mod+T	src/shared/keybindings/definitions-core-2.ts:69
+tab.newAgent	New agent tab (default agent)	Tabs	tabs	Mod+Alt+T			src/shared/keybindings/definitions-core-2.ts:77
+tab.newBrowser	New browser tab	Tabs	tabs	Mod+Shift+B	Mod+Shift+B	Mod+Shift+B	src/shared/keybindings/definitions-core-2.ts:90
+tab.newBrowserSplitRight	New browser tab in right split	Tabs	tabs	Mod+Alt+B			src/shared/keybindings/definitions-core-2.ts:98
+tab.newMarkdown	New markdown tab	Tabs	tabs	Mod+Shift+M	Mod+Shift+M	Mod+Shift+M	src/shared/keybindings/definitions-core-2.ts:124
+tab.openMarkdown	Open markdown tab	Tabs	tabs	Mod+Shift+O	Mod+Shift+O	Mod+Shift+O	src/shared/keybindings/definitions-core-2.ts:132
+tab.close	Close active tab	Tabs	tabs	Mod+W	Mod+W	Mod+W	src/shared/keybindings/definitions-core-2.ts:140
+tab.closeAll	Close all editor tabs	Tabs	tabs	Mod+Alt+W	Mod+Alt+W	Mod+Alt+W	src/shared/keybindings/definitions-core-2.ts:148
+tab.rename	Rename active tab	Tabs	tabs	Mod+R			src/shared/keybindings/definitions-core-2.ts:156
+tab.reopenClosed	Reopen closed tab	Tabs	tabs	Mod+Shift+T	Mod+Shift+T	Mod+Shift+T	src/shared/keybindings/definitions-core-2.ts:170
+tab.nextSameType	Next tab (same type)	Tab Navigation	tabs	Mod+Alt+BracketRight	Mod+Alt+BracketRight	Mod+Alt+BracketRight	src/shared/keybindings/definitions-core-2.ts:178
+tab.previousSameType	Previous tab (same type)	Tab Navigation	tabs	Mod+Alt+BracketLeft	Mod+Alt+BracketLeft	Mod+Alt+BracketLeft	src/shared/keybindings/definitions-core-2.ts:187
+tab.nextAllTypes	Next tab (all types)	Tab Navigation	tabs	Mod+Shift+BracketRight	Mod+Shift+BracketRight	Mod+Shift+BracketRight	src/shared/keybindings/definitions-core-2.ts:195
+tab.previousAllTypes	Previous tab (all types)	Tab Navigation	tabs	Mod+Shift+BracketLeft	Mod+Shift+BracketLeft	Mod+Shift+BracketLeft	src/shared/keybindings/definitions-core-2.ts:203
+tab.previousRecent	Previous recent tab	Tab Navigation	tabs	Ctrl+Tab	Ctrl+Tab	Ctrl+Tab	src/shared/keybindings/definitions-core-2.ts:211
+tab.nextTerminal	Next terminal tab	Tab Navigation	tabs	Ctrl+PageDown	Ctrl+PageDown	Ctrl+PageDown	src/shared/keybindings/definitions-core-2.ts:220
+tab.previousTerminal	Previous terminal tab	Tab Navigation	tabs	Ctrl+PageUp	Ctrl+PageUp	Ctrl+PageUp	src/shared/keybindings/definitions-core-2.ts:229
+tab.selectByIndex	Select Tab 1–9	Tab Navigation	tabs	Ctrl+1	Alt+1	Alt+1	src/shared/keybindings/definitions-core-2.ts:238
+tab.openQuickCommandsMenu	Toggle Quick Commands menu	Quick Commands	tabs				src/shared/keybindings/definitions-core-2.ts:252
+browser.find	Find in Browser	Browser	browser	Mod+F	Mod+F	Mod+F	src/shared/keybindings/definitions-core-2.ts:262
+browser.back	Go Back in Browser	Browser	browser	Mod+BracketLeft	Alt+ArrowLeft	Alt+ArrowLeft	src/shared/keybindings/definitions-core-2.ts:270
+browser.forward	Go Forward in Browser	Browser	browser	Mod+BracketRight	Alt+ArrowRight	Alt+ArrowRight	src/shared/keybindings/definitions-core-2.ts:282
+browser.showHistory	Show Browser History	Browser	browser	Mod+Y	Mod+H	Mod+H	src/shared/keybindings/definitions-core-2.ts:294
+browser.reload	Reload Browser Page	Browser	browser	Mod+R	Mod+R	Mod+R	src/shared/keybindings/definitions-core-3.ts:6
+browser.hardReload	Hard Reload Browser Page	Browser	browser	Mod+Shift+R	Mod+Shift+R	Mod+Shift+R	src/shared/keybindings/definitions-core-3.ts:14
+browser.focusAddressBar	Focus Browser Address Bar	Browser	browser	Mod+L	Mod+L	Mod+L	src/shared/keybindings/definitions-core-3.ts:22
+browser.grabElement	Grab Page Element	Browser	browser	Mod+C	Mod+C	Mod+C	src/shared/keybindings/definitions-core-3.ts:30
+browser.annotateElement	Annotate Page Element	Browser	browser	Mod+Shift+C	Alt+Shift+N	Alt+Shift+N	src/shared/keybindings/definitions-core-3.ts:38
+editor.find	Find in editor	Editors	editor	Mod+F	Mod+F	Mod+F	src/shared/keybindings/definitions-core-3.ts:51
+editor.replace	Replace in editor	Editors	editor	Mod+Alt+F	Mod+H	Mod+H	src/shared/keybindings/definitions-core-3.ts:59
+editor.save	Save File	Editors	editor	Mod+S	Mod+S	Mod+S	src/shared/keybindings/definitions-core-3.ts:72
+editor.markdownPreview	Show Markdown Preview	Editors	editor	Mod+Shift+V	Mod+Shift+V	Mod+Shift+V	src/shared/keybindings/definitions-core-3.ts:80
+editor.toggleWordWrap	Toggle Word Wrap	Editors	editor	Alt+Z	Alt+Z	Alt+Z	src/shared/keybindings/definitions-core-3.ts:88
+editor.toggleChangesView	Toggle Changes View	Editors	editor				src/shared/keybindings/definitions-core-3.ts:97
+editor.copyContext	Copy Context	Editors	editor	Mod+Alt+C	Mod+Alt+C	Mod+Alt+C	src/shared/keybindings/definitions-core-3.ts:106
+editor.previousChange	Go to Previous Change	Editors	editor	Shift+F7	Shift+F7	Shift+F7	src/shared/keybindings/definitions-core-3.ts:115
+editor.nextChange	Go to Next Change	Editors	editor	F7	F7	F7	src/shared/keybindings/definitions-core-3.ts:124
+editor.addReviewNote	Add Review Note	Editors	editor	Mod+Shift+A	Mod+Shift+A	Mod+Shift+A	src/shared/keybindings/definitions-core-3.ts:133
+sourceControl.sendReviewNotes	Send Review Notes to Agent	Global	global				src/shared/keybindings/definitions-core-3.ts:142
+fileExplorer.undo	Undo file operation	File Explorer	fileExplorer	Mod+Z	Mod+Z	Mod+Z	src/shared/keybindings/definitions-core-3.ts:162
+fileExplorer.redo	Redo file operation	File Explorer	fileExplorer	Mod+Shift+Z	Mod+Shift+Z / Ctrl+Y	Mod+Shift+Z / Ctrl+Y	src/shared/keybindings/definitions-core-3.ts:170
+fileExplorer.copyPath	Copy file path	File Explorer	fileExplorer	Mod+Alt+C	Alt+Shift+C	Alt+Shift+C	src/shared/keybindings/definitions-core-3.ts:182
+fileExplorer.copyRelativePath	Copy relative file path	File Explorer	fileExplorer	Mod+Alt+Shift+C	Mod+Alt+Shift+C	Mod+Alt+Shift+C	src/shared/keybindings/definitions-core-3.ts:194
+fileExplorer.delete	Delete file	File Explorer	fileExplorer	Mod+Backspace / Delete	Delete	Delete	src/shared/keybindings/definitions-core-3.ts:202
+fileExplorer.toggleDotfiles	Toggle dotfiles	File Explorer	fileExplorer	Mod+Shift+Period	Mod+Shift+Period	Mod+Shift+Period	src/shared/keybindings/definitions-core-3.ts:215
+settings.search	Search Settings	Settings	settings	Mod+F	Mod+F	Mod+F	src/shared/keybindings/definitions-core-3.ts:234
+page.search	Search this page	Global	global	Mod+F	Mod+F	Mod+F	src/shared/keybindings/definitions-core-3.ts:242
+terminal.copySelection	Copy terminal selection	Terminal Panes	terminal	Mod+C	Ctrl+Shift+C / Ctrl+C	Ctrl+Shift+C / Ctrl+C	src/shared/keybindings/definitions-core-3.ts:250
+terminal.selectAll	Select all terminal text	Terminal Panes	terminal	Mod+A	Ctrl+Shift+A	Ctrl+Shift+A	src/shared/keybindings/definitions-core-3.ts:262
+terminal.paste	Paste into terminal	Terminal Panes	terminal	Mod+V	Ctrl+V / Ctrl+Shift+V / Shift+Insert	Ctrl+V / Ctrl+Shift+V / Shift+Insert	src/shared/keybindings/definitions-core-3.ts:274
+terminal.search	Search active pane	Terminal Panes	terminal	Mod+F	Mod+F	Mod+F	src/shared/keybindings/definitions-core-3.ts:286
+terminal.clear	Clear active pane	Terminal Panes	terminal				src/shared/keybindings/definitions-core-3.ts:294
+terminal.focusNextPane	Focus next pane	Terminal Panes	terminal	Mod+BracketRight	Mod+BracketRight	Mod+BracketRight	src/shared/keybindings/definitions-core-3.ts:302
+terminal.focusPreviousPane	Focus previous pane	Terminal Panes	terminal	Mod+BracketLeft	Mod+BracketLeft	Mod+BracketLeft	src/shared/keybindings/definitions-core-4.ts:8
+terminal.equalizePaneSizes	Equalize pane sizes	Terminal Panes	terminal				src/shared/keybindings/definitions-core-4.ts:16
+terminal.expandPane	Expand / collapse pane	Terminal Panes	terminal	Mod+Shift+Enter	Mod+Shift+Enter	Mod+Shift+Enter	src/shared/keybindings/definitions-core-4.ts:24
+terminal.setTitle	Set Title…	Terminal Panes	terminal				src/shared/keybindings/definitions-core-4.ts:32
+sidebar.projects.toggleCollapse	Collapse / Expand All Projects	Global	global	Mod+Alt+P	Mod+Shift+H	Mod+Shift+H	src/shared/keybindings/definitions-core-4.ts:40
+chat.find	Find in chat	Chat	chat	Mod+F	Mod+F	Mod+F	src/shared/keybindings/definitions-core-4.ts:52
+terminal.toggleNativeChat	Switch between Chat UI and terminal	Chat	terminal	Mod+Shift+J	Mod+Shift+F11 / Mod+Shift+J	Mod+Shift+F11 / Mod+Shift+J	src/shared/keybindings/definitions-core-4.ts:60
+sidebar.childWorkspaces.toggle	Toggle Child Workspaces	Global	global				src/shared/keybindings/definitions-core-4.ts:77
+terminal.clearPaneTitle	Clear Pane Title	Terminal Panes	terminal				src/shared/keybindings/definitions-core-4.ts:99
+terminal.copySessionId	Copy Session ID	Terminal Panes	terminal				src/shared/keybindings/definitions-core-4.ts:107
+terminal.closePane	Close active pane	Terminal Panes	terminal	Mod+W	Mod+W	Mod+W	src/shared/keybindings/definitions-core-4.ts:115
+terminal.splitRight	Split terminal right	Terminal Panes	terminal	Mod+D	Mod+Shift+D	Mod+Shift+D	src/shared/keybindings/definitions-core-4.ts:123
+terminal.splitDown	Split terminal down	Terminal Panes	terminal	Mod+Shift+D	Alt+Shift+D	Alt+Shift+D	src/shared/keybindings/definitions-core-4.ts:135
+terminal.switchInputSource	Switch input source / language (native)	Terminal Panes	terminal				src/shared/keybindings/definitions-core-4.ts:147
+tab.moveLeft	Move active tab left	Tabs	tabs				src/shared/keybindings/definitions-core-4.ts:172
+tab.moveRight	Move active tab right	Tabs	tabs				src/shared/keybindings/definitions-core-4.ts:180
+botItem.back	Back to Items	Bots	botItem	Mod+BracketLeft	Alt+ArrowLeft	Alt+ArrowLeft	src/shared/keybindings/definitions-core-4.ts:188
+botItem.previous	Previous item	Bots	botItem	Mod+Alt+ArrowUp	Mod+Alt+ArrowUp	Mod+Alt+ArrowUp	src/shared/keybindings/definitions-core-4.ts:203
+botItem.next	Next item	Bots	botItem	Mod+Alt+ArrowDown	Mod+Alt+ArrowDown	Mod+Alt+ArrowDown	src/shared/keybindings/definitions-core-4.ts:213
+tab.newAgent.claude	New Claude tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.claude-agent-teams	New Claude Agent Teams tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.codebuddy	New CodeBuddy tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.openclaude	New OpenClaude tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.codex	New Codex tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.devin	New Devin tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.ante	New Ante tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.trae	New Trae tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.muse	New Muse tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.dsh	New DeepSeek Harness tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.zcode	New ZCode tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.autohand	New Autohand Code tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.opencode	New OpenCode tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.opencode2	New OpenCode 2 tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.mimo-code	New MiMo Code tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.pi	New Pi tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.omp	New OMP tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.prime-agent	New Prime Agent tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.qoder	New Qoder CLI tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.qoder-cn	New Qoder CLI China tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.antigravity	New Antigravity tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.aider	New Aider tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.goose	New Goose tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.amp	New Amp tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.kilo	New Kilocode tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.kiro	New Kiro tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.crush	New Charm tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.aug	New Auggie tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.cline	New Cline tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.codebuff	New Codebuff tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.freebuff	New Freebuff tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.command-code	New Command Code tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.continue	New Continue tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.cursor	New Cursor tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.droid	New Droid tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.kimi	New Kimi tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.mistral-vibe	New Mistral Vibe tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.qwen-code	New Qwen Code tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.rovo	New Rovo Dev tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.hermes	New Hermes tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.openclaw	New OpenClaw tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.copilot	New GitHub Copilot tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.grok	New Grok tab	Agents	tabs				src/shared/keybindings/definitions.ts:23
+tab.newAgent.jcode	New Jcode tab	Agents	tabs				src/shared/keybindings/definitions.ts:23

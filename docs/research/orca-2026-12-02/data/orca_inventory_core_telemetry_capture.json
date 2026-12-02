@@ -1,0 +1,741 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "agent_hook_install_failed",
+      "path": "src/main/agent-hooks/installation/install-telemetry.ts",
+      "line": 7
+    },
+    {
+      "name": "agent_prompt_sent",
+      "path": "src/main/agent-hooks/server/server-status-application.ts",
+      "line": 283
+    },
+    {
+      "name": "agent_hook_unattributed",
+      "path": "src/main/agent-hooks/server/server-transport-rules.ts",
+      "line": 17
+    },
+    {
+      "name": "codex_legacy_history_import",
+      "path": "src/main/codex-accounts/runtime-home/legacy-host/legacy-prompt-history-import.ts",
+      "line": 164
+    },
+    {
+      "name": "daemon_adopted",
+      "path": "src/main/daemon/observability/daemon-adoption-telemetry-event.ts",
+      "line": 84
+    },
+    {
+      "name": "daemon_async_io_health",
+      "path": "src/main/daemon/observability/daemon-async-io-telemetry-event.ts",
+      "line": 41
+    },
+    {
+      "name": "daemon_async_io_health",
+      "path": "src/main/daemon/observability/daemon-async-io-telemetry-event.ts",
+      "line": 47
+    },
+    {
+      "name": "daemon_audit_eligibility",
+      "path": "src/main/daemon/observability/daemon-audit-eligibility-event.ts",
+      "line": 17
+    },
+    {
+      "name": "daemon_audit_eligibility",
+      "path": "src/main/daemon/observability/daemon-audit-eligibility-event.ts",
+      "line": 46
+    },
+    {
+      "name": "daemon_lifecycle",
+      "path": "src/main/daemon/observability/daemon-lifecycle-event.ts",
+      "line": 10
+    },
+    {
+      "name": "daemon_folder_access_notice",
+      "path": "src/main/daemon/permissions/daemon-folder-access-mismatch.ts",
+      "line": 46
+    },
+    {
+      "name": "daemon_folder_access_notice",
+      "path": "src/main/daemon/permissions/daemon-folder-access-reset.ts",
+      "line": 67
+    },
+    {
+      "name": "daemon_pty_cwd_denial_capture",
+      "path": "src/main/daemon/permissions/tcc-denial-capture.ts",
+      "line": 235
+    },
+    {
+      "name": "agent_started",
+      "path": "src/main/ipc/pty/pane/spawn-telemetry.ts",
+      "line": 19
+    },
+    {
+      "name": "agent_error",
+      "path": "src/main/ipc/pty/spawn/spawn-execute-failure.ts",
+      "line": 71
+    },
+    {
+      "name": "repo_added",
+      "path": "src/main/ipc/repos/repo-added-telemetry.ts",
+      "line": 21
+    },
+    {
+      "name": "agent_dashboard_enabled",
+      "path": "src/main/ipc/settings/settings-update-side-effects.ts",
+      "line": 46
+    },
+    {
+      "name": "settings_changed",
+      "path": "src/main/ipc/settings/settings-update-side-effects.ts",
+      "line": 127
+    },
+    {
+      "name": "app_starred_orca",
+      "path": "src/main/ipc/source-control/github-account-handlers.ts",
+      "line": 28
+    },
+    {
+      "name": "workspace_create_failed",
+      "path": "src/main/ipc/worktrees/create/register-worktree-create-handlers.ts",
+      "line": 158
+    },
+    {
+      "name": "workspace_created",
+      "path": "src/main/ipc/worktrees/create/register-worktree-create-handlers.ts",
+      "line": 165
+    },
+    {
+      "name": "legacy_journal_retirement",
+      "path": "src/main/native-chat/agent-session-journal/journal-legacy-retirement-reporting.ts",
+      "line": 9
+    },
+    {
+      "name": "feature_interaction_usage_bucket_reached",
+      "path": "src/main/persistence/applying-settings/feature-interaction-recording.ts",
+      "line": 61
+    },
+    {
+      "name": "runtime_rpc_start_failed",
+      "path": "src/main/runtime/rpc/server/runtime-rpc-startup-failure.ts",
+      "line": 130
+    },
+    {
+      "name": "ssh_host_server_move",
+      "path": "src/main/ssh/host-server/ssh-host-server-telemetry.ts",
+      "line": 57
+    },
+    {
+      "name": "ssh_host_server_decided",
+      "path": "src/main/ssh/host-server/ssh-host-server-telemetry.ts",
+      "line": 73
+    },
+    {
+      "name": "ssh_host_server_conversion",
+      "path": "src/main/ssh/host-server/ssh-host-server-telemetry.ts",
+      "line": 85
+    },
+    {
+      "name": "ssh_host_server_deploy_failed",
+      "path": "src/main/ssh/host-server/ssh-host-server-telemetry.ts",
+      "line": 97
+    },
+    {
+      "name": "ssh_host_server_legacy_relay_bridge",
+      "path": "src/main/ssh/legacy-relay/bridge/legacy-relay-bridge-application.ts",
+      "line": 82
+    },
+    {
+      "name": "app_starred_orca",
+      "path": "src/main/star-nag/direct-star-attempt.ts",
+      "line": 17
+    },
+    {
+      "name": "star_nag_outcome",
+      "path": "src/main/star-nag/prompt-session-telemetry.ts",
+      "line": 31
+    },
+    {
+      "name": "star_nag_outcome",
+      "path": "src/main/star-nag/service.ts",
+      "line": 198
+    },
+    {
+      "name": "profile_state_authority_selected",
+      "path": "src/main/startup/main-process-observers.ts",
+      "line": 121
+    },
+    {
+      "name": "codex_trust_grant",
+      "path": "src/main/startup/main-process-observers.ts",
+      "line": 131
+    },
+    {
+      "name": "main_thread_hang_detected",
+      "path": "src/main/startup/main-process-observers.ts",
+      "line": 173
+    },
+    {
+      "name": "agent_hook_transport_blocked",
+      "path": "src/main/startup/pty-startup/main-process-pty-startup.ts",
+      "line": 193
+    },
+    {
+      "name": "daemon_start_failed",
+      "path": "src/main/startup/pty-startup/main-process-pty-startup.ts",
+      "line": 210
+    },
+    {
+      "name": "agent_token_usage_daily",
+      "path": "src/main/telemetry/agent-token-usage-capture.ts",
+      "line": 10
+    },
+    {
+      "name": "browser_extensions_banner_assigned",
+      "path": "src/main/telemetry/browser-extensions-banner.ts",
+      "line": 105
+    },
+    {
+      "name": "browser_extension_installed",
+      "path": "src/main/telemetry/browser-extensions-banner.ts",
+      "line": 144
+    },
+    {
+      "name": "browser_extension_used",
+      "path": "src/main/telemetry/browser-extensions-banner.ts",
+      "line": 158
+    },
+    {
+      "name": "telemetry_opted_in",
+      "path": "src/main/telemetry/client.ts",
+      "line": 298
+    },
+    {
+      "name": "app_opened",
+      "path": "src/main/telemetry/client.ts",
+      "line": 337
+    },
+    {
+      "name": "codex_history_copies_cleanup",
+      "path": "src/main/telemetry/codex-history-copies-telemetry.ts",
+      "line": 40
+    },
+    {
+      "name": "codex_history_move_status",
+      "path": "src/main/telemetry/codex-history-move-telemetry.ts",
+      "line": 153
+    },
+    {
+      "name": "deleted_chats_sweep",
+      "path": "src/main/telemetry/deleted-chats-telemetry.ts",
+      "line": 58
+    },
+    {
+      "name": "deleted_chats_discard",
+      "path": "src/main/telemetry/deleted-chats-telemetry.ts",
+      "line": 88
+    },
+    {
+      "name": "native_chat_message_sent",
+      "path": "src/main/telemetry/mobile-client-telemetry.ts",
+      "line": 27
+    },
+    {
+      "name": "mobile_session_opened",
+      "path": "src/main/telemetry/mobile-client-telemetry.ts",
+      "line": 69
+    },
+    {
+      "name": "plugin_installed",
+      "path": "src/main/telemetry/plugin-install-telemetry.ts",
+      "line": 43
+    },
+    {
+      "name": "rust_native_daemon_launch",
+      "path": "src/main/telemetry/rust-native-daemon-telemetry.ts",
+      "line": 8
+    },
+    {
+      "name": "native_chat_prompt_submitted",
+      "path": "src/main/telemetry/structured-chat-dispatch.ts",
+      "line": 57
+    },
+    {
+      "name": "native_chat_prompt_submitted",
+      "path": "src/main/telemetry/structured-chat-dispatch.ts",
+      "line": 85
+    },
+    {
+      "name": "wsl_move_orchestrator",
+      "path": "src/main/telemetry/wsl-move-orchestrator-telemetry.ts",
+      "line": 96
+    },
+    {
+      "name": "wsl_move",
+      "path": "src/main/telemetry/wsl-move-telemetry.ts",
+      "line": 131
+    },
+    {
+      "name": "wsl_move_undo",
+      "path": "src/main/telemetry/wsl-move-undo-telemetry.ts",
+      "line": 53
+    },
+    {
+      "name": "wsl_usage_snapshot",
+      "path": "src/main/telemetry/wsl-usage-reporter.ts",
+      "line": 272
+    },
+    {
+      "name": "workspace_created",
+      "path": "src/main/workspaces/creation/workspace-create-telemetry.ts",
+      "line": 69
+    },
+    {
+      "name": "workspace_create_failed",
+      "path": "src/main/workspaces/creation/workspace-create-telemetry.ts",
+      "line": 82
+    },
+    {
+      "name": "workspace_created",
+      "path": "src/main/workspaces/creation/workspace-create-telemetry.ts",
+      "line": 143
+    },
+    {
+      "name": "agent_dashboard_opened",
+      "path": "src/renderer/src/components/dashboard/board/use-agent-dashboard-telemetry.ts",
+      "line": 10
+    },
+    {
+      "name": "editor_external_change_conflict_shown",
+      "path": "src/renderer/src/components/editor/external-changes/editor-external-change-telemetry.ts",
+      "line": 37
+    },
+    {
+      "name": "editor_external_change_conflict_action",
+      "path": "src/renderer/src/components/editor/external-changes/editor-external-change-telemetry.ts",
+      "line": 48
+    },
+    {
+      "name": "agent_prompt_sent",
+      "path": "src/renderer/src/components/editor/review-note-delivery/ReviewNotesSendMenuContent.tsx",
+      "line": 244
+    },
+    {
+      "name": "orca_cli_feature_tip_shown",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 17
+    },
+    {
+      "name": "orca_cli_feature_tip_setup_clicked",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 21
+    },
+    {
+      "name": "orca_cli_feature_tip_setup_result",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 28
+    },
+    {
+      "name": "cmd_j_palette_feature_tip_shown",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 32
+    },
+    {
+      "name": "cmd_j_palette_feature_tip_acknowledged",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 36
+    },
+    {
+      "name": "chat_ui_feature_tip_shown",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 54
+    },
+    {
+      "name": "chat_ui_feature_tip_action",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 66
+    },
+    {
+      "name": "chat_ui_feature_tip_exposure",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 95
+    },
+    {
+      "name": "agent_default_surface_changed",
+      "path": "src/renderer/src/components/feature-tips/feature-tip-telemetry.ts",
+      "line": 114
+    },
+    {
+      "name": "feature_wall_group_selected",
+      "path": "src/renderer/src/components/feature-wall/FeatureWallTourSurface.tsx",
+      "line": 173
+    },
+    {
+      "name": "feature_wall_feature_selected",
+      "path": "src/renderer/src/components/feature-wall/FeatureWallTourSurface.tsx",
+      "line": 179
+    },
+    {
+      "name": "feature_wall_tile_focused",
+      "path": "src/renderer/src/components/feature-wall/FeatureWallTourSurface.tsx",
+      "line": 185
+    },
+    {
+      "name": "feature_wall_group_selected",
+      "path": "src/renderer/src/components/feature-wall/FeatureWallTourSurface.tsx",
+      "line": 210
+    },
+    {
+      "name": "feature_wall_feature_selected",
+      "path": "src/renderer/src/components/feature-wall/FeatureWallTourSurface.tsx",
+      "line": 213
+    },
+    {
+      "name": "feature_wall_tile_focused",
+      "path": "src/renderer/src/components/feature-wall/FeatureWallTourSurface.tsx",
+      "line": 218
+    },
+    {
+      "name": "onboarding_feature_setup_run",
+      "path": "src/renderer/src/components/feature-wall/setup/agent-capabilities/AgentCapabilitiesSetupAction.tsx",
+      "line": 177
+    },
+    {
+      "name": "onboarding_feature_setup_run",
+      "path": "src/renderer/src/components/feature-wall/setup/browser/FeatureWallBrowserAction.tsx",
+      "line": 154
+    },
+    {
+      "name": "feature_wall_docs_clicked",
+      "path": "src/renderer/src/components/feature-wall/tour/FeatureWallPreview.tsx",
+      "line": 81
+    },
+    {
+      "name": "feature_wall_tile_clicked",
+      "path": "src/renderer/src/components/feature-wall/tour/FeatureWallPreview.tsx",
+      "line": 86
+    },
+    {
+      "name": "feature_wall_closed",
+      "path": "src/renderer/src/components/feature-wall/tour/use-feature-wall-tour-telemetry.ts",
+      "line": 96
+    },
+    {
+      "name": "feature_wall_opened",
+      "path": "src/renderer/src/components/feature-wall/tour/use-feature-wall-tour-telemetry.ts",
+      "line": 111
+    },
+    {
+      "name": "onboarding_language_picker_opened",
+      "path": "src/renderer/src/components/languages/LanguagePickerDialog.tsx",
+      "line": 25
+    },
+    {
+      "name": "onboarding_language_requested",
+      "path": "src/renderer/src/components/languages/LanguageRequestForm.tsx",
+      "line": 52
+    },
+    {
+      "name": "onboarding_language_changed",
+      "path": "src/renderer/src/components/languages/use-language-pack-selection.ts",
+      "line": 83
+    },
+    {
+      "name": "onboarding_language_changed",
+      "path": "src/renderer/src/components/languages/use-ui-language-selection.ts",
+      "line": 50
+    },
+    {
+      "name": "onboarding_language_changed",
+      "path": "src/renderer/src/components/languages/use-ui-language-selection.ts",
+      "line": 85
+    },
+    {
+      "name": "daemon_folder_access_notice",
+      "path": "src/renderer/src/components/macos-permissions/useMacTccAttributionSeveredNotice.ts",
+      "line": 126
+    },
+    {
+      "name": "daemon_folder_access_notice",
+      "path": "src/renderer/src/components/macos-permissions/useMacTccAttributionSeveredNotice.ts",
+      "line": 146
+    },
+    {
+      "name": "daemon_folder_access_notice",
+      "path": "src/renderer/src/components/macos-permissions/useMacTccAttributionSeveredNotice.ts",
+      "line": 158
+    },
+    {
+      "name": "native_chat_toggled",
+      "path": "src/renderer/src/components/native-chat/telemetry/native-chat-telemetry.ts",
+      "line": 23
+    },
+    {
+      "name": "native_chat_message_sent",
+      "path": "src/renderer/src/components/native-chat/telemetry/native-chat-telemetry.ts",
+      "line": 35
+    },
+    {
+      "name": "native_chat_picker_item_accepted",
+      "path": "src/renderer/src/components/native-chat/telemetry/native-chat-telemetry.ts",
+      "line": 46
+    },
+    {
+      "name": "onboarding_feature_setup_terminal_opened",
+      "path": "src/renderer/src/components/onboarding/FeatureSetupInlineTerminal.tsx",
+      "line": 55
+    },
+    {
+      "name": "onboarding_feature_setup_terminal_interacted",
+      "path": "src/renderer/src/components/onboarding/FeatureSetupInlineTerminal.tsx",
+      "line": 70
+    },
+    {
+      "name": "onboarding_ghostty_discovered",
+      "path": "src/renderer/src/components/onboarding/ThemeStep.tsx",
+      "line": 101
+    },
+    {
+      "name": "onboarding_ghostty_discovered",
+      "path": "src/renderer/src/components/onboarding/ThemeStep.tsx",
+      "line": 109
+    },
+    {
+      "name": "onboarding_ghostty_discovered",
+      "path": "src/renderer/src/components/onboarding/ThemeStep.tsx",
+      "line": 119
+    },
+    {
+      "name": "onboarding_ghostty_import_clicked",
+      "path": "src/renderer/src/components/onboarding/ThemeStep.tsx",
+      "line": 134
+    },
+    {
+      "name": "onboarding_ghostty_import_failed",
+      "path": "src/renderer/src/components/onboarding/ThemeStep.tsx",
+      "line": 147
+    },
+    {
+      "name": "onboarding_ghostty_discovered",
+      "path": "src/renderer/src/components/onboarding/ThemeStep.tsx",
+      "line": 168
+    },
+    {
+      "name": "onboarding_ghostty_import_failed",
+      "path": "src/renderer/src/components/onboarding/ThemeStep.tsx",
+      "line": 181
+    },
+    {
+      "name": "activation_checklist_item_completed",
+      "path": "src/renderer/src/components/onboarding/onboarding-project-checklist.ts",
+      "line": 26
+    },
+    {
+      "name": "onboarding_step_skipped",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-actions.ts",
+      "line": 220
+    },
+    {
+      "name": "onboarding_windows_terminal_snapshot",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-actions.ts",
+      "line": 231
+    },
+    {
+      "name": "onboarding_dismissed",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-persistence.ts",
+      "line": 96
+    },
+    {
+      "name": "onboarding_completed",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-persistence.ts",
+      "line": 133
+    },
+    {
+      "name": "activation_checklist_item_completed",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-persistence.ts",
+      "line": 227
+    },
+    {
+      "name": "onboarding_started",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-telemetry.ts",
+      "line": 44
+    },
+    {
+      "name": "onboarding_step_viewed",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-telemetry.ts",
+      "line": 56
+    },
+    {
+      "name": "onboarding_task_sources_snapshot",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-telemetry.ts",
+      "line": 88
+    },
+    {
+      "name": "onboarding_step_completed",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-telemetry.ts",
+      "line": 100
+    },
+    {
+      "name": "onboarding_windows_terminal_snapshot",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow-telemetry.ts",
+      "line": 111
+    },
+    {
+      "name": "onboarding_agent_picked",
+      "path": "src/renderer/src/components/onboarding/use-onboarding-flow.ts",
+      "line": 125
+    },
+    {
+      "name": "daemon_folder_access_notice",
+      "path": "src/renderer/src/components/shared/MacFolderAccessFixDialog.tsx",
+      "line": 256
+    },
+    {
+      "name": "daemon_folder_access_notice",
+      "path": "src/renderer/src/components/shared/MacFolderAccessFixDialog.tsx",
+      "line": 261
+    },
+    {
+      "name": "daemon_folder_access_notice",
+      "path": "src/renderer/src/components/shared/MacFolderAccessFixDialog.tsx",
+      "line": 283
+    },
+    {
+      "name": "add_repo_default_checkout_handoff",
+      "path": "src/renderer/src/components/sidebar/project-admission/completion/project-added-default-checkout.ts",
+      "line": 159
+    },
+    {
+      "name": "add_repo_default_checkout_handoff",
+      "path": "src/renderer/src/components/sidebar/project-admission/completion/project-added-default-checkout.ts",
+      "line": 174
+    },
+    {
+      "name": "add_repo_existing_workspaces_detected",
+      "path": "src/renderer/src/components/sidebar/project-admission/completion/use-complete-git-repo-add.ts",
+      "line": 64
+    },
+    {
+      "name": "add_repo_nested_scan_result",
+      "path": "src/renderer/src/components/sidebar/project-admission/dialog/useAddRepoLocalFolderFlow.ts",
+      "line": 161
+    },
+    {
+      "name": "add_repo_nested_scan_result",
+      "path": "src/renderer/src/components/sidebar/project-admission/dialog/useAddRepoServerPathFlow.ts",
+      "line": 168
+    },
+    {
+      "name": "add_repo_nested_import_action",
+      "path": "src/renderer/src/components/sidebar/project-admission/nested-import/track-nested-folder-open.ts",
+      "line": 20
+    },
+    {
+      "name": "add_repo_nested_import_action",
+      "path": "src/renderer/src/components/sidebar/project-admission/nested-import/useAddRepoNestedImportFlow.ts",
+      "line": 87
+    },
+    {
+      "name": "add_repo_nested_import_action",
+      "path": "src/renderer/src/components/sidebar/project-admission/nested-import/useAddRepoNestedImportFlow.ts",
+      "line": 129
+    },
+    {
+      "name": "add_repo_nested_import_result",
+      "path": "src/renderer/src/components/sidebar/project-admission/nested-import/useAddRepoNestedImportFlow.ts",
+      "line": 142
+    },
+    {
+      "name": "setup_script_prompt_action",
+      "path": "src/renderer/src/components/sidebar/setup-script-prompts/SetupScriptPromptCard.tsx",
+      "line": 142
+    },
+    {
+      "name": "setup_script_prompt_action",
+      "path": "src/renderer/src/components/sidebar/setup-script-prompts/SetupScriptPromptCard.tsx",
+      "line": 162
+    },
+    {
+      "name": "setup_script_prompt_action",
+      "path": "src/renderer/src/components/sidebar/setup-script-prompts/SetupScriptPromptCard.tsx",
+      "line": 200
+    },
+    {
+      "name": "setup_script_prompt_action",
+      "path": "src/renderer/src/components/sidebar/setup-script-prompts/SetupScriptPromptCard.tsx",
+      "line": 222
+    },
+    {
+      "name": "setup_script_prompt_action",
+      "path": "src/renderer/src/components/sidebar/setup-script-prompts/SetupScriptPromptCard.tsx",
+      "line": 263
+    },
+    {
+      "name": "setup_script_prompt_action",
+      "path": "src/renderer/src/components/sidebar/setup-script-prompts/SetupScriptPromptCard.tsx",
+      "line": 322
+    },
+    {
+      "name": "setup_script_prompt_shown",
+      "path": "src/renderer/src/components/sidebar/setup-script-prompts/setup-script-prompt-exposure-telemetry.ts",
+      "line": 39
+    },
+    {
+      "name": "worktree_cards_intro_action",
+      "path": "src/renderer/src/components/sidebar/workspace-card/template/worktree-card-style-telemetry.ts",
+      "line": 12
+    },
+    {
+      "name": "worktree_card_style_changed",
+      "path": "src/renderer/src/components/sidebar/workspace-card/template/worktree-card-style-telemetry.ts",
+      "line": 19
+    },
+    {
+      "name": "toast_action_over_modal",
+      "path": "src/renderer/src/components/ui/toaster-modal-layer.ts",
+      "line": 128
+    },
+    {
+      "name": "browser_extensions_banner_action",
+      "path": "src/renderer/src/diagnostics/telemetry/browser-extensions-telemetry.ts",
+      "line": 7
+    },
+    {
+      "name": "browser_extensions_web_store_opened",
+      "path": "src/renderer/src/diagnostics/telemetry/browser-extensions-telemetry.ts",
+      "line": 13
+    },
+    {
+      "name": "agent_hook_unattributed",
+      "path": "src/renderer/src/hooks/ipc-events/agent-status/agent-status-event-applicator.ts",
+      "line": 132
+    },
+    {
+      "name": "agent_error",
+      "path": "src/renderer/src/lib/agent-session/launch/background/agent-background-session-timeout-toast.ts",
+      "line": 14
+    },
+    {
+      "name": "agent_error",
+      "path": "src/renderer/src/lib/agent-session/launch/prompt/launch-agent-paste-timeout-notice.ts",
+      "line": 52
+    },
+    {
+      "name": "agent_error",
+      "path": "src/renderer/src/lib/agent-session/launch/prompt/launch-agent-paste-timeout-notice.ts",
+      "line": 69
+    },
+    {
+      "name": "agent_error",
+      "path": "src/renderer/src/lib/workspace/creation/work-item/launch-work-item-direct-agent.ts",
+      "line": 159
+    },
+    {
+      "name": "agent_prompt_sent",
+      "path": "src/renderer/src/store/slices/ui/ui-slice-agent-actions.ts",
+      "line": 284
+    }
+  ]
+}
