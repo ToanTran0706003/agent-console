@@ -8,13 +8,15 @@
   padding: 0 14px;
   border-bottom: 1px solid var(--border);
   color: var(--meta-foreground);
-  font: 400 12px/20px var(--font-mono);
+  font: 400 12px/20px var(--font-data);
+  font-variant-numeric: tabular-nums;
 }
-.prompt-location { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-.prompt-host, .prompt-dir, .prompt-branch { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.prompt-location { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; }
+.prompt-host, .prompt-dir, .prompt-branch { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.prompt-location .i { flex: none; }
+.prompt-location > span > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .prompt-host { flex: 0 1 auto; }
 .prompt-dir { flex: 0 1 auto; }
 .prompt-branch { flex: 0 1 auto; }
-.prompt-dir, .prompt-branch { color: var(--muted-foreground); }
-.prompt-separator { flex: none; color: var(--separator); }
+.compose .prompt-line { border-bottom: 0; }
 .prompt-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; max-width: 70%; min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
