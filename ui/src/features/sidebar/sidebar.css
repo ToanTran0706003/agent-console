@@ -94,6 +94,7 @@
 .host-row { display: flex; align-items: center; min-width: 0; }
 .host-row > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
 .host-row .nv .nl { display: flex; align-items: center; gap: 4px; text-align: left; }
+.host-row .nv .nl, .nv.nh .hc, .wsh .hf { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .host-row .nl > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .host-row .nl > .host-health-count { flex: none; gap: 2px; overflow: visible; }
 .host-row-name { flex: 1; min-width: 0; white-space: nowrap; }
