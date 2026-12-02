@@ -10,19 +10,29 @@ function declarations(css: string, selector: string) {
     .map(block => Object.fromEntries([...block[2]!.matchAll(/([\w-]+)\s*:\s*([^;]+);?/g)].map(match => [match[1]!, match[2]!.trim()]))));
 }
 
+// S-VI-3
+test("search_field_is_filled_without_border", () => {
+  for (const selector of ['.input[type="search"]', ".input-compact"]) {
+    expect(declarations(primitives, selector), selector).toMatchObject({
+      "background-color": "var(--field)", "border-color": "transparent",
+    });
+    expect(declarations(primitives, selector).height).toBe(selector === ".input-compact" ? "var(--h-field-compact)" : "auto");
+  }
+});
+
 // S-VI-1, S-VI-3: ordinary form density changes without clipping Vietnamese capitals or resizing compact fields.
 test("fields_are_inset_and_32px", () => {
   expect(tokens).toMatch(/--h-field:\s*32px\s*;/);
   for (const selector of [".input", ".textarea", ".select"]) {
-    expect(declarations(primitives, selector), selector).toMatchObject({ "background-color": "var(--background)", "box-shadow": "none" });
+    expect(declarations(primitives, selector), selector).toMatchObject({ "background-color": "var(--field-raised)", "box-shadow": "none" });
     const dark = declarations(primitives, `[data-theme="dark"] ${selector}`);
-    if (dark["background-color"]) expect(dark["background-color"], `dark ${selector}`).toBe("var(--background)");
+    if (dark["background-color"]) expect(dark["background-color"], `dark ${selector}`).toBe("var(--field-raised)");
     expect(declarations(primitives, `${selector}:focus-visible`)["box-shadow"], `${selector} focus`).toBe("0 0 0 2px var(--ring-halo)");
   }
   expect(declarations(primitives, ".input")).toMatchObject({ height: "auto", "padding-block": "calc((var(--h-field) - 22px) / 2)" });
   expect(declarations(primitives, ".select").height).toBe("var(--h-field)");
   expect(declarations(primitives, ".textarea").height).toBe("auto");
-  expect(declarations(primitives, ".input-compact")).toMatchObject({ height: "var(--h-field-compact)", "background-color": "color-mix(in srgb, var(--input) 50%, transparent)" });
+  expect(declarations(primitives, ".input-compact")).toMatchObject({ height: "var(--h-field-compact)", "background-color": "var(--field)" });
   expect(declarations(primitives, ".input.input-compact")).toMatchObject({ height: "auto", "padding-block": "calc((var(--h-field-compact) - 20px) / 2)", "line-height": "18px" });
   for (const selector of [".input-compact:focus-visible", ".select-compact:focus-visible"]) expect(declarations(primitives, selector)["box-shadow"]).toBe("0 0 0 3px var(--ring-halo)");
   expect(declarations(primitives, ".input-mono")["font-family"]).toBe("var(--font-mono)");

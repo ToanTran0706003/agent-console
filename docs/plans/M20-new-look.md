@@ -2602,6 +2602,12 @@ useTabs: { tabs: string[]; recent: string[]; loaded: boolean; load(api): Promise
 
 ### Task M20-T28 (U+R): The bar and the tab details (phase 2 of the tab model)
 
+> NOTE (CEO DECISION 02/12/2026 14:40): menu count corrected to SEVEN, exactly the actions and three separators in Behaviour 4. The 13:34 word "eight" was a miscount. Global mouse/key navigation lives in App.tsx because Settings unmounts TitleBar; Back closes Settings and Forward does nothing there (CEO 13:34).
+
+> NOTE (CEO DECISION 02/12/2026 12:52): T28a trước bản 0.3.0 chỉ làm UI: Behaviour 1 (+ vẫn mở Phiên mới), 2, 3, 4, 10 (hai dòng điều hướng chưa gán phím), 11–13; D3, D4, D7, D9, D10. T28b chuyển sang M23-T03 sau bản 0.3.0: lõi Rust pinned, menu tab, ghim, kéo đổi thứ tự, đóng nhiều tab với bulk Sleep dùng chung, ô tìm + và bốn dòng phím còn lại. Chi tiết T28b giữ bên dưới; T28a dùng cổng UI nhanh.
+
+- [x] **M20-T28a:** phần UI trong NOTE trên đã hoàn tất; CEO duyệt vòng 2 ngày 02/12/2026. Menu ···, ẩn/hiện thanh bên, lịch sử lùi/tiến, hai dòng phím chưa gán, D10 và nút Lệnh cố định đã có test; cổng UI xanh 341 tệp / 4041 test, 48 ảnh đã kiểm tra. Các ô T28b bên dưới vẫn thuộc M23-T03.
+
 > APPROVED by the CEO on 02/12/2026 as M20-T28, with D1-D9 accepted as written (review `work/reviews/r7-bar-plan-review.md`). It belongs to the new look
 > because the user's own reference picture for T27 shows the ··· menu, the sidebar toggle and back / forward next to the tabs; the release waits for M20 by the user's word.
 > If the user wants the release sooner, S3-S5 can move after it. The work starts after T27 is MERGED. Order for the owner: T27 READY and gate, this text's docs commit,
@@ -2635,8 +2641,10 @@ into `(session_id, tab_id, kind)`, so this task adds its one column (`pinned`) t
 
 #### Behaviour
 1. **The bar**, left to right: logo | ··· | sidebar toggle | back | forward | strip | "+" | Command | empty space (drags) | window controls. At 960 px the strip still has about 500 px (four tabs at 120 px); nothing else moves.
+   > NOTE (user 02/12/2026): Lệnh is fixed at the right end, before the window controls.
 2. **Sidebar toggle.** An icon button (a new `sidebar` glyph in `Icon.tsx`) that does what Ctrl B does (`setSidebarCollapsed(!sidebarIsCollapsed)`, the narrow-window overlay rule included). `aria-pressed` = the sidebar is shown;
    the name is the existing `sidebar.collapse` / `sidebar.expand` text; its tooltip names the live Ctrl B binding (S-UX-8). The sidebar footer's own button stays.
+   > NOTE (CEO review T28a r1, 02/12/2026): the toggle's name is fixed, `palette.toggleSidebar`; `aria-pressed` carries the state (APG toggle button).
 3. **Back / forward.** `state/nav.ts`: `history` (session ids, no two equal neighbours, at most 50) and a cursor. Every `openSession` that is not itself a back / forward step pushes its session and drops the forward entries.
    Back and forward show the previous / next entry whose **tab is still open and whose session still exists**; the others are skipped and dropped. The buttons are disabled at the ends and their tooltips name the target ("Quay lại: <title>").
    The history is **not** saved across a launch. The mouse's back and forward buttons do the same anywhere in the window except over a terminal. No default keys (Alt+Arrows belong to the shell and the composer); two unbound rows in Settings › Phím tắt.
@@ -2809,6 +2817,8 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 
 ### Task M20-T29 (U): Mac look, foundation (tokens, Inter, controls, rules)
 
+> NOTE (CEO review T29 r1): `.btn-default` is this codebase's primary variant and keeps `--primary`; the `--fill` rule covers secondary and text ghost buttons. The shared segmented selected tile also covers `aria-checked="true"` radios (CEO 02/12/2026 16:09).
+
 **Files:**
 - Tokens: `ui/src/styles/tokens.css`, `ui/src/styles/tokens.test.ts`.
 - Fonts:
@@ -2827,6 +2837,8 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `docs/architecture/ARCHITECTURE.md` §22: Inter replaces Geist, still no new dependency;
   - `docs/design/identity/mac/`: demo 3 and the four PNGs;
   - `docs/product/TRACEABILITY.md`: regenerated.
+
+> **NOTE (CEO 02/12/2026 15:51–15:52):** T29 adds six theme-specific project ink tokens and `projectInk` at all four drawing points; stored swatches and the 60% monogram mix stay unchanged. Contrast/hue/separation floors remain in force. Caller test pins and the existing Geist help/search text are updated with CEO authority.
 
 **Depends:** nothing open. It runs beside M20-T28a.
 
@@ -2875,7 +2887,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
     - `.settings-segmented`: T30 moves it to `.segmented`.
 - **Base:** body `400 14px/20px var(--font-sans)`. `.num` keeps tabular figures, and ligatures stay off.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `tokens.test.ts`: `mac_tokens_match_appendix_g` (both themes, exact values), `font_sans_is_bundled_inter`,
     `inter_subsets_and_licence_are_bundled`, `geist_is_gone`;
   - `primitives.test.tsx`: `section_label_is_sentence_case_semibold_sans`, `kbd_and_badge_use_the_interface_font`,
@@ -2888,10 +2900,10 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
     - `fields.test.ts:13-29`;
     - `Appearance.test.tsx:17-29,274-287`;
     - `FontPicker.test.tsx:81-86,123`.
-- [ ] **PAIRS.** `a11y.test.tsx` passes on all 12 surfaces with the new values. A failing pair moves its foreground by
+- [x] **PAIRS.** `a11y.test.tsx` passes on all 12 surfaces with the new values. A failing pair moves its foreground by
   the smallest step that passes, and the NOTE lists it.
-- [ ] **Docs** as listed under Files.
-- [ ] **Verify:**
+- [x] **Docs** as listed under Files.
+- [x] **Verify:**
   - `npm --prefix ui test -- src/styles src/ui src/features/fonts src/features/settings/panes/appearance src/a11y.test.tsx`
   - the full UI gate and `node scripts/traceability.mjs --check`
   - Shots of Chat, Terminal, Settings › Giao diện and the palette, dark and light, at 1440×900, next to the demo. Only

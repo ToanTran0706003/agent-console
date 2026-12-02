@@ -5,7 +5,7 @@ import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { useSessions } from "../../state/sessions";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
-import { projectDisplayColor } from "./colors";
+import { projectDisplayColor, projectInk } from "./colors";
 import { ProjectMenu } from "./ProjectMenu";
 
 /** Initials of the first two words (`P` when the name has no letters or digits). */
@@ -49,7 +49,7 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
           aria-label={label}
           onClick={props.expansion?.toggle ?? (() => useUi.getState().toggleProject(project.id))}
         >
-          <span className={`mono${color ? " has-project-color" : ""}`} style={color ? { "--project-color": color } as CSSProperties : undefined} aria-hidden="true">
+          <span className={`mono${color ? " has-project-color" : ""}`} style={color ? { "--project-color": projectInk(color) } as CSSProperties : undefined} aria-hidden="true">
             {monogram(project.name)}
           </span>
           <span className="nl">{project.name}</span>
