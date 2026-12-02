@@ -14,17 +14,19 @@ import settingsCss from "../../settings.css?raw";
 
 afterEach(() => vi.restoreAllMocks());
 // S-VI-17
-it("ui_font_stack_appends_geist_and_preloads_bundled", async () => {
+it("ui_font_stack_appends_inter_and_preloads_bundled", async () => {
   const previous = Object.getOwnPropertyDescriptor(document, "fonts");
   const load = vi.fn().mockResolvedValue([]);
   Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
   try {
     const api = new FakeApi();
-    api.seed.settings.appearance.app_font_family = "Arial, Geist, Arial";
+    api.seed.settings.appearance.app_font_family = "Arial, Inter, Arial";
     const view = renderWithApi(<><SettingsEffects /><SettingsPage initialSection="appearance" /></>, api);
     await screen.findByLabelText(t("settings.u.font"));
-    await waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe('"Arial", "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'));
-    expect(load).toHaveBeenCalledExactlyOnceWith('13px "JetBrains Mono"', "aĂẪ");
+    await waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe('"Arial", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledWith('13px "JetBrains Mono"', "aĂẪ");
+    expect(load).toHaveBeenCalledWith('14px "Inter"', "aĂẪ");
     act(() => useSettings.getState().set({ ...api.seed.settings, appearance: { ...api.seed.settings.appearance, app_font_family: "" } }));
     expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe("");
     view.unmount();
@@ -32,6 +34,14 @@ it("ui_font_stack_appends_geist_and_preloads_bundled", async () => {
     if (previous) Object.defineProperty(document, "fonts", previous);
     else Reflect.deleteProperty(document, "fonts");
   }
+});
+
+// S-VI-17, T29: the default font help and search metadata name the bundled face.
+it.each(["en", "vi"] as const)("names Inter in the default font copy (%s)", language => {
+  setLanguage(language);
+  expect(t("settings.u.fontDescription")).toContain("Inter");
+  expect(t("settings.u.defaultFont")).toContain("Inter");
+  expect(pane.entries.find(entry => entry.id === "appearance.font")?.keywords).toContain("Inter");
 });
 
 // S-SE-8

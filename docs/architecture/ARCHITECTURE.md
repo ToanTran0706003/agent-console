@@ -1312,9 +1312,9 @@ Plan: `docs/plans/M19-desktop-hardening.md`. No new dependency, feature, plugin 
 
 Plan: `docs/plans/M20-new-look.md`. Rules `docs/design/DESIGN.md`, values `docs/design/DESIGN_SYSTEM.md`, words
 `docs/design/GLOSSARY.md`, reference images `docs/design/identity/`. No new dependency, plugin or capability; the only new
-files are the JetBrains Mono woff2 subsets and their licence, bundled like Geist.
+files are the Inter and JetBrains Mono woff2 subsets and their OFL licences. Inter replaces Geist (02/12/2026, S-VI-3 / S-VI-17): latin, latin-ext and vietnamese, wght 100–900 and opsz 14–32, loaded locally with optical sizing. No font package is added; a saved Geist choice uses the existing fallback note, without a settings migration.
 
-- **Tokens.** One set in `ui/src/styles/tokens.css`, semantic names only (the plan's Appendix A), dark and light. The
+- **Tokens.** One set in `ui/src/styles/tokens.css`, semantic names only (the plan's Appendices A and G), dark and light. The
   legacy names banned in `tokens.test.ts` stay banned. A colour literal lives only in `tokens.css`, the terminal palette
   (`features/terminal/theme.ts`), the project palette (`features/sidebar/colors.ts`) and the fakes (`ipc/seed.ts`,
   `ipc/preview.ts`).
