@@ -39,6 +39,7 @@ pub mod sessions;
 pub mod settings;
 pub mod settings_blocks;
 pub mod storage;
+pub mod tabs;
 pub mod team;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -116,6 +117,21 @@ pub struct Core {
 }
 
 impl Core {
+    /// A read-only split-view peek, with a bounded backlog tail only for shell terminals.
+    pub fn session_peek(&self, id: &str) -> Result<model::SessionPeek> {
+        let session = self.sessions.get(id)?;
+        let mut peek = self.sessions.peek(id)?;
+        if session.mode == SessionMode::Terminal && session.agent == model::AgentKind::Blank {
+            if let Some(raw) = self
+                .pty
+                .backlog_tail(&sessions::terminal::terminal_key(&session), 8192)
+            {
+                peek.terminal_tail = sessions::peek::screen_tail(&raw, 3);
+            }
+        }
+        Ok(peek)
+    }
+
     pub fn running_work(&self) -> RunningWork {
         let mut uncounted = false;
         let sessions = self
@@ -660,6 +676,17 @@ impl Core {
                 self.sessions.get(id)
             }
         }
+    }
+
+    /// The title bar's tabs as the last run left them (S-SH-4): in order, only sessions that still exist.
+    pub fn tabs_get(&self) -> Result<model::TabsState> {
+        tabs::get(&self.db)
+    }
+
+    /// Replaces the saved tabs with `state`, cleaned of duplicates, unknown sessions and a focus that is not a tab, and
+    /// returns what it saved.
+    pub fn tabs_set(&self, state: model::TabsState) -> Result<model::TabsState> {
+        tabs::set(&self.db, state)
     }
 
     pub fn shutdown(&self) {

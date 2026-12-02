@@ -11,7 +11,7 @@ use crate::git;
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
     AddMode, AddProjectInput, Project, ProjectConfig, ProjectKind, ProjectPatch, Repo, ScanKind,
-    ScanResult, ScannedRepo, PROJECT_COLORS,
+    ScanResult, ScannedRepo,
 };
 use crate::{CoreError, Result};
 
@@ -230,18 +230,23 @@ impl ProjectService {
                 )?;
             }
             if let Some(color) = &patch.color {
-                let hex = color.strip_prefix('#').unwrap_or(color);
-                if !matches!(hex.len(), 3 | 6) || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
-                    return Err(CoreError::coded(
-                        ErrorCode::UnknownProjectColor,
-                        format!("Unknown project colour: {color}"),
-                    ));
-                }
-                let color = if hex.len() == 3 {
-                    let expanded: String = hex.chars().flat_map(|c| [c, c]).collect();
-                    format!("#{expanded}").to_ascii_lowercase()
+                // "" is the explicit "no colour" (M20-T18); anything else is a 3- or 6-digit hex.
+                let color = if color.is_empty() {
+                    String::new()
                 } else {
-                    format!("#{hex}").to_ascii_lowercase()
+                    let hex = color.strip_prefix('#').unwrap_or(color);
+                    if !matches!(hex.len(), 3 | 6) || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+                        return Err(CoreError::coded(
+                            ErrorCode::UnknownProjectColor,
+                            format!("Unknown project colour: {color}"),
+                        ));
+                    }
+                    if hex.len() == 3 {
+                        let expanded: String = hex.chars().flat_map(|c| [c, c]).collect();
+                        format!("#{expanded}").to_ascii_lowercase()
+                    } else {
+                        format!("#{hex}").to_ascii_lowercase()
+                    }
                 };
                 tx.execute(
                     "UPDATE projects SET color = ?1 WHERE id = ?2",
@@ -404,11 +409,10 @@ impl ProjectService {
         validate_branch_prefix(&settings.default_branch_prefix)?;
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
-        let (count, max_sort): (i64, i64) = tx.query_row(
-            "SELECT count(*), COALESCE(MAX(sort), -1) FROM projects",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        let max_sort: i64 =
+            tx.query_row("SELECT COALESCE(MAX(sort), -1) FROM projects", [], |r| {
+                r.get(0)
+            })?;
         let mut names: HashSet<String> = column(&tx, "SELECT name FROM projects")?
             .iter()
             .map(|n| n.to_lowercase())
@@ -448,7 +452,8 @@ impl ProjectService {
                     d.name,
                     d.root_path,
                     kind_to_db(d.kind),
-                    PROJECT_COLORS[(count as usize + i) % PROJECT_COLORS.len()],
+                    // A new project has no colour; the user picks one later (M20-T18).
+                    "",
                     max_sort + 1 + i as i64,
                     config,
                     now_rfc3339(),

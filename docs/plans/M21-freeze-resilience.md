@@ -122,7 +122,7 @@ These settle the planners' questions (Appendix B); a ruling wins over any task t
   (S-UB-14).
 - **Strings.** Each task owns `ui/src/i18n/settings/rs<nn>.{vi,en}.ts` (keys `rs.*`). The T08b dialog is a system dialog
   from the core: its vi/en text is picked in Rust by `settings.language.resolved()`, as `src-tauri/src/tray.rs` does,
-  and still goes through the wording review. The app never shows the word "Orca".
+  and still goes through the wording review. The app never shows the reference app's name.
 - **Naming.** T08b's mechanism is the "heartbeat": "watchdog" already names the M13 host watchdog.
 - **Quality bar.** Every task with a visible change has a Benchmark line, a Vietnamese wording review and a UX review
   (empty, loading, error, keyboard, focus, screen reader names, IME), and screenshots light/dark × vi/en.
@@ -2035,7 +2035,7 @@ uiPong(seq: number): Promise<void>;  // Api; FakeApi records the call and emits 
 **Review:**
 - No thread outlives the window.
 - The dialog never shows twice or while hidden.
-- Wording of the Rust vi/en table, and no "Orca".
+- Wording of the Rust vi/en table, and no reference-app name.
 
 ### Task M21-T09 (U): Keys typed in a terminal stay in it; a card takes the cursor only from an idle box
 
@@ -2369,7 +2369,7 @@ becomes async), R10 → 12, R11 → 11; U1 → 1, U2 → 8, U3 → 7, U5 → 5, 
 
 ### U lane
 
-1. **(For the user) Hang: ask or reload by itself?** I recommend asking with the system dialog, as VS Code and Chrome do. A long-running but finite operation, like Orca's 32 s hang, recovers on its own and keeps its state, while an automatic reload discards open dialogs and unsaved editors.
+1. **(For the user) Hang: ask or reload by itself?** I recommend asking with the system dialog, as VS Code and Chrome do. A long-running but finite operation recovers on its own and keeps its state, while an automatic reload discards open dialogs and unsaved editors.
 2. **Deadline values** are believed, not measured. T00 should measure p99 per command on main under the 10-session soak and set each deadline to at least the larger of 3 × p99 and the core's own internal wait. The 30 s for send matches the 30 s ready wait of M15-T06; that a woken session waits as long is unverified.
 3. **Gửi lại can send twice** (money). Keep the click plus the warning. An idempotency key on `session_send` (the core ignores a repeat) would remove the risk; that is a Rust-lane decision (T05).
 4. **Does `session_send` append the `UserMessage` row before it waits?** It appends at `runtime_chat/mod.rs:879`; the ordering is unverified. If the row comes later, U2 still settles by the answer.

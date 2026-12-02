@@ -121,7 +121,7 @@ describe.each(ORDERS)("a key of the IME %s", (_, press) => {
 
   test("does not run the palette's selected command, and Esc does not close it", async () => {
     const { user } = renderWithApi(<App />);
-    await screen.findByRole("button", { name: new RegExp(t("titlebar.search")) });
+    await screen.findByRole("button", { name: new RegExp(t("titlebar.command")) });
     await user.keyboard("{Control>}k{/Control}");
     const input = screen.getByRole("combobox");
     const view = useUi.getState().view;

@@ -1,0 +1,69 @@
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { FakeApi } from "../ipc/fake";
+import { useSessions } from "../state/sessions";
+import { useUi } from "../state/ui";
+import { renderWithApi } from "../test/render";
+import { TitleBar } from "./TitleBar";
+
+async function bar() {
+  const api = new FakeApi();
+  const result = renderWithApi(<TitleBar />, api);
+  await useSessions.getState().load(api);
+  return { ...result, api, banner: screen.getByRole("banner") };
+}
+const follows = (before: Element, after: Element) => (before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+// S-SH-1, S-SH-4: the logo glyph alone, the tabs, "+", the Command button, then the window controls
+test("title_bar_order_logo_tabs_plus_command_window_controls", async () => {
+  const { banner } = await bar();
+  act(() => useUi.getState().openSession("s-run"));
+  const parts = [
+    banner.querySelector(".brand")!,
+    within(banner).getByRole("tablist"),
+    within(banner).getByRole("button", { name: "Phiên mới" }),
+    within(banner).getByRole("button", { name: /Lệnh/ }),
+    banner.querySelector(".winctl")!,
+  ];
+  for (const part of parts) expect(part).not.toBeNull();
+  for (let i = 1; i < parts.length; i++) expect(follows(parts[i - 1]!, parts[i]!)).toBe(true);
+  // the logo is a glyph: the name stays in the window title
+  expect(banner.querySelector(".brand")!.textContent?.trim()).toBe("›");
+});
+
+// S-SH-1 (user order 01/12): only the window controls on the right; the needs queue is the status bar's, Settings the sidebar's
+test("no_needs_pill_and_no_settings_button_in_the_bar", async () => {
+  const { banner } = await bar();
+  expect(within(banner).queryByRole("button", { name: /cần bạn/i })).toBeNull();
+  expect(within(banner).queryByRole("button", { name: "Cài đặt" })).toBeNull();
+  for (const name of ["Thu nhỏ", "Phóng to", "Đóng"]) expect(within(banner).getByRole("button", { name })).toBeInTheDocument();
+  expect(banner.querySelector(".gsearch")).toBeNull();
+});
+
+// S-SH-4: "+" is what Ctrl N does
+test("plus_opens_create_for_the_open_sessions_project", async () => {
+  const { banner } = await bar();
+  act(() => useUi.getState().openSession("s-a1"));
+  fireEvent.click(within(banner).getByRole("button", { name: "Phiên mới" }));
+  expect(useUi.getState().createDialog).toMatchObject({ open: true, projectId: "a" });
+});
+
+// S-SH-1: the search field is gone; the Command button opens the palette
+test("command_button_opens_the_palette", async () => {
+  const { banner } = await bar();
+  const command = within(banner).getByRole("button", { name: /Lệnh/ });
+  expect(command).toHaveTextContent("Ctrl+K");
+  fireEvent.click(command);
+  expect(useUi.getState().paletteOpen).toBe(true);
+});
+
+// S-SH-1: one drag region for the whole bar; the tabs and the buttons are the controls Tauri's drag script skips
+test("drag_region_is_deep_and_the_tabs_are_buttons", async () => {
+  const { banner } = await bar();
+  act(() => useUi.getState().openSession("s-run"));
+  expect(banner).toHaveAttribute("data-tauri-drag-region", "deep");
+  const list = within(banner).getByRole("tablist");
+  // a focusable tablist would count as a control and stop the drag
+  expect(list).not.toHaveAttribute("tabindex");
+  for (const tab of within(list).getAllByRole("tab")) expect(tab.tagName).toBe("BUTTON");
+});

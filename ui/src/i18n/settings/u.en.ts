@@ -7,6 +7,7 @@ export default {
   "settings.uiScaleLarger": "larger",
   "settings.uiScaleSmaller": "smaller",
   "settings.uiScaleResetHint": "reset",
+  "settings.uiScaleWheel": "mouse wheel",
   "settings.u.cardLayout": "Card layout",
   "settings.u.cardLayoutDescription": "Choose detailed or compact session cards in the sidebar.",
   "settings.u.font": "Interface font",

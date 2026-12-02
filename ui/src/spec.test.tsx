@@ -1,6 +1,6 @@
 // M9-T06: statements of docs/product/SPEC.md that no test of a single component can see, because they are about the
 // sources and the stylesheets as a whole, or about measurements the design fixes. A failure names the file to look at.
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import App from "./app/App";
 import { useSessions } from "./state/sessions";
@@ -77,10 +77,12 @@ describe("the stylesheets", () => {
     expect(css).toMatch(/\.gp-act\s*\{[^}]*margin-top:\s*auto;/);
   });
 
-  it("S-SV-3 cut what a pane needs from you after 3 lines, and give its title the whole first line", () => {
+  it("S-SV-3 clamp the preview at 3 lines, pair the title with metadata and put state on the next line", () => {
     const css = withoutComments(style("./features/grid/grid.css"));
     expect(css).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3\b/);
-    expect(css).toMatch(/\.gp-head\s*\{[^}]*flex-direction:\s*column/); // the state goes on the line under the title
+    expect(css).toMatch(/\.gp-head\s*\{[^}]*display:\s*grid/);
+    expect(css).toMatch(/\.gp-head\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/\.gp-chip\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
   });
 
   it("S-SB-2 keep room for four digits in a host's count", () => {
@@ -90,19 +92,24 @@ describe("the stylesheets", () => {
 });
 
 describe("the window", () => {
-  it("S-SH-1 has a 40 px bar to drag by: logo and name, the Ctrl+K box, Settings and the three window buttons", async () => {
+  it("S-SH-1 has a 40 px bar to drag by: the logo, the session tabs, new session, the Command button and the three window buttons", async () => {
     renderWithApi(<App />);
     await screen.findByText("Xem song song");
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
     const bar = screen.getByRole("banner");
     expect(bar).toHaveAttribute("data-tauri-drag-region");
-    expect(bar).toHaveTextContent("Termplex");
-    expect(bar.querySelector(".gsearch kbd")).toHaveTextContent("Ctrl+K");
+    // M20-T27: the logo is a glyph (the name stays in the window title); the search field became the Command button
+    expect(bar.querySelector(".brand")).toHaveTextContent("›");
+    expect(bar).not.toHaveTextContent("Termplex");
+    expect(bar.querySelector(".tb-command kbd")).toHaveTextContent("Ctrl+K");
+    expect(bar.querySelector(".gsearch")).toBeNull();
+    expect(within(bar).getByRole("tablist", { name: "Phiên đang mở" })).toBeInTheDocument();
     const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);
-    expect(names).toEqual(expect.arrayContaining(["Thu nhỏ", "Phóng to", "Đóng"]));
+    expect(names).toEqual(expect.arrayContaining(["Phiên mới", "Thu nhỏ", "Phóng to", "Đóng"]));
     expect(names).not.toContain("VI");
     expect(names).not.toContain("EN");
-    expect(names.filter(n => n === "Cài đặt")).toHaveLength(1);
+    // Settings is the sidebar's, the needs-you queue the status bar's: the bar keeps only the window controls on the right
+    expect(names).not.toContain("Cài đặt");
     expect(names.filter(n => /Chủ đề/.test(n ?? ""))).toHaveLength(0);
     expect(withoutComments(style("./app/layout.css"))).toMatch(/grid-template-rows:\s*40px/);
   });

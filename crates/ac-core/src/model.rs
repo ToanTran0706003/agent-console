@@ -728,7 +728,7 @@ pub struct PendingPermission {
 }
 
 /// What a split view pane needs to know about a session without opening it: no read mark is touched.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SessionPeek {
     pub session_id: String,
@@ -738,6 +738,10 @@ pub struct SessionPeek {
     pub last_error: Option<String>,
     /// The text of the newest notice of the transcript (a notice key such as `notice.team_app_closed`), if any.
     pub last_notice: Option<String>,
+    /// The newest completed turn, unless a user message is newer.
+    pub last_turn_completed: Option<TranscriptItem>,
+    /// At most three nonblank lines of a shell terminal (terminal mode, blank agent).
+    pub terminal_tail: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1256,6 +1260,24 @@ pub struct FileMatches {
     pub paths: Vec<String>,
     /// There were more than the limit: only the first ones are here.
     pub truncated: bool,
+}
+
+/// One open tab of the title bar (S-SH-4, M20-T27 phase 1): a session. A struct, so that a later phase adds a tab id and a
+/// kind without breaking the Api.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TabRef {
+    pub session_id: String,
+}
+
+/// The tabs the user has open, in the order of the strip, and the one that has the focus. The UI writes the whole state after
+/// every user action; the core keeps it for the next launch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TabsState {
+    pub tabs: Vec<TabRef>,
+    /// A session id that is also in `tabs`, or none.
+    pub focused: Option<String>,
 }
 
 #[cfg(test)]

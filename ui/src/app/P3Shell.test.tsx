@@ -21,7 +21,7 @@ test("P3 titlebar removes language buttons and palette names the target language
   const bar = await screen.findByRole("banner");
   expect(within(bar).queryByRole("button", { name: "VI" })).toBeNull();
   expect(within(bar).queryByRole("button", { name: "EN" })).toBeNull();
-  await user.click(within(bar).getByRole("button", { name: /Tìm phiên/ }));
+  await user.click(within(bar).getByRole("button", { name: /^Lệnh\s*Ctrl\+K$/ }));
   await user.click(screen.getByRole("option", { name: /Chuyển sang tiếng Anh/ }));
   expect(await screen.findByText("Split view")).toBeInTheDocument();
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
@@ -88,8 +88,9 @@ test("P3 empty main offers the same create action as Ctrl N", async () => {
 });
 
 // S-SH-2: fixed shell geometry, density and value-stable counts.
-test("P3 CSS fixes row density, count width, centred search and responsive Details overlay", () => {
-  expect(titlebar).toMatch(/grid-template-columns:\s*1fr minmax\(0,\s*460px\) 1fr/);
+test("P3 CSS fixes row density, count width, the 40 px flex title bar and responsive Details overlay", () => {
+  // M20-T27: the bar is a flex row (logo, tabs, "+", Command, empty space, window controls), not the old centred-search grid
+  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*display:\s*flex[^}]*height:\s*40px/);
   expect(sidebar).toMatch(/\.nv\s*\{[^}]*height:\s*28px/);
   expect(sidebar).toMatch(/\.ncount\s*\{[^}]*width:\s*32px/);
   expect(sidebar).toContain("mask-image:");

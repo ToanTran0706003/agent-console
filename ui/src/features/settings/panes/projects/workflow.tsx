@@ -41,6 +41,7 @@ export function WorkflowFields({ project, errors, save }: { project: Project; er
   const t = useT(), api = useApi();
   const workflow = project.config.workflow;
   const globalRoot = useSettings(s => s.settings?.worktree_root);
+  const globalTrust = useSettings(s => s.settings?.agents_launch.trust_workspace);
   const [branches, setBranches] = useState<string[]>([]), [branchError, setBranchError] = useState<string | DescribedError>("");
   const [path, setPath] = useState(""), [pathError, setPathError] = useState("");
   const repoIds = project.repos.map(r => r.id).join("\0");
@@ -84,7 +85,7 @@ export function WorkflowFields({ project, errors, save }: { project: Project; er
       </SettingsRow>
       <DraftRow id="projects.archive" label={t("settings.g2.archive")} description={t("settings.g2.archiveDescription")} value={workflow.archive_script} multiline error={errors["projects.archive"]} save={archive_script => save("projects.archive", { archive_script })} />
     </SettingsGroup>
-    <SettingsGroup>
+    <SettingsGroup title={t("settings.look18.sharing")}>
       <SettingsRow id="projects.paths" label={t("settings.g2.paths")} description={t("settings.g2.pathsDescription")} error={pathError || errors["projects.paths"]}>
         <div className="g2-paths">
           {workflow.linked_paths.map(linked => <span key={linked} className="g2-path">
@@ -99,7 +100,8 @@ export function WorkflowFields({ project, errors, save }: { project: Project; er
       </SettingsRow>
       <SettingsRow id="projects.trust" label={t("settings.g2.trust")} description={t("settings.g2.trustDescription")} error={errors["projects.trust"]}>
         <select id="projects.trust" className="select" aria-label={t("settings.g2.trust")} value={workflow.trust_workspace === null ? "inherit" : workflow.trust_workspace ? "trust" : "untrusted"} onChange={e => void save("projects.trust", { trust_workspace: e.target.value === "inherit" ? null : e.target.value === "trust" })}>
-          <option value="inherit">{t("settings.g2.inherit")}</option><option value="trust">{t("settings.g2.trusted")}</option><option value="untrusted">{t("settings.g2.untrusted")}</option>
+          {/* the stored value stays null: only the words say what it inherits (the global "Tin cậy thư mục làm việc") */}
+          <option value="inherit">{globalTrust === undefined ? t("settings.g2.inherit") : t(globalTrust ? "settings.look18.inheritTrusted" : "settings.look18.inheritUntrusted")}</option><option value="trust">{t("settings.g2.trusted")}</option><option value="untrusted">{t("settings.g2.untrusted")}</option>
         </select>
       </SettingsRow>
     </SettingsGroup>

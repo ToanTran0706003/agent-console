@@ -1,0 +1,22 @@
+/* @scale-checked */
+/* S-SH-4 (M20-T27): the session tabs of the title bar. The strip scrolls sideways when the tabs do not fit; there is no scrollbar. */
+.session-tabs { display: flex; flex: 0 1 auto; align-self: stretch; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.session-tabs::-webkit-scrollbar { display: none; }
+/* Tooltip wraps each tab in a span: that span is the flex item. 220 px, shrinking to 120 px, then the strip scrolls. */
+.session-tabs > .tooltip-trigger { display: flex; flex: 0 1 220px; min-width: 120px; max-width: 220px; }
+.session-tab { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 8px; border: 0; border-right: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; line-height: 16px; text-align: left; cursor: pointer; transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard); }
+.session-tab:hover { background: var(--hover-fill); color: var(--foreground); }
+.session-tab:active { background: var(--active-fill); }
+/* The selected tab carries its mark inside: a box in a scrolling strip cannot overlap the bar's bottom border. */
+.session-tab.selected { background: var(--background); color: var(--foreground); box-shadow: inset 0 -2px 0 var(--selection-mark); }
+.session-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.session-tab.selected:focus-visible { box-shadow: inset 0 0 0 2px var(--ring), inset 0 -2px 0 var(--selection-mark); }
+.session-tab .state-glyph, .session-tab .i { flex: none; }
+.session-tab-title { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+/* The x floats over the end of the title, so a tab that is only 120 px wide keeps its title until the x is wanted. The selected tab always shows it, so its title leaves room. */
+.session-tab.selected .session-tab-title { padding-right: 24px; }
+.session-tab.unread .session-tab-title { color: var(--foreground); font-weight: 600; }
+.session-tab-close { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm); background: var(--hover-fill); color: var(--muted-foreground); visibility: hidden; }
+.session-tab.selected .session-tab-close { background: var(--background); }
+.session-tab.selected .session-tab-close, .session-tab:hover .session-tab-close, .session-tab:focus-visible .session-tab-close { visibility: visible; }
+.session-tab-close:hover { background: var(--border); color: var(--foreground); }

@@ -1,4 +1,6 @@
-# Orca desktop UI spec (for a 1:1 HTML mockup)
+# Reference-app desktop UI spec (for a 1:1 HTML mockup)
+
+> Naming: `Ref`, `REF_` and `ref` stand for the reference app's own name wherever it is part of its identifiers, commands, paths or quoted UI copy. The prose says "the reference app".
 
 Source: installed renderer bundle `resources/app.asar.unpacked/out/renderer/assets/App-CvjMampp.js`
 (+ chunks `use-worktree-card-secondary-details-DVvnDDIf.js`, `AgentLaunchPicker-CP0nmcme.js`,
@@ -37,7 +39,7 @@ All labels: `text-xs font-medium text-muted-foreground`. Inputs: `h-9 rounded-md
   - Right: ghost icon button `size-5 rounded-sm` (plus icon `size-3`), aria/tooltip **"Add project"** (tooltip side top). Opens Add-project menu/dialog.
   - Below: project combobox, trigger `h-9 w-full text-sm`, placeholder **"Choose project"**. Options list projects and project groups (with repo icon/color).
   - Helper under it (`text-[11px]`): error in `text-destructive`, or if no projects: "Add a project before creating a workspace."
-- Right column (only if hosts/recipes exist): label **"Run on"**, combobox placeholder **"Choose target"**, browse button aria "Browse run targets"; list label "Run targets"; empty: "No run targets are ready for this project.". Menu extras: "Add host" submenu → "Add SSH host" ("Use an existing machine over SSH"), "Add Remote Orca Server" ("Pair another Orca runtime"); per-host "Connect"/"Connecting…"; "Set project location" / "Set project location on {host}" (tooltip "Choose a folder or clone this project onto {host}."); optional "Per-Workspace Environment" recipes ("Provision an on-demand environment from a recipe"; tags "destroy configured" / "destroy disabled" / "no destroy").
+- Right column (only if hosts/recipes exist): label **"Run on"**, combobox placeholder **"Choose target"**, browse button aria "Browse run targets"; list label "Run targets"; empty: "No run targets are ready for this project.". Menu extras: "Add host" submenu → "Add SSH host" ("Use an existing machine over SSH"), "Add Remote Ref Server" ("Pair another Ref runtime"); per-host "Connect"/"Connecting…"; "Set project location" / "Set project location on {host}" (tooltip "Choose a folder or clone this project onto {host}."); optional "Per-Workspace Environment" recipes ("Provision an on-demand environment from a recipe"; tags "destroy configured" / "destroy disabled" / "no destroy").
 - If the chosen project is SSH and not connected: status box `rounded-md border border-border/70 bg-muted/35 px-3 py-2`: title "Connect {name}", subtitle = SSH status ("SSH not connected", "Connecting SSH...", "SSH authentication failed", "Preparing SSH connection...", "Connected", "Reconnecting SSH...", …), outline `xs` button "Connect"/"Reconnect"/"Connecting".
 
 **Row 2 – Smart name field ("Create From")**
@@ -73,7 +75,7 @@ All labels: `text-xs font-medium text-muted-foreground`. Inputs: `h-9 rounded-md
 2. **"Branch name"** input, placeholder **"feature/my-branch"** — git projects, when not reusing an existing branch and no non-branch source picked. Empty = automatic.
 3. **"Parent worktree"** combobox (default "No parent"; search "Search workspaces..."; rows = name + `host · project · branch` in `text-[11px]`); help `text-[11px]`: "Nests this workspace under another in the sidebar. Does not change the base branch."
 4. **"Note"** textarea, placeholder **"Write a note"**, `rows=1`, auto-grows (`[field-sizing:content] max-h-40`).
-5. Setup block (when the repo has setup config): header "Setup script" / "Default tab commands" / "Setup and default tab commands" + source chip (`font-mono text-[10px] rounded border`): "orca.yaml" | "local settings" | "orca.yaml + local".
+5. Setup block (when the repo has setup config): header "Setup script" / "Default tab commands" / "Setup and default tab commands" + source chip (`font-mono text-[10px] rounded border`): the name of the repo config file | "local settings" | that file name + "local".
    - Normal: bordered box `rounded-md border border-border/60 bg-muted/25`, row `p-3` "Run setup command" (or "Run default tab commands"/…) with a switch; optional row "Wait for setup to complete before starting agent".
    - When the project requires an explicit choice: text "Run setup now?" with buttons **"Run setup now"** / **"Skip for now"** (or "Run commands now" / "Skip commands"). Loading: "Checking setup configuration...". Hint: "Choose whether to run setup before creating this workspace."
 6. **"Sparse checkout"** preset picker; disabled hint "Only available for local Git projects."
@@ -113,7 +115,7 @@ Items are buttons `flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[1
 1. **Search** – filled pill `bg-worktree-sidebar-foreground/5 text-…/60`, aria "Search worktrees and browser tabs"; keycaps appear on hover (`text-[9px]`). Opens the worktree palette (Mod+K "Switch worktree").
 2. "Onboarding checklist" (only during onboarding; progress ring; hover "Hide from sidebar").
 3. **Tasks** – hover reveals right-side icon buttons "Open GitHub tasks", "Open GitLab tasks", "Open Linear tasks", "Open Jira tasks".
-4. **Artifacts**  5. **Skills**  6. **Automations**  7. **Orca Mobile** with pill badge "New" (`rounded-full bg-primary px-1.5 text-[10px] font-semibold`).
+4. **Artifacts**  5. **Skills**  6. **Automations**  7. **Ref Mobile** with pill badge "New" (`rounded-full bg-primary px-1.5 text-[10px] font-semibold`).
 Each optional item has right-click "Hide from sidebar".
 
 ### 2.2 Header row – `group/sidebar-header mt-2 flex h-8 items-center justify-between gap-1.5 px-2`
@@ -129,7 +131,7 @@ Each optional item has right-click "Hide from sidebar".
 - **Sort by**: Name · Agent Activity ("Agents that need attention, then most recent activity.") · Recent ("Most recent workspace activity", default) · Manual ("Drag workspaces to arrange them within each group.").
 - **Project order**: Manual (default, "Drag projects to arrange them") · Recent.
 - **Card layout**: Detailed (default) · Compact.  **Agent activity layout**: Compact (default) · Full list.
-- **Show properties** (checkbox list): GitHub ticket, Linear issue, Jira issue, PR/MR link, Automation, Orca CLI, Notes, Ports, Agent activity/statuses, Host, Branch name ("Branch / folder path"). Defaults on: status, unread, issue, linear-issue, jira-issue, pr, automation, cli, comment(notes), ports, inline-agents, host.
+- **Show properties** (checkbox list): GitHub ticket, Linear issue, Jira issue, PR/MR link, Automation, Ref CLI, Notes, Ports, Agent activity/statuses, Host, Branch name ("Branch / folder path"). Defaults on: status, unread, issue, linear-issue, jira-issue, pr, automation, cli, comment(notes), ports, inline-agents, host.
 - **Hosts**: All hosts ("Show every host"), per-host checkboxes ("Configured SSH", "Project SSH", "Project server").
 
 ### 2.5 Host section header (only with remote hosts)
@@ -140,7 +142,7 @@ Sticky row; ⋯ menu "Host actions for {host}": status line ("{host} is reachabl
 - Left: project icon/color square `size-4 rounded-[4px]` (repo icon `size-3.5`) · name `text-[13px] font-semibold leading-4 truncate` · optional host context badge · upstream/path-status badges.
 - Right actions (hover-revealed, row reserves `can-hover:pr-18`), each `size-5 rounded-md text-muted-foreground hover:bg-accent/70`:
   1. Collapse chevron `size-3.5` (rotated −90° when collapsed). Clicking the row/Enter/Space also toggles.
-  2. **⋯ "Project actions for {name}"** → Project Settings · Change Project Icon · (separator) · New group from project / Move to group ▸ / Remove from group · (separator) · Hide non-Orca worktrees / Show hidden worktrees · (separator) · **Remove Project** (destructive). Order within groups partly **(inferred)**.
+  2. **⋯ "Project actions for {name}"** → Project Settings · Change Project Icon · (separator) · New group from project / Move to group ▸ / Remove from group · (separator) · Hide non-reference worktrees / Show hidden worktrees · (separator) · **Remove Project** (destructive). Order within groups partly **(inferred)**.
   3. **+ "Create workspace for {name}"** (git: "Create new worktree for {name}"; disabled `opacity-60` with "Reconnect SSH target before creating workspaces" when SSH down).
 - Project-group (folder of repos) header ⋯: "Rename group", "Refresh", "Delete group" (+ "Create workspace for {group}").
 
@@ -153,7 +155,7 @@ Layout (declarative template `Ake`, classic/detailed style):
 - **Line 1 (identity row)**: [SSH icon if SSH host] [runtime host mark] [repo chip, only in "compact/new" styles or pinned] **Title** · [red "rename failed" chip] · ["primary" badge `h-[16px] px-1.5 text-[10px] rounded border-foreground/20 bg-foreground/[0.06]` on the main worktree] · ["sparse" amber badge] · right-aligned indicators (in non-classic styles) · [header actions: ★ primary star in compact, × "Delete workspace" quick action].
   - Title: `text-[13px] leading-5 truncate`; **unread ⇒ `font-semibold text-foreground`**; read ⇒ `font-normal text-foreground` (new style: `text-foreground/80`). sr-only prefix "Unread:".
 - **Line 2 (meta row, not in Compact)**: [project badge (classic)] [host badge e.g. "Project on {host}"] **branch name** (`text-[11px] text-muted-foreground leading-none`, mono-ish) or folder path or detached HEAD · conflict badge (cherry-pick) · cache countdown timer · right-aligned **Indicators** (classic style).
-  - Indicators = linked issue chip "Linked issue #{n}", "Linked {provider} #{n}" (PR/MR with state badge "State: Open/Draft/Merged/Closed"), "Linked Linear {KEY}", Jira, notes icon ("Workspace notes"), automation/CLI provenance, live ports. Hover card "Workspace metadata" shows details with "Edit issue", "Edit notes", "Open in Orca", "More {provider} actions".
+  - Indicators = linked issue chip "Linked issue #{n}", "Linked {provider} #{n}" (PR/MR with state badge "State: Open/Draft/Merged/Closed"), "Linked Linear {KEY}", Jira, notes icon ("Workspace notes"), automation/CLI provenance, live ports. Hover card "Workspace metadata" shows details with "Edit issue", "Edit notes", "Open in Ref", "More {provider} actions".
 - Optional extra rows: remote branch conflict warning ("{remote}/{branch} already exists."), delete-failed notice, Linear setup prompt (active card only), **inline agent rows** ("Agents" list; compact rows "Expand {agent}"), and **child toggle chip** "{count} children" ("Show {count} child workspaces" / "Hide {count} child workspaces"). Child workspaces render nested below (`space-y-1 mt-3`).
 - Pending creation row (`PendingWorktreeRow`): "Creating workspace…" with spinner + "Cancel" ("Cancel worktree creation"); failure "Creation failed".
 - Statuses (`workspaceStatuses` defaults, used by Group by Status, board, "Move to Status"): **Todo** (neutral circle) · **In progress** (conductor-progress) · **In review** (conductor-review) · **Done** (conductor-done). Status editor icons: Circle, Dot, Dashed, Progress, Review, Done, Paused, Blocked, Waiting, Flag, Alert, Timer, Play; colors: Neutral, Zinc, Blue, Sky, Emerald, Amber, Rose, Violet. Sidebar group headers when grouped: "Pinned", "In progress", "In review", "Done", "Closed", "All".
@@ -163,7 +165,7 @@ Single-workspace order (as assembled in code):
 1. ("Start {distro}" + separator — only when its WSL distro is stopped)
 2. **Sleep** (submenu when descendants: "This Workspace" / "With Descendants ({n})"; VM workspaces: "Suspend VM"/"Resume VM")
 3. **Mark Read** / **Mark Unread**
-4. **Delete** (destructive, red; shows shortcut keycap). Variants: "Delete with Descendants…", "Remove Workspace" (folder), "Remove Project from Orca" (primary worktree: preceded by disabled "Delete Worktree" + note "Primary worktree — can't be deleted. Remove the project instead."). "Deleting…" while busy.
+4. **Delete** (destructive, red; shows shortcut keycap). Variants: "Delete with Descendants…", "Remove Workspace" (folder), "Remove Project from Ref" (primary worktree: preceded by disabled "Delete Worktree" + note "Primary worktree — can't be deleted. Remove the project instead."). "Deleting…" while busy.
 5. — separator —
 6. **Edit Details…** (dialog: "Display Name" placeholder "Custom display name...", notes "Notes about this worktree...", Save/Cancel)
 7. **Pin** / **Unpin**

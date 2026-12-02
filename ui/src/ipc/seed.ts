@@ -72,7 +72,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
       branch_name: { agent: "none", args: "", template: "{basePrompt}" },
     },
   },
-  cleanup: { merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
+  cleanup: { enabled: null, merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
   usage: { claude_enabled: false, codex_enabled: false, scope: "this_app", range: "d30", session_search: false },
 };
 
@@ -147,6 +147,8 @@ export type Seed = {
   sshKeys?: import("../bindings/SshKey").SshKey[];
   sessions: Session[];
   transcripts: Record<string, TranscriptItem[]>;
+  /** Read-only shell preview; agent terminals never expose a screen tail. */
+  terminalTails?: Record<string, string[]>;
   accounts: Account[];
   /** What `authStatus` returns per login folder (`statusKey`): who is logged in. A folder with no entry has nobody. */
   auth: Record<string, AuthStatus>;
@@ -417,7 +419,8 @@ export function defaultSeed(): Seed {
   const projects = [
     project("a", "Project A", "group", 0, [["a-api", "api"], ["a-mobile", "mobile"]]),
     project("b", "Project B", "repo", 1, [["b-main", "project-b"]]),
-    project("c", "Project C", "repo", 2, [["c-main", "project-c"]]),
+    // M20-T18: a and b keep legacy colours, so the screens show the old-to-new mapping; c has none, like a new project.
+    { ...project("c", "Project C", "repo", 2, [["c-main", "project-c"]]), color: "" },
   ];
   // Project C doubles as the ledger demo (M8): a ticket pattern, a ledger file and session s-ticket.
   projects[2]!.config = {
@@ -599,6 +602,7 @@ export function defaultSeed(): Seed {
     // Every chat session has something to read; `s-start` has not started and the two terminal sessions keep their
     // exits in the transcript, so they begin empty. `s-run` has exactly one fenced code block and no inline code (a
     // test finds it by role); `s-wait` has a table, inline code, a failed tool, a diff and a notice.
+    terminalTails: { "s-exit": ["PS C:\\code\\project-c> git status", "On branch main", "nothing to commit, working tree clean"] },
     transcripts: {
       "s-a1": [
         item(1, 0, { type: "session_started", agent_ref: "ref-a1", model: "claude-opus" }),

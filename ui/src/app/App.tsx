@@ -25,6 +25,7 @@ import { useHosts } from "../state/hosts";
 import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
 import { sessionsListReady, useSessions } from "../state/sessions";
+import { useTabs } from "../state/tabs";
 import { UI_SCALES, useSettings } from "../state/settings";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
@@ -32,9 +33,12 @@ import { Announcer } from "../ui/announce";
 import { flash, Flash } from "../ui/flash";
 import { useHotkey } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
+import { useTabKeys } from "../features/tabs/tabKeys";
 import { TitleBar } from "./TitleBar";
+import { openCreateForOpenSession } from "./newSession";
 import { useSessionKeys } from "./sessionKeys";
 import { applyTheme } from "./theme";
+import { useWheelZoom } from "./wheelZoom";
 import "./layout.css";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { SettingsEffects } from "../features/settings/SettingsEffects";
@@ -53,6 +57,7 @@ function AppBody() {
   const api = useApi();
   const theme = useUi(s => s.theme);
   const language = useUi(s => s.language);
+  const t = useT();
   const collapsed = useUi(sidebarIsCollapsed);
   const sidebarWidth = useUi(s => s.sidebarWidth);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
@@ -98,12 +103,17 @@ function AppBody() {
       const index = UI_SCALES.indexOf(settings.ui_scale);
       const next = direction === 0 ? 100 : UI_SCALES[Math.max(0, Math.min(UI_SCALES.length - 1, index + direction))]!;
       if (next !== settings.ui_scale) useSettings.getState().set(await api.settingsSet({ ui_scale: next }));
+      // M20-T26: keys, wheel and Reset show the level in one toast and the next step replaces it. Only after a save that worked;
+      // at an end nothing is saved and the level still shows.
+      flash(t("zoom.level", { n: next }), { key: "ui-scale", action: next === 100 ? undefined : { label: t("settings.uiScaleReset"), onClick: () => changeScale(0) } });
     }).catch(e => flash(describeError(e)));
   };
   useHotkey("mod+=", () => changeScale(1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+-", () => changeScale(-1), { enabled: phase.name === "ready", allowInInput: true });
   useHotkey("mod+0", () => changeScale(0), { enabled: phase.name === "ready", allowInInput: true });
+  useWheelZoom(phase.name === "ready", changeScale);
   useSessionKeys(phase.name === "ready", view === "settings");
+  useTabKeys(phase.name === "ready", view === "settings");
 
   useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => {
@@ -122,15 +132,8 @@ function AppBody() {
     actionId: "open-database", enabled: phase.name === "ready", allowInInput: true,
   });
 
-  // Ctrl N: Create worktree for the project of the open session. A chord, so it works while typing too.
-  useHotkey(
-    "mod+n",
-    () => {
-      const sid = useUi.getState().currentSessionId;
-      useUi.getState().openCreate({ projectId: (sid ? useSessions.getState().byId[sid]?.project_id : undefined) });
-    },
-    { enabled: phase.name === "ready", allowInInput: true },
-  );
+  // Ctrl N: Create worktree for the project of the open session (the title bar's "+" does the same). A chord, so it works while typing too.
+  useHotkey("mod+n", openCreateForOpenSession, { enabled: phase.name === "ready", allowInInput: true });
 
   // Ctrl Shift G (Orca's Source Control key): the Details pane on its Changes tab, for the open session. A chord, so it works while typing too.
   useHotkey("mod+shift+g", () => useUi.getState().openDetails("changes"), {
@@ -167,6 +170,10 @@ function AppBody() {
     void useProjects.getState().load(api).catch(() => undefined);
     void useHosts.getState().load(api).catch(() => undefined);
     void useSessions.getState().load(api).catch(() => undefined);
+    // S-SH-4: the tabs of the last run, and the one that had the focus opens, unless the user already opened a session
+    void useTabs.getState().load(api).then(focused => {
+      if (live && focused !== null && useUi.getState().currentSessionId === null) useUi.getState().openSession(focused);
+    });
     return () => {
       live = false;
     };
