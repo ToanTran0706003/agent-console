@@ -11,6 +11,8 @@ it("wallpaper_preserves_raised_tabs_and_the_sheet_corner", () => {
     expect(surfaces.canvas).not.toContain(selector);
   }
   expect(css).not.toMatch(/border(?:-top-left)?-radius:\s*0/);
+  expect(surfaces.canvas).toContain(".details");
+  expect(surfaces.card).not.toContain(".details");
 });
 function unclassified(css: string) {
   return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
@@ -39,7 +41,8 @@ it("overrides precisely the plates and cleared surfaces, leaving terminal and op
   for (const category of ["shell", "canvas", "card", "cleared"] as const) {
     const fill = category === "cleared" ? "transparent" : `var(--bg-panel-${category})`;
     const rule = [...css.matchAll(/html\[data-bg="on"\] :is\(([^{}]+)\)\s*\{\s*background:\s*([^;]+);\s*\}/g)].find(m => m[2] === fill);
-    expect(rule?.[1]?.split(",").map(s => s.trim())).toEqual(surfaces[category]);
+    if (surfaces[category].length === 0) expect(rule).toBeUndefined();
+    else expect(rule?.[1]?.split(",").map(s => s.trim())).toEqual(surfaces[category]);
   }
   expect(surfaces.opaque).toContain(".term");
   const overridden = [...css.matchAll(/html\[data-bg="on"\] :is\(([^{}]+)\)/g)].flatMap(m => m[1]!.split(",").map(s => s.trim()));
