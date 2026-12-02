@@ -6,7 +6,7 @@ import { renderWithApi } from "../../test/render";
 import cardsCss from "./cards.css?raw";
 import sidebarCss from "./sidebar.css?raw";
 import tokens from "../../styles/tokens.css?raw";
-import { PROJECT_SWATCHES } from "./colors";
+import { PROJECT_SWATCHES, projectInk } from "./colors";
 import { useUi } from "../../state/ui";
 import { mkSession } from "../../test/factories";
 import { SessionCard } from "./SessionCard";
@@ -133,7 +133,7 @@ test("project_monogram_letters_meet_AA_in_both_themes", () => {
     // M20-T18: the letter is drawn with a swatch of the new palette (a legacy colour maps to one), never with the stored value.
     for (const color of [...PROJECT_SWATCHES, palette["--muted-foreground"]!]) {
       const text = color === palette["--muted-foreground"] ? rgb(color)
-        : rgb(color).map((v, i) => v * weight + rgb(palette["--foreground"]!)[i]! * (1 - weight));
+        : rgb(palette[projectInk(color).slice(4, -1)]!).map((v, i) => v * weight + rgb(palette["--foreground"]!)[i]! * (1 - weight));
       const light = luminance(text);
       expect((Math.max(light, background) + 0.05) / (Math.min(light, background) + 0.05), `${mode} ${color}`).toBeGreaterThanOrEqual(4.5);
     }

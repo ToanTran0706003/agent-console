@@ -3,7 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import { setLanguage } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
-import { PROJECT_SWATCHES } from "../../../sidebar/colors";
+import { PROJECT_SWATCHES, projectInk } from "../../../sidebar/colors";
 import { SettingsPage } from "../../SettingsPage";
 
 beforeEach(() => setLanguage("en"));
@@ -20,7 +20,7 @@ it("project_pickers_offer_no_colour_and_six_swatches: Settings › project", asy
   // Project A stores a legacy amber: its nearest swatch is the pressed one, and rendering wrote nothing.
   expect(within(group).getByRole("button", { name: "Color 6" })).toHaveAttribute("aria-pressed", "true");
   expect(within(group).getAllByRole("button").filter(b => b.getAttribute("aria-pressed") === "true")).toHaveLength(1);
-  for (const [i, swatch] of PROJECT_SWATCHES.entries()) expect(within(group).getByRole("button", { name: `Color ${i + 1}` })).toHaveStyle({ backgroundColor: swatch });
+  for (const [i, swatch] of PROJECT_SWATCHES.entries()) expect(within(group).getByRole("button", { name: `Color ${i + 1}` }).style.backgroundColor).toBe(projectInk(swatch));
   expect(updates(api)).toEqual([]);
   expect(api.seed.projects[0]!.color).toBe("#b45309");
   await user.click(within(group).getByRole("button", { name: "Color 2" }));
@@ -45,7 +45,7 @@ it("every_project_colour_goes_through_the_helper: the Settings nav tile and the 
   const { container } = renderWithApi(<SettingsPage initialSection="projects" />);
   await screen.findByRole("group", { name: "Color" });
   const tiles = [...container.querySelectorAll<HTMLElement>(".settings-nav-item > .mono")];
-  expect(tiles.map(tile => tile.style.getPropertyValue("--project-color"))).toEqual(["#9c4f80", "#6f56b3", ""]);
+  expect(tiles.map(tile => tile.style.getPropertyValue("--project-color"))).toEqual([projectInk("#9c4f80"), projectInk("#6f56b3"), ""]);
   expect(container.innerHTML).not.toMatch(/#b45309|#2563eb|#4d7c5f/i);
 });
 
