@@ -1,4 +1,4 @@
-# Release 0.2.0 beta — Agent Console
+# Release 0.3.0 — Termplex
 
 From the repository root on Windows, with the prepared dependencies and NSIS tooling available:
 
@@ -12,7 +12,7 @@ The build runs `npm --prefix ui run build` before bundling. Versions in
 `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` must match;
 `npm run check` checks them first.
 
-Installer: `target/release/bundle/nsis/Agent Console_0.2.0_x64-setup.exe`.
+Installer: `target/release/bundle/nsis/Termplex_0.3.0_x64-setup.exe`.
 The NSIS installer installs for the current user (`com.agentconsole.app`).
 
 To regenerate icons from the source PNG (1024×1024, transparent outside the tile):
@@ -21,9 +21,24 @@ To regenerate icons from the source PNG (1024×1024, transparent outside the til
 npm run tauri -- icon assets/app-icon.png --ios-color "#013036"
 ```
 
+## Before installing over the beta
+
+Close every Termplex and Agent Console window, including any development build
+(`npm run tauri dev`). They share the same application data and single-instance lock.
+
+If the Agent Console beta is installed, remove **Agent Console** in Windows Settings › Apps.
+Leave **Delete the application data** unticked so Termplex can use your existing projects,
+sessions and settings. Then install Termplex. The beta and Termplex have separate install
+entries; installing Termplex does not remove the beta.
+
+Close the installed app before starting a development build, and close the development
+build before starting the installed app. If a newer development build has migrated the
+data beyond what this release supports, Termplex refuses to open it; do not delete the
+data to get past that error.
+
 ## Manual smoke checklist
 
-Run these checks in the installed app using a throwaway local Git repository and its worktrees. Use Claude `haiku`; when using Codex, select `gpt-6.1-sol` with low reasoning effort. Keep this beta installed after smoke testing.
+Run these checks in the installed Termplex using a throwaway local Git repository and its worktrees. Use Claude `haiku`; when using Codex, select `gpt-6.1-sol` with low reasoning effort. Keep Termplex installed after smoke testing.
 
 1. Install the per-user build; the Start menu entry opens the app maximized on its first start. Later starts restore the window state left by the user through the window-state plugin.
 2. Add a project with Browse.
@@ -36,9 +51,18 @@ Run these checks in the installed app using a throwaway local Git repository and
 9. Verify the CPU/RAM chips and Hosts › This computer show live values, including available disk in the machine panel.
 10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
 11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
-12. Verify Agent Console appears in Windows Settings › Apps.
+12. Verify Termplex appears in Windows Settings › Apps.
 13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, run a git action (Commit or Sync): no console window flashes at any point, and nothing fails for lack of symbolic-link rights (S-HD-3).
+14. Keep a chat open for 10 minutes while an agent streams. Scroll, type in the composer and switch sessions: the window stays responsive and the streamed reply keeps arriving.
+15. In a Terminal session, type a short command: each key appears at once and the command runs normally.
+16. Stop a running agent: Termplex responds within one second and shows that the stop was requested. This measures the response to the click, not the time a child process takes to finish shutting down.
+17. Check the new look in dark and light themes: Chat, Terminal, Split view, Settings and Database remain readable, including at a small window size.
+
+**CEO check on the separate smoke build (M22-T03):** deliberately hang the real window,
+wait for the hung-window dialog, choose **Reload window / Tải lại cửa sổ**, and verify the
+window returns with every session still running (S-RS-22). The user does not need to make
+the installed app hang. The CEO records this result in T03 before the real-installer test.
 
 ## Separate uninstall check
 
-Uninstall from Windows Settings › Apps is a separate manual check. Keep this beta installed after the smoke checklist; do not run the uninstall check during this beta smoke run.
+Uninstall Termplex from Windows Settings › Apps is a separate manual check. Keep Termplex installed after the smoke checklist; do not run this check during the release smoke run. Removing the old Agent Console beta before installation is the separate preparation described above; leave application-data deletion unticked.

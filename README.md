@@ -76,9 +76,29 @@ Termplex starts the CLIs you already have, signed in with your own accounts. It 
 
 ## Install
 
-The first public build, Termplex 0.3.0, is on its way. It will be a Windows installer (x64, installs for the current
-user). It is not code-signed yet, so Windows SmartScreen asks once before the first run. Until then, build it from
-source.
+Download `Termplex_0.3.0_x64-setup.exe` and `SHA256SUMS.txt` from the
+[Termplex 0.3.0 GitHub Release](https://github.com/ToanTran0706003/agent-console/releases/tag/v0.3.0).
+The repository is private, so sign in with a GitHub account that has access. The Windows x64 installer installs for
+the current user without administrator rights.
+
+Before opening the installer, check its SHA-256 in PowerShell from the download folder:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Termplex_0.3.0_x64-setup.exe
+Get-Content .\SHA256SUMS.txt
+```
+
+The `Hash` value must match the entry for `Termplex_0.3.0_x64-setup.exe` in `SHA256SUMS.txt` (letter case does not
+matter). If it differs, do not run that file; download it again from the Release.
+
+The installer is not code-signed. If Windows SmartScreen warns when you open it:
+
+- **English:** choose **More info** → **Run anyway**.
+- **Tiếng Việt:** chọn **Thông tin bổ sung** → **Vẫn chạy**.
+
+If you have the Agent Console beta, follow
+[Before installing over the beta](docs/RELEASE.md#before-installing-over-the-beta) first: close all app and development
+windows, uninstall the beta, and leave **Delete the application data** unticked. Then run the Termplex installer.
 
 **You need:** Windows 10 or 11 (x64), Git for Windows, and the `claude` or `codex` CLI, signed in. Sessions on other
 machines also need WSL or an SSH host with tmux.
