@@ -10,7 +10,7 @@ import { openCreateForOpenSession } from "./newSession";
 import { WindowControls } from "./WindowControls";
 import "./titlebar.css";
 
-/** S-SH-1: the custom window frame holds the logo, application menu, sidebar/navigation buttons, tabs, Create,
+/** S-SH-1: the custom window frame holds the application menu, sidebar/navigation buttons, tabs, Create,
  * Command and window controls. Tauri's deep drag region skips buttons, leaving the gaps as drag handles. */
 export function TitleBar() {
   const t = useT();
@@ -18,10 +18,6 @@ export function TitleBar() {
 
   return (
     <header className="titlebar" data-tauri-drag-region="deep">
-      <div className="brand">
-        <span className="logo" aria-hidden="true">›</span>
-      </div>
-
       <AppMenu />
       <SidebarToggle />
       <NavButtons />
