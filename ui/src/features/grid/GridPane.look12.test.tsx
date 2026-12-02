@@ -65,7 +65,15 @@ test("only_selected_pane_frames_the_reply", () => {
   const other = within(screen.getByRole("group", { name: "Other" })).getByRole("textbox");
   expect(selected).toHaveClass("input");
   expect(other).not.toHaveClass("input");
-  expect(other).toHaveAttribute("placeholder", "› Trả lời…");
+  expect(other).toHaveAttribute("placeholder", "Trả lời…");
+});
+
+// S-VI-11
+test("split_pane_selection_is_the_ring_only", () => {
+  const { container } = renderWithApi(<GridPane {...props} />);
+  expect(container.querySelector(".gp-pointer")).toBeNull();
+  expect(container).not.toHaveTextContent("›");
+  expect(gridCss).toMatch(/\.gp\.sel\s*\{[^}]*box-shadow:\s*inset 0 0 0 1px var\(--ring\)/);
 });
 
 // S-VI-11, S-SV-3

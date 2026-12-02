@@ -20,6 +20,14 @@ test("details_sections_have_labels_rules_and_compact_fields", async () => {
   act(() => useUi.getState().setDetailsTab("details"));
   expect(container.querySelectorAll(".dt-info .section-label").length).toBeGreaterThanOrEqual(2);
   expect(css).toMatch(/\.dt-tabs\s*\{[^}]*height:\s*48px/);
-  expect(css).toMatch(/\.dt-tabs \[role="tab"\]\s*\{[^}]*height:\s*48px/);
+  expect(css).toMatch(/\.dt-tabs \[role="tab"\]\s*\{[^}]*height:\s*28px/);
   expect(css).toMatch(/grid-template-columns:\s*88px minmax\(0, 1fr\)/);
+});
+
+// S-VI-19
+test("details_tabs_are_a_centred_segmented_control", () => {
+  expect(css).toMatch(/\.dt-tabs\s*\{[^}]*justify-content:\s*center/);
+  expect(css).toMatch(/\.dt-tabs\s*\{[^}]*height:\s*48px/);
+  expect(css).toMatch(/\.dt-tabs[^{}]*aria-selected="true"[^{}]*\{[^}]*background:\s*var\(--segment-on\)/);
+  expect(css).toContain("var(--shadow-segment)");
 });

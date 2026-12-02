@@ -12,6 +12,8 @@ import { useSessions } from "../../state/sessions";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { TerminalView } from "./TerminalView";
+import { terminalTheme } from "./theme";
+import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useReboots } from "../hosts/RebootDialog";
 
 // vi.mock is hoisted above every import and const, so the mock object must be created with vi.hoisted.
@@ -107,10 +109,31 @@ test("reboot_banner_keeps_its_plate_outside_the_prompt_line", () => {
 test("prompt_line_has_one_rule_above_and_below", () => {
   expect(css).toMatch(/\.term-line\s*>\s*\.prompt-line\s*\{\s*border-top:\s*1px solid var\(--border\);\s*border-bottom:\s*0;/);
 });
-// S-VI-7: existing guard, green before implementation.
-test("terminal_stays_dark_in_light_theme", () => {
+// S-VI-7
+test("terminal_follows_the_theme", () => {
   expect(css).toContain("background: var(--terminal-bg)");
   expect(css).toContain("color: var(--terminal-fg)");
+  try {
+    for (const [theme, background, foreground] of [["dark", "#111113", "#d9d9d9"], ["light", "#ffffff", "#1d1d1f"]]) {
+      document.documentElement.dataset.theme = theme;
+      expect(terminalTheme(SETTINGS_BLOCK_DEFAULTS.terminal)).toMatchObject({ background, foreground });
+      expect(terminalTheme({ ...SETTINGS_BLOCK_DEFAULTS.terminal, color_overrides: { background: "#123456", red: "#654321" } })).toMatchObject({ background: "#123456", red: "#654321" });
+    }
+  } finally { delete document.documentElement.dataset.theme; }
+});
+// S-VI-16: xterm lifts low-contrast ANSI pairs using its existing contrast floor.
+test("light_ansi_palette_meets_the_floor", () => {
+  document.documentElement.dataset.theme = "light";
+  try {
+    renderWithApi(<TerminalView session={terminalSession()} />);
+    expect(term.options).toMatchObject({ minimumContrastRatio: 4.5, theme: {
+      background: "#ffffff", foreground: "#1d1d1f",
+      black: "#1d1d1f", brightBlack: "#818383", red: "#c23621", brightRed: "#d9452f",
+      green: "#1f9a1e", brightGreen: "#23a822", yellow: "#8f8f1f", brightYellow: "#a3a31f",
+      blue: "#492ee1", brightBlue: "#5833ff", magenta: "#b02fb0", brightMagenta: "#c43ac4",
+      cyan: "#2a96a1", brightCyan: "#1f9fab", white: "#8a8d94", brightWhite: "#55575e",
+    } });
+  } finally { delete document.documentElement.dataset.theme; }
 });
 // S-UB-13
 test("offline_screen_dims_and_hides_cursor", async () => {
