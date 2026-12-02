@@ -51,9 +51,9 @@ test("settings_group_and_column_match_the_mocks", () => {
 
 // S-VI-1: a small selected tile sits inside an inset track rather than forming its outside edge.
 test("segmented_is_a_track_with_a_tile", () => {
-  expect(declarations(settings, ".settings-segmented")).toMatchObject({ height: "var(--h-field)", background: "var(--background)", padding: "2px" });
-  expect(declarations(settings, ".settings-segmented > button").height).toBe("26px");
-  expect(declarations(settings, ".settings-segmented > .settings-segment-selected")).toMatchObject({ "border-color": "var(--input)", background: "var(--accent)" });
+  expect(declarations(primitives, ".segmented")).toMatchObject({ background: "var(--fill)", padding: "2px", "border-radius": "8px" });
+  expect(declarations(primitives, '.segmented > button:is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])')).toMatchObject({ background: "var(--segment-on)", "box-shadow": "var(--tab-shadow)" });
+  expect(declarations(settings, ".settings-segmented > button")).toEqual({ flex: "1" });
 });
 
 // S-VI-1: the PowerShell options wrap inside their track at the fixed control width.

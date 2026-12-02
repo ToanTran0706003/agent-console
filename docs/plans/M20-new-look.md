@@ -2985,7 +2985,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `surfaces.ts` and `background.css` follow the new grid, with the same contrast proof.
   - With an image, the sheet keeps its radius.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `sidebar_spans_the_window_height_and_shows_the_logo` (S-VI-19)
   - `title_bar_has_no_brand_and_starts_after_the_sidebar` (S-SH-1)
   - `tabs_are_28px_pills_selected_is_raised` (S-VI-19)
@@ -2994,7 +2994,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `main_is_a_sheet_with_a_rounded_corner` (S-VI-19)
   - Then rewrite the old pins the inventory lists for the grid, the title bar, the sidebar, the status bar and the
     palette.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/app src/features/tabs src/features/sidebar src/features/statusbar src/features/needs src/features/palette src/features/settings src/features/background src/spec.test.tsx`
   - the full UI gate
   - shots at 1440×900, 1280×720 and 960×600, dark and light, vi and en, next to demo 3
@@ -3006,6 +3006,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 
 ---
 
+> VERIFIED NOTE (02/12/2026, CEO R1 approved product `3d824bf5`, review `work/reviews/M20-T30-review-r1.md`; test-only closure authorized BOARD 16:55-16:58): full-height sidebar/logo, pill tabs, regular selected rows, data typography, needs pills, palette and shared Settings segments follow demo 3. Isolated RED: 18 assertions before product; Details canvas and browser overlap/bounds REDs also recorded. Task Verify: 103 files / 1427 tests PASS; final background/scale: 3 / 68 PASS. Full UI gate on `3d824bf5`: version, 18 scripts, TRACE and typecheck PASS; 338/341 files and 4059/4063 tests PASS, with exactly four obsolete segmented-skin pins. CEO approved updating those pins without a fresh lane gate; final primitives/fields/Windows/Settings run: 36 files / 604 tests PASS. All 84 FakeApi Edge images personally viewed (1440/1280/960, dark/light, vi/en, menu, long title, focus, forced colours, rail, Details, palette, Settings, wallpaper, empty/loading/error); scripted geometry, all seven status actions and zero JS errors verified. No new product edit after review. Final full UI/docs gate belongs to CEO on the merge result. Native window dragging, IME and screen-reader behaviour remain unverified. T20 retains N5 and the whole light/background/small-window sweep; review N1 (Settings search selection fill) belongs there.
 ### Task M20-T31 (U): Mac look, chat (header, transcript, composer, context line)
 
 **Files:**
@@ -3052,7 +3053,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - the accessible name keeps "host · folder · branch";
   - the same component still serves Terminal (T32 styles its frame) and New session.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `user_message_is_a_right_bubble_without_mark` (S-CH-2, S-VI-4)
   - `composer_has_no_caret_and_a_soft_frame` (S-VI-19)
   - `context_line_shows_icons_in_the_data_font` (S-VI-5)
@@ -3060,7 +3061,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `stop_is_round` (S-VI-19)
   - `receipt_uses_tabular_data_font` (S-VI-3)
   - Then rewrite the old pins for the header, the transcript and the composer.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/chat src/ui/PromptLine.test.tsx src/features/create`
   - the full UI gate
   - shots of Chat while working, Chat with a permission request, and New session, in T30's set

@@ -257,7 +257,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
             {t("composer.commands.none")}
           </div>
         ) : null}
-        <div className="compose-input"><span className="compose-mark" aria-hidden="true">›</span><textarea
+        <div className="compose-input"><textarea
           ref={input}
           rows={1}
           value={text}

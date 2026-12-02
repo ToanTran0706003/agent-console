@@ -17,8 +17,17 @@ import { useSettings } from "../../state/settings";
 import css from "./settings.css?raw";
 import primitiveCss from "../../ui/primitives.css?raw";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
+import { Segmented } from "./primitives/Segmented";
 
 beforeEach(() => setLanguage("en"));
+
+// S-VI-19: the Settings radio control reuses the shared raised segmented surface.
+it("settings_radio_reuses_the_segmented_primitive", () => {
+  renderWithApi(<Segmented label="Density" value="one" options={[{ value: "one", label: "One" }, { value: "two", label: "Two" }]} onChange={() => {}} />);
+  expect(screen.getByRole("radiogroup", { name: "Density" })).toHaveClass("settings-segmented", "segmented");
+  expect(screen.getByRole("radio", { name: "One" })).toHaveAttribute("aria-checked", "true");
+  expect(css).not.toMatch(/\.settings-segmented\s*\{/);
+});
 
 // S-SE-2
 it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips or a selected marker", async () => {
@@ -40,13 +49,15 @@ it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips
   expect(style.height).toBe("32px");
   expect(style.padding).toBe("0px 8px");
   expect(style.gap).toBe("8px");
-  expect(style.borderRadius).toBe("6px");
+  expect(style.borderRadius).toBe("8px");
   expect(style.fontSize).toBe("13px");
   expect(style.lineHeight).toBe("18px");
-  expect(style.fontWeight).toBe("500");
+  expect(style.fontWeight).toBe("400");
   expect(style.boxShadow).not.toContain("inset");
   expect(css).toMatch(/\.settings-nav-item:hover\s*\{[^}]*background:\s*var\(--hover-fill\)/);
-  expect(css).toMatch(/\.settings-nav-item\[aria-current="page"\]\s*\{[^}]*background:\s*var\(--sidebar-accent\)[^}]*color:\s*var\(--sidebar-accent-foreground\)/);
+  // S-VI-4: selection is a fill; the logo owns the only chevron glyph.
+  expect(css).not.toContain('content: "›"');
+  expect(css).toMatch(/\.settings-nav-item\[aria-current="page"\]\s*\{[^}]*background:\s*var\(--selection-fill\)/);
 });
 
 // S-SE-2

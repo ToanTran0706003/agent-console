@@ -26,8 +26,7 @@ html[data-bg="on"][data-bg-blur="on"] .app-bg {
 }
 
 html[data-bg="on"] :is(.titlebar, .sidebar, .statusbar, .settings-sidebar) { background: var(--bg-panel-shell); }
-html[data-bg="on"] :is(.main, .settings-main, .session-tab.selected, .session-tab.selected .session-tab-close) { background: var(--bg-panel-canvas); }
-html[data-bg="on"] :is(.details) { background: var(--bg-panel-card); }
+html[data-bg="on"] :is(.main, .settings-main, .details) { background: var(--bg-panel-canvas); }
 html[data-bg="on"] :is(.app, .chat, .ch, .composer, .split, .vw, .db-panel, .changes, .settings-view-shell) { background: transparent; }
 html[data-bg="on"] .chat-column .tr-list,
 html[data-bg="on"] .chat-column .composer { padding-inline: 12px; }

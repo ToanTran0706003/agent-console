@@ -76,8 +76,8 @@ test("hosts_collapse_save_error_keeps_the_list_and_preferences", async () => {
   expect(screen.getByRole("button", { name: /^Máy này/ })).toBeInTheDocument();
 });
 
-// S-VI-4: the active session has a non-colour mark in either saved layout.
-test.each(["compact", "detailed"] as const)("selected_session_has_the_mark_%s", async layout => {
+// S-VI-4: the active session has a selected fill and keeps its current-state semantics in either saved layout.
+test.each(["compact", "detailed"] as const)("selected_session_has_the_fill_%s", async layout => {
   const api = new FakeApi();
   api.seed.settings.sidebar.layout = layout;
   api.sessions.find(s => s.id === "s-run")!.ticket = "T06-123";
@@ -93,14 +93,13 @@ test.each(["compact", "detailed"] as const)("selected_session_has_the_mark_%s", 
   await view.user.click(row!);
   expect(row!).toHaveAttribute("aria-current", "true");
   const mark = row!.querySelector(".session-selection-mark");
-  expect(mark).toHaveTextContent("›");
-  expect(mark).toHaveAttribute("aria-hidden", "true");
-  expect(cardsCss).toMatch(/\.session-selection-mark\s*\{[^}]*color:\s*var\(--selection-mark\)/);
+  expect(mark).toBeNull();
+  expect(cardsCss).toMatch(/\.ns\.on\s*\{[^}]*background:\s*var\(--selection-fill\)/);
   const time = row!.querySelector(".w1 time");
   expect(time?.textContent).toMatch(/^\d{2}:\d{2}$/);
   expect(time).toHaveAttribute("dateTime", api.sessions.find(s => s.id === "s-run")!.updated_at);
   expect(row!).toHaveAccessibleDescription(new RegExp(`Cập nhật .*${time!.textContent}`));
-  expect(cardsCss).toMatch(/\.session-time\s*\{[^}]*font-family:\s*var\(--font-mono\)/);
+  expect(cardsCss).toMatch(/\.session-time\s*\{[^}]*font-family:\s*var\(--font-data\)/);
   expect(row!.classList.contains("has-meta")).toBe(layout === "detailed");
 });
 

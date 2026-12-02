@@ -166,25 +166,21 @@ test("add_project_submit_can_grow_for_the_full_vietnamese_label", () => {
 test.each(["light", "dark"] as const)("%s: settings_segments_match_the_inset_track_and_selected_tile", theme => {
   document.documentElement.dataset.theme = theme;
   render(<><Segmented label="Theme" value="system" options={[{ value: "system", label: "Theo hệ thống" }, { value: "light", label: "Sáng" }]} onChange={() => {}} />
-    <span data-testid="segment-colours" style={{ background: "var(--accent)", color: "var(--foreground)", border: "1px solid var(--input)" }} />
+    <span data-testid="segment-colours" style={{ background: "var(--segment-on)", color: "var(--foreground)" }} />
     <span data-testid="muted" style={{ color: "var(--muted-foreground)" }} /></>);
   const group = screen.getByRole("radiogroup");
+  expect(group).toHaveClass("segmented");
   expect(group).not.toHaveClass("tabs");
   const reference = getComputedStyle(screen.getByTestId("segment-colours"));
-  expect(getComputedStyle(group).borderTopColor).toBe(reference.borderTopColor);
-  expect(getComputedStyle(group).borderRadius).toBe("6px");
   const selected = getComputedStyle(screen.getByRole("radio", { checked: true }));
   expect(selected.backgroundColor).toBe(reference.backgroundColor);
   expect(selected.color).toBe(reference.color);
   const vars = themeTokens(theme);
-  expect(selected.borderTopColor).toBe(reference.borderTopColor);
-  expect(contrast(selected.color.replace(/,/g, ""), "--accent", vars)).toBeGreaterThanOrEqual(4.5);
-  expect(group.style.height || getComputedStyle(group).height).toBe("32px");
-  expect(selected.height).toBe("26px");
+  expect(contrast(selected.color.replace(/,/g, ""), "--segment-on", vars)).toBeGreaterThanOrEqual(4.5);
   const other = getComputedStyle(screen.getByRole("radio", { checked: false }));
-  expect(other.borderTopColor).toBe("rgba(0, 0, 0, 0)");
+  expect(other.backgroundColor).toBe("rgba(0, 0, 0, 0)");
   expect(other.color).toBe(getComputedStyle(screen.getByTestId("muted")).color);
-  expect(other.fontWeight).toBe("500");
+  expect(other.fontWeight).toBe("400");
 });
 
 // S-GL-9: later primitive rules must preserve system-colour state cues (CEO R7).
