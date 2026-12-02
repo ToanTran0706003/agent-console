@@ -31,14 +31,14 @@ export function TitleBar() {
         <Icon name="plus" />
       </button></Tooltip>
 
+      <div className="tb-fill" />
+
       {/* the key is a literal, as the search field's was: the palette's own hint lines say the same */}
       <Tooltip content={`${t("titlebar.command")} (Ctrl+K)`} side="bottom"><button type="button" className="btn btn-ghost btn-sm tb-command" onClick={() => setPaletteOpen(true)}>
         <Icon name="terminal" />
         <span>{t("titlebar.command")}</span>
         <kbd className="kbd">Ctrl+K</kbd>
       </button></Tooltip>
-
-      <div className="tb-fill" />
 
       <WindowControls />
     </header>

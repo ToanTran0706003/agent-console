@@ -2639,6 +2639,7 @@ into `(session_id, tab_id, kind)`, so this task adds its one column (`pinned`) t
 
 #### Behaviour
 1. **The bar**, left to right: logo | ··· | sidebar toggle | back | forward | strip | "+" | Command | empty space (drags) | window controls. At 960 px the strip still has about 500 px (four tabs at 120 px); nothing else moves.
+   > NOTE (user 02/12/2026): Lệnh is fixed at the right end, before the window controls.
 2. **Sidebar toggle.** An icon button (a new `sidebar` glyph in `Icon.tsx`) that does what Ctrl B does (`setSidebarCollapsed(!sidebarIsCollapsed)`, the narrow-window overlay rule included). `aria-pressed` = the sidebar is shown;
    the name is the existing `sidebar.collapse` / `sidebar.expand` text; its tooltip names the live Ctrl B binding (S-UX-8). The sidebar footer's own button stays.
    > NOTE (CEO review T28a r1, 02/12/2026): the toggle's name is fixed, `palette.toggleSidebar`; `aria-pressed` carries the state (APG toggle button).

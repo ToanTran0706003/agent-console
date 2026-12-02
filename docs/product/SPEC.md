@@ -708,7 +708,7 @@ Amended by this section:
 - S-TEAM-4: the queue opens from the status bar and reads 'n cần bạn' (the words of S-VI-6); the title bar has no pill (M20-T27).
 - S-GL-4: Ctrl Shift ] / [ go to the next / previous session tab (S-SH-4), wrapping, matched on the physical bracket keys; Ctrl Tab / Ctrl Shift Tab go to the previous / the least recent tab outside a terminal; "Đóng tab" has no default key (Ctrl W stays the shell's). The three are rows of Settings › Phím tắt (M20-T27).
 - S-GL-6: Ctrl Tab and Ctrl Shift Tab leave a terminal only inside one; outside it they are the tab keys of S-GL-4 (M20-T27).
-- S-SH-1 (M20-T28a): the bar also has the ··· menu, the sidebar toggle and back / forward before the strip (S-SH-5, S-SH-8). "+" still opens the New session dialog; the omnibox is M23-T03.
+- S-SH-1 (M20-T28a): the bar also has the ··· menu, the sidebar toggle and back / forward before the strip (S-SH-5, S-SH-8). "+" still opens the New session dialog and follows the last tab; Lệnh is fixed at the right end, before the window controls. The omnibox is M23-T03.
 - S-GL-4 (M20-T28a): two more rows in Settings › Phím tắt, both unbound by default: back and forward between visited tabs. The four tab-detail rows wait for M23-T03.
 - S-GL-7: the glyphs of S-VI-2; grey while a lost connection reconnects by itself (M20-T10); a guessed state says so in its tooltip (M20-T24).
 - S-CH-1: the header of S-VI-10.

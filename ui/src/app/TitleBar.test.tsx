@@ -22,6 +22,7 @@ test("title_bar_order_logo_tabs_plus_command_window_controls", async () => {
     banner.querySelector(".brand")!,
     within(banner).getByRole("tablist"),
     within(banner).getByRole("button", { name: "Phiên mới" }),
+    banner.querySelector(".tb-fill")!,
     within(banner).getByRole("button", { name: /Lệnh/ }),
     banner.querySelector(".winctl")!,
   ];
@@ -42,10 +43,12 @@ test("bar_order_logo_menu_sidebar_toggle_back_forward_strip_plus_command_control
     within(banner).getByRole("button", { name: /^Tiến tới/ }),
     within(banner).getByRole("tablist"),
     within(banner).getByRole("button", { name: "Phiên mới" }),
+    banner.querySelector(".tb-fill")!,
     within(banner).getByRole("button", { name: /Lệnh/ }),
     banner.querySelector(".winctl")!,
   ];
   for (let i = 1; i < parts.length; i++) expect(follows(parts[i - 1]!, parts[i]!)).toBe(true);
+  expect(banner.querySelector(".tb-command")!.closest(".tooltip-trigger")!.nextElementSibling).toBe(banner.querySelector(".winctl"));
 });
 
 // S-SH-1 (user order 01/12): only the window controls on the right; the needs queue is the status bar's, Settings the sidebar's
