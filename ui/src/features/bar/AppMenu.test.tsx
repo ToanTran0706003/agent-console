@@ -10,7 +10,7 @@ import { AppMenu } from "./AppMenu";
 
 const ids = ["new", "addProject", "split", "open-database", "settings", "reload-window", "quit"];
 // S-SH-8, S-UX-8
- test("menu_lists_the_actions_with_live_key_hints", async () => {
+test("menu_lists_the_actions_with_live_key_hints", async () => {
   const { api } = renderWithApi(<AppMenu />);
   const settings = await api.settingsGet();
   act(() => useSettings.getState().set({ ...settings, shortcuts: { ...settings.shortcuts, bindings: { create: ["Ctrl+Alt+N"], "open-database": [] } } }));
@@ -24,7 +24,7 @@ const ids = ["new", "addProject", "split", "open-database", "settings", "reload-
   expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus();
 });
 // S-SH-8, S-SE-10
- test("menu_quit_runs_the_window_close_flow", () => {
+test("menu_quit_runs_the_window_close_flow", () => {
   const { api } = renderWithApi(<AppMenu />);
   fireEvent.click(screen.getByRole("button", { name: "Menu" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Thoát" }));
@@ -32,7 +32,7 @@ const ids = ["new", "addProject", "split", "open-database", "settings", "reload-
   expect(api.calls.some(call => call.name === "appQuitForce")).toBe(false);
 });
 // S-SH-8: shared metadata feeds the rendered menu and all seven palette search results.
- test("palette_and_menu_read_one_action_list", () => {
+test("palette_and_menu_read_one_action_list", () => {
   renderWithApi(<><AppMenu /><Palette /></>);
   const actions = appActions(t);
   expect(actions.filter(a => a.menuGroup !== undefined).map(a => a.id)).toEqual(ids);

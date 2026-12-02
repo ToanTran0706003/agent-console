@@ -10,12 +10,8 @@ import { openCreateForOpenSession } from "./newSession";
 import { WindowControls } from "./WindowControls";
 import "./titlebar.css";
 
-/**
- * The window has no native frame (`decorations: false`), so this bar is the frame (S-SH-1): the logo, the session tabs
- * (S-SH-4), "+" for a new session, the Command button, empty space, and the window controls. Dragging the bar moves the
- * window: `deep` makes everything in it a handle except buttons (Tauri's drag script skips those), so the tabs and the two
- * buttons keep their clicks and the gaps drag.
- */
+/** S-SH-1: the custom window frame holds the logo, application menu, sidebar/navigation buttons, tabs, Create,
+ * Command and window controls. Tauri's deep drag region skips buttons, leaving the gaps as drag handles. */
 export function TitleBar() {
   const t = useT();
   const setPaletteOpen = useUi(s => s.setPaletteOpen);
