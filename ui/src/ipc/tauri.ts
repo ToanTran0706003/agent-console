@@ -92,6 +92,8 @@ import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
+export const DIRECT_EVENTS = ["window-resync", "ui-ping", "window-visible", "pty-lost", "app://quit-requested", "open-session"] as const;
+
 export class TauriApi implements Api {
   // M13-T16: kept apart from the SSH-key commands.
   sessionSetLimits(id: string, limits: import("../bindings/SessionLimits").SessionLimits): Promise<Session> {
@@ -632,7 +634,7 @@ export class TauriApi implements Api {
 
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     let cancelled = false;
-    if (["window-resync", "ui-ping", "window-visible", "pty-lost", "app://quit-requested", "open-session"].includes(event)) {
+    if (DIRECT_EVENTS.some(direct => direct === event)) {
       const pending = listen<EventPayload[E]>(event, e => {
         if (!cancelled) handler(e.payload);
       });

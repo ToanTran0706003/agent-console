@@ -1,5 +1,19 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { TauriApi } from "./tauri";
+import { DIRECT_EVENTS, TauriApi } from "./tauri";
+
+// S-RS-11
+test("direct_events_match_the_shell_emitters", async () => {
+  const { readFileSync, readdirSync } = await vi.importActual<{
+    readFileSync(path: string, encoding: "utf8"): string;
+    readdirSync(path: string, options: { recursive: true }): string[];
+  }>("node:fs");
+  const { join } = await vi.importActual<{ join(...parts: string[]): string }>("node:path");
+  const root = join("..", "src-tauri", "src");
+  const names = new Set(readdirSync(root, { recursive: true }).filter(path => path.endsWith(".rs"))
+    .flatMap(path => [...readFileSync(join(root, path), "utf8").matchAll(/\.emit\s*\(\s*"([^"]+)"/g)].map(match => match[1]!)));
+  names.delete("window-events");
+  expect([...names].sort()).toEqual([...DIRECT_EVENTS].sort());
+});
 
 const transport = {
   registrations: [] as { name: string; callback: (event: { payload: unknown }) => void; off: import("vitest").Mock<() => void>; resolve: () => void }[],
