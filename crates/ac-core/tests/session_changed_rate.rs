@@ -97,6 +97,19 @@ impl Fixture {
     }
 }
 
+/// Sleeps into the wall clock's next second (at most a second). `ticks` moves the activity window, not the clock
+/// that stamps `updated_at` (`ids::now_rfc3339`, second precision), so without this every card of a test carries the
+/// same `updated_at`, and a card equal to the last one announced is not sent (M24 rank 1b). In real use a card
+/// announced 10 or 30 s earlier has an older `updated_at` than the rows after it.
+fn next_wall_second() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    std::thread::sleep(Duration::from_nanos(
+        1_000_000_000 - u64::from(now.subsec_nanos()) + 5_000_000,
+    ));
+}
+
 // S-GL-14
 #[test]
 fn append_without_card_change_emits_no_session_changed() {
@@ -160,6 +173,7 @@ fn unread_change_always_emits() {
 fn activity_only_change_throttled_30s() {
     let t = Fixture::new();
     t.tool(0); // Establish unread, leaving subsequent appends as activity only.
+    next_wall_second();
     let offset = t.sink.events().len();
     for second in 0..30 {
         t.activity_at(second);
@@ -177,6 +191,7 @@ fn activity_only_change_throttled_30s() {
     );
     t.ticks.store(45, Ordering::Relaxed);
     t.core.sessions.mark_unread(&t.session.id).unwrap();
+    next_wall_second();
     let offset = t.sink.events().len();
     t.activity_at(60);
     assert_eq!(
@@ -193,6 +208,7 @@ fn activity_only_change_throttled_30s() {
 fn skipped_activity_surfaces_with_first_append_after_window() {
     let t = Fixture::new();
     t.tool(0);
+    next_wall_second();
     let offset = t.sink.events().len();
     t.activity_at(10); // within the window: skipped
     assert_eq!(t.changes_since(offset).len(), 0);
