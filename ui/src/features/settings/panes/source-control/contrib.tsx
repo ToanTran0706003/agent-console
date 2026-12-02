@@ -50,7 +50,8 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
   const [draft, setDraft] = useState<Partial<Recipe>>({});
   const [pending, setPending] = useState<Partial<Record<Field, boolean>>>({});
   const [errors, setErrors] = useState<Partial<Record<Field, string | DescribedError>>>({});
-  const inflight = useRef<Partial<Record<Field, string>>>({});
+  /** The newest write of each field, as an object: a write compares its own object with it, so an older one that ends later does not clear it, show its error or end the busy state. */
+  const inflight = useRef<Partial<Record<Field, { text: string }>>>({});
   const textarea = useRef<HTMLTextAreaElement>(null);
   const caretSeen = useRef(false);
   const saved = block.recipes[recipe];
@@ -72,11 +73,14 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
   };
   /** Saves one field; the rest of the block is whatever is stored when the write runs. A refused write keeps the draft and the error, and the next blur or Enter tries again. */
   async function commit(field: Field, text: string) {
-    if (inflight.current[field] === text) return;
-    if (text === saved[field]) { setDraft(old => without(old, field)); return; }
+    const running = inflight.current[field];
+    if (running?.text === text) return;
+    // `saved` is not the last word while a write of this field is in flight (a select can change meanwhile): the stored value chosen again is a change then, queued behind it.
+    if (!running && text === saved[field]) { setDraft(old => without(old, field)); return; }
     const message = problem(field, text);
     if (message) { setErrors(old => ({ ...old, [field]: message })); return; }
-    inflight.current[field] = text;
+    const mine = { text };
+    inflight.current[field] = mine;
     setPending(old => ({ ...old, [field]: true }));
     setErrors(old => ({ ...old, [field]: "" }));
     try {
@@ -86,10 +90,12 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
       });
       setDraft(old => old[field] === text ? without(old, field) : old);
     } catch (e) {
-      setErrors(old => ({ ...old, [field]: describeError(e) }));
+      if (inflight.current[field] === mine) setErrors(old => ({ ...old, [field]: describeError(e) }));
     } finally {
-      if (inflight.current[field] === text) delete inflight.current[field];
-      setPending(old => ({ ...old, [field]: false }));
+      if (inflight.current[field] === mine) {
+        delete inflight.current[field];
+        setPending(old => ({ ...old, [field]: false }));
+      }
     }
   }
   const onEnter = (field: Field, allowNewLine: boolean) => (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {

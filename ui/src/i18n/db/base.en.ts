@@ -29,7 +29,7 @@ export default {
   "db.closeTab": "Close {name}",
   "db.readonly": "Read-only",
   "db.write": "WRITE",
-  "db.choose": "Select a table in the tree to view its structure",
+  "db.choose": "Select a table in the tree",
   "db.query.new": "New query",
   "db.query.name": "Query {number}",
   "db.query.rename": "Rename query",

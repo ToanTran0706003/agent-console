@@ -2,51 +2,25 @@
 .titlebar {
   grid-column: 1 / -1;
   grid-row: 1;
-  display: grid;
-  grid-template-columns: 1fr minmax(0, 460px) 1fr;
-  align-items: center;
-  column-gap: 8px;
+  display: flex;
+  align-items: stretch;
   height: 40px;
   background: var(--chrome);
   border-bottom: 1px solid var(--border);
   user-select: none;
 }
-.brand {
-  justify-self: start;
-  margin-left: 16px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 16px;
-  font-weight: 600;
-  white-space: nowrap;
-}
+/* S-SH-1: the logo glyph alone; the name stays in the window title. */
+.brand { display: flex; flex: none; align-items: center; margin: 0 8px 0 16px; }
 .brand .logo { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm); background: var(--hover-fill); color: var(--selection-mark); font: 600 18px/18px var(--font-mono); }
-.gsearch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  min-width: 0;
-  padding: 0 8px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--input);
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 16px;
-  text-align: left;
-  cursor: pointer;
-  transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard);
-}
-.gsearch:hover { background: var(--hover-fill); }
-.gsearch:active { background: var(--active-fill); }
-.gsearch .gtext { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
-.gsearch kbd { flex: none; margin-left: auto; }
-.tb-right { justify-self: end; align-self: stretch; display: flex; align-items: center; gap: 8px; }
-.winctl { align-self: stretch; display: flex; }
+/* Tooltip wraps "+" and Command in a span: that span is the flex item, and it centres its button. */
+.titlebar > .tooltip-trigger { display: flex; flex: none; align-items: center; }
+.tb-new { margin-left: 4px; }
+.tb-command { margin: 0 8px 0 4px; gap: 6px; color: var(--muted-foreground); }
+/* The literal Ctrl+K hint shows from 1100 px; narrower, the tooltip names the key. */
+@media (max-width: 1099px) { .tb-command kbd { display: none; } }
+/* What is left of the bar: empty, so it still drags. */
+.tb-fill { flex: 1 1 0; min-width: 16px; }
+.winctl { align-self: stretch; display: flex; flex: none; }
 /* The 40 px title bar and 48 px Settings header stretch the same controls. */
 .winbtn {
   display: grid;
