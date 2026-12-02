@@ -438,7 +438,8 @@ test("trigger_primitive_and_full_row_title", async () => {
   const button = screen.getByRole("button", { name: "3 cần bạn" });
   expect(button).toHaveClass("btn", "btn-ghost", "btn-sm", "needs-trigger");
   expect(css).toContain("font-variant-numeric: tabular-nums");
-  expect(css).toContain("height: var(--h-field-compact)");
+  // S-VI-6: the queue trigger is the chrome's compact needs-you pill.
+  expect(css).toMatch(/\.needs-trigger\s*\{[^}]*height:\s*20px/);
   await openQueue(view);
   const row = current();
   const session = view.api.sessions.find(s => s.id === "s-perm")!;

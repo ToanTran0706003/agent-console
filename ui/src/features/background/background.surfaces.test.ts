@@ -3,6 +3,15 @@ import { surfaces } from "./surfaces";
 import css from "./background.css?raw";
 
 const sheets = import.meta.glob("../../**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+// S-BG-4, S-VI-19: wallpaper does not flatten the raised selected tab or the sheet's rounded corner.
+it("wallpaper_preserves_raised_tabs_and_the_sheet_corner", () => {
+  for (const selector of [".session-tab.selected", ".session-tab.selected .session-tab-close"]) {
+    expect(surfaces.opaque).toContain(selector);
+    expect(surfaces.canvas).not.toContain(selector);
+  }
+  expect(css).not.toMatch(/border(?:-top-left)?-radius:\s*0/);
+});
 function unclassified(css: string) {
   return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter(([, , body]) => /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--(?:background|sidebar|card)\)\s*(?:!important\s*)?(?:;|$)/.test(body!))

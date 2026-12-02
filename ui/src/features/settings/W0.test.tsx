@@ -17,8 +17,17 @@ import { useSettings } from "../../state/settings";
 import css from "./settings.css?raw";
 import primitiveCss from "../../ui/primitives.css?raw";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
+import { Segmented } from "./primitives/Segmented";
 
 beforeEach(() => setLanguage("en"));
+
+// S-VI-19: the Settings radio control reuses the shared raised segmented surface.
+it("settings_radio_reuses_the_segmented_primitive", () => {
+  renderWithApi(<Segmented label="Density" value="one" options={[{ value: "one", label: "One" }, { value: "two", label: "Two" }]} onChange={() => {}} />);
+  expect(screen.getByRole("radiogroup", { name: "Density" })).toHaveClass("settings-segmented", "segmented");
+  expect(screen.getByRole("radio", { name: "One" })).toHaveAttribute("aria-checked", "true");
+  expect(css).not.toMatch(/\.settings-segmented\s*\{/);
+});
 
 // S-SE-2
 it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips or a selected marker", async () => {
