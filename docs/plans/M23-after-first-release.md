@@ -128,3 +128,11 @@
 - iTerm2's tmux integration (windows as native tabs, control mode), and attaching in Zellij and WezTerm.
 - Here the user's sessions open in one click from Ctrl K, nothing on their server changes, and the frame keeps one
   line.
+
+---
+
+### Task M23-T03 (U+R): Tab details (moved from M20-T28)
+
+Phần sau bản 0.3.0 theo CEO DECISION 02/12/2026 12:52; phần UI của thanh là M20-T28a.
+Thiết kế, Interfaces, tệp và test giữ tại Task M20-T28 trong [M20-new-look.md](M20-new-look.md).
+Phạm vi: pinned trong Rust, menu tab, ghim, kéo đổi thứ tự, đóng nhiều tab với bulk Sleep dùng chung, ô tìm + và bốn dòng phím còn lại.
