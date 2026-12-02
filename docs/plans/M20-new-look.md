@@ -2641,6 +2641,7 @@ into `(session_id, tab_id, kind)`, so this task adds its one column (`pinned`) t
 1. **The bar**, left to right: logo | ··· | sidebar toggle | back | forward | strip | "+" | Command | empty space (drags) | window controls. At 960 px the strip still has about 500 px (four tabs at 120 px); nothing else moves.
 2. **Sidebar toggle.** An icon button (a new `sidebar` glyph in `Icon.tsx`) that does what Ctrl B does (`setSidebarCollapsed(!sidebarIsCollapsed)`, the narrow-window overlay rule included). `aria-pressed` = the sidebar is shown;
    the name is the existing `sidebar.collapse` / `sidebar.expand` text; its tooltip names the live Ctrl B binding (S-UX-8). The sidebar footer's own button stays.
+   > NOTE (CEO review T28a r1, 02/12/2026): the toggle's name is fixed, `palette.toggleSidebar`; `aria-pressed` carries the state (APG toggle button).
 3. **Back / forward.** `state/nav.ts`: `history` (session ids, no two equal neighbours, at most 50) and a cursor. Every `openSession` that is not itself a back / forward step pushes its session and drops the forward entries.
    Back and forward show the previous / next entry whose **tab is still open and whose session still exists**; the others are skipped and dropped. The buttons are disabled at the ends and their tooltips name the target ("Quay lại: <title>").
    The history is **not** saved across a launch. The mouse's back and forward buttons do the same anywhere in the window except over a terminal. No default keys (Alt+Arrows belong to the shell and the composer); two unbound rows in Settings › Phím tắt.

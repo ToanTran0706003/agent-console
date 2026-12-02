@@ -14,13 +14,17 @@ import { SidebarToggle } from "./SidebarToggle";
 test("sidebar_toggle_does_what_ctrl_b_does", () => {
   useUi.setState({ view: "chat", sidebarCollapsed: false, sidebarNarrow: false, sidebarPinnedOpen: false });
   renderWithApi(<SidebarToggle />);
-  const toggle = screen.getByRole("button", { name: "Thu gọn" });
+  const toggle = screen.getByRole("button", { name: "Ẩn / hiện thanh bên" });
   expect(toggle).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(toggle);
   expect(sidebarIsCollapsed(useUi.getState())).toBe(true);
+  expect(toggle).toHaveAccessibleName("Ẩn / hiện thanh bên");
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
   act(() => useUi.setState({ sidebarNarrow: true, sidebarPinnedOpen: false }));
-  fireEvent.click(screen.getByRole("button", { name: "Mở rộng" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ẩn / hiện thanh bên" }));
   expect(sidebarIsCollapsed(useUi.getState())).toBe(false);
+  expect(toggle).toHaveAccessibleName("Ẩn / hiện thanh bên");
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
 });
 
 function Navigation() {

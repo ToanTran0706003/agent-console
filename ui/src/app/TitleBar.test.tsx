@@ -37,7 +37,7 @@ test("bar_order_logo_menu_sidebar_toggle_back_forward_strip_plus_command_control
   const parts = [
     banner.querySelector(".brand")!,
     within(banner).getByRole("button", { name: "Menu" }),
-    within(banner).getByRole("button", { name: /^(Thu gọn|Mở rộng)$/ }),
+    within(banner).getByRole("button", { name: "Ẩn / hiện thanh bên" }),
     within(banner).getByRole("button", { name: /^Quay lại/ }),
     within(banner).getByRole("button", { name: /^Tiến tới/ }),
     within(banner).getByRole("tablist"),
