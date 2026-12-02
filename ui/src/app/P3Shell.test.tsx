@@ -76,6 +76,17 @@ test("main_is_a_sheet_with_a_rounded_corner", () => {
   expect(layout).toContain("top: 88px");
 });
 
+// S-VI-3, S-VI-19: 500 belongs to the shared primary/selected-segment primitives.
+test("chrome_uses_regular_type_and_data_metadata", () => {
+  for (const css of [sidebar, cards, tabs, statusbar, needs, palette, settings]) {
+    expect(css).not.toMatch(/font-weight:\s*500\b|font:\s*500\b/);
+  }
+  for (const selector of ["session-time", "wbr"]) {
+    expect(cards).toMatch(new RegExp(`\\.${selector}\\s*\\{[^}]*font-family:\\s*var\\(--font-data\\)`));
+    expect(cards).toMatch(new RegExp(`\\.${selector}\\s*\\{[^}]*font-variant-numeric:\\s*tabular-nums`));
+  }
+});
+
 // S-SH-1, S-GL-1: D4 moves language to Settings and the palette.
 test("P3 titlebar removes language buttons and palette names the target language", async () => {
   const { user, api } = renderWithApi(<App />);
