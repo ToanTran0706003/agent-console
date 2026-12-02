@@ -1,0 +1,416 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "pairing-code",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 1
+    },
+    {
+      "name": "environment",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 1
+    },
+    {
+      "name": "help",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 2
+    },
+    {
+      "name": "json",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 2
+    },
+    {
+      "name": "accept-changed-state",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 5
+    },
+    {
+      "name": "activate",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 6
+    },
+    {
+      "name": "agent-wait",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 7
+    },
+    {
+      "name": "all",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 8
+    },
+    {
+      "name": "allow-failed-archive-hook",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 9
+    },
+    {
+      "name": "allow-public",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 10
+    },
+    {
+      "name": "allow-system-shortcut",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 11
+    },
+    {
+      "name": "annotate",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 12
+    },
+    {
+      "name": "attachments",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 13
+    },
+    {
+      "name": "check",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 14
+    },
+    {
+      "name": "children",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 15
+    },
+    {
+      "name": "comments",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 16
+    },
+    {
+      "name": "compact",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 17
+    },
+    {
+      "name": "connect",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 18
+    },
+    {
+      "name": "current",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 19
+    },
+    {
+      "name": "current-json",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 20
+    },
+    {
+      "name": "current-sqlite",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 21
+    },
+    {
+      "name": "debug",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 22
+    },
+    {
+      "name": "delete-branch",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 23
+    },
+    {
+      "name": "delta",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 24
+    },
+    {
+      "name": "dry-run",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 25
+    },
+    {
+      "name": "enter",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 26
+    },
+    {
+      "name": "focus",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 27
+    },
+    {
+      "name": "grant-desktop-control",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 28
+    },
+    {
+      "name": "force",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 29
+    },
+    {
+      "name": "fresh",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 30
+    },
+    {
+      "name": "full",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 31
+    },
+    {
+      "name": "full-tree",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 32
+    },
+    {
+      "name": "help",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 33
+    },
+    {
+      "name": "if-changed",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 34
+    },
+    {
+      "name": "inject",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 35
+    },
+    {
+      "name": "include-archived",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 36
+    },
+    {
+      "name": "include-remote",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 37
+    },
+    {
+      "name": "include-visual-layouts",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 38
+    },
+    {
+      "name": "index-status",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 39
+    },
+    {
+      "name": "interactive",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 40
+    },
+    {
+      "name": "interrupt",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 41
+    },
+    {
+      "name": "join",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 42
+    },
+    {
+      "name": "keep-open",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 43
+    },
+    {
+      "name": "json",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 44
+    },
+    {
+      "name": "latest-json",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 45
+    },
+    {
+      "name": "local",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 46
+    },
+    {
+      "name": "messages",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 47
+    },
+    {
+      "name": "me",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 48
+    },
+    {
+      "name": "mobile",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 49
+    },
+    {
+      "name": "mobile-pairing",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 50
+    },
+    {
+      "name": "no-pairing",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 51
+    },
+    {
+      "name": "screen",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 52
+    },
+    {
+      "name": "parent-current",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 53
+    },
+    {
+      "name": "provision",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 54
+    },
+    {
+      "name": "ready",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 55
+    },
+    {
+      "name": "recipe-json",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 56
+    },
+    {
+      "name": "refuse-public",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 57
+    },
+    {
+      "name": "reclaim-stale-lock",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 58
+    },
+    {
+      "name": "references",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 59
+    },
+    {
+      "name": "relations",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 60
+    },
+    {
+      "name": "relay",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 61
+    },
+    {
+      "name": "remove",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 62
+    },
+    {
+      "name": "removed",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 63
+    },
+    {
+      "name": "reinstall",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 64
+    },
+    {
+      "name": "restore-window",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 65
+    },
+    {
+      "name": "return-preamble",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 66
+    },
+    {
+      "name": "rotate",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 67
+    },
+    {
+      "name": "run-hooks",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 68
+    },
+    {
+      "name": "run-setup",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 69
+    },
+    {
+      "name": "show-profile",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 70
+    },
+    {
+      "name": "staged",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 71
+    },
+    {
+      "name": "supervise",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 72
+    },
+    {
+      "name": "switch",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 73
+    },
+    {
+      "name": "tab",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 74
+    },
+    {
+      "name": "takeover-legacy",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 75
+    },
+    {
+      "name": "tasks",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 76
+    },
+    {
+      "name": "text-stdin",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 77
+    },
+    {
+      "name": "unread",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 78
+    },
+    {
+      "name": "urls",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 79
+    },
+    {
+      "name": "value-stdin",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 80
+    },
+    {
+      "name": "wait",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 81
+    },
+    {
+      "name": "yes",
+      "path": "src/shared/cli/cli-argument-boundary.ts",
+      "line": 82
+    }
+  ]
+}

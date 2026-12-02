@@ -1,0 +1,6661 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "ui_strings",
+  "count": 1663,
+  "rows": [
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 5
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 6
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 7
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 8
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 9
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 10
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 11
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 12
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 13
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 14
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 15
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 16
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 17
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 18
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 19
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 20
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 21
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 22
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 23
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 24
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 25
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 26
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 27
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 28
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 29
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 30
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 31
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 32
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 33
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 34
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 35
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 36
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 37
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 38
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 39
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 40
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 41
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 42
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 43
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 44
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 45
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 46
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 47
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 48
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 49
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 50
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 51
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 52
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 53
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 54
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 55
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 56
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 57
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 58
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 59
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 60
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 61
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 62
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 63
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 64
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 65
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 66
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 67
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 68
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 69
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 70
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 71
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 72
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 73
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 74
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 75
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 76
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 77
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 78
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 79
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 80
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 81
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 82
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 83
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 84
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 85
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 86
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 87
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 88
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 89
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 90
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 91
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 92
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 93
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 94
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 95
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 96
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 97
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 98
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 99
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 100
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 101
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 102
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 103
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 104
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 105
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 106
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 107
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 108
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 109
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 110
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 111
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 112
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 113
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 114
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 115
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 116
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 117
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 118
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 119
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 120
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 121
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 122
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 123
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 124
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 125
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 126
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 127
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 128
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 129
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 130
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 131
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 132
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 133
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 134
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 135
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 136
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 137
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 138
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 139
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 140
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 141
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 142
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 143
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 144
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 145
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 146
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 147
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 148
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 149
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 150
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 151
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 152
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 153
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 154
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 155
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 156
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 157
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 158
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 159
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 160
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 161
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 162
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 163
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 164
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 165
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 166
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 167
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 168
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 169
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 170
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 171
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 172
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 173
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 174
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 175
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 176
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 177
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 178
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 179
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 180
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 181
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 182
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 183
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 184
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 185
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 186
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 187
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 188
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 189
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 190
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 191
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 192
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 193
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 194
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 195
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 196
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 197
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 198
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 199
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 200
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 201
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 202
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 203
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 204
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 205
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 206
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 207
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 208
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 209
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 210
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 211
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 212
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 213
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 214
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 215
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 216
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 217
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 218
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 219
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 220
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 221
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 222
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 223
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 224
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 225
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 226
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 227
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 228
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 229
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 230
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 231
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 232
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 233
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 234
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 235
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 236
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 237
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 238
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 239
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 240
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 241
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 242
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 243
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 244
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 245
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 246
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 247
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 248
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 249
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 250
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 251
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 252
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 253
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 254
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 255
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 256
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 257
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 258
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 259
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 260
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 261
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 262
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 263
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 264
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 265
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 266
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 267
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 268
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 269
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 270
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 271
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 272
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 273
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 274
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 275
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 276
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 277
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 278
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 279
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 280
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 281
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 282
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 283
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 284
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 285
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 286
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 287
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 288
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 289
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 290
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 291
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 292
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 293
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 294
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 295
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 296
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 297
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 298
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 299
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 300
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 301
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 302
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 303
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 304
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 305
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 306
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 307
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 308
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 309
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 310
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 311
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 312
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 313
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 314
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 315
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 316
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 317
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 318
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 319
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 320
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 321
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 322
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 323
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 324
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 325
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 326
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 327
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 328
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 329
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 330
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 331
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 332
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 333
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 334
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 335
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 336
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 337
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 338
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 339
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 340
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 341
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 342
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 343
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 344
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 345
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 346
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 347
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 348
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 349
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 350
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 351
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 352
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 353
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 354
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 355
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 356
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 357
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 358
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 359
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 360
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 361
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 362
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 363
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 364
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 365
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 366
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 367
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 368
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 369
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 370
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 371
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 372
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 373
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 374
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 375
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 376
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 377
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 378
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 379
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 380
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 381
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 382
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 383
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 384
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 385
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 386
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 387
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 388
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 389
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 390
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 391
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 392
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 393
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 394
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 395
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 396
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 397
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 398
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 399
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 400
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 401
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 402
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 403
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 404
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 405
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 406
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 407
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 408
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 409
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 410
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 411
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 412
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 413
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 414
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 415
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 416
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 417
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 418
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 419
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 420
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 421
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 422
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 423
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 424
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 425
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 426
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 427
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 428
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 429
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 430
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 431
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 432
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 433
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 434
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 435
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 436
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 437
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 438
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 439
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 440
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 441
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 442
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 443
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 444
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 445
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 446
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 447
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 448
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 449
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 450
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 451
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 452
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 453
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 454
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 455
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 456
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 457
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 458
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 459
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 460
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 461
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 462
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 463
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 464
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 465
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 466
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 467
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 468
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 469
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 470
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 471
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 472
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 473
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 474
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 475
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 476
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 477
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 478
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 479
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 480
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 481
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 482
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 483
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 484
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 485
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 486
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 487
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 488
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 489
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 490
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 491
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 492
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 493
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 494
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 495
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 496
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 497
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 498
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 499
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 500
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 501
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 502
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 503
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 504
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 505
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 506
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 507
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 508
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 509
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 510
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 511
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 512
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 513
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 514
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 515
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 516
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 517
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 518
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 519
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 520
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 521
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 522
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 523
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 524
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 525
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 526
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 527
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 529
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 530
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 531
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 532
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 533
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 534
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 535
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 536
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 537
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 538
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 539
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 540
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 541
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 542
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 544
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 545
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 546
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 547
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 548
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 549
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 550
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 551
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 552
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 553
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 554
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 555
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 556
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 557
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 558
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 559
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 560
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 561
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 562
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 563
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 564
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 565
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 566
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 567
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 568
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 569
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 570
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 571
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 572
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 573
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 574
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 575
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 576
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 577
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 578
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 579
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 580
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 581
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 582
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 583
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 584
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 585
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 586
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 587
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 588
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 590
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 591
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 592
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 593
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 595
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 596
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 597
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 598
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 599
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 600
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 601
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 602
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 603
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 604
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 605
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 606
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 607
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 608
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 609
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 610
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 611
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 613
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 614
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 615
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 616
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 617
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 618
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 619
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 620
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 621
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 622
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 623
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 624
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 625
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 626
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 627
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 628
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 629
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 630
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 633
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 634
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 635
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 636
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 637
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 639
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 640
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 641
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 642
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 643
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 644
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 645
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 646
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 647
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 648
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 649
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 650
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 651
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 652
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 653
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 654
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 655
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 656
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 657
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 658
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 659
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 660
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 661
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 662
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 663
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 664
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 665
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 667
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 668
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 669
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 670
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 671
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 672
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 673
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 674
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 675
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 676
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 677
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 678
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 679
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 680
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 681
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 682
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 683
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 684
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 685
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 686
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 687
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 688
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 689
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 690
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 691
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 692
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 693
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 694
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 695
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 696
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 697
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 699
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 700
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 701
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 702
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 703
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 704
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 705
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 706
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 707
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 708
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 710
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 711
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 712
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 713
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 714
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 716
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 717
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 718
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 719
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 720
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 721
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 722
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 723
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 724
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 725
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 726
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 727
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 728
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 729
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 730
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 732
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 733
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 734
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 736
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 737
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 739
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 740
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 742
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 743
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 745
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 746
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 747
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 748
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 749
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 750
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 751
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 752
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 753
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 754
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 755
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 756
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 757
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 758
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 760
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 761
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 763
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 764
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 765
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 766
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 767
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 768
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 769
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 770
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 771
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 772
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 773
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 774
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 775
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 776
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 777
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 778
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 779
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 780
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 781
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 782
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 783
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 784
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 785
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 786
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 787
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 788
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 789
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 790
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 791
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 794
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 795
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 798
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 799
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 800
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 801
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 802
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 803
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 804
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 806
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 807
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 808
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 809
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 810
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 811
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 812
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 813
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 814
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 815
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 816
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 817
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 818
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 819
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 820
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 821
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 822
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 823
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 824
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 825
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 826
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 827
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 828
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 829
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 830
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 831
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 832
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 833
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 834
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 835
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 836
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 838
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 839
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 840
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 841
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 842
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 843
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 844
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 845
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 846
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 847
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 848
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 849
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 850
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 851
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 852
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 853
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 854
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 855
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 856
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 857
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 859
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 860
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 861
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 862
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 863
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 864
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 865
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 867
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 868
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 869
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 870
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 871
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 872
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 873
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 874
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 875
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 877
+    },
+    {
+      "path": "ui/src/i18n/en.ts",
+      "line": 878
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 6
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 7
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 8
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 9
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 10
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 11
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 12
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 13
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 14
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 15
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 16
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 17
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 18
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 19
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 20
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 21
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 22
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 23
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 24
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 25
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 26
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 27
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 28
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 29
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 30
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 31
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 32
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 33
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 34
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 35
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 36
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 37
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 38
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 39
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 40
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 41
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 42
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 43
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 44
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 45
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 46
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 47
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 48
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 49
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 50
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 51
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 52
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 53
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 54
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 55
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 56
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 57
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 58
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 59
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 60
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 61
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 62
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 63
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 64
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 65
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 66
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 67
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 68
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 69
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 70
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 71
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 72
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 73
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 74
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 75
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 76
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 77
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 78
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 79
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 80
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 81
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 82
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 83
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 84
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 85
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 86
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 87
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 88
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 89
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 90
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 91
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 92
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 93
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 94
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 95
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 96
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 97
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 98
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 99
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 100
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 101
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 102
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 103
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 104
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 105
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 106
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 107
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 108
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 109
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 110
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 111
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 112
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 113
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 114
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 115
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 116
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 117
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 118
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 119
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 120
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 121
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 122
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 123
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 124
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 125
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 126
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 127
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 128
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 129
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 130
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 131
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 132
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 133
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 134
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 135
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 136
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 137
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 138
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 139
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 140
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 141
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 142
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 143
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 144
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 145
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 146
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 147
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 148
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 149
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 150
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 151
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 152
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 153
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 154
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 155
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 156
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 157
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 158
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 159
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 160
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 161
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 162
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 163
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 164
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 165
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 166
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 167
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 168
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 169
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 170
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 171
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 172
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 173
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 174
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 175
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 176
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 177
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 178
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 179
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 180
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 181
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 182
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 183
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 184
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 185
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 186
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 187
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 188
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 189
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 190
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 191
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 192
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 193
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 194
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 195
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 196
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 197
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 198
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 199
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 200
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 201
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 202
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 203
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 204
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 205
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 206
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 207
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 208
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 209
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 210
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 211
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 212
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 213
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 214
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 215
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 216
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 217
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 218
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 219
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 220
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 221
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 222
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 223
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 224
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 225
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 226
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 227
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 228
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 229
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 230
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 231
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 232
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 233
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 234
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 235
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 236
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 237
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 238
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 239
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 240
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 241
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 242
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 243
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 244
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 245
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 246
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 247
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 248
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 249
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 250
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 251
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 252
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 253
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 254
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 255
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 256
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 257
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 258
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 259
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 260
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 261
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 262
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 263
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 264
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 265
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 266
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 267
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 268
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 269
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 270
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 271
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 272
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 273
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 274
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 275
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 276
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 277
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 278
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 279
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 280
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 281
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 282
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 283
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 284
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 285
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 286
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 287
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 288
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 289
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 290
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 291
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 292
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 293
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 294
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 295
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 296
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 297
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 298
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 299
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 300
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 301
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 302
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 303
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 304
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 305
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 306
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 307
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 308
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 309
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 310
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 311
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 312
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 313
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 314
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 315
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 316
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 317
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 318
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 319
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 320
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 321
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 322
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 323
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 324
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 325
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 326
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 327
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 328
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 329
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 330
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 331
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 332
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 333
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 334
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 335
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 336
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 337
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 338
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 339
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 340
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 341
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 342
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 343
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 344
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 345
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 346
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 347
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 348
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 349
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 350
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 351
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 352
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 353
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 354
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 355
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 356
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 357
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 358
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 359
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 360
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 361
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 362
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 363
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 364
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 365
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 366
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 367
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 368
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 369
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 370
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 371
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 372
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 373
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 374
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 375
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 376
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 377
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 378
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 379
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 380
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 381
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 382
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 383
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 384
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 385
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 386
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 387
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 388
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 389
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 390
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 391
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 392
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 393
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 394
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 395
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 396
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 397
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 398
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 399
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 400
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 401
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 402
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 403
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 404
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 405
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 406
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 407
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 408
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 409
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 410
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 411
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 412
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 413
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 414
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 415
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 416
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 417
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 418
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 419
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 420
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 421
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 422
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 423
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 424
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 425
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 426
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 427
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 428
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 429
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 430
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 431
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 432
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 433
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 434
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 435
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 436
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 437
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 438
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 439
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 440
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 441
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 442
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 443
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 444
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 445
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 446
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 447
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 448
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 449
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 450
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 451
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 452
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 453
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 454
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 455
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 456
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 457
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 458
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 459
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 460
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 461
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 462
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 463
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 464
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 465
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 466
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 467
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 468
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 469
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 470
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 471
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 472
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 473
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 474
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 475
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 476
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 477
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 478
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 479
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 480
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 481
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 482
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 483
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 484
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 485
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 486
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 487
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 488
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 489
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 490
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 491
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 492
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 493
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 494
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 495
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 496
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 497
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 498
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 499
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 500
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 501
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 502
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 503
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 504
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 505
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 506
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 507
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 508
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 509
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 511
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 512
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 513
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 514
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 515
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 516
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 517
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 518
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 519
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 520
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 521
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 522
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 523
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 524
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 526
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 527
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 528
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 529
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 530
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 531
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 532
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 533
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 534
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 535
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 536
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 537
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 538
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 539
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 540
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 541
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 542
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 543
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 544
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 545
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 546
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 547
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 548
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 549
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 550
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 551
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 552
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 553
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 554
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 555
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 556
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 557
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 558
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 559
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 560
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 561
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 562
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 563
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 564
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 565
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 566
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 567
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 568
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 569
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 570
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 572
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 573
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 574
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 575
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 577
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 578
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 579
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 580
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 581
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 582
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 583
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 584
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 585
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 586
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 587
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 588
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 589
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 590
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 591
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 592
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 593
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 595
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 596
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 597
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 598
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 599
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 600
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 601
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 602
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 603
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 604
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 605
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 606
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 607
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 608
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 609
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 610
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 611
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 612
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 615
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 616
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 617
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 618
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 619
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 621
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 622
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 623
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 624
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 625
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 626
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 627
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 628
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 629
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 630
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 631
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 632
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 633
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 634
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 635
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 636
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 637
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 638
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 639
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 640
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 641
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 642
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 643
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 644
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 645
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 646
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 647
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 649
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 650
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 651
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 652
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 653
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 654
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 655
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 656
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 657
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 658
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 659
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 660
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 661
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 662
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 663
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 664
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 665
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 666
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 667
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 668
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 669
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 670
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 671
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 672
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 673
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 674
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 675
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 676
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 677
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 678
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 679
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 681
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 682
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 683
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 684
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 685
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 686
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 687
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 688
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 689
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 690
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 692
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 693
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 694
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 695
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 697
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 698
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 699
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 700
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 701
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 702
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 703
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 704
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 705
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 706
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 707
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 708
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 709
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 710
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 711
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 713
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 714
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 715
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 717
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 718
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 720
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 721
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 723
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 724
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 726
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 727
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 728
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 729
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 730
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 731
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 732
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 733
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 734
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 735
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 736
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 737
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 738
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 739
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 741
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 742
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 744
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 745
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 746
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 747
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 748
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 749
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 750
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 751
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 752
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 753
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 754
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 755
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 756
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 757
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 758
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 759
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 760
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 761
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 762
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 763
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 764
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 765
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 766
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 767
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 768
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 769
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 770
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 771
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 772
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 775
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 776
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 779
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 780
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 781
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 782
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 783
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 785
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 786
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 787
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 788
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 789
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 790
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 791
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 792
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 793
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 794
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 795
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 796
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 797
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 798
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 799
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 800
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 801
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 802
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 803
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 804
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 805
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 806
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 807
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 808
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 809
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 810
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 811
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 812
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 813
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 814
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 816
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 817
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 818
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 819
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 820
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 821
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 822
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 823
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 824
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 825
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 826
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 827
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 828
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 829
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 830
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 831
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 832
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 833
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 834
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 836
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 837
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 838
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 839
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 840
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 841
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 843
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 844
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 845
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 846
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 847
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 849
+    },
+    {
+      "path": "ui/src/i18n/vi.ts",
+      "line": 850
+    }
+  ]
+}

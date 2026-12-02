@@ -1,0 +1,314 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "report": "reports/07_termplex_audit.md",
+  "negative_search": "data/negative_findings.json",
+  "rows": [
+    {
+      "sid": "S01",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Kiến trúc desktop",
+      "path": "src-tauri/src/main.rs:24-100",
+      "symbol": "main",
+      "observation": "Tauri Windows shell, React/Zustand, Rust Core và SQLite trên local desktop"
+    },
+    {
+      "sid": "S01",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Event transport",
+      "path": "src-tauri/src/bridge.rs:30-83",
+      "symbol": "Coalescing",
+      "observation": "Session events có queue, batching và resync, PTY đi riêng bằng channel"
+    },
+    {
+      "sid": "S02",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Project/repo/host",
+      "path": "crates/ac-core/src/projects.rs:80-125",
+      "symbol": "ProjectService::scan_folder",
+      "observation": "Repo/folder/group và chọn host mapping, clone/init repo"
+    },
+    {
+      "sid": "S03",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Worktree riêng",
+      "path": "crates/ac-core/src/sessions/mod.rs:629-733",
+      "symbol": "SessionService::create_inner",
+      "observation": "Chọn ref, pin base, tạo worktree/branch hoặc direct/folder cwd"
+    },
+    {
+      "sid": "S03",
+      "evidence_label": "VERIFIED",
+      "verification": "TEST",
+      "capability": "Orphan worktree local",
+      "path": "crates/ac-core/src/sessions/mod.rs:701-825",
+      "symbol": "SessionService::create_inner",
+      "observation": "SQL insert bị ép thất bại, worktree Git tăng 1, hai bảng DB trống"
+    },
+    {
+      "sid": "S04",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Providers",
+      "path": "crates/ac-core/src/agents/mod.rs:101-151",
+      "symbol": "spawn_agent",
+      "observation": "Claude stream JSON và Codex app-server, Blank shell"
+    },
+    {
+      "sid": "S05",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Idle Chat sleep",
+      "path": "crates/ac-core/src/sessions/hooks/lifecycle.rs:277-350",
+      "symbol": "idle sleep",
+      "observation": "Bật theo setting và tuổi state, stop child, wake qua ref đã lưu, loại terminal thường"
+    },
+    {
+      "sid": "S05",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Team idle",
+      "path": "crates/ac-core/src/team/mod.rs:2583-2678",
+      "symbol": "worker idle sleep",
+      "observation": "Worker team có policy idle riêng cho Chat/Terminal, lead gửi có thể wake"
+    },
+    {
+      "sid": "S06",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "PTY",
+      "path": "crates/ac-core/src/pty.rs:605-862",
+      "symbol": "PtyManager",
+      "observation": "Native PTY + xterm và remote tmux; writer/replay/ack theo subscriber"
+    },
+    {
+      "sid": "S07",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Chat",
+      "path": "ui/src/features/chat/ChatView.tsx:32-127",
+      "symbol": "ChatView",
+      "observation": "Transcript, composer, markdown/tools, permissions, attachments và queue"
+    },
+    {
+      "sid": "S07",
+      "evidence_label": "INFERRED",
+      "verification": "STATIC",
+      "capability": "Mode cố định theo session",
+      "path": "crates/ac-core/src/model.rs:646-659",
+      "symbol": "SessionPatch",
+      "observation": "Patch không có mode, switch agent chuyển provider trong Chat, không thấy chuyển sang raw terminal cùng session"
+    },
+    {
+      "sid": "S08",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Permissions",
+      "path": "crates/ac-core/src/sessions/runtime_chat/asks.rs:23-179",
+      "symbol": "PendingAsk",
+      "observation": "Map per session/request, quyết định typed, deadline và audit transcript"
+    },
+    {
+      "sid": "S09",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Restart",
+      "path": "crates/ac-core/src/sessions/hooks/lifecycle.rs:93-249",
+      "symbol": "recover_after_restart_with_boot_marker",
+      "observation": "DB giữ transcript/ref, close asks, boot resume chọn Chat, local terminal cũ Exited"
+    },
+    {
+      "sid": "S10",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Source control",
+      "path": "ui/src/features/changes/ChangesView.tsx:23-98",
+      "symbol": "ChangesView",
+      "observation": "Status/diff, stage/unstage/discard theo file và commit staged, safeguard path ở Core"
+    },
+    {
+      "sid": "S11",
+      "evidence_label": "INFERRED",
+      "verification": "STATIC",
+      "capability": "Inline review/editor",
+      "path": "ui/src/features/files/FilePage.tsx:146-163",
+      "symbol": "FilePage",
+      "observation": "Chỉ thấy đọc file và editor ngoài, review annotate/remap chưa có trong source path đã duyệt"
+    },
+    {
+      "sid": "S12",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Attention",
+      "path": "src-tauri/src/notify.rs:24-171",
+      "symbol": "NotifySink",
+      "observation": "Needs queue/lost, focused suppression, toast/bell và rate limit"
+    },
+    {
+      "sid": "S13",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Teams",
+      "path": "crates/ac-core/src/team/mcp.rs:151-222",
+      "symbol": "MCP tools",
+      "observation": "Lead tạo worker, send/wait/status, capacity/budget, MCP HTTP loopback"
+    },
+    {
+      "sid": "S13",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Meeting",
+      "path": "crates/ac-core/src/meeting/moderator.rs:53-108",
+      "symbol": "moderator",
+      "observation": "Các lượt độc lập, evidence và minutes"
+    },
+    {
+      "sid": "S14",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Accounts",
+      "path": "crates/ac-core/src/accounts.rs:65-187",
+      "symbol": "AccountService",
+      "observation": "Multi profile provider, CLI auth/login, session account switch, Orca profile import"
+    },
+    {
+      "sid": "S14",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Usage",
+      "path": "crates/ac-core/src/usage_analytics.rs:164-262",
+      "symbol": "UsageAnalytics::stats",
+      "observation": "Quota snapshots, opt-in usage local JSONL theo project/model"
+    },
+    {
+      "sid": "S15",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "App shell",
+      "path": "ui/src/app/App.tsx:171-214",
+      "symbol": "App",
+      "observation": "Sidebar, tabs, recent terminal stack, Split View, palette, DB/meeting/Settings"
+    },
+    {
+      "sid": "S16",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Handoff/memory",
+      "path": "crates/ac-core/src/agent_switch/service.rs:20-139",
+      "symbol": "SwitchService",
+      "observation": "Handoff provider/account theo brief, ledger theo ticket, FTS local history"
+    },
+    {
+      "sid": "S17",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "External control hẹp",
+      "path": "crates/ac-core/src/team/mcp.rs:28-84",
+      "symbol": "handle",
+      "observation": "MCP tools team và localhost hooks, desktop IPC; không thấy app-control CLI riêng ở manifest"
+    },
+    {
+      "sid": "S18",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Remote",
+      "path": "crates/ac-core/src/hosts/exec.rs:37-201",
+      "symbol": "host_argv",
+      "observation": "WSL/SSH/Docker, preflight/cwd/mapping và tmux, remote không có Chat/team"
+    },
+    {
+      "sid": "S19",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Trust boundaries",
+      "path": "crates/ac-core/src/team/http.rs:128-173",
+      "symbol": "HTTP validation",
+      "observation": "Bearer/host/origin và role scopes, attachment/Git guards, app CSP null cần thêm runtime review"
+    },
+    {
+      "sid": "S20",
+      "evidence_label": "VERIFIED",
+      "verification": "TEST",
+      "capability": "Kiểm thử",
+      "path": "package.json:5-10",
+      "symbol": "scripts.check",
+      "observation": "UI 4076 và ac-core 1746 unit + 295 targeted integration pass, không chạy CI tất cả"
+    },
+    {
+      "sid": "S21",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Checkpoint nội bộ",
+      "path": "ui/src/features/chat/group.ts:217-292",
+      "symbol": "group transcript",
+      "observation": "Cache group replay suffix, khác user Git rollback per turn ở roadmap"
+    },
+    {
+      "sid": "S22",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Desktop package",
+      "path": "src-tauri/tauri.conf.json:27-39",
+      "symbol": "bundle",
+      "observation": "NSIS per-user v0.2.0, gh release list [] theo quyền hiện tại"
+    },
+    {
+      "sid": "S22",
+      "evidence_label": "INFERRED",
+      "verification": "STATIC",
+      "capability": "Updater",
+      "path": "src-tauri/Cargo.toml:10-20",
+      "symbol": "dependencies",
+      "observation": "Không có auto-update qua deps và probe source/settings tại pin"
+    },
+    {
+      "sid": "S23",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Diagnostics/settings",
+      "path": "crates/ac-core/src/diagnostics.rs:11-60",
+      "symbol": "export",
+      "observation": "ZIP version/build/settings allowlist, bỏ log, local rolling logs riêng"
+    },
+    {
+      "sid": "S24",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Local automations",
+      "path": "crates/ac-core/src/db/migrations/0026_agent_switch.sql:19-27",
+      "symbol": "scheduled_sends",
+      "observation": "Hẹn gửi theo provider/account và cleanup scheduler, chưa thấy generic webhook/bot workflows"
+    },
+    {
+      "sid": "S25",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Integrations",
+      "path": "src-tauri/src/commands/hosts.rs:95-118",
+      "symbol": "hosts commands",
+      "observation": "VS Code/forward, Orca profiles, Git và native PostgreSQL; app-level GitHub PR/Linear/Slack chưa thấy"
+    },
+    {
+      "sid": "S26",
+      "evidence_label": "INFERRED",
+      "verification": "STATIC",
+      "capability": "Plugin host",
+      "path": "src-tauri/src/main.rs:27-74",
+      "symbol": "Builder",
+      "observation": "Tauri plugin compile-time, launch args/quick commands; chưa thấy extension host user-installable"
+    },
+    {
+      "sid": "S27",
+      "evidence_label": "VERIFIED",
+      "verification": "STATIC",
+      "capability": "Tài liệu",
+      "path": "README.md:124-138",
+      "symbol": "Documentation",
+      "observation": "SPEC/ARCHITECTURE/PROTOCOLS/DESIGN/ROADMAP và kiểm traceability"
+    }
+  ]
+}

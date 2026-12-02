@@ -1,0 +1,652 @@
+[
+  {
+    "doc": "README.md",
+    "line": 27,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L27",
+    "asset": "docs/assets/readme-hero.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-hero.jpg",
+    "present": true,
+    "alt": "Orca desktop app with a coordinator agent running worker agents in parallel workspaces, and the Orca mobile app in the corner",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 44,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L44",
+    "asset": "docs/assets/readme-features/bots.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/bots.webp",
+    "present": true,
+    "alt": "A bot in Orca that fixed a checkout bug with two workers, linked the pull request, and is waiting on a question under Needs you",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 44,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L44",
+    "asset": "docs/assets/readme-features/bots.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/bots.poster.jpg",
+    "present": true,
+    "alt": "A bot in Orca that fixed a checkout bug with two workers, linked the pull request, and is waiting on a question under Needs you",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 58,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L58",
+    "asset": "docs/assets/readme-features/chat-or-terminal.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/chat-or-terminal.webp",
+    "present": true,
+    "alt": "The same agent conversation in Chat UI and in the terminal, side by side",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 58,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L58",
+    "asset": "docs/assets/readme-features/chat-or-terminal.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/chat-or-terminal.poster.jpg",
+    "present": true,
+    "alt": "The same agent conversation in Chat UI and in the terminal, side by side",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 72,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L72",
+    "asset": "docs/assets/readme-features/orchestration.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/orchestration.webp",
+    "present": true,
+    "alt": "A coordinator agent splitting a task between two worker agents and reporting their results",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 72,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L72",
+    "asset": "docs/assets/readme-features/orchestration.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/orchestration.poster.jpg",
+    "present": true,
+    "alt": "A coordinator agent splitting a task between two worker agents and reporting their results",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 86,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L86",
+    "asset": "docs/assets/readme-features/remote.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/remote.webp",
+    "present": true,
+    "alt": "Choosing which machine a new worktree runs on, from this computer to an SSH host or a per-workspace environment",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 86,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L86",
+    "asset": "docs/assets/readme-features/remote.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/remote.poster.jpg",
+    "present": true,
+    "alt": "Choosing which machine a new worktree runs on, from this computer to an SSH host or a per-workspace environment",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 100,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L100",
+    "asset": "docs/assets/readme-features/mobile-companion.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/mobile-companion.webp",
+    "present": true,
+    "alt": "The Orca mobile app getting a notification that Claude needs input, opening the session, and replying so the agent opens the PR",
+    "scope": "mobile-out-of-scope"
+  },
+  {
+    "doc": "README.md",
+    "line": 100,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L100",
+    "asset": "docs/assets/readme-features/mobile-companion.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/mobile-companion.poster.jpg",
+    "present": true,
+    "alt": "The Orca mobile app getting a notification that Claude needs input, opening the session, and replying so the agent opens the PR",
+    "scope": "mobile-out-of-scope"
+  },
+  {
+    "doc": "README.md",
+    "line": 114,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L114",
+    "asset": "docs/assets/readme-features/annotate-ai-diffs.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/annotate-ai-diffs.webp",
+    "present": true,
+    "alt": "A note on a changed diff line sent back to the agent",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 114,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L114",
+    "asset": "docs/assets/readme-features/annotate-ai-diffs.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/annotate-ai-diffs.poster.jpg",
+    "present": true,
+    "alt": "A note on a changed diff line sent back to the agent",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 128,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L128",
+    "asset": "docs/assets/readme-features/git-integration.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/git-integration.webp",
+    "present": true,
+    "alt": "Drafting a commit and pull request, then sending a review comment back to the agent",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 128,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L128",
+    "asset": "docs/assets/readme-features/git-integration.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/git-integration.poster.jpg",
+    "present": true,
+    "alt": "Drafting a commit and pull request, then sending a review comment back to the agent",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 142,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L142",
+    "asset": "docs/assets/readme-features/parallel-worktrees.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/parallel-worktrees.webp",
+    "present": true,
+    "alt": "Creating a new worktree with its own agent next to other running worktrees",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 142,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L142",
+    "asset": "docs/assets/readme-features/parallel-worktrees.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/parallel-worktrees.poster.jpg",
+    "present": true,
+    "alt": "Creating a new worktree with its own agent next to other running worktrees",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 156,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L156",
+    "asset": "docs/assets/readme-features/design-mode.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/design-mode.webp",
+    "present": true,
+    "alt": "Picking a button in Orca's browser and sending it to the agent's chat",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 156,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L156",
+    "asset": "docs/assets/readme-features/design-mode.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/design-mode.poster.jpg",
+    "present": true,
+    "alt": "Picking a button in Orca's browser and sending it to the agent's chat",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 170,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L170",
+    "asset": "docs/assets/readme-features/github-linear-tasks.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/github-linear-tasks.webp",
+    "present": true,
+    "alt": "GitHub and Linear issues in Orca, with a workspace started from a Linear issue",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 170,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L170",
+    "asset": "docs/assets/readme-features/github-linear-tasks.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/github-linear-tasks.poster.jpg",
+    "present": true,
+    "alt": "GitHub and Linear issues in Orca, with a workspace started from a Linear issue",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 184,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L184",
+    "asset": "docs/assets/readme-features/orca-cli.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/orca-cli.webp",
+    "present": true,
+    "alt": "An agent running orca worktree create to start a worker in a new worktree",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 184,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L184",
+    "asset": "docs/assets/readme-features/orca-cli.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/orca-cli.poster.jpg",
+    "present": true,
+    "alt": "An agent running orca worktree create to start a worker in a new worktree",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 198,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L198",
+    "asset": "docs/assets/readme-features/plugins.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/plugins.webp",
+    "present": true,
+    "alt": "Installing the Orca Midnight theme from the plugin catalog",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 198,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L198",
+    "asset": "docs/assets/readme-features/plugins.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/plugins.poster.jpg",
+    "present": true,
+    "alt": "Installing the Orca Midnight theme from the plugin catalog",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 212,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L212",
+    "asset": "docs/assets/readme-features/split-anything.webp",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/split-anything.webp",
+    "present": true,
+    "alt": "Dragging tabs into split panes with an agent, browser, terminal, and diff",
+    "scope": "desktop"
+  },
+  {
+    "doc": "README.md",
+    "line": 212,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/README.md#L212",
+    "asset": "docs/assets/readme-features/split-anything.poster.jpg",
+    "asset_url": "https://raw.githubusercontent.com/stablyai/orca/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/assets/readme-features/split-anything.poster.jpg",
+    "present": true,
+    "alt": "Dragging tabs into split panes with an agent, browser, terminal, and diff",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/remote-servers.mdx",
+    "line": 98,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/remote-servers.mdx#L98",
+    "asset": "docs/site/public/docs/remote-server-add-client.png",
+    "asset_url": "https://orca.dev/docs/remote-server-add-client.png",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/remote-servers.mdx",
+    "line": 103,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/remote-servers.mdx#L103",
+    "asset": "docs/site/public/docs/remote-server-share-desktop.png",
+    "asset_url": "https://orca.dev/docs/remote-server-share-desktop.png",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/telemetry.mdx",
+    "line": 57,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/telemetry.mdx#L57",
+    "asset": "docs/site/public/docs/privacy-toggle.png",
+    "asset_url": "https://orca.dev/docs/privacy-toggle.png",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/ways-to-run.mdx",
+    "line": 83,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/ways-to-run.mdx#L83",
+    "asset": "docs/site/public/docs/ways-to-run-per-workspace-env.png",
+    "asset_url": "https://orca.dev/docs/ways-to-run-per-workspace-env.png",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/ways-to-run.mdx",
+    "line": 88,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/ways-to-run.mdx#L88",
+    "asset": "docs/site/public/docs/ways-to-run-local-sidebar.png",
+    "asset_url": "https://orca.dev/docs/ways-to-run-local-sidebar.png",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/browser/design-mode.mdx",
+    "line": 10,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/browser/design-mode.mdx#L10",
+    "asset": "docs/site/public/docs/orca-design-mode.gif",
+    "asset_url": "https://orca.dev/docs/orca-design-mode.gif",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/browser/overview.mdx",
+    "line": 10,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/browser/overview.mdx#L10",
+    "asset": "docs/site/public/docs/orca-design-mode.gif",
+    "asset_url": "https://orca.dev/docs/orca-design-mode.gif",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/model/tabs-panes-splits.mdx",
+    "line": 11,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/model/tabs-panes-splits.mdx#L11",
+    "asset": "docs/site/public/docs/tab-split.gif",
+    "asset_url": "https://orca.dev/docs/tab-split.gif",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/site/content/docs/review/annotate-ai-diff.mdx",
+    "line": 10,
+    "doc_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/review/annotate-ai-diff.mdx#L10",
+    "asset": "docs/site/public/docs/annotate-ai-diff.gif",
+    "asset_url": "https://orca.dev/docs/annotate-ai-diff.gif",
+    "present": true,
+    "alt": "",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs__bots__use-cases.html",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/bots/use-cases",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/bots/use-cases-hero.webp",
+    "present": null,
+    "alt": "Orca window with the demo bot Scout. The chat shows a new Linear bug, two workers it started, and a pull request it linked. The right panel shows the bug as item 41 under Needs you, asking whether to ship the fix behind a flag or to everyone.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs__bots__use-cases.html",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/bots/use-cases",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/bots/open-in-orca.webp",
+    "present": null,
+    "alt": "Left: Scout's Home chat with three workers, each on its own branch, two done and one running. Right: a Slack thread in #eng where Maya asks Scout about a Safari checkout bug and Scout replies that the fix is in acme/web#1287, followed by an Open this thread in Orca link.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs__bots.html",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/bots",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/bots/needs-you.webp",
+    "present": null,
+    "alt": "A bot's chat next to its Home panel. Home lists one item under Needs you, three in progress, two planned and two closed, and two automations: Triage new bugs on a new Linear bug, and Morning bug digest on weekdays at 9:00 AM.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs__bots.html",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/bots",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/bots/triggers.webp",
+    "present": null,
+    "alt": "Four ways a job reaches a bot: a Slack mention in #eng, a Linear issue labeled bot:scout, a failed CI run on GitHub, and a schedule for weekdays at 9:00 AM.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "orca_docs_index.html",
+    "line": null,
+    "doc_url": "https://orca.dev/docs",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/orca-split-screen.jpg",
+    "present": null,
+    "alt": "Orca main window: sidebar of worktrees, split panes with agent terminals and a diff view",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/agents/codex-hot-swap",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/agents/codex-hot-swap",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/codex-account-switcher.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Codex account switcher dropdown in the status bar",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/browser/design-mode",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/browser/design-mode",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/orca-design-mode.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Design Mode: click a button, it lands in the agent chat",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/browser/overview",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/browser/overview",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/orca-design-mode.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Per-worktree browser pane with address bar and tab strip",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/browser/overview",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/browser/overview",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/browser-2-demo.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Per-worktree browser tabs with persistent sessions — one click imports cookies from Chrome or Edge. Google logins are not imported; sign in to Google directly in Orca.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/browser/overview",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/browser/overview",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/orca-browser-use.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Agent driving Orca's built-in browser via the CLI — same tabs, same session",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/cli/overview",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/cli/overview",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/orca-cli-demo.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Orca CLI — drive worktrees, terminals, and the built-in browser from any shell",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/editing/markdown",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/editing/markdown",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/orca-markdown-editor.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Rich markdown editor — slash menu, inline previews, internal-link autocomplete",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/first-session",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/first-session",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/orca-split-screen.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Hero walkthrough — split pane with three agents, one per worktree",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/first-session",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/first-session",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/default-agent-opening.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "One-click workspace launcher — pick an agent or open an empty terminal. Customize the default in Settings.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/model/agents-sessions",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/model/agents-sessions",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/agent-statuses.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Inline agent status on every worktree card — yellow while working, green when done",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/model/session-restore",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/model/session-restore",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/session-that-survives-restart.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Restart Orca and the session — terminals, splits, scrollback, focused tab — comes back intact.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/model/tabs-panes-splits",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/model/tabs-panes-splits",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/tab-split.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Drag a tab to a pane edge to split — terminals, diffs, and browser tabs side by side",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/model/tabs-panes-splits",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/model/tabs-panes-splits",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/split-anything.webp",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Any tab type can split with any other — agent terminal, diff, browser, editor, PR view all coexist in one pane tree.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/remote-servers",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/remote-servers",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/remote-server-share-desktop.png",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "On the server: choose its Tailscale address, generate an access link, and copy the redacted pairing URL. The grant can be revoked later.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/remote-servers",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/remote-servers",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/remote-server-add-client.png",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "On the client: name the server, paste its access link, and add it. The pairing code is redacted in this example.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/review/annotate-ai-diff",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/review/annotate-ai-diff",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/annotate-ai-diff.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Annotate AI Diff — inline comments pinned to diff lines",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/review/github",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/review/github",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/orca-github.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "GitHub integration — open PRs, watch checks, and triage issues without leaving the worktree.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/ssh",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/ssh",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/ssh-demo.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "SSH remote workspace — agents run on the remote host, the editor and diff stay local",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/telemetry",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/telemetry",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/privacy-toggle.png",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Settings → Privacy — turn usage-data sharing off to disable product telemetry.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/terminal",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/terminal",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/ghostty-style-terminal.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Ghostty-style terminal — import your Ghostty theme, font, and cursor on first launch",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/terminal",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/terminal",
+    "asset": null,
+    "asset_url": "https://orca.dev/whats-new/posters/keyboard-native.jpg",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Native key bindings via the kitty keyboard protocol — Shift+Enter and friends reach the agent CLI exactly like in your standalone terminal.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/ways-to-run",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/ways-to-run",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/ways-to-run-local-sidebar.png",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Sidebar worktrees on Local Mac — each card is a worktree with its own agents and branch.",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/ways-to-run",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/ways-to-run",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/ways-to-run-run-on.png",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Create worktree → Run on — choose Local or a configured remote host (here: openclaw over SSH).",
+    "scope": "desktop"
+  },
+  {
+    "doc": "docs/ways-to-run",
+    "line": null,
+    "doc_url": "https://orca.dev/docs/ways-to-run",
+    "asset": null,
+    "asset_url": "https://orca.dev/docs/ways-to-run-per-workspace-env.png",
+    "present": "referenced in live HTTP 200 article; asset unopened",
+    "alt": "Settings → Experimental → Cloud VM — enable the skill, then have an agent set up a recipe for the repo.",
+    "scope": "desktop"
+  }
+]

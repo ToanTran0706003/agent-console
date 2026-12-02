@@ -1,0 +1,12 @@
+[
+  {
+    "name": "Đăng ký identity tối thiểu cho checkout được Git catalog phát hiện",
+    "sid": "S03",
+    "group": "Độ tin cậy",
+    "path": "src/main/runtime/workspaces/catalog/repo-worktree-row-resolution.ts",
+    "line": 273,
+    "symbol": "stampRepoWorktreeRows",
+    "description": "Khi scan thấy checkout chưa có instanceId, cấp metadata tối thiểu nếu owner/repo scope phù hợp. Có thể lấy lại visibility khi checkout còn trong Git; không phục hồi payload create ban đầu.",
+    "evidence_label": "VERIFIED"
+  }
+]

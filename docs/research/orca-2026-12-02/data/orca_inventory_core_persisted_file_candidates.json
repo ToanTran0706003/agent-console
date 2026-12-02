@@ -1,0 +1,536 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "agent-identities.db",
+      "path": "src/main/agent-hooks/identity/agent-provider-key.ts",
+      "line": 14
+    },
+    {
+      "name": "tui.json",
+      "path": "src/main/agent-hooks/installation/opencode-pi-plugin-hook-files.ts",
+      "line": 90
+    },
+    {
+      "name": "last-status.db",
+      "path": "src/main/agent-hooks/server/last-status-store.ts",
+      "line": 10
+    },
+    {
+      "name": "claude-agent-views.json",
+      "path": "src/main/agent-hooks/server/server-lifecycle.ts",
+      "line": 66
+    },
+    {
+      "name": "last-status.json",
+      "path": "src/main/agent-hooks/server/server-runtime-env.ts",
+      "line": 62
+    },
+    {
+      "name": "terminals.json",
+      "path": "src/main/daemon/admission/host-terminal-policy.ts",
+      "line": 27
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/linux/daemon-appimage-generation-launch.ts",
+      "line": 67
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/linux/daemon-appimage-launch.ts",
+      "line": 84
+    },
+    {
+      "name": ".materialized.json",
+      "path": "src/main/daemon/executable-host/windows/daemon-host-build-inventory.ts",
+      "line": 23
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/windows/daemon-host-inventory-roots.ts",
+      "line": 72
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/windows/daemon-host-inventory-roots.ts",
+      "line": 84
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/windows/daemon-host-inventory-roots.ts",
+      "line": 114
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/windows/daemon-host-manifest.ts",
+      "line": 21
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/windows/daemon-host-manifest.ts",
+      "line": 27
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/windows/daemon-host-manifest.ts",
+      "line": 89
+    },
+    {
+      "name": "package.json",
+      "path": "src/main/daemon/executable-host/windows/daemon-host-manifest.ts",
+      "line": 155
+    },
+    {
+      "name": "checkpoint.json",
+      "path": "src/main/daemon/history/restoration/history-reader.ts",
+      "line": 107
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/daemon/history/storage/history-manager.ts",
+      "line": 297
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/daemon/history/storage/terminal-history-metadata.ts",
+      "line": 36
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/daemon/history/storage/terminal-history-metadata.ts",
+      "line": 54
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/daemon/history/storage/terminal-history-metadata.ts",
+      "line": 64
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/daemon/history/storage/terminal-history-metadata.ts",
+      "line": 83
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/daemon/history/storage/terminal-history-metadata.ts",
+      "line": 120
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/daemon/history/storage/terminal-history-metadata.ts",
+      "line": 189
+    },
+    {
+      "name": "checkpoint.json",
+      "path": "src/main/daemon/history/storage/terminal-history-session-files.ts",
+      "line": 10
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/daemon/history/storage/terminal-history-session-files.ts",
+      "line": 12
+    },
+    {
+      "name": "checkpoint.json",
+      "path": "src/main/daemon/history/storage/terminal-history-session-files.ts",
+      "line": 17
+    },
+    {
+      "name": "checkpoint.json",
+      "path": "src/main/daemon/history/storage/terminal-history-session-writer.ts",
+      "line": 41
+    },
+    {
+      "name": "agent-model-catalog.db",
+      "path": "src/main/native-chat/agent-model-catalog/agent-model-catalog-persistence.ts",
+      "line": 39
+    },
+    {
+      "name": "agent-model-catalog.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-model-catalog-persistence.ts",
+      "line": 42
+    },
+    {
+      "name": "opencode.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 70
+    },
+    {
+      "name": ".opencode/opencode.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 70
+    },
+    {
+      "name": ".omp/settings.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 89
+    },
+    {
+      "name": ".claude/settings.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 90
+    },
+    {
+      "name": ".cursor/settings.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 91
+    },
+    {
+      "name": ".gemini/settings.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 92
+    },
+    {
+      "name": "opencode.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 93
+    },
+    {
+      "name": ".pi/settings.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 104
+    },
+    {
+      "name": ".cursor/cli.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 108
+    },
+    {
+      "name": ".github/copilot/settings.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 112
+    },
+    {
+      "name": ".github/copilot/settings.local.json",
+      "path": "src/main/native-chat/agent-model-catalog/agent-project-model-override.ts",
+      "line": 112
+    },
+    {
+      "name": "node-pty/package.json",
+      "path": "src/main/native-chat/agent-session-journal/journal-legacy-file-lock.ts",
+      "line": 23
+    },
+    {
+      "name": "snapshot.db",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-domain-database.ts",
+      "line": 47
+    },
+    {
+      "name": "agent-session-journal.db",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-host-database.ts",
+      "line": 17
+    },
+    {
+      "name": "agent-session-domain.db",
+      "path": "src/main/native-chat/agent-session-journal/database/journal-host-database.ts",
+      "line": 24
+    },
+    {
+      "name": "summary.json",
+      "path": "src/main/native-chat/agent-session-journal/history-import/adopted-transcript-source.ts",
+      "line": 125
+    },
+    {
+      "name": "summary.json",
+      "path": "src/main/native-chat/conversation-files/native-chat-media-path.ts",
+      "line": 201
+    },
+    {
+      "name": "plugin.json",
+      "path": "src/main/native-chat/conversation-files/native-chat-visuals-skill-location.ts",
+      "line": 44
+    },
+    {
+      "name": "db.sqlite",
+      "path": "src/main/native-chat/transcript-history/opencode/transcript-opencode-database.ts",
+      "line": 20
+    },
+    {
+      "name": "orca-data.json",
+      "path": "src/main/persistence/persistence-test-harness.ts",
+      "line": 114
+    },
+    {
+      "name": "orca-data.json",
+      "path": "src/main/persistence/loading-store/user-data-path.ts",
+      "line": 14
+    },
+    {
+      "name": "orca-data.json",
+      "path": "src/main/persistence/loading-store/user-data-path.ts",
+      "line": 21
+    },
+    {
+      "name": "orca-github-cache.json",
+      "path": "src/main/persistence/loading-store/user-data-path.ts",
+      "line": 28
+    },
+    {
+      "name": "orca-github-cache.db",
+      "path": "src/main/persistence/loading-store/github-cache/github-cache-database.ts",
+      "line": 22
+    },
+    {
+      "name": "profile-state.db",
+      "path": "src/main/persistence/loading-store/profile-writing/profile-state-delayed-authority-fixture.ts",
+      "line": 189
+    },
+    {
+      "name": "orca-data.json",
+      "path": "src/main/persistence/loading-store/profile-writing/profile-state-delayed-authority-fixture.ts",
+      "line": 206
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/persistence/migrating-orcad-catalog/terminal-history/orcad-shell-history-installer.ts",
+      "line": 185
+    },
+    {
+      "name": "meta.json",
+      "path": "src/main/persistence/migrating-orcad-catalog/terminal-history/orcad-terminal-history-installer.ts",
+      "line": 117
+    },
+    {
+      "name": "checkpoint.json",
+      "path": "src/main/persistence/migrating-orcad-catalog/terminal-history/orcad-terminal-history-installer.ts",
+      "line": 125
+    },
+    {
+      "name": "terminal-restore-hints.json",
+      "path": "src/main/persistence/migrating-orcad-catalog/terminal-history/orcad-terminal-restore-hint-store.ts",
+      "line": 17
+    },
+    {
+      "name": "wsl-move-orchestrator.json",
+      "path": "src/main/persistence/moving-wsl-projects/orchestration/wsl-move-orchestrator-store.ts",
+      "line": 16
+    },
+    {
+      "name": "active-view.json",
+      "path": "src/main/persistence/preferences/active-view-preference.ts",
+      "line": 8
+    },
+    {
+      "name": "orca-data.json",
+      "path": "src/main/persistence/profile-state/access/profile-state-access.ts",
+      "line": 36
+    },
+    {
+      "name": "profile-state.db",
+      "path": "src/main/persistence/profile-state/access/profile-state-access.ts",
+      "line": 37
+    },
+    {
+      "name": "orca-profile-index.json",
+      "path": "src/main/persistence/profile-state/offline-access/profile-state-active-location.ts",
+      "line": 14
+    },
+    {
+      "name": "profile-state.db",
+      "path": "src/main/persistence/profile-state/recovery/profile-state-database-quarantine.ts",
+      "line": 43
+    },
+    {
+      "name": "manifest.json",
+      "path": "src/main/persistence/profile-state/recovery/profile-state-database-quarantine.ts",
+      "line": 54
+    },
+    {
+      "name": "manifest.json",
+      "path": "src/main/persistence/profile-state/recovery/profile-state-database-quarantine.ts",
+      "line": 62
+    },
+    {
+      "name": "recovery-crash-payload.json",
+      "path": "src/main/persistence/profile-state/recovery/profile-state-recovery-crash-process.ts",
+      "line": 120
+    },
+    {
+      "name": "profile.db",
+      "path": "src/main/persistence/profile-state/startup/profile-state-runtime-preflight.ts",
+      "line": 23
+    },
+    {
+      "name": "backup.db",
+      "path": "src/main/persistence/profile-state/startup/profile-state-runtime-preflight.ts",
+      "line": 24
+    },
+    {
+      "name": "orca-host-instance.json",
+      "path": "src/main/runtime/host-instance-identity.ts",
+      "line": 16
+    },
+    {
+      "name": "bot-share-picks.json",
+      "path": "src/main/runtime/orca-runtime-bot-shares.ts",
+      "line": 34
+    },
+    {
+      "name": "agent-session-recovery-automatic.json",
+      "path": "src/main/runtime/agent-session/records/agent-session-recovery-automatic-ledger.ts",
+      "line": 14
+    },
+    {
+      "name": "agent-session-recovery.json",
+      "path": "src/main/runtime/agent-session/records/agent-session-recovery-capsule.ts",
+      "line": 32
+    },
+    {
+      "name": "./agent-state-rules-release.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-bundle.ts",
+      "line": 2
+    },
+    {
+      "name": "./antigravity.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 2
+    },
+    {
+      "name": "./claude.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 3
+    },
+    {
+      "name": "./cline.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 4
+    },
+    {
+      "name": "./codex.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 5
+    },
+    {
+      "name": "./cursor.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 6
+    },
+    {
+      "name": "./dsh.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 7
+    },
+    {
+      "name": "./hermes.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 8
+    },
+    {
+      "name": "./omp.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 9
+    },
+    {
+      "name": "./opencode.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 10
+    },
+    {
+      "name": "./opencode2.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 11
+    },
+    {
+      "name": "./pi.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 12
+    },
+    {
+      "name": "./prime-agent.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 13
+    },
+    {
+      "name": "./unknown-pane.json",
+      "path": "src/main/runtime/agent-state-rules/agent-state-rules-catalog.ts",
+      "line": 14
+    },
+    {
+      "name": "desktop-chat-creation-history.json",
+      "path": "src/main/runtime/client/navigation/desktop-chat-creation-history.ts",
+      "line": 11
+    },
+    {
+      "name": "host-installation.json",
+      "path": "src/main/runtime/hosts/platform-probe/host-descriptor.ts",
+      "line": 14
+    },
+    {
+      "name": "mobile-relay-revoke-outbox.json",
+      "path": "src/main/runtime/mobile-cloud-relay/pairing/relay-revoke-outbox.ts",
+      "line": 22
+    },
+    {
+      "name": "orca-relay-region-preference.json",
+      "path": "src/main/runtime/mobile-cloud-relay/region-selection/relay-region-preference.ts",
+      "line": 38
+    },
+    {
+      "name": "relayed-phone-servers.json",
+      "path": "src/main/runtime/mobile-desktop-relay/relayed-phone-servers.ts",
+      "line": 5
+    },
+    {
+      "name": "orchestration.db",
+      "path": "src/main/runtime/orchestration/db/orchestration-db-file.ts",
+      "line": 5
+    },
+    {
+      "name": "orchestration.db",
+      "path": "src/main/runtime/orchestration/mailbox/terminal-pointer/orchestration-mailbox-notification-test-harness.ts",
+      "line": 37
+    },
+    {
+      "name": "mobile-push-unregister-outbox.json",
+      "path": "src/main/runtime/push/push-unregister-outbox.ts",
+      "line": 17
+    },
+    {
+      "name": "mobile-notification-dismissals.db",
+      "path": "src/main/runtime/push/notifications/mobile-notification-dismissal-store.ts",
+      "line": 21
+    },
+    {
+      "name": "mobile-notification-dismissals.json",
+      "path": "src/main/runtime/push/notifications/mobile-notification-dismissal-store.ts",
+      "line": 23
+    },
+    {
+      "name": "manifest.json",
+      "path": "src/main/runtime/rpc/methods/mobile-delivery/bundled-mobile-web-bundle.ts",
+      "line": 13
+    },
+    {
+      "name": "runtime-network-source-policy.json",
+      "path": "src/main/runtime/rpc/server/network-source-policy-store.ts",
+      "line": 8
+    },
+    {
+      "name": "orca-devices.json",
+      "path": "src/main/runtime/rpc/server/pairing/mobile-pairing-files.ts",
+      "line": 3
+    },
+    {
+      "name": "mobile-ws-fallback-port.json",
+      "path": "src/main/runtime/rpc/transports/websocket/ws-fallback-port-store.ts",
+      "line": 6
+    },
+    {
+      "name": "profile-state.db",
+      "path": "src/main/runtime/session-tabs/terminal-retirement/acknowledged-terminal-tab-retirement-fixture.ts",
+      "line": 34
+    },
+    {
+      "name": "orca-data.json",
+      "path": "src/main/runtime/session-tabs/terminal-retirement/acknowledged-terminal-tab-retirement-fixture.ts",
+      "line": 39
+    },
+    {
+      "name": "terminal-reattach-paint.json",
+      "path": "src/main/runtime/terminal/wait/reattached-paint-ledger.ts",
+      "line": 170
+    }
+  ]
+}

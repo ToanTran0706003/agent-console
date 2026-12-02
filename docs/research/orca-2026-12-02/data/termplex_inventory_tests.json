@@ -1,0 +1,1697 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "tests",
+  "count": 422,
+  "rows": [
+    {
+      "path": "crates/ac-core/tests/account_switch.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/accounts_review.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/agent_controls.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/agent_switch.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/auto_name_branch.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/chat_hold.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/chat_mode.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/chat_permission.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/chat_question.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/chat_runtime.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/chat_send.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/chat_stall.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/claude_process.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/codex_process.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/core_open.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/db_m13.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/db_m14.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/db_m15.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/db_m17.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/db_steps.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/files.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/git_basics.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/git_changes.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/git_status.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/hosts.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/ipc_heads.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/keybindings_file.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/ledger_config.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/ledger_draft.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/ledger_prior.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/ledger_write.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/live_agents.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/live_meeting_claude.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/live_team.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/login.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/lost_changed.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/meeting_budget.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/meeting_evidence.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/meeting_messages.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/meeting_rounds.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/meeting_storage.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/onboarding.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/open_editor.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/ops_backup_scope.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/orca_import.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/perf_budget.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_catalog.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_construction_perf.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_export.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_guard.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_live.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_run.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_safety.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_schema.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pgclient_store.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/project_add.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/project_clone_create.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/project_scan.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/project_update_remove.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/pty.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/recovery.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/repo_branches.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/session_changed_rate.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/session_modes.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/session_peek.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/sessions.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/settings_branch_prefix.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/settings_ui_scale.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/source_control_g1.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/source_guards.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/team_hooks.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/team_service.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/terminal_runtime.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/transcript_page.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/transcript_unknown.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/turn_resources.rs",
+      "line": 1
+    },
+    {
+      "path": "crates/ac-core/tests/worktree.rs",
+      "line": 1
+    },
+    {
+      "path": "scripts/cargo-test-tmp.test.mjs",
+      "line": 1
+    },
+    {
+      "path": "scripts/check-version.test.mjs",
+      "line": 1
+    },
+    {
+      "path": "scripts/portability.test.mjs",
+      "line": 1
+    },
+    {
+      "path": "scripts/traceability.test.mjs",
+      "line": 1
+    },
+    {
+      "path": "ui/src/a11y.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/App.a2a.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/App.startup.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/App.tabs.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/App.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/ErrorBoundary.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/P3Shell.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/QuitConfirm.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/Shell.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/TitleBar.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/changesShortcut.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/globalErrors.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/openSession.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/sessionKeys.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/theme.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/app/wheelZoom.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/bindings.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/accounts/AccountDialogs.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/BackgroundSettings.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/background.contrast.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/background.css.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/background.surfaces.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/firstFrame.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/limits.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/playback.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/transparency.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/useBackground.animated.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/background/useBackground.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/bar/AppMenu.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/bar/controls.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/changes/ChangesG1.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/changes/ChangesView.a2a.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/changes/ChangesView.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/changes/DiffPage.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/changes/commitCommand.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/changes/diff.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/AgentControls.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/C5Errors.vi.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ChatHeader.a2a.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ChatHeader.look09.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ChatHeader.remote.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ChatHeader.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ChatSettings.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ChatView.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ChatView.viewer.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Composer.look08.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Composer.mention.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Composer.slash.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Composer.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ModeChip.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/PendingSend.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/PermissionCard.look08.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/PermissionCard.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/QuestionCard.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/StallNotice.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/TaskCard.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/TaskGroup.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/ToolRunGroup.showall.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Transcript.focus.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Transcript.jump.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Transcript.long.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Transcript.look07.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Transcript.look22.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Transcript.perf.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/Transcript.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/UnknownRow.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/group.incremental.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/group.look22.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/group.notice.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/group.restart.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/group.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/images/ImageTile.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/images/ImageViewerDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/images/TranscriptImages.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/markdownBlocks.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/chat/slash.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.a2a.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.branch.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.empty.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.g2.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.host.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.look13.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.lowres.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.placement.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.team.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/CreateWorktreeDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/create/smart.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/ConnectionDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/ConnectionList.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/DbData.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/DbPlan.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/DbQuery.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/DbTree.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/DbView.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/DbView.workspace.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/ExportDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/ask/AskAgent.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/ask/askMessage.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/catalog.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/editor/sqlHighlight.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/grid/GridFind.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/grid/ResultsGrid.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/grid/ValuePanel.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/grid/copyFormats.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/plan/planModel.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/db/resultPaging.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.ledger.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.limits.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.look09.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.note.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.tabs.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/details/DetailsPane.usage.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/files/FilePage.image.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/files/FilePage.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/files/FilesView.compact.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/files/FilesView.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/files/tree.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/fonts/FontPicker.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/fonts/fontStack.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/grid/GridPane.look12.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/grid/GridPane.quiet.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/grid/SplitView.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/grid/layout.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/Backups.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/DiskTab.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/HostPanel.health.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/HostPanel.ports.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/HostPanel.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/HostPanel.tools.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/LostSessions.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/PrepareHost.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/RebootDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/SshKeys.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/Watchdog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/hosts/WslDistros.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/ledger/LedgerReviewDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/ledger/PriorAttemptsPanel.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/needs/NeedsQueue.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/needs/needs.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/onboarding/OnboardingDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/onboarding/SetupGuide.sg.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/ops/BackupStep.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/ops/JobProgress.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/palette/Palette.accounts.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/palette/Palette.closeTab.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/palette/Palette.files.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/palette/Palette.look13.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/palette/Palette.look29.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/palette/Palette.perf.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/palette/Palette.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/palette/search.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/projects/AddProjectDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/AboutSection.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/AccountsSection.login.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/AccountsSection.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/AgentModes.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/HostsSection.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/ProjectsSection.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/SettingsConsistency.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/SettingsPage.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/W0.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/filter.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/os.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/advanced/AppData.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/AgentsSection.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/Appearance.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/Appearance.tray.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/Sidebar.appearance.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/chat.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/cleanup.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/general/general.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/HostsPane.remote.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/notifications.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/g2-ipc.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/g2.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/projects.look18.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/quick-commands/QuickCommands.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/session-search/session-search.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/shortcuts.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/source-control/source-control.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/stats/stats.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/panes/terminal/TerminalSettings.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/primitives/primitives.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.nav.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/settings/uiScale.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/DeleteSessionDialog.look13.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/HostsSection.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/NavButton.a4.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/ProjectColor.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.bypass.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.devserver.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.host.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.ledger.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.tried.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionMenu.accounts.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionMenu.general.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionMenu.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SettingsDot.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.a2b.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.look06.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.perf.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.select.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.sessions.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.team.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/SidebarResize.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/colors.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/sidebar/status.look10.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/statusbar/StatusBar.a2b.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/statusbar/StatusBar.accounts.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/statusbar/StatusBar.appearance.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/statusbar/StatusBar.counts.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/statusbar/StatusBar.monitor.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/statusbar/StatusBar.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/statusbar/chips.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/tabs/SessionTabs.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/tabs/closeTab.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/tabs/tabKeys.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/team/MeetingView.terminal.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/team/MeetingView.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/team/MeetingView.workers.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/team/StopLeadDialog.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/team/TeamHeader.budget.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/team/members.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalStack.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalView.find.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalView.flow.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalView.gpu.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalView.input.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalView.look10.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalView.recover.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalView.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/TerminalView.tmux.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/terminal/links.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/features/usage/period.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/i18n/chevron.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/i18n/db-loading.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/i18n/format.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/i18n/i18n.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ime.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/dbError.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/deadline.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/errorText.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.accounts.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.background.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.backup.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.chatimage.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.commands.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.db-catalog.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.db-export.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.db-r2.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.db-safety.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.db.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.devservers.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.disk.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.files.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.fonts.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.git.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.health.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.heartbeat.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.hosts.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.ledger.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.monitor.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.notify.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.ops.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.peek.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.permission.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.placement.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.projects.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.provision.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.pty.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.quit.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.reboot.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.reconnect.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.recovery.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.rename.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.resilience.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.scroll.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.send.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.sessions.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.sleep.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.sshkey.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.switch.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.t11.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.tabs.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.team-budget.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.team.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.transcript.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.usage.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.watchdog.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/fake.wsl.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/tauri.db-r2.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/tauri.db.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/tauri.g1.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/tauri.paste.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/tauri.t11.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ipc/tauri.t23.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/noNetwork.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/spec.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/accounts.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/changes.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/dbWorkspace.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/files.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/ledger.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/ledgerEdits.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/nav.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/projects.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/sessions.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/settings.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/tabs.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/team.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/transcript.paging.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/transcript.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/ui.tabs.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/ui.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/unsent.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/wire.resync.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/wire.tabs.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/state/wire.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/styles/base.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/styles/fields.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/styles/order.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/styles/scale.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/styles/tokens.test.ts",
+      "line": 1
+    },
+    {
+      "path": "ui/src/test/render.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/ErrorState.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/Menu.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/Modal.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/PromptLine.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/Sparkline.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/StateGlyph.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/Switch.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/Tooltip.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/audit2.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/flash.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/hotkeys.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/ui/primitives.test.tsx",
+      "line": 1
+    },
+    {
+      "path": "ui/src/windows.test.ts",
+      "line": 1
+    }
+  ]
+}

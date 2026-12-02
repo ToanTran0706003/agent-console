@@ -1,0 +1,273 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "source_roots": [
+    ".github",
+    "cloud",
+    "native",
+    "scripts",
+    "src",
+    "tests"
+  ],
+  "source_extensions": [
+    ".cjs",
+    ".js",
+    ".mjs",
+    ".rs",
+    ".sql",
+    ".ts",
+    ".tsx"
+  ],
+  "skips": [
+    ".git",
+    "node_modules",
+    "mobile",
+    "docs/site/public",
+    "symlinks"
+  ],
+  "method": "Regex captures at literal or identifier line. Test paths scanned separately. Candidates may contain duplicates, examples, comments or unresolved expressions.",
+  "source_files": {
+    ".github/actions": 7,
+    ".github/scripts": 7,
+    "cloud/apps": 256,
+    "cloud/dev": 1,
+    "cloud/packages": 80,
+    "native/orca-sidecar": 7,
+    "native/orca-terminal-host": 13,
+    "native/windows-agent-hook": 4,
+    "native/windows-cli-launcher": 5,
+    "native/windows-notifications": 2,
+    "native/windows-registry": 2,
+    "native/windows-security": 2,
+    "src/cli": 613,
+    "src/main": 13912,
+    "src/packages": 40,
+    "src/preload": 250,
+    "src/renderer": 12560,
+    "src/shared": 4513,
+    "src/types": 1,
+    "src/wsl-guest": 56,
+    "tests/component-fixtures": 4,
+    "tests/e2e": 125,
+    "tests/playwright.config.ts": 1,
+    "tests/tools": 111
+  },
+  "directories": {
+    ".claude": 1,
+    ".github": 106,
+    ".github/ISSUE_TEMPLATE": 4,
+    ".github/actions": 30,
+    ".github/scripts": 12,
+    ".github/workflows": 55,
+    ".husky": 1,
+    "Casks": 2,
+    "cloud": 399,
+    "cloud/apps": 281,
+    "cloud/dev": 1,
+    "cloud/docs": 1,
+    "cloud/packages": 101,
+    "cloud/patches": 1,
+    "cloud/security": 2,
+    "config": 1030,
+    "config/agent-plugins": 3,
+    "config/ast-grep": 26,
+    "config/audit-tools": 4,
+    "config/benchmarks": 14,
+    "config/build-plugins": 30,
+    "config/docker": 22,
+    "config/nsis": 4,
+    "config/oxlint-plugins": 6,
+    "config/patches": 40,
+    "config/scripts": 780,
+    "docs": 258,
+    "docs/agents-md-refs": 14,
+    "docs/assets": 37,
+    "docs/bug-reproductions": 53,
+    "docs/readme": 14,
+    "docs/reference": 10,
+    "docs/relay-region-correction": 6,
+    "docs/schemas": 2,
+    "docs/site": 110,
+    "docs/styleguide": 5,
+    "examples": 43,
+    "examples/plugins": 43,
+    "native": 130,
+    "native/computer-use-linux": 4,
+    "native/computer-use-macos": 35,
+    "native/computer-use-windows": 1,
+    "native/journal-file-lock": 2,
+    "native/keyboard-layout-macos": 1,
+    "native/macos-menu-dead-key": 4,
+    "native/macos-shipit-scheduling": 4,
+    "native/menu-bar-macos": 1,
+    "native/notification-status-macos": 1,
+    "native/orca-sidecar": 12,
+    "native/orca-terminal-host": 18,
+    "native/process-footprint-macos": 1,
+    "native/provider-exec": 1,
+    "native/socket-owner-macos": 1,
+    "native/wayland-clipboard": 8,
+    "native/windows-agent-hook": 8,
+    "native/windows-cli-launcher": 9,
+    "native/windows-notifications": 5,
+    "native/windows-registry": 5,
+    "native/windows-security": 9,
+    "resources": 128,
+    "resources/app-icons": 3,
+    "resources/build": 5,
+    "resources/darwin": 1,
+    "resources/icon-source": 3,
+    "resources/licenses": 11,
+    "resources/linux": 3,
+    "resources/native-chat-visuals": 2,
+    "resources/notebook": 1,
+    "resources/notification-sounds": 9,
+    "resources/onboarding": 37,
+    "resources/plugins": 37,
+    "resources/skills": 2,
+    "resources/tray": 2,
+    "resources/win32": 1,
+    "skill-guides": 40,
+    "skill-guides/orca-cli": 9,
+    "skill-guides/orca-per-workspace-env": 5,
+    "skill-guides/orca-plugin-authoring": 8,
+    "skill-guides/orchestration": 7,
+    "skill-stubs": 12,
+    "skill-stubs/_shared": 1,
+    "skills": 11,
+    "skills/jira-tickets": 1,
+    "skills/linear-tickets": 1,
+    "skills/orca-cli": 1,
+    "skills/orca-computer-use": 1,
+    "skills/orca-emulator": 1,
+    "skills/orca-emulator-android": 1,
+    "skills/orca-jira": 1,
+    "skills/orca-linear": 1,
+    "skills/orca-per-workspace-env": 1,
+    "skills/orca-plugin-authoring": 1,
+    "skills/orchestration": 1,
+    "src": 32596,
+    "src/cli": 617,
+    "src/main": 14280,
+    "src/packages": 45,
+    "src/preload": 250,
+    "src/renderer": 12669,
+    "src/shared": 4678,
+    "src/types": 1,
+    "src/wsl-guest": 56,
+    "tests": 305,
+    "tests/component-fixtures": 4,
+    "tests/e2e": 137,
+    "tests/tools": 161
+  },
+  "categories": {
+    "agent_picker_ids": {
+      "occurrences": 44,
+      "distinct_names": 44
+    },
+    "cli_allowed_flag_groups": {
+      "occurrences": 443,
+      "distinct_names": 15
+    },
+    "cli_allowed_flags": {
+      "occurrences": 1332,
+      "distinct_names": 392
+    },
+    "cli_commands": {
+      "occurrences": 445,
+      "distinct_names": 445
+    },
+    "cli_flags": {
+      "occurrences": 11,
+      "distinct_names": 8
+    },
+    "cli_global_flag_tokens": {
+      "occurrences": 82,
+      "distinct_names": 80
+    },
+    "database_tables": {
+      "occurrences": 254,
+      "distinct_names": 217
+    },
+    "electron_events": {
+      "occurrences": 129,
+      "distinct_names": 100
+    },
+    "electron_ipc": {
+      "occurrences": 983,
+      "distinct_names": 967
+    },
+    "electron_ipc_indirect": {
+      "occurrences": 78,
+      "distinct_names": 68
+    },
+    "electron_preload": {
+      "occurrences": 1314,
+      "distinct_names": 1307
+    },
+    "environment_references": {
+      "occurrences": 202,
+      "distinct_names": 107
+    },
+    "experimental_references": {
+      "occurrences": 274,
+      "distinct_names": 28
+    },
+    "experimental_settings_fields": {
+      "occurrences": 13,
+      "distinct_names": 13
+    },
+    "notification_or_event_types": {
+      "occurrences": 283,
+      "distinct_names": 110
+    },
+    "persisted_file_candidates": {
+      "occurrences": 106,
+      "distinct_names": 72
+    },
+    "runtime_rpc": {
+      "occurrences": 1103,
+      "distinct_names": 1103
+    },
+    "runtime_rpc_indirect": {
+      "occurrences": 42,
+      "distinct_names": 42
+    },
+    "rust_test_cases": {
+      "occurrences": 50,
+      "distinct_names": 50
+    },
+    "settings_defaults": {
+      "occurrences": 248,
+      "distinct_names": 248
+    },
+    "settings_fields": {
+      "occurrences": 249,
+      "distinct_names": 249
+    },
+    "structured_catalog_candidates": {
+      "occurrences": 30,
+      "distinct_names": 17
+    },
+    "structured_provider_references": {
+      "occurrences": 3,
+      "distinct_names": 2
+    },
+    "telemetry_capture": {
+      "occurrences": 147,
+      "distinct_names": 103
+    },
+    "telemetry_registry": {
+      "occurrences": 118,
+      "distinct_names": 118
+    },
+    "test_cases": {
+      "occurrences": 13084,
+      "distinct_names": 13037
+    },
+    "tui_agent_definitions": {
+      "occurrences": 44,
+      "distinct_names": 44
+    }
+  }
+}

@@ -1,0 +1,222 @@
+{
+  "sha": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "method": "git grep -I -in -E <regex> <sha> -- crates/ac-core/src src-tauri/src ui/src excluding tests, locale and generated bindings; separate git grep in crates/ac-core/tests, ui/src/**/*.test.*, ui/src/i18n and manifests/CI/roadmap; git log -i -E --format='%h %aI %s' --grep=<regex> <sha>. Counts refer to matched lines or matching commit subjects, excerpts first 6 from each scope.",
+  "results": [
+    {
+      "sid": "S11",
+      "regex": "inline[-_ ]?(comment|review|annotation)|diff[-_ ]?(comment|annotation)|review[-_ ]?thread|nhận xét dòng|hunk[-_ ]?stag",
+      "code": {
+        "matches": 0,
+        "lines": []
+      },
+      "test": {
+        "matches": 0,
+        "lines": []
+      },
+      "strings": {
+        "matches": 0,
+        "lines": []
+      },
+      "meta": {
+        "matches": 2,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:docs/plans/ROADMAP.md:56:| M18 | Trải nghiệm làm việc: tin nhắn đầu tiên khi tạo phiên (gửi tối đa một lần), các bước khi tạo, clone có tiến độ + Huỷ, ↑ lịch sử tin, lệnh / của app cho Codex, ngăn terminal trong phiên chat, thông báo Windows gọn (mỗi phiên 1 toast, nháy taskbar, âm thanh, giờ yên lặng), Ctrl K tìm mờ + lệnh cho phiên đang mở, gợi ý phím theo phím đang gán, thanh trạng thái bấm được + chi phí hôm nay, trưởng nhóm thấy nhánh/commit + `team_diff` + nút gộp, gửi cho worker Terminal, Bảng nhóm, Xem tất cả thay đổi + nhận xét dòng + stage từng đoạn, Ctrl F trong transcript, cài đặt có dấu đã đổi + tìm song ngữ, thẻ phiên có hoạt động cuối | M10, M7, M6 (đã xong); M16 ở các file chung | I | [M18-work-ux.md](M18-work-ux.md) |",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:docs/plans/ROADMAP.md:404:- [ ] M18-T22 Thay đổi: \"Xem tất cả\" + nhận xét dòng gửi agent"
+        ]
+      },
+      "history": {
+        "matches": 0,
+        "lines": []
+      }
+    },
+    {
+      "sid": "S17",
+      "regex": "\\[\\[bin\\]\\]|cli[-_ ]?command|headless|external[-_ ]?control|json[-_ ]?output|command[-_ ]?line",
+      "code": {
+        "matches": 38,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/agents/claude.rs:518:/// The command line of the CLI. `--allow-dangerously-skip-permissions` only makes bypass possible later: without it the",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/commit_message.rs:97:                \"Codex headless recipes are not supported yet (codex exec); select Claude\",",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/git/mod.rs:460:            // Inspect only: do not print command lines, even on assertion failure.",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/hosts/exec.rs:2://! ONE place that turns \"run this on that host\" into a command line. [`host_argv`] only builds the program and its",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/hosts/exec.rs:198:///   the `-L` of the command line too;",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/hosts/exec.rs:542:        // an alias that ssh would read as an option never gets near a command line"
+        ]
+      },
+      "test": {
+        "matches": 10,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/live_meeting_claude.rs:18://! Never printed or logged: a process command line, a prompt, an environment value, a path under the user's profile.",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/live_meeting_claude.rs:532:/// A path as the JSON of a settings file and a Git-Bash command line want it.",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/live_team.rs:29://! and nothing else. No process command line is read or printed.",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/live_team.rs:116:/// working folder>\" = ... }`: a command-line override, so that Codex loads the `.codex/config.toml` of a project of the",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/live_team.rs:1000:            \"no token on a command line\"",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/live_team.rs:1151:    // trusts the project with a command-line override, because Codex loads a project's config only when it trusts it"
+        ]
+      },
+      "strings": {
+        "matches": 2,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:ui/src/i18n/settings/st08.en.ts:33:  \"error.code.cli_missing\": \"The agent's command-line tool couldn't be found\",",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:ui/src/i18n/settings/t.en.ts:115:  \"settings.t.argsHint\": \"Extra command-line arguments. Applies from the next agent start.\","
+        ]
+      },
+      "meta": {
+        "matches": 1,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/Cargo.toml:7:[[bin]]"
+        ]
+      },
+      "history": {
+        "matches": 18,
+        "lines": [
+          "1736eed0 2026-12-02T02:34:44+07:00 feat(M24-T02a): e2e-profile probe counts through Tauri 2.12.6's callbacks Map and the ipc fetch; the report adds the events total and the invoke answers",
+          "b90efab9 2026-12-02T02:09:18+07:00 feat(M24-T02a): e2e-profile report shows the no-op share ignoring updated_at and the probe's own overhead; CDP_PORT; proved on a stub page",
+          "fa9096dd 2026-11-30T15:59:03+07:00 fix(M20-T07): align tool summaries and simplify exact-minute receipts",
+          "1e9bec99 2026-11-30T13:03:46+07:00 feat(M20-T07): show prompt blocks, command rows and turn receipts",
+          "753cc04e 2026-11-28T13:04:43+07:00 feat(M21-T08a): isolate UI failures and save drafts before reload",
+          "1110065c 2026-11-27T09:55:33+07:00 feat(M21-T09): keep terminal typing and active composer focus"
+        ]
+      }
+    },
+    {
+      "sid": "S22",
+      "regex": "auto[-_ ]?updat|updater|signature|signingIdentity|code[-_ ]?sign|SmartScreen",
+      "code": {
+        "matches": 49,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/background/tests.rs:177:        // A recognized signature with missing mandatory size fields is corrupt.",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/files.rs:147:/// signature; for the two-letter bmp and for the ico the next field has to make sense as well. An svg is text, so it has to",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/git/diff.rs:75:    // Path is only an opaque adapter for Runner's shared signature; it is never opened locally.",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/pgclient/mod.rs:416:        signature: Option<&str>,",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/pgclient/mod.rs:424:        let signature = signature.map(str::to_owned);",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/pgclient/mod.rs:427:            schema::ddl(&client, &schema, &name, kind, signature.as_deref()).await"
+        ]
+      },
+      "test": {
+        "matches": 12,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/live_meeting_claude.rs:111:            .env(\"DISABLE_AUTOUPDATER\", \"1\")",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/live_meeting_claude.rs:969:        (\"DISABLE_AUTOUPDATER\".into(), \"1\".into()),",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/pgclient_schema.rs:144:                .map(|o| (o.name.as_str(), o.kind, o.signature.as_deref()))",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/pgclient_schema.rs:362:                let signature = object.signature.as_deref();",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/pgclient_schema.rs:363:                let before = schema::ddl(&original, namespace, name, object.kind, signature).await.unwrap();",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/pgclient_schema.rs:368:                let after = schema::ddl(&restored, namespace, name, object.kind, signature).await.unwrap();"
+        ]
+      },
+      "strings": {
+        "matches": 0,
+        "lines": []
+      },
+      "meta": {
+        "matches": 1,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:docs/plans/ROADMAP.md:501:- [ ] M22-T01 Commit phát hành: số phiên bản 0.3.0, `docs/RELEASE.md` và phần Cài đặt trong README (SmartScreen, gỡ bản beta mà giữ dữ liệu)"
+        ]
+      },
+      "history": {
+        "matches": 8,
+        "lines": [
+          "1d95527e 2026-12-02T02:16:08+07:00 docs(M24-T01): PERF.md \"M24 baseline on this machine\": the idle floor in three window modes, the light run; the three baseline runs follow",
+          "675ecb72 2026-11-28T01:54:29+07:00 feat(M21-T04a): terminal output recovers: a view that missed a chunk is dropped and told (pty-lost), views detach on unmount, a view that cannot attach says so in place with Thu lai",
+          "15e03c3a 2026-11-27T13:05:29+07:00 merge m22/t00-plan (M22 plan): the first release, Termplex 0.3.0, as the user ordered on 27/11 (unsigned NSIS installer, GitHub Release in the current repo): T01 release commit (versions, RELEASE.md, README install notes with SmartScreen and keeping the beta's data), T02 installer build with name, size and SHA-256, T03 CEO checks on a separate identifier (E2E, 3-min soak, newer-data refusal), T04 the user's smoke test of the real installer, T05 the Release as a draft, published only on the user's word; ROADMAP M22 row and checklist; M20 plan: M21-T10b is M21U's quiet window; docs only",
+          "74665136 2026-11-26T00:45:55+07:00 feat(M17-T07): dùng catalog cho gợi ý SQL và tìm toàn bộ cây",
+          "fdef98f1 2026-11-20T10:36:37+07:00 test(M11-T05): red tests for per-tree usage (job accounting)",
+          "adb641cc 2026-11-19T22:11:54+07:00 test(M11-T03): red tests for monitor::pdh"
+        ]
+      }
+    },
+    {
+      "sid": "S24",
+      "regex": "webhook|cron|bot[-_ ]?(schedule|identity|memory)|automation[-_ ]?(trigger|run)|SOUL\\.md|MEMORY\\.md",
+      "code": {
+        "matches": 0,
+        "lines": []
+      },
+      "test": {
+        "matches": 0,
+        "lines": []
+      },
+      "strings": {
+        "matches": 0,
+        "lines": []
+      },
+      "meta": {
+        "matches": 0,
+        "lines": []
+      },
+      "history": {
+        "matches": 0,
+        "lines": []
+      }
+    },
+    {
+      "sid": "S25",
+      "regex": "github[-_ ]?api|api\\.github\\.com|gh (pr|issue)|linear([._ ]?app|[-_ ]integration)|slack|pull[-_ ]?request",
+      "code": {
+        "matches": 2,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/src/hosts/reboot.rs:1429:        /// Added once to the next follow read past its budget (gate or transport slack).",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:ui/src/features/settings/SettingsNav.tsx:19:          {/* a project is its sidebar tile: same class, same colour (`--project-color`, drawn through projectDisplayColor; none for no colour), first letter only */}"
+        ]
+      },
+      "test": {
+        "matches": 2,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:crates/ac-core/tests/source_guards.rs:202:        \"start processes through proc::cmd, which hides the console window: {commands:?}\"",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:ui/src/features/sidebar/ProjectColor.test.tsx:46:// S-VI-4, M20-T18: every place that draws a project colour goes through projectDisplayColor."
+        ]
+      },
+      "strings": {
+        "matches": 0,
+        "lines": []
+      },
+      "meta": {
+        "matches": 3,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:.github/workflows/ci.yml:5:  pull_request:",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:.github/workflows/ci.yml:14:  group: ci-${{ github.event.pull_request.number || github.ref }}",
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:docs/plans/ROADMAP.md:526:- Push / tạo PR (`gh pr create`), AI viết commit message."
+        ]
+      },
+      "history": {
+        "matches": 5,
+        "lines": [
+          "49956666 2026-12-01T21:23:13+07:00 test(ci): compare resolved paths in two tests that failed on GitHub's runner",
+          "faddc4b7 2026-12-01T20:50:38+07:00 chore/github-setup: GitHub set-up (user order 01/12 20:40): CI on Windows runs npm run check for pull requests, on demand, and on pushes to main once the repository is public; bug and feature issue forms with a security contact, a pull request template, CONTRIBUTING.md and SECURITY.md (review: CEO)",
+          "7b671768 2026-12-01T20:47:54+07:00 chore(github): CI on Windows, issue forms, PR template, CONTRIBUTING and SECURITY",
+          "62cdccb6 2026-11-21T22:48:51+07:00 fix(M13-T08): security review round 2 — finder reports read failures, deadline kept on the restore path, probe re-check through production entry points, FakeApi session check",
+          "694c5aae 2026-11-20T14:16:05+07:00 feat(M11-T15): SSH probing through host_argv (lease, 255 = unreachable, backoff); ARCHITECTURE 13.4 has no exception left"
+        ]
+      }
+    },
+    {
+      "sid": "S26",
+      "regex": "plugin[-_ ]?(manifest|registry|install|discover|enable)|extension[-_ ]?(api|host|manifest)|custom[-_ ]?(agent|provider)",
+      "code": {
+        "matches": 1,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:ui/src/features/settings/panes/source-control/contrib.tsx:121:        {/* ponytail: Rust stores custom_command but does not execute it yet; hide custom agents and git.9. */}"
+        ]
+      },
+      "test": {
+        "matches": 0,
+        "lines": []
+      },
+      "strings": {
+        "matches": 1,
+        "lines": [
+          "6343fa613ba896f1443e2416b857a119e5cc92f1:ui/src/i18n/en.ts:59:  \"accounts.codex.custom\": \"Custom provider — no usage tracked.\","
+        ]
+      },
+      "meta": {
+        "matches": 0,
+        "lines": []
+      },
+      "history": {
+        "matches": 0,
+        "lines": []
+      }
+    }
+  ]
+}

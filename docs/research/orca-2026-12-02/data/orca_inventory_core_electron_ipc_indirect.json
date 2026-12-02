@@ -1,0 +1,396 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "BACKEND_PORT_REQUEST",
+      "path": "src/main/backend-desktop/backend-supervisor.ts",
+      "line": 80
+    },
+    {
+      "name": "AGENT_INPUT_FOCUS_GUARD_READY_CHANNEL",
+      "path": "src/main/browser/cdp/input/agent-input-focus-guard.ts",
+      "line": 67
+    },
+    {
+      "name": "BROWSER_CLIENT_PAGE_RENDERER_REPLY_CHANNEL",
+      "path": "src/main/browser/client-pages/renderer/browser-client-page-renderer-runtime.ts",
+      "line": 41
+    },
+    {
+      "name": "BROWSER_EXTENSION_WEB_STORE_CHANNEL",
+      "path": "src/main/browser/extensions/browser-extension-startup.ts",
+      "line": 148
+    },
+    {
+      "name": "BROWSER_EXTENSION_INVOKE_CHANNEL",
+      "path": "src/main/browser/extensions/api-runtime/browser-extension-api-host.ts",
+      "line": 68
+    },
+    {
+      "name": "BROWSER_EXTENSION_WEB_STORE_CHANNEL",
+      "path": "src/main/browser/extensions/web-store/browser-extension-webstore-bridge-host.ts",
+      "line": 165
+    },
+    {
+      "name": "TAB_REQUESTS_READY_CHANNEL",
+      "path": "src/main/browser/guest-lifecycle/browser-main-window-readiness.ts",
+      "line": 21
+    },
+    {
+      "name": "BROWSER_AGENT_CURSOR_ARRIVED_CHANNEL",
+      "path": "src/main/browser/guest-lifecycle/page-activity/browser-agent-activity.ts",
+      "line": 302
+    },
+    {
+      "name": "BROWSER_AGENT_LEAD_QUERY_CHANNEL",
+      "path": "src/main/browser/guest-lifecycle/prompts/browser-system-dialogs.ts",
+      "line": 41
+    },
+    {
+      "name": "BROWSER_PRINT_REFUSED_CHANNEL",
+      "path": "src/main/browser/guest-lifecycle/prompts/browser-system-dialogs.ts",
+      "line": 45
+    },
+    {
+      "name": "BROWSER_GUEST_PAGE_VISIBILITY_CHANNEL",
+      "path": "src/main/browser/guest-lifecycle/visibility/browser-guest-page-visibility.ts",
+      "line": 15
+    },
+    {
+      "name": "BROWSER_PASSKEY_REQUEST_PENDING_CHANNEL",
+      "path": "src/main/browser/webauthn/browser-passkey-requests.ts",
+      "line": 72
+    },
+    {
+      "name": "channels.typed",
+      "path": "src/main/browser-passwords/browser-password-guest-service.ts",
+      "line": 133
+    },
+    {
+      "name": "channels.submitted",
+      "path": "src/main/browser-passwords/browser-password-guest-service.ts",
+      "line": 140
+    },
+    {
+      "name": "channels.formGone",
+      "path": "src/main/browser-passwords/browser-password-guest-service.ts",
+      "line": 147
+    },
+    {
+      "name": "channels.pageForms",
+      "path": "src/main/browser-passwords/browser-password-guest-service.ts",
+      "line": 154
+    },
+    {
+      "name": "channels.fieldFocused",
+      "path": "src/main/browser-passwords/browser-password-guest-service.ts",
+      "line": 161
+    },
+    {
+      "name": "channels.fieldBlurred",
+      "path": "src/main/browser-passwords/browser-password-guest-service.ts",
+      "line": 168
+    },
+    {
+      "name": "channels.fillResult",
+      "path": "src/main/browser-passwords/browser-password-guest-service.ts",
+      "line": 182
+    },
+    {
+      "name": "BACKGROUND_WORKER_RETRY_CHANNEL",
+      "path": "src/main/host/electron-utility-worker-hosts.ts",
+      "line": 101
+    },
+    {
+      "name": "BACKGROUND_WORKER_IS_PAUSED_CHANNEL",
+      "path": "src/main/host/electron-utility-worker-hosts.ts",
+      "line": 103
+    },
+    {
+      "name": "NATIVE_CHAT_VISUAL_GUEST_THEME_PUBLISH",
+      "path": "src/main/host/native-chat-visual-guest-theme.ts",
+      "line": 92
+    },
+    {
+      "name": "NATIVE_CHAT_VISUAL_GUEST_THEME_READ",
+      "path": "src/main/host/native-chat-visual-guest-theme.ts",
+      "line": 93
+    },
+    {
+      "name": "DOC_PREVIEW_MINT_GRANT_CHANNEL",
+      "path": "src/main/ipc/doc-preview-grant-ipc.ts",
+      "line": 52
+    },
+    {
+      "name": "DOC_PREVIEW_REVOKE_GRANT_CHANNEL",
+      "path": "src/main/ipc/doc-preview-grant-ipc.ts",
+      "line": 79
+    },
+    {
+      "name": "DOC_PREVIEW_AUTHORIZE_DIRECTORY_CHANNEL",
+      "path": "src/main/ipc/doc-preview-grant-ipc.ts",
+      "line": 84
+    },
+    {
+      "name": "DOC_PREVIEW_LINK_CLICK_CHANNEL",
+      "path": "src/main/ipc/doc-preview-grant-ipc.ts",
+      "line": 94
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/lazy-ipc-handle-group.ts",
+      "line": 43
+    },
+    {
+      "name": "DOC_PREVIEW_LINK_CLICK_CHANNEL",
+      "path": "src/main/ipc/register-lazy-doc-preview-grant-handlers.ts",
+      "line": 22
+    },
+    {
+      "name": "CLICK_CHANNEL",
+      "path": "src/main/ipc/browser/browser-extension-context-menu.ts",
+      "line": 36
+    },
+    {
+      "name": "ACTION_MENU_CHANNEL",
+      "path": "src/main/ipc/browser/browser-extension-context-menu.ts",
+      "line": 44
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/browser/browser-passwords-ipc-request.ts",
+      "line": 43
+    },
+    {
+      "name": "DESKTOP_BROWSER_BRIDGE_HOST_STOP_CHANNEL",
+      "path": "src/main/ipc/browser/desktop-browser-bridge-host-control.ts",
+      "line": 86
+    },
+    {
+      "name": "DESKTOP_BROWSER_BRIDGE_HOST_DISALLOW_CHANNEL",
+      "path": "src/main/ipc/browser/desktop-browser-bridge-host-control.ts",
+      "line": 91
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/plugins/plugins.ts",
+      "line": 77
+    },
+    {
+      "name": "RETRY_CONNECTIONS_NOW_CHANNEL",
+      "path": "src/main/ipc/runtime-environments/connectivity/runtime-environment-recovery-handler.ts",
+      "line": 13
+    },
+    {
+      "name": "write",
+      "path": "src/main/ipc/ssh/plain-ssh-terminal-handlers.ts",
+      "line": 119
+    },
+    {
+      "name": "resize",
+      "path": "src/main/ipc/ssh/plain-ssh-terminal-handlers.ts",
+      "line": 122
+    },
+    {
+      "name": "close",
+      "path": "src/main/ipc/ssh/plain-ssh-terminal-handlers.ts",
+      "line": 130
+    },
+    {
+      "name": "ack",
+      "path": "src/main/ipc/ssh/plain-ssh-terminal-handlers.ts",
+      "line": 133
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/ssh/ssh.ts",
+      "line": 56
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/ssh/ssh.ts",
+      "line": 79
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/wsl/non-windows-wsl-ipc-stubs.ts",
+      "line": 38
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/wsl/non-windows-wsl-ipc-stubs.ts",
+      "line": 41
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/wsl/non-windows-wsl-ipc-stubs.ts",
+      "line": 44
+    },
+    {
+      "name": "channel",
+      "path": "src/main/ipc/wsl/wsl-host-handlers.ts",
+      "line": 223
+    },
+    {
+      "name": "CHANNELS.listPanes",
+      "path": "src/main/ssh/legacy-relay/bridge/legacy-relay-bridge-ipc.ts",
+      "line": 56
+    },
+    {
+      "name": "CHANNELS.attach",
+      "path": "src/main/ssh/legacy-relay/bridge/legacy-relay-bridge-ipc.ts",
+      "line": 57
+    },
+    {
+      "name": "CHANNELS.close",
+      "path": "src/main/ssh/legacy-relay/bridge/legacy-relay-bridge-ipc.ts",
+      "line": 63
+    },
+    {
+      "name": "CHANNELS.write",
+      "path": "src/main/ssh/legacy-relay/bridge/legacy-relay-bridge-ipc.ts",
+      "line": 72
+    },
+    {
+      "name": "CHANNELS.resize",
+      "path": "src/main/ssh/legacy-relay/bridge/legacy-relay-bridge-ipc.ts",
+      "line": 78
+    },
+    {
+      "name": "CHANNELS.setOutputPaused",
+      "path": "src/main/ssh/legacy-relay/bridge/legacy-relay-bridge-ipc.ts",
+      "line": 84
+    },
+    {
+      "name": "CHANNELS.detach",
+      "path": "src/main/ssh/legacy-relay/bridge/legacy-relay-bridge-ipc.ts",
+      "line": 90
+    },
+    {
+      "name": "consumeChannel",
+      "path": "src/main/window/attach-main-window-services.ts",
+      "line": 247
+    },
+    {
+      "name": "acknowledgeChannel",
+      "path": "src/main/window/attach-main-window-services.ts",
+      "line": 250
+    },
+    {
+      "name": "releaseChannel",
+      "path": "src/main/window/attach-main-window-services.ts",
+      "line": 255
+    },
+    {
+      "name": "dismissChannel",
+      "path": "src/main/window/attach-main-window-services.ts",
+      "line": 260
+    },
+    {
+      "name": "richMarkdownContextMenuTargetChannel",
+      "path": "src/main/window/editing/lazy-editable-context-menu.ts",
+      "line": 70
+    },
+    {
+      "name": "plainTextContextMenuTargetChannel",
+      "path": "src/main/window/editing/lazy-editable-context-menu.ts",
+      "line": 71
+    },
+    {
+      "name": "prepareChannel",
+      "path": "src/main/window/file-drop/dropped-path-preparation-ipc.ts",
+      "line": 74
+    },
+    {
+      "name": "IS_ACTIVE_CHANNEL",
+      "path": "src/main/window/main-window/main-window-activity.ts",
+      "line": 42
+    },
+    {
+      "name": "trafficLightChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 228
+    },
+    {
+      "name": "minimizeChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 273
+    },
+    {
+      "name": "maximizeChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 274
+    },
+    {
+      "name": "requestCloseChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 275
+    },
+    {
+      "name": "popupMenuChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 276
+    },
+    {
+      "name": "isMaximizedChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 277
+    },
+    {
+      "name": "confirmCloseChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 279
+    },
+    {
+      "name": "closeRequestReceivedChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 280
+    },
+    {
+      "name": "closeCancelledChannel",
+      "path": "src/main/window/main-window/main-window-close-lifecycle.ts",
+      "line": 281
+    },
+    {
+      "name": "markdownFocusChannel",
+      "path": "src/main/window/main-window/main-window-focus-lifecycle.ts",
+      "line": 56
+    },
+    {
+      "name": "terminalInputFocusChannel",
+      "path": "src/main/window/main-window/main-window-focus-lifecycle.ts",
+      "line": 65
+    },
+    {
+      "name": "floatingFocusChannel",
+      "path": "src/main/window/main-window/main-window-focus-lifecycle.ts",
+      "line": 78
+    },
+    {
+      "name": "shortcutRecorderFocusChannel",
+      "path": "src/main/window/main-window/main-window-focus-lifecycle.ts",
+      "line": 87
+    },
+    {
+      "name": "responseChannel",
+      "path": "src/preload/backend/acquire-backend-port.ts",
+      "line": 125
+    },
+    {
+      "name": "NATIVE_CHAT_VISUAL_GUEST_THEME_UPDATE",
+      "path": "src/preload/native-chat/native-chat-visual-guest-theme.ts",
+      "line": 38
+    },
+    {
+      "name": "BROWSER_CLIENT_PAGE_RENDERER_REQUEST_CHANNEL",
+      "path": "src/preload/renderer/browser-pages/browser-client-page-renderer-requests.ts",
+      "line": 74
+    },
+    {
+      "name": "SUBSCRIPTION_EVENT_CHANNEL",
+      "path": "src/preload/runtime/runtime-environment-subscriptions.ts",
+      "line": 113
+    }
+  ]
+}

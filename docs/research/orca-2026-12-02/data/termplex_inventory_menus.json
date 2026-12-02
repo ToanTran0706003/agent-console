@@ -1,0 +1,145 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "menus",
+  "count": 34,
+  "rows": [
+    {
+      "path": "ui/src/app/TitleBar.tsx",
+      "line": 21
+    },
+    {
+      "path": "ui/src/features/bar/AppMenu.tsx",
+      "line": 25
+    },
+    {
+      "path": "ui/src/features/chat/AgentControls.tsx",
+      "line": 27
+    },
+    {
+      "path": "ui/src/features/chat/ChatHeader.tsx",
+      "line": 137
+    },
+    {
+      "path": "ui/src/features/chat/Composer.tsx",
+      "line": 250
+    },
+    {
+      "path": "ui/src/features/chat/Composer.tsx",
+      "line": 253
+    },
+    {
+      "path": "ui/src/features/chat/ModeChip.tsx",
+      "line": 64
+    },
+    {
+      "path": "ui/src/features/db/ConnectionList.tsx",
+      "line": 123
+    },
+    {
+      "path": "ui/src/features/db/DbQuery.tsx",
+      "line": 314
+    },
+    {
+      "path": "ui/src/features/db/DbQuery.tsx",
+      "line": 318
+    },
+    {
+      "path": "ui/src/features/db/DbTree.tsx",
+      "line": 338
+    },
+    {
+      "path": "ui/src/features/db/DbTree.tsx",
+      "line": 358
+    },
+    {
+      "path": "ui/src/features/db/ask/AskAgentMenu.tsx",
+      "line": 119
+    },
+    {
+      "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+      "line": 452
+    },
+    {
+      "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+      "line": 566
+    },
+    {
+      "path": "ui/src/features/files/FileTree.tsx",
+      "line": 98
+    },
+    {
+      "path": "ui/src/features/files/FileTree.tsx",
+      "line": 128
+    },
+    {
+      "path": "ui/src/features/files/FilesView.tsx",
+      "line": 163
+    },
+    {
+      "path": "ui/src/features/files/ImageView.tsx",
+      "line": 121
+    },
+    {
+      "path": "ui/src/features/needs/NeedsQueue.tsx",
+      "line": 146
+    },
+    {
+      "path": "ui/src/features/sidebar/ProjectMenu.tsx",
+      "line": 70
+    },
+    {
+      "path": "ui/src/features/sidebar/ProjectRow.tsx",
+      "line": 95
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.tsx",
+      "line": 74
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.tsx",
+      "line": 76
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.tsx",
+      "line": 123
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.tsx",
+      "line": 146
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionCard.tsx",
+      "line": 148
+    },
+    {
+      "path": "ui/src/features/sidebar/SessionMenu.tsx",
+      "line": 160
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.tsx",
+      "line": 371
+    },
+    {
+      "path": "ui/src/features/sidebar/Sidebar.tsx",
+      "line": 516
+    },
+    {
+      "path": "ui/src/features/sidebar/WorkspacesHeader.tsx",
+      "line": 90
+    },
+    {
+      "path": "ui/src/features/statusbar/MonitorChips.tsx",
+      "line": 82
+    },
+    {
+      "path": "ui/src/features/statusbar/UsagePopover.tsx",
+      "line": 109
+    },
+    {
+      "path": "ui/src/ui/Menu.tsx",
+      "line": 152
+    }
+  ]
+}

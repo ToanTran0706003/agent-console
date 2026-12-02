@@ -1,0 +1,6120 @@
+{
+  "repo": "termplex",
+  "sha": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "scopes": [
+    "ui/src",
+    "src-tauri/src/tray.rs",
+    "src-tauri/tauri.conf.json",
+    "crates/ac-core/src/settings.rs",
+    "crates/ac-core/src/model/settings.rs",
+    "docs/design/audit"
+  ],
+  "method": "git ls-tree and git grep against pin; line candidates, exclusions and exact patterns in script; counts are matches, not verified feature counts",
+  "counts": {
+    "candidate_scope_files": 1922,
+    "included_source_files": 329,
+    "media_paths": 777,
+    "matched_source_files": 182,
+    "views": 49,
+    "menus": 70,
+    "commands": 26,
+    "hotkeys": 167,
+    "settings": 241,
+    "state_a11y": 404,
+    "interaction": 50,
+    "termplex_explicit_settings_panes": 18,
+    "termplex_explicit_settings_entries": 101,
+    "termplex_static_shortcut_rows": 24,
+    "termplex_static_app_palette_action_rows": 14
+  },
+  "ui_source_paths": [
+    "crates/ac-core/src/settings.rs",
+    "src-tauri/src/tray.rs",
+    "src-tauri/tauri.conf.json",
+    "ui/src/app/App.tsx",
+    "ui/src/app/ErrorBoundary.tsx",
+    "ui/src/app/QuitConfirm.tsx",
+    "ui/src/app/TitleBar.tsx",
+    "ui/src/app/WindowControls.tsx",
+    "ui/src/app/constants.ts",
+    "ui/src/app/globalErrors.ts",
+    "ui/src/app/layout.css",
+    "ui/src/app/newSession.ts",
+    "ui/src/app/reload.ts",
+    "ui/src/app/sessionKeys.ts",
+    "ui/src/app/theme.ts",
+    "ui/src/app/titlebar.css",
+    "ui/src/app/wheelZoom.ts",
+    "ui/src/features/accounts/AccountDialogs.tsx",
+    "ui/src/features/accounts/AccountStatus.tsx",
+    "ui/src/features/accounts/accounts.css",
+    "ui/src/features/background/BackgroundLayer.tsx",
+    "ui/src/features/background/BackgroundSettings.tsx",
+    "ui/src/features/background/background-settings.css",
+    "ui/src/features/background/background.css",
+    "ui/src/features/background/firstFrame.ts",
+    "ui/src/features/background/fit.ts",
+    "ui/src/features/background/playback.ts",
+    "ui/src/features/background/preview.ts",
+    "ui/src/features/background/surfaces.ts",
+    "ui/src/features/background/transparency.ts",
+    "ui/src/features/background/useBackground.ts",
+    "ui/src/features/bar/AppMenu.tsx",
+    "ui/src/features/bar/NavButtons.tsx",
+    "ui/src/features/bar/SidebarToggle.tsx",
+    "ui/src/features/changes/ChangesView.tsx",
+    "ui/src/features/changes/CommitBox.tsx",
+    "ui/src/features/changes/DiffPage.tsx",
+    "ui/src/features/changes/DiffView.tsx",
+    "ui/src/features/changes/FileList.tsx",
+    "ui/src/features/changes/changes.css",
+    "ui/src/features/changes/commitCommand.ts",
+    "ui/src/features/changes/diff.ts",
+    "ui/src/features/changes/useSessionChanges.ts",
+    "ui/src/features/chat/AgentControls.tsx",
+    "ui/src/features/chat/ChatHeader.tsx",
+    "ui/src/features/chat/ChatView.tsx",
+    "ui/src/features/chat/Composer.tsx",
+    "ui/src/features/chat/ComposerToolbar.tsx",
+    "ui/src/features/chat/HintLine.tsx",
+    "ui/src/features/chat/MessageBubble.tsx",
+    "ui/src/features/chat/ModeChip.tsx",
+    "ui/src/features/chat/PendingSend.tsx",
+    "ui/src/features/chat/PermissionCard.tsx",
+    "ui/src/features/chat/QuestionCard.tsx",
+    "ui/src/features/chat/QueueCards.tsx",
+    "ui/src/features/chat/SlashMenu.tsx",
+    "ui/src/features/chat/StallNotice.tsx",
+    "ui/src/features/chat/TaskCard.tsx",
+    "ui/src/features/chat/TaskGroup.tsx",
+    "ui/src/features/chat/ToolRunGroup.tsx",
+    "ui/src/features/chat/Transcript.tsx",
+    "ui/src/features/chat/TurnReceipt.tsx",
+    "ui/src/features/chat/UnknownRow.tsx",
+    "ui/src/features/chat/chat.css",
+    "ui/src/features/chat/composer.css",
+    "ui/src/features/chat/group.ts",
+    "ui/src/features/chat/images/ChatPictures.tsx",
+    "ui/src/features/chat/images/ImageTile.tsx",
+    "ui/src/features/chat/images/ImageViewerDialog.tsx",
+    "ui/src/features/chat/images/useChatImage.ts",
+    "ui/src/features/chat/images/useVisible.ts",
+    "ui/src/features/chat/images/viewer.ts",
+    "ui/src/features/chat/markdownBlocks.ts",
+    "ui/src/features/chat/permission.css",
+    "ui/src/features/chat/question.css",
+    "ui/src/features/chat/send.ts",
+    "ui/src/features/chat/slash.ts",
+    "ui/src/features/chat/toolbar.css",
+    "ui/src/features/cleanup/ActivityList.tsx",
+    "ui/src/features/cleanup/CandidateDialog.tsx",
+    "ui/src/features/cleanup/cleanup.css",
+    "ui/src/features/cleanup/enabled.ts",
+    "ui/src/features/create/CreateWorktreeDialog.tsx",
+    "ui/src/features/create/create.css",
+    "ui/src/features/create/smart.ts",
+    "ui/src/features/db/ConnectionDialog.tsx",
+    "ui/src/features/db/ConnectionList.tsx",
+    "ui/src/features/db/DbData.tsx",
+    "ui/src/features/db/DbHistory.tsx",
+    "ui/src/features/db/DbPlan.tsx",
+    "ui/src/features/db/DbQuery.tsx",
+    "ui/src/features/db/DbSkeleton.tsx",
+    "ui/src/features/db/DbTable.tsx",
+    "ui/src/features/db/DbTree.tsx",
+    "ui/src/features/db/DbView.tsx",
+    "ui/src/features/db/ExportDialog.tsx",
+    "ui/src/features/db/ProdWriteDialog.tsx",
+    "ui/src/features/db/ask/AskAgentMenu.tsx",
+    "ui/src/features/db/ask/SessionPicker.tsx",
+    "ui/src/features/db/ask/askMessage.ts",
+    "ui/src/features/db/catalog.ts",
+    "ui/src/features/db/connection-dialog.css",
+    "ui/src/features/db/db.css",
+    "ui/src/features/db/editor/SqlEditor.tsx",
+    "ui/src/features/db/grid/GridFind.tsx",
+    "ui/src/features/db/grid/JsonTree.tsx",
+    "ui/src/features/db/grid/ResultsGrid.tsx",
+    "ui/src/features/db/grid/ValuePanel.tsx",
+    "ui/src/features/db/grid/copyFormats.ts",
+    "ui/src/features/db/grid/resultFormats.ts",
+    "ui/src/features/db/grid/results-grid.css",
+    "ui/src/features/db/plan/planModel.ts",
+    "ui/src/features/db/requests.tsx",
+    "ui/src/features/db/resultPaging.tsx",
+    "ui/src/features/details/DetailsPane.tsx",
+    "ui/src/features/details/details.css",
+    "ui/src/features/details/overlay.ts",
+    "ui/src/features/files/FilePage.tsx",
+    "ui/src/features/files/FileTree.tsx",
+    "ui/src/features/files/FilesView.tsx",
+    "ui/src/features/files/ImageView.tsx",
+    "ui/src/features/files/files.css",
+    "ui/src/features/files/tree.ts",
+    "ui/src/features/fonts/FontPicker.tsx",
+    "ui/src/features/fonts/fontStack.ts",
+    "ui/src/features/fonts/fonts.css",
+    "ui/src/features/grid/GridPane.tsx",
+    "ui/src/features/grid/SplitView.tsx",
+    "ui/src/features/grid/grid.css",
+    "ui/src/features/grid/layout.ts",
+    "ui/src/features/hosts/Backups.tsx",
+    "ui/src/features/hosts/DiskTab.tsx",
+    "ui/src/features/hosts/HostHealth.tsx",
+    "ui/src/features/hosts/HostPanel.tsx",
+    "ui/src/features/hosts/HostTerminal.tsx",
+    "ui/src/features/hosts/LostSessions.tsx",
+    "ui/src/features/hosts/PrepareHost.tsx",
+    "ui/src/features/hosts/RebootDialog.tsx",
+    "ui/src/features/hosts/SshKeys.tsx",
+    "ui/src/features/hosts/Watchdog.tsx",
+    "ui/src/features/hosts/WslDistros.tsx",
+    "ui/src/features/hosts/host-panel.css",
+    "ui/src/features/ledger/LedgerReviewDialog.tsx",
+    "ui/src/features/ledger/PriorAttemptsPanel.tsx",
+    "ui/src/features/ledger/ledger.css",
+    "ui/src/features/needs/NeedsQueue.tsx",
+    "ui/src/features/needs/needs.css",
+    "ui/src/features/needs/needs.ts",
+    "ui/src/features/onboarding/OnboardingDialog.tsx",
+    "ui/src/features/onboarding/SetupGuideEntry.tsx",
+    "ui/src/features/onboarding/setupGuide.ts",
+    "ui/src/features/ops/BackupStep.tsx",
+    "ui/src/features/ops/JobProgress.tsx",
+    "ui/src/features/palette/Palette.tsx",
+    "ui/src/features/palette/appActions.ts",
+    "ui/src/features/palette/palette.css",
+    "ui/src/features/palette/search.ts",
+    "ui/src/features/projects/AddProjectDialog.tsx",
+    "ui/src/features/projects/addProject.css",
+    "ui/src/features/quick/palette.ts",
+    "ui/src/features/settings/Field.tsx",
+    "ui/src/features/settings/SettingsEffects.tsx",
+    "ui/src/features/settings/SettingsNav.tsx",
+    "ui/src/features/settings/SettingsPage.tsx",
+    "ui/src/features/settings/controls.tsx",
+    "ui/src/features/settings/filter.ts",
+    "ui/src/features/settings/panes/about/index.tsx",
+    "ui/src/features/settings/panes/about/os.ts",
+    "ui/src/features/settings/panes/accounts/index.tsx",
+    "ui/src/features/settings/panes/advanced/AppData.tsx",
+    "ui/src/features/settings/panes/advanced/index.tsx",
+    "ui/src/features/settings/panes/agents/StartModeField.tsx",
+    "ui/src/features/settings/panes/agents/agents.css",
+    "ui/src/features/settings/panes/agents/index.tsx",
+    "ui/src/features/settings/panes/appearance/effects.ts",
+    "ui/src/features/settings/panes/appearance/index.tsx",
+    "ui/src/features/settings/panes/chat/chat.css",
+    "ui/src/features/settings/panes/chat/effects.ts",
+    "ui/src/features/settings/panes/chat/index.tsx",
+    "ui/src/features/settings/panes/cleanup/index.tsx",
+    "ui/src/features/settings/panes/general/general.css",
+    "ui/src/features/settings/panes/general/index.tsx",
+    "ui/src/features/settings/panes/git/index.tsx",
+    "ui/src/features/settings/panes/hosts/index.tsx",
+    "ui/src/features/settings/panes/notifications/index.tsx",
+    "ui/src/features/settings/panes/projects/contrib.tsx",
+    "ui/src/features/settings/panes/projects/fields.tsx",
+    "ui/src/features/settings/panes/projects/index.tsx",
+    "ui/src/features/settings/panes/projects/projects.css",
+    "ui/src/features/settings/panes/projects/ticket.tsx",
+    "ui/src/features/settings/panes/projects/workflow.tsx",
+    "ui/src/features/settings/panes/quick-commands/effects.ts",
+    "ui/src/features/settings/panes/quick-commands/index.tsx",
+    "ui/src/features/settings/panes/quick-commands/quick-commands.css",
+    "ui/src/features/settings/panes/session-search/index.tsx",
+    "ui/src/features/settings/panes/setup-guide/index.tsx",
+    "ui/src/features/settings/panes/setup-guide/setup-guide.css",
+    "ui/src/features/settings/panes/shortcuts/actions.ts",
+    "ui/src/features/settings/panes/shortcuts/index.tsx",
+    "ui/src/features/settings/panes/shortcuts/shortcuts.css",
+    "ui/src/features/settings/panes/source-control/contrib.tsx",
+    "ui/src/features/settings/panes/source-control/source-control.css",
+    "ui/src/features/settings/panes/stats/index.tsx",
+    "ui/src/features/settings/panes/stats/stats.css",
+    "ui/src/features/settings/panes/terminal/contrib.tsx",
+    "ui/src/features/settings/panes/terminal/fields.tsx",
+    "ui/src/features/settings/panes/terminal/index.tsx",
+    "ui/src/features/settings/panes/terminal/rows.ts",
+    "ui/src/features/settings/panes/terminal/terminal-settings.css",
+    "ui/src/features/settings/primitives/ColorField.tsx",
+    "ui/src/features/settings/primitives/Disclosure.tsx",
+    "ui/src/features/settings/primitives/NumberField.tsx",
+    "ui/src/features/settings/primitives/SearchableSelect.tsx",
+    "ui/src/features/settings/primitives/SearchableSetting.tsx",
+    "ui/src/features/settings/primitives/Segmented.tsx",
+    "ui/src/features/settings/primitives/SettingsGroup.tsx",
+    "ui/src/features/settings/primitives/SettingsRow.tsx",
+    "ui/src/features/settings/primitives/index.ts",
+    "ui/src/features/settings/registry.ts",
+    "ui/src/features/settings/scrollWithin.ts",
+    "ui/src/features/settings/settings.css",
+    "ui/src/features/settings/shortcuts.ts",
+    "ui/src/features/settings/useSettingsBlock.ts",
+    "ui/src/features/sidebar/DeleteSessionDialog.tsx",
+    "ui/src/features/sidebar/EditDetails.tsx",
+    "ui/src/features/sidebar/HostsSection.tsx",
+    "ui/src/features/sidebar/ProjectMenu.tsx",
+    "ui/src/features/sidebar/ProjectRow.tsx",
+    "ui/src/features/sidebar/SessionCard.tsx",
+    "ui/src/features/sidebar/SessionMenu.tsx",
+    "ui/src/features/sidebar/Sidebar.tsx",
+    "ui/src/features/sidebar/SidebarResizeHandle.tsx",
+    "ui/src/features/sidebar/SidebarTop.tsx",
+    "ui/src/features/sidebar/SleepConfirm.tsx",
+    "ui/src/features/sidebar/WorkspacesHeader.tsx",
+    "ui/src/features/sidebar/cards.css",
+    "ui/src/features/sidebar/colors.ts",
+    "ui/src/features/sidebar/sidebar.css",
+    "ui/src/features/sidebar/status.ts",
+    "ui/src/features/statusbar/MonitorChips.tsx",
+    "ui/src/features/statusbar/StatusBar.tsx",
+    "ui/src/features/statusbar/UsagePopover.tsx",
+    "ui/src/features/statusbar/chips.ts",
+    "ui/src/features/statusbar/statusbar.css",
+    "ui/src/features/tabs/SessionTab.tsx",
+    "ui/src/features/tabs/SessionTabs.tsx",
+    "ui/src/features/tabs/closing.ts",
+    "ui/src/features/tabs/tabKeys.ts",
+    "ui/src/features/tabs/tabs.css",
+    "ui/src/features/team/MeetingView.tsx",
+    "ui/src/features/team/StopLeadDialog.tsx",
+    "ui/src/features/team/TeamHeader.tsx",
+    "ui/src/features/team/TeamStrip.tsx",
+    "ui/src/features/team/TeamTile.tsx",
+    "ui/src/features/team/members.ts",
+    "ui/src/features/team/team.css",
+    "ui/src/features/terminal/TerminalStack.tsx",
+    "ui/src/features/terminal/TerminalView.tsx",
+    "ui/src/features/terminal/links.ts",
+    "ui/src/features/terminal/terminal.css",
+    "ui/src/features/terminal/theme.ts",
+    "ui/src/features/terminal/tmux.ts",
+    "ui/src/features/usage/UsageChart.tsx",
+    "ui/src/features/usage/period.ts",
+    "ui/src/features/usage/usage.css",
+    "ui/src/features/usage/useSessionSearchSource.ts",
+    "ui/src/ipc/api.ts",
+    "ui/src/ipc/backgroundError.ts",
+    "ui/src/ipc/context.tsx",
+    "ui/src/ipc/dbError.ts",
+    "ui/src/ipc/deadline.ts",
+    "ui/src/ipc/errorText.ts",
+    "ui/src/ipc/fake.commands.ts",
+    "ui/src/ipc/fake.ts",
+    "ui/src/ipc/index.ts",
+    "ui/src/ipc/preview.ts",
+    "ui/src/ipc/seed.ts",
+    "ui/src/ipc/tauri.ts",
+    "ui/src/main.tsx",
+    "ui/src/state/accounts.ts",
+    "ui/src/state/changes.ts",
+    "ui/src/state/commands.ts",
+    "ui/src/state/dbWorkspace.ts",
+    "ui/src/state/devservers.ts",
+    "ui/src/state/files.ts",
+    "ui/src/state/hosts.ts",
+    "ui/src/state/ledger.ts",
+    "ui/src/state/ledgerEdits.ts",
+    "ui/src/state/monitor.ts",
+    "ui/src/state/nav.ts",
+    "ui/src/state/projects.ts",
+    "ui/src/state/queue.ts",
+    "ui/src/state/registry.ts",
+    "ui/src/state/sessions.ts",
+    "ui/src/state/settings.ts",
+    "ui/src/state/tabs.ts",
+    "ui/src/state/team.ts",
+    "ui/src/state/transcript.ts",
+    "ui/src/state/ui.ts",
+    "ui/src/state/unsent.ts",
+    "ui/src/state/usage.ts",
+    "ui/src/state/wire.ts",
+    "ui/src/styles/base.css",
+    "ui/src/styles/fonts.css",
+    "ui/src/styles/tokens.css",
+    "ui/src/ui/ChipLabel.tsx",
+    "ui/src/ui/ErrorState.tsx",
+    "ui/src/ui/Icon.tsx",
+    "ui/src/ui/Menu.tsx",
+    "ui/src/ui/Modal.tsx",
+    "ui/src/ui/PromptLine.css",
+    "ui/src/ui/PromptLine.tsx",
+    "ui/src/ui/Sparkline.tsx",
+    "ui/src/ui/StateGlyph.css",
+    "ui/src/ui/StateGlyph.tsx",
+    "ui/src/ui/Switch.tsx",
+    "ui/src/ui/Tabs.tsx",
+    "ui/src/ui/Tooltip.tsx",
+    "ui/src/ui/ViewerBar.tsx",
+    "ui/src/ui/announce.tsx",
+    "ui/src/ui/copy.ts",
+    "ui/src/ui/flash.css",
+    "ui/src/ui/flash.tsx",
+    "ui/src/ui/hotkeys.ts",
+    "ui/src/ui/menu.css",
+    "ui/src/ui/modal.css",
+    "ui/src/ui/overlay.ts",
+    "ui/src/ui/primitives.css",
+    "ui/src/ui/viewer.css"
+  ],
+  "media_paths": [
+    "docs/design/audit/after-a2-default-changes-dark-1440.png",
+    "docs/design/audit/after-a2-default-changes-light-1440.png",
+    "docs/design/audit/after-a2-default-grid-dark-1440.png",
+    "docs/design/audit/after-a2-default-grid-light-1440.png",
+    "docs/design/audit/after-a2-empty-create-dark-1440.png",
+    "docs/design/audit/after-a2-empty-create-light-1440.png",
+    "docs/design/audit/after-a2-empty-home-dark-1440.png",
+    "docs/design/audit/after-a2-empty-home-dark-960.png",
+    "docs/design/audit/after-a2-empty-home-light-1440.png",
+    "docs/design/audit/after-a2-empty-home-light-960.png",
+    "docs/design/audit/after-a2-error-changes-dark-1440.png",
+    "docs/design/audit/after-a2-error-changes-light-1440.png",
+    "docs/design/audit/after-a2-error-create-dark-1440.png",
+    "docs/design/audit/after-a2-error-create-dark-960.png",
+    "docs/design/audit/after-a2-error-create-light-1440.png",
+    "docs/design/audit/after-a2-error-create-light-960.png",
+    "docs/design/audit/after-a2-error-home-dark-1440.png",
+    "docs/design/audit/after-a2-error-home-dark-960.png",
+    "docs/design/audit/after-a2-error-home-light-1440.png",
+    "docs/design/audit/after-a2-error-home-light-960.png",
+    "docs/design/audit/after-a2-error-session-dark-1440.png",
+    "docs/design/audit/after-a2-error-session-light-1440.png",
+    "docs/design/audit/after-a2-long-sidebar-dark-1440.png",
+    "docs/design/audit/after-a2-long-sidebar-dark-960.png",
+    "docs/design/audit/after-a2-long-sidebar-light-1440.png",
+    "docs/design/audit/after-a2-long-sidebar-light-960.png",
+    "docs/design/audit/after-a2-long-statusbar-dark-1440.png",
+    "docs/design/audit/after-a2-long-statusbar-dark-960.png",
+    "docs/design/audit/after-a2-long-statusbar-light-1440.png",
+    "docs/design/audit/after-a2-long-statusbar-light-960.png",
+    "docs/design/audit/after-a2-many-sidebar-dark-1440.png",
+    "docs/design/audit/after-a2-many-sidebar-dark-960.png",
+    "docs/design/audit/after-a2-many-sidebar-light-1440.png",
+    "docs/design/audit/after-a2-many-sidebar-light-960.png",
+    "docs/design/audit/after-a2-many-statusbar-dark-1440.png",
+    "docs/design/audit/after-a2-many-statusbar-dark-960.png",
+    "docs/design/audit/after-a2-many-statusbar-light-1440.png",
+    "docs/design/audit/after-a2-many-statusbar-light-960.png",
+    "docs/design/audit/after-a2-onboarding-home-dark-1440.png",
+    "docs/design/audit/after-a2-onboarding-home-dark-960.png",
+    "docs/design/audit/after-a2-onboarding-home-light-1440.png",
+    "docs/design/audit/after-a2-onboarding-home-light-960.png",
+    "docs/design/audit/after-a3-files-5k-dark-1440.png",
+    "docs/design/audit/after-a3-files-5k-dark-960.png",
+    "docs/design/audit/after-a3-files-5k-light-1440.png",
+    "docs/design/audit/after-a3-files-5k-light-960.png",
+    "docs/design/audit/after-a3-focus-selected-dark-1440.png",
+    "docs/design/audit/after-a3-focus-selected-light-1440.png",
+    "docs/design/audit/after-a3-grid-500-dark-1440.png",
+    "docs/design/audit/after-a3-grid-500-dark-960.png",
+    "docs/design/audit/after-a3-grid-500-light-1440.png",
+    "docs/design/audit/after-a3-grid-500-light-960.png",
+    "docs/design/audit/after-a4-3-details-dark-1440.png",
+    "docs/design/audit/after-a4-3-details-dark-960.png",
+    "docs/design/audit/after-a4-3-details-light-1440.png",
+    "docs/design/audit/after-a4-3-details-light-960.png",
+    "docs/design/audit/after-a4-3-grid-dark-1440.png",
+    "docs/design/audit/after-a4-3-grid-dark-960.png",
+    "docs/design/audit/after-a4-3-grid-light-1440.png",
+    "docs/design/audit/after-a4-3-grid-light-960.png",
+    "docs/design/audit/after-a4-3-hc-settings-05-dark-1440.png",
+    "docs/design/audit/after-a4-3-hc-settings-05-light-1440.png",
+    "docs/design/audit/after-a4-3-hc-shell-run-dark-1440.png",
+    "docs/design/audit/after-a4-3-hc-shell-run-light-1440.png",
+    "docs/design/audit/after-a4-3-shell-run-dark-1440.png",
+    "docs/design/audit/after-a4-3-shell-run-dark-960.png",
+    "docs/design/audit/after-a4-3-shell-run-light-1440.png",
+    "docs/design/audit/after-a4-3-shell-run-light-960.png",
+    "docs/design/audit/after-a4-grid-few-dark-1440.png",
+    "docs/design/audit/after-a4-grid-few-dark-960.png",
+    "docs/design/audit/after-a4-grid-few-light-1440.png",
+    "docs/design/audit/after-a4-grid-few-light-960.png",
+    "docs/design/audit/after-a4-grid-top-dark-1440.png",
+    "docs/design/audit/after-a4-grid-top-dark-960.png",
+    "docs/design/audit/after-a4-grid-top-light-1440.png",
+    "docs/design/audit/after-a4-grid-top-light-960.png",
+    "docs/design/audit/after-a4-transcript-focus-dark-1440.png",
+    "docs/design/audit/after-c5-chat-dark-1440.png",
+    "docs/design/audit/after-c5-chat-light-1440.png",
+    "docs/design/audit/after-c5-chat-light-960.png",
+    "docs/design/audit/after-c5-grid-dark-1440.png",
+    "docs/design/audit/after-c5-grid-light-1440.png",
+    "docs/design/audit/after-c5-grid-light-960.png",
+    "docs/design/audit/after-c5-grid-tip-dark-1440.png",
+    "docs/design/audit/after-c5-grid-tip-light-1440.png",
+    "docs/design/audit/after-c5-grid-tip-light-960.png",
+    "docs/design/audit/after-cap-flash-dark-1440.png",
+    "docs/design/audit/after-cap-flash-dark-960.png",
+    "docs/design/audit/after-cap-flash-light-1440.png",
+    "docs/design/audit/after-cap-flash-light-960.png",
+    "docs/design/audit/after-ceoa-default-composer-dark-960.png",
+    "docs/design/audit/after-ceoa-default-composer-light-1440.png",
+    "docs/design/audit/after-ceoa-default-composer-light-960.png",
+    "docs/design/audit/after-ceoa-default-create-adv-dark-960.png",
+    "docs/design/audit/after-ceoa-default-create-adv-light-1440.png",
+    "docs/design/audit/after-ceoa-default-create-adv-light-960.png",
+    "docs/design/audit/after-ceoa-default-create-agent2-dark-960.png",
+    "docs/design/audit/after-ceoa-default-create-agent2-light-1440.png",
+    "docs/design/audit/after-ceoa-default-create-agent2-light-960.png",
+    "docs/design/audit/after-ceoa-default-create-dark-960.png",
+    "docs/design/audit/after-ceoa-default-create-light-1440.png",
+    "docs/design/audit/after-ceoa-default-create-light-960.png",
+    "docs/design/audit/after-ceoa-error-composer-dark-1440.png",
+    "docs/design/audit/after-ceoa-error-create-adv-dark-1440.png",
+    "docs/design/audit/after-ceoa-error-create-agent2-dark-1440.png",
+    "docs/design/audit/after-ceoa-error-create-dark-1440.png",
+    "docs/design/audit/after-db-u1-dark-1440.png",
+    "docs/design/audit/after-db-u1-dark-960.png",
+    "docs/design/audit/after-db-u1-light-1440.png",
+    "docs/design/audit/after-db-u1-light-960.png",
+    "docs/design/audit/after-db-u2-data-dark-1440.png",
+    "docs/design/audit/after-db-u2-data-dark-960.png",
+    "docs/design/audit/after-db-u2-data-light-1440.png",
+    "docs/design/audit/after-db-u2-data-light-960.png",
+    "docs/design/audit/after-db-u2-query-dark-1440.png",
+    "docs/design/audit/after-db-u2-query-dark-960.png",
+    "docs/design/audit/after-db-u2-query-light-1440.png",
+    "docs/design/audit/after-db-u2-query-light-960.png",
+    "docs/design/audit/after-error-state-dark-1440.png",
+    "docs/design/audit/after-error-state-dark-960.png",
+    "docs/design/audit/after-error-state-light-1440.png",
+    "docs/design/audit/after-error-state-light-960.png",
+    "docs/design/audit/after-first-run-dark-1440.png",
+    "docs/design/audit/after-first-run-dark-960.png",
+    "docs/design/audit/after-first-run-light-1440.png",
+    "docs/design/audit/after-first-run-light-960.png",
+    "docs/design/audit/after-g2b-project-2-dark-1440.png",
+    "docs/design/audit/after-g2b-project-2-dark-960.png",
+    "docs/design/audit/after-g2b-project-2-light-1440.png",
+    "docs/design/audit/after-g2b-project-2-light-960.png",
+    "docs/design/audit/after-g2b-project-dark-1440.png",
+    "docs/design/audit/after-g2b-project-dark-960.png",
+    "docs/design/audit/after-g2b-project-light-1440.png",
+    "docs/design/audit/after-g2b-project-light-960.png",
+    "docs/design/audit/after-goto-file-dark-1440.png",
+    "docs/design/audit/after-goto-file-dark-960.png",
+    "docs/design/audit/after-goto-file-light-1440.png",
+    "docs/design/audit/after-goto-file-light-960.png",
+    "docs/design/audit/after-grid-fit-dark-1440.png",
+    "docs/design/audit/after-grid-fit-dark-960.png",
+    "docs/design/audit/after-grid-fit-light-1440.png",
+    "docs/design/audit/after-grid-fit-light-960.png",
+    "docs/design/audit/after-ignored-setting-dark-1440.png",
+    "docs/design/audit/after-ignored-setting-dark-960.png",
+    "docs/design/audit/after-ignored-setting-light-1440.png",
+    "docs/design/audit/after-ignored-setting-light-960.png",
+    "docs/design/audit/after-ignored-tree-dark-1440.png",
+    "docs/design/audit/after-ignored-tree-dark-960.png",
+    "docs/design/audit/after-ignored-tree-hidden-dark-1440.png",
+    "docs/design/audit/after-ignored-tree-hidden-dark-960.png",
+    "docs/design/audit/after-ignored-tree-hidden-light-1440.png",
+    "docs/design/audit/after-ignored-tree-hidden-light-960.png",
+    "docs/design/audit/after-ignored-tree-light-1440.png",
+    "docs/design/audit/after-ignored-tree-light-960.png",
+    "docs/design/audit/after-jump-count-dark-1440.png",
+    "docs/design/audit/after-jump-count-dark-960.png",
+    "docs/design/audit/after-jump-count-light-1440.png",
+    "docs/design/audit/after-jump-count-light-960.png",
+    "docs/design/audit/after-m17-empty-dark-en-1440.png",
+    "docs/design/audit/after-m17-empty-dark-en-960.png",
+    "docs/design/audit/after-m17-empty-dark-vi-1440.png",
+    "docs/design/audit/after-m17-empty-dark-vi-960.png",
+    "docs/design/audit/after-m17-empty-light-en-1440.png",
+    "docs/design/audit/after-m17-empty-light-en-960.png",
+    "docs/design/audit/after-m17-empty-light-vi-1440.png",
+    "docs/design/audit/after-m17-empty-light-vi-960.png",
+    "docs/design/audit/after-m17-error-dark-en-1440.png",
+    "docs/design/audit/after-m17-error-dark-en-960.png",
+    "docs/design/audit/after-m17-error-dark-vi-1440.png",
+    "docs/design/audit/after-m17-error-dark-vi-960.png",
+    "docs/design/audit/after-m17-error-light-en-1440.png",
+    "docs/design/audit/after-m17-error-light-en-960.png",
+    "docs/design/audit/after-m17-error-light-vi-1440.png",
+    "docs/design/audit/after-m17-error-light-vi-960.png",
+    "docs/design/audit/after-m17-loading-dark-en-1440.png",
+    "docs/design/audit/after-m17-loading-dark-en-960.png",
+    "docs/design/audit/after-m17-loading-dark-vi-1440.png",
+    "docs/design/audit/after-m17-loading-dark-vi-960.png",
+    "docs/design/audit/after-m17-loading-light-en-1440.png",
+    "docs/design/audit/after-m17-loading-light-en-960.png",
+    "docs/design/audit/after-m17-loading-light-vi-1440.png",
+    "docs/design/audit/after-m17-loading-light-vi-960.png",
+    "docs/design/audit/after-m17-raw-dark-en-1440.png",
+    "docs/design/audit/after-m17-raw-dark-en-960.png",
+    "docs/design/audit/after-m17-raw-dark-vi-1440.png",
+    "docs/design/audit/after-m17-raw-dark-vi-960.png",
+    "docs/design/audit/after-m17-raw-light-en-1440.png",
+    "docs/design/audit/after-m17-raw-light-en-960.png",
+    "docs/design/audit/after-m17-raw-light-vi-1440.png",
+    "docs/design/audit/after-m17-raw-light-vi-960.png",
+    "docs/design/audit/after-m17-workspace-dark-en-1440.png",
+    "docs/design/audit/after-m17-workspace-dark-en-960.png",
+    "docs/design/audit/after-m17-workspace-dark-vi-1440.png",
+    "docs/design/audit/after-m17-workspace-dark-vi-960.png",
+    "docs/design/audit/after-m17-workspace-light-en-1440.png",
+    "docs/design/audit/after-m17-workspace-light-en-960.png",
+    "docs/design/audit/after-m17-workspace-light-vi-1440.png",
+    "docs/design/audit/after-m17-workspace-light-vi-960.png",
+    "docs/design/audit/after-mention-dark-1440.png",
+    "docs/design/audit/after-mention-dark-960.png",
+    "docs/design/audit/after-mention-light-1440.png",
+    "docs/design/audit/after-mention-light-960.png",
+    "docs/design/audit/after-model-defaults-chips-dark-1440.png",
+    "docs/design/audit/after-model-defaults-chips-dark-960.png",
+    "docs/design/audit/after-model-defaults-chips-light-1440.png",
+    "docs/design/audit/after-model-defaults-chips-light-960.png",
+    "docs/design/audit/after-multi-select-dark-1440.png",
+    "docs/design/audit/after-multi-select-filter-dark-1440.png",
+    "docs/design/audit/after-multi-select-filter-light-1440.png",
+    "docs/design/audit/after-multi-select-light-1440.png",
+    "docs/design/audit/after-new-divider-dark-1440.png",
+    "docs/design/audit/after-new-divider-dark-960.png",
+    "docs/design/audit/after-new-divider-light-1440.png",
+    "docs/design/audit/after-new-divider-light-960.png",
+    "docs/design/audit/after-notify-exit-dark-1440.png",
+    "docs/design/audit/after-notify-exit-dark-960.png",
+    "docs/design/audit/after-notify-exit-light-1440.png",
+    "docs/design/audit/after-notify-exit-light-960.png",
+    "docs/design/audit/after-p3-chat-dark-1440.png",
+    "docs/design/audit/after-p3-chat-light-1440.png",
+    "docs/design/audit/after-p3-empty-dark-1440.png",
+    "docs/design/audit/after-p3-empty-dark-960.png",
+    "docs/design/audit/after-p3-empty-light-1440.png",
+    "docs/design/audit/after-p3-empty-light-960.png",
+    "docs/design/audit/after-p4-chat-dark-1440.png",
+    "docs/design/audit/after-p4-chat-dark-960.png",
+    "docs/design/audit/after-p4-chat-light-1440.png",
+    "docs/design/audit/after-p4-chat-light-960.png",
+    "docs/design/audit/after-p4-permission-dark-1440.png",
+    "docs/design/audit/after-p4-permission-dark-960.png",
+    "docs/design/audit/after-p4-permission-light-1440.png",
+    "docs/design/audit/after-p4-permission-light-960.png",
+    "docs/design/audit/after-p4-splitview-dark-1440.png",
+    "docs/design/audit/after-p4-splitview-light-1440.png",
+    "docs/design/audit/after-p5-changes-dark-1440.png",
+    "docs/design/audit/after-p5-changes-dark-960.png",
+    "docs/design/audit/after-p5-changes-light-1440.png",
+    "docs/design/audit/after-p5-changes-light-960.png",
+    "docs/design/audit/after-p5-details-dark-1440.png",
+    "docs/design/audit/after-p5-details-dark-960.png",
+    "docs/design/audit/after-p5-details-light-1440.png",
+    "docs/design/audit/after-p5-details-light-960.png",
+    "docs/design/audit/after-p7-create-dark-1440.png",
+    "docs/design/audit/after-p7-create-light-1440.png",
+    "docs/design/audit/after-p7-palette-dark-1440.png",
+    "docs/design/audit/after-p7-palette-light-1440.png",
+    "docs/design/audit/after-p7-sessionmenu-dark-1440.png",
+    "docs/design/audit/after-p7-sessionmenu-light-1440.png",
+    "docs/design/audit/after-p8-statusbar-dark-1440.png",
+    "docs/design/audit/after-p8-statusbar-dark-960.png",
+    "docs/design/audit/after-p8-statusbar-light-1440.png",
+    "docs/design/audit/after-p8-statusbar-light-960.png",
+    "docs/design/audit/after-p8-usage-dark-1440.png",
+    "docs/design/audit/after-p8-usage-dark-960.png",
+    "docs/design/audit/after-p8-usage-light-1440.png",
+    "docs/design/audit/after-p8-usage-light-960.png",
+    "docs/design/audit/after-p9b-accounts-2-dark-1440.png",
+    "docs/design/audit/after-p9b-accounts-2-dark-960.png",
+    "docs/design/audit/after-p9b-accounts-2-light-1440.png",
+    "docs/design/audit/after-p9b-accounts-2-light-960.png",
+    "docs/design/audit/after-p9b-accounts-dark-1440.png",
+    "docs/design/audit/after-p9b-accounts-dark-960.png",
+    "docs/design/audit/after-p9b-accounts-light-1440.png",
+    "docs/design/audit/after-p9b-accounts-light-960.png",
+    "docs/design/audit/after-p9c-accounts-2-dark-1440.png",
+    "docs/design/audit/after-p9c-accounts-2-dark-960.png",
+    "docs/design/audit/after-p9c-accounts-2-light-1440.png",
+    "docs/design/audit/after-p9c-accounts-2-light-960.png",
+    "docs/design/audit/after-p9c-accounts-dark-1440.png",
+    "docs/design/audit/after-p9c-accounts-dark-960.png",
+    "docs/design/audit/after-p9c-accounts-light-1440.png",
+    "docs/design/audit/after-p9c-accounts-light-960.png",
+    "docs/design/audit/after-sa-00-bat-dau-dark-1440.png",
+    "docs/design/audit/after-sa-00-bat-dau-dark-960.png",
+    "docs/design/audit/after-sa-00-bat-dau-light-1440.png",
+    "docs/design/audit/after-sa-00-bat-dau-light-960.png",
+    "docs/design/audit/after-sa-01-agent-dark-1440.png",
+    "docs/design/audit/after-sa-01-agent-dark-960.png",
+    "docs/design/audit/after-sa-01-agent-light-1440.png",
+    "docs/design/audit/after-sa-01-agent-light-960.png",
+    "docs/design/audit/after-sa-02-tai-khoan-dark-1440.png",
+    "docs/design/audit/after-sa-02-tai-khoan-dark-960.png",
+    "docs/design/audit/after-sa-02-tai-khoan-light-1440.png",
+    "docs/design/audit/after-sa-02-tai-khoan-light-960.png",
+    "docs/design/audit/after-sa-03-chung-dark-1440.png",
+    "docs/design/audit/after-sa-03-chung-dark-960.png",
+    "docs/design/audit/after-sa-03-chung-light-1440.png",
+    "docs/design/audit/after-sa-03-chung-light-960.png",
+    "docs/design/audit/after-sa-04-don-dep-worktree-dark-1440.png",
+    "docs/design/audit/after-sa-04-don-dep-worktree-dark-960.png",
+    "docs/design/audit/after-sa-04-don-dep-worktree-light-1440.png",
+    "docs/design/audit/after-sa-04-don-dep-worktree-light-960.png",
+    "docs/design/audit/after-sa-05-git-dark-1440.png",
+    "docs/design/audit/after-sa-05-git-dark-960.png",
+    "docs/design/audit/after-sa-05-git-light-1440.png",
+    "docs/design/audit/after-sa-05-git-light-960.png",
+    "docs/design/audit/after-sa-06-lenh-nhanh-dark-1440.png",
+    "docs/design/audit/after-sa-06-lenh-nhanh-dark-960.png",
+    "docs/design/audit/after-sa-06-lenh-nhanh-light-1440.png",
+    "docs/design/audit/after-sa-06-lenh-nhanh-light-960.png",
+    "docs/design/audit/after-sa-07-tim-kiem-phien-agent-dark-1440.png",
+    "docs/design/audit/after-sa-07-tim-kiem-phien-agent-dark-960.png",
+    "docs/design/audit/after-sa-07-tim-kiem-phien-agent-light-1440.png",
+    "docs/design/audit/after-sa-07-tim-kiem-phien-agent-light-960.png",
+    "docs/design/audit/after-sa-08-terminal-dark-1440.png",
+    "docs/design/audit/after-sa-08-terminal-dark-960.png",
+    "docs/design/audit/after-sa-08-terminal-light-1440.png",
+    "docs/design/audit/after-sa-08-terminal-light-960.png",
+    "docs/design/audit/after-sa-09-giao-dien-dark-1440.png",
+    "docs/design/audit/after-sa-09-giao-dien-dark-960.png",
+    "docs/design/audit/after-sa-09-giao-dien-light-1440.png",
+    "docs/design/audit/after-sa-09-giao-dien-light-960.png",
+    "docs/design/audit/after-sa-10-tro-chuyen-dark-1440.png",
+    "docs/design/audit/after-sa-10-tro-chuyen-dark-960.png",
+    "docs/design/audit/after-sa-10-tro-chuyen-light-1440.png",
+    "docs/design/audit/after-sa-10-tro-chuyen-light-960.png",
+    "docs/design/audit/after-sa-11-thong-bao-dark-1440.png",
+    "docs/design/audit/after-sa-11-thong-bao-dark-960.png",
+    "docs/design/audit/after-sa-11-thong-bao-light-1440.png",
+    "docs/design/audit/after-sa-11-thong-bao-light-960.png",
+    "docs/design/audit/after-sa-12-phim-tat-dark-1440.png",
+    "docs/design/audit/after-sa-12-phim-tat-dark-960.png",
+    "docs/design/audit/after-sa-12-phim-tat-light-1440.png",
+    "docs/design/audit/after-sa-12-phim-tat-light-960.png",
+    "docs/design/audit/after-sa-13-thong-ke-va-su-dung-dark-1440.png",
+    "docs/design/audit/after-sa-13-thong-ke-va-su-dung-dark-960.png",
+    "docs/design/audit/after-sa-13-thong-ke-va-su-dung-light-1440.png",
+    "docs/design/audit/after-sa-13-thong-ke-va-su-dung-light-960.png",
+    "docs/design/audit/after-sa-14-nang-cao-dark-1440.png",
+    "docs/design/audit/after-sa-14-nang-cao-dark-960.png",
+    "docs/design/audit/after-sa-14-nang-cao-light-1440.png",
+    "docs/design/audit/after-sa-14-nang-cao-light-960.png",
+    "docs/design/audit/after-sa-15-may-chu-dark-1440.png",
+    "docs/design/audit/after-sa-15-may-chu-dark-960.png",
+    "docs/design/audit/after-sa-15-may-chu-light-1440.png",
+    "docs/design/audit/after-sa-15-may-chu-light-960.png",
+    "docs/design/audit/after-sa-16-gioi-thieu-dark-1440.png",
+    "docs/design/audit/after-sa-16-gioi-thieu-dark-960.png",
+    "docs/design/audit/after-sa-16-gioi-thieu-light-1440.png",
+    "docs/design/audit/after-sa-16-gioi-thieu-light-960.png",
+    "docs/design/audit/after-sa-17-project-a-dark-1440.png",
+    "docs/design/audit/after-sa-17-project-a-dark-960.png",
+    "docs/design/audit/after-sa-17-project-a-light-1440.png",
+    "docs/design/audit/after-sa-17-project-a-light-960.png",
+    "docs/design/audit/after-se-a-agents-dark-1440.png",
+    "docs/design/audit/after-se-a-agents-dark-960.png",
+    "docs/design/audit/after-se-a-agents-light-1440.png",
+    "docs/design/audit/after-se-a-agents-light-960.png",
+    "docs/design/audit/after-se-c-chat-2-dark-1440.png",
+    "docs/design/audit/after-se-c-chat-2-dark-960.png",
+    "docs/design/audit/after-se-c-chat-2-light-1440.png",
+    "docs/design/audit/after-se-c-chat-2-light-960.png",
+    "docs/design/audit/after-se-c-chat-dark-1440.png",
+    "docs/design/audit/after-se-c-chat-dark-960.png",
+    "docs/design/audit/after-se-c-chat-light-1440.png",
+    "docs/design/audit/after-se-c-chat-light-960.png",
+    "docs/design/audit/after-se-e-general-apps-dark-1440.png",
+    "docs/design/audit/after-se-e-general-apps-dark-960.png",
+    "docs/design/audit/after-se-e-general-apps-light-1440.png",
+    "docs/design/audit/after-se-e-general-apps-light-960.png",
+    "docs/design/audit/after-se-e-general-empty-dark-1440.png",
+    "docs/design/audit/after-se-e-general-empty-dark-960.png",
+    "docs/design/audit/after-se-e-general-empty-light-1440.png",
+    "docs/design/audit/after-se-e-general-empty-light-960.png",
+    "docs/design/audit/after-se-g1-advanced-dark-1440.png",
+    "docs/design/audit/after-se-g1-advanced-dark-960.png",
+    "docs/design/audit/after-se-g1-advanced-light-1440.png",
+    "docs/design/audit/after-se-g1-advanced-light-960.png",
+    "docs/design/audit/after-se-g1-changes-dark-1440.png",
+    "docs/design/audit/after-se-g1-changes-dark-960.png",
+    "docs/design/audit/after-se-g1-changes-light-1440.png",
+    "docs/design/audit/after-se-g1-changes-light-960.png",
+    "docs/design/audit/after-se-g1-git-dark-1440.png",
+    "docs/design/audit/after-se-g1-git-dark-960.png",
+    "docs/design/audit/after-se-g1-git-light-1440.png",
+    "docs/design/audit/after-se-g1-git-light-960.png",
+    "docs/design/audit/after-se-g1-recipes-dark-1440.png",
+    "docs/design/audit/after-se-g1-recipes-dark-960.png",
+    "docs/design/audit/after-se-g1-recipes-light-1440.png",
+    "docs/design/audit/after-se-g1-recipes-light-960.png",
+    "docs/design/audit/after-se-g2-agents-dark-1440.png",
+    "docs/design/audit/after-se-g2-agents-dark-960.png",
+    "docs/design/audit/after-se-g2-agents-light-1440.png",
+    "docs/design/audit/after-se-g2-agents-light-960.png",
+    "docs/design/audit/after-se-g2-git-dark-1440.png",
+    "docs/design/audit/after-se-g2-git-dark-960.png",
+    "docs/design/audit/after-se-g2-git-light-1440.png",
+    "docs/design/audit/after-se-g2-git-light-960.png",
+    "docs/design/audit/after-se-g2-project-2-dark-1440.png",
+    "docs/design/audit/after-se-g2-project-2-dark-960.png",
+    "docs/design/audit/after-se-g2-project-2-light-1440.png",
+    "docs/design/audit/after-se-g2-project-2-light-960.png",
+    "docs/design/audit/after-se-g2-project-3-dark-1440.png",
+    "docs/design/audit/after-se-g2-project-3-dark-960.png",
+    "docs/design/audit/after-se-g2-project-3-light-1440.png",
+    "docs/design/audit/after-se-g2-project-3-light-960.png",
+    "docs/design/audit/after-se-g2-project-dark-1440.png",
+    "docs/design/audit/after-se-g2-project-dark-960.png",
+    "docs/design/audit/after-se-g2-project-light-1440.png",
+    "docs/design/audit/after-se-g2-project-light-960.png",
+    "docs/design/audit/after-se-k-recording-dark-1440.png",
+    "docs/design/audit/after-se-k-recording-dark-960.png",
+    "docs/design/audit/after-se-k-recording-light-1440.png",
+    "docs/design/audit/after-se-k-recording-light-960.png",
+    "docs/design/audit/after-se-k-shortcuts-dark-1440.png",
+    "docs/design/audit/after-se-k-shortcuts-dark-960.png",
+    "docs/design/audit/after-se-k-shortcuts-light-1440.png",
+    "docs/design/audit/after-se-k-shortcuts-light-960.png",
+    "docs/design/audit/after-se-n-notifications-2-dark-1440.png",
+    "docs/design/audit/after-se-n-notifications-2-dark-960.png",
+    "docs/design/audit/after-se-n-notifications-2-light-1440.png",
+    "docs/design/audit/after-se-n-notifications-2-light-960.png",
+    "docs/design/audit/after-se-n-notifications-dark-1440.png",
+    "docs/design/audit/after-se-n-notifications-dark-960.png",
+    "docs/design/audit/after-se-n-notifications-light-1440.png",
+    "docs/design/audit/after-se-n-notifications-light-960.png",
+    "docs/design/audit/after-se-q-dialog-dark-1440.png",
+    "docs/design/audit/after-se-q-dialog-dark-960.png",
+    "docs/design/audit/after-se-q-dialog-light-1440.png",
+    "docs/design/audit/after-se-q-dialog-light-960.png",
+    "docs/design/audit/after-se-q-empty-dark-1440.png",
+    "docs/design/audit/after-se-q-empty-dark-960.png",
+    "docs/design/audit/after-se-q-empty-light-1440.png",
+    "docs/design/audit/after-se-q-empty-light-960.png",
+    "docs/design/audit/after-se-q-list-dark-1440.png",
+    "docs/design/audit/after-se-q-list-dark-960.png",
+    "docs/design/audit/after-se-q-list-light-1440.png",
+    "docs/design/audit/after-se-q-list-light-960.png",
+    "docs/design/audit/after-se-s-palette-dark-1440.png",
+    "docs/design/audit/after-se-s-palette-dark-960.png",
+    "docs/design/audit/after-se-s-palette-light-1440.png",
+    "docs/design/audit/after-se-s-palette-light-960.png",
+    "docs/design/audit/after-se-s-search-dark-1440.png",
+    "docs/design/audit/after-se-s-search-dark-960.png",
+    "docs/design/audit/after-se-s-search-light-1440.png",
+    "docs/design/audit/after-se-s-search-light-960.png",
+    "docs/design/audit/after-se-s-stats-off-dark-1440.png",
+    "docs/design/audit/after-se-s-stats-off-dark-960.png",
+    "docs/design/audit/after-se-s-stats-off-light-1440.png",
+    "docs/design/audit/after-se-s-stats-off-light-960.png",
+    "docs/design/audit/after-se-s-stats-on-dark-1440.png",
+    "docs/design/audit/after-se-s-stats-on-dark-960.png",
+    "docs/design/audit/after-se-s-stats-on-light-1440.png",
+    "docs/design/audit/after-se-s-stats-on-light-960.png",
+    "docs/design/audit/after-se-s-stats-table-dark-1440.png",
+    "docs/design/audit/after-se-s-stats-table-dark-960.png",
+    "docs/design/audit/after-se-s-stats-table-light-1440.png",
+    "docs/design/audit/after-se-s-stats-table-light-960.png",
+    "docs/design/audit/after-se-t-agents-contrib-dark-1440.png",
+    "docs/design/audit/after-se-t-agents-contrib-dark-960.png",
+    "docs/design/audit/after-se-t-agents-contrib-light-1440.png",
+    "docs/design/audit/after-se-t-agents-contrib-light-960.png",
+    "docs/design/audit/after-se-t-colours-dark-1440.png",
+    "docs/design/audit/after-se-t-colours-dark-960.png",
+    "docs/design/audit/after-se-t-colours-light-1440.png",
+    "docs/design/audit/after-se-t-colours-light-960.png",
+    "docs/design/audit/after-se-t-terminal-0-dark-1440.png",
+    "docs/design/audit/after-se-t-terminal-0-dark-960.png",
+    "docs/design/audit/after-se-t-terminal-0-light-1440.png",
+    "docs/design/audit/after-se-t-terminal-0-light-960.png",
+    "docs/design/audit/after-se-t-terminal-1-dark-1440.png",
+    "docs/design/audit/after-se-t-terminal-1-dark-960.png",
+    "docs/design/audit/after-se-t-terminal-1-light-1440.png",
+    "docs/design/audit/after-se-t-terminal-1-light-960.png",
+    "docs/design/audit/after-se-t-terminal-2-dark-1440.png",
+    "docs/design/audit/after-se-t-terminal-2-dark-960.png",
+    "docs/design/audit/after-se-t-terminal-2-light-1440.png",
+    "docs/design/audit/after-se-t-terminal-2-light-960.png",
+    "docs/design/audit/after-se-t-terminal-3-dark-1440.png",
+    "docs/design/audit/after-se-t-terminal-3-dark-960.png",
+    "docs/design/audit/after-se-t-terminal-3-light-1440.png",
+    "docs/design/audit/after-se-t-terminal-3-light-960.png",
+    "docs/design/audit/after-se-u-appearance-2-dark-1440.png",
+    "docs/design/audit/after-se-u-appearance-2-dark-960.png",
+    "docs/design/audit/after-se-u-appearance-2-light-1440.png",
+    "docs/design/audit/after-se-u-appearance-2-light-960.png",
+    "docs/design/audit/after-se-u-appearance-dark-1440.png",
+    "docs/design/audit/after-se-u-appearance-dark-960.png",
+    "docs/design/audit/after-se-u-appearance-light-1440.png",
+    "docs/design/audit/after-se-u-appearance-light-960.png",
+    "docs/design/audit/after-se-u-search-light-1440.png",
+    "docs/design/audit/after-se-wc-activity-dark-1440.png",
+    "docs/design/audit/after-se-wc-activity-dark-960.png",
+    "docs/design/audit/after-se-wc-activity-light-1440.png",
+    "docs/design/audit/after-se-wc-activity-light-960.png",
+    "docs/design/audit/after-se-wc-pane-dark-1440.png",
+    "docs/design/audit/after-se-wc-pane-dark-960.png",
+    "docs/design/audit/after-se-wc-pane-light-1440.png",
+    "docs/design/audit/after-se-wc-pane-light-960.png",
+    "docs/design/audit/after-se-wc-review-dark-1440.png",
+    "docs/design/audit/after-se-wc-review-dark-960.png",
+    "docs/design/audit/after-se-wc-review-light-1440.png",
+    "docs/design/audit/after-se-wc-review-light-960.png",
+    "docs/design/audit/after-se-wc-rulechange-dark-1440.png",
+    "docs/design/audit/after-se-wc-rulechange-dark-960.png",
+    "docs/design/audit/after-se-wc-rulechange-light-1440.png",
+    "docs/design/audit/after-se-wc-rulechange-light-960.png",
+    "docs/design/audit/after-sg-default-home-dark-960.png",
+    "docs/design/audit/after-sg-default-home-light-1440.png",
+    "docs/design/audit/after-sg-default-pane-dark-1440.png",
+    "docs/design/audit/after-sg-default-pane-light-1440.png",
+    "docs/design/audit/after-sg-fresh-home-light-1440.png",
+    "docs/design/audit/after-sg-fresh-pane-dark-1440.png",
+    "docs/design/audit/after-sg-fresh-pane-light-1440.png",
+    "docs/design/audit/after-sg-fresh-pane-light-960.png",
+    "docs/design/audit/after-sg-onboarding-dialog-dark-960.png",
+    "docs/design/audit/after-sg-onboarding-dialog-light-1440.png",
+    "docs/design/audit/after-shortcuts-dark-1440.png",
+    "docs/design/audit/after-shortcuts-dark-960.png",
+    "docs/design/audit/after-shortcuts-light-1440.png",
+    "docs/design/audit/after-shortcuts-light-960.png",
+    "docs/design/audit/after-subagents-dark-1440.png",
+    "docs/design/audit/after-subagents-dark-960.png",
+    "docs/design/audit/after-subagents-light-1440.png",
+    "docs/design/audit/after-subagents-light-960.png",
+    "docs/design/audit/after-subagents-running-dark-1440.png",
+    "docs/design/audit/after-subagents-running-dark-960.png",
+    "docs/design/audit/after-subagents-running-light-1440.png",
+    "docs/design/audit/after-subagents-running-light-960.png",
+    "docs/design/audit/after-term-find-dark-1440.png",
+    "docs/design/audit/after-term-find-dark-960.png",
+    "docs/design/audit/after-term-find-light-1440.png",
+    "docs/design/audit/after-term-find-light-960.png",
+    "docs/design/audit/after-transcript-long-dark-1440.png",
+    "docs/design/audit/after-transcript-long-dark-960.png",
+    "docs/design/audit/after-transcript-long-light-1440.png",
+    "docs/design/audit/after-transcript-long-light-960.png",
+    "docs/design/audit/after-tray-setting-dark-1440.png",
+    "docs/design/audit/after-tray-setting-dark-960.png",
+    "docs/design/audit/after-tray-setting-light-1440.png",
+    "docs/design/audit/after-tray-setting-light-960.png",
+    "docs/design/audit/after-w0-Agent-dark-1440.png",
+    "docs/design/audit/after-w0-ProjectA-dark-1440.png",
+    "docs/design/audit/after-w0-jump-dark-1440.png",
+    "docs/design/audit/after-w0-jump-dark-960.png",
+    "docs/design/audit/after-w0-jump-light-1440.png",
+    "docs/design/audit/after-w0-jump-light-960.png",
+    "docs/design/audit/after-w0-search-dark-1440.png",
+    "docs/design/audit/after-w0-search-dark-960.png",
+    "docs/design/audit/after-w0-search-light-1440.png",
+    "docs/design/audit/after-w0-search-light-960.png",
+    "docs/design/audit/after-w0-settings-dark-1440.png",
+    "docs/design/audit/after-w0-settings-dark-960.png",
+    "docs/design/audit/after-w0-settings-light-1440.png",
+    "docs/design/audit/after-w0-settings-light-960.png",
+    "docs/design/audit/before-a2-default-changes-dark-1440.png",
+    "docs/design/audit/before-a2-default-details-light-1440.png",
+    "docs/design/audit/before-a2-default-focus-14-dark-1440.png",
+    "docs/design/audit/before-a2-default-grid-light-1920.png",
+    "docs/design/audit/before-a2-default-session-light-960.png",
+    "docs/design/audit/before-a2-empty-create-light-1440.png",
+    "docs/design/audit/before-a2-empty-home-dark-1440.png",
+    "docs/design/audit/before-a2-empty-home-light-1440.png",
+    "docs/design/audit/before-a2-error-changes-light-1440.png",
+    "docs/design/audit/before-a2-error-create-light-1440.png",
+    "docs/design/audit/before-a2-error-session-dark-1440.png",
+    "docs/design/audit/before-a2-error-session-light-1440.png",
+    "docs/design/audit/before-a2-long-details-light-1440.png",
+    "docs/design/audit/before-a2-long-grid-light-1440.png",
+    "docs/design/audit/before-a2-long-palette-light-1440.png",
+    "docs/design/audit/before-a2-long-session-light-960.png",
+    "docs/design/audit/before-a2-long-sidebar-light-1440.png",
+    "docs/design/audit/before-a2-long-statusbar-light-1440.png",
+    "docs/design/audit/before-a2-many-run-files-light-1440.png",
+    "docs/design/audit/before-a2-many-sidebar-light-1440.png",
+    "docs/design/audit/before-a2-onboarding-home-light-960.png",
+    "docs/design/audit/before-a3-files-5k-dark-1440.png",
+    "docs/design/audit/before-a3-files-5k-dark-960.png",
+    "docs/design/audit/before-a3-files-5k-light-1440.png",
+    "docs/design/audit/before-a3-files-5k-light-960.png",
+    "docs/design/audit/before-a3-focus-selected-dark-1440.png",
+    "docs/design/audit/before-a3-focus-selected-light-1440.png",
+    "docs/design/audit/before-a3-grid-500-dark-1440.png",
+    "docs/design/audit/before-a3-grid-500-dark-960.png",
+    "docs/design/audit/before-a3-grid-500-light-1440.png",
+    "docs/design/audit/before-a3-grid-500-light-960.png",
+    "docs/design/audit/before-a4-3-details-dark-1440.png",
+    "docs/design/audit/before-a4-3-details-dark-960.png",
+    "docs/design/audit/before-a4-3-details-light-1440.png",
+    "docs/design/audit/before-a4-3-details-light-960.png",
+    "docs/design/audit/before-a4-3-grid-dark-1440.png",
+    "docs/design/audit/before-a4-3-grid-dark-960.png",
+    "docs/design/audit/before-a4-3-grid-light-1440.png",
+    "docs/design/audit/before-a4-3-grid-light-960.png",
+    "docs/design/audit/before-a4-3-hc-settings-05-dark-1440.png",
+    "docs/design/audit/before-a4-3-hc-settings-05-light-1440.png",
+    "docs/design/audit/before-a4-3-hc-shell-run-dark-1440.png",
+    "docs/design/audit/before-a4-3-hc-shell-run-light-1440.png",
+    "docs/design/audit/before-a4-3-shell-run-dark-1440.png",
+    "docs/design/audit/before-a4-3-shell-run-dark-960.png",
+    "docs/design/audit/before-a4-3-shell-run-light-1440.png",
+    "docs/design/audit/before-a4-3-shell-run-light-960.png",
+    "docs/design/audit/before-a4-grid-few-dark-1440.png",
+    "docs/design/audit/before-a4-grid-few-dark-960.png",
+    "docs/design/audit/before-a4-grid-few-light-1440.png",
+    "docs/design/audit/before-a4-grid-few-light-960.png",
+    "docs/design/audit/before-a4-grid-top-dark-1440.png",
+    "docs/design/audit/before-a4-grid-top-dark-960.png",
+    "docs/design/audit/before-a4-grid-top-light-1440.png",
+    "docs/design/audit/before-a4-grid-top-light-960.png",
+    "docs/design/audit/before-a4-transcript-focus-dark-1440.png",
+    "docs/design/audit/before-add-project-options-dark-1440.png",
+    "docs/design/audit/before-add-project-options-dark-960.png",
+    "docs/design/audit/before-add-project-options-light-1440.png",
+    "docs/design/audit/before-add-project-options-light-960.png",
+    "docs/design/audit/before-addproject-light.png",
+    "docs/design/audit/before-c5-chat-dark-1440.png",
+    "docs/design/audit/before-c5-chat-light-1440.png",
+    "docs/design/audit/before-c5-chat-light-960.png",
+    "docs/design/audit/before-c5-grid-dark-1440.png",
+    "docs/design/audit/before-c5-grid-light-1440.png",
+    "docs/design/audit/before-c5-grid-light-960.png",
+    "docs/design/audit/before-c5-grid-tip-dark-1440.png",
+    "docs/design/audit/before-c5-grid-tip-light-1440.png",
+    "docs/design/audit/before-c5-grid-tip-light-960.png",
+    "docs/design/audit/before-cap-flash-light-1920.png",
+    "docs/design/audit/before-ceoa-default-composer-dark-960.png",
+    "docs/design/audit/before-ceoa-default-composer-light-1440.png",
+    "docs/design/audit/before-ceoa-default-composer-light-960.png",
+    "docs/design/audit/before-ceoa-default-create-adv-dark-960.png",
+    "docs/design/audit/before-ceoa-default-create-adv-light-1440.png",
+    "docs/design/audit/before-ceoa-default-create-adv-light-960.png",
+    "docs/design/audit/before-ceoa-default-create-agent2-dark-960.png",
+    "docs/design/audit/before-ceoa-default-create-agent2-light-1440.png",
+    "docs/design/audit/before-ceoa-default-create-agent2-light-960.png",
+    "docs/design/audit/before-ceoa-default-create-dark-960.png",
+    "docs/design/audit/before-ceoa-default-create-light-1440.png",
+    "docs/design/audit/before-ceoa-default-create-light-960.png",
+    "docs/design/audit/before-ceoa-error-composer-dark-1440.png",
+    "docs/design/audit/before-ceoa-error-create-adv-dark-1440.png",
+    "docs/design/audit/before-ceoa-error-create-agent2-dark-1440.png",
+    "docs/design/audit/before-ceoa-error-create-dark-1440.png",
+    "docs/design/audit/before-changes-dark.png",
+    "docs/design/audit/before-changes-light.png",
+    "docs/design/audit/before-chat-dark.png",
+    "docs/design/audit/before-chat-light.png",
+    "docs/design/audit/before-chat-run-light.png",
+    "docs/design/audit/before-collapsed-light.png",
+    "docs/design/audit/before-create-dark.png",
+    "docs/design/audit/before-create-light.png",
+    "docs/design/audit/before-details-light.png",
+    "docs/design/audit/before-diff-light.png",
+    "docs/design/audit/before-empty-light.png",
+    "docs/design/audit/before-files-light.png",
+    "docs/design/audit/before-grid-fit-dark-1440.png",
+    "docs/design/audit/before-grid-fit-dark-960.png",
+    "docs/design/audit/before-grid-fit-light-1440.png",
+    "docs/design/audit/before-grid-fit-light-960.png",
+    "docs/design/audit/before-ignored-tree-dark-1440.png",
+    "docs/design/audit/before-ignored-tree-dark-960.png",
+    "docs/design/audit/before-ignored-tree-light-1440.png",
+    "docs/design/audit/before-ignored-tree-light-960.png",
+    "docs/design/audit/before-minsize-light.png",
+    "docs/design/audit/before-new-divider-dark-1440.png",
+    "docs/design/audit/before-new-divider-dark-960.png",
+    "docs/design/audit/before-new-divider-light-1440.png",
+    "docs/design/audit/before-new-divider-light-960.png",
+    "docs/design/audit/before-onboarding-light.png",
+    "docs/design/audit/before-p9b-accounts-2-dark-1440.png",
+    "docs/design/audit/before-p9b-accounts-2-light-1440.png",
+    "docs/design/audit/before-p9b-accounts-dark-1440.png",
+    "docs/design/audit/before-p9b-accounts-light-1440.png",
+    "docs/design/audit/before-palette-light.png",
+    "docs/design/audit/before-permission-light.png",
+    "docs/design/audit/before-question-light.png",
+    "docs/design/audit/before-sa-00-bat-dau-dark-1440.png",
+    "docs/design/audit/before-sa-00-bat-dau-dark-960.png",
+    "docs/design/audit/before-sa-00-bat-dau-light-1440.png",
+    "docs/design/audit/before-sa-00-bat-dau-light-960.png",
+    "docs/design/audit/before-sa-01-agent-dark-1440.png",
+    "docs/design/audit/before-sa-01-agent-dark-960.png",
+    "docs/design/audit/before-sa-01-agent-light-1440.png",
+    "docs/design/audit/before-sa-01-agent-light-960.png",
+    "docs/design/audit/before-sa-02-tai-khoan-dark-1440.png",
+    "docs/design/audit/before-sa-02-tai-khoan-dark-960.png",
+    "docs/design/audit/before-sa-02-tai-khoan-light-1440.png",
+    "docs/design/audit/before-sa-02-tai-khoan-light-960.png",
+    "docs/design/audit/before-sa-03-chung-dark-1440.png",
+    "docs/design/audit/before-sa-03-chung-dark-960.png",
+    "docs/design/audit/before-sa-03-chung-light-1440.png",
+    "docs/design/audit/before-sa-03-chung-light-960.png",
+    "docs/design/audit/before-sa-04-don-dep-worktree-dark-1440.png",
+    "docs/design/audit/before-sa-04-don-dep-worktree-dark-960.png",
+    "docs/design/audit/before-sa-04-don-dep-worktree-light-1440.png",
+    "docs/design/audit/before-sa-04-don-dep-worktree-light-960.png",
+    "docs/design/audit/before-sa-05-git-dark-1440.png",
+    "docs/design/audit/before-sa-05-git-dark-960.png",
+    "docs/design/audit/before-sa-05-git-light-1440.png",
+    "docs/design/audit/before-sa-05-git-light-960.png",
+    "docs/design/audit/before-sa-06-lenh-nhanh-dark-1440.png",
+    "docs/design/audit/before-sa-06-lenh-nhanh-dark-960.png",
+    "docs/design/audit/before-sa-06-lenh-nhanh-light-1440.png",
+    "docs/design/audit/before-sa-06-lenh-nhanh-light-960.png",
+    "docs/design/audit/before-sa-07-tim-kiem-phien-agent-dark-1440.png",
+    "docs/design/audit/before-sa-07-tim-kiem-phien-agent-dark-960.png",
+    "docs/design/audit/before-sa-07-tim-kiem-phien-agent-light-1440.png",
+    "docs/design/audit/before-sa-07-tim-kiem-phien-agent-light-960.png",
+    "docs/design/audit/before-sa-08-terminal-dark-1440.png",
+    "docs/design/audit/before-sa-08-terminal-dark-960.png",
+    "docs/design/audit/before-sa-08-terminal-light-1440.png",
+    "docs/design/audit/before-sa-08-terminal-light-960.png",
+    "docs/design/audit/before-sa-09-giao-dien-dark-1440.png",
+    "docs/design/audit/before-sa-09-giao-dien-dark-960.png",
+    "docs/design/audit/before-sa-09-giao-dien-light-1440.png",
+    "docs/design/audit/before-sa-09-giao-dien-light-960.png",
+    "docs/design/audit/before-sa-10-tro-chuyen-dark-1440.png",
+    "docs/design/audit/before-sa-10-tro-chuyen-dark-960.png",
+    "docs/design/audit/before-sa-10-tro-chuyen-light-1440.png",
+    "docs/design/audit/before-sa-10-tro-chuyen-light-960.png",
+    "docs/design/audit/before-sa-11-thong-bao-dark-1440.png",
+    "docs/design/audit/before-sa-11-thong-bao-dark-960.png",
+    "docs/design/audit/before-sa-11-thong-bao-light-1440.png",
+    "docs/design/audit/before-sa-11-thong-bao-light-960.png",
+    "docs/design/audit/before-sa-12-phim-tat-dark-1440.png",
+    "docs/design/audit/before-sa-12-phim-tat-dark-960.png",
+    "docs/design/audit/before-sa-12-phim-tat-light-1440.png",
+    "docs/design/audit/before-sa-12-phim-tat-light-960.png",
+    "docs/design/audit/before-sa-13-thong-ke-va-su-dung-dark-1440.png",
+    "docs/design/audit/before-sa-13-thong-ke-va-su-dung-dark-960.png",
+    "docs/design/audit/before-sa-13-thong-ke-va-su-dung-light-1440.png",
+    "docs/design/audit/before-sa-13-thong-ke-va-su-dung-light-960.png",
+    "docs/design/audit/before-sa-14-nang-cao-dark-1440.png",
+    "docs/design/audit/before-sa-14-nang-cao-dark-960.png",
+    "docs/design/audit/before-sa-14-nang-cao-light-1440.png",
+    "docs/design/audit/before-sa-14-nang-cao-light-960.png",
+    "docs/design/audit/before-sa-15-may-chu-dark-1440.png",
+    "docs/design/audit/before-sa-15-may-chu-dark-960.png",
+    "docs/design/audit/before-sa-15-may-chu-light-1440.png",
+    "docs/design/audit/before-sa-15-may-chu-light-960.png",
+    "docs/design/audit/before-sa-16-gioi-thieu-dark-1440.png",
+    "docs/design/audit/before-sa-16-gioi-thieu-dark-960.png",
+    "docs/design/audit/before-sa-16-gioi-thieu-light-1440.png",
+    "docs/design/audit/before-sa-16-gioi-thieu-light-960.png",
+    "docs/design/audit/before-sa-17-project-a-dark-1440.png",
+    "docs/design/audit/before-sa-17-project-a-dark-960.png",
+    "docs/design/audit/before-sa-17-project-a-light-1440.png",
+    "docs/design/audit/before-sa-17-project-a-light-960.png",
+    "docs/design/audit/before-se-g1-changes-dark-1440.png",
+    "docs/design/audit/before-se-g1-changes-dark-960.png",
+    "docs/design/audit/before-se-g1-changes-light-1440.png",
+    "docs/design/audit/before-se-g1-changes-light-960.png",
+    "docs/design/audit/before-se-g1-git-dark-1440.png",
+    "docs/design/audit/before-se-g1-git-dark-960.png",
+    "docs/design/audit/before-se-g1-git-light-1440.png",
+    "docs/design/audit/before-se-g1-git-light-960.png",
+    "docs/design/audit/before-sessionmenu-light.png",
+    "docs/design/audit/before-settings-accounts-light.png",
+    "docs/design/audit/before-settings-general-dark.png",
+    "docs/design/audit/before-settings-general-light.png",
+    "docs/design/audit/before-sg-default-home-dark-960.png",
+    "docs/design/audit/before-sg-default-home-light-1440.png",
+    "docs/design/audit/before-sg-default-pane-dark-1440.png",
+    "docs/design/audit/before-sg-default-pane-light-1440.png",
+    "docs/design/audit/before-sg-fresh-home-light-1440.png",
+    "docs/design/audit/before-sg-fresh-pane-dark-1440.png",
+    "docs/design/audit/before-sg-fresh-pane-light-1440.png",
+    "docs/design/audit/before-sg-fresh-pane-light-960.png",
+    "docs/design/audit/before-splitview-light.png",
+    "docs/design/audit/before-statusbar-popover-light.png",
+    "docs/design/audit/before-term-find-dark-1440.png",
+    "docs/design/audit/before-term-find-dark-960.png",
+    "docs/design/audit/before-term-find-light-1440.png",
+    "docs/design/audit/before-term-find-light-960.png",
+    "docs/design/audit/before-terminal-light.png",
+    "docs/design/audit/before-transcript-long-dark-1440.png",
+    "docs/design/audit/before-transcript-long-dark-960.png",
+    "docs/design/audit/before-transcript-long-light-1440.png",
+    "docs/design/audit/before-transcript-long-light-960.png",
+    "docs/design/audit/before-tray-setting-dark-1440.png",
+    "docs/design/audit/before-tray-setting-dark-960.png",
+    "docs/design/audit/before-tray-setting-light-1440.png",
+    "docs/design/audit/before-tray-setting-light-960.png",
+    "docs/design/audit/before-w0-settings-dark-1440.png",
+    "docs/design/audit/before-w0-settings-dark-960.png",
+    "docs/design/audit/before-w0-settings-light-1440.png",
+    "docs/design/audit/before-w0-settings-light-960.png",
+    "docs/design/audit/zoom-a4-3-marks-dark.png"
+  ],
+  "termplex_settings_panes": [
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 75,
+      "pane": "about",
+      "group": "about"
+    },
+    {
+      "path": "ui/src/features/settings/panes/accounts/index.tsx",
+      "line": 160,
+      "pane": "accounts",
+      "group": "agents"
+    },
+    {
+      "path": "ui/src/features/settings/panes/advanced/index.tsx",
+      "line": 23,
+      "pane": "advanced",
+      "group": "machines"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 126,
+      "pane": "agents",
+      "group": "agents"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 76,
+      "pane": "appearance",
+      "group": "app"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 90,
+      "pane": "chat",
+      "group": "agents"
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 191,
+      "pane": "cleanup",
+      "group": "git"
+    },
+    {
+      "path": "ui/src/features/settings/panes/general/index.tsx",
+      "line": 208,
+      "pane": "general",
+      "group": "app"
+    },
+    {
+      "path": "ui/src/features/settings/panes/git/index.tsx",
+      "line": 34,
+      "pane": "git",
+      "group": "git"
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/index.tsx",
+      "line": 184,
+      "pane": "hosts",
+      "group": "machines"
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/index.tsx",
+      "line": 63,
+      "pane": "notifications",
+      "group": "app"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 108,
+      "pane": "projects",
+      "group": "repositories"
+    },
+    {
+      "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+      "line": 199,
+      "pane": "quick-commands",
+      "group": "agents"
+    },
+    {
+      "path": "ui/src/features/settings/panes/session-search/index.tsx",
+      "line": 83,
+      "pane": "session-search",
+      "group": "machines"
+    },
+    {
+      "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+      "line": 116,
+      "pane": "setup-guide",
+      "group": "start"
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 274,
+      "pane": "shortcuts",
+      "group": "app"
+    },
+    {
+      "path": "ui/src/features/settings/panes/stats/index.tsx",
+      "line": 143,
+      "pane": "stats",
+      "group": "machines"
+    },
+    {
+      "path": "ui/src/features/settings/panes/terminal/index.tsx",
+      "line": 224,
+      "pane": "terminal",
+      "group": "agents"
+    }
+  ],
+  "termplex_explicit_entries": [
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 78,
+      "entry": "about.version",
+      "title_key": "settings.about.version"
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 79,
+      "entry": "about.data",
+      "title_key": "settings.about.data"
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 80,
+      "entry": "about.git",
+      "title_key": "settings.about.git"
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 81,
+      "entry": "about.claude",
+      "title_key": "settings.about.claude"
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 82,
+      "entry": "about.codex",
+      "title_key": "settings.about.codex"
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 83,
+      "entry": "about.webview",
+      "title_key": "settings.about.webview"
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 84,
+      "entry": "about.privacy",
+      "title_key": "settings.about.privacy"
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 85,
+      "entry": "about.logs",
+      "title_key": "settings.about.logs"
+    },
+    {
+      "path": "ui/src/features/settings/panes/about/index.tsx",
+      "line": 86,
+      "entry": "about.copy",
+      "title_key": "settings.look18.copyInfo"
+    },
+    {
+      "path": "ui/src/features/settings/panes/accounts/index.tsx",
+      "line": 163,
+      "entry": "accounts.import",
+      "title_key": "accounts.import.label"
+    },
+    {
+      "path": "ui/src/features/settings/panes/accounts/index.tsx",
+      "line": 164,
+      "entry": "accounts.claude",
+      "title_key": "accounts.claude.accounts"
+    },
+    {
+      "path": "ui/src/features/settings/panes/accounts/index.tsx",
+      "line": 165,
+      "entry": "accounts.codex",
+      "title_key": "accounts.codex.accounts"
+    },
+    {
+      "path": "ui/src/features/settings/panes/accounts/index.tsx",
+      "line": 166,
+      "entry": "accounts.setup",
+      "title_key": "settings.accounts.setupRow"
+    },
+    {
+      "path": "ui/src/features/settings/panes/advanced/index.tsx",
+      "line": 25,
+      "entry": "app-data.db",
+      "title_key": "hd05.db"
+    },
+    {
+      "path": "ui/src/features/settings/panes/advanced/index.tsx",
+      "line": 26,
+      "entry": "app-data.backups",
+      "title_key": "hd05.backups"
+    },
+    {
+      "path": "ui/src/features/settings/panes/advanced/index.tsx",
+      "line": 27,
+      "entry": "app-data.free",
+      "title_key": "hd05.free"
+    },
+    {
+      "path": "ui/src/features/settings/panes/advanced/index.tsx",
+      "line": 28,
+      "entry": "app-data.compact",
+      "title_key": "hd05.compact"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 129,
+      "entry": "agents.mode",
+      "title_key": "settings.a.openAs"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 130,
+      "entry": "agents.default",
+      "title_key": "settings.agent"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 131,
+      "entry": "agents.claude.mode",
+      "title_key": "settings.startMode.claude"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 132,
+      "entry": "agents.codex.mode",
+      "title_key": "settings.startMode.codex"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 133,
+      "entry": "agents.claude.installed",
+      "title_key": "settings.a.claude.installed"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 134,
+      "entry": "agents.codex.installed",
+      "title_key": "settings.a.codex.installed"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 135,
+      "entry": "agents.claude",
+      "title_key": "settings.claude"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 136,
+      "entry": "agents.codex",
+      "title_key": "settings.codex"
+    },
+    {
+      "path": "ui/src/features/settings/panes/agents/index.tsx",
+      "line": 137,
+      "entry": "general.awake",
+      "title_key": "settings.a.awake"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 79,
+      "entry": "general.theme",
+      "title_key": "settings.theme"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 80,
+      "entry": "general.scale",
+      "title_key": "settings.uiScale"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 81,
+      "entry": "appearance.font",
+      "title_key": "settings.u.font"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 82,
+      "entry": "appearance.cardLayout",
+      "title_key": "settings.u.cardLayout"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 83,
+      "entry": "appearance.pinned",
+      "title_key": "settings.u.pinned"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 84,
+      "entry": "statusbar.usage",
+      "title_key": "settings.u.usage"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 85,
+      "entry": "statusbar.claude",
+      "title_key": "settings.u.claude"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 86,
+      "entry": "statusbar.codex",
+      "title_key": "settings.u.codex"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 87,
+      "entry": "statusbar.monitor",
+      "title_key": "settings.vm08.monitor"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 88,
+      "entry": "appearance.cache",
+      "title_key": "settings.u.cache"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 89,
+      "entry": "appearance.ttl",
+      "title_key": "settings.u.ttl"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 91,
+      "entry": "background.image",
+      "title_key": "settings.bg.image"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 92,
+      "entry": "background.fit",
+      "title_key": "settings.bg.fit"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 93,
+      "entry": "background.dim",
+      "title_key": "settings.bg.dim"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 94,
+      "entry": "background.panel",
+      "title_key": "settings.bg.panel"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 95,
+      "entry": "background.blur",
+      "title_key": "settings.bg.blur"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 96,
+      "entry": "background.paused",
+      "title_key": "settings.bg.paused"
+    },
+    {
+      "path": "ui/src/features/settings/panes/appearance/index.tsx",
+      "line": 97,
+      "entry": "background.pauseInactive",
+      "title_key": "settings.bg.pauseInactive"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 93,
+      "entry": "chat.contrast",
+      "title_key": "settings.c.contrast"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 94,
+      "entry": "chat.font",
+      "title_key": "settings.c.font"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 95,
+      "entry": "chat.size",
+      "title_key": "settings.c.size"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 96,
+      "entry": "chat.codeSize",
+      "title_key": "settings.c.codeSize"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 97,
+      "entry": "chat.width",
+      "title_key": "settings.c.width"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 98,
+      "entry": "chat.enter_queues",
+      "title_key": "settings.c.enter_queues"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 99,
+      "entry": "chat.scroll_on_send",
+      "title_key": "settings.c.scroll_on_send"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 100,
+      "entry": "chat.mark_new",
+      "title_key": "settings.c.mark_new"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 101,
+      "entry": "chat.turn_diffs",
+      "title_key": "settings.c.turn_diffs"
+    },
+    {
+      "path": "ui/src/features/settings/panes/chat/index.tsx",
+      "line": 102,
+      "entry": "chat.startModes",
+      "title_key": "settings.c.startModes"
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 194,
+      "entry": "cleanup.status",
+      "title_key": "settings.wc.review"
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 195,
+      "entry": "cleanup.enabled",
+      "title_key": "settings.look18.cleanupSwitch"
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 196,
+      "entry": "cleanup.merged",
+      "title_key": "settings.wc.merged"
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 197,
+      "entry": "cleanup.unchanged",
+      "title_key": "settings.wc.unchanged"
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 198,
+      "entry": "cleanup.inactive",
+      "title_key": "settings.wc.inactive"
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 199,
+      "entry": "cleanup.keep_when",
+      "title_key": "settings.wc.protection"
+    },
+    {
+      "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+      "line": 200,
+      "entry": "cleanup.activity",
+      "title_key": "settings.wc.activity"
+    },
+    {
+      "path": "ui/src/features/settings/panes/general/index.tsx",
+      "line": 211,
+      "entry": "general.language",
+      "title_key": "settings.language"
+    },
+    {
+      "path": "ui/src/features/settings/panes/general/index.tsx",
+      "line": 212,
+      "entry": "general.timeout",
+      "title_key": "settings.timeout"
+    },
+    {
+      "path": "ui/src/features/settings/panes/general/index.tsx",
+      "line": 213,
+      "entry": "general.confirm_close_running",
+      "title_key": "settings.e.closeRunning"
+    },
+    {
+      "path": "ui/src/features/settings/panes/general/index.tsx",
+      "line": 214,
+      "entry": "general.confirm_delete_worktree",
+      "title_key": "settings.e.deleteWorktree"
+    },
+    {
+      "path": "ui/src/features/settings/panes/general/index.tsx",
+      "line": 215,
+      "entry": "general.open_in",
+      "title_key": "settings.e.openIn"
+    },
+    {
+      "path": "ui/src/features/settings/panes/general/index.tsx",
+      "line": 216,
+      "entry": "appearance.tray",
+      "title_key": "settings.u.tray"
+    },
+    {
+      "path": "ui/src/features/settings/panes/git/index.tsx",
+      "line": 36,
+      "entry": "appearance.gitIgnored",
+      "title_key": "settings.u.gitIgnored"
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/index.tsx",
+      "line": 187,
+      "entry": "hosts.ssh-keys",
+      "title_key": "ub25.title"
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/index.tsx",
+      "line": 188,
+      "entry": "hosts.watchdog",
+      "title_key": "ub23.title"
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/index.tsx",
+      "line": 189,
+      "entry": "hosts.backups",
+      "title_key": "op16.title"
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/index.tsx",
+      "line": 190,
+      "entry": "hosts.wsl",
+      "title_key": "op15.title"
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/index.tsx",
+      "line": 191,
+      "entry": "hosts.list",
+      "title_key": "settings.hosts.list"
+    },
+    {
+      "path": "ui/src/features/settings/panes/hosts/index.tsx",
+      "line": 192,
+      "entry": "hosts.detect",
+      "title_key": "settings.a.detect"
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/index.tsx",
+      "line": 66,
+      "entry": "notify.enabled",
+      "title_key": "settings.n.enabled"
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/index.tsx",
+      "line": 67,
+      "entry": "notify.permission",
+      "title_key": "settings.notify.permission"
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/index.tsx",
+      "line": 68,
+      "entry": "notify.done",
+      "title_key": "settings.notify.done"
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/index.tsx",
+      "line": 69,
+      "entry": "notify.error",
+      "title_key": "settings.n.error"
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/index.tsx",
+      "line": 70,
+      "entry": "notify.exited",
+      "title_key": "settings.n.exited"
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/index.tsx",
+      "line": 71,
+      "entry": "notify.focused",
+      "title_key": "settings.n.focused"
+    },
+    {
+      "path": "ui/src/features/settings/panes/notifications/index.tsx",
+      "line": 72,
+      "entry": "notify.test",
+      "title_key": "settings.notify.test"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 111,
+      "entry": "source_control.ledger_model",
+      "title_key": "settings.g1.ledgerModel"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 112,
+      "entry": "projects.name",
+      "title_key": "settings.projects.name"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 113,
+      "entry": "projects.color",
+      "title_key": "settings.projects.color"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 114,
+      "entry": "projects.prefix",
+      "title_key": "settings.projects.prefix"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 115,
+      "entry": "projects.ticket",
+      "title_key": "settings.projects.ticket"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 116,
+      "entry": "projects.ledger",
+      "title_key": "settings.projects.ledger"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 117,
+      "entry": "projects.path",
+      "title_key": "settings.projects.path"
+    },
+    {
+      "path": "ui/src/features/settings/panes/projects/index.tsx",
+      "line": 118,
+      "entry": "projects.template",
+      "title_key": "settings.projects.template"
+    },
+    {
+      "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+      "line": 202,
+      "entry": "quick-search",
+      "title_key": "settings.q.search"
+    },
+    {
+      "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+      "line": 203,
+      "entry": "quick-filter",
+      "title_key": "settings.q.filter"
+    },
+    {
+      "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+      "line": 204,
+      "entry": "quick-add",
+      "title_key": "settings.q.add"
+    },
+    {
+      "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+      "line": 205,
+      "entry": "quick-commands-list",
+      "title_key": "settings.q.saved"
+    },
+    {
+      "path": "ui/src/features/settings/panes/session-search/index.tsx",
+      "line": 85,
+      "entry": "usage.session_search",
+      "title_key": "settings.s.searchSwitch"
+    },
+    {
+      "path": "ui/src/features/settings/panes/session-search/index.tsx",
+      "line": 86,
+      "entry": "usage.open_search",
+      "title_key": "settings.s.openPalette"
+    },
+    {
+      "path": "ui/src/features/settings/panes/session-search/index.tsx",
+      "line": 87,
+      "entry": "usage.clear_search",
+      "title_key": "settings.s.clearData"
+    },
+    {
+      "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+      "line": 119,
+      "entry": "setup-guide",
+      "title_key": "sg.title"
+    },
+    {
+      "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+      "line": 277,
+      "entry": "terminal-shortcut-policy",
+      "title_key": "settings.k.terminalPolicy"
+    },
+    {
+      "path": "ui/src/features/settings/panes/stats/index.tsx",
+      "line": 145,
+      "entry": "usage.claude_enabled",
+      "title_key": "settings.s.claude"
+    },
+    {
+      "path": "ui/src/features/settings/panes/stats/index.tsx",
+      "line": 146,
+      "entry": "usage.codex_enabled",
+      "title_key": "settings.s.codex"
+    },
+    {
+      "path": "ui/src/features/settings/panes/terminal/rows.ts",
+      "line": 28,
+      "entry": "terminal.powershell_version",
+      "title_key": "settings.t.powerShellVersion"
+    }
+  ],
+  "termplex_static_shortcuts": [
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 4,
+      "combo": "Ctrl K",
+      "label_key": "settings.shortcut.palette"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 5,
+      "combo": "Ctrl N",
+      "label_key": "settings.shortcut.create"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 6,
+      "combo": "Ctrl B",
+      "label_key": "settings.shortcut.sidebar"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 7,
+      "combo": "Ctrl Shift G",
+      "label_key": "settings.shortcut.changes"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 8,
+      "combo": "Esc",
+      "label_key": "settings.shortcut.escape"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 9,
+      "combo": "Enter",
+      "label_key": "settings.shortcut.send"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 10,
+      "combo": "Ctrl Enter",
+      "label_key": "settings.shortcut.steer"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 11,
+      "combo": "A / D",
+      "label_key": "settings.shortcut.permission"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 12,
+      "combo": "J / K",
+      "label_key": "settings.shortcut.panes"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 13,
+      "combo": "R / Enter",
+      "label_key": "settings.shortcut.reply"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 14,
+      "combo": "O",
+      "label_key": "settings.shortcut.open"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 15,
+      "combo": "Ctrl Shift ArrowUp / Ctrl Shift ArrowDown",
+      "label_key": "settings.shortcut.session-cycle"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 16,
+      "combo": "Alt 1 / Alt 2 / Alt 3 / Alt 4 / Alt 5 / Alt 6 / Alt 7 / Alt 8 / Alt 9",
+      "label_key": "settings.shortcut.session-number"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 17,
+      "combo": "Ctrl Shift 0",
+      "label_key": "settings.shortcut.focus-sessions"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 18,
+      "combo": "Ctrl P",
+      "label_key": "settings.shortcut.go-to-file"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 19,
+      "combo": "",
+      "label_key": "settings.shortcut.new-claude-session"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 20,
+      "combo": "",
+      "label_key": "settings.shortcut.new-codex-session"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 21,
+      "combo": "Ctrl Shift D",
+      "label_key": "settings.shortcut.open-database"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 23,
+      "combo": "Ctrl Shift ] / Ctrl Shift [",
+      "label_key": "settings.shortcut.tab-cycle"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 24,
+      "combo": "Ctrl Tab / Ctrl Shift Tab",
+      "label_key": "settings.shortcut.tab-recent"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 25,
+      "combo": "",
+      "label_key": "settings.shortcut.close-tab"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 26,
+      "combo": "",
+      "label_key": "settings.shortcut.nav-back"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 27,
+      "combo": "",
+      "label_key": "settings.shortcut.nav-forward"
+    },
+    {
+      "path": "ui/src/features/settings/shortcuts.ts",
+      "line": 28,
+      "combo": "Ctrl F",
+      "label_key": "settings.shortcut.settings.search"
+    }
+  ],
+  "termplex_static_app_palette_actions": [
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 24,
+      "id": "split"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 25,
+      "id": "open-database"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 26,
+      "id": "new"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 28,
+      "id": "close-tab"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 29,
+      "id": "addProject"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 30,
+      "id": "theme"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 33,
+      "id": "language"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 36,
+      "id": "lost-sessions"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 37,
+      "id": "go-to-file"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 38,
+      "id": "sidebar"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 41,
+      "id": "setupAccounts"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 42,
+      "id": "settings"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 43,
+      "id": "reload-window"
+    },
+    {
+      "path": "ui/src/features/palette/appActions.ts",
+      "line": 44,
+      "id": "quit"
+    }
+  ],
+  "candidates": {
+    "views": [
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/app/TitleBar.tsx",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/background/BackgroundSettings.tsx",
+        "line": 81
+      },
+      {
+        "path": "ui/src/features/bar/AppMenu.tsx",
+        "line": 9
+      },
+      {
+        "path": "ui/src/features/changes/ChangesView.tsx",
+        "line": 23
+      },
+      {
+        "path": "ui/src/features/changes/DiffPage.tsx",
+        "line": 23
+      },
+      {
+        "path": "ui/src/features/changes/DiffView.tsx",
+        "line": 57
+      },
+      {
+        "path": "ui/src/features/chat/ChatView.tsx",
+        "line": 32
+      },
+      {
+        "path": "ui/src/features/chat/ComposerToolbar.tsx",
+        "line": 7
+      },
+      {
+        "path": "ui/src/features/chat/SlashMenu.tsx",
+        "line": 12
+      },
+      {
+        "path": "ui/src/features/chat/images/ImageViewerDialog.tsx",
+        "line": 58
+      },
+      {
+        "path": "ui/src/features/cleanup/CandidateDialog.tsx",
+        "line": 11
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/db/ExportDialog.tsx",
+        "line": 14
+      },
+      {
+        "path": "ui/src/features/db/ProdWriteDialog.tsx",
+        "line": 8
+      },
+      {
+        "path": "ui/src/features/db/ask/AskAgentMenu.tsx",
+        "line": 95
+      },
+      {
+        "path": "ui/src/features/db/editor/SqlEditor.tsx",
+        "line": 96
+      },
+      {
+        "path": "ui/src/features/db/grid/ValuePanel.tsx",
+        "line": 7
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 192
+      },
+      {
+        "path": "ui/src/features/files/FilePage.tsx",
+        "line": 50
+      },
+      {
+        "path": "ui/src/features/files/FilesView.tsx",
+        "line": 54
+      },
+      {
+        "path": "ui/src/features/files/ImageView.tsx",
+        "line": 47
+      },
+      {
+        "path": "ui/src/features/grid/GridPane.tsx",
+        "line": 31
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 89
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 114
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 91
+      },
+      {
+        "path": "ui/src/features/hosts/Watchdog.tsx",
+        "line": 275
+      },
+      {
+        "path": "ui/src/features/ledger/LedgerReviewDialog.tsx",
+        "line": 19
+      },
+      {
+        "path": "ui/src/features/ledger/PriorAttemptsPanel.tsx",
+        "line": 7
+      },
+      {
+        "path": "ui/src/features/onboarding/OnboardingDialog.tsx",
+        "line": 99
+      },
+      {
+        "path": "ui/src/features/projects/AddProjectDialog.tsx",
+        "line": 20
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 28
+      },
+      {
+        "path": "ui/src/features/settings/panes/advanced/index.tsx",
+        "line": 8
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 18
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 20
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 77
+      },
+      {
+        "path": "ui/src/features/sidebar/DeleteSessionDialog.tsx",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/sidebar/DeleteSessionDialog.tsx",
+        "line": 69
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectMenu.tsx",
+        "line": 14
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 91
+      },
+      {
+        "path": "ui/src/features/statusbar/StatusBar.tsx",
+        "line": 31
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 16
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 39
+      },
+      {
+        "path": "ui/src/features/team/StopLeadDialog.tsx",
+        "line": 12
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 161
+      }
+    ],
+    "menus": [
+      {
+        "path": "src-tauri/src/tray.rs",
+        "line": 34
+      },
+      {
+        "path": "src-tauri/src/tray.rs",
+        "line": 41
+      },
+      {
+        "path": "ui/src/features/bar/AppMenu.tsx",
+        "line": 14
+      },
+      {
+        "path": "ui/src/features/bar/AppMenu.tsx",
+        "line": 20
+      },
+      {
+        "path": "ui/src/features/chat/AgentControls.tsx",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/chat/AgentControls.tsx",
+        "line": 71
+      },
+      {
+        "path": "ui/src/features/chat/AgentControls.tsx",
+        "line": 72
+      },
+      {
+        "path": "ui/src/features/chat/AgentControls.tsx",
+        "line": 77
+      },
+      {
+        "path": "ui/src/features/chat/AgentControls.tsx",
+        "line": 78
+      },
+      {
+        "path": "ui/src/features/chat/AgentControls.tsx",
+        "line": 95
+      },
+      {
+        "path": "ui/src/features/chat/ChatHeader.tsx",
+        "line": 138
+      },
+      {
+        "path": "ui/src/features/chat/ModeChip.tsx",
+        "line": 34
+      },
+      {
+        "path": "ui/src/features/chat/ModeChip.tsx",
+        "line": 37
+      },
+      {
+        "path": "ui/src/features/chat/ModeChip.tsx",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/db/ConnectionList.tsx",
+        "line": 124
+      },
+      {
+        "path": "ui/src/features/db/ConnectionList.tsx",
+        "line": 126
+      },
+      {
+        "path": "ui/src/features/db/ConnectionList.tsx",
+        "line": 127
+      },
+      {
+        "path": "ui/src/features/db/ConnectionList.tsx",
+        "line": 131
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 315
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 316
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 338
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 359
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 363
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 367
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 368
+      },
+      {
+        "path": "ui/src/features/db/ask/AskAgentMenu.tsx",
+        "line": 120
+      },
+      {
+        "path": "ui/src/features/db/ask/AskAgentMenu.tsx",
+        "line": 121
+      },
+      {
+        "path": "ui/src/features/db/ask/AskAgentMenu.tsx",
+        "line": 122
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 395
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 397
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 404
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 452
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 98
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 128
+      },
+      {
+        "path": "ui/src/features/files/FilesView.tsx",
+        "line": 93
+      },
+      {
+        "path": "ui/src/features/files/FilesView.tsx",
+        "line": 98
+      },
+      {
+        "path": "ui/src/features/files/FilesView.tsx",
+        "line": 103
+      },
+      {
+        "path": "ui/src/features/files/ImageView.tsx",
+        "line": 121
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectMenu.tsx",
+        "line": 24
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectMenu.tsx",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectMenu.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectMenu.tsx",
+        "line": 59
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectMenu.tsx",
+        "line": 61
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionCard.tsx",
+        "line": 146
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 71
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 74
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 80
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 89
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 98
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 110
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 111
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 112
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 113
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 120
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 127
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 135
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 138
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionMenu.tsx",
+        "line": 141
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 371
+      },
+      {
+        "path": "ui/src/features/sidebar/WorkspacesHeader.tsx",
+        "line": 30
+      },
+      {
+        "path": "ui/src/features/sidebar/WorkspacesHeader.tsx",
+        "line": 36
+      },
+      {
+        "path": "ui/src/features/sidebar/WorkspacesHeader.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/statusbar/MonitorChips.tsx",
+        "line": 90
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 75
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 107
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 11
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 39
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 52
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 152
+      }
+    ],
+    "commands": [
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 134
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 102
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 103
+      },
+      {
+        "path": "ui/src/features/bar/NavButtons.tsx",
+        "line": 44
+      },
+      {
+        "path": "ui/src/features/bar/NavButtons.tsx",
+        "line": 45
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 24
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 26
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 28
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 29
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 30
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 33
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 36
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 37
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 41
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 42
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 43
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 44
+      },
+      {
+        "path": "ui/src/features/palette/search.ts",
+        "line": 22
+      },
+      {
+        "path": "ui/src/features/palette/search.ts",
+        "line": 27
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/effects.ts",
+        "line": 2
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/effects.ts",
+        "line": 7
+      },
+      {
+        "path": "ui/src/features/tabs/tabKeys.ts",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/usage/useSessionSearchSource.ts",
+        "line": 7
+      },
+      {
+        "path": "ui/src/features/usage/useSessionSearchSource.ts",
+        "line": 17
+      }
+    ],
+    "hotkeys": [
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 113
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 114
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 132
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 133
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 138
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 141
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 147
+      },
+      {
+        "path": "ui/src/app/QuitConfirm.tsx",
+        "line": 83
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 90
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 91
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 92
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 93
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 94
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 95
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 96
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 97
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 98
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 99
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 100
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 101
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 102
+      },
+      {
+        "path": "ui/src/app/sessionKeys.ts",
+        "line": 103
+      },
+      {
+        "path": "ui/src/features/bar/NavButtons.tsx",
+        "line": 44
+      },
+      {
+        "path": "ui/src/features/bar/NavButtons.tsx",
+        "line": 45
+      },
+      {
+        "path": "ui/src/features/changes/CommitBox.tsx",
+        "line": 79
+      },
+      {
+        "path": "ui/src/features/chat/ChatView.tsx",
+        "line": 93
+      },
+      {
+        "path": "ui/src/features/chat/ChatView.tsx",
+        "line": 94
+      },
+      {
+        "path": "ui/src/features/chat/Composer.tsx",
+        "line": 163
+      },
+      {
+        "path": "ui/src/features/chat/Composer.tsx",
+        "line": 190
+      },
+      {
+        "path": "ui/src/features/chat/Composer.tsx",
+        "line": 275
+      },
+      {
+        "path": "ui/src/features/chat/PermissionCard.tsx",
+        "line": 201
+      },
+      {
+        "path": "ui/src/features/chat/images/ImageViewerDialog.tsx",
+        "line": 84
+      },
+      {
+        "path": "ui/src/features/chat/images/ImageViewerDialog.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 445
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 565
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 698
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 258
+      },
+      {
+        "path": "ui/src/features/db/DbData.tsx",
+        "line": 162
+      },
+      {
+        "path": "ui/src/features/db/DbPlan.tsx",
+        "line": 80
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 120
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 339
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 335
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 328
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 419
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 432
+      },
+      {
+        "path": "ui/src/features/db/editor/SqlEditor.tsx",
+        "line": 143
+      },
+      {
+        "path": "ui/src/features/db/grid/GridFind.tsx",
+        "line": 48
+      },
+      {
+        "path": "ui/src/features/db/grid/GridFind.tsx",
+        "line": 54
+      },
+      {
+        "path": "ui/src/features/db/grid/JsonTree.tsx",
+        "line": 89
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 423
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 452
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 505
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 523
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 216
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 329
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 97
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 133
+      },
+      {
+        "path": "ui/src/features/files/ImageView.tsx",
+        "line": 94
+      },
+      {
+        "path": "ui/src/features/files/ImageView.tsx",
+        "line": 95
+      },
+      {
+        "path": "ui/src/features/files/ImageView.tsx",
+        "line": 96
+      },
+      {
+        "path": "ui/src/features/fonts/FontPicker.tsx",
+        "line": 146
+      },
+      {
+        "path": "ui/src/features/grid/GridPane.tsx",
+        "line": 79
+      },
+      {
+        "path": "ui/src/features/grid/GridPane.tsx",
+        "line": 157
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 183
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 184
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 185
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 186
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 187
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 188
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 189
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 190
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 191
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 193
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 194
+      },
+      {
+        "path": "ui/src/features/needs/NeedsQueue.tsx",
+        "line": 141
+      },
+      {
+        "path": "ui/src/features/needs/NeedsQueue.tsx",
+        "line": 142
+      },
+      {
+        "path": "ui/src/features/needs/NeedsQueue.tsx",
+        "line": 143
+      },
+      {
+        "path": "ui/src/features/needs/NeedsQueue.tsx",
+        "line": 144
+      },
+      {
+        "path": "ui/src/features/needs/NeedsQueue.tsx",
+        "line": 175
+      },
+      {
+        "path": "ui/src/features/palette/Palette.tsx",
+        "line": 55
+      },
+      {
+        "path": "ui/src/features/palette/Palette.tsx",
+        "line": 158
+      },
+      {
+        "path": "ui/src/features/palette/Palette.tsx",
+        "line": 159
+      },
+      {
+        "path": "ui/src/features/palette/Palette.tsx",
+        "line": 160
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 84
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 147
+      },
+      {
+        "path": "ui/src/features/settings/controls.tsx",
+        "line": 29
+      },
+      {
+        "path": "ui/src/features/settings/controls.tsx",
+        "line": 54
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 60
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 154
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/fields.tsx",
+        "line": 47
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/workflow.tsx",
+        "line": 96
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 76
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 61
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 84
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 176
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 130
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 137
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/fields.tsx",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/fields.tsx",
+        "line": 72
+      },
+      {
+        "path": "ui/src/features/settings/primitives/ColorField.tsx",
+        "line": 14
+      },
+      {
+        "path": "ui/src/features/settings/primitives/NumberField.tsx",
+        "line": 23
+      },
+      {
+        "path": "ui/src/features/settings/primitives/Segmented.tsx",
+        "line": 6
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 3
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 4
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 5
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 6
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 7
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 8
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 9
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 10
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 11
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 12
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 13
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 14
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 16
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 17
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 18
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 19
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 20
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 21
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 23
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 24
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 26
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 27
+      },
+      {
+        "path": "ui/src/features/settings/shortcuts.ts",
+        "line": 28
+      },
+      {
+        "path": "ui/src/features/sidebar/EditDetails.tsx",
+        "line": 74
+      },
+      {
+        "path": "ui/src/features/sidebar/SessionCard.tsx",
+        "line": 150
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 181
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 477
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 490
+      },
+      {
+        "path": "ui/src/features/sidebar/SidebarResizeHandle.tsx",
+        "line": 22
+      },
+      {
+        "path": "ui/src/features/tabs/SessionTab.tsx",
+        "line": 42
+      },
+      {
+        "path": "ui/src/features/tabs/SessionTabs.tsx",
+        "line": 63
+      },
+      {
+        "path": "ui/src/features/tabs/tabKeys.ts",
+        "line": 46
+      },
+      {
+        "path": "ui/src/features/tabs/tabKeys.ts",
+        "line": 47
+      },
+      {
+        "path": "ui/src/features/tabs/tabKeys.ts",
+        "line": 48
+      },
+      {
+        "path": "ui/src/features/tabs/tabKeys.ts",
+        "line": 49
+      },
+      {
+        "path": "ui/src/features/tabs/tabKeys.ts",
+        "line": 50
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 31
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 133
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 134
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 135
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 136
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 137
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 138
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 139
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 140
+      },
+      {
+        "path": "ui/src/features/team/MeetingView.tsx",
+        "line": 141
+      },
+      {
+        "path": "ui/src/features/team/StopLeadDialog.tsx",
+        "line": 16
+      },
+      {
+        "path": "ui/src/features/team/TeamHeader.tsx",
+        "line": 44
+      },
+      {
+        "path": "ui/src/features/team/TeamHeader.tsx",
+        "line": 71
+      },
+      {
+        "path": "ui/src/features/team/TeamHeader.tsx",
+        "line": 168
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 42
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 756
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 758
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 830
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 129
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 168
+      },
+      {
+        "path": "ui/src/ui/Modal.tsx",
+        "line": 120
+      },
+      {
+        "path": "ui/src/ui/Tabs.tsx",
+        "line": 17
+      },
+      {
+        "path": "ui/src/ui/Tooltip.tsx",
+        "line": 66
+      },
+      {
+        "path": "ui/src/ui/hotkeys.ts",
+        "line": 24
+      },
+      {
+        "path": "ui/src/ui/hotkeys.ts",
+        "line": 132
+      },
+      {
+        "path": "ui/src/ui/hotkeys.ts",
+        "line": 140
+      }
+    ],
+    "settings": [
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 11
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 100
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 125
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 141
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 152
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 647
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 676
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 752
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 771
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 911
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 984
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1025
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1069
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1095
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1106
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1124
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1130
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1143
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1150
+      },
+      {
+        "path": "crates/ac-core/src/settings.rs",
+        "line": 1210
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 107
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 9
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 360
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 363
+      },
+      {
+        "path": "ui/src/features/hosts/Watchdog.tsx",
+        "line": 233
+      },
+      {
+        "path": "ui/src/features/onboarding/OnboardingDialog.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/features/settings/SettingsNav.tsx",
+        "line": 4
+      },
+      {
+        "path": "ui/src/features/settings/SettingsNav.tsx",
+        "line": 8
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 4
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 19
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 130
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 132
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 162
+      },
+      {
+        "path": "ui/src/features/settings/controls.tsx",
+        "line": 4
+      },
+      {
+        "path": "ui/src/features/settings/controls.tsx",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/settings/filter.ts",
+        "line": 4
+      },
+      {
+        "path": "ui/src/features/settings/filter.ts",
+        "line": 28
+      },
+      {
+        "path": "ui/src/features/settings/filter.ts",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/settings/filter.ts",
+        "line": 39
+      },
+      {
+        "path": "ui/src/features/settings/filter.ts",
+        "line": 41
+      },
+      {
+        "path": "ui/src/features/settings/filter.ts",
+        "line": 50
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 3
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 74
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 76
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 78
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 79
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 80
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 81
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 82
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 83
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 84
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 85
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 86
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 89
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 2
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 144
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 159
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 161
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 166
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 169
+      },
+      {
+        "path": "ui/src/features/settings/panes/advanced/index.tsx",
+        "line": 3
+      },
+      {
+        "path": "ui/src/features/settings/panes/advanced/index.tsx",
+        "line": 23
+      },
+      {
+        "path": "ui/src/features/settings/panes/advanced/index.tsx",
+        "line": 29
+      },
+      {
+        "path": "ui/src/features/settings/panes/advanced/index.tsx",
+        "line": 30
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/StartModeField.tsx",
+        "line": 3
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/StartModeField.tsx",
+        "line": 19
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 125
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 127
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 129
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 130
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 131
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 132
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 133
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 134
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 135
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 136
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 137
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 141
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 11
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 75
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 77
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 79
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 80
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 81
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 82
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 83
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 84
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 85
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 86
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 87
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 88
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 89
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 91
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 92
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 93
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 94
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 95
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 96
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 97
+      },
+      {
+        "path": "ui/src/features/settings/panes/appearance/index.tsx",
+        "line": 100
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 89
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 91
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 93
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 94
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 95
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 96
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 97
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 98
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 99
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 100
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 101
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 102
+      },
+      {
+        "path": "ui/src/features/settings/panes/chat/index.tsx",
+        "line": 105
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 23
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 190
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 192
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 194
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 195
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 196
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 197
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 198
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 199
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 200
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 203
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 18
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 207
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 209
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 211
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 212
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 213
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 214
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 215
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 216
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 219
+      },
+      {
+        "path": "ui/src/features/settings/panes/git/index.tsx",
+        "line": 1
+      },
+      {
+        "path": "ui/src/features/settings/panes/git/index.tsx",
+        "line": 33
+      },
+      {
+        "path": "ui/src/features/settings/panes/git/index.tsx",
+        "line": 35
+      },
+      {
+        "path": "ui/src/features/settings/panes/git/index.tsx",
+        "line": 36
+      },
+      {
+        "path": "ui/src/features/settings/panes/git/index.tsx",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 14
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 183
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 185
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 191
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 192
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 195
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 11
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 62
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 64
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 66
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 67
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 68
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 69
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 70
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 71
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 72
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 75
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 14
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 19
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 165
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 2
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 107
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 109
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 111
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 112
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 113
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 114
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 116
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 117
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 118
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 130
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 20
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 198
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 200
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 202
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 203
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 204
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 205
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 208
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 14
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 83
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 85
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 86
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 87
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 88
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 3
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 43
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 45
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 121
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 11
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 273
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 275
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 277
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 281
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 13
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 202
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 204
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 17
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 143
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 145
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 146
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 148
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/contrib.tsx",
+        "line": 5
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/contrib.tsx",
+        "line": 40
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/contrib.tsx",
+        "line": 41
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 16
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 224
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/rows.ts",
+        "line": 2
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/rows.ts",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/rows.ts",
+        "line": 28
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/rows.ts",
+        "line": 30
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 10
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 11
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 13
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 19
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 20
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 22
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 23
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/settings/registry.ts",
+        "line": 44
+      },
+      {
+        "path": "ui/src/features/settings/useSettingsBlock.ts",
+        "line": 2
+      },
+      {
+        "path": "ui/src/features/settings/useSettingsBlock.ts",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/statusbar/StatusBar.tsx",
+        "line": 59
+      },
+      {
+        "path": "ui/src/ipc/api.ts",
+        "line": 39
+      },
+      {
+        "path": "ui/src/ipc/api.ts",
+        "line": 174
+      },
+      {
+        "path": "ui/src/ipc/fake.ts",
+        "line": 48
+      },
+      {
+        "path": "ui/src/ipc/fake.ts",
+        "line": 1025
+      },
+      {
+        "path": "ui/src/ipc/tauri.ts",
+        "line": 48
+      },
+      {
+        "path": "ui/src/ipc/tauri.ts",
+        "line": 244
+      },
+      {
+        "path": "ui/src/state/settings.ts",
+        "line": 38
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 4
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 22
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 61
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 106
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 177
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 179
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 257
+      }
+    ],
+    "state_a11y": [
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 255
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 288
+      },
+      {
+        "path": "ui/src/app/App.tsx",
+        "line": 290
+      },
+      {
+        "path": "ui/src/app/QuitConfirm.tsx",
+        "line": 80
+      },
+      {
+        "path": "ui/src/app/QuitConfirm.tsx",
+        "line": 81
+      },
+      {
+        "path": "ui/src/app/theme.ts",
+        "line": 18
+      },
+      {
+        "path": "ui/src/features/accounts/AccountStatus.tsx",
+        "line": 49
+      },
+      {
+        "path": "ui/src/features/background/BackgroundSettings.tsx",
+        "line": 105
+      },
+      {
+        "path": "ui/src/features/background/BackgroundSettings.tsx",
+        "line": 259
+      },
+      {
+        "path": "ui/src/features/background/BackgroundSettings.tsx",
+        "line": 267
+      },
+      {
+        "path": "ui/src/features/background/BackgroundSettings.tsx",
+        "line": 279
+      },
+      {
+        "path": "ui/src/features/background/background.css",
+        "line": 40
+      },
+      {
+        "path": "ui/src/features/background/surfaces.ts",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/background/useBackground.ts",
+        "line": 42
+      },
+      {
+        "path": "ui/src/features/bar/AppMenu.tsx",
+        "line": 24
+      },
+      {
+        "path": "ui/src/features/changes/ChangesView.tsx",
+        "line": 66
+      },
+      {
+        "path": "ui/src/features/changes/CommitBox.tsx",
+        "line": 83
+      },
+      {
+        "path": "ui/src/features/changes/CommitBox.tsx",
+        "line": 88
+      },
+      {
+        "path": "ui/src/features/changes/CommitBox.tsx",
+        "line": 92
+      },
+      {
+        "path": "ui/src/features/chat/AgentControls.tsx",
+        "line": 22
+      },
+      {
+        "path": "ui/src/features/chat/ChatHeader.tsx",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/chat/ChatHeader.tsx",
+        "line": 119
+      },
+      {
+        "path": "ui/src/features/chat/ChatHeader.tsx",
+        "line": 135
+      },
+      {
+        "path": "ui/src/features/chat/ChatHeader.tsx",
+        "line": 141
+      },
+      {
+        "path": "ui/src/features/chat/Composer.tsx",
+        "line": 251
+      },
+      {
+        "path": "ui/src/features/chat/Composer.tsx",
+        "line": 256
+      },
+      {
+        "path": "ui/src/features/chat/Composer.tsx",
+        "line": 268
+      },
+      {
+        "path": "ui/src/features/chat/MessageBubble.tsx",
+        "line": 40
+      },
+      {
+        "path": "ui/src/features/chat/MessageBubble.tsx",
+        "line": 97
+      },
+      {
+        "path": "ui/src/features/chat/ModeChip.tsx",
+        "line": 55
+      },
+      {
+        "path": "ui/src/features/chat/PendingSend.tsx",
+        "line": 48
+      },
+      {
+        "path": "ui/src/features/chat/PermissionCard.tsx",
+        "line": 197
+      },
+      {
+        "path": "ui/src/features/chat/PermissionCard.tsx",
+        "line": 217
+      },
+      {
+        "path": "ui/src/features/chat/SlashMenu.tsx",
+        "line": 9
+      },
+      {
+        "path": "ui/src/features/chat/SlashMenu.tsx",
+        "line": 32
+      },
+      {
+        "path": "ui/src/features/chat/SlashMenu.tsx",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/chat/SlashMenu.tsx",
+        "line": 48
+      },
+      {
+        "path": "ui/src/features/chat/StallNotice.tsx",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/chat/StallNotice.tsx",
+        "line": 39
+      },
+      {
+        "path": "ui/src/features/chat/TaskCard.tsx",
+        "line": 49
+      },
+      {
+        "path": "ui/src/features/chat/TaskCard.tsx",
+        "line": 50
+      },
+      {
+        "path": "ui/src/features/chat/TaskCard.tsx",
+        "line": 71
+      },
+      {
+        "path": "ui/src/features/chat/TaskCard.tsx",
+        "line": 79
+      },
+      {
+        "path": "ui/src/features/chat/TaskGroup.tsx",
+        "line": 29
+      },
+      {
+        "path": "ui/src/features/chat/TaskGroup.tsx",
+        "line": 67
+      },
+      {
+        "path": "ui/src/features/chat/ToolRunGroup.tsx",
+        "line": 141
+      },
+      {
+        "path": "ui/src/features/chat/ToolRunGroup.tsx",
+        "line": 142
+      },
+      {
+        "path": "ui/src/features/chat/ToolRunGroup.tsx",
+        "line": 158
+      },
+      {
+        "path": "ui/src/features/chat/ToolRunGroup.tsx",
+        "line": 169
+      },
+      {
+        "path": "ui/src/features/chat/ToolRunGroup.tsx",
+        "line": 195
+      },
+      {
+        "path": "ui/src/features/chat/Transcript.tsx",
+        "line": 46
+      },
+      {
+        "path": "ui/src/features/chat/Transcript.tsx",
+        "line": 404
+      },
+      {
+        "path": "ui/src/features/chat/Transcript.tsx",
+        "line": 409
+      },
+      {
+        "path": "ui/src/features/chat/Transcript.tsx",
+        "line": 419
+      },
+      {
+        "path": "ui/src/features/chat/Transcript.tsx",
+        "line": 431
+      },
+      {
+        "path": "ui/src/features/chat/chat.css",
+        "line": 112
+      },
+      {
+        "path": "ui/src/features/chat/chat.css",
+        "line": 431
+      },
+      {
+        "path": "ui/src/features/chat/chat.css",
+        "line": 453
+      },
+      {
+        "path": "ui/src/features/chat/chat.css",
+        "line": 585
+      },
+      {
+        "path": "ui/src/features/chat/composer.css",
+        "line": 45
+      },
+      {
+        "path": "ui/src/features/cleanup/ActivityList.tsx",
+        "line": 21
+      },
+      {
+        "path": "ui/src/features/cleanup/CandidateDialog.tsx",
+        "line": 22
+      },
+      {
+        "path": "ui/src/features/cleanup/CandidateDialog.tsx",
+        "line": 23
+      },
+      {
+        "path": "ui/src/features/cleanup/CandidateDialog.tsx",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/cleanup/CandidateDialog.tsx",
+        "line": 42
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 416
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 424
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 426
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 502
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 524
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 537
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 540
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 541
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 542
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 543
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 617
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 642
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 724
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 731
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 734
+      },
+      {
+        "path": "ui/src/features/create/create.css",
+        "line": 18
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 229
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 232
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 238
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 261
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 265
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 289
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 314
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 332
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 351
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 352
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 365
+      },
+      {
+        "path": "ui/src/features/db/ConnectionDialog.tsx",
+        "line": 368
+      },
+      {
+        "path": "ui/src/features/db/ConnectionList.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/features/db/DbData.tsx",
+        "line": 67
+      },
+      {
+        "path": "ui/src/features/db/DbData.tsx",
+        "line": 155
+      },
+      {
+        "path": "ui/src/features/db/DbData.tsx",
+        "line": 174
+      },
+      {
+        "path": "ui/src/features/db/DbHistory.tsx",
+        "line": 70
+      },
+      {
+        "path": "ui/src/features/db/DbPlan.tsx",
+        "line": 72
+      },
+      {
+        "path": "ui/src/features/db/DbPlan.tsx",
+        "line": 77
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 297
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 310
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 323
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 337
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 354
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 356
+      },
+      {
+        "path": "ui/src/features/db/DbQuery.tsx",
+        "line": 411
+      },
+      {
+        "path": "ui/src/features/db/DbSkeleton.tsx",
+        "line": 8
+      },
+      {
+        "path": "ui/src/features/db/DbTable.tsx",
+        "line": 123
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 293
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 296
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 297
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 316
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 328
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 330
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 267
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 269
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 298
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 326
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 406
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 416
+      },
+      {
+        "path": "ui/src/features/db/DbView.tsx",
+        "line": 459
+      },
+      {
+        "path": "ui/src/features/db/ExportDialog.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/features/db/ExportDialog.tsx",
+        "line": 116
+      },
+      {
+        "path": "ui/src/features/db/ExportDialog.tsx",
+        "line": 117
+      },
+      {
+        "path": "ui/src/features/db/ProdWriteDialog.tsx",
+        "line": 12
+      },
+      {
+        "path": "ui/src/features/db/ask/AskAgentMenu.tsx",
+        "line": 117
+      },
+      {
+        "path": "ui/src/features/db/ask/AskAgentMenu.tsx",
+        "line": 131
+      },
+      {
+        "path": "ui/src/features/db/ask/SessionPicker.tsx",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/db/db.css",
+        "line": 74
+      },
+      {
+        "path": "ui/src/features/db/db.css",
+        "line": 146
+      },
+      {
+        "path": "ui/src/features/db/db.css",
+        "line": 184
+      },
+      {
+        "path": "ui/src/features/db/grid/GridFind.tsx",
+        "line": 61
+      },
+      {
+        "path": "ui/src/features/db/grid/JsonTree.tsx",
+        "line": 81
+      },
+      {
+        "path": "ui/src/features/db/grid/JsonTree.tsx",
+        "line": 86
+      },
+      {
+        "path": "ui/src/features/db/grid/JsonTree.tsx",
+        "line": 87
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 282
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 434
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 474
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 503
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 539
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 548
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 556
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 562
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 568
+      },
+      {
+        "path": "ui/src/features/db/grid/ValuePanel.tsx",
+        "line": 31
+      },
+      {
+        "path": "ui/src/features/db/grid/results-grid.css",
+        "line": 182
+      },
+      {
+        "path": "ui/src/features/db/grid/results-grid.css",
+        "line": 256
+      },
+      {
+        "path": "ui/src/features/db/resultPaging.tsx",
+        "line": 75
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 172
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 318
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 325
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 347
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 402
+      },
+      {
+        "path": "ui/src/features/details/DetailsPane.tsx",
+        "line": 406
+      },
+      {
+        "path": "ui/src/features/details/details.css",
+        "line": 39
+      },
+      {
+        "path": "ui/src/features/details/details.css",
+        "line": 44
+      },
+      {
+        "path": "ui/src/features/details/details.css",
+        "line": 46
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 91
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 94
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 116
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 119
+      },
+      {
+        "path": "ui/src/features/files/FileTree.tsx",
+        "line": 120
+      },
+      {
+        "path": "ui/src/features/fonts/FontPicker.tsx",
+        "line": 140
+      },
+      {
+        "path": "ui/src/features/fonts/FontPicker.tsx",
+        "line": 141
+      },
+      {
+        "path": "ui/src/features/fonts/FontPicker.tsx",
+        "line": 166
+      },
+      {
+        "path": "ui/src/features/fonts/FontPicker.tsx",
+        "line": 174
+      },
+      {
+        "path": "ui/src/features/fonts/FontPicker.tsx",
+        "line": 183
+      },
+      {
+        "path": "ui/src/features/fonts/fonts.css",
+        "line": 9
+      },
+      {
+        "path": "ui/src/features/fonts/fonts.css",
+        "line": 13
+      },
+      {
+        "path": "ui/src/features/hosts/Backups.tsx",
+        "line": 136
+      },
+      {
+        "path": "ui/src/features/hosts/Backups.tsx",
+        "line": 137
+      },
+      {
+        "path": "ui/src/features/hosts/Backups.tsx",
+        "line": 155
+      },
+      {
+        "path": "ui/src/features/hosts/Backups.tsx",
+        "line": 171
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 107
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 113
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 116
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 130
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 210
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 213
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 223
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 225
+      },
+      {
+        "path": "ui/src/features/hosts/DiskTab.tsx",
+        "line": 234
+      },
+      {
+        "path": "ui/src/features/hosts/HostHealth.tsx",
+        "line": 19
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 86
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 87
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 89
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 94
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 98
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 188
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 189
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 217
+      },
+      {
+        "path": "ui/src/features/hosts/HostPanel.tsx",
+        "line": 221
+      },
+      {
+        "path": "ui/src/features/hosts/HostTerminal.tsx",
+        "line": 51
+      },
+      {
+        "path": "ui/src/features/hosts/HostTerminal.tsx",
+        "line": 114
+      },
+      {
+        "path": "ui/src/features/hosts/LostSessions.tsx",
+        "line": 151
+      },
+      {
+        "path": "ui/src/features/hosts/LostSessions.tsx",
+        "line": 152
+      },
+      {
+        "path": "ui/src/features/hosts/LostSessions.tsx",
+        "line": 224
+      },
+      {
+        "path": "ui/src/features/hosts/LostSessions.tsx",
+        "line": 239
+      },
+      {
+        "path": "ui/src/features/hosts/LostSessions.tsx",
+        "line": 251
+      },
+      {
+        "path": "ui/src/features/hosts/LostSessions.tsx",
+        "line": 254
+      },
+      {
+        "path": "ui/src/features/hosts/LostSessions.tsx",
+        "line": 255
+      },
+      {
+        "path": "ui/src/features/hosts/LostSessions.tsx",
+        "line": 256
+      },
+      {
+        "path": "ui/src/features/hosts/PrepareHost.tsx",
+        "line": 92
+      },
+      {
+        "path": "ui/src/features/hosts/PrepareHost.tsx",
+        "line": 94
+      },
+      {
+        "path": "ui/src/features/hosts/PrepareHost.tsx",
+        "line": 95
+      },
+      {
+        "path": "ui/src/features/hosts/PrepareHost.tsx",
+        "line": 131
+      },
+      {
+        "path": "ui/src/features/hosts/PrepareHost.tsx",
+        "line": 136
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 77
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 168
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 178
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 179
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 189
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 198
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 217
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 220
+      },
+      {
+        "path": "ui/src/features/hosts/RebootDialog.tsx",
+        "line": 234
+      },
+      {
+        "path": "ui/src/features/hosts/SshKeys.tsx",
+        "line": 65
+      },
+      {
+        "path": "ui/src/features/hosts/SshKeys.tsx",
+        "line": 95
+      },
+      {
+        "path": "ui/src/features/hosts/SshKeys.tsx",
+        "line": 142
+      },
+      {
+        "path": "ui/src/features/hosts/Watchdog.tsx",
+        "line": 183
+      },
+      {
+        "path": "ui/src/features/hosts/Watchdog.tsx",
+        "line": 187
+      },
+      {
+        "path": "ui/src/features/hosts/Watchdog.tsx",
+        "line": 194
+      },
+      {
+        "path": "ui/src/features/hosts/Watchdog.tsx",
+        "line": 245
+      },
+      {
+        "path": "ui/src/features/hosts/Watchdog.tsx",
+        "line": 267
+      },
+      {
+        "path": "ui/src/features/hosts/Watchdog.tsx",
+        "line": 310
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 183
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 184
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 185
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 197
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 200
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 204
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 219
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 220
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 221
+      },
+      {
+        "path": "ui/src/features/hosts/WslDistros.tsx",
+        "line": 237
+      },
+      {
+        "path": "ui/src/features/ledger/LedgerReviewDialog.tsx",
+        "line": 81
+      },
+      {
+        "path": "ui/src/features/ledger/LedgerReviewDialog.tsx",
+        "line": 122
+      },
+      {
+        "path": "ui/src/features/ledger/LedgerReviewDialog.tsx",
+        "line": 133
+      },
+      {
+        "path": "ui/src/features/ledger/LedgerReviewDialog.tsx",
+        "line": 143
+      },
+      {
+        "path": "ui/src/features/ledger/ledger.css",
+        "line": 19
+      },
+      {
+        "path": "ui/src/features/needs/NeedsQueue.tsx",
+        "line": 45
+      },
+      {
+        "path": "ui/src/features/needs/NeedsQueue.tsx",
+        "line": 161
+      },
+      {
+        "path": "ui/src/features/needs/NeedsQueue.tsx",
+        "line": 191
+      },
+      {
+        "path": "ui/src/features/onboarding/OnboardingDialog.tsx",
+        "line": 68
+      },
+      {
+        "path": "ui/src/features/onboarding/OnboardingDialog.tsx",
+        "line": 153
+      },
+      {
+        "path": "ui/src/features/onboarding/OnboardingDialog.tsx",
+        "line": 162
+      },
+      {
+        "path": "ui/src/features/onboarding/OnboardingDialog.tsx",
+        "line": 177
+      },
+      {
+        "path": "ui/src/features/ops/BackupStep.tsx",
+        "line": 139
+      },
+      {
+        "path": "ui/src/features/ops/BackupStep.tsx",
+        "line": 140
+      },
+      {
+        "path": "ui/src/features/ops/BackupStep.tsx",
+        "line": 150
+      },
+      {
+        "path": "ui/src/features/ops/BackupStep.tsx",
+        "line": 152
+      },
+      {
+        "path": "ui/src/features/ops/JobProgress.tsx",
+        "line": 127
+      },
+      {
+        "path": "ui/src/features/ops/JobProgress.tsx",
+        "line": 129
+      },
+      {
+        "path": "ui/src/features/palette/Palette.tsx",
+        "line": 182
+      },
+      {
+        "path": "ui/src/features/palette/Palette.tsx",
+        "line": 183
+      },
+      {
+        "path": "ui/src/features/palette/Palette.tsx",
+        "line": 186
+      },
+      {
+        "path": "ui/src/features/palette/Palette.tsx",
+        "line": 195
+      },
+      {
+        "path": "ui/src/features/palette/palette.css",
+        "line": 10
+      },
+      {
+        "path": "ui/src/features/projects/AddProjectDialog.tsx",
+        "line": 211
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 73
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 146
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 160
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 161
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 176
+      },
+      {
+        "path": "ui/src/features/settings/SettingsPage.tsx",
+        "line": 178
+      },
+      {
+        "path": "ui/src/features/settings/panes/about/index.tsx",
+        "line": 58
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 65
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 66
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 67
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 68
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 114
+      },
+      {
+        "path": "ui/src/features/settings/panes/accounts/index.tsx",
+        "line": 151
+      },
+      {
+        "path": "ui/src/features/settings/panes/advanced/AppData.tsx",
+        "line": 52
+      },
+      {
+        "path": "ui/src/features/settings/panes/advanced/AppData.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/settings/panes/advanced/AppData.tsx",
+        "line": 57
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/StartModeField.tsx",
+        "line": 41
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 73
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 79
+      },
+      {
+        "path": "ui/src/features/settings/panes/agents/index.tsx",
+        "line": 88
+      },
+      {
+        "path": "ui/src/features/settings/panes/cleanup/index.tsx",
+        "line": 163
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 86
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 87
+      },
+      {
+        "path": "ui/src/features/settings/panes/general/index.tsx",
+        "line": 196
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 37
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 85
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 143
+      },
+      {
+        "path": "ui/src/features/settings/panes/hosts/index.tsx",
+        "line": 170
+      },
+      {
+        "path": "ui/src/features/settings/panes/notifications/index.tsx",
+        "line": 56
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 61
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 116
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/index.tsx",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 74
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 113
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 181
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 183
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 188
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 190
+      },
+      {
+        "path": "ui/src/features/settings/panes/quick-commands/index.tsx",
+        "line": 194
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 74
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 75
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 76
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 78
+      },
+      {
+        "path": "ui/src/features/settings/panes/session-search/index.tsx",
+        "line": 79
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 71
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 75
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 108
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 142
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 216
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 225
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 226
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 245
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 247
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 250
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 254
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/index.tsx",
+        "line": 269
+      },
+      {
+        "path": "ui/src/features/settings/panes/shortcuts/shortcuts.css",
+        "line": 11
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 122
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 129
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 135
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 175
+      },
+      {
+        "path": "ui/src/features/settings/panes/source-control/contrib.tsx",
+        "line": 190
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 107
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 115
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 117
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 120
+      },
+      {
+        "path": "ui/src/features/settings/panes/stats/index.tsx",
+        "line": 127
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/fields.tsx",
+        "line": 70
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 57
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 58
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 68
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 70
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 72
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 73
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 181
+      },
+      {
+        "path": "ui/src/features/settings/panes/terminal/index.tsx",
+        "line": 215
+      },
+      {
+        "path": "ui/src/features/settings/primitives/Disclosure.tsx",
+        "line": 15
+      },
+      {
+        "path": "ui/src/features/settings/primitives/SettingsRow.tsx",
+        "line": 24
+      },
+      {
+        "path": "ui/src/features/settings/settings.css",
+        "line": 38
+      },
+      {
+        "path": "ui/src/features/settings/settings.css",
+        "line": 86
+      },
+      {
+        "path": "ui/src/features/sidebar/DeleteSessionDialog.tsx",
+        "line": 52
+      },
+      {
+        "path": "ui/src/features/sidebar/DeleteSessionDialog.tsx",
+        "line": 108
+      },
+      {
+        "path": "ui/src/features/sidebar/HostsSection.tsx",
+        "line": 43
+      },
+      {
+        "path": "ui/src/features/sidebar/HostsSection.tsx",
+        "line": 50
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectRow.tsx",
+        "line": 48
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectRow.tsx",
+        "line": 71
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 383
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 426
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 496
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 502
+      },
+      {
+        "path": "ui/src/features/sidebar/SidebarResizeHandle.tsx",
+        "line": 20
+      },
+      {
+        "path": "ui/src/features/sidebar/WorkspacesHeader.tsx",
+        "line": 68
+      },
+      {
+        "path": "ui/src/features/sidebar/sidebar.css",
+        "line": 88
+      },
+      {
+        "path": "ui/src/features/statusbar/MonitorChips.tsx",
+        "line": 55
+      },
+      {
+        "path": "ui/src/features/statusbar/MonitorChips.tsx",
+        "line": 85
+      },
+      {
+        "path": "ui/src/features/statusbar/StatusBar.tsx",
+        "line": 81
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 99
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 100
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 101
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 102
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 104
+      },
+      {
+        "path": "ui/src/features/statusbar/statusbar.css",
+        "line": 42
+      },
+      {
+        "path": "ui/src/features/statusbar/statusbar.css",
+        "line": 62
+      },
+      {
+        "path": "ui/src/features/tabs/SessionTab.tsx",
+        "line": 41
+      },
+      {
+        "path": "ui/src/features/tabs/SessionTabs.tsx",
+        "line": 63
+      },
+      {
+        "path": "ui/src/features/team/TeamHeader.tsx",
+        "line": 63
+      },
+      {
+        "path": "ui/src/features/team/TeamHeader.tsx",
+        "line": 83
+      },
+      {
+        "path": "ui/src/features/team/TeamHeader.tsx",
+        "line": 202
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 70
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 153
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 833
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 856
+      },
+      {
+        "path": "ui/src/styles/base.css",
+        "line": 101
+      },
+      {
+        "path": "ui/src/styles/base.css",
+        "line": 106
+      },
+      {
+        "path": "ui/src/styles/base.css",
+        "line": 107
+      },
+      {
+        "path": "ui/src/styles/base.css",
+        "line": 110
+      },
+      {
+        "path": "ui/src/ui/ErrorState.tsx",
+        "line": 73
+      },
+      {
+        "path": "ui/src/ui/ErrorState.tsx",
+        "line": 75
+      },
+      {
+        "path": "ui/src/ui/ErrorState.tsx",
+        "line": 100
+      },
+      {
+        "path": "ui/src/ui/ErrorState.tsx",
+        "line": 104
+      },
+      {
+        "path": "ui/src/ui/ErrorState.tsx",
+        "line": 116
+      },
+      {
+        "path": "ui/src/ui/ErrorState.tsx",
+        "line": 120
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 165
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 177
+      },
+      {
+        "path": "ui/src/ui/Modal.tsx",
+        "line": 59
+      },
+      {
+        "path": "ui/src/ui/Modal.tsx",
+        "line": 137
+      },
+      {
+        "path": "ui/src/ui/StateGlyph.css",
+        "line": 9
+      },
+      {
+        "path": "ui/src/ui/Tabs.tsx",
+        "line": 14
+      },
+      {
+        "path": "ui/src/ui/Tabs.tsx",
+        "line": 16
+      },
+      {
+        "path": "ui/src/ui/announce.tsx",
+        "line": 39
+      },
+      {
+        "path": "ui/src/ui/announce.tsx",
+        "line": 40
+      },
+      {
+        "path": "ui/src/ui/flash.tsx",
+        "line": 68
+      },
+      {
+        "path": "ui/src/ui/flash.tsx",
+        "line": 71
+      },
+      {
+        "path": "ui/src/ui/primitives.css",
+        "line": 204
+      },
+      {
+        "path": "ui/src/ui/primitives.css",
+        "line": 209
+      },
+      {
+        "path": "ui/src/ui/primitives.css",
+        "line": 214
+      },
+      {
+        "path": "ui/src/ui/primitives.css",
+        "line": 215
+      },
+      {
+        "path": "ui/src/ui/primitives.css",
+        "line": 221
+      },
+      {
+        "path": "ui/src/ui/primitives.css",
+        "line": 236
+      },
+      {
+        "path": "ui/src/ui/primitives.css",
+        "line": 238
+      },
+      {
+        "path": "ui/src/ui/primitives.css",
+        "line": 239
+      }
+    ],
+    "interaction": [
+      {
+        "path": "ui/src/app/globalErrors.ts",
+        "line": 11
+      },
+      {
+        "path": "ui/src/features/chat/Transcript.tsx",
+        "line": 221
+      },
+      {
+        "path": "ui/src/features/chat/Transcript.tsx",
+        "line": 310
+      },
+      {
+        "path": "ui/src/features/chat/Transcript.tsx",
+        "line": 311
+      },
+      {
+        "path": "ui/src/features/create/CreateWorktreeDialog.tsx",
+        "line": 681
+      },
+      {
+        "path": "ui/src/features/db/DbTree.tsx",
+        "line": 135
+      },
+      {
+        "path": "ui/src/features/db/grid/JsonTree.tsx",
+        "line": 49
+      },
+      {
+        "path": "ui/src/features/db/grid/ResultsGrid.tsx",
+        "line": 170
+      },
+      {
+        "path": "ui/src/features/files/ImageView.tsx",
+        "line": 76
+      },
+      {
+        "path": "ui/src/features/fonts/FontPicker.tsx",
+        "line": 100
+      },
+      {
+        "path": "ui/src/features/grid/SplitView.tsx",
+        "line": 109
+      },
+      {
+        "path": "ui/src/features/hosts/HostTerminal.tsx",
+        "line": 83
+      },
+      {
+        "path": "ui/src/features/onboarding/OnboardingDialog.tsx",
+        "line": 175
+      },
+      {
+        "path": "ui/src/features/onboarding/SetupGuideEntry.tsx",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/onboarding/SetupGuideEntry.tsx",
+        "line": 35
+      },
+      {
+        "path": "ui/src/features/onboarding/SetupGuideEntry.tsx",
+        "line": 42
+      },
+      {
+        "path": "ui/src/features/palette/appActions.ts",
+        "line": 42
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 59
+      },
+      {
+        "path": "ui/src/features/settings/panes/projects/contrib.tsx",
+        "line": 60
+      },
+      {
+        "path": "ui/src/features/settings/panes/setup-guide/index.tsx",
+        "line": 105
+      },
+      {
+        "path": "ui/src/features/sidebar/ProjectMenu.tsx",
+        "line": 25
+      },
+      {
+        "path": "ui/src/features/sidebar/Sidebar.tsx",
+        "line": 567
+      },
+      {
+        "path": "ui/src/features/sidebar/WorkspacesHeader.tsx",
+        "line": 53
+      },
+      {
+        "path": "ui/src/features/statusbar/UsagePopover.tsx",
+        "line": 67
+      },
+      {
+        "path": "ui/src/features/terminal/TerminalView.tsx",
+        "line": 648
+      },
+      {
+        "path": "ui/src/state/dbWorkspace.ts",
+        "line": 93
+      },
+      {
+        "path": "ui/src/state/dbWorkspace.ts",
+        "line": 95
+      },
+      {
+        "path": "ui/src/state/dbWorkspace.ts",
+        "line": 99
+      },
+      {
+        "path": "ui/src/state/dbWorkspace.ts",
+        "line": 110
+      },
+      {
+        "path": "ui/src/state/dbWorkspace.ts",
+        "line": 126
+      },
+      {
+        "path": "ui/src/state/dbWorkspace.ts",
+        "line": 129
+      },
+      {
+        "path": "ui/src/state/ledgerEdits.ts",
+        "line": 28
+      },
+      {
+        "path": "ui/src/state/ledgerEdits.ts",
+        "line": 29
+      },
+      {
+        "path": "ui/src/state/ledgerEdits.ts",
+        "line": 47
+      },
+      {
+        "path": "ui/src/state/ledgerEdits.ts",
+        "line": 48
+      },
+      {
+        "path": "ui/src/state/ledgerEdits.ts",
+        "line": 55
+      },
+      {
+        "path": "ui/src/state/ledgerEdits.ts",
+        "line": 62
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 106
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 123
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 133
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 266
+      },
+      {
+        "path": "ui/src/state/ui.ts",
+        "line": 311
+      },
+      {
+        "path": "ui/src/state/unsent.ts",
+        "line": 42
+      },
+      {
+        "path": "ui/src/state/unsent.ts",
+        "line": 43
+      },
+      {
+        "path": "ui/src/state/unsent.ts",
+        "line": 83
+      },
+      {
+        "path": "ui/src/state/unsent.ts",
+        "line": 113
+      },
+      {
+        "path": "ui/src/state/unsent.ts",
+        "line": 124
+      },
+      {
+        "path": "ui/src/ui/Menu.tsx",
+        "line": 85
+      },
+      {
+        "path": "ui/src/ui/Sparkline.tsx",
+        "line": 9
+      },
+      {
+        "path": "ui/src/ui/Sparkline.tsx",
+        "line": 10
+      }
+    ]
+  }
+}

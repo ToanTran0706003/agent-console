@@ -1,0 +1,21 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "claude",
+      "path": "src/main/runtime/agent-session/installation/structured-agent-runtime-metadata.ts",
+      "line": 69
+    },
+    {
+      "name": "codex",
+      "path": "src/main/runtime/agent-session/installation/structured-agent-runtime-registrations.ts",
+      "line": 103
+    },
+    {
+      "name": "claude",
+      "path": "src/main/runtime/agent-session/installation/structured-claude-piped-test-support.ts",
+      "line": 164
+    }
+  ]
+}

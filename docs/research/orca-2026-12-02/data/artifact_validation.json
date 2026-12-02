@@ -1,0 +1,25 @@
+{
+  "result": "PASS",
+  "orca_sha": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "termplex_sha": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "rows": 359,
+  "by_status": {
+    "KHÁC CÁCH": 42,
+    "THIẾU": 110,
+    "MỘT PHẦN": 139,
+    "CÓ": 31,
+    "UNKNOWN": 20,
+    "LỖI": 1,
+    "KHÔNG ÁP DỤNG": 16
+  },
+  "missing_with_valid_query": 110,
+  "decision_rows": 250,
+  "source_citations_checked": 2522,
+  "invalid_source_bounds": 0,
+  "final_manual_samples_reviewed": 226,
+  "local_links_checked": 401,
+  "html_anchors": 588,
+  "html_resource_loads": 0,
+  "html_sha256": "2f856fbf05070f5fa6ef5b099c809e4fc49d746b744402a752df38066c60548a",
+  "limits": "Bounds/structure/privacy are automated; semantic review remains curated. Desktop runtime/provider/performance not validated."
+}

@@ -1,0 +1,226 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "claude",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 14
+    },
+    {
+      "name": "claude-agent-teams",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 20
+    },
+    {
+      "name": "openclaude",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 26
+    },
+    {
+      "name": "codex",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 34
+    },
+    {
+      "name": "grok",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 40
+    },
+    {
+      "name": "copilot",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 46
+    },
+    {
+      "name": "opencode2",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 52
+    },
+    {
+      "name": "opencode",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 58
+    },
+    {
+      "name": "mimo-code",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 64
+    },
+    {
+      "name": "ante",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 70
+    },
+    {
+      "name": "trae",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 76
+    },
+    {
+      "name": "muse",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 84
+    },
+    {
+      "name": "dsh",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 90
+    },
+    {
+      "name": "qoder",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 98
+    },
+    {
+      "name": "qoder-cn",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 104
+    },
+    {
+      "name": "zcode",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 110
+    },
+    {
+      "name": "pi",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 116
+    },
+    {
+      "name": "omp",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 122
+    },
+    {
+      "name": "prime-agent",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 130
+    },
+    {
+      "name": "antigravity",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-primary.ts",
+      "line": 136
+    },
+    {
+      "name": "aider",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 7
+    },
+    {
+      "name": "goose",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 13
+    },
+    {
+      "name": "amp",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 19
+    },
+    {
+      "name": "kilo",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 25
+    },
+    {
+      "name": "kiro",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 31
+    },
+    {
+      "name": "crush",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 38
+    },
+    {
+      "name": "aug",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 44
+    },
+    {
+      "name": "autohand",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 50
+    },
+    {
+      "name": "cline",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 56
+    },
+    {
+      "name": "codebuff",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 62
+    },
+    {
+      "name": "freebuff",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 68
+    },
+    {
+      "name": "command-code",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 74
+    },
+    {
+      "name": "continue",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 81
+    },
+    {
+      "name": "cursor",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 88
+    },
+    {
+      "name": "droid",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 94
+    },
+    {
+      "name": "kimi",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 100
+    },
+    {
+      "name": "mistral-vibe",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 106
+    },
+    {
+      "name": "qwen-code",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 113
+    },
+    {
+      "name": "rovo",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 120
+    },
+    {
+      "name": "hermes",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 128
+    },
+    {
+      "name": "devin",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 134
+    },
+    {
+      "name": "openclaw",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 140
+    },
+    {
+      "name": "codebuddy",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 146
+    },
+    {
+      "name": "jcode",
+      "path": "src/renderer/src/lib/agent-catalog/agent-catalog-entries-secondary.ts",
+      "line": 152
+    }
+  ]
+}

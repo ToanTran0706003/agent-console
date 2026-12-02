@@ -1,0 +1,5521 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "bots.groups.list",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 39
+    },
+    {
+      "name": "bots.groups.create",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 47
+    },
+    {
+      "name": "bots.groups.update",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 57
+    },
+    {
+      "name": "bots.groups.reorder",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 67
+    },
+    {
+      "name": "bots.groups.read",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 81
+    },
+    {
+      "name": "bots.groups.send",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 95
+    },
+    {
+      "name": "bots.groups.stop",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 108
+    },
+    {
+      "name": "bots.groups.newThread",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 123
+    },
+    {
+      "name": "bots.groups.renameThread",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 133
+    },
+    {
+      "name": "bots.groups.delete",
+      "path": "src/main/runtime/rpc/methods/bot-groups.ts",
+      "line": 143
+    },
+    {
+      "name": "bots.access.list",
+      "path": "src/main/runtime/rpc/methods/bots-access.ts",
+      "line": 16
+    },
+    {
+      "name": "bots.access.decide",
+      "path": "src/main/runtime/rpc/methods/bots-access.ts",
+      "line": 26
+    },
+    {
+      "name": "bots.access.redeem",
+      "path": "src/main/runtime/rpc/methods/bots-access.ts",
+      "line": 45
+    },
+    {
+      "name": "bots.agentChoices",
+      "path": "src/main/runtime/rpc/methods/bots-agent-choices.ts",
+      "line": 108
+    },
+    {
+      "name": "bots.chatTree",
+      "path": "src/main/runtime/rpc/methods/bots-chat-tree.ts",
+      "line": 13
+    },
+    {
+      "name": "bots.chats.own",
+      "path": "src/main/runtime/rpc/methods/bots-chat-tree.ts",
+      "line": 23
+    },
+    {
+      "name": "bots.chats.search",
+      "path": "src/main/runtime/rpc/methods/bots-chat-tree.ts",
+      "line": 33
+    },
+    {
+      "name": "bots.chats",
+      "path": "src/main/runtime/rpc/methods/bots-chats.ts",
+      "line": 40
+    },
+    {
+      "name": "bots.chats.unseen",
+      "path": "src/main/runtime/rpc/methods/bots-chats.ts",
+      "line": 57
+    },
+    {
+      "name": "bots.chats.seen",
+      "path": "src/main/runtime/rpc/methods/bots-chats.ts",
+      "line": 65
+    },
+    {
+      "name": "bots.chats.open",
+      "path": "src/main/runtime/rpc/methods/bots-chats.ts",
+      "line": 90
+    },
+    {
+      "name": "bots.composio.events",
+      "path": "src/main/runtime/rpc/methods/bots-composio-events.ts",
+      "line": 23
+    },
+    {
+      "name": "bots.composio.eventsStatus",
+      "path": "src/main/runtime/rpc/methods/bots-composio-events.ts",
+      "line": 51
+    },
+    {
+      "name": "bots.composio.setUpEvents",
+      "path": "src/main/runtime/rpc/methods/bots-composio-events.ts",
+      "line": 60
+    },
+    {
+      "name": "bots.composio.eventsByHand",
+      "path": "src/main/runtime/rpc/methods/bots-composio-events.ts",
+      "line": 83
+    },
+    {
+      "name": "bots.composio.status",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 154
+    },
+    {
+      "name": "bots.composio.setKey",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 160
+    },
+    {
+      "name": "bots.composio.key",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 176
+    },
+    {
+      "name": "bots.composio.removeKey",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 185
+    },
+    {
+      "name": "bots.composio.checkLimit",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 203
+    },
+    {
+      "name": "bots.composio.apps",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 212
+    },
+    {
+      "name": "bots.composio.app",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 219
+    },
+    {
+      "name": "bots.composio.connections",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 225
+    },
+    {
+      "name": "bots.composio.connect",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 231
+    },
+    {
+      "name": "bots.composio.cancelConnect",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 238
+    },
+    {
+      "name": "bots.composio.disconnect",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 247
+    },
+    {
+      "name": "bots.composio.add",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 256
+    },
+    {
+      "name": "bots.composio.remove",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 265
+    },
+    {
+      "name": "bots.composio.startSetup",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 274
+    },
+    {
+      "name": "bots.composio.setup",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 285
+    },
+    {
+      "name": "bots.composio.declineKey",
+      "path": "src/main/runtime/rpc/methods/bots-composio.ts",
+      "line": 299
+    },
+    {
+      "name": "bots.connect.start",
+      "path": "src/main/runtime/rpc/methods/bots-connect.ts",
+      "line": 30
+    },
+    {
+      "name": "bots.connect.wait",
+      "path": "src/main/runtime/rpc/methods/bots-connect.ts",
+      "line": 44
+    },
+    {
+      "name": "bots.connect.cancel",
+      "path": "src/main/runtime/rpc/methods/bots-connect.ts",
+      "line": 50
+    },
+    {
+      "name": "bots.connect.redeem",
+      "path": "src/main/runtime/rpc/methods/bots-connect.ts",
+      "line": 59
+    },
+    {
+      "name": "bots.connector.offer",
+      "path": "src/main/runtime/rpc/methods/bots-connector-offer.ts",
+      "line": 133
+    },
+    {
+      "name": "bots.connectors",
+      "path": "src/main/runtime/rpc/methods/bots-connectors.ts",
+      "line": 38
+    },
+    {
+      "name": "bots.createOffer",
+      "path": "src/main/runtime/rpc/methods/bots-create-offer.ts",
+      "line": 15
+    },
+    {
+      "name": "bots.create",
+      "path": "src/main/runtime/rpc/methods/bots-create.ts",
+      "line": 14
+    },
+    {
+      "name": "bots.github.state",
+      "path": "src/main/runtime/rpc/methods/bots-github.ts",
+      "line": 13
+    },
+    {
+      "name": "bots.github.users",
+      "path": "src/main/runtime/rpc/methods/bots-github.ts",
+      "line": 33
+    },
+    {
+      "name": "bots.github.unlink",
+      "path": "src/main/runtime/rpc/methods/bots-github.ts",
+      "line": 40
+    },
+    {
+      "name": "bots.github.setDefaultBot",
+      "path": "src/main/runtime/rpc/methods/bots-github.ts",
+      "line": 47
+    },
+    {
+      "name": "bots.googleSetup.importHostKey",
+      "path": "src/main/runtime/rpc/methods/bots-google-setup-saved-key.ts",
+      "line": 13
+    },
+    {
+      "name": "bots.googleSetup.read",
+      "path": "src/main/runtime/rpc/methods/bots-google-setup.ts",
+      "line": 185
+    },
+    {
+      "name": "bots.googleSetup.write",
+      "path": "src/main/runtime/rpc/methods/bots-google-setup.ts",
+      "line": 194
+    },
+    {
+      "name": "bots.googleSetup.answer",
+      "path": "src/main/runtime/rpc/methods/bots-google-setup.ts",
+      "line": 229
+    },
+    {
+      "name": "bots.googleSetup.start",
+      "path": "src/main/runtime/rpc/methods/bots-google-setup.ts",
+      "line": 244
+    },
+    {
+      "name": "worktree.releaseBotHome",
+      "path": "src/main/runtime/rpc/methods/bots-home-release.ts",
+      "line": 46
+    },
+    {
+      "name": "bots.import.sources",
+      "path": "src/main/runtime/rpc/methods/bots-import.ts",
+      "line": 54
+    },
+    {
+      "name": "bots.import.plan",
+      "path": "src/main/runtime/rpc/methods/bots-import.ts",
+      "line": 68
+    },
+    {
+      "name": "bots.import.done",
+      "path": "src/main/runtime/rpc/methods/bots-import.ts",
+      "line": 85
+    },
+    {
+      "name": "bots.items.owner.comment",
+      "path": "src/main/runtime/rpc/methods/bots-items-owner-comment.ts",
+      "line": 20
+    },
+    {
+      "name": "bots.items.owner.list",
+      "path": "src/main/runtime/rpc/methods/bots-items-owner-methods.ts",
+      "line": 61
+    },
+    {
+      "name": "bots.items.owner.show",
+      "path": "src/main/runtime/rpc/methods/bots-items-owner-methods.ts",
+      "line": 123
+    },
+    {
+      "name": "bots.items.owner.status",
+      "path": "src/main/runtime/rpc/methods/bots-items-owner-methods.ts",
+      "line": 160
+    },
+    {
+      "name": "bots.items.owner.snooze",
+      "path": "src/main/runtime/rpc/methods/bots-items-owner-methods.ts",
+      "line": 192
+    },
+    {
+      "name": "bots.items.owner.opened",
+      "path": "src/main/runtime/rpc/methods/bots-items-owner-methods.ts",
+      "line": 221
+    },
+    {
+      "name": "bots.items.owner.mark",
+      "path": "src/main/runtime/rpc/methods/bots-items-owner-methods.ts",
+      "line": 250
+    },
+    {
+      "name": "bots.items.add",
+      "path": "src/main/runtime/rpc/methods/bots-items-write-methods.ts",
+      "line": 37
+    },
+    {
+      "name": "bots.items.set",
+      "path": "src/main/runtime/rpc/methods/bots-items-write-methods.ts",
+      "line": 44
+    },
+    {
+      "name": "bots.items.comment",
+      "path": "src/main/runtime/rpc/methods/bots-items-write-methods.ts",
+      "line": 111
+    },
+    {
+      "name": "bots.items.done",
+      "path": "src/main/runtime/rpc/methods/bots-items-write-methods.ts",
+      "line": 139
+    },
+    {
+      "name": "bots.items.cancel",
+      "path": "src/main/runtime/rpc/methods/bots-items-write-methods.ts",
+      "line": 153
+    },
+    {
+      "name": "bots.items.link",
+      "path": "src/main/runtime/rpc/methods/bots-items-write-methods.ts",
+      "line": 167
+    },
+    {
+      "name": "bots.items.list",
+      "path": "src/main/runtime/rpc/methods/bots-items.ts",
+      "line": 25
+    },
+    {
+      "name": "bots.items.show",
+      "path": "src/main/runtime/rpc/methods/bots-items.ts",
+      "line": 66
+    },
+    {
+      "name": "bots.chat.open",
+      "path": "src/main/runtime/rpc/methods/bots-kickoff.ts",
+      "line": 30
+    },
+    {
+      "name": "bots.kickoff.retry",
+      "path": "src/main/runtime/rpc/methods/bots-kickoff.ts",
+      "line": 57
+    },
+    {
+      "name": "bots.linear.state",
+      "path": "src/main/runtime/rpc/methods/bots-linear.ts",
+      "line": 13
+    },
+    {
+      "name": "bots.linear.unlink",
+      "path": "src/main/runtime/rpc/methods/bots-linear.ts",
+      "line": 20
+    },
+    {
+      "name": "bots.linear.members",
+      "path": "src/main/runtime/rpc/methods/bots-linear.ts",
+      "line": 34
+    },
+    {
+      "name": "bots.linear.setDefaultBot",
+      "path": "src/main/runtime/rpc/methods/bots-linear.ts",
+      "line": 41
+    },
+    {
+      "name": "bots.suggest",
+      "path": "src/main/runtime/rpc/methods/bots-look-around.ts",
+      "line": 91
+    },
+    {
+      "name": "bots.suggestions.start",
+      "path": "src/main/runtime/rpc/methods/bots-look-around.ts",
+      "line": 113
+    },
+    {
+      "name": "bots.suggestions.dismiss",
+      "path": "src/main/runtime/rpc/methods/bots-look-around.ts",
+      "line": 130
+    },
+    {
+      "name": "bots.lookAround.lookNow",
+      "path": "src/main/runtime/rpc/methods/bots-look-around.ts",
+      "line": 146
+    },
+    {
+      "name": "bots.upNext.unseen",
+      "path": "src/main/runtime/rpc/methods/bots-look-around.ts",
+      "line": 159
+    },
+    {
+      "name": "bots.upNext.seen",
+      "path": "src/main/runtime/rpc/methods/bots-look-around.ts",
+      "line": 168
+    },
+    {
+      "name": "bots.lookAround.set",
+      "path": "src/main/runtime/rpc/methods/bots-look-around.ts",
+      "line": 181
+    },
+    {
+      "name": "bots.memory.edit",
+      "path": "src/main/runtime/rpc/methods/bots-memory.ts",
+      "line": 66
+    },
+    {
+      "name": "bots.memory.history",
+      "path": "src/main/runtime/rpc/methods/bots-memory.ts",
+      "line": 100
+    },
+    {
+      "name": "bots.memory.undo",
+      "path": "src/main/runtime/rpc/methods/bots-memory.ts",
+      "line": 117
+    },
+    {
+      "name": "bots.offer.answer",
+      "path": "src/main/runtime/rpc/methods/bots-offer-answer.ts",
+      "line": 47
+    },
+    {
+      "name": "bots.request.outcome",
+      "path": "src/main/runtime/rpc/methods/bots-request-outcome.ts",
+      "line": 10
+    },
+    {
+      "name": "bots.sendRunAgain",
+      "path": "src/main/runtime/rpc/methods/bots-run-send-again.ts",
+      "line": 97
+    },
+    {
+      "name": "bots.share.review",
+      "path": "src/main/runtime/rpc/methods/bots-share-receive.ts",
+      "line": 9
+    },
+    {
+      "name": "bots.share.prepare",
+      "path": "src/main/runtime/rpc/methods/bots-share.ts",
+      "line": 40
+    },
+    {
+      "name": "bots.share.publish",
+      "path": "src/main/runtime/rpc/methods/bots-share.ts",
+      "line": 56
+    },
+    {
+      "name": "bots.share.view",
+      "path": "src/main/runtime/rpc/methods/bots-share.ts",
+      "line": 68
+    },
+    {
+      "name": "bots.share.stop",
+      "path": "src/main/runtime/rpc/methods/bots-share.ts",
+      "line": 78
+    },
+    {
+      "name": "bots.share.status",
+      "path": "src/main/runtime/rpc/methods/bots-share.ts",
+      "line": 87
+    },
+    {
+      "name": "bots.slack.saveGrant",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 99
+    },
+    {
+      "name": "bots.slack.forgetGrant",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 106
+    },
+    {
+      "name": "bots.slack.state",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 113
+    },
+    {
+      "name": "bots.slack.setUpApp",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 120
+    },
+    {
+      "name": "bots.slack.handOff",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 147
+    },
+    {
+      "name": "bots.slack.adoptApp",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 159
+    },
+    {
+      "name": "bots.slack.remove",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 178
+    },
+    {
+      "name": "bots.slack.setPostAs",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 230
+    },
+    {
+      "name": "bots.slack.members",
+      "path": "src/main/runtime/rpc/methods/bots-slack.ts",
+      "line": 237
+    },
+    {
+      "name": "bots.takeOver",
+      "path": "src/main/runtime/rpc/methods/bots-take-over.ts",
+      "line": 22
+    },
+    {
+      "name": "bots.templates.suggest",
+      "path": "src/main/runtime/rpc/methods/bots-templates.ts",
+      "line": 7
+    },
+    {
+      "name": "bots.tidyUp.get",
+      "path": "src/main/runtime/rpc/methods/bots-tidy-up.ts",
+      "line": 61
+    },
+    {
+      "name": "bots.tidyUp.now",
+      "path": "src/main/runtime/rpc/methods/bots-tidy-up.ts",
+      "line": 67
+    },
+    {
+      "name": "bots.tidyUp.undo",
+      "path": "src/main/runtime/rpc/methods/bots-tidy-up.ts",
+      "line": 80
+    },
+    {
+      "name": "bots.tools.setHostMcpServers",
+      "path": "src/main/runtime/rpc/methods/bots-tools-host-mcp.ts",
+      "line": 15
+    },
+    {
+      "name": "bots.tools.signIn.start",
+      "path": "src/main/runtime/rpc/methods/bots-tools-owned-sign-in.ts",
+      "line": 51
+    },
+    {
+      "name": "bots.tools.signIn.wait",
+      "path": "src/main/runtime/rpc/methods/bots-tools-owned-sign-in.ts",
+      "line": 67
+    },
+    {
+      "name": "bots.tools.signIn.finish",
+      "path": "src/main/runtime/rpc/methods/bots-tools-owned-sign-in.ts",
+      "line": 79
+    },
+    {
+      "name": "bots.tools.signIn.cancel",
+      "path": "src/main/runtime/rpc/methods/bots-tools-owned-sign-in.ts",
+      "line": 88
+    },
+    {
+      "name": "bots.tools.list",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 160
+    },
+    {
+      "name": "bots.tools.problems",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 170
+    },
+    {
+      "name": "bots.tools.cancelProblems",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 188
+    },
+    {
+      "name": "bots.tools.add",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 197
+    },
+    {
+      "name": "bots.tools.context",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 225
+    },
+    {
+      "name": "bots.tools.details",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 234
+    },
+    {
+      "name": "bots.tools.update",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 244
+    },
+    {
+      "name": "bots.tools.remove",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 257
+    },
+    {
+      "name": "bots.tools.connect",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 269
+    },
+    {
+      "name": "bots.tools.finishSignIn",
+      "path": "src/main/runtime/rpc/methods/bots-tools.ts",
+      "line": 283
+    },
+    {
+      "name": "bots.work.list",
+      "path": "src/main/runtime/rpc/methods/bots-work.ts",
+      "line": 33
+    },
+    {
+      "name": "bots.work.forget",
+      "path": "src/main/runtime/rpc/methods/bots-work.ts",
+      "line": 43
+    },
+    {
+      "name": "bots.list",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 107
+    },
+    {
+      "name": "bots.roster",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 147
+    },
+    {
+      "name": "bots.update",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 195
+    },
+    {
+      "name": "bots.skillProjects.scan",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 201
+    },
+    {
+      "name": "bots.avatar.upload",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 216
+    },
+    {
+      "name": "bots.avatar.read",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 229
+    },
+    {
+      "name": "bots.avatar.slackIcon.wanted",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 238
+    },
+    {
+      "name": "bots.avatar.slackIcon.upload",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 244
+    },
+    {
+      "name": "bots.activity",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 256
+    },
+    {
+      "name": "bots.delete",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 264
+    },
+    {
+      "name": "bots.chat.reset",
+      "path": "src/main/runtime/rpc/methods/bots.ts",
+      "line": 288
+    },
+    {
+      "name": "connector.act",
+      "path": "src/main/runtime/rpc/methods/connector-act.ts",
+      "line": 313
+    },
+    {
+      "name": "connector.leaveThread",
+      "path": "src/main/runtime/rpc/methods/connector-leave-thread.ts",
+      "line": 38
+    },
+    {
+      "name": "connector.react",
+      "path": "src/main/runtime/rpc/methods/connector-react.ts",
+      "line": 35
+    },
+    {
+      "name": "google.drive.search",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 50
+    },
+    {
+      "name": "google.drive.list",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 57
+    },
+    {
+      "name": "google.drive.read",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 64
+    },
+    {
+      "name": "google.drive.download",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 70
+    },
+    {
+      "name": "google.drive.upload",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 77
+    },
+    {
+      "name": "google.drive.mkdir",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 87
+    },
+    {
+      "name": "google.drive.move",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 97
+    },
+    {
+      "name": "google.drive.share",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 103
+    },
+    {
+      "name": "google.docs.read",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 113
+    },
+    {
+      "name": "google.docs.create",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 119
+    },
+    {
+      "name": "google.docs.append",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 129
+    },
+    {
+      "name": "google.docs.replace",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 135
+    },
+    {
+      "name": "google.docs.comment",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 142
+    },
+    {
+      "name": "google.sheets.create",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 152
+    },
+    {
+      "name": "google.sheets.read",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 159
+    },
+    {
+      "name": "google.sheets.write",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 165
+    },
+    {
+      "name": "google.sheets.append",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 172
+    },
+    {
+      "name": "google.sheets.upsert",
+      "path": "src/main/runtime/rpc/methods/google-files.ts",
+      "line": 179
+    },
+    {
+      "name": "google.gmail.search",
+      "path": "src/main/runtime/rpc/methods/google-read.ts",
+      "line": 24
+    },
+    {
+      "name": "google.gmail.read",
+      "path": "src/main/runtime/rpc/methods/google-read.ts",
+      "line": 31
+    },
+    {
+      "name": "google.gmail.attachment",
+      "path": "src/main/runtime/rpc/methods/google-read.ts",
+      "line": 38
+    },
+    {
+      "name": "google.calendar.list",
+      "path": "src/main/runtime/rpc/methods/google-read.ts",
+      "line": 45
+    },
+    {
+      "name": "google.calendar.calendars",
+      "path": "src/main/runtime/rpc/methods/google-read.ts",
+      "line": 52
+    },
+    {
+      "name": "google.calendar.get",
+      "path": "src/main/runtime/rpc/methods/google-read.ts",
+      "line": 59
+    },
+    {
+      "name": "google.contacts.find",
+      "path": "src/main/runtime/rpc/methods/google-read.ts",
+      "line": 66
+    },
+    {
+      "name": "google.gmail.draft",
+      "path": "src/main/runtime/rpc/methods/google-write.ts",
+      "line": 27
+    },
+    {
+      "name": "google.gmail.send",
+      "path": "src/main/runtime/rpc/methods/google-write.ts",
+      "line": 37
+    },
+    {
+      "name": "google.gmail.modify",
+      "path": "src/main/runtime/rpc/methods/google-write.ts",
+      "line": 44
+    },
+    {
+      "name": "google.calendar.create",
+      "path": "src/main/runtime/rpc/methods/google-write.ts",
+      "line": 51
+    },
+    {
+      "name": "google.calendar.update",
+      "path": "src/main/runtime/rpc/methods/google-write.ts",
+      "line": 65
+    },
+    {
+      "name": "google.calendar.delete",
+      "path": "src/main/runtime/rpc/methods/google-write.ts",
+      "line": 72
+    },
+    {
+      "name": "google.calendar.respond",
+      "path": "src/main/runtime/rpc/methods/google-write.ts",
+      "line": 79
+    },
+    {
+      "name": "google.calendar.suggestTime",
+      "path": "src/main/runtime/rpc/methods/google-write.ts",
+      "line": 89
+    },
+    {
+      "name": "google.status",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 138
+    },
+    {
+      "name": "google.client.import",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 165
+    },
+    {
+      "name": "google.client.export",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 174
+    },
+    {
+      "name": "google.signIn.start",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 183
+    },
+    {
+      "name": "google.signIn.wait",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 200
+    },
+    {
+      "name": "google.finishSignIn",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 207
+    },
+    {
+      "name": "google.signIn.cancel",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 214
+    },
+    {
+      "name": "google.disconnect",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 220
+    },
+    {
+      "name": "google.default.set",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 230
+    },
+    {
+      "name": "google.bot.set",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 245
+    },
+    {
+      "name": "google.bot.connected",
+      "path": "src/main/runtime/rpc/methods/google.ts",
+      "line": 285
+    },
+    {
+      "name": "mcpServers.previewPaste",
+      "path": "src/main/runtime/rpc/methods/mcp-servers-paste.ts",
+      "line": 12
+    },
+    {
+      "name": "mcpServers.signIn.start",
+      "path": "src/main/runtime/rpc/methods/mcp-servers-sign-in.ts",
+      "line": 37
+    },
+    {
+      "name": "mcpServers.signOut",
+      "path": "src/main/runtime/rpc/methods/mcp-servers-sign-in.ts",
+      "line": 53
+    },
+    {
+      "name": "mcpServers.signIn.wait",
+      "path": "src/main/runtime/rpc/methods/mcp-servers-sign-in.ts",
+      "line": 61
+    },
+    {
+      "name": "mcpServers.signIn.finish",
+      "path": "src/main/runtime/rpc/methods/mcp-servers-sign-in.ts",
+      "line": 75
+    },
+    {
+      "name": "mcpServers.signIn.cancel",
+      "path": "src/main/runtime/rpc/methods/mcp-servers-sign-in.ts",
+      "line": 85
+    },
+    {
+      "name": "mcpServers.list",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 103
+    },
+    {
+      "name": "mcpServers.add",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 110
+    },
+    {
+      "name": "mcpServers.details",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 134
+    },
+    {
+      "name": "mcpServers.update",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 140
+    },
+    {
+      "name": "mcpServers.remove",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 156
+    },
+    {
+      "name": "mcpServers.problems",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 170
+    },
+    {
+      "name": "mcpServers.setAgentEnabled",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 220
+    },
+    {
+      "name": "mcpServers.setWorkspaces",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 232
+    },
+    {
+      "name": "mcpServers.setSharedProcess",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 246
+    },
+    {
+      "name": "mcpServers.discover",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 257
+    },
+    {
+      "name": "mcpServers.move",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 266
+    },
+    {
+      "name": "mcpServers.copy",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 273
+    },
+    {
+      "name": "mcpServers.agentFiles.allow",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 280
+    },
+    {
+      "name": "mcpServers.sessions.stale",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 307
+    },
+    {
+      "name": "mcpServers.sessions.restart",
+      "path": "src/main/runtime/rpc/methods/mcp-servers.ts",
+      "line": 315
+    },
+    {
+      "name": "orcaAccount.status",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 35
+    },
+    {
+      "name": "orcaAccount.signIn.start",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 41
+    },
+    {
+      "name": "orcaAccount.signIn.wait",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 50
+    },
+    {
+      "name": "orcaAccount.signIn.complete",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 57
+    },
+    {
+      "name": "orcaAccount.signIn.cancel",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 64
+    },
+    {
+      "name": "orcaAccount.selectOrg",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 70
+    },
+    {
+      "name": "orcaAccount.signOut",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 76
+    },
+    {
+      "name": "orcaAccount.subscribe",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 82
+    },
+    {
+      "name": "orcaAccount.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/orca-account.ts",
+      "line": 104
+    },
+    {
+      "name": "agentSession.cancel",
+      "path": "src/main/runtime/rpc/methods/structured-agent-session-cancel-method.ts",
+      "line": 11
+    },
+    {
+      "name": "webhooks.list",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 32
+    },
+    {
+      "name": "webhooks.card",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 38
+    },
+    {
+      "name": "webhooks.calls",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 44
+    },
+    {
+      "name": "webhooks.call",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 50
+    },
+    {
+      "name": "webhooks.check",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 56
+    },
+    {
+      "name": "webhooks.sample",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 62
+    },
+    {
+      "name": "webhooks.pause",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 69
+    },
+    {
+      "name": "webhooks.delete",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 80
+    },
+    {
+      "name": "webhooks.reveal",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 93
+    },
+    {
+      "name": "webhooks.rotate",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 99
+    },
+    {
+      "name": "webhooks.secret",
+      "path": "src/main/runtime/rpc/methods/webhooks.ts",
+      "line": 105
+    },
+    {
+      "name": "accounts.renameClaude",
+      "path": "src/main/runtime/rpc/methods/accounts/account-rename-methods.ts",
+      "line": 7
+    },
+    {
+      "name": "accounts.renameCodex",
+      "path": "src/main/runtime/rpc/methods/accounts/account-rename-methods.ts",
+      "line": 14
+    },
+    {
+      "name": "accounts.subscribe",
+      "path": "src/main/runtime/rpc/methods/accounts/account-subscription-method.ts",
+      "line": 9
+    },
+    {
+      "name": "accounts.setHostLaunchEnv",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 81
+    },
+    {
+      "name": "accounts.beginClaudeSignIn",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 94
+    },
+    {
+      "name": "accounts.finishClaudeSignIn",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 105
+    },
+    {
+      "name": "accounts.cancelClaudeSignIn",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 116
+    },
+    {
+      "name": "accounts.listData",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 128
+    },
+    {
+      "name": "accounts.addDataFromHome",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 134
+    },
+    {
+      "name": "accounts.selectData",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 145
+    },
+    {
+      "name": "accounts.removeData",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 152
+    },
+    {
+      "name": "accounts.list",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 159
+    },
+    {
+      "name": "accounts.selectClaude",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 180
+    },
+    {
+      "name": "accounts.selectCodex",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 187
+    },
+    {
+      "name": "accounts.consumeCodexResetCredit",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 201
+    },
+    {
+      "name": "accounts.removeClaude",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 208
+    },
+    {
+      "name": "accounts.removeCodex",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 214
+    },
+    {
+      "name": "accounts.addClaudeFromConfigDir",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 221
+    },
+    {
+      "name": "accounts.addCodexFromHome",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 231
+    },
+    {
+      "name": "accounts.hostSignInStart",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 246
+    },
+    {
+      "name": "accounts.hostSignInWait",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 253
+    },
+    {
+      "name": "accounts.hostSignInSubmitCode",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 260
+    },
+    {
+      "name": "accounts.hostSignInCancel",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 267
+    },
+    {
+      "name": "accounts.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/accounts/accounts.ts",
+      "line": 275
+    },
+    {
+      "name": "accounts.antigravityList",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 164
+    },
+    {
+      "name": "accounts.antigravityAddCurrent",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 177
+    },
+    {
+      "name": "accounts.antigravitySelect",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 183
+    },
+    {
+      "name": "accounts.antigravityRemove",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 197
+    },
+    {
+      "name": "accounts.antigravityChatSignInStart",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 208
+    },
+    {
+      "name": "accounts.antigravityChatSignInSubscribe",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 244
+    },
+    {
+      "name": "accounts.antigravityChatSignInCancel",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 264
+    },
+    {
+      "name": "accounts.antigravityChatSignInComplete",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 270
+    },
+    {
+      "name": "accounts.antigravityChatAuthGet",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 277
+    },
+    {
+      "name": "accounts.antigravityChatAuthApply",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 283
+    },
+    {
+      "name": "accounts.antigravityChatApiKeyStatus",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 290
+    },
+    {
+      "name": "accounts.antigravityChatAuthDetect",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 296
+    },
+    {
+      "name": "accounts.antigravityChatApiKeySave",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 305
+    },
+    {
+      "name": "accounts.antigravityChatApiKeyClear",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-accounts.ts",
+      "line": 318
+    },
+    {
+      "name": "accounts.antigravityLoginUnsubscribe",
+      "path": "src/main/runtime/rpc/methods/accounts/antigravity-login-methods.ts",
+      "line": 64
+    },
+    {
+      "name": "accounts.minimaxCredentialsStatus",
+      "path": "src/main/runtime/rpc/methods/accounts/usage-credentials.ts",
+      "line": 25
+    },
+    {
+      "name": "accounts.minimaxSaveApiKey",
+      "path": "src/main/runtime/rpc/methods/accounts/usage-credentials.ts",
+      "line": 34
+    },
+    {
+      "name": "accounts.minimaxClearApiKey",
+      "path": "src/main/runtime/rpc/methods/accounts/usage-credentials.ts",
+      "line": 44
+    },
+    {
+      "name": "accounts.minimaxSaveSessionCookie",
+      "path": "src/main/runtime/rpc/methods/accounts/usage-credentials.ts",
+      "line": 53
+    },
+    {
+      "name": "accounts.minimaxClearSessionCookie",
+      "path": "src/main/runtime/rpc/methods/accounts/usage-credentials.ts",
+      "line": 63
+    },
+    {
+      "name": "accounts.zcodePlanCredentialsStatus",
+      "path": "src/main/runtime/rpc/methods/accounts/usage-credentials.ts",
+      "line": 72
+    },
+    {
+      "name": "accounts.zcodePlanSaveApiKey",
+      "path": "src/main/runtime/rpc/methods/accounts/usage-credentials.ts",
+      "line": 81
+    },
+    {
+      "name": "accounts.zcodePlanClearApiKey",
+      "path": "src/main/runtime/rpc/methods/accounts/usage-credentials.ts",
+      "line": 91
+    },
+    {
+      "name": "agent.list",
+      "path": "src/main/runtime/rpc/methods/agent-conversations/agent-conversation-methods.ts",
+      "line": 32
+    },
+    {
+      "name": "agent.show",
+      "path": "src/main/runtime/rpc/methods/agent-conversations/agent-conversation-methods.ts",
+      "line": 42
+    },
+    {
+      "name": "agent.read",
+      "path": "src/main/runtime/rpc/methods/agent-conversations/agent-conversation-methods.ts",
+      "line": 55
+    },
+    {
+      "name": "agent.send",
+      "path": "src/main/runtime/rpc/methods/agent-conversations/agent-conversation-methods.ts",
+      "line": 62
+    },
+    {
+      "name": "agent.wait",
+      "path": "src/main/runtime/rpc/methods/agent-conversations/agent-conversation-methods.ts",
+      "line": 68
+    },
+    {
+      "name": "agentHooks.prepareCodexForWslPane",
+      "path": "src/main/runtime/rpc/methods/agent-hooks/agent-hooks.ts",
+      "line": 8
+    },
+    {
+      "name": "agent.launchReplay",
+      "path": "src/main/runtime/rpc/methods/agent-launch/agent-launch.ts",
+      "line": 262
+    },
+    {
+      "name": "agent.launch",
+      "path": "src/main/runtime/rpc/methods/agent-launch/agent-launch.ts",
+      "line": 294
+    },
+    {
+      "name": "artifacts.list",
+      "path": "src/main/runtime/rpc/methods/artifacts/artifacts.ts",
+      "line": 11
+    },
+    {
+      "name": "artifacts.getPublishedLink",
+      "path": "src/main/runtime/rpc/methods/artifacts/artifacts.ts",
+      "line": 17
+    },
+    {
+      "name": "artifacts.share",
+      "path": "src/main/runtime/rpc/methods/artifacts/artifacts.ts",
+      "line": 23
+    },
+    {
+      "name": "artifacts.publish",
+      "path": "src/main/runtime/rpc/methods/artifacts/artifacts.ts",
+      "line": 29
+    },
+    {
+      "name": "artifacts.update",
+      "path": "src/main/runtime/rpc/methods/artifacts/artifacts.ts",
+      "line": 35
+    },
+    {
+      "name": "artifacts.unshare",
+      "path": "src/main/runtime/rpc/methods/artifacts/artifacts.ts",
+      "line": 41
+    },
+    {
+      "name": "artifacts.delete",
+      "path": "src/main/runtime/rpc/methods/artifacts/artifacts.ts",
+      "line": 47
+    },
+    {
+      "name": "runtime.automaticWork.status",
+      "path": "src/main/runtime/rpc/methods/automations/automatic-work.ts",
+      "line": 7
+    },
+    {
+      "name": "runtime.automaticWork.resume",
+      "path": "src/main/runtime/rpc/methods/automations/automatic-work.ts",
+      "line": 15
+    },
+    {
+      "name": "automation.list",
+      "path": "src/main/runtime/rpc/methods/automations/automations.ts",
+      "line": 75
+    },
+    {
+      "name": "automation.show",
+      "path": "src/main/runtime/rpc/methods/automations/automations.ts",
+      "line": 94
+    },
+    {
+      "name": "automation.create",
+      "path": "src/main/runtime/rpc/methods/automations/automations.ts",
+      "line": 109
+    },
+    {
+      "name": "automation.update",
+      "path": "src/main/runtime/rpc/methods/automations/automations.ts",
+      "line": 137
+    },
+    {
+      "name": "automation.delete",
+      "path": "src/main/runtime/rpc/methods/automations/automations.ts",
+      "line": 153
+    },
+    {
+      "name": "automation.runNow",
+      "path": "src/main/runtime/rpc/methods/automations/automations.ts",
+      "line": 164
+    },
+    {
+      "name": "automation.cancelRun",
+      "path": "src/main/runtime/rpc/methods/automations/automations.ts",
+      "line": 175
+    },
+    {
+      "name": "automation.runs",
+      "path": "src/main/runtime/rpc/methods/automations/automations.ts",
+      "line": 187
+    },
+    {
+      "name": "browser.clientHost.fileChannel.read",
+      "path": "src/main/runtime/rpc/methods/browser/browser-client-file-channel.ts",
+      "line": 79
+    },
+    {
+      "name": "browser.clientHost.fileChannel.begin",
+      "path": "src/main/runtime/rpc/methods/browser/browser-client-file-channel.ts",
+      "line": 99
+    },
+    {
+      "name": "browser.clientHost.fileChannel.write",
+      "path": "src/main/runtime/rpc/methods/browser/browser-client-file-channel.ts",
+      "line": 136
+    },
+    {
+      "name": "browser.clientHost.fileChannel.abort",
+      "path": "src/main/runtime/rpc/methods/browser/browser-client-file-channel.ts",
+      "line": 169
+    },
+    {
+      "name": "browser.clientHost.attach",
+      "path": "src/main/runtime/rpc/methods/browser/browser-client-host.ts",
+      "line": 33
+    },
+    {
+      "name": "browser.clientHost.commandResult",
+      "path": "src/main/runtime/rpc/methods/browser/browser-client-host.ts",
+      "line": 196
+    },
+    {
+      "name": "browser.clientHost.requestResult",
+      "path": "src/main/runtime/rpc/methods/browser/browser-client-host.ts",
+      "line": 219
+    },
+    {
+      "name": "browser.clientHost.pageMetadata",
+      "path": "src/main/runtime/rpc/methods/browser/browser-client-host.ts",
+      "line": 235
+    },
+    {
+      "name": "browser.snapshot",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 46
+    },
+    {
+      "name": "browser.click",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 52
+    },
+    {
+      "name": "browser.goto",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 58
+    },
+    {
+      "name": "browser.certificate.proceed",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 64
+    },
+    {
+      "name": "browser.select",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 71
+    },
+    {
+      "name": "browser.scroll",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 77
+    },
+    {
+      "name": "browser.back",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 83
+    },
+    {
+      "name": "browser.screenshot",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 92
+    },
+    {
+      "name": "browser.eval",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 98
+    },
+    {
+      "name": "browser.tabList",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 104
+    },
+    {
+      "name": "browser.tabShow",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 110
+    },
+    {
+      "name": "browser.tabCurrent",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 116
+    },
+    {
+      "name": "browser.tabAnnotations",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 122
+    },
+    {
+      "name": "browser.tabSwitch",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 128
+    },
+    {
+      "name": "browser.tabCreate",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 134
+    },
+    {
+      "name": "browser.openUrl",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 143
+    },
+    {
+      "name": "browser.tabClose",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 150
+    },
+    {
+      "name": "browser.hover",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 158
+    },
+    {
+      "name": "browser.drag",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 164
+    },
+    {
+      "name": "browser.upload",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 170
+    },
+    {
+      "name": "browser.wait",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 176
+    },
+    {
+      "name": "browser.check",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 182
+    },
+    {
+      "name": "browser.focus",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 188
+    },
+    {
+      "name": "browser.clear",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 194
+    },
+    {
+      "name": "browser.selectAll",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 200
+    },
+    {
+      "name": "browser.keypress",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 206
+    },
+    {
+      "name": "browser.pdf",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 212
+    },
+    {
+      "name": "browser.fullScreenshot",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 218
+    },
+    {
+      "name": "browser.dblclick",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 224
+    },
+    {
+      "name": "browser.forward",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 230
+    },
+    {
+      "name": "browser.scrollIntoView",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 236
+    },
+    {
+      "name": "browser.get",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 242
+    },
+    {
+      "name": "browser.is",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 248
+    },
+    {
+      "name": "browser.find",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 254
+    },
+    {
+      "name": "browser.console",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 260
+    },
+    {
+      "name": "browser.network",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 266
+    },
+    {
+      "name": "browser.exec",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 272
+    },
+    {
+      "name": "browser.capture.start",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 278
+    },
+    {
+      "name": "browser.capture.stop",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 284
+    },
+    {
+      "name": "browser.download",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 290
+    },
+    {
+      "name": "browser.highlight",
+      "path": "src/main/runtime/rpc/methods/browser/browser-core.ts",
+      "line": 296
+    },
+    {
+      "name": "browser.extensionList",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extension-rpc-methods.ts",
+      "line": 11
+    },
+    {
+      "name": "browser.extensionReload",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extension-rpc-methods.ts",
+      "line": 20
+    },
+    {
+      "name": "browser.cookie.get",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 39
+    },
+    {
+      "name": "browser.cookie.set",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 45
+    },
+    {
+      "name": "browser.cookie.delete",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 51
+    },
+    {
+      "name": "browser.viewport",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 57
+    },
+    {
+      "name": "browser.geolocation",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 63
+    },
+    {
+      "name": "browser.intercept.enable",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 69
+    },
+    {
+      "name": "browser.intercept.disable",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 75
+    },
+    {
+      "name": "browser.intercept.list",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 81
+    },
+    {
+      "name": "browser.mouseMove",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 87
+    },
+    {
+      "name": "browser.mouseDown",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 93
+    },
+    {
+      "name": "browser.mouseClick",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 99
+    },
+    {
+      "name": "browser.dropFiles",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 105
+    },
+    {
+      "name": "browser.mouseUp",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 111
+    },
+    {
+      "name": "browser.zoom",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 117
+    },
+    {
+      "name": "browser.siteDisplay",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 123
+    },
+    {
+      "name": "browser.setSiteColorScheme",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 129
+    },
+    {
+      "name": "browser.setAudioMuted",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 135
+    },
+    {
+      "name": "browser.mouseWheel",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 141
+    },
+    {
+      "name": "browser.setDevice",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 147
+    },
+    {
+      "name": "browser.setOffline",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 153
+    },
+    {
+      "name": "browser.setHeaders",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 159
+    },
+    {
+      "name": "browser.setCredentials",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 165
+    },
+    {
+      "name": "browser.setMedia",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 171
+    },
+    {
+      "name": "browser.clipboardRead",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 177
+    },
+    {
+      "name": "browser.clipboardWrite",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 183
+    },
+    {
+      "name": "browser.dialogAccept",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 192
+    },
+    {
+      "name": "browser.dialogDismiss",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 198
+    },
+    {
+      "name": "browser.storage.local.get",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 204
+    },
+    {
+      "name": "browser.storage.local.set",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 210
+    },
+    {
+      "name": "browser.storage.local.clear",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 216
+    },
+    {
+      "name": "browser.storage.session.get",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 222
+    },
+    {
+      "name": "browser.storage.session.set",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 228
+    },
+    {
+      "name": "browser.storage.session.clear",
+      "path": "src/main/runtime/rpc/methods/browser/browser-extras.ts",
+      "line": 234
+    },
+    {
+      "name": "browser.grab.setMode",
+      "path": "src/main/runtime/rpc/methods/browser/browser-grab.ts",
+      "line": 15
+    },
+    {
+      "name": "browser.grab.await",
+      "path": "src/main/runtime/rpc/methods/browser/browser-grab.ts",
+      "line": 21
+    },
+    {
+      "name": "browser.grab.cancel",
+      "path": "src/main/runtime/rpc/methods/browser/browser-grab.ts",
+      "line": 27
+    },
+    {
+      "name": "browser.grab.pickedPresent",
+      "path": "src/main/runtime/rpc/methods/browser/browser-grab.ts",
+      "line": 33
+    },
+    {
+      "name": "browser.grab.captureSelection",
+      "path": "src/main/runtime/rpc/methods/browser/browser-grab.ts",
+      "line": 39
+    },
+    {
+      "name": "browser.grab.extractHover",
+      "path": "src/main/runtime/rpc/methods/browser/browser-grab.ts",
+      "line": 45
+    },
+    {
+      "name": "browser.grab.viewportBridge",
+      "path": "src/main/runtime/rpc/methods/browser/browser-grab.ts",
+      "line": 51
+    },
+    {
+      "name": "browser.grab.watch",
+      "path": "src/main/runtime/rpc/methods/browser/browser-grab.ts",
+      "line": 57
+    },
+    {
+      "name": "browser.identity.get",
+      "path": "src/main/runtime/rpc/methods/browser/browser-identity-rpc.ts",
+      "line": 37
+    },
+    {
+      "name": "browser.identity.set",
+      "path": "src/main/runtime/rpc/methods/browser/browser-identity-rpc.ts",
+      "line": 46
+    },
+    {
+      "name": "network.browserTunnel",
+      "path": "src/main/runtime/rpc/methods/browser/browser-network-tunnel.ts",
+      "line": 30
+    },
+    {
+      "name": "browser.findInPage",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-find-rpc-methods.ts",
+      "line": 8
+    },
+    {
+      "name": "browser.stopFindInPage",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-find-rpc-methods.ts",
+      "line": 14
+    },
+    {
+      "name": "browser.clientPage.initializationAction",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-initialization-action.ts",
+      "line": 7
+    },
+    {
+      "name": "browser.reload",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-load-rpc-methods.ts",
+      "line": 7
+    },
+    {
+      "name": "browser.stop",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-load-rpc-methods.ts",
+      "line": 13
+    },
+    {
+      "name": "browser.replaceMisspelling",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-menu-rpc-methods.ts",
+      "line": 11
+    },
+    {
+      "name": "browser.addWordToDictionary",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-menu-rpc-methods.ts",
+      "line": 17
+    },
+    {
+      "name": "browser.saveImage",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-menu-rpc-methods.ts",
+      "line": 23
+    },
+    {
+      "name": "browser.readImage",
+      "path": "src/main/runtime/rpc/methods/browser/browser-page-menu-rpc-methods.ts",
+      "line": 29
+    },
+    {
+      "name": "browser.tabSetProfile",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 27
+    },
+    {
+      "name": "browser.tabProfileShow",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 33
+    },
+    {
+      "name": "browser.tabProfileClone",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 39
+    },
+    {
+      "name": "browser.profileList",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 45
+    },
+    {
+      "name": "browser.profileCreate",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 51
+    },
+    {
+      "name": "browser.profileDelete",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 57
+    },
+    {
+      "name": "browser.profileDetectBrowsers",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 63
+    },
+    {
+      "name": "browser.profileImportFromBrowser",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 69
+    },
+    {
+      "name": "browser.profileClearGoogleCookies",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 75
+    },
+    {
+      "name": "browser.profileClearDefaultCookies",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 81
+    },
+    {
+      "name": "browser.profileClearCookies",
+      "path": "src/main/runtime/rpc/methods/browser/browser-profile-rpc-methods.ts",
+      "line": 90
+    },
+    {
+      "name": "browser.screencast",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 36
+    },
+    {
+      "name": "browser.pagePromptAnswer",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 64
+    },
+    {
+      "name": "browser.fileChooserAnswer",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 73
+    },
+    {
+      "name": "browser.readPrintPdf",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 82
+    },
+    {
+      "name": "browser.releasePrintPdf",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 89
+    },
+    {
+      "name": "browser.downloadCopyStream",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 95
+    },
+    {
+      "name": "browser.releaseDownloadCopy",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 122
+    },
+    {
+      "name": "browser.screencast.reclaimForDesktop",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 131
+    },
+    {
+      "name": "browser.screencast.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 148
+    },
+    {
+      "name": "browser.screencast.ack",
+      "path": "src/main/runtime/rpc/methods/browser/browser-screencast.ts",
+      "line": 163
+    },
+    {
+      "name": "browser.fill",
+      "path": "src/main/runtime/rpc/methods/browser/browser-text-rpc-methods.ts",
+      "line": 11
+    },
+    {
+      "name": "browser.type",
+      "path": "src/main/runtime/rpc/methods/browser/browser-text-rpc-methods.ts",
+      "line": 20
+    },
+    {
+      "name": "browser.keyboardInsertText",
+      "path": "src/main/runtime/rpc/methods/browser/browser-text-rpc-methods.ts",
+      "line": 29
+    },
+    {
+      "name": "desktopBrowserBridge.attach",
+      "path": "src/main/runtime/rpc/methods/browser/desktop-browser-bridge.ts",
+      "line": 43
+    },
+    {
+      "name": "desktopBrowserBridge.resultChunk",
+      "path": "src/main/runtime/rpc/methods/browser/desktop-browser-bridge.ts",
+      "line": 92
+    },
+    {
+      "name": "desktopBrowserBridge.result",
+      "path": "src/main/runtime/rpc/methods/browser/desktop-browser-bridge.ts",
+      "line": 103
+    },
+    {
+      "name": "runtime.clientEvents.subscribe",
+      "path": "src/main/runtime/rpc/methods/client-events/client-events.ts",
+      "line": 26
+    },
+    {
+      "name": "runtime.clientEvents.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/client-events/client-events.ts",
+      "line": 122
+    },
+    {
+      "name": "runtime.clientCapabilities.update",
+      "path": "src/main/runtime/rpc/methods/client-events/runtime-client-capabilities.ts",
+      "line": 7
+    },
+    {
+      "name": "ui.getJiraQuickFilters",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 51
+    },
+    {
+      "name": "ui.setJiraQuickFilters",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 58
+    },
+    {
+      "name": "ui.getJiraSavedFilters",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 68
+    },
+    {
+      "name": "ui.mutateJiraSavedFilters",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 75
+    },
+    {
+      "name": "settings.getAgentLaunch",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 85
+    },
+    {
+      "name": "settings.mutateAgentLaunch",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 91
+    },
+    {
+      "name": "settings.get",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 99
+    },
+    {
+      "name": "settings.update",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 108
+    },
+    {
+      "name": "settings.getTerminalQuickCommands",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 122
+    },
+    {
+      "name": "settings.updateTerminalQuickCommands",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 134
+    },
+    {
+      "name": "settings.updatePRBotAuthorOverride",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 152
+    },
+    {
+      "name": "settings.mutateNativeChatSessionOptions",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 160
+    },
+    {
+      "name": "ui.get",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 175
+    },
+    {
+      "name": "ui.set",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 181
+    },
+    {
+      "name": "ui.setWorkspaceNotificationMuted",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 202
+    },
+    {
+      "name": "ui.recordFeatureInteraction",
+      "path": "src/main/runtime/rpc/methods/client-state/client-ui.ts",
+      "line": 221
+    },
+    {
+      "name": "clipboard.saveImageAsTempFile",
+      "path": "src/main/runtime/rpc/methods/clipboard/clipboard.ts",
+      "line": 107
+    },
+    {
+      "name": "clipboard.startImageUpload",
+      "path": "src/main/runtime/rpc/methods/clipboard/clipboard.ts",
+      "line": 125
+    },
+    {
+      "name": "clipboard.appendImageUploadChunk",
+      "path": "src/main/runtime/rpc/methods/clipboard/clipboard.ts",
+      "line": 148
+    },
+    {
+      "name": "clipboard.commitImageUpload",
+      "path": "src/main/runtime/rpc/methods/clipboard/clipboard.ts",
+      "line": 168
+    },
+    {
+      "name": "clipboard.abortImageUpload",
+      "path": "src/main/runtime/rpc/methods/clipboard/clipboard.ts",
+      "line": 196
+    },
+    {
+      "name": "computer.capabilities",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 34
+    },
+    {
+      "name": "computer.listApps",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 42
+    },
+    {
+      "name": "computer.permissions",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 50
+    },
+    {
+      "name": "computer.permissionsStatus",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 61
+    },
+    {
+      "name": "computer.launchApp",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 71
+    },
+    {
+      "name": "computer.listWindows",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 79
+    },
+    {
+      "name": "computer.getAppState",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 87
+    },
+    {
+      "name": "computer.click",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 95
+    },
+    {
+      "name": "computer.performSecondaryAction",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 103
+    },
+    {
+      "name": "computer.scroll",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 111
+    },
+    {
+      "name": "computer.drag",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 119
+    },
+    {
+      "name": "computer.typeText",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 127
+    },
+    {
+      "name": "computer.pressKey",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 135
+    },
+    {
+      "name": "computer.hotkey",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 143
+    },
+    {
+      "name": "computer.pasteText",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 151
+    },
+    {
+      "name": "computer.setValue",
+      "path": "src/main/runtime/rpc/methods/computer/computer.ts",
+      "line": 159
+    },
+    {
+      "name": "connector.slackMirror.set",
+      "path": "src/main/runtime/rpc/methods/connectors/connector-slack-mirror.ts",
+      "line": 25
+    },
+    {
+      "name": "connector.slackMirror.post",
+      "path": "src/main/runtime/rpc/methods/connectors/connector-slack-mirror.ts",
+      "line": 34
+    },
+    {
+      "name": "connector.slackMirror.status",
+      "path": "src/main/runtime/rpc/methods/connectors/connector-slack-mirror.ts",
+      "line": 51
+    },
+    {
+      "name": "connector.reply",
+      "path": "src/main/runtime/rpc/methods/connectors/connector.ts",
+      "line": 45
+    },
+    {
+      "name": "connector.wakeReplyPlace",
+      "path": "src/main/runtime/rpc/methods/connectors/connector.ts",
+      "line": 129
+    },
+    {
+      "name": "emulator.list",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 41
+    },
+    {
+      "name": "emulator.attach",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 47
+    },
+    {
+      "name": "emulator.tap",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 53
+    },
+    {
+      "name": "emulator.gesture",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 59
+    },
+    {
+      "name": "emulator.type",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 65
+    },
+    {
+      "name": "emulator.button",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 71
+    },
+    {
+      "name": "emulator.syncKeyboardLayout",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 77
+    },
+    {
+      "name": "emulator.checkInput",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 83
+    },
+    {
+      "name": "emulator.rotate",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 89
+    },
+    {
+      "name": "emulator.exec",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 95
+    },
+    {
+      "name": "emulator.kill",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 101
+    },
+    {
+      "name": "emulator.shutdown",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 107
+    },
+    {
+      "name": "emulator.listSimulators",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 113
+    },
+    {
+      "name": "emulator.availability",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 119
+    },
+    {
+      "name": "emulator.listDevices",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 125
+    },
+    {
+      "name": "emulator.install",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 131
+    },
+    {
+      "name": "emulator.launch",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 137
+    },
+    {
+      "name": "emulator.permissions",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 143
+    },
+    {
+      "name": "emulator.ax",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 149
+    },
+    {
+      "name": "emulator.logcat",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 155
+    },
+    {
+      "name": "emulator.unregisterActive",
+      "path": "src/main/runtime/rpc/methods/emulator/emulator.ts",
+      "line": 161
+    },
+    {
+      "name": "files.formatText",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 42
+    },
+    {
+      "name": "files.write",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 54
+    },
+    {
+      "name": "files.writeIfUnchanged",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 66
+    },
+    {
+      "name": "files.writeBase64",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 81
+    },
+    {
+      "name": "files.writeBase64Chunk",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 93
+    },
+    {
+      "name": "files.createFile",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 106
+    },
+    {
+      "name": "files.createDir",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 117
+    },
+    {
+      "name": "files.createDirNoClobber",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 128
+    },
+    {
+      "name": "files.commitUpload",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 139
+    },
+    {
+      "name": "files.rename",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 164
+    },
+    {
+      "name": "files.copy",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 176
+    },
+    {
+      "name": "files.delete",
+      "path": "src/main/runtime/rpc/methods/files/files-mutation-methods.ts",
+      "line": 188
+    },
+    {
+      "name": "files.search",
+      "path": "src/main/runtime/rpc/methods/files/files-search-methods.ts",
+      "line": 9
+    },
+    {
+      "name": "files.readTerminalArtifact",
+      "path": "src/main/runtime/rpc/methods/files/files-terminal-artifact-methods.ts",
+      "line": 11
+    },
+    {
+      "name": "files.readTerminalArtifactPreview",
+      "path": "src/main/runtime/rpc/methods/files/files-terminal-artifact-methods.ts",
+      "line": 23
+    },
+    {
+      "name": "files.statTerminalArtifact",
+      "path": "src/main/runtime/rpc/methods/files/files-terminal-artifact-methods.ts",
+      "line": 45
+    },
+    {
+      "name": "files.readTerminalArtifactChunk",
+      "path": "src/main/runtime/rpc/methods/files/files-terminal-artifact-methods.ts",
+      "line": 52
+    },
+    {
+      "name": "files.writeTerminalArtifact",
+      "path": "src/main/runtime/rpc/methods/files/files-terminal-artifact-methods.ts",
+      "line": 66
+    },
+    {
+      "name": "files.list",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 39
+    },
+    {
+      "name": "files.searchPaths",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 48
+    },
+    {
+      "name": "files.open",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 74
+    },
+    {
+      "name": "files.openDiff",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 86
+    },
+    {
+      "name": "files.read",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 99
+    },
+    {
+      "name": "files.readDocPreview",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 106
+    },
+    {
+      "name": "files.readDocPreviewChunk",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 120
+    },
+    {
+      "name": "files.resolveTerminalPath",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 136
+    },
+    {
+      "name": "files.readPreview",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 152
+    },
+    {
+      "name": "files.readChatImage",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 163
+    },
+    {
+      "name": "files.readChunk",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 174
+    },
+    {
+      "name": "files.readDir",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 186
+    },
+    {
+      "name": "files.browseServerDir",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 206
+    },
+    {
+      "name": "files.listAll",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 216
+    },
+    {
+      "name": "files.listMarkdownDocuments",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 233
+    },
+    {
+      "name": "files.pathsExist",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 239
+    },
+    {
+      "name": "files.stat",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 246
+    },
+    {
+      "name": "files.watch",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 253
+    },
+    {
+      "name": "files.unwatch",
+      "path": "src/main/runtime/rpc/methods/files/files.ts",
+      "line": 271
+    },
+    {
+      "name": "aiVault.searchSessions",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 48
+    },
+    {
+      "name": "aiVault.searchStatus",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 69
+    },
+    {
+      "name": "aiVault.setSearchEnabled",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 77
+    },
+    {
+      "name": "aiVault.resolveSessionTitles",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 97
+    },
+    {
+      "name": "aiVault.listSessions",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 104
+    },
+    {
+      "name": "aiVault.prepareSessionResume",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 148
+    },
+    {
+      "name": "aiVault.prepareSessionHandoff",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 183
+    },
+    {
+      "name": "aiVault.prepareSessionHandoffPrompt",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 189
+    },
+    {
+      "name": "aiVault.deleteSession",
+      "path": "src/main/runtime/rpc/methods/history/ai-vault.ts",
+      "line": 195
+    },
+    {
+      "name": "agentCliUpdate.check",
+      "path": "src/main/runtime/rpc/methods/host-management/agent-cli-update.ts",
+      "line": 17
+    },
+    {
+      "name": "agentCliUpdate.run",
+      "path": "src/main/runtime/rpc/methods/host-management/agent-cli-update.ts",
+      "line": 24
+    },
+    {
+      "name": "agentCliUpdate.subscribe",
+      "path": "src/main/runtime/rpc/methods/host-management/agent-cli-update.ts",
+      "line": 32
+    },
+    {
+      "name": "desktop.openWindowInBackground",
+      "path": "src/main/runtime/rpc/methods/host-management/desktop-window.ts",
+      "line": 7
+    },
+    {
+      "name": "diagnostics.memory",
+      "path": "src/main/runtime/rpc/methods/host-management/diagnostics.ts",
+      "line": 6
+    },
+    {
+      "name": "host.platform",
+      "path": "src/main/runtime/rpc/methods/host-management/host-capabilities.ts",
+      "line": 9
+    },
+    {
+      "name": "host.wsl.isAvailable",
+      "path": "src/main/runtime/rpc/methods/host-management/host-capabilities.ts",
+      "line": 16
+    },
+    {
+      "name": "host.wsl.listDistros",
+      "path": "src/main/runtime/rpc/methods/host-management/host-capabilities.ts",
+      "line": 22
+    },
+    {
+      "name": "host.pwsh.isAvailable",
+      "path": "src/main/runtime/rpc/methods/host-management/host-capabilities.ts",
+      "line": 28
+    },
+    {
+      "name": "host.gitBash.isAvailable",
+      "path": "src/main/runtime/rpc/methods/host-management/host-capabilities.ts",
+      "line": 34
+    },
+    {
+      "name": "managedRuntime.subscribe",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-runtime-install.ts",
+      "line": 273
+    },
+    {
+      "name": "managedRuntime.install",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-runtime-install.ts",
+      "line": 286
+    },
+    {
+      "name": "managedRuntime.cancel",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-runtime-install.ts",
+      "line": 296
+    },
+    {
+      "name": "managedRuntime.remove",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-runtime-install.ts",
+      "line": 308
+    },
+    {
+      "name": "managedServer.status",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-server.ts",
+      "line": 24
+    },
+    {
+      "name": "managedServer.update",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-server.ts",
+      "line": 31
+    },
+    {
+      "name": "managedServer.rollback",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-server.ts",
+      "line": 54
+    },
+    {
+      "name": "managedServer.recover",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-server.ts",
+      "line": 60
+    },
+    {
+      "name": "managedServer.stop",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-server.ts",
+      "line": 67
+    },
+    {
+      "name": "managedServer.cancelStop",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-server.ts",
+      "line": 73
+    },
+    {
+      "name": "managedServer.forget",
+      "path": "src/main/runtime/rpc/methods/host-management/managed-server.ts",
+      "line": 80
+    },
+    {
+      "name": "stats.summary",
+      "path": "src/main/runtime/rpc/methods/host-management/stats.ts",
+      "line": 5
+    },
+    {
+      "name": "status.get",
+      "path": "src/main/runtime/rpc/methods/host-management/status.ts",
+      "line": 13
+    },
+    {
+      "name": "usage.call",
+      "path": "src/main/runtime/rpc/methods/host-management/usage-analytics.ts",
+      "line": 8
+    },
+    {
+      "name": "jira.attachmentImage",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira-attachment-image.ts",
+      "line": 10
+    },
+    {
+      "name": "jira.generateIssueSummary",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 57
+    },
+    {
+      "name": "jira.cancelGenerateIssueSummary",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 64
+    },
+    {
+      "name": "jira.connect",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 71
+    },
+    {
+      "name": "jira.disconnect",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 83
+    },
+    {
+      "name": "jira.selectSite",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 89
+    },
+    {
+      "name": "jira.status",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 95
+    },
+    {
+      "name": "jira.readStatus",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 101
+    },
+    {
+      "name": "jira.testConnection",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 107
+    },
+    {
+      "name": "jira.searchIssues",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 113
+    },
+    {
+      "name": "jira.listIssues",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 120
+    },
+    {
+      "name": "jira.getIssue",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 133
+    },
+    {
+      "name": "jira.lookupIssueSummary",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 140
+    },
+    {
+      "name": "jira.getIssueStream",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 151
+    },
+    {
+      "name": "jira.createIssue",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 167
+    },
+    {
+      "name": "jira.updateIssue",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 182
+    },
+    {
+      "name": "jira.addIssueComment",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 189
+    },
+    {
+      "name": "jira.issueComments",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 196
+    },
+    {
+      "name": "jira.issueCommentsStream",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 203
+    },
+    {
+      "name": "jira.listFavouriteFilters",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 219
+    },
+    {
+      "name": "jira.listProjects",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 226
+    },
+    {
+      "name": "jira.listIssueTypes",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 232
+    },
+    {
+      "name": "jira.listCreateFields",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 239
+    },
+    {
+      "name": "jira.listPriorities",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 251
+    },
+    {
+      "name": "jira.listAssignableUsers",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 258
+    },
+    {
+      "name": "jira.searchUsers",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 265
+    },
+    {
+      "name": "jira.listTransitions",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 271
+    },
+    {
+      "name": "jira.getProjectStatusOrder",
+      "path": "src/main/runtime/rpc/methods/integrations/jira/jira.ts",
+      "line": 278
+    },
+    {
+      "name": "linear.saveIssue",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 42
+    },
+    {
+      "name": "linear.agentSearchIssues",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 49
+    },
+    {
+      "name": "linear.issueContext",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 60
+    },
+    {
+      "name": "linear.agentTeamList",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 66
+    },
+    {
+      "name": "linear.agentTeamMembers",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 72
+    },
+    {
+      "name": "linear.agentTeamStates",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 78
+    },
+    {
+      "name": "linear.agentTeamLabels",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 84
+    },
+    {
+      "name": "linear.agentIssueList",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 90
+    },
+    {
+      "name": "linear.agentProjectList",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 96
+    },
+    {
+      "name": "linear.resolveCurrentIssue",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 103
+    },
+    {
+      "name": "linear.issueSetState",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 109
+    },
+    {
+      "name": "linear.issueUpdateTask",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 115
+    },
+    {
+      "name": "linear.issueRelationWrite",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 121
+    },
+    {
+      "name": "linear.issueAddComment",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 127
+    },
+    {
+      "name": "linear.commentEdit",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 156
+    },
+    {
+      "name": "linear.commentDelete",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 162
+    },
+    {
+      "name": "linear.issueAttachLink",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 168
+    },
+    {
+      "name": "linear.issueCreate",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-agent-access.ts",
+      "line": 178
+    },
+    {
+      "name": "linear.listIssues",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-issue-list-method.ts",
+      "line": 9
+    },
+    {
+      "name": "linear.mcpListIssues",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-issue-list-method.ts",
+      "line": 23
+    },
+    {
+      "name": "linear.createProject",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear-project-create.ts",
+      "line": 5
+    },
+    {
+      "name": "linear.connect",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 25
+    },
+    {
+      "name": "linear.disconnect",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 31
+    },
+    {
+      "name": "linear.selectWorkspace",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 37
+    },
+    {
+      "name": "linear.status",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 43
+    },
+    {
+      "name": "linear.testConnection",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 49
+    },
+    {
+      "name": "linear.searchIssues",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 55
+    },
+    {
+      "name": "linear.createIssue",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 64
+    },
+    {
+      "name": "linear.getIssue",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 84
+    },
+    {
+      "name": "linear.updateIssue",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 91
+    },
+    {
+      "name": "linear.addIssueComment",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 98
+    },
+    {
+      "name": "linear.issueComments",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 105
+    },
+    {
+      "name": "linear.listTeams",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 112
+    },
+    {
+      "name": "linear.listProjects",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 118
+    },
+    {
+      "name": "linear.getProject",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 126
+    },
+    {
+      "name": "linear.listProjectIssues",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 133
+    },
+    {
+      "name": "linear.listCustomViews",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 145
+    },
+    {
+      "name": "linear.getCustomView",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 152
+    },
+    {
+      "name": "linear.listCustomViewIssues",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 164
+    },
+    {
+      "name": "linear.listCustomViewProjects",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 176
+    },
+    {
+      "name": "linear.teamStates",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 188
+    },
+    {
+      "name": "linear.teamLabels",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 195
+    },
+    {
+      "name": "linear.teamMembers",
+      "path": "src/main/runtime/rpc/methods/integrations/linear/linear.ts",
+      "line": 202
+    },
+    {
+      "name": "linkPreview.get",
+      "path": "src/main/runtime/rpc/methods/link-preview/link-preview.ts",
+      "line": 7
+    },
+    {
+      "name": "nativeChat.readSession",
+      "path": "src/main/runtime/rpc/methods/native-chat/native-chat.ts",
+      "line": 94
+    },
+    {
+      "name": "nativeChat.subscribe",
+      "path": "src/main/runtime/rpc/methods/native-chat/native-chat.ts",
+      "line": 130
+    },
+    {
+      "name": "nativeChat.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/native-chat/native-chat.ts",
+      "line": 277
+    },
+    {
+      "name": "notifications.subscribe",
+      "path": "src/main/runtime/rpc/methods/notifications/notifications.ts",
+      "line": 54
+    },
+    {
+      "name": "notifications.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/notifications/notifications.ts",
+      "line": 85
+    },
+    {
+      "name": "notifications.getMissedSince",
+      "path": "src/main/runtime/rpc/methods/notifications/notifications.ts",
+      "line": 94
+    },
+    {
+      "name": "notifications.reportDesktopPresence",
+      "path": "src/main/runtime/rpc/methods/notifications/notifications.ts",
+      "line": 112
+    },
+    {
+      "name": "notifications.pushCoverage",
+      "path": "src/main/runtime/rpc/methods/notifications/notifications.ts",
+      "line": 118
+    },
+    {
+      "name": "notifications.registerPush",
+      "path": "src/main/runtime/rpc/methods/notifications/notifications.ts",
+      "line": 124
+    },
+    {
+      "name": "notifications.testPush",
+      "path": "src/main/runtime/rpc/methods/notifications/notifications.ts",
+      "line": 137
+    },
+    {
+      "name": "notifications.unregisterPush",
+      "path": "src/main/runtime/rpc/methods/notifications/notifications.ts",
+      "line": 148
+    },
+    {
+      "name": "orcad.migration.stageCatalog",
+      "path": "src/main/runtime/rpc/methods/orcad/orcad-migration.ts",
+      "line": 16
+    },
+    {
+      "name": "orcad.migration.commitCatalog",
+      "path": "src/main/runtime/rpc/methods/orcad/orcad-migration.ts",
+      "line": 27
+    },
+    {
+      "name": "orcad.migration.stageSnapshotChunk",
+      "path": "src/main/runtime/rpc/methods/orcad/orcad-migration.ts",
+      "line": 39
+    },
+    {
+      "name": "orcad.migration.stageBlobChunk",
+      "path": "src/main/runtime/rpc/methods/orcad/orcad-migration.ts",
+      "line": 50
+    },
+    {
+      "name": "orcad.migration.abortCatalog",
+      "path": "src/main/runtime/rpc/methods/orcad/orcad-migration.ts",
+      "line": 59
+    },
+    {
+      "name": "orcad.migration.abortCatalogByReference",
+      "path": "src/main/runtime/rpc/methods/orcad/orcad-migration.ts",
+      "line": 71
+    },
+    {
+      "name": "orcad.migration.catalogState",
+      "path": "src/main/runtime/rpc/methods/orcad/orcad-migration.ts",
+      "line": 82
+    },
+    {
+      "name": "pairedServerAsks.introduce",
+      "path": "src/main/runtime/rpc/methods/paired-server-asks/paired-server-asks-methods.ts",
+      "line": 76
+    },
+    {
+      "name": "pairedServerAsks.list",
+      "path": "src/main/runtime/rpc/methods/paired-server-asks/paired-server-asks-methods.ts",
+      "line": 92
+    },
+    {
+      "name": "pairedServerAsks.decide",
+      "path": "src/main/runtime/rpc/methods/paired-server-asks/paired-server-asks-methods.ts",
+      "line": 131
+    },
+    {
+      "name": "pairedServerAsks.allowances",
+      "path": "src/main/runtime/rpc/methods/paired-server-asks/paired-server-asks-methods.ts",
+      "line": 140
+    },
+    {
+      "name": "pairedServerAsks.allow",
+      "path": "src/main/runtime/rpc/methods/paired-server-asks/paired-server-asks-methods.ts",
+      "line": 159
+    },
+    {
+      "name": "pairedServerAsks.disallow",
+      "path": "src/main/runtime/rpc/methods/paired-server-asks/paired-server-asks-methods.ts",
+      "line": 174
+    },
+    {
+      "name": "pairing.getEndpoints",
+      "path": "src/main/runtime/rpc/methods/pairing/pairing.ts",
+      "line": 60
+    },
+    {
+      "name": "pairing.provisionRelay",
+      "path": "src/main/runtime/rpc/methods/pairing/pairing.ts",
+      "line": 82
+    },
+    {
+      "name": "plugins.devHook",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-dev-emit.ts",
+      "line": 31
+    },
+    {
+      "name": "plugins.update",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-install-methods.ts",
+      "line": 99
+    },
+    {
+      "name": "plugins.uninstall",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-install-methods.ts",
+      "line": 117
+    },
+    {
+      "name": "plugins.catalogList",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-install-methods.ts",
+      "line": 146
+    },
+    {
+      "name": "plugins.catalogAdd",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-install-methods.ts",
+      "line": 155
+    },
+    {
+      "name": "plugins.catalogRemove",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-install-methods.ts",
+      "line": 164
+    },
+    {
+      "name": "plugins.shot",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-view.ts",
+      "line": 32
+    },
+    {
+      "name": "plugins.shotEditor",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-view.ts",
+      "line": 38
+    },
+    {
+      "name": "plugins.shotChrome",
+      "path": "src/main/runtime/rpc/methods/plugins/plugin-view.ts",
+      "line": 44
+    },
+    {
+      "name": "plugins.list",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 87
+    },
+    {
+      "name": "plugins.setEnabled",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 130
+    },
+    {
+      "name": "plugins.devUnload",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 178
+    },
+    {
+      "name": "plugins.devInspect",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 213
+    },
+    {
+      "name": "plugins.refresh",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 227
+    },
+    {
+      "name": "plugins.restart",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 238
+    },
+    {
+      "name": "plugins.getLogs",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 257
+    },
+    {
+      "name": "plugins.readPanelEntry",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 283
+    },
+    {
+      "name": "plugins.invokeCommand",
+      "path": "src/main/runtime/rpc/methods/plugins/plugins.ts",
+      "line": 299
+    },
+    {
+      "name": "preflight.installedAgents",
+      "path": "src/main/runtime/rpc/methods/preflight/preflight.ts",
+      "line": 42
+    },
+    {
+      "name": "preflight.check",
+      "path": "src/main/runtime/rpc/methods/preflight/preflight.ts",
+      "line": 48
+    },
+    {
+      "name": "preflight.detectAgents",
+      "path": "src/main/runtime/rpc/methods/preflight/preflight.ts",
+      "line": 54
+    },
+    {
+      "name": "preflight.detectRemoteAgents",
+      "path": "src/main/runtime/rpc/methods/preflight/preflight.ts",
+      "line": 70
+    },
+    {
+      "name": "preflight.detectRemoteWindowsTerminalCapabilities",
+      "path": "src/main/runtime/rpc/methods/preflight/preflight.ts",
+      "line": 77
+    },
+    {
+      "name": "preflight.refreshAgents",
+      "path": "src/main/runtime/rpc/methods/preflight/preflight.ts",
+      "line": 83
+    },
+    {
+      "name": "projectGroup.checkHooks",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 16
+    },
+    {
+      "name": "projectGroup.list",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 23
+    },
+    {
+      "name": "projectGroup.create",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 29
+    },
+    {
+      "name": "projectGroup.update",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 37
+    },
+    {
+      "name": "projectGroup.delete",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 45
+    },
+    {
+      "name": "projectGroup.updateMany",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 51
+    },
+    {
+      "name": "projectGroup.moveProject",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 59
+    },
+    {
+      "name": "projectGroup.scanNested",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 75
+    },
+    {
+      "name": "projectGroup.importNested",
+      "path": "src/main/runtime/rpc/methods/projects/project-group-rpc-methods.ts",
+      "line": 81
+    },
+    {
+      "name": "project.list",
+      "path": "src/main/runtime/rpc/methods/projects/project-runtime-rpc-methods.ts",
+      "line": 14
+    },
+    {
+      "name": "project.update",
+      "path": "src/main/runtime/rpc/methods/projects/project-runtime-rpc-methods.ts",
+      "line": 23
+    },
+    {
+      "name": "projectHostSetup.list",
+      "path": "src/main/runtime/rpc/methods/projects/project-runtime-rpc-methods.ts",
+      "line": 31
+    },
+    {
+      "name": "projectHostSetup.create",
+      "path": "src/main/runtime/rpc/methods/projects/project-runtime-rpc-methods.ts",
+      "line": 40
+    },
+    {
+      "name": "projectHostSetup.setupExistingFolder",
+      "path": "src/main/runtime/rpc/methods/projects/project-runtime-rpc-methods.ts",
+      "line": 48
+    },
+    {
+      "name": "projectHostSetup.clone",
+      "path": "src/main/runtime/rpc/methods/projects/project-runtime-rpc-methods.ts",
+      "line": 59
+    },
+    {
+      "name": "projectHostSetup.update",
+      "path": "src/main/runtime/rpc/methods/projects/project-runtime-rpc-methods.ts",
+      "line": 70
+    },
+    {
+      "name": "projectHostSetup.delete",
+      "path": "src/main/runtime/rpc/methods/projects/project-runtime-rpc-methods.ts",
+      "line": 81
+    },
+    {
+      "name": "repo.list",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 43
+    },
+    {
+      "name": "repo.sparsePresets",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 62
+    },
+    {
+      "name": "repo.saveSparsePreset",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 70
+    },
+    {
+      "name": "repo.removeSparsePreset",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 82
+    },
+    {
+      "name": "repo.add",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 91
+    },
+    {
+      "name": "repo.addRemote",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 103
+    },
+    {
+      "name": "repo.create",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 111
+    },
+    {
+      "name": "repo.defaultCreateParent",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 122
+    },
+    {
+      "name": "repo.gitAvailable",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 128
+    },
+    {
+      "name": "repo.clone",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 134
+    },
+    {
+      "name": "repo.checkCloneTarget",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 150
+    },
+    {
+      "name": "repo.show",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 156
+    },
+    {
+      "name": "repo.update",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 167
+    },
+    {
+      "name": "repo.setHidden",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 181
+    },
+    {
+      "name": "repo.rm",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 197
+    },
+    {
+      "name": "repo.reorder",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 203
+    },
+    {
+      "name": "repo.setBaseRef",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 209
+    },
+    {
+      "name": "repo.baseRefDefault",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 220
+    },
+    {
+      "name": "repo.searchRefs",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 226
+    },
+    {
+      "name": "repo.hooks",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 243
+    },
+    {
+      "name": "repo.hooksCheck",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 250
+    },
+    {
+      "name": "repo.setupScriptImports",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 260
+    },
+    {
+      "name": "repo.issueCommandRead",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 266
+    },
+    {
+      "name": "repo.issueCommandWrite",
+      "path": "src/main/runtime/rpc/methods/projects/repo.ts",
+      "line": 273
+    },
+    {
+      "name": "reference.list",
+      "path": "src/main/runtime/rpc/methods/reference/reference.ts",
+      "line": 9
+    },
+    {
+      "name": "reference.find",
+      "path": "src/main/runtime/rpc/methods/reference/reference.ts",
+      "line": 15
+    },
+    {
+      "name": "session.tabs.close",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-close-methods.ts",
+      "line": 15
+    },
+    {
+      "name": "session.tabs.closeLifecycle",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-close-methods.ts",
+      "line": 97
+    },
+    {
+      "name": "session.tabs.createTerminal",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-create-terminal-method.ts",
+      "line": 11
+    },
+    {
+      "name": "markdown.readTab",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-markdown-methods.ts",
+      "line": 9
+    },
+    {
+      "name": "markdown.saveTab",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-markdown-methods.ts",
+      "line": 16
+    },
+    {
+      "name": "session.tabs.activate",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-mutation-methods.ts",
+      "line": 24
+    },
+    {
+      "name": "session.tabs.move",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-mutation-methods.ts",
+      "line": 81
+    },
+    {
+      "name": "session.tabs.updatePaneLayout",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-mutation-methods.ts",
+      "line": 116
+    },
+    {
+      "name": "session.tabs.movePaneToNewTab",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-mutation-methods.ts",
+      "line": 139
+    },
+    {
+      "name": "session.tabs.setTabProps",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-mutation-methods.ts",
+      "line": 170
+    },
+    {
+      "name": "session.tabs.terminalShellChoices",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tab-shell-choice-methods.ts",
+      "line": 7
+    },
+    {
+      "name": "session.tabs.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tabs-unsubscribe.ts",
+      "line": 8
+    },
+    {
+      "name": "session.tabs.unsubscribeAll",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tabs-unsubscribe.ts",
+      "line": 36
+    },
+    {
+      "name": "session.tabs.list",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tabs.ts",
+      "line": 40
+    },
+    {
+      "name": "session.tabs.listAll",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tabs.ts",
+      "line": 71
+    },
+    {
+      "name": "session.tabs.subscribe",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tabs.ts",
+      "line": 84
+    },
+    {
+      "name": "session.tabs.subscribeAll",
+      "path": "src/main/runtime/rpc/methods/session-tabs/session-tabs.ts",
+      "line": 295
+    },
+    {
+      "name": "sidebarInputs.activityFacts",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 15
+    },
+    {
+      "name": "sidebarInputs.desktopFacts",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 22
+    },
+    {
+      "name": "sidebarInputs.pairedServerRows",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 32
+    },
+    {
+      "name": "sidebarInputs.workspaceRows",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 38
+    },
+    {
+      "name": "sidebarInputs.reviewFacts",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 49
+    },
+    {
+      "name": "sidebarInputs.temporal",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 56
+    },
+    {
+      "name": "sidebarInputs.read",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 63
+    },
+    {
+      "name": "sidebarSession.begin",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 95
+    },
+    {
+      "name": "sidebarInputs.workspaceCreations",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 104
+    },
+    {
+      "name": "sidebarInputs.reportView",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 111
+    },
+    {
+      "name": "ui.setCollapsed",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-inputs.ts",
+      "line": 132
+    },
+    {
+      "name": "sidebarInputs.repoIcons",
+      "path": "src/main/runtime/rpc/methods/sidebar-inputs/sidebar-repo-icons.ts",
+      "line": 7
+    },
+    {
+      "name": "skills.discover",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 103
+    },
+    {
+      "name": "skills.previewDelete",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 122
+    },
+    {
+      "name": "skills.delete",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 133
+    },
+    {
+      "name": "skills.planBundledOrca",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 145
+    },
+    {
+      "name": "skills.executeBundledOrca",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 151
+    },
+    {
+      "name": "skills.autoUpdateBundledOrca",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 157
+    },
+    {
+      "name": "skills.share",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 163
+    },
+    {
+      "name": "skills.install",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 214
+    },
+    {
+      "name": "skills.installBundle",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 234
+    },
+    {
+      "name": "skills.cancelInstall",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 241
+    },
+    {
+      "name": "skills.getInstallProgress",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 249
+    },
+    {
+      "name": "skills.previewInstall",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 258
+    },
+    {
+      "name": "skills.removeInstall",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 264
+    },
+    {
+      "name": "skills.listManagedInstalls",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 270
+    },
+    {
+      "name": "skills.beginUpload",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 276
+    },
+    {
+      "name": "skills.uploadChunk",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 282
+    },
+    {
+      "name": "skills.commitUpload",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 288
+    },
+    {
+      "name": "skills.cancelUpload",
+      "path": "src/main/runtime/rpc/methods/skills/skills.ts",
+      "line": 294
+    },
+    {
+      "name": "bitbucket.connect",
+      "path": "src/main/runtime/rpc/methods/source-control/bitbucket/bitbucket.ts",
+      "line": 13
+    },
+    {
+      "name": "bitbucket.disconnect",
+      "path": "src/main/runtime/rpc/methods/source-control/bitbucket/bitbucket.ts",
+      "line": 26
+    },
+    {
+      "name": "bitbucket.status",
+      "path": "src/main/runtime/rpc/methods/source-control/bitbucket/bitbucket.ts",
+      "line": 36
+    },
+    {
+      "name": "git.switchBranch",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-branch-methods.ts",
+      "line": 6
+    },
+    {
+      "name": "git.createBranch",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-action-methods.ts",
+      "line": 10
+    },
+    {
+      "name": "git.sequencerContinue",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-action-methods.ts",
+      "line": 17
+    },
+    {
+      "name": "git.sequencerAbort",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-action-methods.ts",
+      "line": 24
+    },
+    {
+      "name": "git.cherryPick",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-action-methods.ts",
+      "line": 33
+    },
+    {
+      "name": "git.revert",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-action-methods.ts",
+      "line": 40
+    },
+    {
+      "name": "git.generateCommitMessage",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-message-generation-methods.ts",
+      "line": 66
+    },
+    {
+      "name": "git.discoverCommitMessageModels",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-message-generation-methods.ts",
+      "line": 79
+    },
+    {
+      "name": "git.cancelGenerateCommitMessage",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-message-generation-methods.ts",
+      "line": 94
+    },
+    {
+      "name": "git.generatePullRequestFields",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-message-generation-methods.ts",
+      "line": 101
+    },
+    {
+      "name": "git.cancelGeneratePullRequestFields",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-commit-message-generation-methods.ts",
+      "line": 121
+    },
+    {
+      "name": "git.diff",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-diff-methods.ts",
+      "line": 23
+    },
+    {
+      "name": "git.branchDiff",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-diff-methods.ts",
+      "line": 37
+    },
+    {
+      "name": "git.commitDiff",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-diff-methods.ts",
+      "line": 50
+    },
+    {
+      "name": "git.blame",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-diff-methods.ts",
+      "line": 66
+    },
+    {
+      "name": "git.syncLocalBaseBranch",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-local-base-branch-sync-methods.ts",
+      "line": 22
+    },
+    {
+      "name": "git.localBaseBranchSyncStatus",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-local-base-branch-sync-methods.ts",
+      "line": 33
+    },
+    {
+      "name": "git.undoLocalBaseBranchSync",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-local-base-branch-sync-methods.ts",
+      "line": 42
+    },
+    {
+      "name": "git.submoduleStatus",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-status-methods.ts",
+      "line": 21
+    },
+    {
+      "name": "git.status",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-status-methods.ts",
+      "line": 37
+    },
+    {
+      "name": "git.atRiskLocalFiles",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-status-methods.ts",
+      "line": 77
+    },
+    {
+      "name": "git.conflictOperation",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git-status-methods.ts",
+      "line": 84
+    },
+    {
+      "name": "git.checkIgnored",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 35
+    },
+    {
+      "name": "git.refs",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 42
+    },
+    {
+      "name": "git.history",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 48
+    },
+    {
+      "name": "git.mutationInFlight",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 63
+    },
+    {
+      "name": "git.abortMerge",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 69
+    },
+    {
+      "name": "git.completeMerge",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 78
+    },
+    {
+      "name": "git.abortRebase",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 84
+    },
+    {
+      "name": "git.continueRebase",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 93
+    },
+    {
+      "name": "git.rebaseAutoStash",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 102
+    },
+    {
+      "name": "git.checkout",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 109
+    },
+    {
+      "name": "git.localBranches",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 116
+    },
+    {
+      "name": "git.branchCompare",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 124
+    },
+    {
+      "name": "git.commitCompare",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 131
+    },
+    {
+      "name": "git.upstreamStatus",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 138
+    },
+    {
+      "name": "git.fetch",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 147
+    },
+    {
+      "name": "git.forkSync",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 156
+    },
+    {
+      "name": "git.pull",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 163
+    },
+    {
+      "name": "git.fastForward",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 172
+    },
+    {
+      "name": "git.rebaseFromBase",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 181
+    },
+    {
+      "name": "git.push",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 188
+    },
+    {
+      "name": "git.commit",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 200
+    },
+    {
+      "name": "git.stage",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 208
+    },
+    {
+      "name": "git.bulkStage",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 215
+    },
+    {
+      "name": "git.resolveConflict",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 222
+    },
+    {
+      "name": "git.unstage",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 229
+    },
+    {
+      "name": "git.bulkUnstage",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 236
+    },
+    {
+      "name": "git.discard",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 243
+    },
+    {
+      "name": "git.bulkDiscard",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 250
+    },
+    {
+      "name": "git.remoteFileUrl",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 257
+    },
+    {
+      "name": "git.remoteCommitUrl",
+      "path": "src/main/runtime/rpc/methods/source-control/git/git.ts",
+      "line": 269
+    },
+    {
+      "name": "github.listBindableAccounts",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-account-binding-methods.ts",
+      "line": 9
+    },
+    {
+      "name": "github.validateAccountBinding",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-account-binding-methods.ts",
+      "line": 18
+    },
+    {
+      "name": "github.uploadAttachment",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-issue-methods.ts",
+      "line": 13
+    },
+    {
+      "name": "github.issue",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-issue-methods.ts",
+      "line": 24
+    },
+    {
+      "name": "github.createIssue",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-issue-methods.ts",
+      "line": 31
+    },
+    {
+      "name": "github.updateIssue",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-issue-methods.ts",
+      "line": 45
+    },
+    {
+      "name": "github.addIssueComment",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-issue-methods.ts",
+      "line": 57
+    },
+    {
+      "name": "github.project.listAccessible",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 22
+    },
+    {
+      "name": "github.project.listLabelsBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 28
+    },
+    {
+      "name": "github.project.listAssignableUsersBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 34
+    },
+    {
+      "name": "github.project.listIssueTypesBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 40
+    },
+    {
+      "name": "github.project.resolveRef",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 46
+    },
+    {
+      "name": "github.project.listViews",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 52
+    },
+    {
+      "name": "github.project.viewTable",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 58
+    },
+    {
+      "name": "github.project.workItemDetailsBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 64
+    },
+    {
+      "name": "github.project.updateItemField",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 70
+    },
+    {
+      "name": "github.project.clearItemField",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 76
+    },
+    {
+      "name": "github.project.updateIssueBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 82
+    },
+    {
+      "name": "github.project.updatePullRequestBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 88
+    },
+    {
+      "name": "github.project.updateIssueTypeBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 94
+    },
+    {
+      "name": "github.project.addIssueCommentBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 100
+    },
+    {
+      "name": "github.project.updateIssueCommentBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 106
+    },
+    {
+      "name": "github.project.deleteIssueCommentBySlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-project-methods.ts",
+      "line": 112
+    },
+    {
+      "name": "github.prForBranch",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 16
+    },
+    {
+      "name": "github.prChecks",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 37
+    },
+    {
+      "name": "github.prCheckDetails",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 48
+    },
+    {
+      "name": "github.rerunPRChecks",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 65
+    },
+    {
+      "name": "github.prComments",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 76
+    },
+    {
+      "name": "github.setPRCommentReaction",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 85
+    },
+    {
+      "name": "github.prFileContents",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 98
+    },
+    {
+      "name": "github.resolveReviewThread",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 113
+    },
+    {
+      "name": "github.setPRFileViewed",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-methods.ts",
+      "line": 125
+    },
+    {
+      "name": "github.updatePRTitle",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 18
+    },
+    {
+      "name": "github.updatePR",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 25
+    },
+    {
+      "name": "github.mergePR",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 37
+    },
+    {
+      "name": "github.setPRAutoMerge",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 50
+    },
+    {
+      "name": "github.updatePRState",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 63
+    },
+    {
+      "name": "github.markPRReadyForReview",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 70
+    },
+    {
+      "name": "github.markPRDraft",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 77
+    },
+    {
+      "name": "github.requestPRReviewers",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 84
+    },
+    {
+      "name": "github.removePRReviewers",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 96
+    },
+    {
+      "name": "github.addPRReviewComment",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 108
+    },
+    {
+      "name": "github.addPRReviewCommentReply",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-pull-request-update-methods.ts",
+      "line": 123
+    },
+    {
+      "name": "github.repoSlug",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 18
+    },
+    {
+      "name": "github.repoUpstream",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 24
+    },
+    {
+      "name": "github.rateLimit",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 30
+    },
+    {
+      "name": "github.listWorkItems",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 36
+    },
+    {
+      "name": "github.listIssues",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 49
+    },
+    {
+      "name": "github.countWorkItems",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 55
+    },
+    {
+      "name": "github.listLabels",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 61
+    },
+    {
+      "name": "github.listAssignableUsers",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 73
+    },
+    {
+      "name": "github.workItem",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 85
+    },
+    {
+      "name": "github.workItemByOwnerRepo",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 92
+    },
+    {
+      "name": "github.workItemDetails",
+      "path": "src/main/runtime/rpc/methods/source-control/github/github-repo-work-item-methods.ts",
+      "line": 109
+    },
+    {
+      "name": "gitlab.listMRs",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 29
+    },
+    {
+      "name": "gitlab.listWorkItems",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 43
+    },
+    {
+      "name": "gitlab.listIssues",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 56
+    },
+    {
+      "name": "gitlab.todos",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 71
+    },
+    {
+      "name": "gitlab.diagnoseAuth",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 77
+    },
+    {
+      "name": "gitlab.rateLimit",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 83
+    },
+    {
+      "name": "gitlab.listLabels",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 89
+    },
+    {
+      "name": "gitlab.listAssignableUsers",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 95
+    },
+    {
+      "name": "gitlab.createIssue",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 101
+    },
+    {
+      "name": "gitlab.updateIssue",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 108
+    },
+    {
+      "name": "gitlab.addIssueComment",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 115
+    },
+    {
+      "name": "gitlab.addMRComment",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 122
+    },
+    {
+      "name": "gitlab.addMRInlineComment",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 129
+    },
+    {
+      "name": "gitlab.resolveMRDiscussion",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 136
+    },
+    {
+      "name": "gitlab.jobTrace",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 149
+    },
+    {
+      "name": "gitlab.retryJob",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 162
+    },
+    {
+      "name": "gitlab.mergeMR",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 169
+    },
+    {
+      "name": "gitlab.updateMRState",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 176
+    },
+    {
+      "name": "gitlab.updateMR",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 183
+    },
+    {
+      "name": "gitlab.updateMRReviewers",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 190
+    },
+    {
+      "name": "gitlab.workItemDetails",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 202
+    },
+    {
+      "name": "gitlab.workItemByPath",
+      "path": "src/main/runtime/rpc/methods/source-control/gitlab/gitlab.ts",
+      "line": 216
+    },
+    {
+      "name": "hostedReview.forBranch",
+      "path": "src/main/runtime/rpc/methods/source-control/reviews/hosted-review.ts",
+      "line": 12
+    },
+    {
+      "name": "hostedReview.getCreationEligibility",
+      "path": "src/main/runtime/rpc/methods/source-control/reviews/hosted-review.ts",
+      "line": 37
+    },
+    {
+      "name": "hostedReview.create",
+      "path": "src/main/runtime/rpc/methods/source-control/reviews/hosted-review.ts",
+      "line": 64
+    },
+    {
+      "name": "hostedReview.createStacked",
+      "path": "src/main/runtime/rpc/methods/source-control/reviews/hosted-review.ts",
+      "line": 86
+    },
+    {
+      "name": "speech.models.list",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 15
+    },
+    {
+      "name": "speech.models.download",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 21
+    },
+    {
+      "name": "speech.models.delete",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 27
+    },
+    {
+      "name": "speech.dictation.setup",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 34
+    },
+    {
+      "name": "speech.dictation.start",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 49
+    },
+    {
+      "name": "speech.dictation.chunk",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 56
+    },
+    {
+      "name": "speech.dictation.finish",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 62
+    },
+    {
+      "name": "speech.dictation.cancel",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 69
+    },
+    {
+      "name": "speech.openAiKey.status",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 76
+    },
+    {
+      "name": "speech.openAiKey.set",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 82
+    },
+    {
+      "name": "speech.openAiKey.clear",
+      "path": "src/main/runtime/rpc/methods/speech/speech.ts",
+      "line": 88
+    },
+    {
+      "name": "ssh.getState",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 96
+    },
+    {
+      "name": "ssh.connect",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 104
+    },
+    {
+      "name": "ssh.listTargets",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 120
+    },
+    {
+      "name": "ssh.listTargetSummaries",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 127
+    },
+    {
+      "name": "ssh.listRemovedTargetLabels",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 134
+    },
+    {
+      "name": "ssh.listEditableTargets",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 141
+    },
+    {
+      "name": "ssh.addTarget",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 147
+    },
+    {
+      "name": "ssh.updateTarget",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 162
+    },
+    {
+      "name": "ssh.removeTarget",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 178
+    },
+    {
+      "name": "ssh.browseDir",
+      "path": "src/main/runtime/rpc/methods/ssh/ssh.ts",
+      "line": 187
+    },
+    {
+      "name": "agentSession.rewind",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 75
+    },
+    {
+      "name": "agentSession.conversationCommand",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 85
+    },
+    {
+      "name": "agentSession.createSupport",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 91
+    },
+    {
+      "name": "agentSession.create",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 97
+    },
+    {
+      "name": "agentSession.ensure",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 106
+    },
+    {
+      "name": "agentSession.send",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 112
+    },
+    {
+      "name": "agentSession.sleepWorkspace",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 122
+    },
+    {
+      "name": "agentSession.find",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 172
+    },
+    {
+      "name": "agentSession.history",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 188
+    },
+    {
+      "name": "agentSession.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/structured-agent-session.ts",
+      "line": 217
+    },
+    {
+      "name": "agentSessionAttachment.readTextChunk",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/attachments/structured-agent-session-attachments.ts",
+      "line": 35
+    },
+    {
+      "name": "agentSessionAttachment.uploadStart",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/attachments/structured-agent-session-attachments.ts",
+      "line": 44
+    },
+    {
+      "name": "agentSessionAttachment.uploadAppend",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/attachments/structured-agent-session-attachments.ts",
+      "line": 63
+    },
+    {
+      "name": "agentSessionAttachment.uploadCommit",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/attachments/structured-agent-session-attachments.ts",
+      "line": 72
+    },
+    {
+      "name": "agentSessionAttachment.uploadAbort",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/attachments/structured-agent-session-attachments.ts",
+      "line": 81
+    },
+    {
+      "name": "agentSessionAttachment.read",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/attachments/structured-agent-session-attachments.ts",
+      "line": 90
+    },
+    {
+      "name": "agentSession.readVisual",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/attachments/structured-agent-session-visual.ts",
+      "line": 17
+    },
+    {
+      "name": "agentSession.accountUsage",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-account-usage.ts",
+      "line": 85
+    },
+    {
+      "name": "agentSession.mcp",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-mcp.ts",
+      "line": 22
+    },
+    {
+      "name": "agentSession.continuationContext",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-options-read.ts",
+      "line": 36
+    },
+    {
+      "name": "agentSession.handoffStatus",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-options-read.ts",
+      "line": 43
+    },
+    {
+      "name": "agentSession.commands",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-options-read.ts",
+      "line": 50
+    },
+    {
+      "name": "agentSession.options",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-options-read.ts",
+      "line": 60
+    },
+    {
+      "name": "agentSession.modelCatalog",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-options-read.ts",
+      "line": 83
+    },
+    {
+      "name": "agentSession.cancelUsageLimitContinue",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/catalog/structured-agent-session-usage-limit-continue.ts",
+      "line": 7
+    },
+    {
+      "name": "agentSession.approveAutoReviewDenial",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-auto-review-approval.ts",
+      "line": 8
+    },
+    {
+      "name": "agentSession.currentRequests",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-current-requests.ts",
+      "line": 18
+    },
+    {
+      "name": "agentSession.hold",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-hold.ts",
+      "line": 17
+    },
+    {
+      "name": "agentSession.release",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-hold.ts",
+      "line": 26
+    },
+    {
+      "name": "agentSession.respondToApproval",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-prompt-response.ts",
+      "line": 20
+    },
+    {
+      "name": "agentSession.respondToQuestion",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-prompt-response.ts",
+      "line": 30
+    },
+    {
+      "name": "agentSession.setOption",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-prompt-response.ts",
+      "line": 40
+    },
+    {
+      "name": "agentSession.switchProvider",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-prompt-response.ts",
+      "line": 50
+    },
+    {
+      "name": "agentSession.queuedMessageUpdate",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-queued-methods.ts",
+      "line": 25
+    },
+    {
+      "name": "agentSession.queuedMessageEditHold",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-queued-methods.ts",
+      "line": 42
+    },
+    {
+      "name": "agentSession.queuedMessageSend",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-queued-methods.ts",
+      "line": 55
+    },
+    {
+      "name": "agentSession.queuedMessageDelete",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-queued-methods.ts",
+      "line": 62
+    },
+    {
+      "name": "agentSession.queuedMessageMove",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-queued-methods.ts",
+      "line": 69
+    },
+    {
+      "name": "agentSession.queuedMessagesResume",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-queued-methods.ts",
+      "line": 76
+    },
+    {
+      "name": "agentSession.regenerateName",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-regenerate-name.ts",
+      "line": 12
+    },
+    {
+      "name": "agentSession.rename",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-rename.ts",
+      "line": 13
+    },
+    {
+      "name": "agentSession.restartResumable",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-restart-resume.ts",
+      "line": 29
+    },
+    {
+      "name": "agentSession.reveal",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-reveal.ts",
+      "line": 35
+    },
+    {
+      "name": "agentSession.skipAsyncQuestions",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-skip-async-questions.ts",
+      "line": 7
+    },
+    {
+      "name": "agentSession.threadGoal",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/conversation/structured-agent-session-thread-goal.ts",
+      "line": 15
+    },
+    {
+      "name": "agentSession.conversationOutline",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/history/structured-agent-session-conversation-outline.ts",
+      "line": 12
+    },
+    {
+      "name": "agentSession.item",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/history/structured-agent-session-item.ts",
+      "line": 13
+    },
+    {
+      "name": "agentSession.sendRecorded",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/history/structured-agent-session-send-recorded.ts",
+      "line": 29
+    },
+    {
+      "name": "agentSession.earlierOperations",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/history/structured-agent-session-send-recorded.ts",
+      "line": 40
+    },
+    {
+      "name": "agentSession.liveTextShown",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/subscriptions/structured-agent-session-live-text-shown-method.ts",
+      "line": 11
+    },
+    {
+      "name": "agentSession.subscribeStatus",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/subscriptions/structured-agent-session-status-stream.ts",
+      "line": 48
+    },
+    {
+      "name": "agentSession.subscribe",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/subscriptions/structured-agent-session-subscribe-method.ts",
+      "line": 24
+    },
+    {
+      "name": "agentSession.acknowledgeAttention",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/subscriptions/structured-agent-session-turn-completion-stream.ts",
+      "line": 23
+    },
+    {
+      "name": "agentSession.subscribeTurnCompletions",
+      "path": "src/main/runtime/rpc/methods/structured-sessions/subscriptions/structured-agent-session-turn-completion-stream.ts",
+      "line": 46
+    },
+    {
+      "name": "terminal.ensureAgentSession",
+      "path": "src/main/runtime/rpc/methods/terminal/agent-session.ts",
+      "line": 45
+    },
+    {
+      "name": "terminal.createAgentSession",
+      "path": "src/main/runtime/rpc/methods/terminal/agent-session.ts",
+      "line": 56
+    },
+    {
+      "name": "session.readTerminalScrollback",
+      "path": "src/main/runtime/rpc/methods/terminal/session-terminal-scrollback.ts",
+      "line": 9
+    },
+    {
+      "name": "terminal.subscribeClaudeAgentViews",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-claude-agent-view-method.ts",
+      "line": 18
+    },
+    {
+      "name": "terminal.viewClaudeAgent",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-claude-agent-view-method.ts",
+      "line": 35
+    },
+    {
+      "name": "terminal.inferCodexQuestionSkip",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-codex-question-skip-method.ts",
+      "line": 9
+    },
+    {
+      "name": "terminalDaemon.limit",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-daemon.ts",
+      "line": 11
+    },
+    {
+      "name": "terminalDaemon.setLimit",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-daemon.ts",
+      "line": 17
+    },
+    {
+      "name": "terminalDaemon.severedStatus",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-daemon.ts",
+      "line": 23
+    },
+    {
+      "name": "terminalDaemon.restartSevered",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-daemon.ts",
+      "line": 36
+    },
+    {
+      "name": "terminal.wait",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 26
+    },
+    {
+      "name": "terminal.create",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 38
+    },
+    {
+      "name": "terminal.split",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 149
+    },
+    {
+      "name": "terminal.resizeForClient",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 190
+    },
+    {
+      "name": "terminal.focus",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 215
+    },
+    {
+      "name": "terminal.close",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 250
+    },
+    {
+      "name": "terminal.closeTab",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 264
+    },
+    {
+      "name": "agentTeams.tmuxCompat",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 278
+    },
+    {
+      "name": "agentTeams.prepareLaunch",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts",
+      "line": 286
+    },
+    {
+      "name": "terminal.multiplex",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-multiplex-method.ts",
+      "line": 22
+    },
+    {
+      "name": "terminal.adoptOrphans",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-orphan.ts",
+      "line": 6
+    },
+    {
+      "name": "terminal.list",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 26
+    },
+    {
+      "name": "terminal.resolveActive",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 58
+    },
+    {
+      "name": "terminal.resolvePane",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 69
+    },
+    {
+      "name": "terminal.recoverPane",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 93
+    },
+    {
+      "name": "terminal.show",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 105
+    },
+    {
+      "name": "terminal.read",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 122
+    },
+    {
+      "name": "terminal.inspectProcess",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 134
+    },
+    {
+      "name": "terminal.isRunningAgent",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 153
+    },
+    {
+      "name": "terminal.agentStatus",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 161
+    },
+    {
+      "name": "terminal.rename",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 169
+    },
+    {
+      "name": "terminal.setPaneTitle",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 177
+    },
+    {
+      "name": "terminal.clearBuffer",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 185
+    },
+    {
+      "name": "terminal.resetInputModes",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 193
+    },
+    {
+      "name": "terminal.readKittyFile",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-query-methods.ts",
+      "line": 201
+    },
+    {
+      "name": "terminal.openInputSession",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-send-input-sequence.ts",
+      "line": 34
+    },
+    {
+      "name": "terminal.send",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-send-method.ts",
+      "line": 48
+    },
+    {
+      "name": "terminal.subscribe",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-subscribe-method.ts",
+      "line": 16
+    },
+    {
+      "name": "terminal.setViewerColors",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewer-colors-method.ts",
+      "line": 12
+    },
+    {
+      "name": "terminal.setDisplayMode",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewport-methods.ts",
+      "line": 16
+    },
+    {
+      "name": "terminal.restoreFit",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewport-methods.ts",
+      "line": 38
+    },
+    {
+      "name": "terminal.getDisplayMode",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewport-methods.ts",
+      "line": 51
+    },
+    {
+      "name": "terminal.updateViewport",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewport-methods.ts",
+      "line": 62
+    },
+    {
+      "name": "terminal.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewport-methods.ts",
+      "line": 89
+    },
+    {
+      "name": "terminal.getAutoRestoreFit",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewport-methods.ts",
+      "line": 118
+    },
+    {
+      "name": "terminal.setAutoRestoreFit",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewport-methods.ts",
+      "line": 126
+    },
+    {
+      "name": "terminal.ackOutput",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-viewport-methods.ts",
+      "line": 134
+    },
+    {
+      "name": "terminal.stop",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-workspace-stop-methods.ts",
+      "line": 19
+    },
+    {
+      "name": "terminal.closeAll",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-workspace-stop-methods.ts",
+      "line": 25
+    },
+    {
+      "name": "terminal.sleep",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-workspace-stop-methods.ts",
+      "line": 38
+    },
+    {
+      "name": "terminal.stopExact",
+      "path": "src/main/runtime/rpc/methods/terminal/terminal-workspace-stop-methods.ts",
+      "line": 51
+    },
+    {
+      "name": "updater.getStatus",
+      "path": "src/main/runtime/rpc/methods/updater/updater.ts",
+      "line": 16
+    },
+    {
+      "name": "updater.check",
+      "path": "src/main/runtime/rpc/methods/updater/updater.ts",
+      "line": 22
+    },
+    {
+      "name": "updater.download",
+      "path": "src/main/runtime/rpc/methods/updater/updater.ts",
+      "line": 28
+    },
+    {
+      "name": "updater.install",
+      "path": "src/main/runtime/rpc/methods/updater/updater.ts",
+      "line": 34
+    },
+    {
+      "name": "updater.restartImpact",
+      "path": "src/main/runtime/rpc/methods/updater/updater.ts",
+      "line": 41
+    },
+    {
+      "name": "layout.subscribe",
+      "path": "src/main/runtime/rpc/methods/workspace-layout/workspace-layout.ts",
+      "line": 28
+    },
+    {
+      "name": "layout.unsubscribe",
+      "path": "src/main/runtime/rpc/methods/workspace-layout/workspace-layout.ts",
+      "line": 75
+    },
+    {
+      "name": "layout.getRemoteSnapshots",
+      "path": "src/main/runtime/rpc/methods/workspace-layout/workspace-layout.ts",
+      "line": 84
+    },
+    {
+      "name": "layout.apply",
+      "path": "src/main/runtime/rpc/methods/workspace-layout/workspace-layout.ts",
+      "line": 102
+    },
+    {
+      "name": "layout.reopenHeldPanes",
+      "path": "src/main/runtime/rpc/methods/workspace-layout/workspace-layout.ts",
+      "line": 114
+    },
+    {
+      "name": "layout.startWslHeldPanes",
+      "path": "src/main/runtime/rpc/methods/workspace-layout/workspace-layout.ts",
+      "line": 121
+    },
+    {
+      "name": "layout.reportView",
+      "path": "src/main/runtime/rpc/methods/workspace-layout/workspace-layout.ts",
+      "line": 131
+    },
+    {
+      "name": "network.portForward",
+      "path": "src/main/runtime/rpc/methods/workspace-ports/network-port-forward.ts",
+      "line": 42
+    },
+    {
+      "name": "workspacePorts.scan",
+      "path": "src/main/runtime/rpc/methods/workspace-ports/workspace-ports.ts",
+      "line": 13
+    },
+    {
+      "name": "workspacePorts.kill",
+      "path": "src/main/runtime/rpc/methods/workspace-ports/workspace-ports.ts",
+      "line": 19
+    },
+    {
+      "name": "workspacePorts.probePage",
+      "path": "src/main/runtime/rpc/methods/workspace-ports/workspace-ports.ts",
+      "line": 30
+    },
+    {
+      "name": "workspacePorts.scanHost",
+      "path": "src/main/runtime/rpc/methods/workspace-ports/workspace-ports.ts",
+      "line": 36
+    },
+    {
+      "name": "workspacePorts.killHost",
+      "path": "src/main/runtime/rpc/methods/workspace-ports/workspace-ports.ts",
+      "line": 42
+    },
+    {
+      "name": "agentActivity.setRead",
+      "path": "src/main/runtime/rpc/methods/workspaces/agent-activity-methods.ts",
+      "line": 91
+    },
+    {
+      "name": "agentActivity.clear",
+      "path": "src/main/runtime/rpc/methods/workspaces/agent-activity-methods.ts",
+      "line": 116
+    },
+    {
+      "name": "folderWorkspace.list",
+      "path": "src/main/runtime/rpc/methods/workspaces/folder-workspace.ts",
+      "line": 15
+    },
+    {
+      "name": "folderWorkspace.show",
+      "path": "src/main/runtime/rpc/methods/workspaces/folder-workspace.ts",
+      "line": 23
+    },
+    {
+      "name": "folderWorkspace.create",
+      "path": "src/main/runtime/rpc/methods/workspaces/folder-workspace.ts",
+      "line": 31
+    },
+    {
+      "name": "folderWorkspace.update",
+      "path": "src/main/runtime/rpc/methods/workspaces/folder-workspace.ts",
+      "line": 45
+    },
+    {
+      "name": "folderWorkspace.delete",
+      "path": "src/main/runtime/rpc/methods/workspaces/folder-workspace.ts",
+      "line": 57
+    },
+    {
+      "name": "folderWorkspace.getPathStatus",
+      "path": "src/main/runtime/rpc/methods/workspaces/folder-workspace.ts",
+      "line": 70
+    },
+    {
+      "name": "workspaceCleanup.preview",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-runner-methods.ts",
+      "line": 59
+    },
+    {
+      "name": "workspaceCleanup.runNow",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-runner-methods.ts",
+      "line": 66
+    },
+    {
+      "name": "workspaceCleanup.report",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-runner-methods.ts",
+      "line": 73
+    },
+    {
+      "name": "workspaceCleanup.codexHistoryDiskUsage",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-runner-methods.ts",
+      "line": 79
+    },
+    {
+      "name": "workspaceCleanup.releaseCodexHistoryDiskUsage",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-runner-methods.ts",
+      "line": 85
+    },
+    {
+      "name": "workspaceCleanup.reportUnsavedEditors",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-runner-methods.ts",
+      "line": 94
+    },
+    {
+      "name": "workspaceCleanup.scan",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-scan-method.ts",
+      "line": 14
+    },
+    {
+      "name": "workspaceCleanup.scanStream",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-scan-method.ts",
+      "line": 29
+    },
+    {
+      "name": "workspaceCleanup.getCachedScan",
+      "path": "src/main/runtime/rpc/methods/workspaces/workspace-cleanup-scan-method.ts",
+      "line": 88
+    },
+    {
+      "name": "worktree.archive",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-archive-methods.ts",
+      "line": 15
+    },
+    {
+      "name": "worktree.restore",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-archive-methods.ts",
+      "line": 30
+    },
+    {
+      "name": "worktree.ps",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-catalog-methods.ts",
+      "line": 26
+    },
+    {
+      "name": "worktree.list",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-catalog-methods.ts",
+      "line": 71
+    },
+    {
+      "name": "worktree.listRetiredNames",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-catalog-methods.ts",
+      "line": 88
+    },
+    {
+      "name": "worktree.detectedList",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-catalog-methods.ts",
+      "line": 94
+    },
+    {
+      "name": "worktree.adoptProvisionedRoot",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-provisioned-root-method.ts",
+      "line": 6
+    },
+    {
+      "name": "worktree.set",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-set-method.ts",
+      "line": 7
+    },
+    {
+      "name": "worktree.show",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-show-method.ts",
+      "line": 5
+    },
+    {
+      "name": "worktree.sleep",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree-sleep-method.ts",
+      "line": 5
+    },
+    {
+      "name": "worktree.teardownMissingTerminals",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 48
+    },
+    {
+      "name": "worktree.runApprovedSetup",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 59
+    },
+    {
+      "name": "worktree.lineageList",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 68
+    },
+    {
+      "name": "worktree.resolveCallerParent",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 81
+    },
+    {
+      "name": "worktree.activate",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 93
+    },
+    {
+      "name": "worktree.create",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 110
+    },
+    {
+      "name": "worktree.prefetchCreateBase",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 165
+    },
+    {
+      "name": "worktree.persistSortOrder",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 178
+    },
+    {
+      "name": "worktree.resolvePrBase",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 185
+    },
+    {
+      "name": "worktree.resolveMrBase",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 199
+    },
+    {
+      "name": "worktree.rm",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 213
+    },
+    {
+      "name": "worktree.previewNestedRemoval",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 271
+    },
+    {
+      "name": "worktree.forceDeleteBranch",
+      "path": "src/main/runtime/rpc/methods/workspaces/worktree.ts",
+      "line": 281
+    }
+  ]
+}

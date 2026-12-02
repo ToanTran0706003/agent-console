@@ -1,0 +1,156 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-antigravity.ts",
+      "line": 44
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-claude-codex.ts",
+      "line": 31
+    },
+    {
+      "name": "fastMode",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-claude-codex.ts",
+      "line": 87
+    },
+    {
+      "name": "fable",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-claude-codex.ts",
+      "line": 106
+    },
+    {
+      "name": "opus",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-claude-codex.ts",
+      "line": 112
+    },
+    {
+      "name": "sonnet",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-claude-codex.ts",
+      "line": 118
+    },
+    {
+      "name": "haiku",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-claude-codex.ts",
+      "line": 125
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-claude-codex.ts",
+      "line": 172
+    },
+    {
+      "name": "serviceTier",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-claude-codex.ts",
+      "line": 200
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-codebuddy.ts",
+      "line": 5
+    },
+    {
+      "name": "default-model",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-codebuddy.ts",
+      "line": 39
+    },
+    {
+      "name": "fast-model",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-codebuddy.ts",
+      "line": 40
+    },
+    {
+      "name": "balanced-model",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-codebuddy.ts",
+      "line": 41
+    },
+    {
+      "name": "primary-model",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-codebuddy.ts",
+      "line": 42
+    },
+    {
+      "name": "deep-model",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-codebuddy.ts",
+      "line": 43
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-cursor.ts",
+      "line": 34
+    },
+    {
+      "name": "fastMode",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-cursor.ts",
+      "line": 55
+    },
+    {
+      "name": "thinking",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-cursor.ts",
+      "line": 63
+    },
+    {
+      "name": "auto",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-cursor.ts",
+      "line": 82
+    },
+    {
+      "name": "claude-opus-4-8",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-cursor.ts",
+      "line": 89
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-grok.ts",
+      "line": 22
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-muse.ts",
+      "line": 6
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-omp.ts",
+      "line": 16
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/catalog-providers/agent-session-option-catalog-pi.ts",
+      "line": 37
+    },
+    {
+      "name": "grok",
+      "path": "src/shared/agent-session/options/model-catalog/agent-model-probe-spec.ts",
+      "line": 18
+    },
+    {
+      "name": "omp",
+      "path": "src/shared/agent-session/options/model-catalog/agent-model-probe-spec.ts",
+      "line": 32
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/model-catalog/structured-agent-session-discovered-model.ts",
+      "line": 28
+    },
+    {
+      "name": "fastMode",
+      "path": "src/shared/agent-session/options/model-catalog/structured-agent-session-discovered-model.ts",
+      "line": 43
+    },
+    {
+      "name": "serviceTier",
+      "path": "src/shared/agent-session/options/model-catalog/structured-agent-session-discovered-model.ts",
+      "line": 61
+    },
+    {
+      "name": "effort",
+      "path": "src/shared/agent-session/options/model-catalog/structured-agent-session-unlisted-effort.ts",
+      "line": 49
+    }
+  ]
+}

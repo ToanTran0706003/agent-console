@@ -1,0 +1,29 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "methods": "Check existence and line bounds for pinned report anchors and semantic candidate source fields. No code execution.",
+  "report_references": 421,
+  "candidate_count": 118,
+  "candidate_sid_counts": {
+    "S01": 4,
+    "S02": 4,
+    "S03": 13,
+    "S04": 9,
+    "S05": 6,
+    "S06": 6,
+    "S07": 9,
+    "S08": 10,
+    "S09": 8,
+    "S10": 9,
+    "S11": 5,
+    "S12": 4,
+    "S13": 10,
+    "S14": 5,
+    "S16": 4,
+    "S17": 5,
+    "S18": 7
+  },
+  "unique_source_paths": 209,
+  "mermaid_blocks": 3,
+  "issues": []
+}

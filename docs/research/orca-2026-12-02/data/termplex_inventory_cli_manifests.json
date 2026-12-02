@@ -1,0 +1,61 @@
+{
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "method": "git ls-tree pinned + regex of tracked clean UTF-8 checkout, source:line captured. Candidate categories include syntax or comments and require manual reachability review.",
+  "category": "cli_manifests",
+  "count": 13,
+  "rows": [
+    {
+      "path": "crates/ac-core/Cargo.toml",
+      "line": 2
+    },
+    {
+      "path": "crates/ac-core/Cargo.toml",
+      "line": 7
+    },
+    {
+      "path": "crates/ac-core/Cargo.toml",
+      "line": 8
+    },
+    {
+      "path": "crates/ac-core/Cargo.toml",
+      "line": 9
+    },
+    {
+      "path": "package.json",
+      "line": 5
+    },
+    {
+      "path": "package.json",
+      "line": 6
+    },
+    {
+      "path": "package.json",
+      "line": 7
+    },
+    {
+      "path": "src-tauri/Cargo.toml",
+      "line": 2
+    },
+    {
+      "path": "ui/package.json",
+      "line": 6
+    },
+    {
+      "path": "ui/package.json",
+      "line": 7
+    },
+    {
+      "path": "ui/package.json",
+      "line": 8
+    },
+    {
+      "path": "ui/package.json",
+      "line": 9
+    },
+    {
+      "path": "ui/package.json",
+      "line": 10
+    }
+  ]
+}

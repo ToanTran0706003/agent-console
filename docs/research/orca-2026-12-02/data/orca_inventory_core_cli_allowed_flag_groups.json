@@ -1,0 +1,2221 @@
+{
+  "ORCA_SHA": "5c723d9c7a6fa450a5903b1e208f5f2cf89199fe",
+  "TERMPLEX_SHA": "6343fa613ba896f1443e2416b857a119e5cc92f1",
+  "items": [
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/account.ts",
+      "line": 11
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/account.ts",
+      "line": 34
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/account.ts",
+      "line": 46
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/account.ts",
+      "line": 64
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 24
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 36
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 53
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/agent-conversations.ts",
+      "line": 69
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/agent-hooks.ts",
+      "line": 9
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/agent-hooks.ts",
+      "line": 15
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/agent-hooks.ts",
+      "line": 22
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/agent-hooks.ts",
+      "line": 29
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/agent-launch.ts",
+      "line": 11
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/agent-launch.ts",
+      "line": 39
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 11
+    },
+    {
+      "name": "CLOUD_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 11
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 19
+    },
+    {
+      "name": "CLOUD_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 19
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 27
+    },
+    {
+      "name": "CLOUD_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 27
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 34
+    },
+    {
+      "name": "CLOUD_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 34
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 42
+    },
+    {
+      "name": "CLOUD_FLAGS",
+      "path": "src/cli/specs/artifacts.ts",
+      "line": 42
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/auth.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/auth.ts",
+      "line": 22
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/auth.ts",
+      "line": 30
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 31
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 38
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 48
+    },
+    {
+      "name": "AUTOMATION_PRECHECK_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 63
+    },
+    {
+      "name": "AUTOMATION_TARGET_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 64
+    },
+    {
+      "name": "AUTOMATION_SCHEDULE_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 65
+    },
+    {
+      "name": "AUTOMATION_STATE_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 66
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 106
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 137
+    },
+    {
+      "name": "AUTOMATION_PRECHECK_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 151
+    },
+    {
+      "name": "AUTOMATION_TARGET_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 152
+    },
+    {
+      "name": "AUTOMATION_SCHEDULE_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 153
+    },
+    {
+      "name": "AUTOMATION_STATE_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 154
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 180
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 193
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 201
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 217
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/automations.ts",
+      "line": 230
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-composio.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-composio.ts",
+      "line": 22
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 15
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 26
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 39
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 51
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 63
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 73
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 84
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-google-setup.ts",
+      "line": 93
+    },
+    {
+      "name": "WRITE_FLAGS",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 22
+    },
+    {
+      "name": "WRITE_FLAGS",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 50
+    },
+    {
+      "name": "WRITE_FLAGS",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 87
+    },
+    {
+      "name": "WRITE_FLAGS",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 101
+    },
+    {
+      "name": "WRITE_FLAGS",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 110
+    },
+    {
+      "name": "WRITE_FLAGS",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 119
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 135
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot-items.ts",
+      "line": 156
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 20
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 44
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 56
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 68
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 83
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 93
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 104
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 115
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 145
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 156
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 164
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 176
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 186
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 196
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 205
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 216
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 223
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 236
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 244
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/bot.ts",
+      "line": 256
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 19
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 29
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 37
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 55
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 62
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 69
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 75
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 81
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 87
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 93
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 99
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 105
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 111
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 117
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 123
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 129
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 135
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 141
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 147
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 153
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 160
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 167
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 173
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 180
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 186
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 192
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 198
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 204
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 212
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 218
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 224
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 230
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 236
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 242
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 248
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 255
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 261
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 267
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 274
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 280
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-advanced.ts",
+      "line": 286
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 12
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 18
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 25
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 34
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 54
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 63
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 70
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 77
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 83
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 89
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 95
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 101
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 107
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 113
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 121
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 139
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 145
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 151
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 157
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 163
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 169
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 175
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 181
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 187
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 193
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 199
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 205
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 214
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 220
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 226
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 232
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 239
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 249
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 255
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 262
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 268
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 274
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 280
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 286
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 293
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/browser-basic.ts",
+      "line": 299
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/chat.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 26
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 32
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 38
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 44
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 56
+    },
+    {
+      "name": "COMPUTER_OBSERVE_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 63
+    },
+    {
+      "name": "COMPUTER_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 71
+    },
+    {
+      "name": "COMPUTER_WINDOW_TARGET_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 72
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 90
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 104
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 111
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 119
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 133
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 140
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 147
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 154
+    },
+    {
+      "name": "COMPUTER_ACTION_FLAGS",
+      "path": "src/cli/specs/computer.ts",
+      "line": 161
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 17
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 28
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 39
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 51
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 58
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 64
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 75
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 94
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 114
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 126
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 135
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 142
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 169
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 176
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 186
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 208
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 220
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/core.ts",
+      "line": 233
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/diagnostics.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 15
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 21
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 28
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 35
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 42
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 49
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 56
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 64
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 71
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 79
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 85
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 92
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 101
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 115
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/emulator.ts",
+      "line": 121
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/environment.ts",
+      "line": 10
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/environment.ts",
+      "line": 21
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/environment.ts",
+      "line": 40
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/environment.ts",
+      "line": 55
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/environment.ts",
+      "line": 62
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/environment.ts",
+      "line": 71
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/environment.ts",
+      "line": 78
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/file.ts",
+      "line": 11
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/file.ts",
+      "line": 30
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/file.ts",
+      "line": 48
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 14
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 32
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 51
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 71
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-read.ts",
+      "line": 80
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 20
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 53
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 66
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 78
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 94
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 107
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 144
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 183
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 199
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google-write.ts",
+      "line": 210
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google.ts",
+      "line": 14
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google.ts",
+      "line": 26
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google.ts",
+      "line": 39
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google.ts",
+      "line": 51
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google.ts",
+      "line": 69
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google.ts",
+      "line": 81
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/google.ts",
+      "line": 94
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/introspection.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 11
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 18
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 27
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 34
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 47
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 70
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 77
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 84
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 93
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 101
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 110
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 121
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 129
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 137
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 152
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 160
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 168
+    },
+    {
+      "name": "SITE_FLAGS",
+      "path": "src/cli/specs/jira.ts",
+      "line": 177
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear-mcp.ts",
+      "line": 11
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear-mcp.ts",
+      "line": 48
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear-mcp.ts",
+      "line": 87
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear-mcp.ts",
+      "line": 101
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 11
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 28
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 52
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 60
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 67
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 74
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 81
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 89
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 100
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 107
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 119
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 127
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 136
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 144
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 152
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 160
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 169
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 177
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 186
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 195
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 204
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 214
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 235
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 252
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 264
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/linear.ts",
+      "line": 277
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 14
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 22
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 36
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 44
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 60
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 75
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/managed-server.ts",
+      "line": 90
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/mcp.ts",
+      "line": 9
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/mcp.ts",
+      "line": 18
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/mcp.ts",
+      "line": 27
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-gate-specs.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-gate-specs.ts",
+      "line": 18
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-gate-specs.ts",
+      "line": 26
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 11
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 71
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 82
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 96
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 113
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 126
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 139
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 148
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 164
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 180
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration-worker-specs.ts",
+      "line": 188
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 16
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 28
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 38
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 45
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 51
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 58
+    },
+    {
+      "name": "ORCHESTRATION_SEND_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 58
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 96
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 123
+    },
+    {
+      "name": "REPLY_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 123
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 134
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 147
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 165
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 177
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 203
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 219
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 232
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 241
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 265
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 283
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/orchestration.ts",
+      "line": 295
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/pair.ts",
+      "line": 12
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-dev-request.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-dev-request.ts",
+      "line": 26
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 22
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 44
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 63
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 74
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 85
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-install.ts",
+      "line": 103
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-view.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin-view.ts",
+      "line": 31
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 17
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 42
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 56
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 72
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 86
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 99
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 112
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 132
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 142
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 151
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 164
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 175
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 186
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 197
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 211
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 236
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 253
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 265
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 277
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/plugin.ts",
+      "line": 296
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/ports.ts",
+      "line": 9
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/profile-state.ts",
+      "line": 9
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/profile-state.ts",
+      "line": 19
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/project.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/project.ts",
+      "line": 16
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/project.ts",
+      "line": 36
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/project.ts",
+      "line": 54
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/project.ts",
+      "line": 79
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/project.ts",
+      "line": 106
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/project.ts",
+      "line": 132
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/reference.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/reference.ts",
+      "line": 16
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/reference.ts",
+      "line": 34
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/reference.ts",
+      "line": 48
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/repo.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/repo.ts",
+      "line": 15
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/repo.ts",
+      "line": 26
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/repo.ts",
+      "line": 33
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/repo.ts",
+      "line": 48
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/repo.ts",
+      "line": 60
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/repo.ts",
+      "line": 67
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/repo.ts",
+      "line": 73
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/search.ts",
+      "line": 12
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/serve.ts",
+      "line": 11
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/serve.ts",
+      "line": 61
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/serve.ts",
+      "line": 73
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/serve.ts",
+      "line": 87
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/serve.ts",
+      "line": 113
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/serve.ts",
+      "line": 123
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/skills.ts",
+      "line": 18
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/skills.ts",
+      "line": 31
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/skills.ts",
+      "line": 48
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/skills.ts",
+      "line": 60
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/skills.ts",
+      "line": 82
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/skills.ts",
+      "line": 113
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 27
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 40
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 49
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 62
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 81
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 94
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 106
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 118
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 131
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 144
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 156
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/slack.ts",
+      "line": 173
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/speech.ts",
+      "line": 9
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/speech.ts",
+      "line": 16
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/speech.ts",
+      "line": 30
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/terminal-close.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/terminal-daemon.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/terminal-daemon.ts",
+      "line": 23
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/terminal-send.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/terminal-set-pane-title.ts",
+      "line": 8
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/vm-env.ts",
+      "line": 9
+    },
+    {
+      "name": "LOCAL_COMMAND_FLAGS",
+      "path": "src/cli/specs/vm.ts",
+      "line": 10
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/webhooks.ts",
+      "line": 15
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/webhooks.ts",
+      "line": 23
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/webhooks.ts",
+      "line": 31
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/webhooks.ts",
+      "line": 41
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/workspace-cleanup.ts",
+      "line": 12
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/workspace-cleanup.ts",
+      "line": 24
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/workspace-cleanup.ts",
+      "line": 36
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/worktree-create.ts",
+      "line": 11
+    },
+    {
+      "name": "GLOBAL_FLAGS",
+      "path": "src/cli/specs/worktree-set.ts",
+      "line": 10
+    }
+  ]
+}

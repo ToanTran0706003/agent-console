@@ -1,0 +1,3439 @@
+[
+  {
+    "url": "https://orca.dev/docs",
+    "title": "What is Orca?",
+    "description": "'A 60-second pitch: who Orca is for and when to reach for it.'",
+    "sid": [
+      "S01",
+      "S02",
+      "S03",
+      "S04",
+      "S06",
+      "S07",
+      "S10",
+      "S13",
+      "S15",
+      "S17",
+      "S18",
+      "S27"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/index.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/index.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "When to use Orca",
+      "Who it's for",
+      "What Orca is not"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Site docs được kiểm tra qua CI",
+        "sid": "S20",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/.github/workflows/docs.yml#L1"
+      },
+      {
+        "name": "Docs runbook dev và security policy",
+        "sid": "S27",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/.github/CONTRIBUTING.md#L38"
+      },
+      {
+        "name": "Docs searchable từ app site",
+        "sid": "S27",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/src/app/docs/[[...slug]]/page.tsx#L56"
+      },
+      {
+        "name": "Sitemap công khai sinh từ docs source",
+        "sid": "S27",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/src/app/docs/sitemap.ts#L6"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:25.000221+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/install"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/activity",
+    "title": "Agents feed",
+    "description": "Threaded feed of agent completions, blocking states, response previews, and worktree creation events across every worktree.",
+    "sid": [
+      "S12"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/activity.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/activity.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "What shows up",
+      "Interplay with notifications",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ssh"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:25.001258+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/notifications",
+      "https://orca.dev/docs/recipes/parallel-agents",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ssh"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/antigravity",
+    "title": "Antigravity CLI setup",
+    "description": "Install, find, and launch Google's agy CLI, including custom install paths, WSL, and remote hosts.",
+    "sid": [
+      "S04",
+      "S14"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/antigravity.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/antigravity.mdx",
+    "public_status": "HTTP 404",
+    "sitemap": false,
+    "sidebar": false,
+    "readme": false,
+    "headings": [
+      "Check the CLI first",
+      "Keep it up to date",
+      "Find it in Orca",
+      "WSL and remote hosts",
+      "API-key authentication in WSL",
+      "Troubleshooting"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/supported"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_inlinks": []
+  },
+  {
+    "url": "https://orca.dev/docs/agents/antigravity-accounts",
+    "title": "Antigravity accounts",
+    "description": "Save several agy logins and switch between them.",
+    "sid": [
+      "S04",
+      "S14"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/antigravity-accounts.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/antigravity-accounts.mdx",
+    "public_status": "HTTP 404",
+    "sitemap": false,
+    "sidebar": false,
+    "readme": false,
+    "headings": [
+      "Save accounts",
+      "Switch accounts",
+      "Concurrency limits",
+      "Antigravity chats",
+      "Where accounts live"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/antigravity",
+      "https://orca.dev/docs/agents/codex-hot-swap",
+      "https://orca.dev/docs/agents/supported",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_inlinks": []
+  },
+  {
+    "url": "https://orca.dev/docs/agents/claude-code",
+    "title": "Claude Code in Orca",
+    "description": null,
+    "sid": [
+      "S04",
+      "S05",
+      "S07",
+      "S08"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/claude-code.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/claude-code.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Setup",
+      "Launching",
+      "Usage & rate limits",
+      "Account hot-swap",
+      "Subagents and teams",
+      "Hooks & memory"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:25.001740+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/glm-agent",
+      "https://orca.dev/docs/agents/supported"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/codex",
+    "title": "Codex in Orca",
+    "description": null,
+    "sid": [
+      "S04",
+      "S05",
+      "S07",
+      "S08"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/codex.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/codex.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Setup",
+      "Launching",
+      "Account hot-swap",
+      "System default vs extra accounts",
+      "Wrapper scripts that set `CODEX_HOME`",
+      "Nested Task subagents",
+      "Hand off to another agent",
+      "Restart chip",
+      "Usage & rate limits",
+      "Codex on Windows (WSL)"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Handoff session qua snapshot đúng host",
+        "sid": "S16",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/ai-vault/ai-vault-handoff.ts#L16"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:25.002069+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/cursor-cli",
+      "https://orca.dev/docs/agents/glm-agent",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/troubleshooting"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/codex-hot-swap",
+    "title": "Hot-swap Codex accounts",
+    "description": null,
+    "sid": [
+      "S04",
+      "S14"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/codex-hot-swap.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/codex-hot-swap.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Add accounts",
+      "Swap accounts",
+      "Running accounts side by side",
+      "System default",
+      "When config edits seem ignored",
+      "Rules & gotchas",
+      "Other providers"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/antigravity-accounts",
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/codex",
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/agents/session-history",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:25.002145+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/codex",
+      "https://orca.dev/docs/agents/cursor-cli",
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/agents/session-history",
+      "https://orca.dev/docs/model/agents-sessions"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/cursor-cli",
+    "title": "Cursor CLI in Orca",
+    "description": null,
+    "sid": [
+      "S04"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/cursor-cli.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/cursor-cli.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Setup",
+      "Launching",
+      "Model selection"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:25.002640+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/codex",
+      "https://orca.dev/docs/agents/codex-hot-swap",
+      "https://orca.dev/docs/agents/native-chat"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/glm-agent",
+    "title": "How to use GLM-5.2 in Orca ADE",
+    "description": "Configure Claude Code and other CLI agent harnesses to run GLM-5.2 inside Orca worktrees.",
+    "sid": [
+      "S04"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/glm-agent.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/glm-agent.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Claude Code",
+      "OpenCode, Cline, Kilo Code, Roo Code, and Droid",
+      "OpenClaw"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:25.803644+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/codex"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/hermes",
+    "title": "Hermes Agent setup",
+    "description": "Install Hermes Agent, sign it in, and use it in Orca's Chat view, with its permission modes, gateway, and known limits.",
+    "sid": [
+      "S04"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/hermes.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/hermes.mdx",
+    "public_status": "HTTP 404",
+    "sitemap": false,
+    "sidebar": false,
+    "readme": false,
+    "headings": [
+      "Install and sign in",
+      "Use it in Chat",
+      "The Hermes gateway",
+      "Remote hosts",
+      "Known limits"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_inlinks": []
+  },
+  {
+    "url": "https://orca.dev/docs/agents/hibernation",
+    "title": "Agent hibernation",
+    "description": "Let Orca pause idle background agent terminals and auto-resume them when you return to them.",
+    "sid": [
+      "S05",
+      "S09",
+      "S21"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/hibernation.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/hibernation.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "What gets hibernated",
+      "Tuning the idle window",
+      "Finding sleeping worktrees",
+      "Resuming",
+      "Limitations",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Agent hibernation theo trạng thái pane và host",
+        "sid": "S05",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/lib/agent-session/hibernation/agent-hibernation-coordinator.ts#L268"
+      },
+      {
+        "name": "Sleep workspace ở runtime",
+        "sid": "S05",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/workspaces/sleep/workspace-sleep-execution.ts#L184"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:26.331069+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/session-history",
+      "https://orca.dev/docs/agents/usage-tracking",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/hooks-memory",
+    "title": "Agent hooks & memory",
+    "description": null,
+    "sid": [
+      "S09",
+      "S16"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/hooks-memory.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/hooks-memory.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Per-repo hooks",
+      "Worktree setup hooks",
+      "Memory files",
+      "Agent status hooks",
+      "Surviving a restart"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/session-history"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:26.519028+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/session-history",
+      "https://orca.dev/docs/agents/usage-tracking",
+      "https://orca.dev/docs/review/diff-viewer"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/mcp-servers",
+    "title": "MCP servers",
+    "description": "Add an MCP server once in Orca, sign in once, and every agent on that computer or server can use it.",
+    "sid": [
+      "S04",
+      "S08",
+      "S17"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/mcp-servers.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/mcp-servers.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "One list per host",
+      "Add a server",
+      "Sign in once",
+      "Choose agents and workspaces",
+      "Servers already in your agents",
+      "In a repository and for bots",
+      "Problems",
+      "Related"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Chat nhận MCP tool config từng lần launch",
+        "sid": "S07",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/mcp-servers/session-mcp-launch.ts#L83"
+      },
+      {
+        "name": "Chia sẻ một stdio MCP process",
+        "sid": "S21",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/mcp-servers/shared-process/shared-mcp-processes.ts#L105"
+      },
+      {
+        "name": "Bot opt-in dùng host MCP",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/mcp-servers/bot-host-mcp-access.ts#L10"
+      },
+      {
+        "name": "MCP servers theo execution host",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/mcp-servers/mcp-host-list.ts#L151"
+      },
+      {
+        "name": "MCP sign-in theo host",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/mcp-servers/mcp-host-list-sign-in.ts#L24"
+      },
+      {
+        "name": "Migrate MCP config agent kèm backup",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/mcp-servers/agent-configs/agent-mcp-import.ts#L251"
+      },
+      {
+        "name": "Contribute MCP servers từ plugin",
+        "sid": "S26",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/mcp-servers/mcp-plugin-server-sync.ts#L183"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:27.228650+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/agents/session-history",
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/native-chat",
+    "title": "Chat UI (native chat)",
+    "description": "Open supported agents in structured chat and continue conversations in chat or the terminal.",
+    "sid": [
+      "S07",
+      "S08"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/native-chat.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/native-chat.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Choose chat or terminal",
+      "Continue a conversation in chat or the terminal",
+      "Switch an existing terminal-backed chat",
+      "Composer",
+      "Questions from the agent",
+      "Availability"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/antigravity-accounts",
+      "https://orca.dev/docs/agents/hermes",
+      "https://orca.dev/docs/agents/mcp-servers",
+      "https://orca.dev/docs/mobile",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Chat và terminal dùng route switching",
+        "sid": "S07",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/components/native-chat/pane/actions/NativeChatPaneMenuItems.tsx#L20"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:27.572991+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/codex-hot-swap",
+      "https://orca.dev/docs/agents/cursor-cli",
+      "https://orca.dev/docs/agents/mcp-servers",
+      "https://orca.dev/docs/agents/session-history",
+      "https://orca.dev/docs/cli/orchestration",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/notifications",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/session-history",
+    "title": "Agent session history",
+    "description": "Browse and resume past Claude, Codex, Cursor, Antigravity, and other agent sessions from Orca's right sidebar.",
+    "sid": [
+      "S05",
+      "S09"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/session-history.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/session-history.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Open the panel",
+      "Scope",
+      "View options",
+      "Resume a session",
+      "Where the transcripts come from",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/hibernation"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:27.862151+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/agents/mcp-servers",
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/model/worktrees"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/supported",
+    "title": "Supported agents",
+    "description": "Every agent Orca ships with out of the box.",
+    "sid": [
+      "S04",
+      "S08"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/supported.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/supported.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Permissions default",
+      "ZCode: pick a CLI that ships the TUI"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/first-session"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Agent catalog bản địa hóa theo platform",
+        "sid": "S04",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/lib/agent-catalog/agent-catalog.ts#L24"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:28.346635+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/cli/orchestration",
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/model/quick-open",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/agents/usage-tracking",
+    "title": "Usage & rate-limit tracking",
+    "description": null,
+    "sid": [
+      "S04",
+      "S14"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/agents/usage-tracking.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/agents/usage-tracking.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "What's shown",
+      "How it works",
+      "Claude usage polling",
+      "Multi-account accounting",
+      "Usage roster",
+      "Mobile",
+      "Estimated cost (Stats)"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/codex",
+      "https://orca.dev/docs/github-errors",
+      "https://orca.dev/docs/mobile"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Usage và hạn mức provider",
+        "sid": "S14",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/backend/usage-service.ts#L88"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:28.880831+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/codex",
+      "https://orca.dev/docs/agents/cursor-cli",
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/agents/hooks-memory",
+      "https://orca.dev/docs/github-errors"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/android-apk",
+    "title": "Install Orca Mobile on Android",
+    "description": "Download and install Orca Mobile on Android.",
+    "sid": [],
+    "in_scope": false,
+    "read_status": "NGOÀI PHẠM VI",
+    "read_basis": "index only",
+    "pinned_path": "docs/site/content/docs/android-apk.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/android-apk.mdx",
+    "public_status": "Listed in live sitemap + sidebar",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [],
+    "pinned_inlinks": [],
+    "implementation_status": "NGOÀI PHẠM VI",
+    "implementation_anchors": [],
+    "public_inlinks": [
+      "https://orca.dev/docs/notifications"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/bots",
+    "title": "Bots quickstart — Orca Docs",
+    "description": null,
+    "sid": [
+      "S08",
+      "S12",
+      "S16",
+      "S24"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "live article, full text",
+    "pinned_path": null,
+    "pinned_url": null,
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Bot dọn memory bằng nhiệm vụ định kỳ",
+        "sid": "S16",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-memory-tidy-up-runtime.ts#L102"
+      },
+      {
+        "name": "Bot memory history và undo",
+        "sid": "S16",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-memory-history.ts#L130"
+      },
+      {
+        "name": "Bot Look around",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-look-around-runtime.ts#L37"
+      },
+      {
+        "name": "Bot groups và group home",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-group-membership.ts#L38"
+      },
+      {
+        "name": "Bot items và trạng thái cần người",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-items-store.ts#L21"
+      },
+      {
+        "name": "Bot registry và lưu config trên host",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-controller-store.ts#L23"
+      },
+      {
+        "name": "Bot take-over",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-take-over.ts#L21"
+      },
+      {
+        "name": "Bot templates",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-template-create.ts#L78"
+      },
+      {
+        "name": "Bot định danh và Home chat",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-create.ts#L13"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:29.170194+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/bots/connectors",
+      "https://orca.dev/docs/bots/use-cases",
+      "https://orca.dev/docs/browser/profiles"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/bots/connectors",
+    "title": "Bot connectors — Orca Docs",
+    "description": null,
+    "sid": [
+      "S08",
+      "S19",
+      "S24",
+      "S25"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "live article, full text",
+    "pinned_path": null,
+    "pinned_url": null,
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Gửi lại run bot với claim chống lặp",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-run-send-again.ts#L97"
+      },
+      {
+        "name": "Webhook host ledger, reconcile và recovery",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/webhooks/webhook-host-service.ts#L83"
+      },
+      {
+        "name": "Webhook trigger và quản lý key",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/webhooks.ts#L30"
+      },
+      {
+        "name": "Bot GitHub connector",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-github.ts#L13"
+      },
+      {
+        "name": "Bot Linear connector",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-linear.ts#L13"
+      },
+      {
+        "name": "Bot Slack connector",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-slack.ts#L99"
+      },
+      {
+        "name": "Catalog MCP của bot cho Vercel, Sentry và Notion",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/shared/bots/bot-mcp-apps.ts#L118"
+      },
+      {
+        "name": "Composio connector và trigger",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-composio-events.ts#L21"
+      },
+      {
+        "name": "Google app trigger trên bot host",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/google/google-trigger-runtime.ts#L24"
+      },
+      {
+        "name": "Orca Cloud connector poll từ host",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/connector-cloud/connector-poll-client.ts#L37"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:29.271015+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/mcp-servers",
+      "https://orca.dev/docs/bots",
+      "https://orca.dev/docs/bots/import",
+      "https://orca.dev/docs/bots/security",
+      "https://orca.dev/docs/bots/use-cases"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/bots/import",
+    "title": "Import a bot — Orca Docs",
+    "description": null,
+    "sid": [
+      "S08",
+      "S16",
+      "S24",
+      "S25"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "live article, full text",
+    "pinned_path": null,
+    "pinned_url": null,
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Bot import plan trước khi áp dụng",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-import.ts#L68"
+      },
+      {
+        "name": "Import bot từ thư mục hoặc nguồn được nhận diện",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-import-sources.ts#L166"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:29.333465+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/bots",
+      "https://orca.dev/docs/bots/connectors",
+      "https://orca.dev/docs/bots/security"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/bots/security",
+    "title": "Bot security — Orca Docs",
+    "description": null,
+    "sid": [
+      "S08",
+      "S19",
+      "S24",
+      "S25"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "live article, full text",
+    "pinned_path": null,
+    "pinned_url": null,
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "SOUL.md và MEMORY.md của bot",
+        "sid": "S16",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/bot-home.ts#L196"
+      },
+      {
+        "name": "Bot access gate và yêu cầu cấp quyền",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/bots-access.ts#L13"
+      },
+      {
+        "name": "Bot share preview và create",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/bots/sharing/bot-share-create.ts#L60"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:29.419606+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/bots",
+      "https://orca.dev/docs/bots/connectors",
+      "https://orca.dev/docs/bots/import",
+      "https://orca.dev/docs/bots/use-cases",
+      "https://orca.dev/docs/terminal"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/bots/use-cases",
+    "title": "Bot use cases — Orca Docs",
+    "description": null,
+    "sid": [
+      "S08",
+      "S13",
+      "S16",
+      "S24",
+      "S25"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "live article, full text",
+    "pinned_path": null,
+    "pinned_url": null,
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:29.861433+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/bots",
+      "https://orca.dev/docs/bots/connectors",
+      "https://orca.dev/docs/bots/import",
+      "https://orca.dev/docs/bots/security"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/browser/design-mode",
+    "title": "Design Mode",
+    "description": null,
+    "sid": [
+      "S11",
+      "S15",
+      "S17"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/browser/design-mode.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/browser/design-mode.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Turn it on",
+      "Drop into chat",
+      "Use the result"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/recipes/design-mode-fix"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:31.170222+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/browser/profiles",
+      "https://orca.dev/docs/recipes/design-mode-fix"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/browser/overview",
+    "title": "Per-worktree browser",
+    "description": null,
+    "sid": [
+      "S15",
+      "S17"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/browser/overview.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/browser/overview.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Controls",
+      "Worktree scoping",
+      "Remote workspaces",
+      "Link routing",
+      "Downloads",
+      "Share as artifact",
+      "Viewport-size emulation",
+      "Automation",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/terminal"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:31.516910+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/browser/design-mode",
+      "https://orca.dev/docs/editing/file-explorer",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/terminal"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/browser/profiles",
+    "title": "Browser-use profiles",
+    "description": null,
+    "sid": [
+      "S15",
+      "S19"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/browser/profiles.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/browser/profiles.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Create a profile",
+      "Browser identity",
+      "Cookie import and Google sign-in",
+      "Use a profile",
+      "Isolation"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:31.953943+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/bots",
+      "https://orca.dev/docs/browser/design-mode",
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/cli/automations",
+    "title": "Scheduled automations",
+    "description": null,
+    "sid": [
+      "S17",
+      "S24"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/cli/automations.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/cli/automations.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Create a safe first automation",
+      "Choose where runs happen",
+      "Precheck before a scheduled run",
+      "Project host / setup targets",
+      "Manage automations across hosts",
+      "Missed-run grace",
+      "Reuse an existing automation session",
+      "Extra agent arguments",
+      "Review and enable",
+      "Run on demand",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/cli/overview"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Automation run history và cancel",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/automations/automations.ts#L175"
+      },
+      {
+        "name": "Bot automation wiring với hàng đợi và timers",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/automations/bot-automation-service-wiring.ts#L17"
+      },
+      {
+        "name": "Parser lịch cron và RRULE",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/shared/automations/scheduling/automation-schedule-parsing.ts#L204"
+      },
+      {
+        "name": "Precheck lịch automation với giới hạn thời gian",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/automations/dispatch/automation-launch-runner.ts#L66"
+      },
+      {
+        "name": "Reuse chat cho các lượt automation",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/automations/launch/automation-chat-session-reuse.ts#L17"
+      },
+      {
+        "name": "Scheduled automations trên runtime",
+        "sid": "S24",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/automations/automation-service.ts#L53"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:32.553753+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/bots",
+      "https://orca.dev/docs/cli/computer-use",
+      "https://orca.dev/docs/cli/orchestration",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/migrate-from-conductor"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/cli/computer-use",
+    "title": "Computer use",
+    "description": "Drive local desktop apps from an agent via accessibility trees, screenshots, and safe UI actions.",
+    "sid": [
+      "S17",
+      "S19"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/cli/computer-use.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/cli/computer-use.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "First-time setup",
+      "Snapshot → act → snapshot",
+      "Waiting for the app",
+      "Multi-window apps",
+      "Selecting an app",
+      "Starting an app",
+      "Available actions",
+      "Sensitive input",
+      "Screenshots",
+      "Use it from an agent",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/cli/skills"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "CLI computer use",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/computer/computer.ts#L34"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:32.902444+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/cli/automations",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/cli/worktree-checkpoints"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/cli/orchestration",
+    "title": "Orchestration",
+    "description": "Coordinate agents with Runs, tasks, supervised workers, messages, and decision gates.",
+    "sid": [
+      "S13",
+      "S17"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/cli/orchestration.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/cli/orchestration.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Output",
+      "Core model",
+      "Preferred supervised loop",
+      "or new worktree:",
+      "optional per-worker model / effort (Claude, Codex, Cursor, Antigravity, Grok, Muse, Pi; not with --terminal):",
+      "After an accepted worker_done: reuse the same terminal for a follow-up Dispatch, or release it",
+      "(archives inspectable output, then closes only that coordinator-owned agent terminal):",
+      "Keep a worker open after it finishes (or start it with worker-start --keep-open):",
+      "retry placement is explicit — --retry-of does not inherit --on/worktree:",
+      "Federated workers (optional)",
+      "Low-level dispatch (custom topology)",
+      "Messaging notes",
+      "Worker contract",
+      "Decision gates",
+      "Recovery",
+      "When a worker ends",
+      "Choosing the right command",
+      "Full guide"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/cli/skills"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Coordinator khởi chạy worker qua orchestration RPC",
+        "sid": "S13",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/orchestration/worker/worker-start-method.ts#L43"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:33.327801+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/agents/supported",
+      "https://orca.dev/docs/cli/automations",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/cli/skills"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/cli/overview",
+    "title": "Orca CLI overview",
+    "description": "Use the Orca CLI to script Orca from a terminal, manage worktrees, control agent terminals, automate the built-in browser, and install agent skills.",
+    "sid": [
+      "S13",
+      "S17",
+      "S18"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/cli/overview.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/cli/overview.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "headless / no Settings UI:",
+      "Install & verify",
+      "Worktree commands",
+      "Terminal commands",
+      "File commands",
+      "Browser profiles",
+      "Scheduled automations",
+      "Artifacts",
+      "Browser automation",
+      "Mobile emulator"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/cli/automations",
+      "https://orca.dev/docs/cli/computer-use",
+      "https://orca.dev/docs/cli/skills"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "CLI browser control và snapshot",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/browser/browser-core.ts#L46"
+      },
+      {
+        "name": "Orca CLI local và paired runtime",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/cli/runtime/client.ts#L59"
+      },
+      {
+        "name": "Terminal wait theo trạng thái CLI",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/terminal/terminal-lifecycle-methods.ts#L26"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:33.524697+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/cli/automations",
+      "https://orca.dev/docs/cli/computer-use",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/terminal"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/cli/reference",
+    "title": "Orca CLI reference",
+    "description": "Commands, selectors, and agent-friendly patterns for driving Orca from a shell.",
+    "sid": [
+      "S02",
+      "S03",
+      "S05",
+      "S06",
+      "S07",
+      "S10",
+      "S13",
+      "S17",
+      "S18",
+      "S24"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/cli/reference.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/cli/reference.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Verify the runtime",
+      "Selectors",
+      "Choose a host",
+      "Runtime commands",
+      "Repos",
+      "Worktrees",
+      "Workspace cleanup",
+      "Ports",
+      "References",
+      "Terminals",
+      "Installed agents",
+      "Agents by ID",
+      "Chats",
+      "Files",
+      "Built-in browser",
+      "Desktop computer use",
+      "Mobile emulator",
+      "Linear",
+      "Connect",
+      "PowerShell",
+      "Read",
+      "MCP-style write",
+      "Create or update (omit id/--current to create; requires --team and --title on create)",
+      "Field helpers (still valid)",
+      "Skills (local, no runtime required)",
+      "Account (host-local runtime)",
+      "Artifacts",
+      "Automations, environments, and hooks",
+      "Agent habits"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/editing/markdown",
+      "https://orca.dev/docs/install",
+      "https://orca.dev/docs/model/orca-yaml",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/review/linear",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Workspace cleanup preview, run và report",
+        "sid": "S03",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/workspaces/workspace-cleanup-runner-methods.ts#L57"
+      },
+      {
+        "name": "Bulk terminal close được host xác nhận",
+        "sid": "S06",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/terminal/terminal-workspace-stop-methods.ts#L17"
+      },
+      {
+        "name": "Agent list/show/read/send/wait qua RPC",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/agent-conversations/agent-conversation-methods.ts#L30"
+      },
+      {
+        "name": "CLI command registry và exit codes",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/cli/index.ts#L52"
+      },
+      {
+        "name": "CLI exit code theo loại thất bại",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/cli/output/cli-exit-code.ts#L10"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:34.074069+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/session-history",
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/cli/orchestration",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/editing/markdown",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/review/linear",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ssh"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/cli/skills",
+    "title": "Orca skills registry & MCP",
+    "description": "Install Orca agent skills with npx skills add. Hybrid stubs stay thin; orca skills get serves the version-matched guide. Orca updates its own skills without npx.",
+    "sid": [
+      "S13",
+      "S16",
+      "S17"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/cli/skills.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/cli/skills.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Installable Orca skills",
+      "Hybrid stubs vs the live guide",
+      "Keep skills up to date",
+      "Install and delete from the Skills page",
+      "Share private skills between hosts",
+      "orca-cli",
+      "orchestration",
+      "orca-computer-use",
+      "orca-linear",
+      "orca-emulator",
+      "orca-emulator-android",
+      "orca-per-workspace-env",
+      "orca-plugin-authoring",
+      "Discovery sources",
+      "Add your own skills",
+      "MCP servers"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/cli/automations",
+      "https://orca.dev/docs/cli/computer-use",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Skill package transaction và preview",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/skills/install/skill-install-transaction.ts#L129"
+      },
+      {
+        "name": "CLI scaffold và kiểm panel plugin",
+        "sid": "S26",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/cli/plugins/authoring/plugin-authoring.ts#L81"
+      },
+      {
+        "name": "Chia sẻ skill package có review",
+        "sid": "S26",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/skills/sharing/skill-share-preparation.ts#L67"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:34.839695+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/cli/automations",
+      "https://orca.dev/docs/cli/computer-use",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/cli/worktree-checkpoints",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/cli/worktree-checkpoints",
+    "title": "Worktree checkpoints",
+    "description": null,
+    "sid": [
+      "S03",
+      "S16",
+      "S17"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/cli/worktree-checkpoints.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/cli/worktree-checkpoints.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "The pattern",
+      "Card status (optional)",
+      "Good checkpoint moments",
+      "Format",
+      "Reading before writing"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/cli/reference"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:35.310779+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/hooks-memory",
+      "https://orca.dev/docs/cli/computer-use",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/cli/skills"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/editing/file-explorer",
+    "title": "File explorer & external drag-drop",
+    "description": null,
+    "sid": [
+      "S02",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/editing/file-explorer.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/editing/file-explorer.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "External drag-drop",
+      "Git status",
+      "Download (SSH / remote)",
+      "Search a folder",
+      "Next steps"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:35.733207+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/editing/viewers"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/editing/markdown",
+    "title": "Rich markdown editor",
+    "description": null,
+    "sid": [
+      "S07",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/editing/markdown.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/editing/markdown.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Slash menu",
+      "Internal links",
+      "Search",
+      "Review annotations",
+      "Front matter",
+      "Tables",
+      "Table of contents",
+      "Share as artifact"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Artifact publishing theo nguồn tài liệu",
+        "sid": "S17",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/artifacts/artifact-publisher.ts#L82"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:36.440025+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/editing/monaco",
+      "https://orca.dev/docs/editing/viewers",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/editing/monaco",
+    "title": "Monaco editor & autosave",
+    "description": null,
+    "sid": [
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/editing/monaco.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/editing/monaco.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Autosave",
+      "Final newline",
+      "Line endings",
+      "Multi-cursor, go-to, find",
+      "Changes view mode",
+      "Word wrap",
+      "Minimap",
+      "Custom editor font",
+      "Language support"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/editing/file-explorer"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:37.256914+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/editing/file-explorer",
+      "https://orca.dev/docs/editing/markdown",
+      "https://orca.dev/docs/review/jira",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/editing/viewers",
+    "title": "HTML, Mermaid, PDF & image viewers",
+    "description": null,
+    "sid": [
+      "S07",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/editing/viewers.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/editing/viewers.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "HTML",
+      "Mermaid",
+      "PDF",
+      "Images",
+      "CSV / TSV",
+      "Jupyter notebooks"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/terminal"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Mở HTML preview từ editor",
+        "sid": "S15",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/components/editor/panel/open-editor-html-preview.ts#L15"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:38.284253+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/editing/file-explorer",
+      "https://orca.dev/docs/editing/markdown",
+      "https://orca.dev/docs/terminal"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/first-session",
+    "title": "Your first 3-agent session",
+    "description": "From empty app to three agents running in parallel in under five minutes.",
+    "sid": [
+      "S02",
+      "S03",
+      "S04",
+      "S06",
+      "S07",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/first-session.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/first-session.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "1. Add a repository",
+      "2. Create a worktree",
+      "3. Pick an agent",
+      "4. Race three agents on the same task",
+      "5. Watch all three agents",
+      "6. Pick a winner, review the diff, ship it"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/ways-to-run"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:38.582096+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/install",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/ways-to-run"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/github-errors",
+    "title": "Troubleshooting GitHub errors",
+    "description": "Diagnose rate limits, auth failures, and other GitHub CLI errors in Orca PR checks, Tasks, and Source Control.",
+    "sid": [
+      "S10",
+      "S23",
+      "S25"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/github-errors.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/github-errors.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Quick triage",
+      "Rate limits (most common)",
+      "Buckets Orca cares about",
+      "Why Settings can look “OK” while the PR panel is blocked",
+      "Confirm a rate limit from a terminal",
+      "Probe (does not consume quota; can look healthier than reality)",
+      "Real REST call — PR refresh, check runs, PR files, and comments depend on this",
+      "Real GraphQL call — PR details, PR lists, merges, and issue close/reopen depend on this",
+      "What usually burns the quota",
+      "What to do",
+      "Authentication problems",
+      "Check status",
+      "Common footguns",
+      "Permission and repository errors",
+      "Network and GitHub outages",
+      "GitHub CLI missing",
+      "How Orca behaves when GitHub fails",
+      "Check GitHub API Budget in Orca",
+      "Still stuck?",
+      "Related"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/review/github",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/troubleshooting"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:39.151024+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/review/github",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/troubleshooting"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/install",
+    "title": "Install",
+    "description": "Download Orca for macOS, Windows, or Linux, and opt into RC builds.",
+    "sid": [
+      "S22",
+      "S23"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/install.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/install.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Download",
+      "Homebrew (macOS)",
+      "First launch",
+      "Updates",
+      "Platform notes",
+      "macOS",
+      "Windows",
+      "Linux"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Release cắt và đóng gói đa nền tảng",
+        "sid": "S22",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/.github/workflows/release-cut.yml#L1"
+      },
+      {
+        "name": "Windows SignPath release policy",
+        "sid": "S22",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/.github/workflows/release-cut.yml#L1202"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:41.929804+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/managed-configuration",
+    "title": "Managed Configuration (MDM)",
+    "description": "Configure Orca Desktop, orcad, and the Orca CLI via OS-level managed policies on macOS, Windows, and Linux.",
+    "sid": [
+      "S19",
+      "S23"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/managed-configuration.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/managed-configuration.mdx",
+    "public_status": "HTTP 404",
+    "sitemap": false,
+    "sidebar": false,
+    "readme": false,
+    "headings": [
+      "Policy locations",
+      "Configuration keys",
+      "Security model",
+      "Deploying with Orca Cloud"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Fail closed khi managed policy sai định dạng",
+        "sid": "S19",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/orca-profiles/managed-policy/managed-policy-state.ts#L40"
+      },
+      {
+        "name": "Managed policy theo hệ điều hành",
+        "sid": "S19",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/orca-profiles/managed-policy/managed-policy-reader.ts#L291"
+      }
+    ],
+    "public_inlinks": []
+  },
+  {
+    "url": "https://orca.dev/docs/migrate-from-conductor",
+    "title": "Migrate from Conductor — Orca Docs",
+    "description": null,
+    "sid": [
+      "S02",
+      "S03",
+      "S07",
+      "S09",
+      "S23"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "live article, full text",
+    "pinned_path": null,
+    "pinned_url": null,
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Hiển thị worktree ngoài Orca",
+        "sid": "S02",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/worktrees/listing/register-worktree-catalog-handlers.ts#L6"
+      },
+      {
+        "name": "Import script setup Conductor",
+        "sid": "S03",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/shared/workspace-setup/setup-script-import-conductor.ts#L10"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:42.028843+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/model/worktrees"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/mobile",
+    "title": "Mobile companion",
+    "description": "Pair the Orca mobile app to your desktop to monitor agents and unstick worktrees from your phone.",
+    "sid": [],
+    "in_scope": false,
+    "read_status": "NGOÀI PHẠM VI",
+    "read_basis": "index only",
+    "pinned_path": "docs/site/content/docs/mobile.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/mobile.mdx",
+    "public_status": "Listed in live sitemap + sidebar",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/agents/usage-tracking",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/terminal",
+      "https://orca.dev/docs/ways-to-run"
+    ],
+    "implementation_status": "NGOÀI PHẠM VI",
+    "implementation_anchors": [],
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/agents/usage-tracking",
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/terminal",
+      "https://orca.dev/docs/ways-to-run"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/model/agents-sessions",
+    "title": "Agents & sessions",
+    "description": "State dots, restart chips, and the lifecycle of an agent session.",
+    "sid": [
+      "S03",
+      "S04",
+      "S05",
+      "S06",
+      "S19"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/model/agents-sessions.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/model/agents-sessions.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "State indicators",
+      "Agent dashboard",
+      "Columns",
+      "Open as",
+      "Search and filters",
+      "Cards",
+      "Launch defaults",
+      "Restart chip",
+      "Session lifecycle"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/activity",
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/codex",
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/model/session-restore",
+      "https://orca.dev/docs/recipes/parallel-agents",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Tạo agent session gắn terminal qua RPC",
+        "sid": "S05",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/runtime/rpc/methods/terminal/agent-session.ts#L56"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:42.649757+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/activity",
+      "https://orca.dev/docs/agents/claude-code",
+      "https://orca.dev/docs/agents/codex",
+      "https://orca.dev/docs/model/session-restore",
+      "https://orca.dev/docs/model/tabs-panes-splits",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/model/orca-yaml",
+    "title": "orca.yaml & .worktreeinclude",
+    "description": "Local worktree setup, terminal defaults, shared directories, and copied files.",
+    "sid": [
+      "S03",
+      "S06",
+      "S16",
+      "S23"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/model/orca-yaml.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/model/orca-yaml.mdx",
+    "public_status": "HTTP 404",
+    "sitemap": false,
+    "sidebar": false,
+    "readme": false,
+    "headings": [
+      "Example",
+      "Accepted keys and defaults",
+      "Parse failures and limits",
+      "Which checkout supplies the configuration?",
+      "Setup, archive, and command selection",
+      "Terminal defaults and issue commands",
+      "Sharing versus copying ignored paths",
+      ".worktreeinclude format and copy budget",
+      ".worktreeinclude",
+      "When configuration appears to do nothing"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/model/worktrees"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Approval cho lệnh repository hook",
+        "sid": "S08",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/hooks/register-worktree-hook-check-handler.ts#L16"
+      }
+    ],
+    "public_inlinks": []
+  },
+  {
+    "url": "https://orca.dev/docs/model/quick-open",
+    "title": "Quick Open & Jump Palette",
+    "description": "Cmd-J scoped jump across worktrees, recents, and tabs.",
+    "sid": [
+      "S02",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/model/quick-open.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/model/quick-open.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Quick Open (Cmd-P)",
+      "New-tab omnibox",
+      "Worktree Jump Palette (Cmd-J)"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Jump Palette theo worktree và tab",
+        "sid": "S15",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/components/worktree-jump/WorktreeJumpPalette.tsx#L9"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:42.970648+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/supported",
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/model/session-restore",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/model/session-restore",
+    "title": "Session restore",
+    "description": "Quit Orca, reopen it, and pick up exactly where you left off — worktrees, splits, scrollback, focused tab.",
+    "sid": [
+      "S05",
+      "S06",
+      "S09"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/model/session-restore.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/model/session-restore.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "What gets restored",
+      "What doesn't get restored",
+      "When restore runs",
+      "Next steps"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Đọc terminal checkpoint durable",
+        "sid": "S09",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/daemon/history/restoration/terminal-history-checkpoint-reader.ts#L15"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:43.408860+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/model/quick-open"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/model/tabs-panes-splits",
+    "title": "Tabs, panes & split layouts",
+    "description": "Drag-to-split panes, tab groups, and pinned boundaries.",
+    "sid": [
+      "S06",
+      "S07",
+      "S09",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/model/tabs-panes-splits.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/model/tabs-panes-splits.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Tabs",
+      "Switching tabs",
+      "Split panes",
+      "Pinned boundaries",
+      "Tab groups across worktrees"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/model/session-restore",
+      "https://orca.dev/docs/terminal"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:43.786277+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/model/session-restore",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/terminal"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/model/worktrees",
+    "title": "Worktrees",
+    "description": "How Orca turns every feature or bug into its own git worktree.",
+    "sid": [
+      "S02",
+      "S03",
+      "S10",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/model/worktrees.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/model/worktrees.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "The model",
+      "Per-feature lifecycle",
+      "Creation runs in the background",
+      "Start-from picker",
+      "Shared directories & gitignored files",
+      "orca.yaml (repo root)",
+      ".worktreeinclude (repo root)",
+      "Create dialog: Project, Run on, agent, and task links",
+      "Emoji workspace names",
+      "Naming the branch",
+      "Sidebar layout",
+      "Resource Manager cleanup",
+      "Preserved branches",
+      "Multi-repo project groups & folder workspaces",
+      "Using plain git"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/model/orca-yaml",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ways-to-run"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Tạo Git worktree local",
+        "sid": "S03",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/worktrees/worktree-remote.ts#L997"
+      },
+      {
+        "name": "Xóa và dọn Git worktree",
+        "sid": "S03",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/worktrees/removal/register-worktree-removal-handlers.ts#L37"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:44.106495+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/model/tabs-panes-splits",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ways-to-run"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/notifications",
+    "title": "Notifications & Inbox",
+    "description": null,
+    "sid": [
+      "S08",
+      "S12",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/notifications.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/notifications.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Agent-finished pings",
+      "Persistent bell",
+      "Mark unread",
+      "Tuning",
+      "Custom sounds",
+      "Disable mobile push from a host"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/activity",
+      "https://orca.dev/docs/mobile",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/recipes/jump-worktrees"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Thông báo hoàn thành agent theo policy",
+        "sid": "S12",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/components/terminal-pane/notifications/agent-task-complete-policy.ts#L31"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:44.523929+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/activity",
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/recipes/jump-worktrees",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/recipes/design-mode-fix",
+    "title": "Fix a UI bug with Design Mode",
+    "description": null,
+    "sid": [
+      "S11",
+      "S15",
+      "S17"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/recipes/design-mode-fix.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/recipes/design-mode-fix.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Steps",
+      "Why it's fast"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/browser/design-mode"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:44.915896+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/browser/design-mode",
+      "https://orca.dev/docs/recipes/jump-worktrees",
+      "https://orca.dev/docs/recipes/remote-worktrees"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/recipes/jump-worktrees",
+    "title": "Jump between 10 worktrees",
+    "description": null,
+    "sid": [
+      "S03",
+      "S12",
+      "S15"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/recipes/jump-worktrees.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/recipes/jump-worktrees.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Steps",
+      "Hygiene"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:45.446670+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/recipes/design-mode-fix",
+      "https://orca.dev/docs/recipes/review-ai-diff"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/recipes/parallel-agents",
+    "title": "Race three agents on the same task",
+    "description": null,
+    "sid": [
+      "S02",
+      "S03",
+      "S04",
+      "S13"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/recipes/parallel-agents.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/recipes/parallel-agents.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Steps",
+      "Why it works"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:46.244794+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/activity",
+      "https://orca.dev/docs/recipes/review-ai-diff"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/recipes/remote-worktrees",
+    "title": "Work on a remote machine over SSH",
+    "description": null,
+    "sid": [
+      "S03",
+      "S18"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/recipes/remote-worktrees.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/recipes/remote-worktrees.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Setup",
+      "Run",
+      "Disconnects"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/ways-to-run"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:47.185899+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/recipes/design-mode-fix",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ways-to-run"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/recipes/review-ai-diff",
+    "title": "Review an AI diff line-by-line",
+    "description": null,
+    "sid": [
+      "S07",
+      "S10",
+      "S11"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/recipes/review-ai-diff.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/recipes/review-ai-diff.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Steps"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:48.133341+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/recipes/jump-worktrees",
+      "https://orca.dev/docs/recipes/parallel-agents"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/remote-servers",
+    "title": "Remote Orca Servers",
+    "description": "Keep Orca running on another computer and connect from your laptop.",
+    "sid": [
+      "S01",
+      "S17",
+      "S18",
+      "S19"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/remote-servers.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/remote-servers.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "What runs where",
+      "Recommended: desktop app + Tailscale",
+      "1. Create an access link on the server",
+      "2. Add the server on your laptop",
+      "Use the remote server",
+      "Access and security",
+      "Alternative: `orca serve`",
+      "Linux",
+      "Linux",
+      "Linux",
+      "Install only the server on Linux",
+      "Limit terminal memory on a Linux server",
+      "Use the GPU on a Linux server",
+      "Copies of a machine image",
+      "Mobile from a headless server",
+      "Linux",
+      "Pair without restarting the server",
+      "Linux",
+      "A Mac reached only over SSH",
+      "Desktop app or `orca serve`?",
+      "Remote Orca Server or SSH?",
+      "Troubleshooting",
+      "The Tailscale address is not listed",
+      "The server is disconnected",
+      "A Windows server is not reachable",
+      "The access link was shared with the wrong person",
+      "The server cannot find an agent CLI",
+      "`orca serve` advertises the wrong address",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/agents/antigravity",
+      "https://orca.dev/docs/agents/antigravity-accounts",
+      "https://orca.dev/docs/agents/codex-hot-swap",
+      "https://orca.dev/docs/agents/hermes",
+      "https://orca.dev/docs/agents/mcp-servers",
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/install",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ssh",
+      "https://orca.dev/docs/terminal",
+      "https://orca.dev/docs/ways-to-run"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Pair và quản lý remote runtime",
+        "sid": "S18",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/runtime-environments/runtime-environments.ts#L150"
+      },
+      {
+        "name": "Reset server identity khi dùng image",
+        "sid": "S18",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/cli/server/serve-reset-identity.ts#L10"
+      },
+      {
+        "name": "Scheduler sống trên daemon orcad",
+        "sid": "S18",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/orcad/host-runtime/orcad-automations.ts#L11"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:48.632072+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/agents/mcp-servers",
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/bots",
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ssh",
+      "https://orca.dev/docs/terminal",
+      "https://orca.dev/docs/ways-to-run"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/review/annotate-ai-diff",
+    "title": "Annotate AI Diff",
+    "description": null,
+    "sid": [
+      "S07",
+      "S10",
+      "S11"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/review/annotate-ai-diff.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/review/annotate-ai-diff.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Leave a comment",
+      "Send the batch",
+      "Why batch?",
+      "Reply, resolve, re-review"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/recipes/parallel-agents",
+      "https://orca.dev/docs/review/commit-push"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Inline diff note có anchor line range",
+        "sid": "S11",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/components/diff-comments/diff-comment-line-range.ts#L44"
+      },
+      {
+        "name": "Persist diff comments về worktree host",
+        "sid": "S11",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/store/slices/diff-comments/diff-comment-host-write.ts#L18"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:48.958316+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/recipes/parallel-agents",
+      "https://orca.dev/docs/review/attribution",
+      "https://orca.dev/docs/review/commit-push",
+      "https://orca.dev/docs/review/diff-viewer"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/review/attribution",
+    "title": "Attribution",
+    "description": null,
+    "sid": [
+      "S10",
+      "S11",
+      "S21"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/review/attribution.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/review/attribution.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "How it works",
+      "Why it matters",
+      "Scope"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:49.379622+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/review/annotate-ai-diff",
+      "https://orca.dev/docs/review/commit-push"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/review/commit-push",
+    "title": "Commit & push from Orca",
+    "description": null,
+    "sid": [
+      "S03",
+      "S10"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/review/commit-push.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/review/commit-push.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Commit",
+      "Push",
+      "Open a hosted review",
+      "Per-repo AI action recipes",
+      "Amend",
+      "Source control panel",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/review/github",
+      "https://orca.dev/docs/review/jira",
+      "https://orca.dev/docs/review/linear"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Source Control AI action recipes",
+        "sid": "S10",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/shared/source-control/ai/recipes/source-control-ai-actions.ts#L154"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:49.748410+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/review/attribution",
+      "https://orca.dev/docs/review/github",
+      "https://orca.dev/docs/review/jira",
+      "https://orca.dev/docs/review/linear",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/review/diff-viewer",
+    "title": "Diff viewer",
+    "description": null,
+    "sid": [
+      "S03",
+      "S10",
+      "S11"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/review/diff-viewer.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/review/diff-viewer.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Features",
+      "Scoping",
+      "Word wrap",
+      "File tree",
+      "Keyboard shortcuts"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/editing/file-explorer"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:49.774075+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/hooks-memory",
+      "https://orca.dev/docs/editing/file-explorer",
+      "https://orca.dev/docs/editing/monaco",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/review/annotate-ai-diff"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/review/github",
+    "title": "Hosted reviews, issues & Actions",
+    "description": null,
+    "sid": [
+      "S10",
+      "S25"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/review/github.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/review/github.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Connecting a provider",
+      "Reviews",
+      "Auto-merge",
+      "Stacked pull requests",
+      "Issues",
+      "Actions",
+      "Tasks",
+      "Troubleshooting",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/github-errors",
+      "https://orca.dev/docs/review/commit-push",
+      "https://orca.dev/docs/review/jira",
+      "https://orca.dev/docs/review/linear",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "GitHub Actions checks",
+        "sid": "S10",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/source-control/github-pr-read-handlers.ts#L20"
+      },
+      {
+        "name": "GitHub PR review và phản hồi",
+        "sid": "S10",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/source-control/github-pr-review-handlers.ts#L20"
+      },
+      {
+        "name": "GitHub stacked pull request creation",
+        "sid": "S10",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/github/pull-requests/stacks/stacked-pr-creation.ts#L103"
+      },
+      {
+        "name": "Azure DevOps lookup PR theo branch",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/azure-devops/client.ts#L199"
+      },
+      {
+        "name": "Bitbucket Cloud credential và hosted review",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/source-control/bitbucket.ts#L38"
+      },
+      {
+        "name": "Gitea lookup PR theo branch",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/gitea/client.ts#L215"
+      },
+      {
+        "name": "Native GitHub Projects view",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/source-control/github-project-view-handlers.ts#L52"
+      },
+      {
+        "name": "Native GitHub issues và PR",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/source-control/github-work-item-handlers.ts#L30"
+      },
+      {
+        "name": "Native GitLab MR, issues và CI",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/source-control/gitlab.ts#L25"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:50.004243+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/github-errors",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/review/commit-push",
+      "https://orca.dev/docs/review/jira",
+      "https://orca.dev/docs/review/linear",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/review/jira",
+    "title": "Jira items drawer",
+    "description": "Browse, edit, and link Jira Cloud or self-hosted Server/Data Center issues to worktrees the same way you link Linear or GitHub items.",
+    "sid": [
+      "S25"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/review/jira.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/review/jira.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Connect a Jira site",
+      "Using Jira",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Native Jira drawer",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/jira/register-handlers.ts#L37"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:50.527416+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/editing/monaco",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/review/linear",
+      "https://orca.dev/docs/settings"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/review/linear",
+    "title": "Linear items drawer",
+    "description": null,
+    "sid": [
+      "S10",
+      "S25"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/review/linear.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/review/linear.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Setup",
+      "Using Linear",
+      "Agents and CLI",
+      "Next steps"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/review/github",
+      "https://orca.dev/docs/review/jira"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Native Linear items",
+        "sid": "S25",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/linear/register-handlers.ts#L17"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:50.971053+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/review/github",
+      "https://orca.dev/docs/review/jira"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/settings",
+    "title": "Settings reference",
+    "description": null,
+    "sid": [
+      "S06",
+      "S08",
+      "S12",
+      "S14",
+      "S15",
+      "S19",
+      "S22",
+      "S23"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/settings.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/settings.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "General",
+      "Appearance",
+      "Git",
+      "Terminal",
+      "Quick Commands",
+      "Agents",
+      "MCP servers",
+      "AI Provider Accounts",
+      "Chat",
+      "Browser",
+      "Artifacts",
+      "Integrations",
+      "Notifications",
+      "Voice",
+      "SSH",
+      "Remote Orca Servers",
+      "Shortcuts",
+      "Repository",
+      "Floating Workspace",
+      "Plugins (Alpha)",
+      "Experimental"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/agents/codex-hot-swap",
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/agents/hooks-memory",
+      "https://orca.dev/docs/agents/mcp-servers",
+      "https://orca.dev/docs/agents/usage-tracking",
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/browser/profiles",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/editing/markdown",
+      "https://orca.dev/docs/editing/monaco",
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/github-errors",
+      "https://orca.dev/docs/install",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/model/orca-yaml",
+      "https://orca.dev/docs/model/quick-open",
+      "https://orca.dev/docs/model/tabs-panes-splits",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/notifications",
+      "https://orca.dev/docs/recipes/remote-worktrees",
+      "https://orca.dev/docs/review/annotate-ai-diff",
+      "https://orca.dev/docs/review/commit-push",
+      "https://orca.dev/docs/review/github",
+      "https://orca.dev/docs/review/jira",
+      "https://orca.dev/docs/review/linear",
+      "https://orca.dev/docs/ssh",
+      "https://orca.dev/docs/terminal",
+      "https://orca.dev/docs/troubleshooting",
+      "https://orca.dev/docs/ways-to-run"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Dictation trong pane",
+        "sid": "S15",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/components/dictation/DictationController.tsx#L47"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:51.594393+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/codex-hot-swap",
+      "https://orca.dev/docs/agents/hibernation",
+      "https://orca.dev/docs/agents/hooks-memory",
+      "https://orca.dev/docs/agents/native-chat",
+      "https://orca.dev/docs/agents/usage-tracking",
+      "https://orca.dev/docs/browser/design-mode",
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/browser/profiles",
+      "https://orca.dev/docs/cli/overview",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/editing/markdown",
+      "https://orca.dev/docs/editing/monaco",
+      "https://orca.dev/docs/first-session",
+      "https://orca.dev/docs/github-errors",
+      "https://orca.dev/docs/install",
+      "https://orca.dev/docs/model/agents-sessions",
+      "https://orca.dev/docs/model/quick-open",
+      "https://orca.dev/docs/model/tabs-panes-splits",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/notifications",
+      "https://orca.dev/docs/recipes/remote-worktrees",
+      "https://orca.dev/docs/review/annotate-ai-diff",
+      "https://orca.dev/docs/review/commit-push",
+      "https://orca.dev/docs/review/github",
+      "https://orca.dev/docs/review/jira",
+      "https://orca.dev/docs/review/linear",
+      "https://orca.dev/docs/ssh",
+      "https://orca.dev/docs/telemetry",
+      "https://orca.dev/docs/terminal",
+      "https://orca.dev/docs/troubleshooting",
+      "https://orca.dev/docs/ways-to-run"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/ssh",
+    "title": "SSH worktrees",
+    "description": null,
+    "sid": [
+      "S03",
+      "S05",
+      "S06",
+      "S09",
+      "S17",
+      "S18",
+      "S19"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/ssh.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/ssh.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Add an SSH target",
+      "Host key verification",
+      "Use a target",
+      "Advanced connection options",
+      "Passphrases",
+      "Status",
+      "Sessions across app close",
+      "Downloading remote files and folders",
+      "Open a remote workspace in VS Code, Cursor, or Zed",
+      "Kerberos / GSSAPI",
+      "FIDO2 / security keys",
+      "Linux hosts without a C/C++ toolchain",
+      "Windows hosts",
+      "1. Install OpenSSH Server",
+      "2. Start the sshd service",
+      "3. Check the firewall rule",
+      "4. Sign in",
+      "5. Tools and file transfer",
+      "Port forwarding",
+      "macOS hosts: local network access"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/agents/antigravity",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/editing/file-explorer",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/troubleshooting",
+      "https://orca.dev/docs/ways-to-run"
+    ],
+    "implementation_status": "UNVERIFIED",
+    "implementation_anchors": [],
+    "public_retrieved_at": "2026-12-02T22:07:51.785680+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/cli/reference",
+      "https://orca.dev/docs/editing/file-explorer",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/troubleshooting",
+      "https://orca.dev/docs/ways-to-run"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/telemetry",
+    "title": "Privacy & Telemetry",
+    "description": "What anonymous usage data Orca collects, what it never collects, and how to opt out.",
+    "sid": [
+      "S19",
+      "S23"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/telemetry.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/telemetry.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "Summary",
+      "What we collect",
+      "Delivery and accuracy",
+      "What we never send",
+      "How to opt out",
+      "Where the data goes"
+    ],
+    "pinned_inlinks": [],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Telemetry có kiểm tra enable",
+        "sid": "S19",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/telemetry.ts#L76"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:52.320378+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/bots/security",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/troubleshooting"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/terminal",
+    "title": "Terminal",
+    "description": null,
+    "sid": [
+      "S06",
+      "S12",
+      "S15",
+      "S21"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/terminal.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/terminal.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Panes & tabs",
+      "Resource Manager terminals",
+      "TUI clipboard (OSC 52)",
+      "Search",
+      "Link actions",
+      "Copy terminal context",
+      "Pasted and dropped images",
+      "Themes",
+      "Ghostty import",
+      "Warp theme import",
+      "Terminal capabilities for tools",
+      "macOS and Linux shell",
+      "Windows shell",
+      "Windows administrator mode",
+      "Shortcuts",
+      "Native key bindings",
+      "Floating terminal",
+      "Quick Commands"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/settings"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Gate OSC 52 clipboard",
+        "sid": "S06",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/shared/terminal/clipboard/osc52-clipboard.ts#L57"
+      },
+      {
+        "name": "PTY local desktop",
+        "sid": "S06",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/providers/local-pty/local-pty-provider.ts#L54"
+      },
+      {
+        "name": "Quick Command mở terminal tab mới",
+        "sid": "S06",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/renderer/src/lib/terminal/quick-commands/run-quick-command-in-new-tab.ts#L46"
+      },
+      {
+        "name": "Warp theme import discovery",
+        "sid": "S15",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/warp-themes/discovery.ts#L118"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:52.497974+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/bots/security",
+      "https://orca.dev/docs/browser/overview",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ways-to-run"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/troubleshooting",
+    "title": "Troubleshooting & FAQ",
+    "description": null,
+    "sid": [
+      "S04",
+      "S05",
+      "S06",
+      "S12",
+      "S19",
+      "S22",
+      "S23"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/troubleshooting.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/troubleshooting.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": false,
+    "headings": [
+      "Agent won't start",
+      "Diff view looks wrong / stuck",
+      "Worktree creation fails",
+      "Orca CLI says \"command not found\"",
+      "SSH connects but remote terminals fail",
+      "SSH works for files but not “Download Folder”",
+      "“Open in VS Code, Cursor, or Zed” is disabled or Local only",
+      "Kerberos login fails",
+      "Browser says `browser_no_tab`",
+      "Performance & memory",
+      "Windows: RAM disappears but no app is using it",
+      "GitHub PR panel / checks / Tasks errors",
+      "Logs",
+      "Reporting issues"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs/github-errors"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "E2E Electron trong Actions",
+        "sid": "S20",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/.github/workflows/e2e.yml#L1"
+      },
+      {
+        "name": "Thông báo áp lực hiệu năng trong desktop",
+        "sid": "S21",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/perf-notices/perf-notice-signals.ts#L152"
+      },
+      {
+        "name": "Renderer shutdown checkpoint trước reload",
+        "sid": "S23",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/window/renderer-relays/native-unload-coordinator.ts#L197"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:53.266039+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs/agents/codex",
+      "https://orca.dev/docs/github-errors",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/telemetry"
+    ]
+  },
+  {
+    "url": "https://orca.dev/docs/ways-to-run",
+    "title": "Ways to run Orca",
+    "description": "Local desktop, SSH hosts, self-hosted Orca servers, and on-demand per-workspace VMs — pick the right compute for each task.",
+    "sid": [
+      "S01",
+      "S17",
+      "S18",
+      "S22"
+    ],
+    "in_scope": true,
+    "read_status": "ĐÃ ĐỌC ĐỦ",
+    "read_basis": "pinned MDX, full text",
+    "pinned_path": "docs/site/content/docs/ways-to-run.mdx",
+    "pinned_url": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/docs/site/content/docs/ways-to-run.mdx",
+    "public_status": "HTTP 200",
+    "sitemap": true,
+    "sidebar": true,
+    "readme": true,
+    "headings": [
+      "At a glance",
+      "1. Local desktop",
+      "2. SSH targets",
+      "3. Remote Orca Servers",
+      "SSH vs Remote Orca Server",
+      "4. Cloud VMs (per-workspace environments)",
+      "How to choose",
+      "Related"
+    ],
+    "pinned_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/model/orca-yaml",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/recipes/remote-worktrees",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ssh"
+    ],
+    "implementation_status": "VERIFIED: source anchors for listed capability only",
+    "implementation_anchors": [
+      {
+        "name": "Runtime desktop qua Electron IPC",
+        "sid": "S01",
+        "source": "https://github.com/stablyai/orca/blob/5c723d9c7a6fa450a5903b1e208f5f2cf89199fe/src/main/ipc/runtime.ts#L36"
+      }
+    ],
+    "public_retrieved_at": "2026-12-02T22:07:53.860052+07:00",
+    "public_inlinks": [
+      "https://orca.dev/docs",
+      "https://orca.dev/docs/cli/skills",
+      "https://orca.dev/docs/migrate-from-conductor",
+      "https://orca.dev/docs/model/worktrees",
+      "https://orca.dev/docs/recipes/remote-worktrees",
+      "https://orca.dev/docs/remote-servers",
+      "https://orca.dev/docs/settings",
+      "https://orca.dev/docs/ssh",
+      "https://orca.dev/docs/terminal"
+    ]
+  }
+]
