@@ -10,7 +10,7 @@ import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
-import { projectDisplayColor } from "./colors";
+import { projectDisplayColor, projectInk } from "./colors";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
 import { Sidebar } from "./Sidebar";
@@ -131,7 +131,7 @@ test.each([["Project A", "PA"], ["Project B", "PB"], ["Hệ thống", "HT"], ["�
   const row = screen.getByRole("button", { name: new RegExp(`^${name.trim().replace(/\s+/g, " ")}`) });
   expect(row.querySelector(".mono")).toHaveTextContent(initials);
   // M20-T18: the tint is the colour the row is drawn with (a legacy stored colour maps to its new swatch).
-  expect((row.querySelector(".mono") as HTMLElement).style.getPropertyValue("--project-color")).toBe(projectDisplayColor(project.color));
+  expect((row.querySelector(".mono") as HTMLElement).style.getPropertyValue("--project-color")).toBe(projectInk(projectDisplayColor(project.color)));
   expect(row.querySelector(".ncount")).toHaveTextContent("3");
 });
 

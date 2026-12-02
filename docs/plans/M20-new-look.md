@@ -2828,6 +2828,8 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `docs/design/identity/mac/`: demo 3 and the four PNGs;
   - `docs/product/TRACEABILITY.md`: regenerated.
 
+> **NOTE (CEO 02/12/2026 15:51–15:52):** T29 adds six theme-specific project ink tokens and `projectInk` at all four drawing points; stored swatches and the 60% monogram mix stay unchanged. Contrast/hue/separation floors remain in force. Caller test pins and the existing Geist help/search text are updated with CEO authority.
+
 **Depends:** nothing open. It runs beside M20-T28a.
 
 **Interfaces:**

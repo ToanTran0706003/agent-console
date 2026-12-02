@@ -78,7 +78,7 @@ export const pane = {
   entries: [
     { id: "general.theme", titleKey: "settings.theme", descKey: "settings.themeDescription", keywords: ["theme", "appearance", "chủ đề", "sáng", "tối"] },
     { id: "general.scale", titleKey: "settings.uiScale", descKey: "settings.uiScaleDescription", keywords: ["zoom", "scale", "tỉ lệ", "thu phóng"] },
-    { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "tiếng Việt", "Vietnamese", "Geist"] },
+    { id: "appearance.font", titleKey: "settings.u.font", descKey: "settings.u.fontDescription", keywords: ["font", "phông chữ", "tiếng Việt", "Vietnamese", "Inter"] },
     { id: "appearance.cardLayout", titleKey: "settings.u.cardLayout", descKey: "settings.u.cardLayoutDescription", keywords: ["sidebar", "compact", "detailed", "card"] },
     { id: "appearance.pinned", titleKey: "settings.u.pinned", descKey: "settings.u.pinnedDescription", keywords: ["pinned", "ghim", "groups", "nhóm"] },
     { id: "statusbar.usage", titleKey: "settings.u.usage", descKey: "settings.u.usageDescription", keywords: ["usage", "remaining", "used", "mức dùng", "còn lại", "đã dùng"] },

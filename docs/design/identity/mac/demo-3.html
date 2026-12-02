@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Termplex — bản mẫu kiểu Mac, bản 3: chữ mảnh</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Inter:opsz,wght@14..32,300..700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* ---------- page chrome: the viewer's theme, with fallbacks ---------- */
+body{margin:0;background:var(--background,#fff);color:var(--foreground,#171717);font-family:var(--font-sans,system-ui,"Segoe UI",sans-serif)}
+.page{padding:8px 2px 16px}
+.controls{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 10px}
+.ctl{display:flex;align-items:center;gap:6px}
+.ctl .lbl{font-size:12px;color:var(--muted-foreground,#6b6b6b)}
+.seg{display:inline-flex;border:1px solid var(--border,#e5e5e5);border-radius:8px;overflow:hidden;background:var(--background,#fff)}
+.seg button{font:inherit;font-size:12.5px;border:0;padding:5px 11px;cursor:pointer;background:transparent;color:var(--muted-foreground,#6b6b6b)}
+.seg button:disabled{opacity:.45;cursor:default}
+.seg button+button{border-left:1px solid var(--border,#e5e5e5)}
+.seg button[aria-pressed="true"]{background:var(--primary,#171717);color:var(--primary-foreground,#fff)}
+.seg button:not([aria-pressed="true"]):hover{background:var(--accent,#f4f4f5);color:var(--accent-foreground,#171717)}
+.viewport{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--border,#e5e5e5)}
+.viewport.full{overflow:auto}
+.notes{font-size:13px;line-height:1.6;margin-top:12px;color:var(--foreground,#171717)}
+.notes h2{font-size:13.5px;margin:12px 0 4px}
+.notes ul{margin:0;padding-left:18px}
+.notes li{margin:2px 0}
+.notes .muted{color:var(--muted-foreground,#6b6b6b)}
+
+/* ---------- the mock: a fixed palette, scoped to .stage ---------- */
+.stage{width:1360px;height:880px;padding:40px;box-sizing:border-box;transform-origin:0 0;background:var(--m-wall);color:var(--m-fg);
+  font:13px/1.45 "Geist","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.stage *,.stage *::before,.stage *::after{box-sizing:border-box}
+.stage .mono{font-family:"JetBrains Mono","Cascadia Mono",Consolas,monospace;font-variant-ligatures:none}
+.stage svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.stage svg.s14{width:14px;height:14px}
+.stage svg.s12{width:12px;height:12px}
+
+/* palettes: "Hiện tại" = tokens.css of main; "Kiểu Mac" = the proposal */
+.stage.cur.dark{--m-wall:linear-gradient(135deg,#1c2431,#2a3344);--m-chrome:#0a0b0d;--m-side:#0d0e11;--m-main:#101114;--m-card:#16181c;
+  --m-line:#1f2227;--m-input:#2c3038;--m-fg:#e6e8eb;--m-muted:#a1a7b1;--m-meta:#888f9a;--m-acc:#4cc9f0;--m-acc-ink:#04161d;--m-link:#8adcf6;
+  --m-selmark:#4cc9f0;--m-sel:rgb(76 201 240/.09);--m-hover:#1b1d22;--m-need:#ff8a3d;--m-need-fill:#ff8a3d;--m-need-ink:#1c0e04;--m-err:#f45b5b;
+  --m-ok:#3fcf8e;--m-warn:#f2b84b;--m-sleep:#6c727d;--m-user:color-mix(in srgb,#e6e8eb 4%,#101114);--m-user-line:color-mix(in srgb,#e6e8eb 7%,transparent);
+  --m-code:#0b0c0f;--m-term:#0b0c0f;--m-term-fg:#d7dae0;--m-add:rgb(63 207 142/.07);--m-kbd:rgb(255 255 255/.06);--m-kbd-line:rgb(255 255 255/.12);
+  --t-r:#f45b5b;--t-g:#3fcf8e;--t-y:#f2b84b;--t-c:#4cc9f0;--t-d:#6c727d}
+.stage.cur.light{--m-wall:linear-gradient(135deg,#c6d0de,#e3e8ef);--m-chrome:#eef0f3;--m-side:#f6f7f9;--m-main:#ffffff;--m-card:#f3f4f6;
+  --m-line:#e3e6ea;--m-input:#d0d5db;--m-fg:#0f1115;--m-muted:#4a515b;--m-meta:#626974;--m-acc:#2bb5e0;--m-acc-ink:#04161d;--m-link:#086c8f;
+  --m-selmark:#086c8f;--m-sel:rgb(8 108 143/.07);--m-hover:#eaedf0;--m-need:#e7570b;--m-need-fill:#fb923c;--m-need-ink:#1c0e04;--m-err:#bc2020;
+  --m-ok:#14713a;--m-warn:#9a5d06;--m-sleep:#7b828e;--m-user:color-mix(in srgb,#0f1115 4%,#fff);--m-user-line:color-mix(in srgb,#0f1115 7%,transparent);
+  --m-code:#f7f8fa;--m-term:#0b0c0f;--m-term-fg:#d7dae0;--m-add:rgb(21 128 61/.08);--m-kbd:rgb(15 17 21/.04);--m-kbd-line:rgb(15 17 21/.14);
+  --t-r:#f45b5b;--t-g:#3fcf8e;--t-y:#f2b84b;--t-c:#4cc9f0;--t-d:#6c727d}
+.stage.mac.dark{--m-wall:#2f3238;--m-chrome:#2a2b2f;--m-rim:#45474d;--m-shadow:rgb(0 0 0/.5);--m-main:#1d1e21;--m-card:#242528;
+  --m-line:#303236;--m-panel-line:#36383d;--m-input:#3d3f45;--m-field:#35373c;--m-field2:#26272b;--m-fill:#36383d;
+  --m-fg:#ececef;--m-muted:#a8aab1;--m-meta:#9597a0;--m-acc:#4cc9f0;--m-acc-ink:#04161d;--m-link:#8adcf6;--m-sel:#324e59;
+  --m-tab-on:#3a3c41;--m-tab-shadow:0 1px 2px rgb(0 0 0/.35);--m-seg-on:#4a4c52;
+  --m-need:#ff8a3d;--m-need-fill:#ff8a3d;--m-need-ink:#1c0e04;--m-err:#ff6b6b;--m-err-bg:#3a2c2f;--m-ok:#3fcf8e;--m-warn:#f2b84b;--m-sleep:#80838c;
+  --m-user:#2e3034;--m-code:#26272b;--m-comp:#26272b;--m-comp-shadow:0 10px 28px rgb(0 0 0/.35);
+  --m-term:#111113;--m-term-fg:#f2f2f2;--m-add:#293835;--m-kbd:#35373c;--m-kbd-line:#45474d;
+  --t-r:#e0452c;--t-g:#25bc24;--t-y:#c7c429;--t-c:#33bbc8;--t-d:#818383}
+.stage.mac.light{--m-wall:#cfd3da;--m-chrome:#e8e8eb;--m-rim:#c4c6cc;--m-shadow:rgb(20 30 70/.22);--m-main:#ffffff;--m-card:#f7f7f8;
+  --m-line:#e4e4e7;--m-panel-line:#d6d6db;--m-input:#cfd0d6;--m-field:#dcdce0;--m-field2:#f4f4f6;--m-fill:#dcdce1;
+  --m-fg:#1d1d1f;--m-muted:#55575e;--m-meta:#66686f;--m-acc:#2bb5e0;--m-acc-ink:#04161d;--m-link:#086c8f;--m-sel:#c9d7de;
+  --m-tab-on:#ffffff;--m-tab-shadow:0 1px 2px rgb(0 0 0/.1),0 0 0 1px #d6d6db;--m-seg-on:#ffffff;
+  --m-need:#d9530b;--m-need-fill:#fb923c;--m-need-ink:#1c0e04;--m-err:#c62828;--m-err-bg:#f4e9e9;--m-ok:#15803d;--m-warn:#9a5d06;--m-sleep:#8a8d94;
+  --m-user:#f0f0f2;--m-code:#f5f5f7;--m-comp:#ffffff;--m-comp-shadow:0 8px 24px rgb(0 0 0/.08),0 1px 2px rgb(0 0 0/.06);
+  --m-term:#ffffff;--m-term-fg:#1d1d1f;--m-add:#e1eae6;--m-kbd:#f0f0f2;--m-kbd-line:#cfd0d6;
+  --t-r:#c23621;--t-g:#1f9a1e;--t-y:#8f8f1f;--t-c:#2a96a1;--t-d:#818383}
+
+/* window */
+.win{position:relative;width:1280px;height:800px;display:grid;grid-template-columns:256px minmax(0,1fr) 300px;grid-template-rows:40px minmax(0,1fr) 26px;
+  grid-template-areas:"tb tb tb" "sb main insp" "st st st";overflow:hidden}
+.tb{grid-area:tb}.sb{grid-area:sb}.main{grid-area:main}.insp{grid-area:insp}.st{grid-area:st}
+
+/* title bar */
+.tb{display:flex;align-items:stretch;min-width:0;user-select:none}
+.tb .brand{display:flex;align-items:center;margin:0 8px 0 16px}
+.logo{display:grid;place-items:center;width:18px;height:18px;border-radius:6px;font:600 15px/1 "JetBrains Mono",monospace}
+.tabs{display:flex;min-width:0}
+.tab{position:relative;display:flex;align-items:center;gap:7px;width:190px;min-width:0;padding:0 10px;font-size:12.5px;color:var(--m-muted);white-space:nowrap}
+.tab .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tab .tx{display:none;place-items:center;width:16px;height:16px;border-radius:5px;color:var(--m-meta)}
+.tab.on .tx{display:grid}
+.tbbtn{display:flex;align-items:center;gap:6px;align-self:center;height:28px;padding:0 8px;border-radius:8px;color:var(--m-muted);font-size:12.5px;white-space:nowrap}
+.tbbtn.icon{width:28px;justify-content:center;padding:0}
+.kbd{font:500 10.5px/1 "JetBrains Mono",monospace;padding:3px 5px;border-radius:4px;background:var(--m-kbd);border:1px solid var(--m-kbd-line);color:var(--m-muted)}
+.fill{flex:1}
+.wc{display:flex}
+.wc span{display:grid;place-items:center;width:46px;color:var(--m-muted)}
+.wc svg.i{width:12px;height:12px;stroke-width:1}
+
+/* state glyphs: the shape tells the state */
+.g{flex:none;display:inline-grid;place-items:center;width:14px;height:14px;font-size:11px;line-height:1}
+.g-need{color:var(--m-need)}.g-err{color:var(--m-err)}.g-ok{color:var(--m-ok)}.g-sleep{color:var(--m-sleep)}.g-work{color:var(--m-warn)}
+.spin{width:12px!important;height:12px!important;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.claude{color:#d97757}
+
+/* sidebar */
+.sb{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.sbtop{display:none;align-items:center;gap:9px;height:40px;flex:none;padding:0 16px;font-weight:600;font-size:13.5px;letter-spacing:-.005em}
+.nav{padding:8px 8px 2px}
+.row{position:relative;display:flex;align-items:center;gap:9px;min-height:28px;padding:4px 8px;border-radius:8px;font-size:13px}
+.row .ic{color:var(--m-muted)}
+.row .r{margin-left:auto;display:flex;align-items:center;gap:7px;color:var(--m-meta);font-size:12px}
+.row .r.warn{color:var(--m-warn)}
+.cnt{min-width:18px;height:18px;padding:0 5px;border-radius:9px;display:inline-grid;place-items:center;font:600 11px/1 "Geist",sans-serif}
+.cnt.need{background:var(--m-need-fill);color:var(--m-need-ink)}
+.cnt.n{background:var(--m-hover,var(--m-fill));color:var(--m-muted);font-weight:500}
+.sec{display:flex;align-items:center;gap:6px;margin:12px 0 4px;padding:0 16px;color:var(--m-meta)}
+.sec .lab{flex:1}
+.sec .acts{display:flex;gap:10px}
+.pin{padding:8px 16px 2px;color:var(--m-meta)}
+.filter{margin:4px 8px 4px;height:30px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:8px;color:var(--m-meta);font-size:12.5px}
+.grp{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 8px;padding:4px 8px;border-radius:8px;font-weight:500}
+.grp .chev{color:var(--m-meta)}
+.grp .r{margin-left:auto;color:var(--m-meta);font-weight:400;font-size:12px}
+.badge{font:600 10px/1 "JetBrains Mono",monospace;padding:3px 4px;border-radius:4px;background:var(--m-hover,var(--m-fill));color:var(--m-muted)}
+.sess{position:relative;display:flex;gap:9px;align-items:flex-start;margin:0 8px;padding:5px 8px 5px 32px;border-radius:8px}
+.sess .g{margin-top:2px}
+.sess .bd{flex:1;min-width:0}
+.sess .t{display:flex;gap:8px;align-items:baseline}
+.sess .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess .t .r{color:var(--m-meta);font-size:12px}
+.sess .sub{margin-top:1px;font-size:11.5px;color:var(--m-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{font:500 11px/1 "JetBrains Mono",monospace;padding:2px 5px;border-radius:4px;background:var(--m-hover,var(--m-fill));color:var(--m-muted)}
+.sbfoot{margin-top:auto;padding:6px 8px 8px}
+.meter{display:inline-block;width:48px;height:3px;border-radius:2px;background:var(--m-line);overflow:hidden;vertical-align:middle}
+.meter i{display:block;height:100%;background:var(--m-muted)}
+.meter i.hi{background:var(--m-warn)}
+
+/* main */
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.chat,.term{flex:1;min-height:0;display:flex;flex-direction:column}
+.stage[data-view="chat"] .term,.stage[data-view="term"] .chat{display:none}
+.mh{display:flex;align-items:center;gap:10px;height:48px;padding:0 12px 0 20px;flex:none}
+.mh .title{font-size:14.5px;font-weight:600}
+.agent{display:flex;gap:6px;align-items:center;color:var(--m-meta);font-size:12px}
+.acts{margin-left:auto;display:flex;align-items:center;gap:2px}
+.act{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;border-radius:8px;color:var(--m-muted);font-size:12.5px;white-space:nowrap}
+.act.icon{width:30px;justify-content:center;padding:0}
+.scroll{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.col{width:100%;max-width:680px;margin:0 auto;padding:0 20px}
+.msg-user{display:flex;gap:10px;margin:14px 0 12px;padding:10px 14px;border-radius:10px;font-size:13.5px}
+.p{margin:11px 0;font-size:13.5px;line-height:1.6}
+code.ic{font:500 12px/1 "JetBrains Mono",monospace;padding:2px 5px;border-radius:5px;background:var(--m-code);border:1px solid var(--m-line)}
+.card{margin:10px 0;border-radius:8px;overflow:hidden}
+.card .hd{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 12px;font-size:12.5px}
+.card .hd .cmd{font:500 12.5px "JetBrains Mono",monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .hd .meta{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--m-meta);font-size:11.5px;white-space:nowrap}
+.out{margin:0 12px 10px;padding:7px 10px;border-radius:6px;font:12px/1.5 "JetBrains Mono",monospace;color:var(--m-muted)}
+.diffhd{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;font-size:12.5px;color:var(--m-muted)}
+.diffhd .lnk{margin-left:auto;color:var(--m-link)}
+.dfile{display:flex;gap:10px;align-items:center;height:30px;padding:0 12px;font:500 12px "JetBrains Mono",monospace}
+.dfile .plus{margin-left:auto;color:var(--m-ok)}
+.dl{display:flex;gap:14px;padding:1px 12px;font:12px/1.65 "JetBrains Mono",monospace;background:var(--m-add);white-space:pre}
+.dl:last-child{padding-bottom:4px}
+.dl .n{width:14px;text-align:right;color:var(--m-meta)}
+.dl .s{color:var(--m-ok)}
+.sum{display:flex;align-items:center;gap:8px;margin:6px 0 12px;color:var(--m-meta);font-size:11.5px}
+.perm{display:flex;align-items:center;gap:8px;margin:10px 0;color:var(--m-muted);font-size:12.5px}
+.comp{flex:none;margin:6px auto 14px;width:calc(100% - 40px);max-width:640px;border-radius:14px;padding:8px 10px}
+.ctx{display:flex;align-items:center;gap:14px;font-size:11.5px;color:var(--m-meta);padding:2px 4px 8px;white-space:nowrap}
+.ctx span{display:flex;gap:5px;align-items:center}
+.ctx .rt{margin-left:auto;color:var(--m-warn)}
+.inp{padding:4px 6px 12px;color:var(--m-meta);font-size:13.5px}
+.tools{display:flex;align-items:center;gap:6px}
+.pop{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px 0 9px;border-radius:8px;font-size:12px;color:var(--m-muted)}
+.pop .ud{display:none}
+.stop{margin-left:auto;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--m-acc)}
+.stop i{width:10px;height:10px;background:var(--m-acc-ink);border-radius:2px}
+
+/* terminal */
+.thd{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px 0 20px;flex:none}
+.thd .title{font-size:14px;font-weight:600}
+.tbody{flex:1;min-height:0;padding:12px 18px;font:12.5px/1.6 "JetBrains Mono","Cascadia Mono",Consolas,monospace;background:var(--m-term);color:var(--m-term-fg);white-space:pre;overflow:hidden}
+.tfoot{height:24px;flex:none;display:flex;align-items:center;gap:16px;padding:0 18px;font:11px "JetBrains Mono",monospace;color:var(--m-meta)}
+.tfoot .sz{margin-left:auto}
+.a-r{color:var(--t-r)}.a-g{color:var(--t-g)}.a-y{color:var(--t-y)}.a-c{color:var(--t-c)}.a-d{color:var(--t-d)}.a-b{font-weight:600}
+.cursor{display:inline-block;width:.62em;height:1.25em;vertical-align:-.25em;background:var(--m-term-fg);opacity:.85}
+
+/* inspector */
+.insp{display:flex;flex-direction:column;min-width:0;min-height:0}
+.itabs{display:flex;align-items:center;gap:18px;height:48px;padding:0 16px;flex:none}
+.itab{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--m-muted)}
+.itab.on{color:var(--m-fg);font-weight:600}
+.segc{display:none;padding:2px;border-radius:8px;background:var(--m-fill);gap:2px}
+.segc span{padding:4px 12px;border-radius:6px;font-size:12px;color:var(--m-muted);white-space:nowrap}
+.segc span.on{background:var(--m-seg-on);color:var(--m-fg);font-weight:500;box-shadow:0 1px 2px rgb(0 0 0/.18)}
+.ibr{display:flex;align-items:center;gap:8px;padding:10px 16px 4px;color:var(--m-muted);font-size:11.5px;white-space:nowrap;min-width:0}
+.ibr .bn{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ibr .rf{margin-left:auto;color:var(--m-meta)}
+.isec{display:flex;align-items:center;gap:7px;padding:14px 16px 6px;color:var(--m-meta)}
+.frow{display:flex;align-items:center;gap:9px;margin:0 8px;height:30px;padding:0 8px;border-radius:8px;font-size:12.5px;white-space:nowrap}
+.frow .k{font:600 11.5px "JetBrains Mono",monospace}
+.frow .k.a{color:var(--m-ok)}.frow .k.m{color:var(--m-warn)}
+.frow .pth{color:var(--m-meta);font:11.5px "JetBrains Mono",monospace;overflow:hidden;text-overflow:ellipsis}
+.frow .d{margin-left:auto;font:11.5px "JetBrains Mono",monospace}
+.add{color:var(--m-ok)}.del{color:var(--m-err)}
+.ifoot{margin-top:auto;padding:14px 16px}
+.ta{height:64px;border-radius:8px;padding:9px 11px;color:var(--m-meta);font-size:12.5px}
+.ibtns{display:flex;gap:8px;margin-top:10px}
+.btn-p{flex:1;height:32px;border-radius:8px;display:grid;place-items:center;background:var(--m-acc);color:var(--m-acc-ink);font-weight:600;font-size:13px}
+.btn-g{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:8px;color:var(--m-muted);font-size:12.5px;white-space:nowrap}
+
+/* status bar */
+.st{display:flex;align-items:center;gap:14px;padding-left:12px;font-size:11px;color:var(--m-meta);white-space:nowrap}
+.st .it{display:flex;align-items:center;gap:6px}
+.st .sp{flex:1}
+.st .need{align-self:stretch;display:flex;align-items:center;gap:6px;padding:0 12px;background:var(--m-need-fill);color:var(--m-need-ink);font-weight:600}
+
+/* ===== skin "Hiện tại": identity B "Terminal" as it ships today ===== */
+.cur .win{background:var(--m-main);border:1px solid var(--m-line);border-radius:8px;box-shadow:0 24px 60px rgb(0 0 0/.38)}
+.cur .tb{background:var(--m-chrome);border-bottom:1px solid var(--m-line)}
+.cur .logo{background:var(--m-hover);color:var(--m-selmark)}
+.cur .tab{border-right:1px solid var(--m-line)}
+.cur .tabs .tab:first-child{border-left:1px solid var(--m-line)}
+.cur .tab.on{background:var(--m-main);color:var(--m-fg);box-shadow:inset 0 -2px 0 var(--m-selmark)}
+.cur .sb{background:var(--m-side);border-right:1px solid var(--m-line)}
+.cur .sec .lab,.cur .pin,.cur .isec .lab{font:500 11px/1 "JetBrains Mono",monospace;text-transform:uppercase;letter-spacing:.08em}
+.cur .filter{border:1px solid var(--m-input);background:var(--m-main)}
+.cur .sess.sel{background:var(--m-sel);box-shadow:inset 0 0 0 1px var(--m-selmark)}
+.cur .sess.sel::before{content:"›";position:absolute;left:14px;top:4px;color:var(--m-selmark);font:600 14px/1.2 "JetBrains Mono",monospace}
+.cur .sbfoot{border-top:1px solid var(--m-line)}
+.cur .main{background:var(--m-main)}
+.cur .mh,.cur .thd{border-bottom:1px solid var(--m-line)}
+.cur .agent .nm2{font-family:"JetBrains Mono",monospace}
+.cur .msg-user{background:var(--m-user);border:1px solid var(--m-user-line)}
+.cur .msg-user::before{content:"›";color:var(--m-meta);font:600 14px/1.35 "JetBrains Mono",monospace}
+.cur .card{background:var(--m-card);border:1px solid var(--m-line)}
+.cur .out{background:var(--m-code);border-left:2px solid var(--m-err)}
+.cur .diffhd{border-bottom:1px solid var(--m-line)}
+.cur .sum,.cur .ctx{font-family:"JetBrains Mono",monospace}
+.cur .comp{border:1px solid var(--m-input);background:var(--m-card)}
+.cur .inp::before{content:"› ";color:var(--m-meta)}
+.cur .pop{border:1px solid var(--m-input)}
+.cur .insp{background:var(--m-main);border-left:1px solid var(--m-line)}
+.cur .itabs{border-bottom:1px solid var(--m-line)}
+.cur .frow.sel{background:var(--m-sel);box-shadow:inset 0 0 0 1px var(--m-selmark)}
+.cur .ta{border:1px solid var(--m-input);background:var(--m-main)}
+.cur .btn-g{border:1px solid transparent}
+.cur .st{background:var(--m-chrome);border-top:1px solid var(--m-line);font-family:"JetBrains Mono",monospace}
+.cur .tfoot{border-top:1px solid var(--m-line);background:var(--m-term)}
+
+/* ===== skin "Kiểu Mac": the proposal ===== */
+.mac .win{grid-template-areas:"sb tb tb" "sb main insp" "sb st st";background:var(--m-chrome);border-radius:12px;
+  box-shadow:0 0 0 1px var(--m-rim),0 24px 64px var(--m-shadow)}
+.mac .tb .brand{display:none}
+.mac .sbtop{display:flex}
+.mac .logo{width:22px;height:22px;border-radius:7px;background:var(--m-acc);color:var(--m-acc-ink);font-size:15px}
+.mac .tb{padding-left:10px;gap:2px}
+.mac .tabs{gap:2px}
+.mac .tab{width:auto;max-width:186px;height:28px;align-self:center;border-radius:8px;padding:0 10px}
+.mac .tab.on{background:var(--m-tab-on);color:var(--m-fg);font-weight:500;box-shadow:var(--m-tab-shadow)}
+.mac .sec{margin:16px 0 3px;padding:0 18px}
+.mac .sec .lab,.mac .pin,.mac .isec .lab{font-size:11px;font-weight:600;letter-spacing:.01em}
+.mac .pin{padding:10px 18px 2px}
+.mac .row,.mac .sess,.mac .grp,.mac .frow{border-radius:7px}
+.mac .row{min-height:28px}
+.mac .filter{background:var(--m-field);height:28px;margin:4px 10px 6px}
+.mac .sess.sel,.mac .frow.sel{background:var(--m-sel)}
+.mac .badge{font:600 9.5px/1 "Geist",sans-serif;border-radius:5px;padding:3px 4px;background:var(--m-fill)}
+.mac .main{background:var(--m-main);border-top-left-radius:12px;border-top:1px solid var(--m-panel-line);border-left:1px solid var(--m-panel-line)}
+.mac .insp{background:var(--m-main);border-top:1px solid var(--m-panel-line);border-left:1px solid var(--m-line)}
+.mac .mh .title{font-size:15px;letter-spacing:-.01em}
+.mac .act.box{background:var(--m-fill)}
+.mac .msg-user{width:fit-content;max-width:78%;margin-left:auto;border-radius:18px;padding:9px 15px;background:var(--m-user)}
+.mac .card{background:var(--m-card);border:1px solid var(--m-line);border-radius:12px}
+.mac .out{background:var(--m-err-bg);color:var(--m-err);border-radius:8px}
+.mac .diffhd{border-bottom:1px solid var(--m-line)}
+.mac .comp{border-radius:16px;background:var(--m-comp);border:1px solid var(--m-line);box-shadow:var(--m-comp-shadow)}
+.mac .pop{background:var(--m-fill);border-radius:7px;height:26px}
+.mac .pop .dn{display:none}.mac .pop .ud{display:block}
+.mac .stop{border-radius:50%}
+.mac .itabs{justify-content:center}
+.mac .itabs .itab{display:none}
+.mac .segc{display:flex}
+.mac .ta{background:var(--m-field2);border:1px solid var(--m-line);border-radius:10px}
+.mac .btn-p{box-shadow:none}
+.mac .btn-g{background:var(--m-fill)}
+.mac .st{font-size:11.5px;padding-left:16px}
+.mac .st .need{align-self:center;height:20px;border-radius:10px;margin-right:10px;padding:0 10px}
+.mac .sbfoot{padding:6px 8px 10px}
+.stage.mac[data-view="term"] .main{background:var(--m-term)}
+.mac .thd{border-bottom:1px solid var(--m-line)}
+.mac .tbody{padding:14px 20px}
+.mac .tfoot{background:var(--m-term)}
+/* ===== chữ bản 3: Inter, nét mảnh, gần Mac (chỉ kiểu Mac) ===== */
+.stage.mac.t3{font-family:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-optical-sizing:auto}
+.stage.mac.dark.t3{--m-fg:#dcdcdf;--m-muted:#a1a3a9;--m-term-fg:#d9d9d9}
+.stage.mac.light.t3{--m-fg:#242427}
+/* one weight for text (400); semibold only for titles, section labels, counts and the "cần bạn" pill */
+.stage.mac.t3 .sbtop{font-size:13px;letter-spacing:0}
+.stage.mac.t3 .tab.on,.stage.mac.t3 .grp{font-weight:400}
+.stage.mac.t3 .mh .title,.stage.mac.t3 .thd .title{font-size:14px;letter-spacing:-.005em}
+.stage.mac.t3 .sec .lab,.stage.mac.t3 .pin,.stage.mac.t3 .isec .lab{letter-spacing:.005em}
+.stage.mac.t3 .cnt,.stage.mac.t3 .badge,.stage.mac.t3 .frow .k{font-family:inherit}
+.stage.mac.t3 .badge{letter-spacing:.02em}
+.stage.mac.t3 .frow .k{font-size:11px}
+.stage.mac.t3 .btn-p{font-weight:500}
+.stage.mac.t3 .kbd{font-family:inherit;font-weight:400;font-size:11px}
+/* monospace only for commands, code and the terminal, always at 400 */
+.stage.mac.t3 .chip,.stage.mac.t3 code.ic,.stage.mac.t3 .card .hd .cmd,.stage.mac.t3 .dfile{font-weight:400}
+.stage.mac.t3 .card .hd .cmd{font-size:12px}
+.stage.mac.t3 code.ic{font-size:11.5px}
+/* paths, branches, ports and numbers in the UI font, as Mac apps show them */
+.stage.mac.t3 .sub.mono,.stage.mac.t3 .ibr .mono,.stage.mac.t3 .act.mono,.stage.mac.t3 .frow .pth,.stage.mac.t3 .frow .d,.stage.mac.t3 .tfoot{font-family:inherit;font-variant-numeric:tabular-nums}
+.stage.mac.t3 .p,.stage.mac.t3 .msg-user{line-height:1.55}
+.stage.mac.t3 .tbody{line-height:1.55}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="controls">
+    <div class="ctl"><span class="lbl">Kiểu</span><span class="seg"><button data-k="skin" data-v="cur">Hiện tại</button><button data-k="skin" data-v="mac">Kiểu Mac, nền đặc</button></span></div>
+    <div class="ctl"><span class="lbl">Chữ</span><span class="seg"><button data-k="type" data-v="t3">Mảnh (bản 3)</button><button data-k="type" data-v="t2">Như bản 2</button></span></div>
+    <div class="ctl"><span class="lbl">Nền</span><span class="seg"><button data-k="theme" data-v="dark">Tối</button><button data-k="theme" data-v="light">Sáng</button></span></div>
+    <div class="ctl"><span class="lbl">Màn hình</span><span class="seg"><button data-k="view" data-v="chat">Chat</button><button data-k="view" data-v="term">Terminal</button></span></div>
+    <div class="ctl"><span class="lbl">Cỡ</span><span class="seg"><button data-k="zoom" data-v="fit">Vừa khung</button><button data-k="zoom" data-v="full">100%</button></span></div>
+  </div>
+
+  <div class="viewport" id="vp">
+  <div class="stage mac dark" id="stage" data-view="chat">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="grid" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></symbol>
+    <symbol id="db" viewBox="0 0 16 16"><ellipse cx="8" cy="3.6" rx="5" ry="1.8"/><path d="M3 3.6v8.8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V3.6"/><path d="M3 8c0 1 2.2 1.8 5 1.8S13 9 13 8"/></symbol>
+    <symbol id="monitor" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14h5M8 11.5V14"/></symbol>
+    <symbol id="term" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6l2 2-2 2M8.5 10.5h3"/></symbol>
+    <symbol id="server" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="5" rx="1.2"/><rect x="2" y="9" width="12" height="5" rx="1.2"/><path d="M4.5 4.5h.01M4.5 11.5h.01"/></symbol>
+    <symbol id="sliders" viewBox="0 0 16 16"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/></symbol>
+    <symbol id="folderplus" viewBox="0 0 16 16"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.2l1.5 1.5h6.3a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/><path d="M8 7.5v4M6 9.5h4"/></symbol>
+    <symbol id="branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5" r="1.5"/><path d="M4.5 5v6M11.5 6.5c0 2.8-2.6 3.2-7 4.5"/></symbol>
+    <symbol id="search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></symbol>
+    <symbol id="gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></symbol>
+    <symbol id="flag" viewBox="0 0 16 16"><path d="M3.5 14.5V2.5M3.5 3h8.5l-1.8 2.8L12 8.5H3.5"/></symbol>
+    <symbol id="panelL" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></symbol>
+    <symbol id="panelR" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></symbol>
+    <symbol id="chevR" viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"/></symbol>
+    <symbol id="chevD" viewBox="0 0 16 16"><path d="M3.5 6L8 10.5 12.5 6"/></symbol>
+    <symbol id="updown" viewBox="0 0 16 16"><path d="M5.5 6L8 3.5 10.5 6M5.5 10L8 12.5 10.5 10"/></symbol>
+    <symbol id="x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="check" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></symbol>
+    <symbol id="clip" viewBox="0 0 16 16"><path d="M13.5 7.5l-5.3 5.3a3.2 3.2 0 0 1-4.5-4.5l5.6-5.6a2.1 2.1 0 0 1 3 3L6.7 11.3a1.1 1.1 0 0 1-1.5-1.5l5-5"/></symbol>
+    <symbol id="shield" viewBox="0 0 16 16"><path d="M8 1.8l5 2v4c0 3.2-2.2 5.3-5 6.4-2.8-1.1-5-3.2-5-6.4v-4z"/></symbol>
+    <symbol id="cube" viewBox="0 0 16 16"><path d="M8 1.8l5.5 3v6.4L8 14.2l-5.5-3V4.8z"/><path d="M2.5 4.8L8 8l5.5-3.2M8 8v6.2"/></symbol>
+    <symbol id="bolt" viewBox="0 0 16 16"><path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/></symbol>
+    <symbol id="code" viewBox="0 0 16 16"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></symbol>
+    <symbol id="ext" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></symbol>
+    <symbol id="moon" viewBox="0 0 16 16"><path d="M13.5 9.5A5.5 5.5 0 1 1 6.5 2.5a4.5 4.5 0 0 0 7 7z"/></symbol>
+    <symbol id="refresh" viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></symbol>
+    <symbol id="file" viewBox="0 0 16 16"><path d="M4 1.5h5l3.5 3.5v9a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5v-12A.5.5 0 0 1 4 1.5z"/><path d="M9 1.5V5h3.5"/></symbol>
+    <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="copy" viewBox="0 0 16 16"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2"/></symbol>
+    <symbol id="min" viewBox="0 0 16 16"><path d="M3 8h10"/></symbol>
+    <symbol id="max" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx=".8"/></symbol>
+    <symbol id="arc" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="22 13"/></symbol>
+  </svg>
+
+  <div class="win">
+    <!-- title bar: the session tabs -->
+    <header class="tb">
+      <div class="brand"><span class="logo">›</span></div>
+      <div class="tabs">
+        <div class="tab" data-pick="chat" data-cls="on"><svg class="i spin g-work"><use href="#arc"/></svg><span class="tt">Tối ưu truy vấn</span><span class="tx"><svg class="i s12"><use href="#x"/></svg></span></div>
+        <div class="tab" data-pick="term" data-cls="on"><span class="g g-sleep">○</span><span class="tt">Chạy test</span><span class="tx"><svg class="i s12"><use href="#x"/></svg></span></div>
+        <div class="tab"><span class="g g-need">◆</span><span class="tt">Đẩy nhánh lên remote</span></div>
+        <div class="tab"><span class="g g-err">✕</span><span class="tt">Báo cáo doanh thu</span></div>
+      </div>
+      <span class="tbbtn icon"><svg class="i s14"><use href="#plus"/></svg></span>
+      <span class="tbbtn"><svg class="i s14"><use href="#term"/></svg>Lệnh<span class="kbd">Ctrl+K</span></span>
+      <div class="fill"></div>
+      <div class="wc"><span><svg class="i"><use href="#min"/></svg></span><span><svg class="i"><use href="#max"/></svg></span><span><svg class="i"><use href="#x"/></svg></span></div>
+    </header>
+
+    <!-- sidebar -->
+    <aside class="sb">
+      <div class="sbtop"><span class="logo">›</span>Termplex</div>
+      <div class="nav">
+        <div class="row"><svg class="i ic"><use href="#grid"/></svg>Xem song song<span class="r"><span class="cnt need">3</span></span></div>
+        <div class="row"><svg class="i ic"><use href="#db"/></svg>Cơ sở dữ liệu</div>
+      </div>
+      <div class="sec"><span class="lab">Máy</span><span class="acts"><svg class="i s14"><use href="#plus"/></svg></span></div>
+      <div class="nav" style="padding-top:0">
+        <div class="row"><svg class="i ic"><use href="#monitor"/></svg>Máy này<span class="r"><span class="meter"><i style="width:34%"></i></span>7</span></div>
+        <div class="row"><svg class="i ic"><use href="#term"/></svg>Ubuntu</div>
+        <div class="row"><svg class="i ic"><use href="#server"/></svg>build-box<span class="r warn">⚠ 4 việc</span></div>
+      </div>
+      <div class="sec"><span class="lab">Dự án</span><span class="acts"><svg class="i s14"><use href="#sliders"/></svg><svg class="i s14"><use href="#folderplus"/></svg><svg class="i s14"><use href="#branch"/></svg></span></div>
+      <div class="filter"><svg class="i s14"><use href="#search"/></svg>Lọc phiên…</div>
+      <div class="pin">Đã ghim</div>
+      <div class="sess" style="padding-left:12px"><span class="g g-sleep">○</span><div class="bd"><div class="t"><span class="nm">Sửa lỗi đơn hàng</span><span class="r">Project A</span></div></div></div>
+      <div class="grp"><svg class="i s14 chev"><use href="#chevD"/></svg><span class="badge">PA</span>Project A<span class="r">3</span></div>
+      <div class="sess"><span class="g g-err">✕</span><div class="bd"><div class="t"><span class="nm">Báo cáo doanh thu</span><span class="r">Lỗi</span></div></div></div>
+      <div class="sess" data-pick="chat" data-cls="sel"><svg class="i spin g-work" style="margin-top:3px"><use href="#arc"/></svg><div class="bd"><div class="t"><span class="nm">Tối ưu truy vấn</span></div><div class="sub mono">:5173 · toi-uu-truy-van</div></div></div>
+      <div class="sess" data-pick="term" data-cls="sel"><span class="g g-sleep">○</span><div class="bd"><div class="t"><span class="nm">Chạy test</span></div><div class="sub mono">PowerShell · C:\code\shop</div></div></div>
+      <div class="grp"><svg class="i s14 chev"><use href="#chevD"/></svg><span class="badge">PB</span>Project B<span class="r">2</span></div>
+      <div class="sess"><span class="g g-need">◆</span><div class="bd"><div class="t"><span class="nm">Đẩy nhánh lên remote</span></div><div class="sub">Chờ duyệt: <span class="chip">git push</span></div></div></div>
+      <div class="sess"><span class="g g-need">◆</span><div class="bd"><div class="t"><span class="nm">UAT-95 làm tròn tiền</span></div><div class="sub">Chờ duyệt: <span class="chip">npm test</span></div></div></div>
+      <div class="grp"><svg class="i s14 chev"><use href="#chevR"/></svg><span class="badge">PC</span>Project C<span class="r">3</span></div>
+      <div class="sbfoot">
+        <div class="row"><svg class="i ic"><use href="#flag"/></svg>Bắt đầu<span class="r"><span class="meter"><i style="width:86%"></i></span>6/7</span></div>
+        <div class="row"><svg class="i ic"><use href="#gear"/></svg>Cài đặt</div>
+        <div class="row"><svg class="i ic"><use href="#panelL"/></svg>Thu gọn</div>
+      </div>
+    </aside>
+
+    <!-- main column -->
+    <main class="main">
+      <section class="chat">
+        <div class="mh">
+          <svg class="i spin g-work"><use href="#arc"/></svg><span class="title">Tối ưu truy vấn</span>
+          <span class="agent"><span class="claude">✳</span>Claude Code ·<span class="nm2">Sonnet 5.5</span></span>
+          <div class="acts">
+            <span class="act"><svg class="i s14"><use href="#code"/></svg>VS Code</span>
+            <span class="act mono">:5173<svg class="i s12"><use href="#ext"/></svg></span>
+            <span class="act"><svg class="i s14"><use href="#moon"/></svg>Cho ngủ</span>
+            <span class="act icon"><svg class="i"><use href="#panelR"/></svg></span>
+          </div>
+        </div>
+        <div class="scroll"><div class="col">
+          <div class="msg-user">Danh sách đơn hàng tải rất chậm. Tối ưu truy vấn giúp mình.</div>
+          <p class="p">Mình sẽ đo thời gian chạy và xem kế hoạch truy vấn trước khi sửa.</p>
+          <div class="card">
+            <div class="hd"><span class="g g-err">✕</span><span class="cmd">$ psql -d shop_dev -c "SELECT count(*) FROM order"</span><span class="meta">+1 lệnh · 1 lỗi · 1,9 giây<svg class="i s12"><use href="#chevR"/></svg></span></div>
+            <div class="out">ERROR:  syntax error at or near "order"</div>
+          </div>
+          <p class="p">Truy vấn quét cả bảng (<code class="ic">Seq Scan</code>, 1.240 ms) vì chưa có chỉ mục cho cột <code class="ic">delivery_date</code>. Mình đã thêm migration:</p>
+          <div class="card">
+            <div class="diffhd"><svg class="i s14"><use href="#file"/></svg>1 tệp thay đổi<span class="lnk">Xem diff</span></div>
+            <div class="dfile"><span class="add">A</span>migrations/20261126_add_index.sql<span class="plus">+2</span></div>
+            <div class="dl"><span class="n">1</span><span class="s">+</span><span>CREATE INDEX CONCURRENTLY ix_orders_delivery_date</span></div>
+            <div class="dl"><span class="n">2</span><span class="s">+</span><span>  ON orders (delivery_date DESC);</span></div>
+          </div>
+          <p class="p">Bạn muốn mình chạy migration trên DB dev rồi đo lại không?</p>
+          <div class="sum"><svg class="i s12 g-ok"><use href="#check"/></svg>Xong lượt · 1 phút 52 giây · 2 lệnh · 1 tệp +2 · 18.412 token · ≈0,09 US$</div>
+          <div class="msg-user">Chạy migration trên DB dev rồi đo lại giúp mình.</div>
+          <div class="perm"><svg class="i s12 g-ok"><use href="#check"/></svg>Bạn đã cho phép · Bash · <code class="ic">psql -d shop_dev -f migrations/20261126_add_index.sql</code></div>
+          <div class="card">
+            <div class="hd"><svg class="i spin g-work"><use href="#arc"/></svg><span class="cmd">$ psql -d shop_dev -f migrations/20261126_add_index.sql</span><span class="meta">0:42<svg class="i s12"><use href="#chevR"/></svg></span></div>
+          </div>
+        </div></div>
+        <div class="comp">
+          <div class="ctx"><span><svg class="i s12"><use href="#monitor"/></svg>Máy này</span><span><svg class="i s12"><use href="#folderplus"/></svg>C:\code\…\toi-uu-truy-van</span><span><svg class="i s12"><use href="#branch"/></svg>demo/toi-uu-truy-van</span><span class="rt"><svg class="i spin"><use href="#arc"/></svg>Bash · 0:42</span></div>
+          <div class="inp">Nhắn cho Claude Code…</div>
+          <div class="tools">
+            <span class="act icon"><svg class="i s14"><use href="#clip"/></svg></span>
+            <span class="pop"><svg class="i s14"><use href="#shield"/></svg>Hỏi trước khi thay đổi<svg class="i s12 dn"><use href="#chevD"/></svg><svg class="i s12 ud"><use href="#updown"/></svg></span>
+            <span class="pop"><svg class="i s14"><use href="#cube"/></svg>Model mặc định<svg class="i s12 dn"><use href="#chevD"/></svg><svg class="i s12 ud"><use href="#updown"/></svg></span>
+            <span class="pop"><svg class="i s14"><use href="#bolt"/></svg>Suy luận mặc định<svg class="i s12 dn"><use href="#chevD"/></svg><svg class="i s12 ud"><use href="#updown"/></svg></span>
+            <span class="stop"><i></i></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="term">
+        <div class="thd">
+          <span class="g g-sleep">○</span><span class="title">Chạy test</span><span class="agent">PowerShell · Máy này</span>
+          <div class="acts"><span class="act"><svg class="i s14"><use href="#moon"/></svg>Cho ngủ</span><span class="act icon"><svg class="i"><use href="#panelR"/></svg></span></div>
+        </div>
+<div class="tbody"><span class="a-d">PS C:\code\shop&gt;</span> npm test
+
+&gt; shop@1.4.0 test
+&gt; vitest run
+
+ <span class="a-c a-b">RUN</span>  <span class="a-c">v3.2.4</span> <span class="a-d">C:/code/shop</span>
+
+ <span class="a-g">✓</span> src/orders/repo.test.ts <span class="a-d">(12 tests)</span> <span class="a-y">41ms</span>
+ <span class="a-g">✓</span> src/orders/list.test.tsx <span class="a-d">(8 tests)</span> <span class="a-y">118ms</span>
+ <span class="a-r">✗</span> src/money/round.test.ts <span class="a-d">&gt;</span> làm tròn tiền VND <span class="a-d">&gt;</span> 0,5 làm tròn lên
+   <span class="a-r">→ expected 1000 to be 1001</span> <span class="a-d">// Object.is equality</span>
+
+ <span class="a-d">Test Files</span>  <span class="a-r a-b">1 failed</span> <span class="a-d">|</span> <span class="a-g a-b">2 passed</span> <span class="a-d">(3)</span>
+ <span class="a-d">     Tests</span>  <span class="a-r a-b">1 failed</span> <span class="a-d">|</span> <span class="a-g a-b">20 passed</span> <span class="a-d">(21)</span>
+ <span class="a-d">  Duration</span>  1.62s
+
+<span class="a-d">PS C:\code\shop&gt;</span> <span class="cursor"></span></div>
+        <div class="tfoot"><span>C:\code\shop</span><span>demo/toi-uu-truy-van</span><span class="sz">120×32</span></div>
+      </section>
+    </main>
+
+    <!-- inspector -->
+    <aside class="insp">
+      <div class="itabs">
+        <span class="itab">Chi tiết</span><span class="itab on">Thay đổi<span class="cnt n">3</span></span><span class="itab">Tệp</span>
+        <div class="segc"><span>Chi tiết</span><span class="on">Thay đổi · 3</span><span>Tệp</span></div>
+      </div>
+      <div class="ibr"><svg class="i s14"><use href="#branch"/></svg><span class="mono bn">demo/toi-uu-truy-van</span><span class="mono">↑1 commit</span><svg class="i s14 rf"><use href="#refresh"/></svg></div>
+      <div class="isec"><span class="lab">Đã stage</span><span>1</span></div>
+      <div class="frow"><span class="k a">A</span><span>20261126_add_index.sql</span><span class="pth">migrations</span><span class="d add">+2</span></div>
+      <div class="isec"><span class="lab">Thay đổi</span><span>2</span></div>
+      <div class="frow sel"><span class="k m">M</span><span>orders.repo.ts</span><span class="pth">src/db</span><span class="d"><span class="add">+12</span> <span class="del">−3</span></span></div>
+      <div class="frow"><span class="k m">M</span><span>OrderList.tsx</span><span class="pth">src/pages</span><span class="d"><span class="add">+4</span> <span class="del">−1</span></span></div>
+      <div class="ifoot">
+        <div class="ta">Nội dung commit</div>
+        <div class="ibtns"><span class="btn-p">Commit</span><span class="btn-g"><svg class="i s14"><use href="#copy"/></svg>Sao chép lệnh git</span></div>
+      </div>
+    </aside>
+
+    <!-- status bar -->
+    <footer class="st">
+      <span class="it"><span class="claude">✳</span>Claude<span class="meter"><i class="hi" style="width:82%"></i></span>82%</span>
+      <span class="it">◌ Codex<span class="meter"><i style="width:16%"></i></span>16%</span>
+      <span class="sp"></span>
+      <span class="it">Giữ máy thức: Tự động</span>
+      <span class="it">CPU 11% · RAM 12/32 GB</span>
+      <span class="it"><svg class="i spin g-work"><use href="#arc"/></svg>1 đang chạy</span>
+      <span class="it"><span class="g-err">✕</span>1 lỗi</span>
+      <span class="need">◆ 3 cần bạn</span>
+    </footer>
+  </div>
+  </div>
+  </div>
+
+  <div class="notes">
+    <h2>Kiểu Mac, bản 3: chữ mảnh hơn, gần Mac hơn</h2>
+    <ul>
+      <li><b>Font giao diện:</b> Inter thay cho Geist. Inter là font miễn phí gần nhất với SF Pro, font của Mac. SF Pro không được dùng trên Windows: giấy phép của Apple chỉ cho phép dùng trên máy Apple.</li>
+      <li><b>Ít chữ đậm:</b> chữ thường ở mọi chỗ. Chỉ tiêu đề, nhãn mục ("Dự án"), số đếm và ô "cần bạn" còn nửa đậm, như Mac. Tab đang chọn, tên dự án, nút và chữ đơn cách không còn nét đậm vừa.</li>
+      <li><b>Nền tối:</b> chữ trắng 85% thay cho trắng gần 100%, như chữ của Mac ở chế độ tối. Chữ sáng trên nền tối trông dày hơn thật; dịu màu đi thì nét trông mảnh lại. Terminal cũng dịu theo.</li>
+      <li><b>Chữ đơn cách</b> (JetBrains Mono) chỉ còn ở lệnh, code và terminal, nét thường. Đường dẫn, nhánh, cổng và số liệu dùng Inter, như các app trên Mac.</li>
+      <li><b>Tiêu đề</b> 14 px thay cho 15 px.</li>
+      <li><b>So sánh:</b> nút "Chữ" đổi qua lại với chữ bản 2 trên cùng màn hình.</li>
+      <li><b>Bản mẫu mở sẵn ở 100%</b> để thấy chữ đúng cỡ thật; kéo ngang để xem bảng bên phải. Ở "Vừa khung" bản mẫu bị thu nhỏ, chữ nào cũng trông nhoè và thô hơn.</li>
+      <li><b>Giữ nguyên từ bản 2:</b> bố cục, nền đặc, màu trạng thái, mọi chức năng.</li>
+    </ul>
+    <p class="muted">Nếu duyệt: app thêm một tệp font Inter (giấy phép OFL, miễn phí, đóng gói như Geist đang có). Người dùng vẫn đổi được font trong Cài đặt như hôm nay.</p>
+  </div>
+</div>
+<script>
+const stage = document.getElementById('stage');
+const vp = document.getElementById('vp');
+const state = { skin: 'mac', theme: 'dark', view: 'chat', zoom: 'full', type: 't3' };
+function fit() {
+  if (state.zoom === 'full') { stage.style.transform = 'none'; vp.style.height = '896px'; return; }
+  const k = Math.min(1, vp.clientWidth / 1360);
+  stage.style.transform = 'scale(' + k + ')';
+  vp.style.height = Math.round(880 * k) + 'px';
+}
+function apply() {
+  stage.className = 'stage ' + state.skin + ' ' + state.theme + ' ' + state.type;
+  document.querySelectorAll('[data-k="type"]').forEach(b => { b.disabled = state.skin !== 'mac'; });
+  stage.dataset.view = state.view;
+  document.querySelectorAll('[data-pick]').forEach(el => el.classList.toggle(el.dataset.cls, el.dataset.pick === state.view));
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(state[b.dataset.k] === b.dataset.v)));
+  vp.classList.toggle('full', state.zoom === 'full');
+  fit();
+}
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => { state[b.dataset.k] = b.dataset.v; apply(); }));
+new ResizeObserver(fit).observe(vp);
+apply();
+</script>
+</body>
+</html>
