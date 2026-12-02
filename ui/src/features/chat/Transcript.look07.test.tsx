@@ -118,6 +118,20 @@ test.each(["light", "dark"] as const)("pending_prompt_stays_readable_%s", theme 
   expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(4.5);
 });
 
+// S-GL-9 (M20-T20): the dot between the parts of a receipt is text, so it is drawn in the receipt's own ink, as demo 3 does. --separator is the ink
+// of hairlines: the light/dark pass measured the dot at 1.57:1 / 1.45:1 on the card.
+test.each(["light", "dark"] as const)("receipt_separator_dot_holds_text_contrast_%s", theme => {
+  const vars = themeTokens(theme);
+  const inkOf = (selector: string) => /(?:^|[;\s])color:\s*var\(--([\w-]+)\)/.exec(new RegExp(`${selector}\\s*\\{([^}]*)\\}`).exec(chatCss)?.[1] ?? "")?.[1];
+  // a dot with no colour of its own inherits the receipt's
+  const token = inkOf("\\.receipt-separator") ?? inkOf("\\.turn-receipt")!;
+  for (const surface of ["background", "card"]) {
+    const under = colour(`var(--${surface})`, vars);
+    const [hi, lo] = [luminance(over(colour(`var(--${token})`, vars), under)), luminance(under)].sort((a, b) => b - a);
+    expect((hi! + 0.05) / (lo! + 0.05), `--${token} on --${surface}`).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
 // S-VI-3
 test("receipt_uses_tabular_data_font", () => {
   const { container } = renderWithApi(<TurnReceipt block={receipt()} />);
