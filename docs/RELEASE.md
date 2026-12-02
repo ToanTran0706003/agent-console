@@ -65,4 +65,4 @@ the installed app hang. The CEO records this result in T03 before the real-insta
 
 ## Separate uninstall check
 
-Uninstall Termplex from Windows Settings › Apps is a separate manual check. Keep Termplex installed after the smoke checklist; do not run this check during the release smoke run. Removing the old Agent Console beta before installation is the separate preparation described above; leave application-data deletion unticked.
+Uninstalling Termplex from Windows Settings › Apps is a separate manual check. Keep Termplex installed after the smoke checklist; do not run this check during the release smoke run. Removing the old Agent Console beta before installation is the separate preparation described above; leave application-data deletion unticked.
