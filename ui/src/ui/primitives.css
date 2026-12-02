@@ -41,17 +41,19 @@
   height: var(--h-md);
   padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--primary);
   color: var(--primary-foreground);
-  font: 600 14px/20px var(--font-sans);
+  box-shadow: none;
+  font: 500 14px/20px var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
 }
-.btn-default { background: var(--primary); color: var(--primary-foreground); }
-.btn-outline, .btn-ghost, .btn-secondary, .btn-destructive, .btn-link { font-weight: 500; }
 .btn:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); }
 .btn:active { background: color-mix(in srgb, var(--primary) 80%, transparent); }
+.btn-default { background: var(--primary); color: var(--primary-foreground); font-weight: 500; box-shadow: none; }
+.btn-secondary, .btn-ghost { border-color: transparent; background: var(--fill); color: var(--foreground); font-weight: 400; box-shadow: none; }
+.btn-outline, .btn-destructive, .btn-link { font-weight: 500; }
 .btn:has(.i) { padding-inline: var(--space-3); }
 .btn-sm { height: var(--h-sm); padding-inline: var(--space-3); gap: var(--space-1h); }
 .btn-sm:has(.i) { padding-inline: var(--space-2h); }
@@ -75,11 +77,11 @@
 .btn-outline { border-color: var(--border); background: var(--background); color: var(--foreground); box-shadow: var(--shadow-xs); }
 .btn-outline:hover { border-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent); background: var(--accent); }
 .btn-outline:active { background: var(--active-fill); }
-.btn-ghost { border-color: var(--input); background: transparent; color: var(--foreground); }
 .btn-ghost:hover { background: var(--hover-fill); }
 .btn-ghost:active { background: var(--active-fill); }
-.btn-ghost:is(.btn-icon, .btn-icon-xs, .btn-icon-sm, .btn-icon-lg) { border-color: transparent; }
-.btn-secondary { background: var(--secondary); color: var(--secondary-foreground); }
+.btn-ghost:is(.btn-icon, .btn-icon-xs, .btn-icon-sm, .btn-icon-lg) { border-color: transparent; background: transparent; }
+.btn-ghost:is(.btn-icon, .btn-icon-xs, .btn-icon-sm, .btn-icon-lg):hover { background: var(--hover-fill); }
+.btn-ghost:is(.btn-icon, .btn-icon-xs, .btn-icon-sm, .btn-icon-lg):active { background: var(--active-fill); }
 .btn-secondary:hover { background: color-mix(in srgb, var(--secondary) 80%, var(--foreground) 20%); }
 .btn-secondary:active { background: var(--active-fill); }
 .btn-destructive { border-color: var(--destructive-text); background: transparent; color: var(--destructive-text); }
@@ -97,21 +99,22 @@
   min-width: 0;
   height: var(--h-field);
   padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--input);
-  border-radius: 6px;
-  background-color: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--field-raised);
   color: var(--foreground);
   box-shadow: none;
   font: 400 14px/20px var(--font-sans);
 }
 .input-mono { font-family: var(--font-mono); }
-.textarea { height: auto; min-height: 64px; padding-block: var(--space-2); resize: vertical; }
-.input-compact, .select-compact { height: var(--h-field-compact); padding-inline: var(--space-2); background-color: color-mix(in srgb, var(--input) 50%, transparent); box-shadow: none; font-size: 12px; line-height: 16px; }
+.textarea { border-radius: 10px; height: auto; min-height: 64px; padding-block: var(--space-2); resize: vertical; }
+.input-compact, .select-compact, .input[type="search"] { height: var(--h-field-compact); padding-inline: var(--space-2); background-color: var(--field); border-color: transparent; box-shadow: none; font-size: 12px; line-height: 16px; }
 /* A fixed height makes the field's text box as tall as the font's own ascent and descent, and it clips there: the top of
    a capital's two marks (Ẫ) went. Sized by its line and padding instead, the same 32 and 28 px, the box is the whole line;
    the compact line is 18 px, as 16 is still under the marks at 12 px. The text stays on the same baseline (UI_AUDIT_4). */
 .input { height: auto; padding-block: calc((var(--h-field) - 22px) / 2); }
 .input.input-compact { height: auto; padding-block: calc((var(--h-field-compact) - 20px) / 2); line-height: 18px; }
+.input[type="search"] { height: auto; padding-block: calc((var(--h-field-compact) - 20px) / 2); line-height: 18px; }
 .select {
   appearance: none;
   padding-right: var(--space-8);
@@ -173,12 +176,12 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 2px var(--space-2);
+  padding: 2px 4px;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  background: transparent;
+  border-radius: 4px;
+  background: var(--fill);
   color: var(--muted-foreground);
-  font: 500 12px/16px var(--font-sans);
+  font: 600 10px/14px var(--font-sans);
   white-space: nowrap;
 }
 .badge-outline { border-color: var(--border); }
@@ -190,11 +193,15 @@
 /* Existing callers already have decorative state icons; the shared mark replaces them. */
 .badge:is(.badge-success, .badge-warning, .badge-danger, .badge-destructive) > .i { display: none; }
 .badge-host { height: 16px; padding: 0 var(--space-1h); border-color: var(--border); border-radius: 4px; font-size: 10px; line-height: 14px; }
-.chip-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 var(--space-1); border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); font: 500 11px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
+.chip-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 var(--space-1); border-radius: 999px; background: var(--muted); color: var(--muted-foreground); font: 600 11px/18px var(--font-data); font-variant-numeric: tabular-nums; }
 .chip-count.ncount { background: var(--primary); color: var(--primary-foreground); }
-.kbd { display: inline-flex; align-items: center; justify-content: center; height: 18px; min-width: 18px; padding: 0 var(--space-1h); border: 1px solid var(--kbd-border); border-radius: 4px; background: var(--kbd-bg); color: var(--muted-foreground); font: 500 11px/16px var(--font-mono); white-space: nowrap; }
+.kbd { display: inline-flex; align-items: center; justify-content: center; height: 18px; min-width: 18px; padding: 0 var(--space-1h); border: 1px solid var(--kbd-border); border-radius: 4px; background: var(--kbd-bg); color: var(--muted-foreground); font: 400 11px/16px var(--font-sans); white-space: nowrap; }
 :is(.btn-default, .btn-destructive) .kbd { color: inherit; background: transparent; border-color: color-mix(in srgb, currentColor 40%, transparent); }
-.section-label { padding-top: 2px; color: var(--meta-foreground); font: 500 11px/16px var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
+.section-label { padding-top: 2px; color: var(--meta-foreground); font: 600 11px/16px var(--font-sans); text-transform: none; letter-spacing: .005em; }
+
+.segmented { display: inline-flex; align-items: center; background: var(--fill); padding: 2px; border-radius: 8px; gap: 2px; }
+.segmented > button { border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground); font: 400 12px/16px var(--font-sans); padding: 4px 12px; cursor: pointer; }
+.segmented > button:is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) { background: var(--segment-on); box-shadow: var(--tab-shadow); color: var(--foreground); font-weight: 500; }
 
 .tabs { display: inline-flex; align-items: stretch; height: var(--h-md); padding: 0; border-bottom: 1px solid var(--border); background: transparent; }
 .tabs [role="tab"], .tab-line [role="tab"] { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1h); padding: 0 var(--space-2); border: 1px solid transparent; border-radius: 0; background: transparent; color: var(--muted-foreground); font: 500 14px/20px var(--font-sans); cursor: pointer; }
@@ -236,7 +243,6 @@
 [data-theme="dark"] .btn-outline { border-color: var(--input); }
 [data-theme="dark"] .btn-outline:hover { border-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent); background: var(--accent); }
 [data-theme="dark"] .btn-outline:active { background: var(--active-fill); }
-[data-theme="dark"] :is(.input-compact, .select-compact) { background-color: color-mix(in srgb, var(--input) 50%, transparent); }
 [data-theme="dark"] :is(.input, .textarea, .select, .checkbox, .switch)[aria-invalid="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 40%, transparent); }
 [data-theme="dark"] .btn-outline:focus-visible, [data-theme="dark"] .tabs [role="tab"]:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-halo); }
 

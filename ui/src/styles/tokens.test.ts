@@ -18,10 +18,66 @@ const themes = {
   dark: Object.assign({}, ...blocks.filter(m => m[1]!.includes(":root") || m[1]!.includes('data-theme="dark"')).map(m => declarations(m[2]!))) as Record<string, string>,
 };
 
+// S-VI-3, S-VI-19: Appendix G with the T29 measured contrast exception for meta ink; terminal tokens belong to T32.
+const macTokens: Record<string, [string, string]> = {
+  background: ["#1d1e21", "#ffffff"], chrome: ["#2a2b2f", "#e8e8eb"], sidebar: ["#2a2b2f", "#e8e8eb"],
+  card: ["#242528", "#f7f7f8"], popover: ["#2a2b2f", "#ffffff"], "dialog-surface": ["#2a2b2f", "#ffffff"],
+  "code-surface": ["#26272b", "#f5f5f7"], foreground: ["#dcdcdf", "#242427"],
+  "card-foreground": ["#dcdcdf", "#242427"], "popover-foreground": ["#dcdcdf", "#242427"], "sidebar-foreground": ["#dcdcdf", "#242427"],
+  "muted-foreground": ["#a1a3a9", "#55575e"], "meta-foreground": ["#a1a3ac", "#5f6168"],
+  border: ["#303236", "#e4e4e7"], "sidebar-border": ["#303236", "#e4e4e7"], "menu-border": ["#303236", "#e4e4e7"],
+  "dialog-border": ["#303236", "#e4e4e7"], "split-divider": ["#303236", "#e4e4e7"],
+  "panel-line": ["#36383d", "#d6d6db"], input: ["#3d3f45", "#cfd0d6"],
+  fill: ["#36383d", "#dcdce1"], secondary: ["#36383d", "#dcdce1"], muted: ["#36383d", "#dcdce1"], accent: ["#36383d", "#dcdce1"], "hover-fill": ["#36383d", "#dcdce1"],
+  "sidebar-accent": ["rgb(255 255 255 / 0.06)", "rgb(0 0 0 / 0.05)"], field: ["#35373c", "#dcdce0"], "field-raised": ["#26272b", "#f4f4f6"],
+  "selection-fill": ["#324e59", "#c9d7de"], "tab-on": ["#3a3c41", "#ffffff"],
+  "tab-shadow": ["0 1px 2px rgb(0 0 0 / 0.35)", "0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px #d6d6db"],
+  "segment-on": ["#4a4c52", "#ffffff"], "chat-user-bg": ["#2e3034", "#f0f0f2"], "composer-bg": ["#26272b", "#ffffff"],
+  "composer-shadow": ["0 10px 28px rgb(0 0 0 / 0.35)", "0 8px 24px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06)"],
+  "kbd-bg": ["#35373c", "#f0f0f2"], "kbd-border": ["#45474d", "#cfd0d6"],
+  "radius-bubble": ["18px", "18px"], "font-data": ["var(--font-sans)", "var(--font-sans)"],
+};
+
+// S-VI-3, S-VI-19
+test("mac_tokens_match_appendix_g", () => {
+  for (const [theme, actual] of Object.entries(themes)) for (const [name, values] of Object.entries(macTokens)) {
+    expect(actual[`--${name}`], `${theme} --${name}`).toBe(values[theme === "dark" ? 0 : 1]);
+  }
+});
+
+// S-VI-3
+test("font_sans_is_bundled_inter", () => {
+  expect(themes.light["--font-sans"]).toBe('"Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif');
+  expect(base).toMatch(/html\s*\{[^}]*font-optical-sizing:\s*auto/);
+});
+
+// S-VI-3
+test("inter_subsets_and_licence_are_bundled", () => {
+  const assets = import.meta.glob<string>("../assets/fonts/Inter-*.woff2", { query: "?raw", import: "default", eager: true });
+  for (const subset of ["latin", "latin-ext", "vietnamese"]) {
+    const file = `Inter-${subset}.woff2`;
+    expect(assets[`../assets/fonts/${file}`]?.slice(0, 4), file).toBe("wOF2");
+    const face = fonts.split("@font-face").find(block => block.includes(file)) ?? "";
+    const mono = fonts.split("@font-face").find(block => block.includes(`JetBrainsMono-${subset}.woff2`)) ?? "";
+    expect(face).toMatch(/font-family:\s*"Inter"/);
+    expect(face).toMatch(/font-weight:\s*100 900/);
+    expect(face).toMatch(/font-display:\s*swap/);
+    expect(face.match(/unicode-range:\s*([^;]+)/)?.[1]).toBe(mono.match(/unicode-range:\s*([^;]+)/)?.[1]);
+  }
+  const licences = import.meta.glob<string>("../assets/fonts/OFL-Inter.txt", { query: "?raw", import: "default", eager: true });
+  expect(licences["../assets/fonts/OFL-Inter.txt"]).toContain("SIL OPEN FONT LICENSE");
+});
+
+// S-VI-3
+test("geist_is_gone", () => {
+  expect(fonts).not.toContain("Geist");
+  expect(Object.keys(import.meta.glob("../assets/fonts/{Geist*,OFL.txt}"))).toEqual([]);
+});
+
 describe("P1 design-system palette and compatibility", () => {
   // S-VI-1, S-VI-3
   test("both themes expose the colour and scale values agreed in the design system", () => {
-    // Appendix A, dark then light; space-separated rgb is the same colour as its rgba notation.
+    // S-VI-3: Appendix A plus Appendix G, dark then light; space-separated rgb is the same colour as its rgba notation.
     const specified: Record<string, [string, string]> = {
       "bg-alpha-canvas": ["93%", "97%"], "bg-alpha-shell": ["93%", "97%"], "bg-alpha-card": ["93%", "97%"],
       chrome: ["#0a0b0d", "#eef0f3"], sidebar: ["#0d0e11", "#f6f7f9"], background: ["#101114", "#ffffff"],
@@ -30,27 +86,27 @@ describe("P1 design-system palette and compatibility", () => {
       secondary: ["#1b1d22", "#eaedf0"], muted: ["#1b1d22", "#eaedf0"], accent: ["#1b1d22", "#eaedf0"],
       border: ["#1f2227", "#e3e6ea"], "sidebar-border": ["#1f2227", "#e3e6ea"], "menu-border": ["#1f2227", "#e3e6ea"],
       "dialog-border": ["#1f2227", "#e3e6ea"], "split-divider": ["#1f2227", "#e3e6ea"],
-      input: ["#2c3038", "#d0d5db"], "chat-composer-border": ["#2c3038", "#d0d5db"], "control-border": ["#737373", "#838383"],
+      input: ["#2c3038", "#d0d5db"], "chat-composer-border": ["#2c3038", "#d0d5db"], "control-border": ["#818181", "#7d7d7d"],
       foreground: ["#e6e8eb", "#0f1115"], "card-foreground": ["#e6e8eb", "#0f1115"],
       "popover-foreground": ["#e6e8eb", "#0f1115"], "sidebar-foreground": ["#e6e8eb", "#0f1115"],
-      "muted-foreground": ["#a1a7b1", "#4a515b"], "meta-foreground": ["#888f9a", "#626974"], separator: ["#3a3f48", "#c3c8cf"],
-      primary: ["#4cc9f0", "#2bb5e0"], "primary-foreground": ["#04161d", "#04161d"], link: ["#8adcf6", "#086c8f"],
+      "muted-foreground": ["#a1a7b1", "#4a515b"], "meta-foreground": ["#a1a3ac", "#5f6168"], separator: ["#3a3f48", "#c3c8cf"],
+      primary: ["#4cc9f0", "#2bb5e0"], "primary-foreground": ["#04161d", "#04161d"], link: ["#8adcf6", "#05698c"],
       "selection-mark": ["#4cc9f0", "#086c8f"], "sidebar-accent": ["rgb(76 201 240 / 0.09)", "rgb(8 108 143 / 0.07)"],
       ring: ["#4cc9f0", "#086c8f"], "ring-halo": ["rgb(76 201 240 / 0.30)", "rgb(8 108 143 / 0.35)"],
-      "agent-working": ["#f2b84b", "#9a5d06"], "agent-question": ["#ff8a3d", "#e7570b"],
-      "agent-question-text": ["#ff8a3d", "#be3f0b"], "need-fill": ["#ff8a3d", "#fb923c"], "need-ink": ["#1c0e04", "#1c0e04"],
+      "agent-working": ["#f2b84b", "#975a03"], "agent-question": ["#ff8a3d", "#dc4c00"],
+      "agent-question-text": ["#ff8a3d", "#b33400"], "need-fill": ["#ff8a3d", "#fb923c"], "need-ink": ["#1c0e04", "#1c0e04"],
       "need-surface": ["#14110f", "#fffaf5"], "need-border": ["rgb(255 138 61 / 0.50)", "rgb(234 88 12 / 0.45)"],
       "need-border-soft": ["rgb(255 138 61 / 0.35)", "rgb(234 88 12 / 0.30)"], "need-track": ["rgb(255 138 61 / 0.14)", "rgb(234 88 12 / 0.14)"],
-      destructive: ["#f45b5b", "#bc2020"], "destructive-text": ["#f45b5b", "#bc2020"], "destructive-foreground": ["#1f0606", "#ffffff"],
-      "status-success": ["#3fcf8e", "#14713a"], "status-warning": ["#f2b84b", "#9a5d06"], "status-warning-text": ["#f2b84b", "#9a5d06"],
-      "agent-sleeping": ["#6c727d", "#7b828e"], "diff-add-bg": ["rgb(63 207 142 / 0.07)", "rgb(21 128 61 / 0.08)"],
+      destructive: ["#f45b5b", "#bc2020"], "destructive-text": ["#ff7a7a", "#bc2020"], "destructive-foreground": ["#1f0606", "#ffffff"],
+      "status-success": ["#3fcf8e", "#137039"], "status-warning": ["#f2b84b", "#9a5d06"], "status-warning-text": ["#f2b84b", "#8f5200"],
+      "agent-sleeping": ["#7e848f", "#767d89"], "diff-add-bg": ["rgb(63 207 142 / 0.07)", "rgb(21 128 61 / 0.08)"],
       "diff-del-bg": ["rgb(244 91 91 / 0.07)", "rgb(220 38 38 / 0.06)"], "kbd-bg": ["rgb(255 255 255 / 0.06)", "rgb(15 17 21 / 0.04)"],
       "kbd-border": ["rgb(255 255 255 / 0.12)", "rgb(15 17 21 / 0.14)"],
       "shadow-floating": ["0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.035)", "0 4px 16px rgba(15,17,21,.06)"],
       "terminal-bg": ["#0b0c0f", "#0b0c0f"], "terminal-fg": ["#d7dae0", "#d7dae0"],
     };
     for (const [theme, actual] of Object.entries(themes)) {
-      for (const [name, values] of Object.entries(specified)) expect(actual[`--${name}`], `${theme} --${name}`).toBe(values[theme === "dark" ? 0 : 1]);
+      for (const [name, values] of Object.entries({ ...specified, ...macTokens })) expect(actual[`--${name}`], `${theme} --${name}`).toBe(values[theme === "dark" ? 0 : 1]);
       for (const [name, value] of Object.entries({ "--radius-md": "8px", "--chat-max": "46rem", "--h-md": "36px", "--z-tooltip": "90", "--dur-base": "150ms" })) {
         expect(actual[name], `${theme} ${name}`).toBe(value);
       }
@@ -77,7 +133,7 @@ describe("P1 design-system palette and compatibility", () => {
   });
 
   test("body, placeholders, selection and global focus use accessible semantic colours", () => {
-    expect(base).toMatch(/font:\s*14px\/20px var\(--font-sans\)/);
+    expect(base).toMatch(/font:\s*400 14px\/20px var\(--font-sans\)/);
     expect(base).toMatch(/letter-spacing:\s*0\.01em/);
     expect(base).toMatch(/::placeholder\s*\{[^}]*color:\s*var\(--muted-foreground\)/);
     expect(base).toMatch(/outline:\s*2px solid var\(--ring\)/);

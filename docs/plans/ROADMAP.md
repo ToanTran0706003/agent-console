@@ -477,7 +477,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T18a Ô chọn agent của công thức Git giữ lựa chọn cuối cùng khi đổi hai lần trong lúc đang lưu (theo T18, ghi chú N1; lane B; closure trước gate CEO, xem VERIFIED NOTE)
 - [x] M20-T18 Sửa từng trang Cài đặt: Git tự lưu, công tắc Dọn dẹp, Thống kê một mốc thời gian, màu dự án, mẫu ticket, "Sao chép thông tin" (lane B; closure trước gate CEO, xem VERIFIED NOTE)
 - [x] M20-T19 Màn Cơ sở dữ liệu: một cột bên, nhãn môi trường chỉ bằng chữ, ô lọc dưới tên kết nối, màn trống có nút (lane B, sau T05 và T09; closure trước gate CEO, xem VERIFIED NOTE)
-- [ ] M20-T29 Kiểu Mac, phần nền: màu, phông Inter, nút và ô nhập, luật mới trong SPEC (chạy song song với T28a)
+- [x] M20-T29 Kiểu Mac, phần nền: màu, phông Inter, nút và ô nhập, luật mới trong SPEC (chạy song song với T28a)
 - [ ] M20-T30 Kiểu Mac, khung: thanh bên cao hết cửa sổ với logo ở đầu, tab dạng viên, thanh trạng thái, bảng lệnh, mục Cài đặt (sau T29 và T28a)
 - [ ] M20-T31 Kiểu Mac, chat: tin của bạn thành bong bóng bên phải, khung soạn tin mềm, dòng ngữ cảnh có biểu tượng (sau T29)
 - [ ] M20-T32 Kiểu Mac: terminal theo chủ đề sáng/tối, khung Chi tiết, xem song song, đường dẫn bằng phông giao diện (sau T29)
