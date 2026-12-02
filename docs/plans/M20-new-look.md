@@ -2887,7 +2887,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
     - `.settings-segmented`: T30 moves it to `.segmented`.
 - **Base:** body `400 14px/20px var(--font-sans)`. `.num` keeps tabular figures, and ligatures stay off.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `tokens.test.ts`: `mac_tokens_match_appendix_g` (both themes, exact values), `font_sans_is_bundled_inter`,
     `inter_subsets_and_licence_are_bundled`, `geist_is_gone`;
   - `primitives.test.tsx`: `section_label_is_sentence_case_semibold_sans`, `kbd_and_badge_use_the_interface_font`,
@@ -2900,10 +2900,10 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
     - `fields.test.ts:13-29`;
     - `Appearance.test.tsx:17-29,274-287`;
     - `FontPicker.test.tsx:81-86,123`.
-- [ ] **PAIRS.** `a11y.test.tsx` passes on all 12 surfaces with the new values. A failing pair moves its foreground by
+- [x] **PAIRS.** `a11y.test.tsx` passes on all 12 surfaces with the new values. A failing pair moves its foreground by
   the smallest step that passes, and the NOTE lists it.
-- [ ] **Docs** as listed under Files.
-- [ ] **Verify:**
+- [x] **Docs** as listed under Files.
+- [x] **Verify:**
   - `npm --prefix ui test -- src/styles src/ui src/features/fonts src/features/settings/panes/appearance src/a11y.test.tsx`
   - the full UI gate and `node scripts/traceability.mjs --check`
   - Shots of Chat, Terminal, Settings › Giao diện and the palette, dark and light, at 1440×900, next to the demo. Only
