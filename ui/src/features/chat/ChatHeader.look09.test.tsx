@@ -131,11 +131,13 @@ test.each([
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("header_has_one_row_of_glyph_title_and_mono_agent_model", () => {
+test("header_has_one_row_of_glyph_title_and_data_agent_model", () => {
   const { container } = renderWithApi(<ChatHeader session={mkSession({ model: "sonnet-test" })} />);
   expect(container.querySelector(".cst")).toHaveTextContent(/Claude.*sonnet-test/);
   expect(css).toMatch(/\.th\s*\{[^}]*font-size:\s*14px/);
-  expect(css).toMatch(/\.cst\s*\{[^}]*font-family:\s*var\(--font-mono\)/);
+  expect(css).toMatch(/\.th\s*\{[^}]*letter-spacing:\s*-\.005em/);
+  expect(css).toMatch(/\.cst\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
+  expect(css).toMatch(/\.cst\s*\{[^}]*font-family:\s*var\(--font-data\)/);
   expect(css).toMatch(/@media\s*\(max-width:\s*1279px\)/);
   expect(css).toMatch(/\.ch\s*\{[^}]*height:\s*48px/);
 });

@@ -13,6 +13,7 @@ const PATHS = {
   database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0"/>',
   chevr: '<path d="m9 18 6-6-6-6"/>',
   chevd: '<path d="m6 9 6 6 6-6"/>',
+  "chevrons-up-down": '<path d="m7 9 5-5 5 5"/><path d="m7 15 5 5 5-5"/>',
   "chevron-up": '<path d="m18 15-6-6-6 6"/>',
   "external-link": '<path d="M15 3h6v6M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
   code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',

@@ -3052,7 +3052,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - the accessible name keeps "host · folder · branch";
   - the same component still serves Terminal (T32 styles its frame) and New session.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `user_message_is_a_right_bubble_without_mark` (S-CH-2, S-VI-4)
   - `composer_has_no_caret_and_a_soft_frame` (S-VI-19)
   - `context_line_shows_icons_in_the_data_font` (S-VI-5)
@@ -3060,7 +3060,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `stop_is_round` (S-VI-19)
   - `receipt_uses_tabular_data_font` (S-VI-3)
   - Then rewrite the old pins for the header, the transcript and the composer.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/chat src/ui/PromptLine.test.tsx src/features/create`
   - the full UI gate
   - shots of Chat while working, Chat with a permission request, and New session, in T30's set
