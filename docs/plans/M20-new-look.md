@@ -2636,6 +2636,8 @@ useTabs: { tabs: string[]; recent: string[]; loaded: boolean; load(api): Promise
 
 ### Task M20-T28 (U+R): The bar and the tab details (phase 2 of the tab model)
 
+> BLOCKED (CXB 02/12/2026): Behaviour 4 and SPEC S-SH-8 enumerate seven menu actions (new session, add project, split view, database, settings, reload, quit), while CEO BOARD 13:34 requires exactly eight. Asked CEO to confirm seven or name the eighth. Only the menu slice waits; global navigation is verified independently.
+
 > NOTE (CEO DECISION 02/12/2026 12:52): T28a trước bản 0.3.0 chỉ làm UI: Behaviour 1 (+ vẫn mở Phiên mới), 2, 3, 4, 10 (hai dòng điều hướng chưa gán phím), 11–13; D3, D4, D7, D9, D10. T28b chuyển sang M23-T03 sau bản 0.3.0: lõi Rust pinned, menu tab, ghim, kéo đổi thứ tự, đóng nhiều tab với bulk Sleep dùng chung, ô tìm + và bốn dòng phím còn lại. Chi tiết T28b giữ bên dưới; T28a dùng cổng UI nhanh.
 
 > APPROVED by the CEO on 02/12/2026 as M20-T28, with D1-D9 accepted as written (review `work/reviews/r7-bar-plan-review.md`). It belongs to the new look

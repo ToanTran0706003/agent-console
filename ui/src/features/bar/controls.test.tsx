@@ -5,6 +5,7 @@ import { useSessions } from "../../state/sessions";
 import { useUi, sidebarIsCollapsed } from "../../state/ui";
 import { useNav } from "../../state/nav";
 import { useTabs } from "../../state/tabs";
+import { useSettings } from "../../state/settings";
 import { renderWithApi } from "../../test/render";
 import { NavButtons, useNavKeys } from "./NavButtons";
 import { SidebarToggle } from "./SidebarToggle";
@@ -78,4 +79,25 @@ test("mouse_back_in_settings_closes_settings", async () => {
   expect(useUi.getState().view).toBe("chat");
   expect(useUi.getState().currentSessionId).toBe("s-wait");
   expect(useNav.getState().history).toEqual(history);
+});
+
+// S-SH-5, S-GL-4: saved navigation keys follow the mouse rule and leave terminal keys alone.
+test("bound_back_in_settings_closes_settings_and_ignores_a_terminal", async () => {
+  const { api } = await navigation();
+  const settings = await api.settingsGet();
+  act(() => useSettings.getState().set({ ...settings, shortcuts: {
+    ...settings.shortcuts, bindings: { "nav-back": ["ctrl+alt+arrowleft"], "nav-forward": ["ctrl+alt+arrowright"] },
+  } }));
+  act(() => useUi.getState().openSettings());
+  fireEvent.keyDown(window, { key: "ArrowRight", ctrlKey: true, altKey: true });
+  expect(useUi.getState().view).toBe("settings");
+  fireEvent.keyDown(window, { key: "ArrowLeft", ctrlKey: true, altKey: true });
+  expect(useUi.getState().view).toBe("chat");
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+  const terminal = document.createElement("div");
+  terminal.className = "term-host";
+  document.body.append(terminal);
+  fireEvent.keyDown(terminal, { key: "ArrowLeft", ctrlKey: true, altKey: true });
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+  terminal.remove();
 });
