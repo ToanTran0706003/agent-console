@@ -264,6 +264,9 @@
   white-space: pre-wrap;
 }
 .tr-row.mine .bub > :last-child { min-width: 0; }
+@media (forced-colors: active) {
+  .tr-row.mine .bub { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
 .tr-atts {
   display: flex;
   flex-wrap: wrap;
@@ -320,7 +323,7 @@
 }
 .md h1, .md h2, .md h3, .md h4 {
   margin: 12px 0 4px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 20px;
   font-weight: 600;
 }
